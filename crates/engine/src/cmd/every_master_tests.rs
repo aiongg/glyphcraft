@@ -750,6 +750,53 @@ fn only_what_the_step_did_is_put_back() {
     assert!(now.layers[1].shapes.len() == 4 && now.layers[1].shapes != bold, "{:?}", now.layers[1].shapes);
 }
 
+/// A master that is put back keeps a stem hint and a link on the nodes they are on, though the step had taken those away.
+#[test]
+fn a_master_that_is_put_back_keeps_what_names_its_nodes() {
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_model::guide_data::{Link, links, set_links};
+    let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
+        let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
+    };
+    let mut s = font(2);
+    let regular = bars(&[[60.0, 620.0, 480.0, 80.0], [60.0, 0.0, 480.0, 80.0], [460.0, 0.0, 80.0, 700.0], [60.0, 0.0, 80.0, 700.0]]);
+    let bold = bars(&[[130.0, 530.0, 1060.0, 170.0], [130.0, 0.0, 1060.0, 170.0], [910.0, 0.0, 370.0, 700.0], [30.0, 0.0, 370.0, 700.0]]);
+    // The inner corners of the first bar, which lie within the others.
+    let ends = [NodeRef::new(0, 0), NodeRef::new(0, 1)];
+    each(&mut s, |nth, layer| {
+        layer.shapes = [&regular, &bold][nth].clone();
+        set_ps_hints(layer, &[PsHint::stem(true, Edge::Node(ends[0]), Edge::Node(ends[1]))]).unwrap();
+    });
+    s.edit("guide", |font| {
+        let mut guide = glyphcraft_model::Guide { x: 130.0, y: 530.0, ..Default::default() };
+        set_links(&mut guide, &[Link::global("n", 0, 0)]).unwrap();
+        Arc::make_mut(&mut font.masters)[1].guides.push(guide);
+        Ok(())
+    })
+    .unwrap();
+    let on = |s: &Session| -> Vec<(f64, f64)> {
+        let (glyph, font) = (n(s), s.font().unwrap());
+        let at = |shape: usize, node: usize| match &glyph.layers[1].shapes[shape] {
+            Shape::Path(path) => (path.nodes[node].x, path.nodes[node].y),
+            other => panic!("{other:?}"),
+        };
+        let hints = ps_hints(&glyph.layers[1]).unwrap();
+        let edges = hints.iter().flat_map(|(_, hint)| [Some(hint.origin), hint.other]).flatten();
+        let mut out: Vec<(f64, f64)> = edges.map(|edge| if let Edge::Node(r) = edge { at(r.path, r.node) } else { panic!("{edge:?}") }).collect();
+        out.extend(font.masters[1].guides.iter().flat_map(links).map(|link| at(link.shape, link.node)));
+        out
+    };
+    let before = on(&s);
+    assert_eq!(before, [(130.0, 530.0), (1190.0, 530.0), (130.0, 530.0)]);
+    let own = json!({"glyph": "n", "layer": "m01"});
+    let steps = json!([{"command": "path.reverseContours", "params": own}, {"command": "path.removeOverlap", "params": own}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
+    assert_eq!(reply["skipped"][0]["why"], "unsure", "{reply}");
+    assert_eq!(n(&s).layers[1].shapes.len(), 4);
+    assert_eq!(on(&s), before);
+}
+
 /// Nodes that no longer pair up are not spoken of when a later step of the same batch took the paths away.
 #[test]
 fn a_twist_that_a_later_step_takes_away_is_not_named() {

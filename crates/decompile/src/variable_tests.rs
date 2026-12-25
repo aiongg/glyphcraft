@@ -26,6 +26,7 @@ fn source() -> (Font, glyphcraft_compile::Compiled) {
     }
     let mut c = f.glyph_mut("C").unwrap();
     c.layers[0].shapes.push(Shape::Component(Component {
+        id: Default::default(),
         glyph: "A".into(),
         transform: Transform::Matrix([1.0, 0.0, 0.0, 1.0, 50.0, 0.0]),
         info: Default::default(),

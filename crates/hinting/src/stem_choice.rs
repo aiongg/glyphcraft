@@ -145,16 +145,16 @@ fn shared<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{Font, StemDef};
+    use glyphcraft_model::{Font, Keyed, StemDef};
 
     use super::*;
 
     #[test]
     fn no_stem_is_offered_under_a_word_of_the_commands() {
         let mut font = Font::new("T");
-        Arc::make_mut(&mut font.stems).extend(["none", "none 2", "auto"].map(|n| StemDef { name: n.into(), horizontal: true, ..StemDef::default() }));
+        font.stems.edit().extend(["none", "none 2", "auto"].map(|n| StemDef { name: n.into(), horizontal: true, ..StemDef::default() }));
         if let Some(m) = Arc::make_mut(&mut font.masters).first_mut() {
-            m.stem_values = vec![20.0, 80.0, 90.0];
+            m.stem_values = Keyed::as_read(vec![20.0, 80.0, 90.0]);
         }
         let settings = HintSettings::for_master(&font, &main_master(&font)).unwrap();
         // Past the names listed, so that no two stems answer to one.

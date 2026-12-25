@@ -807,16 +807,16 @@ fn two_masters() -> Session {
     use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, NumberDef};
     let mut f = Font::new("Targets Sans");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
-    f.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }]);
+    f.numbers = vec![NumberDef { name: "gap".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
     masters[0].name = "Regular".into();
     masters[0].location = PerAxis::as_read(vec![400.0]);
-    masters[0].number_values = vec![-100.0];
+    masters[0].number_values = glyphcraft_model::Keyed::as_read(vec![-100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
     bold.location = PerAxis::as_read(vec![700.0]);
-    bold.number_values = vec![100.0];
+    bold.number_values = glyphcraft_model::Keyed::as_read(vec![100.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     let glyphs = f
@@ -926,7 +926,7 @@ fn a_renamed_number_drops_the_check_of_every_target() {
     .unwrap();
     assert!(s.target_check().is_some(), "the code does not read the date");
     s.edit("number", |font| {
-        Arc::make_mut(&mut font.numbers)[0].name = "space".into();
+        font.numbers.edit()[0].name = "space".into();
         Ok(())
     })
     .unwrap();

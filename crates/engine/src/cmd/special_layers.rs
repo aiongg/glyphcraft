@@ -11,18 +11,16 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::instance::{interpolate_drawn, interpolate_layer, is_drawn, source_weights};
 use glyphcraft_interp::labels::{layer_title, special_label};
 use glyphcraft_interp::marks::put_back;
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, LayerSide, Shape};
+use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, Shape};
 use serde_json::{Map, Value, json};
 
 use super::common::{LOCKED, Outcome, grid, in_range, layer_ids, scope, skip_locked};
-use super::shared::renumber_hints;
 use super::*;
 use crate::EngineError;
 use crate::carried_on::{self, LEAST_PART};
@@ -871,40 +869,17 @@ fn set_shape_order(s: &mut Session, value: &Value) -> Result<Value> {
 
 /// Puts the target layer's shapes in `order`, a permutation of their indices, as one undo step named `label`.
 fn reorder_shapes(s: &mut Session, p: &Params, t: &Targets, label: &str, order: &[usize]) -> Result<()> {
-    let done = s.edit(label, |font| {
-        let mut done = Renumbered::default();
+    s.edit(label, |font| {
         t.edit_layer(font, |layer| {
-            let hinted = match t.side {
-                LayerSide::Foreground => !layer.info.hints.is_empty(),
-                LayerSide::Background => layer.info.background.as_ref().is_some_and(|b| !b.hints.is_empty()),
-            };
-            let before = hinted.then(|| layer.clone());
             let shapes = layer.parts_mut(t.side).shapes;
             let mut slots: Vec<Option<Shape>> = std::mem::take(shapes).into_iter().map(Some).collect();
             for &i in order {
                 let shape = slots.get_mut(i).and_then(Option::take).ok_or_else(|| p.bad(format!("shape {i} does not resolve")))?;
                 shapes.push(shape);
             }
-            // Hints follow their shapes to the new places: corner components by shape index,
-            // PostScript hints and TrueType instructions by path index.
-            if let Some(before) = before {
-                let mut new_of: Vec<usize> = (0..order.len()).collect();
-                for (new, &old) in order.iter().enumerate() {
-                    if let Some(slot) = new_of.get_mut(old) {
-                        *slot = new;
-                    }
-                }
-                // A reference past the old shapes pointed at nothing before and is left as it is.
-                let remap = |i: usize| Some(new_of.get(i).copied().unwrap_or(i));
-                renumber_hints(&before, layer, t.side, &t.glyph, &remap, &mut done.report);
-                done.insert(&t.glyph, &layer.id, t.side);
-            }
             Ok(())
-        })?;
-        Ok(done)
-    })?;
-    s.hints_renumbered(done);
-    Ok(())
+        })
+    })
 }
 
 fn swap_shapes(s: &mut Session, value: &Value) -> Result<Value> {

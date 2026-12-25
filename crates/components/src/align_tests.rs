@@ -168,7 +168,8 @@ fn several_bases_sit_side_by_side_and_marks_follow_the_base_before_them() {
 fn a_mark_without_a_matching_anchor_stays_put_and_is_reported() {
     let bare = drawn("bare", 400.0, (0.0, 0.0, 400.0, 500.0), &[]);
     let wide_mark = drawn("widecomb", 300.0, (0.0, 520.0, 300.0, 620.0), &[("_top", 150.0, 500.0)]);
-    let f = font(vec![bare, wide_mark, letter_a(), composite("barewide", vec![part("bare"), part_at("widecomb", 9.0, 9.0), part_at("A", 3.0, 0.0)])]);
+    let forced = |x, y| with_info(part_at("widecomb", x, y), ComponentInfo { alignment: Alignment::Forced, ..Default::default() });
+    let f = font(vec![bare, wide_mark, letter_a(), composite("barewide", vec![part("bare"), forced(9.0, 9.0), part_at("A", 3.0, 0.0)])]);
     let l = aligned(&f, "barewide");
     assert_eq!(pos(&l, 1), (9.0, 9.0), "the mark stays where it was");
     assert_eq!(pos(&l, 2), (400.0, 0.0), "the next base follows the first, not the mark");
@@ -178,10 +179,8 @@ fn a_mark_without_a_matching_anchor_stays_put_and_is_reported() {
     assert_eq!(found.unattached, [1]);
     assert!(found.attachments.iter().all(|a| a.shape != 1), "an unattached mark has no anchor position");
     // A mark alone on the layer is its base.
-    let alone = font(vec![
-        drawn("widecomb", 300.0, (0.0, 520.0, 300.0, 620.0), &[("_top", 150.0, 500.0)]),
-        composite("solo", vec![part_at("widecomb", 5.0, 0.0)]),
-    ]);
+    let alone =
+        font(vec![drawn("widecomb", 300.0, (0.0, 520.0, 300.0, 620.0), &[("_top", 150.0, 500.0)]), composite("solo", vec![forced(5.0, 0.0)])]);
     let solo = alone.glyph("solo").unwrap();
     assert!(layer_alignment(&alone, solo, &solo.layers[0], &mut AnchorCache::new(&built_in())).unwrap().unattached.is_empty());
     assert_eq!(aligned(&alone, "solo").width, 300.0);
@@ -239,7 +238,7 @@ fn painted_pixels_take_no_part_in_the_alignment() {
     assert_eq!((number.width, pos(&number, 0)), (500.0, (0.0, 300.0)), "a number alone keeps its height");
     assert!(align_layer(&f, &built_in(), "dots", M).unwrap().is_none(), "a glyph of pixels keeps its width");
     let g = f.glyph("onesuperior").unwrap();
-    assert!(standing(&f, &built_in(), g, g.layer(M).unwrap()).unwrap().is_empty());
+    assert_eq!(standing(&f, &built_in(), g, g.layer(M).unwrap()).unwrap(), [(0, Standing::Alone)]);
     assert_eq!(pos(&aligned(&f, "AAplain"), 2), pos(&with, 4), "the mark sits where it sits without the pixels");
 }
 
@@ -367,7 +366,7 @@ fn a_single_number_component_aligns_horizontally_and_keeps_its_height() {
     let mut nine = composite("nine", vec![scaled("six", 7.0, 700.0, -1.0, -1.0)]);
     nine.unicodes.push(0x39);
     let f = font(vec![six, nine]);
-    assert_eq!(component_alignment(&f, &built_in(), &f.glyph("nine").unwrap().layers[0], 0), Some(AlignMode::Horizontal));
+    assert_eq!(component_alignment(&f, &built_in(), f.glyph("nine").unwrap(), &f.glyph("nine").unwrap().layers[0], 0), Some(AlignMode::Horizontal));
     let l = aligned(&f, "nine");
     assert_eq!(pos(&l, 0), (560.0, 700.0), "turned around, it is shifted by its width; the height is the designer's");
     assert_eq!(l.width, 560.0);
@@ -376,9 +375,10 @@ fn a_single_number_component_aligns_horizontally_and_keeps_its_height() {
 #[test]
 fn a_single_flipped_component_keeps_the_base_sidebearings_mirrored() {
     let left = drawn("parenleft", 300.0, (80.0, -100.0, 260.0, 700.0), &[]);
-    let f = font(vec![left, composite("parenright", vec![scaled("parenleft", 0.0, 50.0, -1.0, 1.0)])]);
+    let forced = with_info(scaled("parenleft", 0.0, 50.0, -1.0, 1.0), ComponentInfo { alignment: Alignment::Forced, ..Default::default() });
+    let f = font(vec![left, composite("parenright", vec![forced])]);
     let l = aligned(&f, "parenright");
-    assert_eq!(pos(&l, 0), (300.0, 0.0), "outline 40–220: the sidebearings 80 and 40 swap");
+    assert_eq!(pos(&l, 0), (300.0, 50.0), "outline 40–220: the sidebearings 80 and 40 swap");
     assert_eq!(l.width, 300.0);
 }
 
@@ -400,19 +400,25 @@ fn each_stored_alignment_value_decides_the_component() {
     let layer = |g: &str| f.glyph(g).unwrap().layers[0].clone();
 
     assert_eq!(
-        aligned_components(&f, &built_in(), &layer("plain")),
+        aligned_components(&f, &built_in(), f.glyph("plain").unwrap(), &layer("plain")),
         vec![(0, AlignMode::Full), (1, AlignMode::Full)],
         "default on a layer of components"
     );
-    assert!(aligned_components(&f, &built_in(), &layer("off")).is_empty(), "a component placed by hand releases the letter beside it");
-    assert_eq!(released_components(&f, &built_in(), &layer("off")), HashSet::from([0]));
-    assert!(released_components(&f, &built_in(), &layer("plain")).is_empty() && released_components(&f, &built_in(), &layer("mixed")).is_empty());
+    assert!(
+        aligned_components(&f, &built_in(), f.glyph("off").unwrap(), &layer("off")).is_empty(),
+        "a component placed by hand releases the letter beside it"
+    );
+    assert_eq!(released_components(&f, &built_in(), f.glyph("off").unwrap(), &layer("off")), HashSet::from([0]));
+    assert!(
+        released_components(&f, &built_in(), f.glyph("plain").unwrap(), &layer("plain")).is_empty()
+            && released_components(&f, &built_in(), f.glyph("mixed").unwrap(), &layer("mixed")).is_empty()
+    );
     assert_eq!(align_layer(&f, &built_in(), "off", M).unwrap(), None);
     assert_eq!(pos(&aligned(&f, "horizontal"), 1), (300.0, 5.0), "horizontal only: the height is kept");
 
     // A path turns default components off; a forced one is still placed, and the width stays.
-    assert_eq!(aligned_components(&f, &built_in(), &layer("mixed")), vec![(2, AlignMode::Full)]);
-    assert_eq!(component_alignment(&f, &built_in(), &layer("mixed"), 0), None, "a path is not a component");
+    assert_eq!(aligned_components(&f, &built_in(), f.glyph("mixed").unwrap(), &layer("mixed")), vec![(2, AlignMode::Full)]);
+    assert_eq!(component_alignment(&f, &built_in(), f.glyph("mixed").unwrap(), &layer("mixed"), 0), None, "a path is not a component");
     let l = aligned(&f, "mixed");
     assert_eq!(pos(&l, 1), (0.0, 0.0), "the default base next to a path keeps its place");
     assert_eq!(pos(&l, 2), (300.0, 200.0));
@@ -450,7 +456,7 @@ fn the_font_setting_turns_every_component_off() {
     let mut f = font(vec![letter_a(), top_mark("acutecomb"), composite("Aacute", vec![part_at("A", 9.0, 0.0), forced])]);
     Arc::make_mut(&mut f.info).settings.disables_automatic_alignment = Some(true);
     let l = f.glyph("Aacute").unwrap().layers[0].clone();
-    assert!(aligned_components(&f, &built_in(), &l).is_empty(), "the font setting wins over forced components");
+    assert!(aligned_components(&f, &built_in(), f.glyph("Aacute").unwrap(), &l).is_empty(), "the font setting wins over forced components");
     assert_eq!(align_layer(&f, &built_in(), "Aacute", M).unwrap(), None);
     assert!(aligned_placement(&f, &built_in(), "Aacute", M).unwrap().is_empty());
 }
@@ -513,7 +519,10 @@ fn smart_bar() -> Glyph {
 
 fn bar_at(value: f64) -> Component {
     use glyphcraft_model::SmartValue;
-    with_info(part("_smart.bar"), ComponentInfo { smart_values: vec![SmartValue { property: "Width".into(), value }], ..Default::default() })
+    with_info(
+        part("_smart.bar"),
+        ComponentInfo { smart_values: vec![SmartValue { property: "Width".into(), value }], alignment: Alignment::Forced, ..Default::default() },
+    )
 }
 
 #[test]
@@ -535,30 +544,30 @@ fn a_smart_part_advances_by_its_width_at_its_values() {
 /// 777 is the stored one, the designer's.
 #[test]
 fn components_placed_by_hand_end_the_row_and_add_nothing_to_the_width() {
+    use crate::align::derives_width;
     use crate::metrics::derived_metrics;
     use Alignment::{Default as Rule, Disabled as Hand, Forced};
-    use glyphcraft_model::aligned_row::derives_width;
     let at = |c: Component, alignment| with_info(c, ComponentInfo { alignment, ..Default::default() });
-    let ring = || drawn("ring", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]);
+    let ring = || drawn("O", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]);
     let cases: Vec<(&str, Vec<Component>, &[f64], f64)> = vec![
-        ("nothing by hand", vec![part_at("ring", 5.0, 0.0), part_at("A", 9.0, 0.0)], &[0.0, 1000.0], 1600.0),
-        ("a letter by hand inside", vec![at(part_at("ring", 5.0, 0.0), Forced), at(part_at("A", 200.0, 0.0), Hand)], &[0.0, 200.0], 1000.0),
-        ("a letter by hand past the end", vec![at(part_at("A", 5.0, 0.0), Forced), at(part_at("ring", 300.0, 0.0), Hand)], &[0.0, 300.0], 600.0),
-        ("released by a letter", vec![at(part_at("A", 7.0, 0.0), Rule), at(part_at("ring", 300.0, 0.0), Hand)], &[7.0, 300.0], 777.0),
-        ("the first by hand", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("ring", 300.0, 0.0), Rule)], &[40.0, 300.0], 777.0),
-        ("the first by hand, a forced one", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("ring", 300.0, 0.0), Forced)], &[40.0, 300.0], 777.0),
-        ("all by hand", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("ring", 300.0, 0.0), Hand)], &[40.0, 300.0], 777.0),
+        ("nothing by hand", vec![part_at("O", 5.0, 0.0), part_at("A", 9.0, 0.0)], &[0.0, 1000.0], 1600.0),
+        ("a letter by hand inside", vec![at(part_at("O", 5.0, 0.0), Forced), at(part_at("A", 200.0, 0.0), Hand)], &[0.0, 200.0], 1000.0),
+        ("a letter by hand past the end", vec![at(part_at("A", 5.0, 0.0), Forced), at(part_at("O", 300.0, 0.0), Hand)], &[0.0, 300.0], 600.0),
+        ("released by a letter", vec![at(part_at("A", 7.0, 0.0), Rule), at(part_at("O", 300.0, 0.0), Hand)], &[7.0, 300.0], 777.0),
+        ("the first by hand", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("O", 300.0, 0.0), Rule)], &[40.0, 300.0], 777.0),
+        ("the first by hand, a forced one", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("O", 300.0, 0.0), Forced)], &[40.0, 300.0], 777.0),
+        ("all by hand", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("O", 300.0, 0.0), Hand)], &[40.0, 300.0], 777.0),
         ("a mark on a letter by hand", vec![at(part_at("A", 40.0, 0.0), Hand), part_at("acutecomb", 0.0, 0.0)], &[40.0, 340.0], 777.0),
         ("released by a mark", vec![part_at("A", 7.0, 0.0), at(part_at("acutecomb", 9.0, 0.0), Hand)], &[7.0, 9.0], 777.0),
         ("forced beside a mark by hand", vec![at(part_at("A", 7.0, 0.0), Forced), at(part_at("acutecomb", 9.0, 0.0), Hand)], &[0.0, 9.0], 600.0),
         (
             "a forced letter after one by hand",
-            vec![at(part_at("A", 7.0, 0.0), Forced), at(part_at("ring", 100.0, 0.0), Hand), at(part_at("A", 250.0, 0.0), Forced)],
+            vec![at(part_at("A", 7.0, 0.0), Forced), at(part_at("O", 100.0, 0.0), Hand), at(part_at("A", 250.0, 0.0), Forced)],
             &[0.0, 100.0, 250.0],
             600.0,
         ),
-        ("mirrored", vec![at(scaled("A", 7.0, 0.0, -1.0, 1.0), Forced), at(part_at("ring", 100.0, 0.0), Hand)], &[600.0, 100.0], 600.0),
-        ("half as large", vec![at(scaled("A", 7.0, 0.0, 0.5, 0.5), Forced), at(part_at("ring", 100.0, 0.0), Hand)], &[0.0, 100.0], 300.0),
+        ("mirrored", vec![at(scaled("A", 7.0, 0.0, -1.0, 1.0), Forced), at(part_at("O", 100.0, 0.0), Hand)], &[600.0, 100.0], 600.0),
+        ("half as large", vec![at(scaled("A", 7.0, 0.0, 0.5, 0.5), Forced), at(part_at("O", 100.0, 0.0), Hand)], &[0.0, 100.0], 300.0),
     ];
     for (case, parts, places, width) in cases {
         let mut mixed = composite("mixed", parts);
@@ -568,7 +577,7 @@ fn components_placed_by_hand_end_the_row_and_add_nothing_to_the_width() {
         let l = align_layer(&f, &built_in(), "mixed", M).unwrap().unwrap_or_else(|| stored.clone());
         let found: Vec<f64> = (0..places.len()).map(|i| pos(&l, i).0).collect();
         assert_eq!((found.as_slice(), l.width), (places, width), "{case}");
-        assert_eq!(derives_width(&f, &stored), width != 777.0, "{case}: who gives the width");
+        assert_eq!(derives_width(&f, &built_in(), f.glyph("mixed").unwrap(), &stored), width != 777.0, "{case}: who gives the width");
         assert_eq!(derived_metrics(&f, &built_in(), "mixed", M).unwrap().map(|m| m.width), (width != 777.0).then_some(width), "{case}");
         assert_settled(&f, "mixed", &l);
     }
@@ -583,18 +592,18 @@ fn a_letter_released_by_one_placed_by_hand_is_not_aligned() {
         at(part("A"), Alignment::Forced),
         part("acutecomb"),
         part_at("A", 650.0, 0.0),
-        at(part_at("ring", 0.0, 0.0), Alignment::Disabled),
+        at(part_at("O", 0.0, 0.0), Alignment::Disabled),
         at(part_at("A", 900.0, 0.0), Alignment::Forced),
         part_at("acutecomb", 5.0, 5.0),
         part_at("lost", 5.0, 5.0),
     ];
     let lost = drawn("lost", 0.0, (0.0, 0.0, 10.0, 10.0), &[("_ogonek", 0.0, 0.0)]);
-    let ring = drawn("ring", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]);
+    let ring = drawn("O", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]);
     let f = font(vec![letter_a(), ring, top_mark("acutecomb"), lost, composite("mixed", parts)]);
     let g = f.glyph("mixed").unwrap();
     let l = &g.layers[0];
-    assert_eq!(aligned_components(&f, &built_in(), l).into_iter().map(|(i, _)| i).collect::<Vec<_>>(), [0, 1, 5, 6]);
-    assert_eq!((component_alignment(&f, &built_in(), l, 2), component_alignment(&f, &built_in(), l, 1)), (None, Some(AlignMode::Full)));
+    assert_eq!(aligned_components(&f, &built_in(), g, l).into_iter().map(|(i, _)| i).collect::<Vec<_>>(), [0, 1, 5, 6]);
+    assert_eq!((component_alignment(&f, &built_in(), g, l, 2), component_alignment(&f, &built_in(), g, l, 1)), (None, Some(AlignMode::Full)));
     let found = layer_alignment(&f, g, l, &mut AnchorCache::new(&built_in())).unwrap();
     assert_eq!((found.aligned, found.width, found.unattached), (vec![0, 1, 5, 6], Some(600.0), vec![6]));
 }

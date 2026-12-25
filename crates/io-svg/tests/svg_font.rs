@@ -58,7 +58,7 @@ fn svg_font_reads_glyphs_metrics_and_kerning() {
 
     let master = font.masters.first().unwrap();
     assert_eq!(master.name, "Bold");
-    let pos: Vec<f64> = master.metric_values.iter().map(|v| v.pos).collect();
+    let pos: Vec<f64> = master.metric_values.values().map(|v| v.pos).collect();
     assert_eq!(pos, [800.0, 700.0, 500.0, 0.0, -200.0]);
 
     // hkern's k narrows the space: the kerning value is minus k.

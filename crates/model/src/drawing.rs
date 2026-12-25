@@ -12,7 +12,7 @@
 //!
 //! | Kept by every change | Why |
 //! |---|---|
-//! | names, identifiers, locks, colours, user data, unknown keys | no measure |
+//! | ids, names, identifiers, locks, colours, user data, unknown keys | no measure |
 //! | metrics keys, a layer's coordinates and ranges, smart values | formulas and design coordinates |
 //! | hints on nodes | they follow the nodes |
 //! | stroke position, gradient, opacity, image crop | shares of the stroke or the box, image pixels |
@@ -128,6 +128,7 @@ pub fn change_side<C: Change>(layer: &mut Layer, side: LayerSide, change: &mut C
     for (index, guide) in guides.iter_mut().enumerate() {
         // Handed over whole, since what its x counts from depends on its orientation.
         let Guide {
+            id: _,
             x: _,
             y: _,
             angle: _,
@@ -145,7 +146,7 @@ pub fn change_side<C: Change>(layer: &mut Layer, side: LayerSide, change: &mut C
     }
     change_hints(hints, side, change)?;
     for (index, note) in annotations.iter_mut().enumerate() {
-        let Annotation { kind: _, x, y, angle, text: _, width, extra: _ } = note;
+        let Annotation { id: _, kind: _, x, y, angle, text: _, width, extra: _ } = note;
         change.annotation(PartAt { side, index }, NoteMut { x, y, angle, width })?;
     }
     if let Some(image) = image {
@@ -254,7 +255,7 @@ fn take_apart(layer: &mut Layer) -> LayerPartsList<'_> {
 fn change_shape<C: Change>(shape: &mut Shape, at: PartAt, change: &mut C) -> Result<(), C::Error> {
     match shape {
         Shape::Path(path) => {
-            let Path { closed: _, nodes, info, extra: _ } = path;
+            let Path { id: _, closed: _, nodes, info, extra: _ } = path;
             for (node, n) in nodes.iter_mut().enumerate() {
                 change_node(n, NodeAt { side: at.side, shape: at.index, node }, change)?;
             }
@@ -264,7 +265,7 @@ fn change_shape<C: Change>(shape: &mut Shape, at: PartAt, change: &mut C) -> Res
             }
         }
         Shape::Component(component) => {
-            let Component { glyph, transform, info, extra: _ } = component;
+            let Component { id: _, glyph, transform, info, extra: _ } = component;
             change.component(at, glyph, transform)?;
             if !info.is_default() {
                 let ComponentInfo {
@@ -289,7 +290,7 @@ fn change_shape<C: Change>(shape: &mut Shape, at: PartAt, change: &mut C) -> Res
 
 fn change_node<C: Change>(node: &mut Node, at: NodeAt, change: &mut C) -> Result<(), C::Error> {
     let widths = node_width::get(node);
-    let Node { x, y, kind: _, smooth: _, tangent: _, locked: _, orientation: _, info } = &mut *node;
+    let Node { id: _, x, y, kind: _, smooth: _, tangent: _, locked: _, orientation: _, info } = &mut *node;
     change.node(at, x, y)?;
     if info.is_default() {
         return Ok(());
@@ -312,7 +313,7 @@ fn change_node<C: Change>(node: &mut Node, at: NodeAt, change: &mut C) -> Result
 }
 
 fn placement(image: &mut Image) -> &mut Transform {
-    let Image { path: _, transform, crop: _, alpha: _, locked: _, extra: _ } = image;
+    let Image { id: _, path: _, transform, crop: _, alpha: _, locked: _, extra: _ } = image;
     transform
 }
 
@@ -325,7 +326,7 @@ fn change_hints<C: Change>(hints: &mut Vec<Hint>, side: LayerSide, change: &mut 
         if failed.is_some() {
             return true;
         }
-        let Hint { family: _, value: _ } = &*hint;
+        let Hint { id: _, family: _, value: _ } = &*hint;
         change.hint(at, hint).unwrap_or_else(|e| {
             failed = Some(e);
             true

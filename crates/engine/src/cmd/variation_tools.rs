@@ -39,7 +39,7 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
-    Axes, Axis, AxisId, AxisRule, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master,
+    Axes, Axis, AxisId, AxisRule, Defs, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master,
     MasterKerning, MetricDef, NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
 };
 use serde_json::{Map, Value, json};
@@ -804,8 +804,6 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
             }
             Ok(())
         })?;
-        // The steps' edits of the copy are followed from here: the font before the command has no layers for it.
-        s.keep_hints(p.command())?;
         let mut results = Vec::with_capacity(steps.len());
         for (i, step) in steps.iter().enumerate() {
             let command = step.get("command").and_then(Value::as_str).unwrap_or_default();
@@ -822,7 +820,6 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                 EngineError::Cancelled => e,
                 e => failed(e.to_string()),
             })?;
-            s.keep_hints(command).map_err(|e| failed(e.to_string()))?;
             crate::macros::hold_result(s.extensions_mut(), &value).map_err(failed)?;
             results.push(value);
         }
@@ -992,10 +989,10 @@ fn merged_defs<T: Clone>(sources: &[MergeSource<'_>], defs: impl Fn(&Font) -> &[
     out
 }
 
-/// A master's values re-ordered for the merged definitions: a definition its font lacks has the
-/// default value.
-fn values_for<T, V: Copy + Default>(merged: &[T], own: &[T], values: &[V], same: impl Fn(&T, &T) -> bool) -> Vec<V> {
-    merged.iter().map(|d| own.iter().position(|x| same(x, d)).and_then(|i| values.get(i).copied()).unwrap_or_default()).collect()
+/// A master's values in the order of the merged definitions, `value` giving the one for a definition of its own font: a definition its
+/// font lacks has the default value.
+fn values_for<T, V: Copy + Default>(merged: &[T], own: &[T], value: impl Fn(&T) -> Option<V>, same: impl Fn(&T, &T) -> bool) -> Vec<V> {
+    merged.iter().map(|d| own.iter().find(|x| same(x, d)).and_then(&value).unwrap_or_default()).collect()
 }
 
 /// A layer id of the 8-4-4-4-12 hex form, new in `glyph`. It depends only on `seed`, so a replay
@@ -1221,9 +1218,9 @@ fn assemble(
     names: Option<&[String]>,
 ) -> std::result::Result<(Font, Vec<String>), String> {
     let axes = Axes::from(axes);
-    let metrics = merged_defs(sources, |f| f.metrics.as_slice(), same_metric);
-    let stems = merged_defs(sources, |f| f.stems.as_slice(), same_stem);
-    let numbers = merged_defs(sources, |f| f.numbers.as_slice(), same_number);
+    let metrics = Defs::from(merged_defs(sources, |f| &*f.metrics, same_metric));
+    let stems = Defs::from(merged_defs(sources, |f| &*f.stems, same_stem));
+    let numbers = Defs::from(merged_defs(sources, |f| &*f.numbers, same_number));
     if metrics.len() > MAX_METRIC_DEFS {
         return Err(format!("the fonts define {} metrics together; a font has at most {MAX_METRIC_DEFS}", metrics.len()));
     }
@@ -1256,10 +1253,10 @@ fn assemble(
             m.name = id.clone();
         }
         m.location = axes.at(location(src));
-        m.metric_values = values_for(metrics.as_slice(), src.font.metrics.as_slice(), src.master.metric_values.as_slice(), same_metric);
+        m.metric_values = metrics.at(values_for(&metrics, &src.font.metrics, |d| src.master.metric_values.on(d.id).copied(), same_metric));
         guide_data::renumber_lines(&mut m, |i| src.font.metrics.get(i).and_then(|d| metrics.iter().position(|o| same_metric(o, d))));
-        m.stem_values = values_for(stems.as_slice(), src.font.stems.as_slice(), src.master.stem_values.as_slice(), same_stem);
-        m.number_values = values_for(numbers.as_slice(), src.font.numbers.as_slice(), src.master.number_values.as_slice(), same_number);
+        m.stem_values = stems.at(values_for(&stems, &src.font.stems, |d| src.master.stem_values.on(d.id).copied(), same_stem));
+        m.number_values = numbers.at(values_for(&numbers, &src.font.numbers, |d| src.master.number_values.on(d.id).copied(), same_number));
         // The master belongs to the new document, not to the file it came from.
         crate::linked::unmark(&mut m.user_data);
         masters.push(m);
@@ -1367,9 +1364,9 @@ fn assemble(
     // A font with several masters that no single input file describes.
     out.source = Source::default();
     out.axes = axes;
-    out.metrics = Arc::new(metrics);
-    out.stems = Arc::new(stems);
-    out.numbers = Arc::new(numbers);
+    out.metrics = metrics;
+    out.stems = stems;
+    out.numbers = numbers;
     out.masters = Arc::new(masters);
     out.instances = Arc::new(instances);
     // Each instance carries its own class; a font-wide one would give every instance the first font's.

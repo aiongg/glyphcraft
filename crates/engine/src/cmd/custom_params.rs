@@ -19,14 +19,18 @@ use std::sync::Arc;
 use glyphcraft_fontinfo::catalog::{self, Effect, ParamSpec};
 use glyphcraft_fontinfo::value as fv;
 use glyphcraft_fontinfo::{Scope, fields, syntax, target};
+use glyphcraft_model::master_lists::{PREVENT_NAME, states_records};
 use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{Extra, Font, Localized, Param, Params, Properties, PropertyValue};
+use glyphcraft_model::{Extra, Font, Localized, Param, Params, Properties, PropertyValue, is_ufo_family};
 use serde_json::{Value, json};
 
 use super::metric_defs::HintLists;
 use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
 use crate::params::Params as Args;
+
+/// The most masters a warning names.
+const MAX_NAMED_MASTERS: usize = 10;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -53,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Custom Parameter",
             [],
             None,
-            "{scope: \"font\"|\"master\"|\"instance\", targets?: id|name|index or a list of them (needed when the font has more than one master or instance), name: string, value?: any} add a parameter row at the end of each target's list, as one undo step. A known parameter's value is checked against its kind and syntax and stored normalized (numbers in text read as numbers, a text for a list is split into lines); without value it gets its kind's empty value. Another spelling is stored under the catalog's name. A name property (designers, versionString…) is written to the target's properties instead and refused where it is already set, and on a master where font.info.listFields does not offer it. An unknown name is kept as given and needs a value. A value naming a master or palette the font lacks is kept with a warning → {scope, targets, name, property, value, warnings?: [string]}",
+            "{scope: \"font\"|\"master\"|\"instance\", targets?: id|name|index or a list of them (needed when the font has more than one master or instance), name: string, value?: any} add a parameter row at the end of each target's list, as one undo step. A known parameter's value is checked against its kind and syntax and stored normalized (numbers in text read as numbers, a text for a list is split into lines); without value it gets its kind's empty value. Another spelling is stored under the catalog's name. A name property (designers, versionString…) is written to the target's properties instead and refused where it is already set, and on a master where font.info.listFields does not offer it. An unknown name is kept as given and needs a value. In a UFO or designspace the first name record of a master (a Name Table Entry, or another language of a name) takes the place of all of the font's, and its first Prevent Name ID row that of the font's rows, with a warning. A value naming a master or palette the font lacks is kept with a warning → {scope, targets, name, property, value, warnings?: [string]}",
             has_doc,
             add
         ),
@@ -344,6 +348,31 @@ pub(super) fn refused_name(scope: Scope, name: &str) -> Option<String> {
     refused.then(|| format!("`{name}` is a name property masters do not hold (font.info.listFields lists those they do)"))
 }
 
+/// What to tell when an edit in `scope` gave masters of a UFO or a designspace their first name record or `Prevent Name ID`
+/// row, which take the place of all of the font's ([`glyphcraft_model::master_lists`]).
+pub(super) fn hidden_records(before: &Font, font: &Font, scope: Scope) -> Vec<String> {
+    if scope != Scope::Master || !is_ufo_family(font.source.format) {
+        return Vec::new();
+    }
+    let prevents = |_: &Properties, params: &Params| params.0.iter().any(|p| !p.disabled && p.name == PREVENT_NAME);
+    let kinds: [(&str, &dyn Fn(&Properties, &Params) -> bool); 2] =
+        [("name records and other languages of its names", &states_records), ("`Prevent Name ID` rows", &prevents)];
+    let mut out = Vec::new();
+    for (what, states) in kinds {
+        if !states(&font.info.properties, &font.info.params) {
+            continue;
+        }
+        let was =
+            |m: &glyphcraft_model::Master| before.masters.iter().find(|old| old.id == m.id).is_some_and(|old| states(&old.properties, &old.params));
+        let first = font.masters.iter().filter(|m| states(&m.properties, &m.params) && !was(m));
+        let named: Vec<String> = first.map(|m| format!("`{}`", font.master_label(m))).take(MAX_NAMED_MASTERS).collect();
+        if !named.is_empty() {
+            out.push(format!("here a master's {what} take the place of the font's, which no longer count in {}", named.join(", ")));
+        }
+    }
+    out
+}
+
 fn add(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Args::new("font.customParameters.add", p)?;
     let scope = scope(&p)?;
@@ -365,7 +394,8 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let prop_value = property.map(|localized| property_value(&p, name, localized, &value)).transpose()?;
     let indexes = targets(&p, s.font()?, scope, "targets")?;
-    let warnings = s.edit("Add Custom Parameter", |font| {
+    let before = s.font()?.clone();
+    let mut warnings = s.edit("Add Custom Parameter", |font| {
         let hints = HintLists::of(font);
         let links = is_name(spec.map_or(name, |s| s.name)).then(|| StyleLinks::of(font));
         for &i in &indexes {
@@ -399,6 +429,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(warnings)
     })?;
     let font = s.font()?;
+    warnings.extend(hidden_records(&before, font, scope));
     let mut out = json!({
         "scope": scope.name(),
         "targets": indexes.iter().map(|i| describe_target(font, scope, *i)).collect::<Vec<_>>(),
@@ -446,7 +477,8 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let index = p.opt_int("index", 0, i64::from(u32::MAX))?.and_then(|n| usize::try_from(n).ok());
     let indexes = targets(&p, s.font()?, scope, "targets")?;
     let mut property = false;
-    let warnings = s.edit("Set Custom Parameter", |font| {
+    let before = s.font()?.clone();
+    let mut warnings = s.edit("Set Custom Parameter", |font| {
         let hints = HintLists::of(font);
         let links = is_name(spec.map_or(name, |s| s.name)).then(|| StyleLinks::of(font));
         for &i in &indexes {
@@ -513,6 +545,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(warnings)
     })?;
     let font = s.font()?;
+    warnings.extend(hidden_records(&before, font, scope));
     let mut out = json!({
         "scope": scope.name(),
         "targets": indexes.iter().map(|i| describe_target(font, scope, *i)).collect::<Vec<_>>(),

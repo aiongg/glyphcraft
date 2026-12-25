@@ -219,17 +219,17 @@ fn display_colors(m: &Master) -> Value {
 
 fn master_json(font: &Font, i: usize, m: &Master) -> Value {
     let mut metrics = Map::new();
-    for (k, def) in font.metrics.iter().enumerate() {
-        let v = m.metric_values.get(k).copied().unwrap_or_default();
+    for def in font.metrics.iter() {
+        let v = m.metric_values.on(def.id).copied().unwrap_or_default();
         metrics.entry(metric_key(def)).or_insert_with(|| json!({"position": v.pos, "zone": v.over}));
     }
     let mut stems = Map::new();
     for (k, def) in font.stems.iter().enumerate() {
-        stems.entry(stem_key(&def.name, k)).or_insert_with(|| json!(m.stem_values.get(k).copied().unwrap_or(0.0)));
+        stems.entry(stem_key(&def.name, k)).or_insert_with(|| json!(m.stem_values.on(def.id).copied().unwrap_or(0.0)));
     }
     let mut numbers = Map::new();
-    for (k, def) in font.numbers.iter().enumerate() {
-        numbers.entry(def.name.clone()).or_insert_with(|| json!(m.number_values.get(k).copied().unwrap_or(0.0)));
+    for def in font.numbers.iter() {
+        numbers.entry(def.name.clone()).or_insert_with(|| json!(m.number_values.on(def.id).copied().unwrap_or(0.0)));
     }
     let params: Vec<Value> =
         m.params.0.iter().map(|prm| json!({"name": prm.name, "value": value::to_json(&prm.value), "disabled": prm.disabled})).collect();
@@ -474,10 +474,8 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
             }
             if let Some(metrics) = &metrics {
                 for e in metrics {
-                    if m.metric_values.len() <= e.index {
-                        m.metric_values.resize(e.index + 1, MetricValue::default());
-                    }
-                    if let Some(slot) = m.metric_values.get_mut(e.index) {
+                    let Some(def) = font.metrics.get(e.index) else { continue };
+                    if let Some(slot) = m.metric_values.entry(&font.metrics, def.id) {
                         if let Some(pos) = e.position {
                             slot.pos = pos;
                         }
@@ -488,13 +486,17 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
             for &(k, v) in stems.iter().flatten() {
-                put(&mut m.stem_values, k, v);
+                if let Some(def) = font.stems.get(k) {
+                    m.stem_values.put(&font.stems, def.id, v);
+                }
             }
             for &(k, v) in numbers.iter().flatten() {
-                put(&mut m.number_values, k, v);
+                if let Some(def) = font.numbers.get(k) {
+                    m.number_values.put(&font.numbers, def.id, v);
+                }
             }
         }
-        hints.follow(&p, font, &Some::<usize>, &Some::<usize>)?;
+        hints.follow(&p, font)?;
         Ok(warnings)
     })?;
     Ok(json!({"masters": ids, "warnings": warnings}))
@@ -596,9 +598,9 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         id: id.clone(),
         name: name.to_string(),
         location: font.axes.at(location),
-        metric_values: font.metrics.iter().map(|d| default_metric(font, d)).collect(),
-        stem_values: vec![0.0; font.stems.len()],
-        number_values: vec![0.0; font.numbers.len()],
+        metric_values: font.metrics.at(font.metrics.iter().map(|d| default_metric(font, d))),
+        stem_values: font.stems.at(vec![0.0; font.stems.len()]),
+        number_values: font.numbers.at(vec![0.0; font.numbers.len()]),
         ..Default::default()
     };
     let first_id = first.id.clone();
