@@ -5,6 +5,8 @@
 //! cargo run --locked -p glyphcraft-licenses -- --platform x86_64-unknown-linux-gnu --out THIRD-PARTY-LICENSES.txt
 //! ```
 //!
+//! `--platform` can be given more than once, for a file that holds the programs for several.
+//!
 //! The packages come from `cargo metadata`, so the list follows `Cargo.lock`. The texts are read from the sources Cargo
 //! has downloaded. A package without a licence file is listed with the licence its manifest declares; one that declares
 //! none either is an error.
@@ -43,30 +45,30 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let (mut platform, mut out) = (None, None);
+    let (mut platforms, mut out) = (Vec::new(), None);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        let slot = match arg.as_str() {
-            "--platform" => &mut platform,
-            "--out" => &mut out,
-            _ => return Err(format!("unknown argument `{arg}`; usage: [--platform TARGET] --out FILE")),
-        };
-        *slot = Some(args.next().ok_or_else(|| format!("{arg} needs a value"))?);
+        let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
+        match arg.as_str() {
+            "--platform" => platforms.push(value()?),
+            "--out" => out = Some(value()?),
+            _ => return Err(format!("unknown argument `{arg}`; usage: [--platform TARGET]... --out FILE")),
+        }
     }
     let out = out.ok_or("--out FILE is missing")?;
-    let metadata = metadata(platform.as_deref())?;
-    let packages = shipped(&metadata)?;
+    // `--filter-platform` given twice resolves for both.
+    let packages = shipped(&metadata(&platforms)?)?;
     let text = report(&packages)?;
     std::fs::write(&out, &text).map_err(|e| format!("{out}: {e}"))?;
     println!("wrote {out}: {} packages, {} KB", packages.len(), text.len() / 1024);
     Ok(())
 }
 
-fn metadata(platform: Option<&str>) -> Result<Value, String> {
+fn metadata(platforms: &[String]) -> Result<Value, String> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.args(["metadata", "--locked", "--format-version", "1"]);
-    if let Some(platform) = platform {
+    for platform in platforms {
         command.args(["--filter-platform", platform]);
     }
     let output = command.stderr(std::process::Stdio::inherit()).output().map_err(|e| format!("cargo metadata: {e}"))?;
@@ -213,17 +215,20 @@ fn collect(dir: &Path, depth: usize, files: &mut Vec<PathBuf>) -> Result<(), Str
 
 /// Whether a file of this lowercase name is a licence or notice text.
 fn is_licence(name: &str) -> bool {
-    let text = !name.contains('.')
-        || [".txt", ".md", ".html"].iter().any(|e| name.ends_with(e))
-        // LICENSE-APACHE-2.0, LICENSE.MIT, LICENSE_1.0
-        || name.rsplit_once('.').is_some_and(|(_, e)| e.len() <= 7 && !SOURCE.contains(&e));
+    // The end of `LICENSE.BSD-3-Clause` or `LICENSE-Apache-2.0_WITH_LLVM-exception` is no file type, so only known ones
+    // are refused.
+    let code = name.rsplit_once('.').is_some_and(|(_, e)| SOURCE.contains(&e));
+    if ["third-party", "third_party", "thirdparty"].iter().any(|w| name.starts_with(w)) {
+        return !code;
+    }
     let words = ["license", "licence", "copying", "copyright", "notice", "unlicense", "ofl", "ufl", "attribution"];
     let ends_word = |rest: &str| !rest.strip_prefix('s').unwrap_or(rest).starts_with(|c: char| c.is_ascii_alphabetic());
-    text && words.iter().any(|w| name.strip_prefix(w).is_some_and(ends_word))
+    !code && words.iter().any(|w| name.strip_prefix(w).is_some_and(ends_word))
 }
 
 /// Extensions of files that hold code or data, whatever they are called.
-const SOURCE: [&str; 12] = ["rs", "py", "js", "ts", "c", "h", "toml", "json", "yml", "yaml", "sh", "svg"];
+const SOURCE: [&str; 19] =
+    ["rs", "py", "js", "ts", "c", "cc", "cpp", "h", "hpp", "go", "toml", "json", "yml", "yaml", "sh", "svg", "png", "tmpl", "hbs"];
 
 #[cfg(test)]
 mod tests {
@@ -231,10 +236,27 @@ mod tests {
 
     #[test]
     fn licence_files_are_told_from_code_by_name() {
-        for name in ["license", "license-mit", "license-apache-2.0", "license.mit", "licence.md", "copying", "notice", "ofl.txt", "licenses.txt", "licenses", "notices.md"] {
+        for name in [
+            "license",
+            "license-mit",
+            "license-apache-2.0",
+            "license.mit",
+            "licence.md",
+            "copying",
+            "notice",
+            "ofl.txt",
+            "licenses.txt",
+            "licenses",
+            "notices.md",
+            "license.bsd-3-clause",
+            "license-apache-2.0_with_llvm-exception",
+            "third_party",
+            "thirdpartynotices",
+            "third-party-licenses.html",
+        ] {
             assert!(is_licence(name), "{name}");
         }
-        for name in ["license.rs", "licensing.md", "readme.md", "noticeboard.txt", "licensesmith.txt", "notice.json"] {
+        for name in ["license.rs", "third_party.rs", "licensing.md", "readme.md", "noticeboard.txt", "licensesmith.txt", "notice.json"] {
             assert!(!is_licence(name), "{name}");
         }
     }

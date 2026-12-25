@@ -34,7 +34,7 @@ function Assert-NoRow([string] $Sql, [string] $What) {
 
 # Test the compiled condition with Windows Installer's evaluator, in a restricted session that
 # cannot change machine state. Normal installs/repairs work, per-user overrides fail, and removal
-# of an older incorrectly scoped installation remains possible (#305).
+# of an older incorrectly scoped installation remains possible.
 $scopeMessage = 'GlyphCraft must be installed for all users. Run setup with administrator privileges and ALLUSERS=1; per-user installation is not supported.'
 $scopeCondition = Read-Row ('SELECT `Condition` FROM `LaunchCondition` WHERE `Description` = ''' + $scopeMessage + '''') 1
 $Installer.UILevel = 2
@@ -88,7 +88,7 @@ foreach ($entry in @(@('StartMenuShortcut', 'ProgramMenuFolder', 'GlyphcraftStar
   Assert-Equal $component[0] $entry[1] "$($entry[2]) directory"
   Assert-Equal $component[1] $entry[3] "$($entry[2]) condition"
 }
-# Defaults an update keeps (#1058, #305). No static default: a SetProperty after AppSearch turns it on
+# Defaults an update keeps. No static default: a SetProperty after AppSearch turns it on
 # for a first install and, for an update from a release that offered it ($Release set), only while what
 # it installed is still there ($Found, from AppSearch). A command-line value is left alone. Windows
 # Installer's evaluator runs the SetProperty condition and then $Component's own condition.

@@ -65,7 +65,8 @@ each one will install:
 
 Removing GlyphCraft leaves your fonts and settings alone.
 
-To build the Linux packages yourself, run `packaging/linux/package.sh`.
+To build the Linux packages yourself, run `packaging/linux/package.sh`. They work on systems with the same
+or a newer glibc than the one you build on, although the `.deb` and `.rpm` always ask for 2.35.
 
 ## Try it
 

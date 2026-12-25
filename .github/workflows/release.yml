@@ -1,7 +1,8 @@
 name: Release
 
 # A push to the branch `release` builds, signs and drafts a release. Started by hand on any other
-# branch it is a dry run: it builds everything except macOS, and signs and releases nothing.
+# branch it is a dry run: it builds everything except macOS and releases nothing. It signs nothing as long
+# as the secrets are only in the environment `release`.
 # A maintainer publishes the draft. docs/releasing.md has the steps.
 on:
   push:
