@@ -13,7 +13,9 @@ use glyphcraft_tools::attachment::AttachmentKind;
 use glyphcraft_tools::{Hit, Item, Selection, hit_test_with_corners};
 use serde_json::json;
 
-use super::part_tests::{Now, itself, letters_in, now, on_screen, opened_in, painted, pale, run, select, tap, to_weight};
+use super::part_tests::{
+    Now, assert_stands, itself, lead, letters_in, now, on_screen, opened_in, painted, pale, run, select, space_lines, stood, tap, to_weight, undo,
+};
 use super::tests::labels;
 use super::texts::RECORD;
 use crate::app::context_menu::scene_of;
@@ -391,6 +393,23 @@ fn a_double_click_beside_a_serif_alone_closes_it() {
     t.frames(6);
     assert_eq!((now(&t), labels(&mut t)), (itself(LETTER), 1));
     assert_eq!(t.app.tools.selection, Selection::from_items([Item::Hint(SHAPE)]));
+}
+
+/// In place and alone, as for an accent.
+#[test]
+fn the_way_back_from_a_serif_finds_the_letter_in_lines_laid_out_anew() {
+    for letter in [&UPRIGHT, &LEANING] {
+        let mut t = opened_in(built([letter; 2], &serif()), LETTER);
+        space_lines(&mut t, "300");
+        let before = stood(&t);
+        run(&mut t, "cornerComponent.editGlyph", json!({"corner": SHAPE}));
+        undo(&mut t);
+        assert_eq!((now(&t), lead(&t)), (inside("_corner.serif"), 1.0));
+        key(&mut t, "Escape", json!({}));
+        t.frames(4);
+        assert_eq!((now(&t), &t.app.tools.selection), (itself(LETTER), &Selection::from_items([Item::Hint(SHAPE)])));
+        assert_stands(&t, before, "after Escape");
+    }
 }
 
 /// The fitting has no place for a serif without a drawing. The hint has one, unless it names no node: that serif goes into the line.

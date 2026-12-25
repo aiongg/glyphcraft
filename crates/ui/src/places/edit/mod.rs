@@ -442,7 +442,7 @@ impl Canvas {
         if points > 0.0 && points < NEAR {
             self.eye.grow(NEAR / points, middle);
         }
-        self.reveal(area);
+        self.reveal_held();
     }
 
     /// The text one works in: the one in use, else the one that was last, or that now stands in its place, else the first one.
@@ -731,7 +731,7 @@ impl Canvas {
     /// the view stays; without one it begins a new line. `false` when the canvas is full.
     pub fn pick(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
         self.turns.clear();
-        self.leave_part(cx);
+        self.back_out(cx);
         if self.is_alone() {
             return self.pick_alone(name, cx);
         }
@@ -800,14 +800,19 @@ impl Canvas {
 
     /// Holds a letter. The window goes to it and to the place of its line on the axes; that ends a change that is open for
     /// another. Where no letter stands, as at the caret in an empty line, the window goes to the place alone.
+    ///
+    /// What is open inside the letter before closes, and the view is the one from before it was opened, with the new letter in sight.
+    /// Where the pointer chose that, the view stays ([`Canvas::hold_pressed`]).
     pub fn hold(&mut self, spot: Spot, cx: &mut PlaceCx<'_>) {
         let another = self.held != Some(spot);
         // A letter that was to come with its word, which is not waited for any more.
         let waited = another && self.lead.is_some();
+        let closes = another && self.has_part();
         if another {
             self.finish_drag(cx);
             self.wait_no_more();
-            if self.has_part() {
+            if closes {
+                self.look_back_whole();
                 self.drop_part();
                 // The next letter may be the glyph that was open, by itself now.
                 cx.old_window().view.placed = None;
@@ -823,6 +828,9 @@ impl Canvas {
         }
         if another || self.letter != before {
             cx.passes_letter();
+        }
+        if closes && !self.glyph_shows() {
+            self.reveal_held();
         }
     }
 
@@ -888,7 +896,7 @@ impl Canvas {
             // Of its line as much as there is room for, and the letter in any case.
             self.reveal(area);
         } else {
-            self.leave_part(cx);
+            self.back_out(cx);
         }
         self.reveal_held();
         true
@@ -959,16 +967,21 @@ impl Canvas {
             (&*line.letters.get(letter)?.name == name).then_some((spot, line))
         });
         let Some((spot, line)) = found.min_by_key(|(spot, _)| (Some(spot.text) != now, Some(*spot) != held)) else { return false };
-        self.leave_part(cx);
+        self.back_out(cx);
         self.hold(spot, cx);
         self.reveal(line.area());
         true
     }
 
+    /// Brings the held letter into view with the room it has in its line. Where the paper is not that high it is the glyph itself,
+    /// from the ascender to the descender or as it is drawn: at the upper edge of a high line there is nothing to see.
     fn reveal_held(&mut self) {
-        if let Some(area) = self.held().map(|(line, letter)| letter_area(line, letter)) {
-            self.reveal(area);
-        }
+        let Some((line, letter)) = self.held() else { return };
+        let (room, glyph) = (letter_area(line, letter), whole_glyph(line, letter));
+        let most = f64::from(self.desk().height()) / self.eye.zoom;
+        let fits = [room, glyph].into_iter().find(|area| area.height() <= most);
+        let area = fits.or_else(|| drawn_area(line, letter)).unwrap_or(glyph);
+        self.reveal(area);
     }
 
     /// The room of what one works on: the caret while one types, else the held letter.
@@ -1531,6 +1544,7 @@ impl Canvas {
             self.keep_lines_eye(lines);
         }
         self.eye = moved(self.eye);
+        self.part_view.shift(moved);
     }
 
     /// Begins to fit the texts anew when the paper has another width or the window another size than they were fitted to.
@@ -1576,6 +1590,7 @@ impl Canvas {
     /// Puts a text under the others in the place of the one offered last, holds its letter and shows it. The person's texts
     /// stay as and where they are.
     pub fn offer(&mut self, offer: Offer, cx: &mut PlaceCx<'_>) {
+        self.back_out(cx);
         if self.stack.strip().is_none() {
             self.before = Some((self.lines_eye(), self.held));
         }
@@ -2201,9 +2216,19 @@ fn whole_glyph(line: &Line, letter: &Letter) -> Area {
     let y = |y: f64| line.base - y * line.scale;
     let area = letter_area(line, letter);
     let room = Area::new(area.x0, y(line.view.level(metric::ASCENDER, 0.74)), area.x1, y(line.view.level(metric::DESCENDER, -0.26))).abs();
+    drawn_area(line, letter).map_or(room, |drawn| room.union(drawn))
+}
+
+/// Where the outline of a letter lies; `None` where nothing is drawn.
+fn drawn_area(line: &Line, letter: &Letter) -> Option<Area> {
     let x = |x: f64| line.left + (letter.x + x) * line.scale;
-    let drawn = letter.drawn.bounds.map(|b| Area::new(x(b.x0), y(letter.y + b.y1), x(b.x1), y(letter.y + b.y0)));
-    drawn.filter(Area::is_finite).map_or(room, |drawn| room.union(drawn))
+    let y = |y: f64| line.base - (letter.y + y) * line.scale;
+    letter.drawn.bounds.map(|b| Area::new(x(b.x0), y(b.y1), x(b.x1), y(b.y0))).filter(Area::is_finite)
+}
+
+/// The origin of a letter on the canvas.
+fn origin_of(line: &Line, letter: &Letter) -> Point {
+    Point::new(line.left + letter.x * line.scale, line.base - letter.y * line.scale)
 }
 
 /// Where a line begins, at its upper edge.
@@ -2978,7 +3003,7 @@ impl Place for Edit {
         if let Some(changed) = self.canvas.out_of_sight(cx) {
             // What is open alone closes, so that the letter that changed shows.
             if self.canvas.shows_shape_alone() {
-                self.canvas.leave_part(cx);
+                self.canvas.back_out(cx);
             }
             // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
             // A word that was opened meanwhile still comes.

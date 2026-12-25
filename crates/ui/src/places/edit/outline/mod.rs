@@ -255,9 +255,16 @@ impl Outline {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
             && let Some(hit) = &pointer.hit
         {
+            if canvas.has_part() && ink_spot(hit, canvas).is_none() {
+                // Beside what is open inside the letter.
+                if matches!(pointer.phase, Phase::Double) {
+                    canvas.close_part(cx);
+                }
+                return;
+            }
             let Some(spot) = spot_at(hit, canvas, true) else { return };
             self.came = Some(spot).filter(|spot| canvas.held_spot() != Some(*spot));
-            canvas.hold(spot, cx);
+            canvas.hold_pressed(spot, cx);
             let selects = self.button == Some("select");
             if selects && matches!(pointer.phase, Phase::Double) {
                 self.came = None;
@@ -526,7 +533,12 @@ impl Tool for Outline {
         } else if canvas.is_beside(at) {
             canvas.click_beside(at, twice, cx);
         } else if let Some(hit) = Hit::of(&laid, &canvas.eye, at) {
-            let spot = if twice || !is_select(app.view.tool) {
+            let spot = if canvas.has_part() {
+                // The white of another letter, and all of a space, is beside what is open inside this one: the first of the two
+                // clicks that lead back opens nothing there.
+                let hit = dragged(at).map_or(Some(hit), |from| Hit::of(&laid, &canvas.eye, from));
+                hit.and_then(|hit| ink_spot(&hit, canvas)).filter(|_| !takes_press(app, at))
+            } else if twice || !is_select(app.view.tool) {
                 spot_at(&hit, canvas, twice)
             } else if takes_press(app, at) {
                 None
@@ -538,7 +550,7 @@ impl Tool for Outline {
             };
             if let Some(spot) = spot.filter(|spot| *spot != held) {
                 self.came = Some(spot);
-                canvas.hold(spot, cx);
+                canvas.hold_pressed(spot, cx);
             }
         }
     }

@@ -13,7 +13,7 @@ use super::eye::{Eye, ZOOM};
 use super::hit::Hit;
 use super::lay::{Laid, Letter, Line};
 use super::texts::Spot;
-use super::{Canvas, NUMBERS, drop_inside, item, letter_area, whole_glyph};
+use super::{Canvas, NUMBERS, drop_inside, item, letter_area, origin_of, whole_glyph};
 use crate::app::Msg;
 use crate::canvas::tools::ToolInput;
 use crate::places::shared::cell;
@@ -161,7 +161,7 @@ impl Canvas {
             }
             return;
         };
-        let origin = Point::new(line.left + letter.x * line.scale, line.base - letter.y * line.scale);
+        let origin = origin_of(line, letter);
         let now = Stood { spot, name: Arc::clone(&letter.name), origin, scale: line.scale };
         let area = whole_glyph(line, letter);
         let Some(mut alone) = self.alone.take() else { return };
@@ -203,7 +203,8 @@ impl Canvas {
         line.spot(next?)
     }
 
-    /// Goes to the letter at the right or the left in the line. `false` at the end of the line.
+    /// Goes to the letter at the right or the left in the line. `false` at the end of the line. What is open inside the held one
+    /// closes, and the view is that from before ([`Canvas::hold`]).
     pub fn step_in_line(&mut self, right: bool, cx: &mut PlaceCx<'_>) -> bool {
         let Some(spot) = self.beside_held(right) else { return false };
         self.hold(spot, cx);
