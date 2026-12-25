@@ -732,6 +732,9 @@ Order in Font View (when no list filter is active) and in exported fonts is the 
 
 The ID column of List View shows the resulting index. Sidebar filters and search never change it.
 
+`glyph.reorder` moves glyphs beside another one in this order: in the parameter beside a glyph it names, else in the stored
+list. `.notdef` stays first, as in every export.
+
 The tutorials "Alter the glyph order in Font view" and "Roll your own glyph data" add: the default
 orders glyphs alphabetically within their category; glyph data can set a `sortName` (and a
 `sortNameKeep` for *Keep Alternates Next to Base Glyph*); and a `glyphOrder` line written `**Title**`
