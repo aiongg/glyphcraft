@@ -149,7 +149,13 @@ pub(crate) fn near_alignment_zone(input: &LayerInput<'_>, p: &Params<'_>, sink: 
                 sink.push(
                     Hit::new(
                         "near-zone",
-                        format!("Node {i} of path {} is {} units outside an alignment zone.", Nth(c.shape), num(nearest), i = Nth(i)),
+                        format!(
+                            "Node {i} of path {} is {} {units} outside an alignment zone.",
+                            Nth(c.shape),
+                            num(nearest),
+                            i = Nth(i),
+                            units = glyphcraft_model::noun(num(nearest), "unit", "units")
+                        ),
                     )
                     .points(vec![[c.shape, i]])
                     .at(n.point())
@@ -186,10 +192,13 @@ pub(crate) fn nodes_off_grid(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut 
         return;
     }
     let count = points.len();
-    let mut hit = Hit::new("off-grid", format!("{count} points are not on the grid of {} units.", num(step)))
-        .points(points)
-        .data("count", count as f64)
-        .data("gridStep", step);
+    let mut hit = Hit::new(
+        "off-grid",
+        format!("{count} {points} not on the grid (step {}).", num(step), points = glyphcraft_model::noun(count, "point is", "points are")),
+    )
+    .points(points)
+    .data("count", count as f64)
+    .data("gridStep", step);
     if let Some(p) = first {
         hit = hit.at(p);
     }
@@ -214,9 +223,17 @@ pub(crate) fn coordinates_out_of_range(input: &LayerInput<'_>, p: &Params<'_>, s
         }
         if !nan.is_empty() {
             sink.push(
-                Hit::new("not-a-number", format!("Path {} has {} coordinates that are not numbers.", Nth(c.shape), nan.len()))
-                    .shapes(vec![c.shape])
-                    .points(nan),
+                Hit::new(
+                    "not-a-number",
+                    format!(
+                        "Path {} has {} {coordinates}.",
+                        Nth(c.shape),
+                        nan.len(),
+                        coordinates = glyphcraft_model::noun(nan.len(), "coordinate that is not a number", "coordinates that are not numbers")
+                    ),
+                )
+                .shapes(vec![c.shape])
+                .points(nan),
             );
         }
         if !stored.is_empty() {
@@ -224,10 +241,11 @@ pub(crate) fn coordinates_out_of_range(input: &LayerInput<'_>, p: &Params<'_>, s
                 Hit::new(
                     "beyond-storage",
                     format!(
-                        "Path {} has {} points beyond ±{} units, which a compiled font cannot store.",
+                        "Path {} has {} {points} beyond ±{} units, which a compiled font cannot store.",
                         Nth(c.shape),
                         stored.len(),
-                        num(MAX_STORED_COORDINATE)
+                        num(MAX_STORED_COORDINATE),
+                        points = glyphcraft_model::noun(stored.len(), "point", "points")
                     ),
                 )
                 .shapes(vec![c.shape])

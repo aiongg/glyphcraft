@@ -1200,7 +1200,11 @@ fn apply_fix(s: &mut Session, raw: &Value) -> Result<Value> {
         return Err(p.bad(format!("error {id} has no fix")));
     }
     if which >= offered.len() {
-        return Err(p.bad(format!("error {id} has {} fixes; there is no fix {which}", offered.len())));
+        return Err(p.bad(format!(
+            "error {id} has {} {fixes}; there is no fix {which}",
+            offered.len(),
+            fixes = glyphcraft_model::noun(offered.len(), "fix", "fixes")
+        )));
     }
     let remedy = offered.swap_remove(which);
     let label = remedy.label().to_string();
@@ -1273,7 +1277,11 @@ fn complete(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let position = p.opt_int("position", 0, MAX_ENTRY_BYTES as i64)?.ok_or_else(|| p.bad("`position` is required"))? as usize;
     if code.get(..position).is_none() {
-        return Err(p.bad(format!("`position` {position} is not a character boundary of the code ({} bytes)", code.len())));
+        return Err(p.bad(format!(
+            "`position` {position} is not a character boundary of the code ({} {bytes})",
+            code.len(),
+            bytes = glyphcraft_model::noun(code.len(), "byte", "bytes")
+        )));
     }
     let names = Names::of(font, Some((entry, code)));
     let completions: Vec<Value> = edit::complete(code, position, &names.completion())

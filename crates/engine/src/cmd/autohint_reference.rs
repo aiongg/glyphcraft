@@ -133,7 +133,7 @@ fn output_paths(p: &Params<'_>, reference: &Path, fonts: &[PathBuf]) -> Result<V
     if let Some(n) = &named
         && n.len() != fonts.len()
     {
-        return Err(p.bad(format!("{} fonts and {} outputs: give one output per font", fonts.len(), n.len())));
+        return Err(p.bad(format!("`outputs` needs one output for each font: it has {} for {}", n.len(), fonts.len())));
     }
     let no_clobber = p.bool_or("noClobber", false)?;
     let derive = |input: &Path, named: Option<PathBuf>| -> Result<PathBuf> {
@@ -223,7 +223,7 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
         .filter(|g| !excluded.contains(g))
         .collect();
     if glyphs.len().saturating_mul(fonts.len()) > MAX_LAYERS_PER_RUN {
-        return Err(p.bad(format!("{} glyphs in {} fonts: one run hints at most {MAX_LAYERS_PER_RUN} layers", glyphs.len(), fonts.len())));
+        return Err(p.bad(format!("one run hints at most {MAX_LAYERS_PER_RUN} layers (glyphs: {}, fonts: {})", glyphs.len(), fonts.len())));
     }
     let max_segments = p.opt_int("maxSegments", 1, MAX_SEGMENTS as i64)?.map_or(MAX_SEGMENTS, |n| usize::try_from(n).unwrap_or(MAX_SEGMENTS));
     let overlap_forcing = match p.opt_str("overlap")? {

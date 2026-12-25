@@ -110,7 +110,14 @@ pub(crate) fn near_coincident_points(input: &LayerInput<'_>, p: &Params<'_>, sin
                 sink.push(
                     Hit::new(
                         "near-coincident",
-                        format!("Nodes {} and {} of path {} are {} units apart.", Nth(seg.start), Nth(seg.end), Nth(c.shape), num(d)),
+                        format!(
+                            "Nodes {} and {} of path {} are {} {units} apart.",
+                            Nth(seg.start),
+                            Nth(seg.end),
+                            Nth(c.shape),
+                            num(d),
+                            units = glyphcraft_model::noun(num(d), "unit", "units")
+                        ),
                     )
                     .points(vec![[c.shape, seg.start], [c.shape, seg.end]])
                     .segments(vec![[c.shape, seg.end]])
@@ -163,10 +170,11 @@ pub(crate) fn almost_straight_curve(input: &LayerInput<'_>, p: &Params<'_>, sink
                     Hit::new(
                         "almost-straight",
                         format!(
-                            "The curve ending at node {} of path {} strays only {} units from a straight line.",
+                            "The curve ending at node {} of path {} strays only {} {units} from a straight line.",
                             Nth(seg.end),
                             Nth(c.shape),
-                            num(dev)
+                            num(dev),
+                            units = glyphcraft_model::noun(num(dev), "unit", "units")
                         ),
                     )
                     .segments(vec![[c.shape, seg.end]])
@@ -234,7 +242,13 @@ pub(crate) fn short_segments(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut 
                 sink.push(
                     Hit::new(
                         "short-segment",
-                        format!("The segment ending at node {} of path {} is {} units long.", Nth(seg.end), Nth(c.shape), num(len)),
+                        format!(
+                            "The segment ending at node {} of path {} is {} {units} long.",
+                            Nth(seg.end),
+                            Nth(c.shape),
+                            num(len),
+                            units = glyphcraft_model::noun(num(len), "unit", "units")
+                        ),
                     )
                     .segments(vec![[c.shape, seg.end]])
                     .at(seg.p1)
@@ -392,11 +406,21 @@ pub(crate) fn invalid_segment_structure(input: &LayerInput<'_>, _: &Params<'_>, 
             let (code, message) = match nodes.get(seg.end).map(|n| n.kind) {
                 Some(NodeKind::Line) => (
                     "line-after-off-curve",
-                    format!("Node {} of path {} is a line node with {count} off-curve nodes before it.", Nth(seg.end), Nth(c.shape)),
+                    format!(
+                        "Node {} of path {} is a line node with {count} {nodes} before it.",
+                        Nth(seg.end),
+                        Nth(c.shape),
+                        nodes = glyphcraft_model::noun(count, "off-curve node", "off-curve nodes")
+                    ),
                 ),
                 Some(NodeKind::Curve) => (
                     "curve-off-curve-count",
-                    format!("Node {} of path {} is a curve node with {count} off-curve nodes before it; it needs 2.", Nth(seg.end), Nth(c.shape)),
+                    format!(
+                        "Node {} of path {} is a curve node with {count} {nodes} before it; it needs 2.",
+                        Nth(seg.end),
+                        Nth(c.shape),
+                        nodes = glyphcraft_model::noun(count, "off-curve node", "off-curve nodes")
+                    ),
                 ),
                 _ => (
                     "qcurve-without-off-curve",

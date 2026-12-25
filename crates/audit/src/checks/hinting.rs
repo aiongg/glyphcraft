@@ -929,9 +929,17 @@ pub(crate) fn blue_values_count(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
             }
             if values.len() % 2 != 0 {
                 sink.push(
-                    Hit::new("odd-count", format!("{key} holds {} values ({}); zones need them in pairs.", values.len(), list(values)))
-                        .data("values", values.len() as f64)
-                        .place(place()),
+                    Hit::new(
+                        "odd-count",
+                        format!(
+                            "{key} holds {} {values} ({}); zones need them in pairs.",
+                            values.len(),
+                            list(values),
+                            values = glyphcraft_model::noun(values.len(), "value", "values")
+                        ),
+                    )
+                    .data("values", values.len() as f64)
+                    .place(place()),
                 );
             }
         }
@@ -974,13 +982,14 @@ pub(crate) fn blue_zone_separation(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &m
                             Hit::new(
                                 "zones-too-close",
                                 format!(
-                                    "The {side} zones {} {} and {} {} are {} units apart; they need at least {} (2 × BlueFuzz + 1).",
+                                    "The {side} zones {} {} and {} {} are {} {units} apart; they need at least {} (2 × BlueFuzz + 1).",
                                     num(a.0),
                                     num(a.1),
                                     num(b.0),
                                     num(b.1),
                                     num(gap),
-                                    num(need)
+                                    num(need),
+                                    units = glyphcraft_model::noun(num(gap), "unit", "units")
                                 ),
                             )
                             .data("gap", gap)
@@ -1010,12 +1019,13 @@ pub(crate) fn blue_zone_height(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
                         Hit::new(
                             "zone-too-tall",
                             format!(
-                                "The {key} zone {} {} is {} units tall; with BlueScale {} a zone must be lower than {} units.",
+                                "The {key} zone {} {} is {} {units} tall; with BlueScale {} a zone must be lower than {} units.",
                                 num(a),
                                 num(b),
                                 num(height),
                                 scale,
-                                num(1.0 / scale)
+                                num(1.0 / scale),
+                                units = glyphcraft_model::noun(num(height), "unit", "units")
                             ),
                         )
                         .data("height", height)

@@ -490,7 +490,7 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     let Some(Shape::Component(part)) = drawn.shapes.last() else { panic!("the component is gone") };
     assert_eq!(part.location(), Some(BTreeMap::from([("wght".to_string(), 600.0)])));
     let warnings = r["warnings"].to_string();
-    assert!(warnings.contains("2 intermediate and alternate layers") && warnings.contains("components of 1 layers"), "{warnings}");
+    assert!(warnings.contains("2 intermediate and alternate layers") && warnings.contains("components of 1 layer were"), "{warnings}");
 
     // On a Weight axis with other coordinates, 130 is no place on the new one.
     let mut other = static_font("Light", 300, 160.0, 260.0);

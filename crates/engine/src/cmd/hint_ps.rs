@@ -229,7 +229,11 @@ fn hint_index(p: &Params, key: &str, list: &[PsHint]) -> Result<usize> {
     let v = p.get(key).ok_or_else(|| p.bad(format!("`{key}` is required")))?;
     let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad(format!("`{key}` must be a hint index, found {}", kind(v))))?;
     if i >= list.len() {
-        return Err(p.bad(format!("`{key}`: {i} does not resolve: the layer has {} PostScript hints", list.len())));
+        return Err(p.bad(format!(
+            "`{key}`: {i} does not resolve: the layer has {} {hints}",
+            list.len(),
+            hints = glyphcraft_model::noun(list.len(), "PostScript hint", "PostScript hints")
+        )));
     }
     Ok(i)
 }
@@ -248,7 +252,11 @@ fn hint_indexes(p: &Params, list: &[PsHint]) -> Result<Vec<usize>> {
     for v in values {
         let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad(format!("`hints` must hold indexes, found {}", kind(v))))?;
         if i >= list.len() {
-            return Err(p.bad(format!("`hints`: {i} does not resolve: the layer has {} PostScript hints", list.len())));
+            return Err(p.bad(format!(
+                "`hints`: {i} does not resolve: the layer has {} {hints}",
+                list.len(),
+                hints = glyphcraft_model::noun(list.len(), "PostScript hint", "PostScript hints")
+            )));
         }
         if seen.insert(i) {
             out.push(i);

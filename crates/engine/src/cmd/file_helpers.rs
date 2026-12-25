@@ -142,7 +142,12 @@ fn is_outline(shape: &Shape) -> bool {
 /// layers have to be as many, and those of the points paths with the same points, on the curve and off it.
 fn with_points(to: &Layer, from: &Layer, points: &[(usize, usize)]) -> std::result::Result<Vec<Shape>, String> {
     if to.shapes.len() != from.shapes.len() {
-        return Err(format!("the layer has {} shapes against {}", to.shapes.len(), from.shapes.len()));
+        return Err(format!(
+            "the layer has {} {shapes} against {}",
+            to.shapes.len(),
+            from.shapes.len(),
+            shapes = glyphcraft_model::noun(to.shapes.len(), "shape", "shapes")
+        ));
     }
     let mut shapes = to.shapes.clone();
     // By shape, the point of `from` that goes with a point of `to`.
@@ -749,7 +754,7 @@ fn layer_difference(a: &Layer, b: &Layer, tol: f64) -> Option<String> {
     let sa: Vec<&Shape> = a.shapes.iter().filter(|s| is_outline(s)).collect();
     let sb: Vec<&Shape> = b.shapes.iter().filter(|s| is_outline(s)).collect();
     if sa.len() != sb.len() {
-        return Some(format!("{} shapes against {}", sa.len(), sb.len()));
+        return Some(format!("{} {shapes} against {}", sa.len(), sb.len(), shapes = glyphcraft_model::noun(sa.len(), "shape", "shapes")));
     }
     for (i, (x, y)) in sa.iter().zip(&sb).enumerate() {
         match (x, y) {
@@ -758,7 +763,12 @@ fn layer_difference(a: &Layer, b: &Layer, tol: f64) -> Option<String> {
                     return Some(format!("path {i} is open in one layer and closed in the other"));
                 }
                 if pa.nodes.len() != pb.nodes.len() {
-                    return Some(format!("path {i} has {} nodes against {}", pa.nodes.len(), pb.nodes.len()));
+                    return Some(format!(
+                        "path {i} has {} {nodes} against {}",
+                        pa.nodes.len(),
+                        pb.nodes.len(),
+                        nodes = glyphcraft_model::noun(pa.nodes.len(), "node", "nodes")
+                    ));
                 }
                 for (j, (na, nb)) in pa.indices_from_start().zip(pa.from_start().zip(pb.from_start())) {
                     if na.kind != nb.kind {

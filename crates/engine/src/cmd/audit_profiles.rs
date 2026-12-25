@@ -186,7 +186,7 @@ fn to_json(v: &PValue, depth: usize) -> Value {
             Num::Float(f) => json!(f),
         },
         PValue::Bool(b) => json!(b),
-        PValue::Data(d) => json!(format!("<{} bytes>", d.bytes().len())),
+        PValue::Data(d) => json!(format!("<{} {bytes}>", d.bytes().len(), bytes = glyphcraft_model::noun(d.bytes().len(), "byte", "bytes"))),
     }
 }
 
@@ -230,7 +230,13 @@ pub(crate) fn user_store(s: &Session) -> (UserStore, Vec<String>) {
     }
     if let Some(list) = o.get("profiles").and_then(Value::as_array) {
         if list.len() > prof::MAX_PROFILES {
-            problems.push(format!("{} user profiles past the first {} were dropped", list.len() - prof::MAX_PROFILES, prof::MAX_PROFILES));
+            problems.push(format!(
+                "{} {profiles} past the first {} {were}",
+                list.len() - prof::MAX_PROFILES,
+                prof::MAX_PROFILES,
+                profiles = glyphcraft_model::noun(list.len() - prof::MAX_PROFILES, "user profile", "user profiles"),
+                were = glyphcraft_model::noun(list.len() - prof::MAX_PROFILES, "was dropped", "were dropped")
+            ));
         }
         for (i, item) in list.iter().take(prof::MAX_PROFILES).enumerate() {
             let read = to_plist(item, 0)

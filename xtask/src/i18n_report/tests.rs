@@ -147,6 +147,16 @@ fn the_list_has_the_tables_and_no_kept_text() {
     assert!(text.lines().filter(|line| !line.starts_with('#') && !line.is_empty()).all(|line| line.split('\t').count() == 3));
 }
 
+/// An exception is found by its template: one that is no row any more has no effect.
+#[test]
+fn every_exception_is_a_row() {
+    let root = crate::root();
+    let list = List::read(&root, &["ui", "engine"].map(|name| (format!("glyphcraft-{name}"), root.join("crates").join(name))));
+    let rows: std::collections::HashSet<&str> = list.entries.iter().flat_map(|entry| entry.source.split('|')).collect();
+    let gone: Vec<&str> = tongue::EXCEPTIONS.iter().map(|(template, ..)| *template).filter(|template| !rows.contains(template)).collect();
+    assert!(gone.is_empty(), "{gone:?}");
+}
+
 /// The words behind `{n}` in `text`, up to the first that begins with a sign; values are passed over.
 fn behind_the_number(text: &str) -> Vec<&str> {
     let Some((_, rest)) = text.split_once("{n} ") else { return Vec::new() };

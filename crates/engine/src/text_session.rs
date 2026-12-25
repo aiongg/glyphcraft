@@ -204,10 +204,9 @@ impl TextSession {
         let anchor = match extent {
             Extent::Anchor(anchor) => in_text("anchor", anchor, len)?,
             Extent::None => at,
-            Extent::Length(length) => at
-                .checked_add(length)
-                .filter(|e| *e <= len)
-                .ok_or_else(|| format!("`selectionLength` reaches past the end of the text ({len} items)"))?,
+            Extent::Length(length) => at.checked_add(length).filter(|e| *e <= len).ok_or_else(|| {
+                format!("`selectionLength` reaches past the end of the text ({len} {items})", items = glyphcraft_model::noun(len, "item", "items"))
+            })?,
         };
         if let Some(glyph) = glyph
             && font.glyph(glyph).is_none()

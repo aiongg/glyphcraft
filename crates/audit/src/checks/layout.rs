@@ -663,7 +663,8 @@ pub(crate) fn gdef_mark_class(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
         let Some(width) = hmtx.advance(GlyphId::new(g)).filter(|w| *w > 0) else { continue };
         let name = binary_glyph_name(ctx, &names, g);
         let message = format!(
-            "{name} is in the GDEF mark class but advances by {width} units: a spacing glyph classed as a mark, or a mark that should have no width."
+            "{name} is in the GDEF mark class but advances by {width} {units}: a spacing glyph classed as a mark, or a mark that should have no width.",
+            units = glyphcraft_model::noun(width, "unit", "units")
         );
         sink.push(Hit::new("spacing-mark-glyphs", message).place(glyph_place(name)).data("width", f64::from(width)));
     }
@@ -831,7 +832,13 @@ pub(crate) fn small_caps_glyphs(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
             .map(|(cp, g)| format!("U+{cp:04X} {}", binary_glyph_name(ctx, &names, *g)))
             .collect();
         if !left.is_empty() {
-            let message = format!("{} gives no small cap for {} {case} letters: {}.", quoted(tag), left.len(), listing(&left));
+            let message = format!(
+                "{} gives no small cap for {} {case} {letters}: {}.",
+                quoted(tag),
+                left.len(),
+                listing(&left),
+                letters = glyphcraft_model::noun(left.len(), "letter", "letters")
+            );
             sink.push(Hit::new("missing-small-caps", message).place(feature_place("GSUB", tag)).data("letters", left.len() as f64));
         }
     }
@@ -927,7 +934,10 @@ pub(crate) fn gpos7(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
 pub(crate) fn cjk_spacing_features(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let cjk = cmap_mappings(&ctx.font, true).iter().filter(|(cp, _)| chars::is_cjk(*cp)).count();
     if cjk <= chars::MIN_CJK_GLYPHS {
-        sink.skip(format!("the font is not a CJK font: it maps {cjk} CJK characters"));
+        sink.skip(format!(
+            "the font is not a CJK font: it maps {cjk} {characters}",
+            characters = glyphcraft_model::noun(cjk, "CJK character", "CJK characters")
+        ));
         return;
     }
     let present: BTreeSet<[u8; 4]> = layouts(&ctx.font).iter().filter_map(|l| l.features.as_ref()).flat_map(feature_tags).collect();

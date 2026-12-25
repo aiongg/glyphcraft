@@ -1634,7 +1634,7 @@ mod tests {
         assert_eq!(bad.into_iter().collect::<Vec<_>>(), [name(2_990)]);
         assert!((count - 22..=count - 20).contains(&waiting), "one pass checks the glyphs in view and no more: {waiting} wait");
         let reason = cache.reason(&f, 1, &name(2_990)).unwrap();
-        assert_eq!(&*reason, "thin and black differ: 1 shapes against 2");
+        assert_eq!(&*reason, "thin and black differ: 1 shape against 2");
         assert!(cache.reason(&f, 1, &name(2_980)).is_none());
 
         let mut passes = 1;

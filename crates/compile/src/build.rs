@@ -388,8 +388,10 @@ fn truetype(
     let cubic = built.iter().filter(|b| b.cubic.is_some()).count();
     boxes.cubic = cubic > 0;
     if cubic > 0 {
-        warnings
-            .push(format!("{cubic} glyphs are written with cubic curves in glyf (glyphDataFormat 1), a draft of the format that few programs read"));
+        warnings.push(format!(
+            "{cubic} {glyphs} written with cubic curves in glyf (glyphDataFormat 1), a draft of the format that few programs read",
+            glyphs = glyphcraft_model::noun(cubic, "glyph is", "glyphs are")
+        ));
     }
     boxes.loc_format = match loca_format {
         LocaFormat::Short => 0,
