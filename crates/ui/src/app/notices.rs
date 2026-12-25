@@ -163,12 +163,8 @@ pub fn because(t: &Tongue, name: &str, reason: &str) -> String {
     t.words::<ReplyNoticeWords>().because.fill(&[("name", name), ("why", why(t, None, reason).as_str())])
 }
 
-/// The notice for `reply` of command `id` in English, or `None` when it has nothing to say.
-pub fn notice(id: &str, reply: &Value) -> Option<String> {
-    written(&Tongue::default(), None, id, reply).map(plain)
-}
-
-/// [`notice`] in English and in the language of `t`; `font` is the font the command ran on.
+/// The notice for `reply` of command `id` in English and in the language of `t`, or `None` when it has nothing to say; `font` is
+/// the font the command ran on.
 pub fn told(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Option<Told> {
     Told::of(t, |t| written(t, font, id, reply))
 }
@@ -179,7 +175,7 @@ fn freed(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     Some(of_command(t, id, t.words::<ReplyNoticeWords>().by_hand.as_str()))
 }
 
-/// [`notice`] in the language of `t`.
+/// The notice of [`told`] in the language of `t`.
 pub fn written(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Option<String> {
     // What a change says of other weights stands beside what it says of the parts it took out of their places.
     let skipped = skipped(t, font, id, reply).filter(|_| reports_skipped(id, reply));
@@ -368,8 +364,13 @@ mod tests {
     use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use super::notice;
+    use crate::app::tongue::Tongue;
     use crate::app::{APP, GlyphCraftApp, Msg};
+
+    /// The notice in English.
+    fn notice(id: &str, reply: &serde_json::Value) -> Option<String> {
+        super::told(&Tongue::default(), None, id, reply).map(|told| told.english)
+    }
 
     /// Match Masters names the glyphs it skipped, a dark palette its number and name, and an edit its first format
     /// warning; a reply with none of them says nothing.

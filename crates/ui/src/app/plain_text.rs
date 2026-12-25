@@ -196,12 +196,16 @@ pub fn status(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// Begins what a command says without its name in front: it tells what was not done.
+const SAYS_ITSELF: &str = "Nothing pasted.";
+
 fn status_of(text: &str) -> Cow<'_, str> {
     let (command, rest) = split(text);
     if names_no_command(rest) {
         return Cow::Borrowed(NOT_HERE);
     }
     match command {
+        Some(_) if rest.starts_with(SAYS_ITSELF) => named(rest),
         Some((_, label)) => Cow::Owned(format!("{label}: {}", named(rest))),
         None => named(rest),
     }
@@ -314,7 +318,7 @@ pub fn said(t: &Tongue, text: &str, font: Option<&Font>, called: fn(&str) -> Cow
             _ => return body(t, rest, font),
         },
     };
-    if names_no_command(why) {
+    if names_no_command(why) || (known.is_some() && why.starts_with(SAYS_ITSELF)) {
         return body(t, why, font);
     }
     if known.is_none() && !t.is_english() {
@@ -349,6 +353,8 @@ mod tests {
         assert_eq!(status("path.insertNodeAt: path.insertNodeAt: no"), "Insert Node at Coordinate: no");
         assert_eq!(message("path.insertNodeAt: the segment does not reach x = 5"), "the segment does not reach x = 5");
         assert_eq!(status("Saved: a.glyphs"), "Saved: a.glyphs");
+        let unpasted = "Nothing pasted. The copied glyph has no drawing in Regular.";
+        assert_eq!(status(&format!("edit.paste: {unpasted}")), unpasted);
         let nothing = "Mirror: nothing is chosen: choose glyphs first";
         assert_eq!(status(&format!("script.run: script.run: {nothing}")), nothing, "a macro has its own name");
     }

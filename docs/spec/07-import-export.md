@@ -365,7 +365,8 @@ GlyphCraft's clipboard (`edit.copy`, `edit.cut`, `edit.paste`):
   ascender). The suggested correction moves the pasted box's bottom left to the origin. Both
   are our choices; the dialog (`dialog.pastedOutlineBounds`) offers that move as `selection.move`
   on the pasted things, with the move in two fields the person can change.
-- A pasted anchor replaces the layer's anchor of the same name. Global guides go to the master.
+- A pasted anchor replaces the layer's anchor of the same name. Of a glyph that was copied whole, pasted as its drawing
+  (`intoGlyph`), a layer gets only the anchors it lacks. Global guides go to the master.
 
 ## 6. Projects
 

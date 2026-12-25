@@ -181,10 +181,14 @@ fn backwards_from_a_row_for_one_command() {
 #[test]
 fn english_is_the_text_itself() {
     let t = Tongue::default();
-    for text in ["path.makeArc: select a glyph first", "Saved: a.glyphs", "run `path.makeArc` first", "a.nope: unknown command", ""] {
+    let unpasted = "edit.paste: Nothing pasted. The copied glyph has no drawing in Regular.";
+    for text in ["path.makeArc: select a glyph first", "Saved: a.glyphs", "run `path.makeArc` first", "a.nope: unknown command", unpasted, ""] {
         assert_eq!(plain_text::said(&t, text, None, |head| head.into()), plain_text::status(text));
         assert_eq!(plain_text::refusal(&t, text, None), plain_text::message(text));
     }
+    // It says itself what was not done, so no command stands in front of it.
+    let t = tongue("de", "@msg\tNothing pasted. The copied glyph has no drawing in {master}.\tNichts eingesetzt. Die Glyphe ist in {master} leer.\n");
+    assert_eq!(plain_text::said(&t, unpasted, None, |head| head.into()), "Nichts eingesetzt. Die Glyphe ist in Regular leer.");
 }
 
 #[test]
