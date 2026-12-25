@@ -10,13 +10,14 @@ use std::collections::HashMap;
 
 use glyphcraft_model::alternates::has_range;
 use glyphcraft_model::axes::{design_spans, design_value};
-use glyphcraft_model::{Font, Layer};
+use glyphcraft_model::{Axes, Font, Layer};
 
 use crate::designspace::{AxisInfo, Designspace, same};
 use crate::sources::{is_inactive, is_outline_layer};
 
 /// The places of a font's masters, and the ends of its axes.
 pub struct Places {
+    axes: Axes,
     masters: HashMap<String, Vec<f64>>,
     spans: Vec<(f64, f64)>,
 }
@@ -51,7 +52,11 @@ impl Places {
             Ok(ds) => ds.axes().iter().map(AxisInfo::internal_span).collect(),
             Err(_) => design_spans(font),
         };
-        Places { masters: font.masters.iter().map(|m| (m.id.clone(), place(&m.location.in_order(&font.axes)))).collect(), spans }
+        Places {
+            axes: font.axes.clone(),
+            masters: font.masters.iter().map(|m| (m.id.clone(), place(&m.location.in_order(&font.axes)))).collect(),
+            spans,
+        }
     }
 
     /// The indices in `layers`, all of one glyph, of the intermediate layers among the `copied` ones that stand where
@@ -101,7 +106,7 @@ impl Places {
         let attrs = &layer.info.attrs;
         let main = layer.is_master_layer();
         let Some(master) = self.masters.get(&layer.master).filter(|_| main || is_outline_layer(layer)) else { return Vec::new() };
-        let stated = |i: usize| attrs.coordinates.get(i).copied().flatten().filter(|v| v.is_finite());
+        let stated = |i: usize| attrs.coordinates.at_place(&self.axes, i).filter(|v| v.is_finite());
         let at = || master.iter().enumerate().map(|(i, own)| if main { *own } else { stated(i).unwrap_or(*own) }).collect::<Vec<f64>>();
         let inactive = !main && is_inactive(layer);
         let mut out = Vec::new();
@@ -110,7 +115,7 @@ impl Places {
         }
         if has_range(layer) {
             let ends = |(i, (low, high)): (usize, &(f64, f64))| {
-                let rule = attrs.axis_rules.get(i).copied().unwrap_or_default();
+                let rule = attrs.axis_rules.at_place(&self.axes, i);
                 (rule.min.unwrap_or(*low), rule.max.unwrap_or(*high))
             };
             out.push(Stand { set: Some(self.spans.iter().enumerate().map(ends).collect()), at: at(), inactive });
@@ -124,7 +129,7 @@ impl Places {
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{AxisRule, Glyph, GlyphTable, PaletteEntry};
+    use glyphcraft_model::{AxisRule, Glyph, GlyphTable, PaletteEntry, PerAxis};
 
     use super::*;
     use crate::sources::GlyphSources;
@@ -133,8 +138,8 @@ mod tests {
     fn layer(master: &str, id: &str, at: &[Option<f64>], from: Option<f64>) -> Layer {
         let mut l = Layer::new(master, 500.0);
         l.id = id.into();
-        l.info.attrs.coordinates = at.to_vec();
-        l.info.attrs.axis_rules = from.map(|min| AxisRule { min: Some(min), max: None }).into_iter().collect();
+        l.info.attrs.coordinates = PerAxis::as_read(at.to_vec());
+        l.info.attrs.axis_rules = PerAxis::as_read(from.map(|min| AxisRule { min: Some(min), max: None }).into_iter().collect());
         l
     }
 

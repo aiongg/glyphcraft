@@ -54,7 +54,7 @@ impl Ids {
     fn number_axes(&mut self, font: &mut Font, before: Option<&Font>) {
         let given = self.axis;
         // A file can have values that belong to no axis: a new axis must not take their number and so their value.
-        font.axes.count_from(font.highest_axis_named());
+        font.axes.count_from(font.highest_axis_named(before).max(before.map_or(0, |before| before.axes.highest())));
         self.axis = self.axis.max(font.axes.highest());
         let Some(before) = before.filter(|before| !before.axes.shares(&font.axes)) else { return };
         let mut again = BTreeMap::new();

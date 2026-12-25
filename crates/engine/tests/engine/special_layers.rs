@@ -89,7 +89,7 @@ fn layers_set_intermediate_and_clear_intermediate() {
     let out = run(&mut s, "layers.setIntermediate", json!({"glyph": "e", "layer": "b", "coordinates": {"wght": 400}}));
     assert_eq!(out["label"], "{400}");
     assert_eq!(out["coordinates"], json!({"wght": 400.0}));
-    assert_eq!(e_layer(&s, "b").info.attrs.coordinates, vec![Some(400.0)]);
+    assert_eq!(e_layer(&s, "b").info.attrs.coordinates, PerAxis::as_read(vec![Some(400.0)]));
 
     let m = refused(&mut s, "layers.setIntermediate", json!({"glyph": "e", "layer": "b", "coordinates": {"wght": 2000}}));
     assert!(m.contains("outside the range"), "{m}");
@@ -244,7 +244,7 @@ fn layers_add_intermediate_draws_the_interpolation_and_changes_nothing_there() {
     assert_eq!((out["master"].as_str(), out["label"].as_str()), (Some("thin"), Some("{300}")), "the nearest master");
     let added = e_layer(&s, out["layer"].as_str().unwrap());
     assert_eq!((right_edge(&added), added.width), (right_edge(&before), before.width));
-    assert_eq!(added.info.attrs.coordinates, [Some(300.0)]);
+    assert_eq!(added.info.attrs.coordinates, PerAxis::as_read(vec![Some(300.0)]));
     assert!((right_edge(&at(&s, 300.0)) - right_edge(&before)).abs() < 1e-6, "nothing moves at the location");
     assert!((right_edge(&at(&s, 200.0)) - right_edge(&between)).abs() < 1.0, "nor between it and the master");
 

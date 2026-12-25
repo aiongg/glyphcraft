@@ -27,8 +27,8 @@
 //! Written from the GlyphsSDK format documents (Apache-2.0).
 
 use glyphcraft_model::{
-    Anchor, Annotation, AxisRule, Background, Extra, Guide, Hint, Image, LayerAttrs, LayerInfo, MAX_ANNOTATIONS, MAX_AXIS_VALUES, MAX_COORDINATE,
-    MAX_LAYER_GUIDES, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, MetricsKeys, PaletteEntry, Shape, SmartPole, Transform,
+    Anchor, Annotation, Axes, Axis, AxisRule, Background, Extra, Guide, Hint, Image, LayerAttrs, LayerInfo, MAX_ANNOTATIONS, MAX_AXIS_VALUES,
+    MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, MetricsKeys, PaletteEntry, PerAxis, Shape, SmartPole, Transform,
 };
 use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
@@ -211,17 +211,15 @@ fn read_attrs(v: &Value, version: u32) -> Option<LayerAttrs> {
         if items.is_empty() || items.len() > MAX_AXIS_VALUES {
             return None;
         }
-        a.coordinates = items
-            .iter()
-            .map(|i| if version >= 4 && i.as_str() == Some("-") { Some(None) } else { number_or_text(i).map(Some) })
-            .collect::<Option<_>>()?;
+        let read = |i: &Value| if version >= 4 && i.as_str() == Some("-") { Some(None) } else { number_or_text(i).map(Some) };
+        a.coordinates = PerAxis::as_read(items.iter().map(read).collect::<Option<_>>()?);
     }
     if let Some(r) = take(&mut d, "axisRules") {
         let items = &r.as_array()?.items;
         if items.is_empty() || items.len() > MAX_AXIS_VALUES {
             return None;
         }
-        a.axis_rules = items.iter().map(read_rule).collect::<Option<_>>()?;
+        a.axis_rules = PerAxis::as_read(items.iter().map(read_rule).collect::<Option<_>>()?);
     }
     if let Some(p) = take(&mut d, "colorPalette") {
         a.color_palette = Some(match &p {
@@ -250,17 +248,23 @@ fn read_attrs(v: &Value, version: u32) -> Option<LayerAttrs> {
     Some(a)
 }
 
-fn write_attrs(a: &LayerAttrs) -> Option<Value> {
+/// Nameless axes, as many as a layer that was just read has values for: they have the numbers it was read with.
+pub(crate) fn read_axes(a: &LayerAttrs) -> Axes {
+    std::iter::repeat_n(Axis::default(), a.coordinates.len().max(a.axis_rules.len())).collect()
+}
+
+fn write_attrs(a: &LayerAttrs, axes: &[Axis]) -> Option<Value> {
     let mut e: Vec<(Str, Value)> = Vec::new();
     if !a.coordinates.is_empty() {
-        let items = a.coordinates.iter().map(|c| match c {
+        let items = a.coordinates.in_order(axes);
+        let items = items.iter().map(|c| match c {
             Some(v) => num(*v, "coordinates").ok(),
             None => Some(string("-")),
         });
         e.push(("coordinates".into(), list(items.collect::<Option<_>>()?)));
     }
     if !a.axis_rules.is_empty() {
-        e.push(("axisRules".into(), list(a.axis_rules.iter().map(write_rule).collect::<Option<_>>()?)));
+        e.push(("axisRules".into(), list(a.axis_rules.in_order(axes).iter().map(write_rule).collect::<Option<_>>()?)));
     }
     match a.color_palette {
         Some(PaletteEntry::Index(i)) => e.push(("colorPalette".into(), int(i))),
@@ -323,10 +327,11 @@ pub(crate) fn v2_attrs(name: &str) -> LayerAttrs {
         && let Some(c) = inner.split(',').map(|p| p.trim().parse::<f64>().ok().filter(|f| in_range(*f)).map(Some)).collect::<Option<Vec<_>>>()
         && c.len() <= MAX_AXIS_VALUES
     {
-        a.coordinates = c;
+        a.coordinates = PerAxis::as_read(c);
     }
     if let Some((reverse, value)) = v2_bracket(name) {
-        a.axis_rules = vec![if reverse { AxisRule { min: None, max: Some(value) } } else { AxisRule { min: Some(value), max: None } }];
+        let rule = if reverse { AxisRule { min: None, max: Some(value) } } else { AxisRule { min: Some(value), max: None } };
+        a.axis_rules = PerAxis::as_read(vec![rule]);
     }
     let trimmed = name.trim();
     match trimmed {
@@ -725,7 +730,7 @@ pub(crate) fn take_layer_info(d: &mut Dict, version: u32, shapes: &Shapes) -> La
     if version == 2 {
         info.attrs = info.name.as_deref().map(v2_attrs).unwrap_or_default();
     } else {
-        info.attrs = take_same(d, "attr", version, |v| read_attrs(v, version), write_attrs).unwrap_or_default();
+        info.attrs = take_same(d, "attr", version, |v| read_attrs(v, version), |a| write_attrs(a, &read_axes(a))).unwrap_or_default();
         info.attrs.smart_poles = take_same(d, "partSelection", version, read_poles, |p: &Vec<SmartPole>| Some(write_poles(p))).unwrap_or_default();
     }
     info.vert_width = take_same(d, "vertWidth", version, number, |v| num(*v, "vertWidth").ok());
@@ -757,13 +762,13 @@ pub(crate) fn take_layer_info(d: &mut Dict, version: u32, shapes: &Shapes) -> La
 }
 
 /// The layer's data as entries of its dictionary.
-pub(crate) fn push_layer_info(e: &mut Vec<(Str, Value)>, info: &LayerInfo, version: u32, shapes: &Shapes, at: &str) -> Result<()> {
+pub(crate) fn push_layer_info(e: &mut Vec<(Str, Value)>, info: &LayerInfo, axes: &[Axis], version: u32, shapes: &Shapes, at: &str) -> Result<()> {
     if let Some(n) = info.name.as_deref().filter(|n| !n.is_empty()) {
         e.push(("name".into(), string(n)));
     }
     if version != 2 {
         if has_attr_keys(&info.attrs) {
-            e.push(("attr".into(), write_attrs(&info.attrs).ok_or_else(|| bad(at, "a layer attribute is not a finite number"))?));
+            e.push(("attr".into(), write_attrs(&info.attrs, axes).ok_or_else(|| bad(at, "a layer attribute is not a finite number"))?));
         }
         if !info.attrs.smart_poles.is_empty() {
             e.push(("partSelection".into(), write_poles(&info.attrs.smart_poles)));
@@ -833,7 +838,7 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         if n > 0 {
             out.push(format!("the layers' colours, rounded to 8 bits ({n})"));
         }
-        let dashes = layers().filter(|l| l.info.attrs.coordinates.iter().any(Option::is_none)).count();
+        let dashes = layers().filter(|l| l.info.attrs.coordinates.values().any(Option::is_none)).count();
         if dashes > 0 && version == 3 {
             out.push(format!("intermediate-layer coordinates that use the master's value ({dashes})"));
         }

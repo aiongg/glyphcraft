@@ -1327,7 +1327,7 @@ fn write_font(font: &Font, version: u32) -> Result<Dict> {
     }
     let metrics = lenient::metric_ids(&font.metrics);
     e.push(("fontMaster".into(), list(font.masters.iter().map(|m| write_master(m, &font.axes, &metrics, version)).collect::<Result<_>>()?)));
-    e.push(("glyphs".into(), list(font.glyphs.iter().map(|g| write_glyph(g, version).map(Value::Dict)).collect::<Result<_>>()?)));
+    e.push(("glyphs".into(), list(font.glyphs.iter().map(|g| write_glyph(g, &font.axes, version).map(Value::Dict)).collect::<Result<_>>()?)));
     let tables = [(ltr_key, &font.kerning.ltr), (Some("kerningRTL"), &font.kerning.rtl), (Some("kerningVertical"), &font.kerning.vertical)];
     for (key, table) in tables {
         if let Some(key) = key
@@ -1397,7 +1397,7 @@ fn write_master(m: &Master, axes: &[Axis], metrics: &[String], version: u32) -> 
 }
 
 /// One glyph's dictionary in format version 3 or 4.
-fn write_glyph(g: &Glyph, version: u32) -> Result<Dict> {
+fn write_glyph(g: &Glyph, axes: &[Axis], version: u32) -> Result<Dict> {
     kept::in_glyph(&g.name, || write_glyph_in(g, version))
 }
 
@@ -1417,11 +1417,11 @@ fn write_glyph_in(g: &Glyph, version: u32) -> Result<Dict> {
     }
     push_kern_groups(&mut e, &g.kern_groups, KERN_GROUP_KEYS);
     glyph::push_glyph_info(&mut e, &g.info, version);
-    e.push(("layers".into(), list(g.layers.iter().map(|l| write_layer(l, &at, version)).collect::<Result<_>>()?)));
+    e.push(("layers".into(), list(g.layers.iter().map(|l| write_layer(l, axes, &at, version)).collect::<Result<_>>()?)));
     Ok(finish(e, &without_key(&g.extra, "unicode", stale)))
 }
 
-fn write_layer(l: &Layer, at: &str, version: u32) -> Result<Value> {
+fn write_layer(l: &Layer, axes: &[Axis], at: &str, version: u32) -> Result<Value> {
     let at = format!("{at} layer `{}`", l.id);
     let mut e = vec![("layerId".into(), string(&l.id))];
     if l.id != l.master {
@@ -1429,7 +1429,7 @@ fn write_layer(l: &Layer, at: &str, version: u32) -> Result<Value> {
     }
     e.push(("width".into(), num(l.width, &at)?));
     push_shapes(&mut e, &l.shapes, &l.anchors, &at, version)?;
-    layer::push_layer_info(&mut e, &l.info, version, &SHAPES, &at)?;
+    layer::push_layer_info(&mut e, &l.info, axes, version, &SHAPES, &at)?;
     Ok(Value::Dict(finish(e, &l.extra)))
 }
 

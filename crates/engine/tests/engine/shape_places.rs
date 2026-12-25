@@ -628,10 +628,10 @@ fn intermediate_layers_take_part_and_alternates_do_not() {
         let mut glyph = font.glyph_mut("I").unwrap();
         let mut middle = glyph.layers[0].clone();
         middle.id = "middle".into();
-        middle.info.attrs.coordinates = vec![Some(500.0)];
+        middle.info.attrs.coordinates = glyphcraft_model::PerAxis::as_read(vec![Some(500.0)]);
         let mut other = glyph.layers[0].clone();
         other.id = "other".into();
-        other.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+        other.info.attrs.axis_rules = glyphcraft_model::PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
         glyph.layers.extend([middle, other]);
     }
     let mut s = Session::new();

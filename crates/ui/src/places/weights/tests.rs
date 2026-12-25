@@ -692,7 +692,7 @@ fn a_copy_of_a_master_leaves_a_letter_its_drawings_between() {
             for at in [500.0, 899.0] {
                 let mut between = bold.clone();
                 between.id = format!("between {at}");
-                between.info.attrs.coordinates = vec![Some(at)];
+                between.info.attrs.coordinates = PerAxis::as_read(vec![Some(at)]);
                 n.layers.push(between);
             }
             Ok(())

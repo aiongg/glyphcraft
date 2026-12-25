@@ -89,7 +89,7 @@ fn thin_bold() -> Session {
                 let mut brace = Layer::new("m02", 300.0);
                 brace.id = "brace-b".into();
                 brace.info.name = Some("{400}".into());
-                brace.info.attrs.coordinates = vec![Some(400.0)];
+                brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(400.0)]);
                 brace.shapes.push(Shape::Path(Path::rect(50.0, 0.0, 300.0, 500.0)));
                 g.layers.push(bold);
                 g.layers.push(brace);

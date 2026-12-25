@@ -675,8 +675,8 @@ mod tests {
             backup.id = "L2".into();
             let i = &mut *backup.info;
             i.name = Some("{550}".into());
-            i.attrs.coordinates = vec![Some(550.0), None];
-            i.attrs.axis_rules = vec![AxisRule { min: Some(100.0), max: None }];
+            i.attrs.coordinates = PerAxis::as_read(vec![Some(550.0), None]);
+            i.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(100.0), max: None }]);
             i.attrs.color_palette = Some(PaletteEntry::Foreground);
             i.attrs.smart_poles = vec![SmartPole { property: "Width".into(), top: true }];
             i.vert_width = Some(1000.0);

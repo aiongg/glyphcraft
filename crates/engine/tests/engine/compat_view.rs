@@ -106,7 +106,7 @@ fn an_alternate_set_lands_in_group_one() {
         if id == "m0" {
             let mut alt = layer("alt", vec![rect()]);
             alt.master = "m0".into();
-            alt.info.attrs.axis_rules = vec![AxisRule { min: Some(100.5), max: None }];
+            alt.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(100.5), max: None }]);
             out.push(alt);
         }
         out

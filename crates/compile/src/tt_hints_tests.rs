@@ -876,7 +876,7 @@ fn with_brace_layer() -> Font {
     let mut o = f.glyph_mut("o").unwrap();
     let mut brace = o.layers[0].clone();
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(150.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(150.0)]);
     let first = glyphcraft_hinting::tt_instructions(&brace).unwrap().into_iter().take(1).map(|(_, t)| t).collect::<Vec<_>>();
     set_tt_instructions(&mut brace, &first).unwrap();
     o.layers.push(brace);
@@ -926,7 +926,7 @@ fn an_instance_whose_paths_differ_from_the_main_master_warns_that_its_hints_stay
             let mut alt = glyphcraft_model::Layer::new(master, 600.0);
             alt.id = format!("{master}-alt");
             alt.shapes.push(Shape::Path(Path::rect(50.0, 0.0, 550.0, 500.0)));
-            alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(140.0), max: None }];
+            alt.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(140.0), max: None }]);
             o.layers.push(alt);
         }
     }

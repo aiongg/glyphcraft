@@ -558,7 +558,7 @@ mod tests {
         let mut alternate = glyphcraft_model::Layer::new("m01", 500.0);
         alternate.id = "alternate".into();
         alternate.info.name = Some("Regular [500]".into());
-        alternate.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(500.0), max: None }];
+        alternate.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(500.0), max: None }]);
         let mut g = after.glyph_mut("g0500").unwrap();
         g.export = false;
         g.layers.push(alternate);

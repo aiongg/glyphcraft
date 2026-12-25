@@ -224,7 +224,7 @@ fn a_variable_font_opens_into_masters_and_intermediate_layers() {
     let b = f.glyph("B").unwrap();
     assert_eq!(b.layers.len(), 4);
     let brace = &b.layers[3];
-    assert_eq!(brace.info.attrs.coordinates, vec![Some(550.0)]);
+    assert_eq!(brace.info.attrs.coordinates, PerAxis::as_read(vec![Some(550.0)]));
     // Equally near the default and the Bold master: the first, the default.
     assert_eq!(brace.master, "m01");
     assert_eq!(brace.width, 670.0);
@@ -694,7 +694,7 @@ fn kerning_that_peaks_between_the_masters_is_warned_about() {
     let mut h = Glyph::new("H");
     h.unicodes = vec![0x48];
     h.layers = vec![layer("thin", "thin", 100.0), layer("black", "black", 300.0), layer("thin", "h-500", 280.0)];
-    h.layers[2].info.attrs.coordinates = vec![Some(500.0)];
+    h.layers[2].info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     f.glyphs.push(h);
     let code = "pos A V (-50 wght=500:-20 wght=900:-100);";
     Arc::make_mut(&mut f.features).features.push(glyphcraft_model::Snippet { name: "kern".into(), code: code.into(), ..Default::default() });

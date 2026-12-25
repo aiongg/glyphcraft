@@ -259,7 +259,7 @@ fn hint_tt_autohint_glyph_hints_a_special_layer_and_leaves_the_master_layers() {
             l
         };
         let mut brace = layer("brace");
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         g.layers.push(brace);
         g.layers.push(layer("backup"));
         Ok(())
@@ -358,7 +358,7 @@ fn hint_tt_autohint_glyph_interpolates_zones_only_between_masters_that_state_as_
             let mut brace = Layer::new("m01", 300.0);
             brace.id = "brace".into();
             brace.shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 220.0, 650.0))];
-            brace.info.attrs.coordinates = vec![Some(500.0)];
+            brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
             font.glyph_mut("l")?.layers.push(brace);
             Ok(())
         })

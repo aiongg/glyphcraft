@@ -1060,7 +1060,7 @@ fn one_line_dictionaries_are_read_into_the_model_and_keep_their_layout() {
     assert_eq!(font.numbers.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["gap"]);
     assert!(font.extra.get(Family::Glyphs, "numbers").is_none(), "typed, not carried");
     let alternate = &font.glyph("A").unwrap().layers[1];
-    assert_eq!(alternate.info.attrs.axis_rules, [glyphcraft_model::AxisRule { min: Some(600.0), max: None }]);
+    assert_eq!(alternate.info.attrs.axis_rules, PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }]));
     assert_eq!(write(&font).unwrap(), text);
 
     // An edited value is written in the writer's layout.

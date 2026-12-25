@@ -25,7 +25,7 @@ fn window(linked: bool) -> TestApp {
             for at in [500.0, 650.0] {
                 let mut own = bold.clone();
                 own.id = format!("own {at}");
-                own.info.attrs.coordinates = vec![Some(at)];
+                own.info.attrs.coordinates = PerAxis::as_read(vec![Some(at)]);
                 n.layers.push(own);
             }
             n.layer_mut("m06").unwrap().shapes.clear();

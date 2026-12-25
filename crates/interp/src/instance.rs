@@ -2359,7 +2359,7 @@ mod tests {
     }
 
     fn with_rules(mut l: Layer, min: Option<f64>, max: Option<f64>) -> Layer {
-        l.info.attrs.axis_rules = vec![AxisRule { min, max }];
+        l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min, max }]);
         l
     }
 
@@ -2582,7 +2582,7 @@ mod tests {
     #[test]
     fn an_intermediate_layer_adds_a_source_and_a_third_master_narrows_the_span() {
         let mut brace = layer("thin", "brace", vec![rect(600.0)]);
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         let e = glyph("e", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)]), brace]);
         let font = two(&[500.0, 300.0], vec![e]);
         let at = |i: usize| rect_width(&instance_font(&font, i, &InterpOptions::default()).unwrap(), "e");
@@ -2715,10 +2715,10 @@ mod tests {
         // The normal shape has an intermediate layer at 700, inside the alternate range; the alternate shape, of two
         // paths, has one of its own at 800.
         let mut brace = layer("thin", "brace", vec![rect(5.0)]);
-        brace.info.attrs.coordinates = vec![Some(700.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(700.0)]);
         let pair = |w: f64| vec![rect(w), rect(10.0)];
         let mut both = with_rules(layer("thin", "both", pair(2000.0)), Some(600.0), None);
-        both.info.attrs.coordinates = vec![Some(800.0)];
+        both.info.attrs.coordinates = PerAxis::as_read(vec![Some(800.0)]);
         let g = glyph(
             "a",
             vec![
@@ -2740,7 +2740,7 @@ mod tests {
     #[test]
     fn a_glyph_that_does_not_export_never_fails_the_instance() {
         let mut brace = layer("thin", "brace", vec![rect(5.0)]);
-        brace.info.attrs.coordinates = vec![Some(900.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(900.0)]);
         let mut part = glyph("_part", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)]), brace]);
         part.export = false;
         let (out, notes) = instance_font_with_notes(&two(&[500.0], vec![part.clone()]), 0, &InterpOptions::default()).unwrap();

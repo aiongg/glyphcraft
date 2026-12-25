@@ -374,7 +374,7 @@ fn designspace_checks_find_shared_locations_and_extrapolated_instances() {
     let mut g = glyph("a", vec![shape(&rect(0.0, 0.0, 100.0, 100.0))], vec![shape(&rect(0.0, 0.0, 120.0, 100.0))]);
     let mut brace = layer("m01", vec![shape(&rect(0.0, 0.0, 110.0, 100.0))]);
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(400.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(400.0)]);
     g.layers.push(brace);
     font.glyphs.push(g);
     let r = run_source(&font, "check.variations.mastersShareLocation", &NoServices);

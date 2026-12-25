@@ -42,7 +42,7 @@ fn session() -> Session {
     f.masters = Arc::new(vec![master("thin", [100.0, 100.0]), master("black", [900.0, 100.0]), master("wide", [100.0, 200.0])]);
     f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0, 100.0]), ..Instance::default() }]);
     let mut brace = layer("thin", "brace", 280.0);
-    brace.info.attrs.coordinates = vec![Some(500.0), None];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0), None]);
     let mut e = Glyph::new("e");
     e.layers = vec![layer("thin", "thin", 100.0), layer("black", "black", 300.0), brace, layer("thin", "backup", 1.0)];
     f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e)]);

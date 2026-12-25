@@ -287,7 +287,7 @@ fn an_alternate_layer_of_the_main_master_brings_its_own_instructions() {
             alt.master = master.into();
             alt.shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 250.0, 700.0))];
             alt.info.hints.clear();
-            alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(150.0), max: None }];
+            alt.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(150.0), max: None }]);
             if master == "m01" {
                 set_tt_instructions(&mut alt, &[snap()]).unwrap();
             }

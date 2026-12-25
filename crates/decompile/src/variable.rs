@@ -987,7 +987,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
             layer.master = nearest.to_string();
             layer.info = LayerInfoBox::new(LayerInfo {
                 name: Some(format!("{{{}}}", design.iter().map(|v| fmt_number(*v)).collect::<Vec<_>>().join(", "))),
-                attrs: LayerAttrs { coordinates: design.into_iter().map(Some).collect(), ..Default::default() },
+                attrs: LayerAttrs { coordinates: PerAxis::as_read(design.into_iter().map(Some).collect()), ..Default::default() },
                 ..Default::default()
             });
             compatible &= structure(&layer.shapes) == base_structure;

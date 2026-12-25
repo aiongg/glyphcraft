@@ -196,7 +196,7 @@ fn correct_path_direction_always_says_something() {
         let mut glyph = font.glyph_mut("part").unwrap();
         let mut layer = glyph.layers[1].clone();
         (layer.id, layer.master) = ("other".into(), "m02".into());
-        layer.info.attrs.axis_rules = vec![glyphcraft_engine::model::AxisRule { min: Some(180.0), max: None }];
+        layer.info.attrs.axis_rules = glyphcraft_model::PerAxis::as_read(vec![glyphcraft_engine::model::AxisRule { min: Some(180.0), max: None }]);
         glyph.layers.push(layer);
     };
     let words = said_after(other, correct("part", "foreground")).0;

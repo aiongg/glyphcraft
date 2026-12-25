@@ -471,7 +471,7 @@ fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
     let ranged = || {
         ["thin", "black"].map(|m| {
             let mut l = layer(&format!("{m}-range"), m, pinned(), &[]);
-            l.info.attrs.axis_rules = vec![AxisRule { min: Some(700.0), max: None }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(700.0), max: None }]);
             l
         })
     };
@@ -493,7 +493,7 @@ fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
             f.add_glyph(name, vec![code], 600.0).unwrap();
         }
         let mut between = layer("between", "thin", rect(), &[("top", 320.0, 760.0)]);
-        between.info.attrs.coordinates = vec![Some(500.0)];
+        between.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         f.glyph_mut("A").unwrap().layers =
             vec![layer("thin", "thin", rect(), &[("top", 200.0, 700.0)]), layer("black", "black", rect(), &[("top", 300.0, 740.0)]), between];
         f.glyph_mut("Adieresis").unwrap().layers =

@@ -11,7 +11,11 @@ fn read(text: &str, version: u32) -> Layer {
 }
 
 fn write(l: &Layer, version: u32) -> String {
-    let v = if version == 2 { crate::v2::write_layer(l, "test").unwrap() } else { crate::write_layer(l, "test", version).unwrap() };
+    let v = if version == 2 {
+        crate::v2::write_layer(l, "test").unwrap()
+    } else {
+        crate::write_layer(l, &crate::layer::read_axes(&l.info.attrs), "test", version).unwrap()
+    };
     let mut out = String::new();
     openstep::write_value(&mut out, &v, crate::layer::dialect(version));
     out
@@ -224,7 +228,10 @@ fn version_4_images_are_shapes() {
         i.alpha = Some(40.0);
     }
     assert!(write(&edited, 4).contains("alpha = 40;"));
-    assert!(crate::v2::write_layer(&l, "test").is_err() && crate::write_layer(&l, "test", 3).is_err(), "earlier versions have no image shapes");
+    assert!(
+        crate::v2::write_layer(&l, "test").is_err() && crate::write_layer(&l, &crate::layer::read_axes(&l.info.attrs), "test", 3).is_err(),
+        "earlier versions have no image shapes"
+    );
 }
 
 #[test]

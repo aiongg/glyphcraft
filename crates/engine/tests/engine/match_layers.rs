@@ -48,7 +48,7 @@ fn session() -> Session {
     let master = |id: &str, w: f64| Master { id: id.into(), name: id.to_uppercase(), location: PerAxis::as_read(vec![w]), ..Master::default() };
     f.masters = Arc::new(vec![master("thin", 100.0), master("regular", 400.0), master("black", 900.0)]);
     let mut brace = layer("thin", "brace", drawing(240.0));
-    brace.info.attrs.coordinates = vec![Some(600.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(600.0)]);
     let mut a = Glyph::new("a");
     a.layers = vec![
         layer("thin", "thin", drawing(100.0)),

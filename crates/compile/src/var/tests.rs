@@ -81,7 +81,7 @@ fn two_masters() -> Font {
     ]);
     let mut brace = layer("thin", 450.0, vec![rect(250.0)]);
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let glyphs = vec![
         glyph("a", 0x61, vec![layer("thin", 300.0, vec![rect(100.0)]), layer("black", 500.0, vec![rect(300.0)])]),
         glyph("o", 0x6F, vec![layer("thin", 300.0, vec![bowl(200.0)]), layer("black", 700.0, vec![bowl(600.0)])]),
@@ -534,7 +534,7 @@ fn a_virtual_master_extends_an_axis_for_intermediate_layers() {
         let mut tall = b.layers[0].clone();
         tall.id = "tall".into();
         tall.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 800.0))];
-        tall.info.attrs.coordinates = vec![Some(100.0), Some(800.0)];
+        tall.info.attrs.coordinates = PerAxis::as_read(vec![Some(100.0), Some(800.0)]);
         b.layers.push(tall);
     }
     let v = build(&f, None);
@@ -551,7 +551,7 @@ fn with_alternates() -> Font {
     for (master, w) in [("thin", 150.0), ("black", 350.0)] {
         let mut alt = layer(master, if master == "thin" { 300.0 } else { 500.0 }, vec![rect(w)]);
         alt.id = format!("{master}-alt");
-        alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }];
+        alt.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }]);
         a.layers.push(alt);
     }
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
@@ -701,7 +701,7 @@ fn the_narrower_of_two_overlapping_ranges_applies_as_in_a_static_font() {
             for (master, w) in [("thin", 300.0), ("black", 700.0)] {
                 let mut alt = layer(master, w + 10.0 * n as f64, vec![bowl(w - 50.0)]);
                 alt.id = format!("{master}-alt{n}");
-                alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: *min, max: *max }];
+                alt.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: *min, max: *max }]);
                 o.layers.push(alt);
             }
         }
@@ -733,7 +733,7 @@ fn touching_alternate_ranges_switch_as_the_oracles_do() {
     for (master, w) in [("thin", 300.0), ("black", 700.0)] {
         let mut alt = layer(master, w, vec![bowl(w - 50.0)]);
         alt.id = format!("{master}-alt");
-        alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(300.0), max: Some(600.0) }];
+        alt.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(300.0), max: Some(600.0) }]);
         o.layers.push(alt);
     }
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
@@ -1226,8 +1226,8 @@ fn cff2_blends_the_hints_of_a_sparse_alternate_layer() {
     set_ps_hints(thin_alt, &[stem]).unwrap();
     let mut brace = layer("thin", 450.0, vec![rect(400.0)]);
     brace.id = "brace-alt".into();
-    brace.info.attrs.coordinates = vec![Some(750.0)];
-    brace.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(750.0)]);
+    brace.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }]);
     a.layers.push(brace);
     drop(a);
     let options = Options { subroutinize: Some(false), ..Options::default() };
@@ -1540,7 +1540,7 @@ fn vertical_font() -> Font {
     };
     let brace = |mut l: Layer| {
         l.id = "brace".into();
-        l.info.attrs.coordinates = vec![Some(500.0)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         l
     };
     let (thin, black) = (|| layer("thin", 600.0, vec![rect(500.0)]), || layer("black", 640.0, vec![rect(560.0)]));
@@ -2086,7 +2086,7 @@ fn brace_composites() -> Font {
     let brace = |width: f64, shapes: Vec<Shape>| {
         let mut l = layer("light", width, shapes);
         l.id = "brace".into();
-        l.info.attrs.coordinates = vec![Some(700.0)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(700.0)]);
         l
     };
     let at_x = |base: &str, x: f64| Shape::Component(Component::new(base, x, 0.0));
@@ -2166,7 +2166,7 @@ fn with_mixed() -> Font {
     let part = |dx: f64| Shape::Component(Component::new("a", dx, 0.0));
     let mut brace = layer("thin", 700.0, vec![Shape::Path(Path::rect(400.0, 0.0, 480.0, 100.0)), part(0.0)]);
     brace.id = "m-brace".into();
-    brace.info.attrs.coordinates = vec![Some(300.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(300.0)]);
     let own = |x: f64| Shape::Path(Path::rect(400.0, 0.0, x, 100.0));
     let composite = || Shape::Component(Component::new("m", 0.0, 0.0));
     let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
@@ -2517,7 +2517,7 @@ fn cff2_keeps_hundredths_at_every_source_on_a_grid_finer_than_a_unit() {
         let boxed = |x: f64| vec![Shape::Path(Path::rect(x, 0.0, x + 200.0, 700.0))];
         let mut brace = layer("thin", 450.0, boxed(xs[1]));
         brace.id = "brace".into();
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         let a = glyph("a", 0x61, vec![layer("thin", 300.0, boxed(xs[0])), layer("black", 500.0, boxed(xs[2])), brace]);
         f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(a)]);
         Arc::make_mut(&mut f.info).settings.grid_sub_division = subdivision;

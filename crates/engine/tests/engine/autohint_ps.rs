@@ -147,9 +147,9 @@ fn special_session() -> Session {
             l
         };
         let mut brace = layer("m01", "brace", 750.0);
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         let mut bracket = layer("m01", "bracket", 750.0);
-        bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(0.0), max: Some(300.0) }];
+        bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(0.0), max: Some(300.0) }]);
         g.layers.push(layer("m02", "m02", 800.0));
         g.layers.push(brace);
         g.layers.push(bracket);

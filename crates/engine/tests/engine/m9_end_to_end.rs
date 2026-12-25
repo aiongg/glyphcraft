@@ -672,7 +672,7 @@ fn nan_and_infinite_coordinates() {
                 let mut g = f.glyphs.get_mut("a").unwrap();
                 let mut brace = g.layers[0].clone();
                 brace.id = "brace".into();
-                brace.info.attrs.coordinates = vec![Some(coordinate)];
+                brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(coordinate)]);
                 g.layers.push(brace);
             }),
         );
@@ -683,7 +683,7 @@ fn nan_and_infinite_coordinates() {
             let mut g = f.glyphs.get_mut("a").unwrap();
             let mut alt = g.layers[0].clone();
             alt.id = "alt".into();
-            alt.info.attrs.axis_rules = vec![AxisRule { min: Some(f64::NAN), max: Some(f64::INFINITY) }];
+            alt.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(f64::NAN), max: Some(f64::INFINITY) }]);
             g.layers.push(alt);
         }),
     );
@@ -697,7 +697,8 @@ fn ten_thousand_overlapping_alternate_ranges() {
         for i in 0..10_000 {
             let mut alt = masters[i % 2].clone();
             alt.id = format!("alt{i}");
-            alt.info.attrs.axis_rules = vec![AxisRule { min: Some(f64::from(i as u32 % 7)), max: Some(8.0 + f64::from(i as u32 % 5)) }];
+            alt.info.attrs.axis_rules =
+                PerAxis::as_read(vec![AxisRule { min: Some(f64::from(i as u32 % 7)), max: Some(8.0 + f64::from(i as u32 % 5)) }]);
             g.layers.push(alt);
         }
     });
@@ -707,7 +708,7 @@ fn ten_thousand_overlapping_alternate_ranges() {
         let mut g = f.glyphs.get_mut("a").unwrap();
         let mut alt = g.layers[0].clone();
         alt.id = "alt".into();
-        alt.info.attrs.axis_rules = vec![AxisRule { min: Some(1.0), max: None }; 1_000];
+        alt.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(1.0), max: None }; 1_000]);
         g.layers.push(alt);
     });
     probe_or_refused("a condition with 1,000 axes", built);

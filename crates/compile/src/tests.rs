@@ -488,7 +488,7 @@ fn a_linked_master_compiles_the_advances_of_the_master_it_follows() {
         let mut brace = a.layers[1].clone();
         brace.id = "brace".into();
         brace.width = 810.0;
-        brace.info.attrs.coordinates = vec![Some(150.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(150.0)]);
         a.layers.push(brace);
         drop(a);
         // O has no layer in the first master's place to follow: it keeps its own.

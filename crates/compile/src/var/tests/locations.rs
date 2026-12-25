@@ -12,7 +12,7 @@ use crate::var::reduce::{MAX_INTERMEDIATE_LOCATIONS, Reducer, WHOLE, places};
 fn brace(id: &str, wght: f64, width: f64, shapes: Vec<Shape>) -> Layer {
     let mut l = layer("thin", width, shapes);
     l.id = id.into();
-    l.info.attrs.coordinates = vec![Some(wght)];
+    l.info.attrs.coordinates = PerAxis::as_read(vec![Some(wght)]);
     l
 }
 

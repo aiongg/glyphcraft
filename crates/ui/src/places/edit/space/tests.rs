@@ -1093,7 +1093,7 @@ fn a_follower_in_an_alternate_range_gets_the_typed_number() {
             let mut glyph = font.glyph_mut(name)?;
             let mut layer = glyph.layer(&master).unwrap().clone();
             layer.id = format!("{name}-alt");
-            layer.info.attrs.axis_rules = vec![AxisRule { min: Some(400.0), max: None }];
+            layer.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(400.0), max: None }]);
             glyph.layers.push(layer);
         }
         Ok(())

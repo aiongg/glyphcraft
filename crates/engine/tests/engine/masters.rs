@@ -63,7 +63,7 @@ fn two_masters() -> Session {
                 let mut brace = Layer::new("m02", width);
                 brace.id = "brace-a".into();
                 brace.info.name = Some("{550}".into());
-                brace.info.attrs.coordinates = vec![Some(550.0)];
+                brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
                 g.layers.push(brace);
             }
         }
@@ -175,7 +175,7 @@ fn duplicate_copies_layers_alternate_layers_and_kerning_right_after_the_original
     s.edit("an alternate layer", |font| {
         let mut bracket = Layer::new("m02", 640.0);
         bracket.id = "bracket-a".into();
-        bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+        bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
         font.glyph_mut("a")?.layers.push(bracket);
         Ok(())
     })
@@ -221,7 +221,7 @@ fn others(bold: f64, brace: f64) -> Font {
         let mut a = font.glyph_mut("a")?;
         let layer = a.layers.iter_mut().find(|l| l.id == "brace-a").unwrap();
         layer.id = "brace-b".into();
-        layer.info.attrs.coordinates = vec![Some(brace)];
+        layer.info.attrs.coordinates = PerAxis::as_read(vec![Some(brace)]);
         Ok(())
     })
     .unwrap();
@@ -283,7 +283,7 @@ fn a_layer_at_500(s: &mut Session, id: &str) {
         let mut layer = a.layers.iter().find(|l| l.id == "brace-a").unwrap().clone();
         layer.id = id.into();
         layer.info.name = Some("{500}".into());
-        layer.info.attrs.coordinates = vec![Some(500.0)];
+        layer.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         a.layers.push(layer);
         Ok(())
     })
