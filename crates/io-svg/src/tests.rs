@@ -415,7 +415,7 @@ fn a_super_smooth_node_is_copied_as_it_is_drawn_and_shown_as_the_outline_has_it(
     let kind = |i: usize| {
         if i == 0 {
             NodeKind::Line
-        } else if i % 3 == 0 {
+        } else if i.is_multiple_of(3) {
             NodeKind::Curve
         } else {
             NodeKind::OffCurve
