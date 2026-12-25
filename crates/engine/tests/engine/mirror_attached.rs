@@ -9,7 +9,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_model::attach::{cap_hint, fit_layer};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint, corner_hint};
 use glyphcraft_model::guide_data::Link;
-use glyphcraft_model::{Font, Layer, Node, NodeKind, Path, Shape, guide_data};
+use glyphcraft_model::{Extra, Font, Image, Layer, Node, NodeKind, Path, Shape, Transform, guide_data};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -126,6 +126,28 @@ fn mirroring_twice_restores_the_attachments_and_the_references() {
         }
         run(&mut s, "transform.mirrorHorizontal", json!({"glyph": "I"}));
         assert_eq!((layer(&s, "I").shapes.clone(), corners(&s, "I"), linked(&s), stem(&mut s)), before, "at once: {at_once}");
+    }
+}
+
+#[test]
+fn mirroring_the_image_alone_and_back_leaves_the_links() {
+    let mut s = session();
+    run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 1]], "corner": "_corner.odd"}));
+    let guide = run(&mut s, "guide.addGlobal", json!({"x": 200, "angle": 90}))["guide"].clone();
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "I", "guides": [guide]}));
+    s.edit("image", |f| {
+        let layer = f.glyph_mut("I")?.layer_mut("m01").map(|l| {
+            l.info.image = Some(Image { path: None, transform: Transform::default(), crop: None, alpha: None, locked: false, extra: Extra::new() });
+        });
+        assert!(layer.is_some());
+        Ok(())
+    })
+    .unwrap();
+    let links = |s: &Session| guide_data::links(&s.font().unwrap().masters[0].guides[0]).iter().map(|l| l.node).collect::<Vec<_>>();
+    let before = (layer(&s, "I").shapes.clone(), links(&s));
+    for _ in 0..2 {
+        run(&mut s, "transform.mirrorHorizontal", json!({"glyph": "I", "image": true}));
+        assert_eq!((layer(&s, "I").shapes.clone(), links(&s)), before);
     }
 }
 
