@@ -11,7 +11,8 @@
 //! - A corner shape is drawn for the left foot of a stem. The right foot and the left head are its mirror image, and the
 //!   shape is mirrored there. The alignment goes by the corner alone: the shape turns with the level edge, so a serif stands
 //!   flat under a leaning stem.
-//! - Components are ink: a stem that a component's arm joins has no free corner there. Only the glyph's own nodes take a shape.
+//! - Components are ink: a stem that a component's arm joins has no free corner there. Only the glyph's own nodes take a shape,
+//!   and each corner is tested for ink on every layer that takes part.
 //! - A place is free when the shape was hung and fitted there on every layer. The command leaves the hints of the same
 //!   try ([`Planner::hung`]).
 //! - A shape drawn for the right foot goes only where it need not be mirrored ([`mirrored`]).
@@ -27,7 +28,7 @@ use glyphcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
 use glyphcraft_model::{Font, Glyph, Hint, Layer, MAX_LAYER_HINTS, Master, Shape, glyph_props, metric};
-use glyphcraft_pathops::stem_ends::{EndCorner, EndOptions, NoEnd, Seat, seat, stem_ends};
+use glyphcraft_pathops::stem_ends::{EndCorner, EndOptions, Fill, NoEnd, Seat, seat, stem_ends};
 use glyphcraft_pathops::{Contour, PathOpError};
 use serde_json::{Value, json};
 
@@ -56,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Find Places for Shape",
         [],
         None,
-        "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\" (default both; corner shapes only), glyphs?: [names] (default: every glyph that has paths of its own and whose name does not start with _), layer?: master id (default: every master), source?: name} finds where the corner glyph (_corner.) or cap glyph (_cap.) `shape` fits: the ends of straight stems at that height, in every master, with the nodes at their corners. Baseline and descender mean the lower ends of stems, the others the upper ones; an end counts within 1 percent of the em around the line and its overshoot. A corner shape goes onto one corner, a cap onto both corners of an end with nothing beside it. `group` says what `glyph.addShape` makes of the glyph: included (a place is free or has the shape, and the glyph is a letter, or of the category and case of `source` when that is given), otherGlyphs (the same in a glyph of another kind), otherShape (another shape sits at each place), ownDrawing (a serif or a cut corner is drawn at each place) or notPossible, with `why` and `reason`. `state` of a place: free, has, otherShape, ownDrawing or no. A place counts when one master has it, and is `no` when its nodes make no corner in another one, which `layer` then names. `mirrored`: a corner shape is mirrored there. `add` counts the places that are free. `skipped`: layers that are left alone, being built differently from the glyph's first drawn master (`why`: empty, start, shapes) or an alternate for a part of the range (`why`: alternate). `detail` says more where the shape cannot be fitted (`why`: unfitted). A run past the work limit ends early: `stopped` is the glyph it stopped at → {shape, height, glyphs: [{glyph, group, why?, reason?, add: count, places: [{nodes: [[shape, node]], side: \"left\" | \"right\" | \"both\", mirrored: bool, state, why?, reason?, detail?, layer?, width: number, layers: [{layer, at: [[x, y]]}]}], skipped: [{layer, why, reason}]}], stopped: name | null}",
+        "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\" (default both; corner shapes only), glyphs?: [names] (default: every glyph that has paths of its own and whose name does not start with _), layer?: master id (default: every master), source?: name} finds where the corner glyph (_corner.) or cap glyph (_cap.) `shape` fits: the ends of straight stems at that height, in every master, with the nodes at their corners. Baseline and descender mean the lower ends of stems, the others the upper ones; an end counts within 1 percent of the em around the line and its overshoot. A corner shape goes onto one corner, a cap onto both corners of an end with nothing beside it. `group` says what `glyph.addShape` makes of the glyph: included (a place is free or has the shape, and the glyph is a letter, or of the category and case of `source` when that is given), otherGlyphs (the same in a glyph of another kind), otherShape (another shape sits at each place), ownDrawing (a serif or a cut corner is drawn at each place) or notPossible, with `why` and `reason`. `state` of a place: free, has, otherShape, ownDrawing or no. A place counts when one master has it, and is `no` when its nodes make no corner in another one, which `layer` then names. `mirrored`: a corner shape is mirrored there. `add` counts the places that are free. `skipped`: layers that are left alone, being built differently from the glyph's first drawn master (`why`: empty, start, shapes) or an alternate for a part of the range (`why`: alternate). `why` is unfitted where the shape cannot be fitted, or would push out another one that hangs on the layer; `detail` says more. A run past the work limit ends early: `stopped` is the glyph it stopped at → {shape, height, glyphs: [{glyph, group, why?, reason?, add: count, places: [{nodes: [[shape, node]], side: \"left\" | \"right\" | \"both\", mirrored: bool, state, why?, reason?, detail?, layer?, width: number, layers: [{layer, at: [[x, y]]}]}], skipped: [{layer, why, reason}]}], stopped: name | null}",
         has_doc,
         shape_places
     )]
@@ -155,17 +156,17 @@ impl<'a> Wanted<'a> {
 pub(super) enum Why {
     /// Nothing of its own is drawn.
     Empty,
-    /// Its drawing cannot be read.
-    Damaged,
-    /// It has open paths only.
-    Open,
     /// It is made of other glyphs.
     Parts,
     /// It is the shape.
     Itself,
     NoHeight,
-    TooComplex,
     End(NoEnd),
+    /// It has open paths only.
+    Open,
+    TooComplex,
+    /// Its drawing cannot be read.
+    Damaged,
     /// The stem has an end, but no corner on the side asked for; for a cap, a crossbar begins there.
     Side,
     /// A node lies between the two corners a cap needs.
@@ -292,6 +293,11 @@ pub(super) struct Place {
     width: f64,
     /// Where the corners lie, in each layer that takes part.
     seats: Vec<(String, Vec<Point>)>,
+    /// The other corner of the same stem end: its path and node.
+    partner: Option<(usize, usize)>,
+    /// The layers where the level edge has no room for a shape on this corner and one on the partner, and whether a corner
+    /// shape sits on the partner there.
+    crowded: Vec<(String, bool)>,
 }
 
 /// What a glyph has for the shape.
@@ -518,10 +524,15 @@ struct Drawing<'f> {
     layer: &'f Layer,
     contours: Vec<Contour>,
     paths: Vec<usize>,
+    /// The contours and, after them, what the components draw that touch them; `None` without such a component.
+    whole: Option<Vec<Contour>>,
+    /// The ink of all of it, or why it cannot be read.
+    fill: std::result::Result<Fill, Why>,
 }
 
 impl<'f> Drawing<'f> {
-    fn of(layer: &'f Layer) -> Drawing<'f> {
+    /// `None` once the budget is spent.
+    fn of(font: &Font, layer: &'f Layer, work: &mut usize) -> Option<Drawing<'f>> {
         let (mut contours, mut paths) = (Vec::new(), Vec::new());
         for (i, shape) in layer.shapes.iter().enumerate() {
             if let Shape::Path(path) = shape
@@ -532,7 +543,26 @@ impl<'f> Drawing<'f> {
                 paths.push(i);
             }
         }
-        Drawing { layer, contours, paths }
+        let nodes = |list: &[Contour]| list.iter().fold(1usize, |n, c| n.saturating_add(c.nodes.len()));
+        if !spend(work, nodes(&contours)) {
+            return None;
+        }
+        let composed = !contours.is_empty() && layer.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
+        let whole = composed.then(|| with_parts(font, layer, &contours, work)).flatten();
+        let drawn = whole.as_deref().unwrap_or(&contours);
+        if *work == 0 || !spend(work, nodes(drawn)) {
+            return None;
+        }
+        let fill = Fill::of(drawn).map_err(|e| unread(&e));
+        Some(Drawing { layer, contours, paths, whole, fill })
+    }
+}
+
+/// Why a drawing that the path operations refuse takes no shape.
+fn unread(e: &PathOpError) -> Why {
+    match e {
+        PathOpError::TooManyNodes(_) | PathOpError::TooManySegments(_) | PathOpError::TooManyContours(_) => Why::TooComplex,
+        _ => Why::Damaged,
     }
 }
 
@@ -621,9 +651,9 @@ impl<'f> Planner<'f> {
     fn look_at(&self, glyph: &Glyph, own: &Layer, work: &mut usize) -> Found {
         let (layers, skipped) = self.layers(glyph, own);
         let ids: Vec<String> = layers.iter().map(|l| l.id.clone()).collect();
-        let drawings: Vec<Drawing<'_>> = layers.iter().map(|l| Drawing::of(l)).collect();
-        let nodes = drawings.iter().flat_map(|d| &d.contours).fold(0usize, |n, c| n.saturating_add(c.nodes.len()));
-        let (mut spots, missed) = if spend(work, nodes) { self.spots(glyph, &drawings, work) } else { (Vec::new(), None) };
+        let drawings: Option<Vec<Drawing<'_>>> = layers.iter().map(|l| Drawing::of(self.font, l, work)).collect();
+        let Some(drawings) = drawings else { return Found::none(Why::TooComplex) };
+        let (mut spots, missed) = self.spots(glyph, &drawings, work);
         let across = |spot: &Spot| {
             let corner = spot.corners.first()?;
             let node = drawings.first()?.contours.get(corner.contour)?.nodes.get(corner.node)?;
@@ -635,6 +665,7 @@ impl<'f> Planner<'f> {
             let Some(place) = self.place(spot, &drawings, work) else { break };
             places.push(place);
         }
+        share_edges(&mut places);
         self.try_on(&layers, &mut places, work);
         let is = |wanted: State| places.iter().any(|p| p.state == wanted);
         let group = if is(State::Free) || is(State::Has) {
@@ -661,6 +692,31 @@ impl<'f> Planner<'f> {
         (out, new)
     }
 
+    /// What fails on `tried`, which is `layer` with new hints from `first` on: the new ones, counted from there, and `None` for
+    /// the layer as a whole or for an old one that fitted without them.
+    pub fn unfitted(&self, layer: &Layer, tried: &Layer, first: usize) -> Vec<(Option<usize>, String)> {
+        let failed = match attach::fit_layer(self.font, tried) {
+            Err(e) => return vec![(None, e.to_string())],
+            Ok(fit) => fit.map(|fit| fit.failed).unwrap_or_default(),
+        };
+        let mut before: Option<Vec<&Hint>> = None;
+        let mut out = Vec::new();
+        for f in failed {
+            if let Some(new) = f.hint.checked_sub(first) {
+                out.push((Some(new), f.message));
+                continue;
+            }
+            let failing = before.get_or_insert_with(|| {
+                let fit = attach::fit_layer(self.font, layer).ok().flatten();
+                fit.iter().flat_map(|fit| &fit.failed).filter_map(|f| layer.info.hints.get(f.hint)).collect()
+            });
+            if !tried.info.hints.get(f.hint).is_some_and(|hint| failing.contains(&hint)) {
+                out.push((None, format!("it would push out the {} `{}`: {}", f.kind, f.glyph, f.message)));
+            }
+        }
+        out
+    }
+
     /// Hangs the shape at the free places, then also where another one gives way, and marks each place where that fails.
     fn try_on(&self, layers: &[&Layer], places: &mut [Place], work: &mut usize) {
         for (replace, judged) in [(false, State::Free), (true, State::OtherShape)] {
@@ -671,7 +727,9 @@ impl<'f> Planner<'f> {
             for layer in layers {
                 let (tried, new) = self.hung(layer, places, replace);
                 let nodes = layer.shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).fold(1, usize::saturating_add);
-                if !spend(work, nodes.saturating_mul(tried.info.hints.len()).saturating_mul(FIT_WORK)) {
+                // Fitted twice where an old hint fails, once with and once without the new ones.
+                let hints = tried.info.hints.len().saturating_add(layer.info.hints.len());
+                if !spend(work, nodes.saturating_mul(hints).saturating_mul(FIT_WORK)) {
                     return;
                 }
                 let all =
@@ -681,12 +739,11 @@ impl<'f> Planner<'f> {
                     continue;
                 }
                 let first = tried.info.hints.len().saturating_sub(new.len());
-                match attach::fit_layer(self.font, &tried) {
-                    Err(e) => failed.extend(all(Why::Unfitted, Some(e.to_string()))),
-                    Ok(fit) => failed.extend(fit.into_iter().flat_map(|fit| fit.failed).filter_map(|f| {
-                        let place = new.get(f.hint.checked_sub(first)?)?;
-                        Some((*place, Why::Unfitted, layer.id.as_str(), Some(f.message)))
-                    })),
+                for (hint, message) in self.unfitted(layer, &tried, first) {
+                    match hint {
+                        Some(hint) => failed.extend(new.get(hint).map(|&i| (i, Why::Unfitted, layer.id.as_str(), Some(message)))),
+                        None => failed.extend(all(Why::Unfitted, Some(message))),
+                    }
                 }
             }
             for (i, why, layer, detail) in failed {
@@ -757,9 +814,7 @@ impl<'f> Planner<'f> {
                 missed = missed.max(Some(Why::Open));
                 continue;
             }
-            let composed = drawing.layer.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
-            let whole = composed.then(|| with_parts(self.font, drawing.layer, &drawing.contours)).flatten();
-            let contours = whole.as_deref().unwrap_or(&drawing.contours);
+            let contours = drawing.whole.as_deref().unwrap_or(&drawing.contours);
             if !spend(work, contours.iter().fold(1, |n, c| n.saturating_add(c.nodes.len()))) {
                 break;
             }
@@ -768,8 +823,7 @@ impl<'f> Planner<'f> {
             let ends = match stem_ends(contours, &options, work) {
                 Ok(ends) => ends,
                 Err(e) => {
-                    let large = matches!(e, PathOpError::TooManyNodes(_) | PathOpError::TooManySegments(_) | PathOpError::TooManyContours(_));
-                    missed = missed.max(Some(if large { Why::TooComplex } else { Why::Damaged }));
+                    missed = missed.max(Some(unread(&e)));
                     continue;
                 }
             };
@@ -795,14 +849,18 @@ impl<'f> Planner<'f> {
                     }
                 }
                 if found.is_empty() {
-                    missed = missed.max(Some(Why::Side));
+                    missed = missed.max(Some(end.lacks.map_or(Why::Side, Why::End)));
                 }
                 for spot in found {
                     let place = |s: &Spot| s.corners.iter().map(|c| (c.contour, c.node, c.leaves)).collect::<Vec<_>>();
                     match spots.iter_mut().find(|s| place(s) == place(&spot)) {
-                        // One that is drawn in one master only is no plain corner.
-                        Some(known) if known.corners.iter().all(|c| c.drawn.is_none()) => known.corners = spot.corners,
-                        Some(_) => {}
+                        Some(known) => {
+                            // One that is drawn in one master only is no plain corner.
+                            if known.corners.iter().all(|c| c.drawn.is_none()) {
+                                known.corners = spot.corners;
+                            }
+                            known.partner = known.partner.or(spot.partner);
+                        }
                         None => spots.push(spot),
                     }
                 }
@@ -832,14 +890,20 @@ impl<'f> Planner<'f> {
             detail: None,
             width: spot.width,
             seats: Vec::new(),
+            partner: spot.partner.and_then(|p| Some((*own.paths.get(p.contour)?, p.node))),
+            crowded: Vec::new(),
         };
         let mut problem = None;
         for drawing in drawings {
             if !spend(work, len.saturating_mul(spot.corners.len()).saturating_add(drawing.layer.info.hints.len())) {
                 return None;
             }
-            match self.seats(spot, drawing) {
-                Ok(points) => place.seats.push((drawing.layer.id.clone(), points)),
+            match self.seats(spot, drawing, work)? {
+                Ok(seated) => {
+                    let id = || drawing.layer.id.clone();
+                    place.seats.push((id(), seated.at));
+                    place.crowded.extend(seated.crowded.map(|held| (id(), held)));
+                }
                 Err(why) => problem = problem.or(Some((why, drawing.layer.id.clone()))),
             }
         }
@@ -858,41 +922,83 @@ impl<'f> Planner<'f> {
         Some(place)
     }
 
-    /// Where the corners of `spot` lie on one layer, or why the shape does not fit there.
-    fn seats(&self, spot: &Spot, drawing: &Drawing<'_>) -> std::result::Result<Vec<Point>, Why> {
+    /// Where the corners of `spot` lie on one layer, or why the shape does not fit there, each corner looked at as if the
+    /// shape came to no other. `None` once the budget is spent.
+    fn seats(&self, spot: &Spot, drawing: &Drawing<'_>, work: &mut usize) -> Option<std::result::Result<Seated, Why>> {
         let head = self.wanted.height.head();
         let mut seats: Vec<Seat> = Vec::new();
         for corner in &spot.corners {
-            let contour = drawing.contours.get(corner.contour).ok_or(Why::End(NoEnd::NoStem))?;
-            let locked = drawing.paths.get(corner.contour).and_then(|i| drawing.layer.shapes.get(*i));
-            if matches!(locked, Some(Shape::Path(path)) if path.info.locked) {
-                return Err(Why::LockedPath);
+            let seat = match corner_seat(drawing, corner, head) {
+                Ok(seat) => seat,
+                Err(why) => return Some(Err(why)),
+            };
+            if corner.drawn.is_none() {
+                match &drawing.fill {
+                    Err(why) => return Some(Err(*why)),
+                    Ok(fill) if !fill.is_open(&seat, head, work)? => return Some(Err(Why::End(NoEnd::Joined))),
+                    Ok(_) => {}
+                }
             }
-            seats.push(seat(contour, corner, head).map_err(Why::End)?);
+            seats.push(seat);
         }
+        Some(self.room(spot, drawing, &seats))
+    }
+
+    /// Whether the shape has room on the corners of `spot`, which lie at `seats` on this layer.
+    fn room(&self, spot: &Spot, drawing: &Drawing<'_>, seats: &[Seat]) -> std::result::Result<Seated, Why> {
+        let mut out = Seated { at: seats.iter().map(|s| s.at).collect(), crowded: None };
         let size = self.sizes.get(&drawing.layer.master).copied().flatten().ok_or(Why::NoShape)?;
         let plain = spot.corners.iter().all(|c| c.drawn.is_none());
-        match (self.wanted.kind, seats.as_slice(), spot.corners.as_slice()) {
+        match (self.wanted.kind, seats, spot.corners.as_slice()) {
             (Kind::Cap, [first, _], [_, second]) if plain && first.next != second.node => return Err(Why::Between),
             (Kind::Corner, [own], [corner]) => {
                 mirrored(size.for_right, corner.leaves)?;
                 if !plain {
-                    return Ok(vec![own.at]);
+                    return Ok(out);
                 }
                 let scale = self.uses.get(&drawing.layer.master).map_or(Vec2::new(1.0, 1.0), |u| u.scale);
-                // The shapes on both corners share the level edge.
-                let shared = spot.partner.is_some_and(|p| {
-                    let gets = self.wanted.left && self.wanted.right && p.drawn.is_none();
-                    p.contour == corner.contour && own.next == p.node && (gets || holds_corner(drawing, corner.contour, p.node))
-                });
-                let edge = size.edge * scale.x * if shared { 2.0 } else { 1.0 };
+                let edge = size.edge * scale.x;
                 if own.side + SHORT_SLACK < size.side * scale.y || own.edge + SHORT_SLACK < edge {
                     return Err(Why::Short);
+                }
+                // The shapes on both corners share the level edge.
+                let partner = spot.partner.filter(|p| p.contour == corner.contour && own.next == p.node);
+                if own.edge + SHORT_SLACK < edge * 2.0 {
+                    out.crowded = partner.map(|p| holds_corner(drawing, p.contour, p.node));
                 }
             }
             _ => {}
         }
-        Ok(seats.iter().map(|s| s.at).collect())
+        Ok(out)
+    }
+}
+
+/// How the corners of a place lie on one layer.
+struct Seated {
+    at: Vec<Point>,
+    /// The level edge is too short for a shape on the other corner of the end as well: whether a corner shape sits there.
+    crowded: Option<bool>,
+}
+
+fn corner_seat(drawing: &Drawing<'_>, corner: &EndCorner, head: bool) -> std::result::Result<Seat, Why> {
+    let contour = drawing.contours.get(corner.contour).ok_or(Why::End(NoEnd::NoStem))?;
+    let locked = drawing.paths.get(corner.contour).and_then(|i| drawing.layer.shapes.get(*i));
+    if matches!(locked, Some(Shape::Path(path)) if path.info.locked) {
+        return Err(Why::LockedPath);
+    }
+    seat(contour, corner, head).map_err(Why::End)
+}
+
+/// Refuses the places whose level edge is too short for the shape and for the one that the other corner of the end has or gets.
+/// A corner that gets none takes no room.
+fn share_edges(places: &mut [Place]) {
+    let gets = |p: &&Place| matches!(p.state, State::Free | State::Has | State::OtherShape);
+    let taking: Vec<(usize, usize)> = places.iter().filter(gets).filter_map(|p| Some((p.path, *p.nodes.first()?))).collect();
+    for place in places.iter_mut().filter(|p| matches!(p.state, State::Free | State::OtherShape)) {
+        let shared = place.partner.is_some_and(|p| taking.contains(&p));
+        if let Some((layer, _)) = place.crowded.iter().find(|(_, held)| *held || shared) {
+            place.state = State::No(Why::Short, Some(layer.clone()));
+        }
     }
 }
 

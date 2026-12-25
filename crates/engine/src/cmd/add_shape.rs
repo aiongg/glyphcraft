@@ -3,10 +3,10 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_model::{Font, Hint, attach};
+use glyphcraft_model::{Font, Hint};
 use serde_json::{Value, json};
 
-use super::shape_places::{Found, Group, MAX_PLACES_WORK, Planner, State, Wanted};
+use super::shape_places::{Found, Group, MAX_PLACES_WORK, Place, Planner, State, Wanted};
 use super::*;
 use crate::params::Params;
 
@@ -77,34 +77,31 @@ fn change(font: &Font, glyph: &str, found: &Found, planner: &Planner<'_>, replac
             continue;
         }
         let first_new = fitted.info.hints.len().saturating_sub(new.len());
-        let fit = attach::fit_layer(font, &fitted).map_err(|e| e.to_string())?;
-        if let Some(failed) = fit.and_then(|fit| fit.failed.into_iter().find(|f| f.hint >= first_new)) {
-            return Err(failed.message);
+        if let Some((_, message)) = planner.unfitted(layer, &fitted, first_new).into_iter().next() {
+            return Err(message);
         }
         out.layers.push((id.clone(), std::mem::take(&mut fitted.info.hints)));
     }
     Ok((out, count))
 }
 
-/// The entry of a glyph that stays as it is: why its first place without the shape has none.
+/// The entry of a glyph that stays as it is: what its first place without the shape says, or where none is possible the first
+/// one with the reason of the glyph.
 fn kept(glyph: &str, found: &Found, replace: bool) -> Value {
-    if let Group::NotPossible(why) = found.group {
-        let detail = found.places.iter().find_map(|p| p.detail.as_deref());
-        let mut out = json!({"glyph": glyph, "why": why.word(), "reason": why.reason()});
-        if let (Some(detail), Some(o)) = (detail, out.as_object_mut()) {
-            o.insert("detail".into(), json!(detail));
-        }
-        return out;
-    }
-    match found.places.iter().find_map(|p| p.left(glyph, replace)) {
-        Some(mut entry) => {
+    let speaks = |p: &&Place| match (found.group, &p.state) {
+        (Group::NotPossible(why), State::No(of_place, _)) => *of_place == why,
+        _ => true,
+    };
+    match (found.places.iter().filter(speaks).find_map(|p| p.left(glyph, replace)), found.group) {
+        (Some(mut entry), _) => {
             if let Some(o) = entry.as_object_mut() {
                 o.remove("nodes");
                 o.remove("side");
             }
             entry
         }
-        None => json!({"glyph": glyph, "why": "has", "reason": "It has the shape already"}),
+        (None, Group::NotPossible(why)) => json!({"glyph": glyph, "why": why.word(), "reason": why.reason()}),
+        (None, _) => json!({"glyph": glyph, "why": "has", "reason": "It has the shape already"}),
     }
 }
 
