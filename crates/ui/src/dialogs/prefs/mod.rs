@@ -197,8 +197,9 @@ impl StackDialog for PrefsDialog {
         let margin = Env::of(ui).tokens.space.pad.roomy;
         let PrefsDialog { model, local, outbox, asked, .. } = self;
         let mut press = None;
-        // An Escape during a drag is the drag's, also where craft hands it to the dialog.
-        let dragged = rows::drags(local.drag.as_ref());
+        // Until the button comes up an Escape is the drag's, also where craft hands it to the dialog: one that follows the
+        // Escape that gave the drag up changes nothing.
+        let dragged = held(ui, local);
         // A scrolling body gets a room taller than the window, with the foot below what shows: the parts that can be
         // long scroll by themselves.
         let dialog = windows::listing(ui, "settings", SIZE)(dialog).overlay(|overlay| overlay.body_scroll(false).min_size(LEAST));
@@ -236,6 +237,11 @@ impl StackDialog for PrefsDialog {
             _ => DialogResult::Cancel,
         })
     }
+}
+
+/// Whether a drag goes on or a mouse button is still down after one.
+fn held(ui: &Ui, local: &Local) -> bool {
+    local.drag.is_some() || ui.input(|i| i.pointer.any_down())
 }
 
 /// Ends the drag that goes on, if one does, with the settings as they were before it.
@@ -338,16 +344,16 @@ fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narro
 
 /// The search field, with its own Escape, Down and Enter.
 fn search(ui: &mut Ui, at: Rect, local: &mut Local, w: &PrefsWords) {
-    let (held, empty) = (local.find_held, local.find.is_empty());
+    let (had_keys, empty) = (local.find_held, local.find.is_empty());
     let text = Text::new(w.find.as_str(), None).icon(Icon::Find).placeholder(w.find.as_str()).limit(MAX_FIND);
     let typed = text.take(local.take_find).live(ui, at, &mut local.find);
     local.find_held = typed.has_focus;
     local.take_find &= !typed.has_focus;
-    if !held {
+    if !had_keys {
         return;
     }
     // The field may have the keyboard while a slider or a number is dragged, and an Escape then is the drag's.
-    if local.drag.is_none() && !keys::escape_places(ui.ctx()).is_empty() {
+    if !held(ui, local) && !keys::escape_places(ui.ctx()).is_empty() {
         // The field puts back what it had when the keyboard came to it, which is not what Escape is for here.
         local.find.clear();
         local.cancel = empty;

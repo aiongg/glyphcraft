@@ -436,7 +436,11 @@ fn escape_gives_up_a_drag_and_not_the_window() {
             }
             t.frames(2);
             assert_ne!(*t.app.session.settings().stored(), before, "{name}, {role}: the drag acts at once");
-            t.frame_with(vec![key_press(Key::Escape, Modifiers::NONE)]);
+            // A second Escape while the button is still down is the drag's too.
+            for _ in 0..2 {
+                t.frame_with(vec![key_press(Key::Escape, Modifiers::NONE)]);
+                t.frames(1);
+            }
             let to = from - vec2(40.0, 0.0);
             t.frame_with(vec![Event::PointerMoved(to)]);
             t.frame_with(vec![press(to, false)]);
