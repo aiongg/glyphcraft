@@ -383,8 +383,8 @@ panel opens the Kerning Table, the list of the window with panels: it alone has 
   shapes allow, and *Pairs* has what the group is kerned with, its exceptions, and a field for every value.
   Delete Group, Join Groups and Groups from Shapes are dialogs (`Kern::group_dialogs`). Each asks the engine what would
   become of the font (`apply: false`) and changes nothing before its button is pressed. Groups from Shapes and the similar
-  glyphs under Members compare letters and figures of every script and the joined forms of Arabic letters
-  (`reading::has_own_shape`).
+  glyphs under Members compare letters and figures of every script and the joined forms of Arabic letters. A letter made of another
+  one is among them if it is no accented form of that one, as ø of o and a stroke (`reading::has_own_shape`).
 - *Collisions* (`sheet.rs`) draws pairs with their gaps, the closest first and those that touch in red. It looks at every
   pair of the line in use, at the held pair with all glyphs of both groups, or at every kerned pair of the font with all
   glyphs of their groups. Two letters whose groups are kerned well can still collide when one has an accent; this is where

@@ -42,3 +42,9 @@ pub(super) fn originals(font: &Font, candidates: &[Candidate], side: GroupSide) 
     let is_original = |i: &usize| found.get(*i) == Some(&None);
     found.iter().map(|one| one.filter(is_original)).collect()
 }
+
+/// Where each of `steps`, from one place to the next, ends.
+pub(super) fn ends(steps: &[Option<usize>]) -> Vec<Option<usize>> {
+    let next = |i: &usize| steps.get(*i).copied().flatten();
+    steps.iter().map(|first| std::iter::successors(*first, next).take(MAX_COMPONENT_DEPTH).last()).collect()
+}
