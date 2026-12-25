@@ -621,7 +621,7 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
             let mut copy = font.instances.get(k).cloned().ok_or_else(|| p.bad(format!("there is no instance #{k}")))?;
             // An id names one entry.
             copy.id = None;
-            let name = copy_name(target::instance_name(&copy), &mut taken, &mut numbers);
+            let name = copy_name(target::instance_name(&copy), MAX_FIELD_BYTES, &mut taken, &mut numbers);
             set_copy_name(&mut copy, name);
             unlink_copy(&mut copy);
             warnings.extend(warn::style_name(font, &copy));
@@ -676,12 +676,12 @@ fn shares_file(original: &Instance, copy: &Instance) -> bool {
     same(postscript(original), postscript(copy)) || same(param(original, "fileName"), param(copy, "fileName"))
 }
 
-/// The first of `name copy`, `name copy 2`… that no entry has; `numbers` holds where to go on for
-/// a name already copied.
-fn copy_name(name: &str, taken: &mut HashSet<String>, numbers: &mut HashMap<String, usize>) -> String {
+/// The first of `name copy`, `name copy 2`… that is not in `taken`, at most `limit` bytes long; `numbers` holds where to go on
+/// for a name already copied.
+pub(super) fn copy_name(name: &str, limit: usize, taken: &mut HashSet<String>, numbers: &mut HashMap<String, usize>) -> String {
     let name = if name.is_empty() { DEFAULT_STYLE_NAME } else { name };
-    // Room for the suffix within the field limit.
-    let mut end = name.len().min(MAX_FIELD_BYTES.saturating_sub(32));
+    // Room for the suffix within the limit.
+    let mut end = name.len().min(limit.saturating_sub(32));
     while !name.is_char_boundary(end) {
         end = end.saturating_sub(1);
     }
