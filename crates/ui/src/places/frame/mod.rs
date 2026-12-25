@@ -112,6 +112,7 @@ craft::ui::words! {
         in_masters: "glyphcraftFrame.inMasters" = "Open in Masters";
         /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
         style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
+        style_unpoled: template "glyphcraftFrame.styleUnpoled" = "{style} is unavailable: {part} has no drawings for its properties in {masters}";
         /// `{place}` is a place, or several with commas.
         too_large: template "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }

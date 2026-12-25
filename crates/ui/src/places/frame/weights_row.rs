@@ -379,10 +379,10 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         if let Some(part) = &blocked {
             let why = match &told {
                 Some(told) => Env::of(ui).words::<MissingWords>().style(&Env::of(ui).words::<PartWords>(), &called, told, &view.doc),
-                None => {
+                None => unpoled(&frame, &view.doc, &called, part).unwrap_or_else(|| {
                     let whose = whose.and_then(|id| view.doc.font.master(id).ok()).map_or_else(|| view.doc.show(part), |master| master.name.clone());
                     frame.style_missing.fill(&[("style", called.as_str()), ("master", whose.as_str())])
-                }
+                }),
             };
             response = response.on_hover_text(why);
             around(&clip, cell, Stroke::new(1.0, look.edge));
@@ -539,6 +539,16 @@ fn animate(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, led: bool) -> Option<T
     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(FRAME));
     let (low, high) = axis.scale.ends();
     Some(To { axis: Some(axis.scale.axis), v: low + (high - low) * along.unwrap_or(sweep.from), drag: true })
+}
+
+/// The tooltip of a style that cannot be calculated since a smart part of `glyph` has no drawings for its properties in
+/// some masters: the part and those masters. `None` where that is not the reason.
+fn unpoled(words: &FrameWords, doc: &Doc, style: &str, glyph: &str) -> Option<String> {
+    let glyph = doc.font.glyph(glyph)?;
+    let (part, lacking) = glyphcraft_model::smart::parts_without_poles(&doc.font, glyph).into_iter().next()?;
+    let masters: Vec<&str> = lacking.iter().filter_map(|id| doc.font.master(id).ok()).map(|master| master.name.as_str()).collect();
+    let part = doc.show(part);
+    Some(words.style_unpoled.fill(&[("style", style), ("part", &part), ("masters", &masters.join(", "))]))
 }
 
 #[cfg(test)]
