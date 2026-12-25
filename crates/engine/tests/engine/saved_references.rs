@@ -59,7 +59,7 @@ fn letter() -> Session {
         // A file counts the start node last: this is node 2.
         layer.info.hints.push(CornerHint::new("_corner.serif", 2, 1).to_hint());
         drop(g);
-        let line = MetricLine { metric: 0, zone: false };
+        let line = MetricLine { metric: 2, zone: false };
         guide_data::set_line_links(&mut Arc::make_mut(&mut font.masters)[0], &[(line, Link::global("A", 0, 1))]).unwrap();
         Ok(())
     })
@@ -515,11 +515,18 @@ fn what_another_program_did_to_the_file_leaves_everything_on_its_node() {
 
 /// The letter was drawn anew here with the same number for everything, and got more that names its nodes; nobody changed the file. With
 /// all of it or the outline alone taken from there, what the file has too names what it names there, also where the masters of the file
-/// have other ids. What only the document has loses its nodes.
+/// have other ids, or a metric was removed here and the file, saved since, counts the others anew. What only the document has loses its
+/// nodes.
 #[test]
 fn a_letter_taken_back_from_the_file_names_what_it_names_there() {
-    for (all, other_ids) in [(true, false), (false, false), (true, true), (false, true)] {
+    let cases = [(true, false, false), (false, false, false), (true, true, false), (false, true, false), (true, false, true), (false, false, true)];
+    for (all, other_ids, metric_removed) in cases {
         let (dir, path, mut s) = saved("same");
+        if metric_removed {
+            run(&mut s, "font.metrics.remove", json!({"metric": 0}));
+            run(&mut s, "file.save", json!({}));
+            assert_eq!(held(&mut s), ALL);
+        }
         let local = run(&mut s, "guide.add", json!({"glyph": "A", "x": 300, "angle": 90}))["guide"].clone();
         run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [local], "nodes": [[2, 0]]}));
         let global = run(&mut s, "guide.addGlobal", json!({"x": 200, "angle": 90}))["guide"].clone();
@@ -560,7 +567,7 @@ fn a_letter_taken_back_from_the_file_names_what_it_names_there() {
         if !all {
             expected.push("stored B");
         }
-        assert_eq!(held(&mut s), expected, "everything taken: {all}, other ids: {other_ids}");
+        assert_eq!(held(&mut s), expected, "everything taken: {all}, other ids: {other_ids}, metric removed: {metric_removed}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -588,7 +595,7 @@ fn what_a_program_left_as_it_was_follows_the_nodes() {
         .edit("leave", |font| {
             font.glyph_mut("A")?.info.user_data = selections;
             let master = &mut Arc::make_mut(&mut font.masters)[0];
-            guide_data::set_line_links(master, &[(MetricLine { metric: 0, zone: false }, Link::global("A", 0, 1))]).unwrap();
+            guide_data::set_line_links(master, &[(MetricLine { metric: 2, zone: false }, Link::global("A", 0, 1))]).unwrap();
             let mut plain = master.guides[0].clone();
             guide_data::set_links(&mut plain, &[]).unwrap();
             guide_data::set_links(&mut master.guides[0], &[Link::global("A", 2, 3)]).unwrap();

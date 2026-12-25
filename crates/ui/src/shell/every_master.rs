@@ -55,8 +55,10 @@ const PASTE: &str = "edit.paste";
 /// Runs a command on the master in use alone.
 pub const ONLY: &str = "glyph.inThisMasterOnly";
 
-/// This one finds the masters that match itself, and names the others in its reply.
+/// These find the masters that match themselves, and name the others in their reply ([`makes_part`]).
 const FROM_SELECTION: &str = "glyph.componentFromSelection";
+const CORNER_FROM_SELECTION: &str = "cornerComponent.fromSelection";
+const CAP_FROM_SELECTION: &str = "capComponent.fromSelection";
 
 /// What a tool does to a path that is there goes to all masters at once: one that lacked the node would no longer match.
 const AT_ONCE: &[&str] = &["path.addNodesAtLine", "path.convertNodes", "path.convertSegmentToCurve", "path.insertNode"];
@@ -160,6 +162,8 @@ craft::ui::words! {
         composite: "glyphcraftEveryMaster.composite" = "Composite created";
         component: "glyphcraftEveryMaster.component" = "Component added";
         made: "glyphcraftEveryMaster.made" = "Component made";
+        corner_made: "glyphcraftEveryMaster.cornerMade" = "Corner shape made";
+        cap_made: "glyphcraftEveryMaster.capMade" = "Stroke end made";
         replaced: "glyphcraftEveryMaster.replaced" = "Component replaced";
         decomposed: "glyphcraftEveryMaster.decomposed" = "Glyph decomposed";
         part_decomposed: "glyphcraftEveryMaster.partDecomposed" = "Component decomposed";
@@ -333,6 +337,9 @@ pub fn only_name_drawn(t: &Tongue, master: &str) -> String {
 
 /// `label`, a name of [`only_name`] or any other of a command `id`, in the language of `t`.
 pub fn label_drawn(t: &Tongue, id: &str, label: &str) -> String {
+    if id == crate::places::make::MAKE {
+        return crate::places::make::label_drawn(t, label);
+    }
     let words = EveryMasterWords::english();
     let master = words.only.as_str().split_once("{master}").filter(|_| id == ONLY);
     match master.and_then(|(before, after)| label.strip_prefix(before)?.strip_suffix(after)) {
@@ -565,6 +572,8 @@ fn done(t: &Tongue, id: &str, label: &str) -> String {
         "glyph.createComposite" => &words.composite,
         "glyph.addComponent" => &words.component,
         FROM_SELECTION => &words.made,
+        CORNER_FROM_SELECTION => &words.corner_made,
+        CAP_FROM_SELECTION => &words.cap_made,
         "component.setBaseGlyph" => &words.replaced,
         "glyph.decomposeGlyph" => &words.decomposed,
         "component.decompose" => &words.part_decomposed,
@@ -591,6 +600,11 @@ fn done(t: &Tongue, id: &str, label: &str) -> String {
     done.as_str().to_string()
 }
 
+/// Whether the command `id` makes a shared part of what is drawn.
+fn makes_part(id: &str) -> bool {
+    matches!(id, FROM_SELECTION | CORNER_FROM_SELECTION | CAP_FROM_SELECTION)
+}
+
 /// The command `id` as the window calls it, in the language of `t`, without a "…".
 fn called(t: &Tongue, id: &str, label: &str) -> String {
     t.command(id, crate::app::names::label(id, label).trim_end_matches('…')).into_owned()
@@ -600,7 +614,7 @@ fn called(t: &Tongue, id: &str, label: &str) -> String {
 fn first_building(command: &CommandRef) -> Option<(&str, &Map<String, Value>, &'static str)> {
     let sketch = |params: &Map<String, Value>| params.get("side").and_then(Value::as_str) == Some("background");
     let (id, params) =
-        steps(command).into_iter().find(|(id, params)| !sketch(params) && (*id == FROM_SELECTION || *id == REPEAT || goes(id, params).is_some()))?;
+        steps(command).into_iter().find(|(id, params)| !sketch(params) && (makes_part(id) || *id == REPEAT || goes(id, params).is_some()))?;
     Some((id, params, glyphcraft_engine::find_command(id)?.label))
 }
 
@@ -761,7 +775,7 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
         return Some(Told::new(said, Some((button, runs))));
     }
     let list = |key: &str| reply.get(key).and_then(Value::as_array).into_iter().flatten();
-    if id != FROM_SELECTION {
+    if !makes_part(id) {
         reply.get("apart")?;
     }
     let master = |entry: &Value| entry.get("layer").and_then(Value::as_str).filter(|id| name(id).is_some()).map(str::to_string);
@@ -775,7 +789,7 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
     let moved = |glyph: &str, id: &str| layer_at(before, glyph, id) != layer_at(font, glyph, id);
     masters.extend(names.iter().filter(|glyph| moved(glyph, own)).find_map(|glyph| drawn(glyph, own)));
     let left_alone = || list("skipped").filter_map(master).count();
-    let count = if id == FROM_SELECTION { total.saturating_sub(left_alone()) } else { masters.len() };
+    let count = if makes_part(id) { total.saturating_sub(left_alone()) } else { masters.len() };
     let (digits, of) = (t.count(count), t.count(total));
     let put = |text: &str, more: &[(&str, &str)]| {
         let mut values = vec![("done", done.as_str()), ("count", digits.as_str()), ("total", of.as_str())];
@@ -789,7 +803,7 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
     let left_out = left_out.map(|glyph| (*glyph).to_string()).collect();
     // The layers that changed, by name, when they are of one master at most: the one in use before the others and a master
     // before a layer between them.
-    let only = (id != FROM_SELECTION && count < 2).then(|| {
+    let only = (!makes_part(id) && count < 2).then(|| {
         let layers =
             names.iter().filter_map(|glyph| Some((*glyph, font.glyph(glyph)?))).flat_map(|(glyph, g)| g.layers.iter().map(move |l| (glyph, l)));
         let mut changed: Vec<&Layer> = layers.filter(|(glyph, layer)| moved(glyph, &layer.id)).map(|(_, layer)| layer).collect();
@@ -820,7 +834,7 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
     }
     let filled = filled(t, font, own, reply);
     // The row over the axes says already that they don't match.
-    let left = || list("skipped").filter(|_| !quiet).filter(|entry| id == FROM_SELECTION || entry.get("why").is_some());
+    let left = || list("skipped").filter(|_| !quiet).filter(|entry| makes_part(id) || entry.get("why").is_some());
     if let Some(left) = left().find(|entry| is_unsure(entry)).or_else(|| left().next()) {
         let of_master = || left.get("layer").and_then(Value::as_str).and_then(name);
         let who = &left.get("name").and_then(Value::as_str).map(str::to_string).or_else(of_master).unwrap_or_default();
@@ -976,7 +990,7 @@ fn several(
     (id, done, first): (&str, &str, Option<String>),
     (glyphs, mut out, locks): (usize, BTreeSet<String>, Option<&Found<'_>>),
 ) -> Option<Told> {
-    if glyphs < 2 || id == FROM_SELECTION {
+    if glyphs < 2 || makes_part(id) {
         return None;
     }
     let words = t.words::<EveryMasterWords>();

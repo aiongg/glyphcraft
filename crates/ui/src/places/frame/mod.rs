@@ -1213,6 +1213,7 @@ fn bring(app: &mut GlyphCraftApp, about: &About) -> bool {
 
 /// One pass of the window. The state is taken out of the app for it, so places can be lent both.
 fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
+    super::make::tend(app, ui.ctx());
     let Some(mut places) = app.places.take() else { return };
     app.view.between = places.between();
     let begun = timing::clock();

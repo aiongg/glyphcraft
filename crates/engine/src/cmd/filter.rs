@@ -233,8 +233,7 @@ fn master_data(font: &Font) -> HashMap<String, MasterData> {
         .map(|m| {
             let stems = |horizontal: bool| -> Vec<f64> {
                 font.stems
-                    .iter()
-                    .zip(&m.stem_values)
+                    .with(&m.stem_values)
                     .filter(|(def, value)| def.horizontal == horizontal && value.is_finite())
                     .map(|(_, value)| *value)
                     .collect()

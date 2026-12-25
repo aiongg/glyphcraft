@@ -195,13 +195,14 @@ fn the_font_knows_its_code_in_every_form_and_for_every_master() {
         std::fs::write(dir.join("lookups.fea"), "lookup N {\n  sub a by b;\n} N;\nfeature case {\n  lookup N;\n} case;\n").unwrap();
         let mut font = Font::new("Forms Sans");
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
-        font.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }]);
+        font.numbers = vec![NumberDef { name: "gap".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
-        (masters[0].location, masters[0].number_values) = (glyphcraft_model::PerAxis::as_read(vec![400.0]), vec![-100.0]);
+        (masters[0].location, masters[0].number_values) =
+            (glyphcraft_model::PerAxis::as_read(vec![400.0]), glyphcraft_model::Keyed::as_read(vec![-100.0]));
         for (id, place, gap) in [("m02", 550.0, 0.0), ("m03", 700.0, 100.0)] {
             let mut other = masters[0].clone();
             (other.id, other.name, other.location, other.number_values) =
-                (id.into(), id.into(), glyphcraft_model::PerAxis::as_read(vec![place]), vec![gap]);
+                (id.into(), id.into(), glyphcraft_model::PerAxis::as_read(vec![place]), glyphcraft_model::Keyed::as_read(vec![gap]));
             masters.push(other);
         }
         let masters: Vec<String> = masters.iter().map(|master| master.id.to_string()).collect();

@@ -31,6 +31,7 @@ pub mod info;
 pub mod kit;
 pub mod later;
 pub mod looks;
+pub mod make;
 pub mod marks;
 pub mod moved;
 pub mod proof;

@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::{
-    Font, Glyph, GlyphTable, Kerning, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Path, Shape, Source,
+    Defs, Font, Glyph, GlyphTable, Kerning, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Path, Shape, Source,
     SourceFormat, UPM_RANGE, metric,
 };
 use usvg::roxmltree::{self, Document, Node as XmlNode, ParsingOptions};
@@ -337,13 +337,14 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
     let values = [face_num("ascent"), face_num("cap-height"), face_num("x-height"), Some(0.0), face_num("descent")]
         .map(|v| MetricValue { pos: v.unwrap_or(0.0), over: 0.0 })
         .to_vec();
-    let defs = vec![
+    let metrics = Defs::from(vec![
         MetricDef::new(metric::ASCENDER),
         MetricDef::new(metric::CAP_HEIGHT),
         MetricDef::new(metric::X_HEIGHT),
         MetricDef::new(metric::BASELINE),
         MetricDef::new(metric::DESCENDER),
-    ];
+    ]);
+    let metric_values = metrics.at(values);
     let style = face.and_then(|f| attr(&f, "font-weight")).map_or("Regular", |w| match w.trim() {
         "bold" | "700" => "Bold",
         _ => "Regular",
@@ -355,10 +356,10 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
         version_major: 1,
         version_minor: 0,
         axes: Default::default(),
-        metrics: Arc::new(defs),
-        stems: Arc::default(),
-        numbers: Arc::default(),
-        masters: Arc::new(vec![Master { id: MASTER.into(), name: style.into(), metric_values: values, ..Default::default() }]),
+        metrics,
+        stems: Default::default(),
+        numbers: Default::default(),
+        masters: Arc::new(vec![Master { id: MASTER.into(), name: style.into(), metric_values, ..Default::default() }]),
         instances: Arc::default(),
         info: Arc::default(),
         glyphs: GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect()),
@@ -595,8 +596,8 @@ pub fn write_svg_font(font: &Font, master: &str) -> Result<String, SvgError> {
 pub fn write_svg_font_with(font: &Font, master: &str, options: &SvgFontOptions) -> Result<String, SvgError> {
     let m = font.masters.iter().find(|m| m.id == master).ok_or_else(|| SvgError::BadPath(format!("no master {master}")))?;
     let metric = |kind: &str| -> Option<f64> {
-        let i = font.metrics.iter().position(|d| d.kind == kind)?;
-        m.metric_values.get(i).map(|v| v.pos)
+        let def = font.metrics.iter().find(|d| d.kind == kind)?;
+        m.metric_values.on(def.id).map(|v| v.pos)
     };
     let mut out = String::new();
     if options.standalone {
