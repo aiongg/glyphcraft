@@ -117,6 +117,8 @@ fn a_contour_left_open_is_not_added_to_another_font() {
     call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
     call(&mut tools, &mut s, "edit.selection", json!({"glyph": "O"}));
     assert_eq!((shapes(&s, "H"), shapes(&s, "O")), (0, 0));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    assert_eq!(shapes(&s, "H"), 0);
 }
 
 #[test]
