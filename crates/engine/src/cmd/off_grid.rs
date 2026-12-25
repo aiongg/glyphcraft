@@ -37,6 +37,7 @@ const TAKES: &[&str] = &[
     "path.addNodesAtLine",
     "path.addPath",
     "path.addRectangle",
+    "path.alignNodesToExtremes",
     "path.alignSelection",
     "path.alignSelectionInAllMasters",
     "path.closeOpenPaths",

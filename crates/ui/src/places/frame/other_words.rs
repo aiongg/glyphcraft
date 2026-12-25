@@ -204,6 +204,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("path.setCurveTension", "tension, fit curve, curvature, superness"),
     ("path.harmonizeNodes", "g2, smooth curvature, green harmony, smooth nodes"),
     ("path.toggleSuperSmooth", "supersmooth, super-smooth node, star node, curvature continuity"),
+    ("path.alignNodesToExtremes", "extrema, extreme points, straighten handles, level handles"),
     ("path.harmonizeHandles", "balance handles, equalize handles, tunni"),
     ("path.convertToCubic", "postscript curves, bezier, to cubic"),
     ("path.convertToQuadratic", "truetype curves, to quadratic"),

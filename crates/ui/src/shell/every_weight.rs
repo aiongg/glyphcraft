@@ -85,6 +85,7 @@ const REPEATED: &[&str] = &[
     "glyph.transformMetrics",
     "path.addExtremes",
     "path.addInflections",
+    "path.alignNodesToExtremes",
     "path.closeOpenPaths",
     "path.collapsePoints",
     "path.connectNodes",

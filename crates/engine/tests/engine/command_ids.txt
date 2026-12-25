@@ -955,6 +955,7 @@ filter.changeXHeight
 path.setCurveTension
 path.harmonizeNodes
 path.harmonizeHandles
+path.alignNodesToExtremes
 path.selectTunniLines
 path.setNodeWidths
 path.makeInkTrap

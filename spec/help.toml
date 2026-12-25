@@ -169,6 +169,7 @@
 "path.setCurveTension" = "Sets how tight or loose the selected curves are."
 "path.harmonizeNodes" = "Moves smooth points so that the curve flows evenly through them."
 "path.harmonizeHandles" = "Changes handle lengths so that curves flow evenly through smooth points."
+"path.alignNodesToExtremes" = "Moves smooth points onto the furthest place of the curve beside them and makes their handles level or upright."
 "path.selectTunniLines" = "Shows where the handle lines of each curve meet and how long the handles are."
 "guide.makePowerGuide" = "Links points to a guide, so that moving the guide moves them too."
 "guide.addPowerGuides" = "Adds guides along the edges of stems, linked to the points that lie on them."
