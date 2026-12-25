@@ -89,9 +89,12 @@ fn open_report(s: &mut Session, p: &Value) -> Result<Value> {
             .ok_or_else(|| p.bad(format!("`document`: no open document has the id {id}")))?,
     };
     let kept = doc.ext::<OpenWarnings>();
-    let mut warnings: Vec<&str> = kept.map(|k| k.warnings.iter().map(|w| file_access::as_told(w, &k.reader)).collect()).unwrap_or_default();
-    // One sentence, however many there are of the person's.
-    warnings.dedup();
+    let warnings: Vec<&str> = match kept {
+        // One sentence, however many there are of somebody else's, and also when there are none.
+        Some(kept) if !kept.reader.tells_here() => vec![file_access::TO_THE_PERSON],
+        Some(kept) => kept.warnings.iter().map(String::as_str).collect(),
+        None => Vec::new(),
+    };
     Ok(json!({
         "document": doc.id,
         "title": doc.title,

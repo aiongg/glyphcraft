@@ -85,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{scope: 'font'|'master'|'instance', target?: id|name|index or targets?: [id|name|index] (one of them required below the font), keys?: [string], rows?: [{key: string, kind?: 'field'|'param', index?: integer}]} the Font Info rows of one target as clipboard text: every added field and custom parameter in stored order, the single rows `rows` names (index: which of the rows of that key and kind, from 0; with several targets each row comes from the first that holds it), or the rows `keys` name (built-in fields such as familyName and unitsPerEm too; a parameter name gives every parameter of that name) in that order → {rows: [{scope, kind: 'field'|'param', key, value, enabled}], json: string, text: string (property list in the source format's spelling)}",
             has_doc,
             copy_rows
-        ),
+        ).own_text(const { &["json", "text", "value"] }),
         cmd!(
             "font.info.pasteRows",
             "Paste Rows",
@@ -149,7 +149,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             settings_set
         ),
-        cmd!(query "font.note.get", "Get Font Note", [], None, "{} the font note (the Notes tab; never exported) → {text}", has_doc, note_get),
+        cmd!(query "font.note.get", "Get Font Note", [], None, "{} the font note (the Notes tab; never exported) → {text}", has_doc, note_get).own_text(const { &["text"] }),
         cmd!(
             "font.note.set",
             "Set Font Note",
@@ -158,7 +158,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{text: string (at most 4 MiB)} replace the font note, the text the note custom parameter holds in format version 2 files; never exported → {text}",
             has_doc,
             note_set
-        ),
+        ).own_text(const { &["text"] }),
     ]
 }
 

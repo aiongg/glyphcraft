@@ -480,8 +480,8 @@ pub struct PrintState {
     pub pages: Option<Pages>,
     /// Why there are no pages.
     pub error: Option<String>,
-    /// For whom the pages of `error` were made.
-    error_reader: Reader,
+    /// For whom `pages` were made, or `error` is.
+    made_for: Reader,
     /// Moves whenever the pages are made again.
     generation: u64,
     /// The job that makes the pages.
@@ -570,7 +570,7 @@ fn land(app: &mut GlyphCraftApp) {
 fn show(app: &mut GlyphCraftApp, made: Result<Pages, String>) {
     let st = &mut app.printing;
     st.generation = st.generation.wrapping_add(1);
-    st.error_reader = Reader::of(&st.scope);
+    st.made_for = Reader::of(&st.scope);
     (st.pages, st.error) = match made {
         Ok(pages) => (Some(pages), None),
         Err(e) => (None, Some(e)),
@@ -660,15 +660,27 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.printing;
     let pages = st.pages.as_ref();
-    let value = json!({
+    let mut value = json!({
         "open": st.open,
         "layout": st.setup.layout.name(),
         "glyphs": st.setup.glyphs.len(),
-        "making": st.making.is_some(),
-        "pages": pages.map_or(0, |p| p.count),
-        "font": pages.map(|p| p.font.as_str()),
-        "error": st.error.as_deref().map(|error| crate::control::as_told(error, &st.error_reader)),
     });
+    // How somebody else's pages came out tells of the files the font includes: nothing is said of them.
+    let own = |shown: bool, reader: &Reader| !shown || reader.tells_here();
+    let told = !st.open || own(st.pages.is_some() || st.error.is_some(), &st.made_for) && Reader::of(&st.scope).tells_here();
+    let made = if told {
+        json!({
+            "making": st.open && st.making.is_some(),
+            "pages": pages.map_or(0, |p| p.count),
+            "font": pages.map(|p| p.font.as_str()),
+            "error": st.error,
+        })
+    } else {
+        json!({"making": null, "pages": null, "font": null, "error": crate::control::TO_THE_PERSON})
+    };
+    if let (Value::Object(value), Value::Object(made)) = (&mut value, made) {
+        value.extend(made);
+    }
     state.insert("print".into(), value);
 }
 

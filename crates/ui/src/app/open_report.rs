@@ -8,7 +8,7 @@
 //! waits for an answer.
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::file_access::{Reader, as_told};
+use glyphcraft_engine::file_access::{Reader, TO_THE_PERSON};
 use serde_json::{Map, Value, json};
 
 use super::GlyphCraftApp;
@@ -55,12 +55,10 @@ impl OpenReports {
         Some((doc, self.warnings(doc)))
     }
 
-    /// The warnings of `doc` as this thread may know them: one sentence in place of somebody else's.
-    fn told(&self, doc: u64) -> Vec<&str> {
-        let report = self.reports.iter().find(|r| r.doc == doc);
-        let mut told: Vec<&str> = report.map(|r| r.warnings.iter().map(|w| as_told(w, &r.reader)).collect()).unwrap_or_default();
-        told.dedup();
-        told
+    /// Whether this thread may know what opening `doc` reported, also that it reported nothing. A document without a report
+    /// was not opened from a file.
+    fn tells(&self, doc: u64) -> bool {
+        self.reports.iter().find(|r| r.doc == doc).is_none_or(|r| r.reader.tells_here())
     }
 
     fn warnings(&self, doc: u64) -> &[String] {
@@ -132,6 +130,8 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     }
     if !show {
         app.view.open_report.close();
+    } else if !app.view.open_report.tells(doc) {
+        return Err(TO_THE_PERSON.into());
     } else if app.view.open_report.warnings(doc).is_empty() {
         return Err("opening this document gave no warnings".into());
     } else {
@@ -144,13 +144,19 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 /// `ui.inspect`'s `openReport`.
 pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let doc = app.session.active();
-    let warnings = doc.map(|d| app.view.open_report.told(d.id)).unwrap_or_default();
-    let state = json!({
-        "viewOnly": doc.is_some_and(|d| d.view_only()),
-        "warnings": warnings,
-        "notice": notice(app).is_some(),
-        "open": app.view.open_report.showing.is_some(),
-    });
+    let reports = &app.view.open_report;
+    let showing = reports.showing;
+    let state = if doc.map(|d| d.id).into_iter().chain(showing).all(|id| reports.tells(id)) {
+        json!({
+            "viewOnly": doc.is_some_and(|d| d.view_only()),
+            "warnings": doc.map(|d| reports.warnings(d.id)).unwrap_or_default(),
+            "notice": notice(app).is_some(),
+            "open": showing.is_some(),
+        })
+    } else {
+        // The same whether there are warnings or not.
+        json!({"viewOnly": doc.is_some_and(|d| d.view_only()), "warnings": [TO_THE_PERSON], "notice": false, "open": false})
+    };
     out.insert("openReport".into(), state);
 }
 

@@ -202,7 +202,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyphs?: [names] (default: every glyph)} every property the inspector, List View and Selection Info show, in glyph order. Each database-backed property has its value and its source: stored (set on the glyph), custom (a custom glyph data file), database, synthesised (from the name), default or none → {glyphs: [{name, unicodes: [hex], export, locked, color, tags, note, lastChange, metricsKeys, kernGroups, properties: {productionName, category, subCategory, case, direction, script, sortName, description: {value, source}}, dataUnicode, hasCustomInfo}]}",
             has_doc,
             get_info
-        )
+        ).own_text(const { &["note"] })
         .targets(GLYPHS),
         cmd!(
             query "glyph.copyGlyphNames",

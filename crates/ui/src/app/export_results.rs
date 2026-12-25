@@ -9,14 +9,13 @@
 use std::path::PathBuf;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::file_access::Reader;
+use glyphcraft_engine::file_access;
 use glyphcraft_engine::{DocState, EngineError};
 use serde_json::{Map, Value, json};
 
 use super::notices::{Told, counted, of_command};
 use super::tongue::Tongue;
 use super::{GlyphCraftApp, Msg};
-use crate::control::as_told;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::font_info_tabs::EntryKey;
 use crate::shell::params;
@@ -33,6 +32,9 @@ pub const MODULE: Module = Module { commands: COMMANDS, run };
 
 /// Why there is no list: said by the menu row, by Search and by the command.
 pub const NOTHING_YET: &str = "export a font from the File menu first";
+/// Why a request sees none of the person's.
+const NOT_YOURS: &str =
+    "the export results are for the person at the computer: a request confined to folders gets those of its own exports in the replies";
 
 /// The commands whose reply and errors the window lists.
 const EXPORTS: [&str; 7] = [
@@ -123,7 +125,7 @@ pub struct ExportResults {
     /// Tells one export's rows from the next one's.
     pub serial: u64,
     /// Whose export it was: its texts are not for requests confined to other folders.
-    reader: Reader,
+    reader: file_access::Reader,
 }
 
 impl ExportResults {
@@ -303,7 +305,7 @@ fn keep(app: &mut GlyphCraftApp, id: &str, rows: Vec<Row>) {
     let results = &mut app.view.export_results;
     results.serial = results.serial.saturating_add(1);
     results.title = label(id).to_string();
-    results.reader = Reader::here();
+    results.reader = file_access::Reader::here();
     results.open = rows.iter().any(|r| r.group != Group::File);
     results.rows = rows;
     app.view_changed();
@@ -389,10 +391,6 @@ fn character(code: &str, line: usize, column: usize) -> usize {
 
 /// Shows what row `at` is about.
 fn reveal(app: &mut GlyphCraftApp, at: usize) -> Result<(), String> {
-    // What becomes of it would tell a request what the row hides from it ([`inspect`]).
-    if !app.view.export_results.reader.tells_here() {
-        return Err("these are the results of an export of the person's: a request confined to folders cannot reveal them".into());
-    }
     let row = app.view.export_results.rows.get(at).ok_or_else(|| format!("the export results have no row {at}"))?;
     let target = row.target.clone().ok_or("this row names no glyph, feature code or file")?;
     let run = |app: &mut GlyphCraftApp, id: &str, params: Value| app.apply_msg(GlyphCraftApp::route(CommandRef::with_params(id, params)));
@@ -430,6 +428,10 @@ fn reveal(app: &mut GlyphCraftApp, at: usize) -> Result<(), String> {
 
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
+    // Whether there are any would tell a request how somebody else's export went.
+    if !app.view.export_results.reader.tells_here() {
+        return Err(NOT_YOURS.into());
+    }
     if app.view.export_results.rows.is_empty() {
         return Err(NOTHING_YET.into());
     }
@@ -450,15 +452,16 @@ pub fn reveal_msg(at: usize) -> Msg {
 /// `ui.inspect`'s `exportResults`.
 pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let results = &app.view.export_results;
+    // Somebody else's results look like none: how many there are, and of what kind, tells how the files were.
+    let told = results.reader.tells_here();
     let rows: Vec<Value> = results
         .rows
         .iter()
-        .map(|r| {
-            let (subject, text) = (as_told(&r.subject, &results.reader), as_told(&r.text, &results.reader));
-            json!({ "group": r.group.id(), "subject": subject, "text": text, "reveals": r.target.as_ref().map(Target::id) })
-        })
+        .filter(|_| told)
+        .map(|r| json!({ "group": r.group.id(), "subject": r.subject, "text": r.text, "reveals": r.target.as_ref().map(Target::id) }))
         .collect();
-    out.insert("exportResults".into(), json!({ "open": results.open, "title": results.title, "rows": rows }));
+    let (open, title) = if told { (results.open, results.title.as_str()) } else { (false, "") };
+    out.insert("exportResults".into(), json!({ "open": open, "title": title, "rows": rows }));
 }
 
 #[cfg(test)]

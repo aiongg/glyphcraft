@@ -1,16 +1,15 @@
 //! `ui.menu.list` and `ui.menu.invoke`: the menu bar the window shows, read and clicked.
 
-use std::path::Path;
-
 use craft::menu::{ItemKind, Node};
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::file_access::may_tell;
+use glyphcraft_engine::file_access;
 use glyphcraft_engine::shortcuts::read_arg;
 use serde_json::{Value, json};
 
 use super::Method;
 use super::engine::command_ref;
 use crate::app::GlyphCraftApp;
+use crate::app::document_menu::{self, OPEN_RECENT};
 
 pub const METHODS: &[(&str, Method)] = &[("ui.menu.list", list), ("ui.menu.invoke", invoke)];
 
@@ -46,12 +45,19 @@ fn flatten(app: &GlyphCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mu
             Node::Item(item) => {
                 let command = crate::app::catalog::own_command(item.command.clone());
                 let id = command.id.as_str();
-                // A recent file outside a request's folders: neither its name nor, by the row being grey, whether it is there.
-                let recent = command.params.get("path").and_then(Value::as_str).filter(|_| id == "file.openRecent");
-                if recent.is_some_and(|path| !may_tell(Path::new(path))) {
+                // The rows that name files were made for the person. A confined request gets its own: the recent ones all at once.
+                let confined = file_access::current().is_some();
+                if confined && id == OPEN_RECENT {
+                    if !out.iter().any(|entry| entry.get("command").and_then(Value::as_str) == Some(OPEN_RECENT)) {
+                        let rows = document_menu::recent_rows_told(app).into_iter().filter(|row| row.command.id == OPEN_RECENT);
+                        out.extend(rows.map(|row| menu_entry(app, &row.command, &row.label, path, row.enabled, row.tooltip.as_deref())));
+                    }
                     continue;
                 }
-                let mut entry = menu_entry(app, &command, &item.label, path, item.enabled, item.tooltip.as_deref());
+                let told = confined.then(|| document_menu::open_documents_told(&app.session)).into_iter().flatten();
+                let own = told.into_iter().find(|document| document.command == command).map(|document| document.label);
+                let label = own.as_deref().unwrap_or(&item.label);
+                let mut entry = menu_entry(app, &command, label, path, item.enabled, item.tooltip.as_deref());
                 if let ItemKind::Check(on) | ItemKind::Radio(on) = item.kind {
                     super::set(&mut entry, "checked", json!(on));
                 }

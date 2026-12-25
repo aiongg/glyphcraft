@@ -32,7 +32,7 @@ pub use glyphcraft_format::access::{
     Access, AutomationRoots, PerReader, Reader, Scope, check_read, check_write, confine, current, may_name, open, read, read_dir, read_to_string,
     scope, unguarded,
 };
-pub use told::{ELSEWHERE, TO_THE_PERSON, as_told, may_tell, tell, told, told_error};
+pub use told::{ELSEWHERE, TO_THE_PERSON, as_told, may_tell, names_outside, tell, told, told_error};
 
 /// Writes a file the person chose, whole or not at all, where the roots allow it.
 pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {

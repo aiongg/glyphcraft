@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{text, query, ignoreCase?, matching? (as textPreview.findMatches), replacement: string (at most 1,000 characters), index?: number (replace only that match; default: every match), runs?: [{start, end, direction: \"ltr\" | \"rtl\"}]} the text with the matches replaced, without changing anything else. Refused when the result would pass 1,000,000 characters or `index` is not a match → {text, replaced: matches replaced, runs?: the ranges moved through the edit}",
             always,
             replace_all
-        ),
+        ).own_text(const { &["text"] }),
         cmd!(
             query "textPreview.shiftRuns",
             "Move Text Preview Direction Ranges",

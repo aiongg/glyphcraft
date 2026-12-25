@@ -104,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{error: id (from font.features.listErrors), fix?: index into its `fixes` (default 0)} makes the suggested correction: the font's spelling of a glyph or class name written in another case, a missing semicolon, or a class entry moved before the class that uses it. Refused when the font changed since the compile, when the error has no fix, or when the code is generated automatically → {label, entry: {kind, name, index}, code?: the entry's new code}",
             has_doc,
             apply_fix
-        ),
+        ).own_text(const { &["code"] }),
         cmd!(
             query "font.features.jumpToError",
             "Jump to Error",

@@ -146,6 +146,14 @@ pub struct Leftover {
     pub age: Duration,
 }
 
+impl Leftover {
+    /// Whether this thread may know of the copy: of a file outside a request's folders, not even that it was open. Work
+    /// that was in no file yet names none.
+    pub fn told(&self) -> bool {
+        self.original.as_deref().is_none_or(crate::file_access::may_tell)
+    }
+}
+
 /// Copies that were not written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
@@ -380,8 +388,8 @@ impl Session {
     /// that cannot be opened stays on disk and is not asked about again in this run.
     pub(crate) fn recovery_answer(&mut self, key: Option<&str>, answer: &str) -> crate::Result<Option<serde_json::Value>> {
         let at = match key {
-            None => (!self.recovery.pending.is_empty()).then_some(0),
-            Some(key) => self.recovery.pending.iter().position(|l| l.key == key),
+            None => self.recovery.pending.iter().position(Leftover::told),
+            Some(key) => self.recovery.pending.iter().position(|l| l.key == key && l.told()),
         };
         let leftover = at.map(|at| self.recovery.pending.remove(at)).ok_or_else(|| crate::EngineError::BadParams {
             command: "app.recoverDocuments".into(),

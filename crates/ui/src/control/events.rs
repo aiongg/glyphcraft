@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use glyphcraft_engine::file_access::Reader;
+use glyphcraft_engine::file_access::{Reader, TO_THE_PERSON};
 use serde_json::{Map, Value, json};
 
 use super::{Method, object};
@@ -25,7 +25,7 @@ struct Event {
     seq: u64,
     kind: &'static str,
     data: Map<String, Value>,
-    /// In whose work it happened: a failure in it may name files another may not know of.
+    /// In whose work it happened: how it ended may tell of files another may not know of.
     reader: Reader,
 }
 
@@ -75,7 +75,8 @@ impl Events {
     }
 
     /// The entries after `since`, oldest first, and whether entries after `since` were already dropped. A request the
-    /// automation roots confine learns that something of the person's failed, not the message.
+    /// automation roots confine learns which commands of the person's ran, not whether they succeeded, and of any other
+    /// failure of theirs only that there was one: how a command on a file ends tells of the file.
     fn after(&self, since: u64) -> (Vec<Value>, bool) {
         let first = self.ring.front().map_or(self.last.saturating_add(1), |e| e.seq);
         let dropped = since.saturating_add(1) < first && self.last > since;
@@ -88,9 +89,11 @@ impl Events {
                 map.insert("seq".into(), json!(e.seq));
                 map.insert("kind".into(), json!(e.kind));
                 map.extend(e.data.clone());
-                for key in ["error", "message"] {
-                    if let Some(Value::String(text)) = map.get_mut(key) {
-                        *text = super::as_told(text, &e.reader).to_string();
+                if !e.reader.tells_here() {
+                    map.remove("ok");
+                    map.remove("error");
+                    if let Some(message) = map.get_mut("message") {
+                        *message = json!(TO_THE_PERSON);
                     }
                 }
                 Value::Object(map)

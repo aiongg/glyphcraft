@@ -559,7 +559,8 @@ pub fn state(app: &GlyphCraftApp) -> Value {
                 .filter(|_| q.reader.tells_here())
                 .map(|m| json!({ "index": m.index, "family": m.family, "style": m.style, "postscriptName": m.postscript, "glyphs": m.glyphs }))
                 .collect();
-            json!({ "open": true, "kind": "collection", "command": q.command.id, "file": q.file, "members": members, "waiting": waiting })
+            let file = q.reader.tells_here().then_some(&q.file);
+            json!({ "open": true, "kind": "collection", "command": q.command.id, "file": file, "members": members, "waiting": waiting })
         }
     }
 }

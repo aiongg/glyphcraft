@@ -11,7 +11,6 @@
 use std::time::Duration;
 
 use craft::ui::dialog::{DialogHost, DialogResult, RecoveredDocument, RecoveryAnswer, RecoveryChoice, RecoveryDialog};
-use glyphcraft_engine::file_access;
 pub use glyphcraft_engine::recovery::{INTERVAL, Leftover, MAX_DOCUMENTS, Problem, RecoveryHost, Snapshot};
 use serde_json::{Map, Value, json};
 
@@ -67,14 +66,14 @@ pub fn finish(app: &mut GlyphCraftApp) {
     app.session.recovery_finish();
 }
 
-/// `ui.inspect`'s `recovery`. A request confined to automation roots gets no path outside the read root: `original`
-/// is null there.
+/// `ui.inspect`'s `recovery`, with the copies this thread may know of.
 pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
-    let original = |l: &Leftover| l.original.as_ref().filter(|p| file_access::check_read(p).is_ok()).map(|p| p.to_string_lossy().into_owned());
+    let original = |l: &Leftover| l.original.as_ref().map(|p| p.to_string_lossy().into_owned());
     let pending: Vec<Value> = app
         .session
         .recovery_pending()
         .iter()
+        .filter(|l| l.told())
         .map(|l| json!({"key": l.key, "title": l.title, "original": original(l), "ageSeconds": l.age.as_secs()}))
         .collect();
     out.insert("recovery".into(), json!({ "pending": pending }));
@@ -120,6 +119,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 
+    use glyphcraft_engine::file_access;
     use glyphcraft_engine::model::Font;
 
     use super::*;

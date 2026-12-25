@@ -98,7 +98,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{font: path, face?: number|name, tables?: [tag], path?: string, depth?: number, offsets?: bool, glyphNames?: bool} the decoded fields of tables as a tree (depth 3 by default; deeper records are counted in `more`); path narrows to one record, as GPOS.lookupList.lookups[3]; a table that is not decoded is listed with its length and any error; nothing is written → {tables: [{tag, length, checksum, decoded, truncated, tree, error?}]}, tree = {name, type, value?, offset?, children?, more?}",
             always,
             tables_show
-        ).files(const { &[FileParam::read("font")] }),
+        ).own_text(const { &["value"] }).files(const { &[FileParam::read("font")] }),
     ]
 }
 

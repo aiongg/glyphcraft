@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{name: string, entries?: [{value, checked}], checked?: [value], kept?: [value], toggle?: {value, checked: bool}, digits?: [integer], rows?: [row], value?: any} the value an editor's state of `name` stores, checked as font.customParameters.set checks it. bits: the checked values (`entries` or `checked`) and `kept`, sorted; `toggle` checks or clears one value first, and checking an fsType usage level clears the other levels. panose: `digits`, missing ones 0. records: `rows` as the editor lists them (gasp sizes whole numbers 0–65535, each once; a Name Table Entry's words filled from the left, one word each). choice and plain: `value` → {value, checked?: [value]} or {error: text}",
             always,
             encode_query
-        ),
+        ).own_text(const { &["checked", "value"] }),
     ]
 }
 

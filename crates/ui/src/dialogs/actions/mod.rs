@@ -29,7 +29,7 @@ use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
 use glyphcraft_engine::cmd::stroke::shown_outline;
-use glyphcraft_engine::file_access::{Reader, as_told};
+use glyphcraft_engine::file_access::{Reader, TO_THE_PERSON};
 use glyphcraft_engine::macros::{self, MAX_MACRO_STEPS, MAX_MACRO_TEXT, Macro, Scope, Step};
 use glyphcraft_engine::params::TargetKind;
 use glyphcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
@@ -885,6 +885,8 @@ pub fn preview_art(shown: &Shown) -> [Option<CellArt>; 2] {
 pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.view.actions;
     let spec = st.command.as_deref().and_then(|id| action_spec(id).ok());
+    // What the action would work on comes from the open font alone. The preview runs the action, which may read files.
+    let told = !st.preview || st.shown.key.is_none() || st.shown.reader.tells_here();
     let mut out = json!({
         "open": st.open,
         "command": st.command,
@@ -904,13 +906,13 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
             "glyph": (!st.shown.glyph.is_empty()).then_some(&st.shown.glyph),
             "master": (!st.shown.master.is_empty()).then_some(&st.shown.master),
             "changed": match (&st.shown.before, &st.shown.after) {
-                (Some(b), Some(a)) => Some(!Arc::ptr_eq(a, b) && !a.same_as(b)),
+                (Some(b), Some(a)) if told => Some(!Arc::ptr_eq(a, b) && !a.same_as(b)),
                 _ => None,
             },
-            "error": st.shown.error.as_deref().map(|error| as_told(error, &st.shown.reader)),
+            "error": if told { st.shown.error.as_deref() } else { Some(TO_THE_PERSON) },
         },
         "set": {"title": st.set_title(), "steps": st.set},
-        "summary": as_told(&st.shown.summary, &st.shown.reader),
+        "summary": st.shown.summary,
         "status": st.status,
     });
     if let Value::Object(m) = &mut out {

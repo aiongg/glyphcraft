@@ -14,6 +14,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
+use crate::file_access::may_tell;
 use crate::macros::MAX_MACRO_BYTES;
 use crate::macros::text::{line_of, parse_line, run_line_of};
 use crate::{DocState, Session};
@@ -60,15 +61,15 @@ pub fn find_text(s: &Session, text: &str) -> Result<Option<u64>, String> {
         return if s.position_of(id).is_some() { Ok(Some(id)) } else { Err(format!("`{text}`: {CLOSED}")) };
     }
     let path = Path::new(text);
-    // Where a link leads is told only to who may read there.
-    let real = |p: &Path| if may_be_told(p) { std::fs::canonicalize(p).ok() } else { None };
+    // Where a link leads is told only to who may know the path.
+    let real = |p: &Path| if may_tell(p) { std::fs::canonicalize(p).ok() } else { None };
     let place = real(path);
     let named: Vec<&DocState> = s
         .documents()
         .iter()
         .filter(|d| {
             // Nor is a request told that its guess at a path was right.
-            let saved_there = |p: &Path| (p == path && may_be_told(p)) || (place.is_some() && real(p) == place);
+            let saved_there = |p: &Path| (p == path && may_tell(p)) || (place.is_some() && real(p) == place);
             d.title == text || d.path.as_deref().is_some_and(saved_there)
         })
         .collect();
@@ -92,15 +93,11 @@ pub(crate) fn spoken(s: &Session, text: &str) -> String {
     choices(s, |_| true).into_iter().find(|(reference, _)| reference == text).map_or_else(|| text.to_string(), |(_, label)| label)
 }
 
-fn may_be_told(path: &Path) -> bool {
-    crate::file_access::check_read(path).is_ok()
-}
-
 fn ambiguous(text: &str, several: &[&DocState]) -> String {
     let listed: Vec<String> = several
         .iter()
         .take(MAX_LISTED)
-        .map(|d| match d.path.as_deref().filter(|p| may_be_told(p)) {
+        .map(|d| match d.path.as_deref().filter(|p| may_tell(p)) {
             Some(path) => format!("`{}` ({})", of(d.id), path.display()),
             None => format!("`{}` ({})", of(d.id), d.title),
         })
@@ -118,7 +115,7 @@ pub fn choices(s: &Session, wanted: impl Fn(&DocState) -> bool) -> Vec<(String, 
     docs.iter()
         .map(|d| {
             let repeated = titles.iter().filter(|t| **t == d.title).count() > 1;
-            let path = d.path.as_deref().filter(|p| repeated && may_be_told(p));
+            let path = d.path.as_deref().filter(|p| repeated && may_tell(p));
             let name = path.map_or_else(|| d.title.clone(), |p| p.display().to_string());
             let mut label = name.clone();
             // At most one try for each font listed before it, and one more.
@@ -251,7 +248,7 @@ fn name_fonts(docs: &[DocState], command: &str, params: &mut Value, depth: u32) 
 /// The path or title of the document `id`; what names none when it is closed, since another session gives the number to
 /// another font, or when its title would read as a reference.
 fn name_of(docs: &[DocState], id: u64) -> String {
-    let name = docs.iter().find(|d| d.id == id).map(|d| match d.path.as_deref().filter(|p| may_be_told(p)) {
+    let name = docs.iter().find(|d| d.id == id).map(|d| match d.path.as_deref().filter(|p| may_tell(p)) {
         Some(path) => path.display().to_string(),
         None => d.title.clone(),
     });
