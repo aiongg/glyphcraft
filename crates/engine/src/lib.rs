@@ -26,6 +26,7 @@
 pub mod assets;
 pub(crate) mod astray;
 pub mod audit_grade;
+mod carried_on;
 pub mod changes;
 pub mod cmd;
 pub mod color_drawing;

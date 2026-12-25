@@ -525,7 +525,19 @@ fn derive_layer(
     let mut done = 0.0;
     if cv.abs() >= MIN_STEM_CHANGE && !shapes.is_empty() {
         let method = if top > bottom { WeightMethod::Lcg } else { WeightMethod::Cjk };
-        let options = ChangeWeight { amount: cv, method, bottom, top, serif_height: 0.0, counters: CounterMode::Retain, cleanup: false, grid: step };
+        let em = f64::from(font.units_per_em);
+        let options = ChangeWeight {
+            amount: cv,
+            level: cv,
+            em,
+            method,
+            bottom,
+            top,
+            serif_height: 0.0,
+            counters: CounterMode::Retain,
+            cleanup: false,
+            grid: step,
+        };
         let out = sf::change_weight_within(&shapes, None, &options, work).map_err(|e| format!("the stem change failed: {e}"))?;
         if out.rebuilt {
             return Err("the stem change rebuilt the paths".into());
@@ -541,7 +553,10 @@ fn derive_layer(
             let [.., x, _] = new.affine().as_coeffs();
             set_x(&mut new.transform, snap(x + by, step));
         }
-        done = cv;
+        done = cv * out.share;
+        if out.share < 1.0 {
+            warnings.push(format!("layer `{}`: the strokes had room for {}% of the change of weight", src.id, (out.share * 100.0).round()));
+        }
     }
     let rest = ch - done;
     if rest.abs() >= MIN_STEM_CHANGE && !shapes.is_empty() {
