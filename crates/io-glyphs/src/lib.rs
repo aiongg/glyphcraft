@@ -351,10 +351,42 @@ pub(crate) fn take_family_name(d: &mut Dict) -> Result<String> {
     Ok(String::new())
 }
 
-/// The family name of a version 4 file, which keeps it among the `properties`: the
-/// default-language value of `familyNames`.
+/// The property that states the family name in every version, and is its only place in version 4.
+const FAMILY_NAMES: &str = "familyNames";
+
+/// The languages whose value is the family name an export takes, the first one stated
+/// (`DEFAULT_LANGUAGES` in the compile crate).
+const FAMILY_LANGUAGES: [&str; 3] = [glyphcraft_model::DEFAULT_LANGUAGE, "default", "ENG"];
+
+/// Which of the values is the family name; `None` when there are other languages alone.
+fn family_value_at(values: &[glyphcraft_model::Localized]) -> Option<usize> {
+    FAMILY_LANGUAGES.iter().find_map(|language| values.iter().rposition(|l| l.language == *language))
+}
+
+/// The family name [`FAMILY_NAMES`] states, which an export takes before the font's own.
+fn stated_family_name(props: &glyphcraft_model::Properties) -> Option<&str> {
+    match &props.get(FAMILY_NAMES)?.value {
+        PropertyValue::Single(name) => Some(name),
+        PropertyValue::Localized(values) => values.get(family_value_at(values)?).map(|l| l.value.as_str()),
+    }
+}
+
+/// The family name of a version 4 file, which keeps it among the `properties`: the stated one, or
+/// the first language's where none is the default.
 fn v4_family_name(props: &glyphcraft_model::Properties) -> Option<String> {
-    props.value("familyNames").filter(|n| usable_name(n)).map(str::to_string)
+    stated_family_name(props).or_else(|| props.value(FAMILY_NAMES)).filter(|n| usable_name(n)).map(str::to_string)
+}
+
+/// Version 4 has one place for the two family names an older file can state, so the font takes the one its
+/// exports have. The line for the other, if there was one.
+fn join_family_names(font: &mut Font) -> Option<String> {
+    let stated = stated_family_name(&font.info.properties).filter(|n| !n.trim().is_empty() && *n != font.family_name)?.to_string();
+    if !usable_name(&stated) {
+        let name = &font.family_name;
+        return (!name.is_empty()).then(|| format!("the familyNames field `{stated}`, which the family name `{name}` replaces"));
+    }
+    let before = std::mem::replace(&mut font.family_name, stated);
+    (!before.is_empty()).then(|| format!("the family name `{before}`, which the familyNames field replaces with `{}`", font.family_name))
 }
 
 /// The instance property that holds the instance's name in version 4, which has no `name` key for
@@ -1320,28 +1352,25 @@ fn finish(mut entries: Vec<(Str, Value)>, extra: &Extra) -> Dict {
     Dict { entries, layout: Layout::Multiline, ..Default::default() }
 }
 
-/// The properties with the family name as the default-language value of `familyNames` (the first
-/// value when no language is the default one; added first when there is no such property).
+/// The properties with `family` as the family name they state. Values of other languages stay; the
+/// default language gets a value where it has none, and the property goes first where there is none.
 fn sync_v4_family_name(props: &glyphcraft_model::Properties, family: &str) -> glyphcraft_model::Properties {
     let mut props = props.clone();
     if v4_family_name(&props).as_deref() == Some(family) {
         return props;
     }
     let value = || glyphcraft_model::Localized { language: glyphcraft_model::DEFAULT_LANGUAGE.into(), value: family.into(), extra: Extra::new() };
-    match props.0.iter_mut().find(|p| p.key == "familyNames") {
+    match props.0.iter_mut().find(|p| p.key == FAMILY_NAMES) {
         Some(p) => match &mut p.value {
-            PropertyValue::Localized(v) => {
-                let at = v.iter().position(|l| l.language == glyphcraft_model::DEFAULT_LANGUAGE).unwrap_or(0);
-                match v.get_mut(at) {
-                    Some(l) => l.value = family.into(),
-                    None => v.push(value()),
-                }
-            }
+            PropertyValue::Localized(v) => match family_value_at(v).and_then(|at| v.get_mut(at)) {
+                Some(l) => l.value = family.into(),
+                None => v.insert(0, value()),
+            },
             PropertyValue::Single(s) => *s = family.into(),
         },
         None => props
             .0
-            .insert(0, glyphcraft_model::Property { key: "familyNames".into(), value: PropertyValue::Localized(vec![value()]), extra: Extra::new() }),
+            .insert(0, glyphcraft_model::Property { key: FAMILY_NAMES.into(), value: PropertyValue::Localized(vec![value()]), extra: Extra::new() }),
     }
     props
 }
