@@ -270,7 +270,8 @@ folder when it is missing and shows it.
 - A file that cannot be read appears greyed out; `script.reloadScripts` returns its error.
 - The app checks the folder when it gains focus and every 5 seconds while it has focus.
   `script.reloadScripts` reads it again at once. No relaunch is needed.
-- `plugin.installFromFile` with a `.fcmacro` file copies it into the folder.
+- `plugin.installFromFile` with a `.fcmacro` file copies it into the folder. A request that is limited to automation
+  roots cannot install a macro ([control protocol](control-protocol.md)).
 
 ## Modules in macros
 
