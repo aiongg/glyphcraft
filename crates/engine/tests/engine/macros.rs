@@ -222,6 +222,18 @@ fn rerun_last_runs_the_same_macro_on_a_new_selection() {
     assert_eq!(undo_labels(&s), ["Set 610", "Set 610"]);
 }
 
+/// Only a window has tabs of its own: without one an id that looks like theirs is a name like any other.
+#[test]
+fn a_tab_named_like_a_windows_is_recorded_without_a_window() {
+    let mut s = Session::with_document();
+    let params = json!({"tab": "window:notes", "glyphs": ["A"]});
+    run(&mut s, "script.recordMacro", json!({"action": "start"}));
+    run(&mut s, "editView.setText", params.clone());
+    let out = run(&mut s, "script.recordMacro", json!({"action": "stop"}));
+    assert_eq!((&out["macro"]["steps"][0]["params"], &out["leftOut"]), (&params, &json!(0)));
+    assert!(s.journal().iter().any(|(id, given)| id == "editView.setText" && *given == params));
+}
+
 /// The list has what the folder has, also when a run that wrote a macro is undone; and the macro's steps are looked at as it runs.
 #[test]
 fn a_macro_written_by_a_run_that_fails_is_gone_from_the_list() {

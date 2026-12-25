@@ -889,7 +889,8 @@ pub struct Recording {
     pub full: bool,
     /// The recorded steps' parameters, in JSON bytes.
     pub bytes: usize,
-    /// Commands that were not recorded because they named a document or project that was not the active one.
+    /// Commands that were not recorded because they named a document or project that was not the active one, or a tab of the
+    /// window.
     pub left_out: usize,
 }
 

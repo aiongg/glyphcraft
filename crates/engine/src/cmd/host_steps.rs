@@ -11,7 +11,9 @@
 //!   from the font.
 //!
 //! What else is wrong with a step is left to its turn: the walk ends at the first thing that stops the run for certain, such
-//! as a command that does not exist, a macro that runs itself, or more steps, bytes or values than one macro run may take.
+//! as a command that does not exist or a macro that runs itself. It also ends after as many steps, bytes and values as one
+//! macro run may take, counted over all macros of a batch together, so that a batch of many large ones is not walked
+//! without end; [`refuse`] sees the steps after that.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -23,7 +25,8 @@ use super::script::{call_args, read_file, read_text};
 use crate::extensions::{LastRun, LoadedMacro};
 use crate::macros::text::{ParsedText, parse_line};
 use crate::macros::{
-    BATCH, BUILT_IN_ARGS, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_RESOLVED_VALUES, Macro, MacroError, Step,
+    BATCH, BUILT_IN_ARGS, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_PLACEHOLDER_DEPTH, MAX_RESOLVED_VALUES, Macro, MacroError,
+    Step,
 };
 use crate::params::Params;
 use crate::{EngineError, HostSteps, MAX_DEPTH, Result, Session, work};
@@ -107,7 +110,7 @@ impl fmt::Display for Found {
 /// Why the walk ends before the last step.
 enum End {
     Found(Found),
-    /// The run stops here for certain.
+    /// The run stops here for certain, or the walk has seen as much as it may.
     Stopped,
     Cancelled,
 }
@@ -127,11 +130,24 @@ fn filled_later(value: &Value) -> bool {
     value.get("$arg").is_some() || value.get("$step").is_some()
 }
 
-/// The end of the walk at a step whose `params` can't be read. With a value among them that is filled in later they may be
+/// The end of the walk at a step whose `params` can't be read. With a value in them that is filled in later they may be
 /// right by then.
 fn unreadable(params: &Value) -> Walk {
-    let later = params.as_object().is_some_and(|map| map.values().any(filled_later));
-    if later { Ok(()) } else { Err(End::Stopped) }
+    if holds_later(params, 0) { Ok(()) } else { Err(End::Stopped) }
+}
+
+/// Whether [`filled_later`] holds for `value` or one in it, as deep as a run fills them in.
+fn holds_later(value: &Value, depth: usize) -> bool {
+    if depth > MAX_PLACEHOLDER_DEPTH {
+        return false;
+    }
+    let within = |value: &Value| holds_later(value, depth + 1);
+    filled_later(value)
+        || match value {
+            Value::Object(map) => map.values().any(within),
+            Value::Array(list) => list.iter().any(within),
+            _ => false,
+        }
 }
 
 struct Look<'s> {
@@ -141,20 +157,26 @@ struct Look<'s> {
     read: HashMap<String, Option<LoadedMacro>>,
     /// The macros the walk is inside, as the run keeps them (`ExtensionState::running_macros`).
     running: Vec<String>,
+    /// What the whole walk may still see, over all its macros.
     steps_left: usize,
     bytes_left: usize,
     values_left: usize,
 }
 
 impl Look<'_> {
+    /// Whether the host runs `id` itself. While the parameters are not filled in, that is known of the commands it runs
+    /// whatever they are, also with a tab of the engine's; [`refuse`] sees the others filled in.
+    fn is_own(&self, id: &str, params: &Value) -> bool {
+        if filled_later(params) { (self.host)(id, &json!({ "tab": "1" })) } else { (self.host)(id, params) }
+    }
+
     fn step(&mut self, id: &str, params: &Value, depth: u32) -> Walk {
         work::check().map_err(|_| End::Cancelled)?;
-        // [`refuse`] sees them filled in.
+        if self.is_own(id, params) {
+            return Err(End::Found(Found::new(id)));
+        }
         if filled_later(params) {
             return Ok(());
-        }
-        if (self.host)(id, params) {
-            return Err(End::Found(Found::new(id)));
         }
         if matches!(id, "edit.undo" | "edit.redo") || super::registry::find(id).is_none() {
             return Err(End::Stopped);
@@ -224,9 +246,9 @@ impl Look<'_> {
             Some(spec) if filled_later(spec) => return Ok(()),
             Some(spec @ Value::Object(_)) => match Macro::from_value(spec) {
                 Ok(m) => (None, Arc::new(m)),
-                Err(_) => return Err(End::Stopped),
+                Err(_) => return unreadable(params),
             },
-            _ => return Err(End::Stopped),
+            _ => return unreadable(params),
         };
         match call_args(p) {
             Ok(args) => self.steps(key, &m, &args, None, depth),
@@ -269,7 +291,7 @@ impl Look<'_> {
                 continue;
             }
             let steps = parse_line(line).unwrap_or_default();
-            if let Some(step) = steps.iter().find(|step| (self.host)(&step.command, &step.params)) {
+            if let Some(step) = steps.iter().find(|step| self.is_own(&step.command, &step.params)) {
                 return Err(End::Found(Found::new(&step.command).within(format!("line {number}"))));
             }
         }
@@ -283,8 +305,7 @@ impl Look<'_> {
         }
         self.steps_left = self.steps_left.checked_sub(m.steps.len()).ok_or(End::Stopped)?;
         // As written: with a command only the window has, the macro does not resolve.
-        let own = |step: &Step| !filled_later(&step.params) && (self.host)(&step.command, &step.params);
-        if let Some((i, step)) = m.steps.iter().enumerate().find(|(_, step)| own(step)) {
+        if let Some((i, step)) = m.steps.iter().enumerate().find(|(_, step)| self.is_own(&step.command, &step.params)) {
             return Err(End::Found(Found::new(&step.command).within(place(lines, i))));
         }
         if key.as_ref().is_some_and(|key| self.running.contains(key)) {

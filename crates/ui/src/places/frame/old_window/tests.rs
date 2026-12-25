@@ -124,6 +124,9 @@ fn a_run_with_a_step_of_the_window_changes_nothing() {
             "`commands[1]` runs `view.selectMaster`",
         ),
         (given_params(json!({"glyphs": ["h", "h"]})), "step 1 runs `editView.setText`"),
+        (run_macro(json!({"steps": [adds("m.alt"), step("view.selectMaster", json!({"$step": 1}))]})), "step 2 runs `view.selectMaster`"),
+        (run_macro(json!({"args": {"p": {}}, "steps": [step("view.setZoom", json!({"$arg": "p"}))]})), "step 1 runs `view.setZoom`"),
+        (run_macro(json!({"steps": [set_text(json!({"glyphs": ["h"], "tab": "window:0"}))]})), "step 1 runs `editView.setText`"),
     ] {
         let batch = json!({"steps": [adds("n.alt"), last]});
         let alone = last["command"].as_str().is_some_and(|id| id.starts_with("script.") || id == "font.addVariation").then(|| last.clone());
@@ -163,17 +166,21 @@ fn a_run_with_a_step_of_the_window_changes_nothing() {
     }
 }
 
-/// The text of the tab that shows has an id for one command alone: a recorded macro has none, and does not run as if it reached it.
+/// The text of the tab that shows has an id for one command alone: what is typed there is no step of a recorded macro, which runs
+/// its others.
 #[test]
-fn a_macro_recorded_while_typing_is_refused_with_the_reason() {
+fn a_macro_recorded_while_typing_has_the_other_steps() {
     let mut t = window();
     run(&mut t, "script.recordMacro", json!({"action": "start"}));
     let reply = t.ok("engine.execute", json!({"command": "editView.setText", "params": {"glyphs": ["h", "h"]}}));
     run(&mut t, "glyph.setColorLabel", json!({"glyphs": ["h"], "color": 1}));
-    let recorded = t.ok("engine.execute", json!({"command": "script.recordMacro", "params": {"action": "stop"}}))["macro"].clone();
-    assert!(!recorded.to_string().contains("window:"), "{recorded}");
-    let why = t.error("engine.execute", json!({"command": "script.run", "params": {"macro": recorded}}));
-    assert!(why.contains("step 1 runs `editView.setText`, a window command"), "{why}");
+    let recorded = t.ok("engine.execute", json!({"command": "script.recordMacro", "params": {"action": "stop"}}));
+    assert_eq!((&recorded["steps"], &recorded["leftOut"]), (&json!(1), &json!(1)), "{recorded}");
+    assert!(recorded["message"].as_str().is_some_and(|said| said.contains("tab in the window")), "{recorded}");
+    assert_eq!(recorded["macro"]["steps"][0]["command"], "glyph.setColorLabel");
+    let typed = t.app.session.journal().iter().find(|(id, _)| id == "editView.setText").unwrap();
+    assert_eq!(typed.1, json!({"glyphs": ["h", "h"]}));
+    run(&mut t, "script.run", json!({"macro": recorded["macro"]}));
 
     // The id that a reply gives is good for the tab that shows and for no other.
     let set = |tab: &Value| json!({"command": "editView.setText", "params": {"glyphs": ["n"], "tab": tab}});

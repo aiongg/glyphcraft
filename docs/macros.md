@@ -240,8 +240,7 @@ runs. These stay names:
 - a glyph the recorded steps make;
 - the targets of commands from MCP, the control channel and the command line, which know no choice.
 
-In the app, typing into the text of a tab and moving the cursor there are recorded without the tab, and a macro with such a
-step is refused as it runs ([the file format](#the-file-format)): take these steps out first.
+In the app, typing into the text of a tab and moving the cursor there are not recorded. `stop` counts them in `leftOut`.
 
 The number this session gave an open document or project means nothing in another session. A step whose command named the
 document or project that was active as it ran is recorded without the number, and works on the active one. A command for

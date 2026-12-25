@@ -11,6 +11,7 @@
 use craft::ui::menu::search::{HelpEntry, SearchIndex};
 use glyphcraft_engine::log::CommandLog;
 use glyphcraft_engine::macros::text as macro_text;
+use glyphcraft_engine::text_session::without_window_tabs;
 use serde_json::{Value, json};
 
 use super::catalog::{self, Kind};
@@ -375,7 +376,7 @@ pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
         }
     };
     if app.session.extensions().log.next_seq() == before {
-        app.session.extensions_mut().log.push_command(&id, &params, result.as_ref().map_err(Clone::clone));
+        app.session.extensions_mut().log.push_command(&id, &without_window_tabs(&params), result.as_ref().map_err(Clone::clone));
     }
     app.view.commands.console.note(before..app.session.extensions().log.next_seq());
     match result {
