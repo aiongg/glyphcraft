@@ -31,6 +31,8 @@ const CROSS: f32 = 9.0;
 /// How long each side of the stem is that is hinted at, in points.
 const STEM: f32 = 48.0;
 const FOOT_LINE: f32 = 1.5;
+/// The most parts of one glyph that are borrowed from another master.
+const MAX_LENT: usize = 16;
 
 /// What an [`Around`] was found for.
 #[derive(PartialEq)]
@@ -132,8 +134,17 @@ fn without(host: &Host<'_>) -> Glyph {
 /// What `changed`, the glyph of `host` made by [`without`], draws where `host` does, in the units of the letter.
 fn outline(font: &Font, host: &Host<'_>, changed: &Glyph) -> BezPath {
     let nth = host.glyph.layers.iter().position(|layer| std::ptr::eq(layer, host.layer));
-    let drawn = nth.and_then(|nth| changed.layers.get(nth)).and_then(|layer| shown_layer_outline(font, changed, layer).ok());
-    let mut drawn = drawn.unwrap_or_default();
+    let layer = nth.and_then(|nth| changed.layers.get(nth));
+    let mut drawn = layer.and_then(|layer| shown_layer_outline(font, changed, layer).ok()).unwrap_or_default();
+    // A part with no drawing in this master draws nothing here. As in the line, the letter shows it as another master has it.
+    let parts = layer.iter().flat_map(|layer| &layer.shapes).filter_map(|shape| if let Shape::Component(part) = shape { Some(part) } else { None });
+    let undrawn = parts.filter_map(|part| Some((part, font.glyph(&part.glyph).filter(|base| base.layer(&host.layer.master).is_none())?)));
+    for (part, base) in undrawn.take(MAX_LENT) {
+        let lender = font.masters.iter().find(|master| base.layer(&master.id).is_some());
+        if let Some(lent) = lender.and_then(|master| font.component_outline(part, &master.id).ok()) {
+            drawn.extend(lent);
+        }
+    }
     drawn.apply_affine(host.by);
     // A mirrored one keeps the direction of its contours: where it lies over another one both stay filled.
     if host.by.determinant() < 0.0 { drawn.reverse_subpaths() } else { drawn }
@@ -299,5 +310,31 @@ mod tests {
         let glyph = session.font().unwrap().glyph("n").unwrap();
         let host = Host { glyph, layer: &glyph.layers[0], at: At::Hint(0), by: Affine::IDENTITY };
         assert_eq!(without(&host), **glyph);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use glyphcraft_model::{Component, Layer};
+
+    use super::*;
+
+    #[test]
+    fn a_part_without_a_drawing_in_this_master_stays_in_the_letter() {
+        let mut font = Font::new("Lent");
+        let master = font.masters.first().unwrap().id.clone();
+        let mut base = Glyph::new("e");
+        let mut layer = Layer::new(&master, 500.0);
+        layer.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 400.0, 500.0)));
+        base.layers.push(layer);
+        font.glyphs.push(base);
+        let mut letter = Glyph::new("eacute");
+        let mut layer = Layer::new("without", 500.0);
+        layer.shapes.push(Shape::Component(Component::new("e", 0.0, 0.0)));
+        letter.layers.push(layer);
+        let host = Host { glyph: &letter, layer: letter.layers.first().unwrap(), at: At::Shape(1), by: Affine::IDENTITY };
+        assert!(!outline(&font, &host, &letter).elements().is_empty());
     }
 }

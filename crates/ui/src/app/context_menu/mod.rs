@@ -152,6 +152,9 @@ pub const POINT_ITEMS: &[&str] = &["hint.tt.snapPoint", "hint.tt.addStemHint", "
 /// The component section's Show Smart Glyph Settings: the settings of the clicked component's glyph.
 const SMART_GLYPH_SETTINGS: &str = "smartGlyph.showSettings";
 
+/// The component section's Edit Base Glyph.
+const EDIT_BASE_GLYPH: &str = "component.editBaseGlyph";
+
 /// The component section's Change Component Glyph, and Replace Component for one master.
 const SET_BASE_GLYPH: &str = "component.setBaseGlyph";
 
@@ -171,6 +174,7 @@ const UI_CONTEXT: &[(&str, &[&str])] = &[
     ("path.clearFocusOnPaths", &[CANVAS]),
     ("glyph.showGlyphsUsingAsComponent", &[CANVAS]),
     (SMART_GLYPH_SETTINGS, &[COMPONENT]),
+    (EDIT_BASE_GLYPH, &[COMPONENT]),
     (EDIT_ANCHOR_NAME, &[ANCHOR]),
     ("cornerComponent.editGlyph", &[NODE]),
     ("segmentComponent.editGlyph", &[NODE]),
@@ -1079,6 +1083,14 @@ fn edited_exports(app: &GlyphCraftApp, glyph: &str) -> Option<bool> {
     app.session.font().ok()?.glyph(glyph).map(|g| g.export)
 }
 
+/// The only selected component of the edited layer.
+fn selected_component(app: &GlyphCraftApp) -> Option<usize> {
+    let (scene, selection) = scene_of(app)?;
+    let mut selected =
+        selection.shapes.iter().copied().filter(|i| matches!(scene.layer.shapes.get(*i), Some(glyphcraft_engine::model::Shape::Component(_))));
+    selected.next().filter(|_| selected.next().is_none())
+}
+
 /// Whether a shell command of [`UI_CONTEXT`], or Guide Properties…, can run now.
 fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
     let selection = &app.view.selected().selection;
@@ -1090,6 +1102,8 @@ fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
         "path.clearFocusOnPaths" if app.view.selected().focus.is_none() => Err("no path has the focus".into()),
         GUIDE_PROPERTIES if selection.guides.len() != 1 => Err("select one guide first".into()),
         EDIT_ANCHOR_NAME if selection.anchors.len() != 1 => Err("select one anchor first".into()),
+        // With nothing selected the section shows for a clicked component alone, such as a locked one.
+        EDIT_BASE_GLYPH if !selection.shapes.is_empty() && selected_component(app).is_none() => Err("select one component first".into()),
         EDIT_ANCHOR_NAME if scene_of(app).is_some_and(|(scene, _)| scene.locked) => Err("the glyph is locked: unlock it first".into()),
         _ => Ok(()),
     }
@@ -1264,6 +1278,14 @@ pub fn steps_for(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Vec<Ms
         && let Some(steps) = instructor_steps(app, id)
     {
         return steps;
+    }
+    if id == EDIT_BASE_GLYPH {
+        let clicked = match menu.hit.as_ref().map(|h| &h.hit) {
+            Some(Hit::Component { shape }) => Some(*shape),
+            _ => None,
+        };
+        let params = clicked.or_else(|| selected_component(app)).map_or_else(|| json!({}), |component| json!({ "component": component }));
+        return vec![GlyphCraftApp::route(CommandRef::with_params(id, params))];
     }
     if id == SMART_GLYPH_SETTINGS {
         let base = match menu.hit.as_ref().map(|h| &h.hit) {

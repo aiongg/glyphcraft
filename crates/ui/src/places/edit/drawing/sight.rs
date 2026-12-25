@@ -4,7 +4,7 @@ use craft::behavior::kurbo::Shape as _;
 use glyphcraft_model::Shape;
 use glyphcraft_tools::bbox::{knob_points, shown_box};
 use glyphcraft_tools::node_facts::{locked_handle, on_lock};
-use glyphcraft_tools::pick_test;
+use glyphcraft_tools::{Hit, hit_test_with_corners, pick_test};
 
 use crate::app::GlyphCraftApp;
 use crate::app::context_menu::scene_of;
@@ -51,6 +51,16 @@ pub fn takes_press(app: &GlyphCraftApp, at: egui::Pos2) -> bool {
         || app.tools.smart.handles.iter().any(|handle| near(handle.at))
         || (app.view.display.bounding_box
             && shown_box(&scene, selection).is_some_and(|room| knob_points(room, view.units(1.0)).iter().any(|(_, knob)| near(*knob))))
+}
+
+/// Whether a component of the edited letter is under `at`. A locked one takes no press, and a double click still opens it.
+pub fn on_component(app: &GlyphCraftApp, at: egui::Pos2) -> bool {
+    let Some((scene, _)) = scene_of(app) else { return false };
+    let camera = apply::camera(app);
+    let p = camera.to_font(at);
+    let on = glyphcraft_geom::Point::new(p.x, p.y);
+    let hit = hit_test_with_corners(&scene, &apply::tools_view(&camera), on, f64::from(ToolTokens::standard().hit_tolerance));
+    hit.is_some_and(|hit| matches!(hit.hit, Hit::Component { .. }))
 }
 
 /// Whether the image of the edited letter is under `at` and takes a press there.

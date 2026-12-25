@@ -307,6 +307,25 @@ fn every_kind_of_component_opens_by_every_way_in() {
     }
 }
 
+#[test]
+fn a_double_click_opens_a_locked_accent() {
+    let mut session = built("acutecomb", MOVED);
+    session
+        .edit("lock", |font| {
+            let mut glyph = font.glyph_mut(LETTER)?;
+            for layer in &mut glyph.layers {
+                if let Some(Shape::Component(part)) = layer.shapes.get_mut(1) {
+                    part.info.locked = true;
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    let mut t = opened_in(session, LETTER);
+    twice(&mut t, "acutecomb", MOVED);
+    assert_eq!(now(&t), inside("acutecomb"));
+}
+
 /// From another place the letter comes first and the accent opens over it, and Escape leads back to that place in the end.
 #[test]
 fn an_accent_opens_from_a_place_without_a_canvas() {
