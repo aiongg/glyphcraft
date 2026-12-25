@@ -684,6 +684,7 @@ pub(super) fn axes_of(v: &Value) -> Option<Vec<Axis>> {
             labels: field(d, "labels", |v| items_of(v, label_of))?.unwrap_or_default(),
             ordering: field(d, "ordering", ordering_of)?,
             extra: extra_field(d)?,
+            ..Axis::default()
         })
     })
 }

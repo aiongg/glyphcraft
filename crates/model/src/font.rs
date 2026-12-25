@@ -13,6 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::features::{Features, Group};
 use crate::glyph::{Component, Glyph, Layer, Path, Shape};
 use crate::glyph_info::check_glyph_info;
+use crate::ids::{AxisId, StyleId};
 use crate::info::{Params, Properties, UserData};
 use crate::kerning::Kerning;
 use crate::layer_info::check_layer_info;
@@ -250,8 +251,14 @@ pub enum StyleClass {
 ///
 /// The user-to-design map of the axes is the font's `Axis Mappings` parameter, as in the
 /// reference's format; [`crate::axes`] derives what a source does not state.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+///
+/// Two are equal when they say the same, whichever axes of their documents they are.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Axis {
+    /// Which axis of its document this is, whatever it is called and wherever it stands
+    /// ([`crate::ids`]).
+    #[serde(skip)]
+    pub id: AxisId,
     pub name: String,
     /// The OpenType axis tag. A source may write a longer one, whose first four characters are
     /// the exported tag.
@@ -276,6 +283,21 @@ pub struct Axis {
     pub ordering: Option<u32>,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Extra,
+}
+
+impl PartialEq for Axis {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, name, tag, hidden, range, values, label_names, labels, ordering, extra } = self;
+        *name == other.name
+            && *tag == other.tag
+            && *hidden == other.hidden
+            && *range == other.range
+            && *values == other.values
+            && *label_names == other.label_names
+            && *labels == other.labels
+            && *ordering == other.ordering
+            && *extra == other.extra
+    }
 }
 
 /// An axis's minimum, default and maximum in user coordinates.
@@ -317,8 +339,14 @@ pub struct AxisLabel {
 }
 
 /// A named instance: a static font to export, or another export setting.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// Two are equal when they say the same, whichever entries of their documents they are.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Instance {
+    /// Which entry of its document this is, whatever it is called and wherever it stands
+    /// ([`crate::ids`]).
+    #[serde(skip)]
+    pub style_id: StyleId,
     /// The style name (may be empty: format version 4 keeps it among the instance's properties).
     #[serde(default)]
     pub name: String,
@@ -334,7 +362,8 @@ pub struct Instance {
     pub params: Params,
     #[serde(default, skip_serializing_if = "UserData::is_empty")]
     pub user_data: UserData,
-    /// The instance's id (format version 4).
+    /// The name the file gives the entry (format version 4), which is data. Which entry this is
+    /// says [`Instance::style_id`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     /// What the instance makes, as the reference names it (`variable` for a variable font's
@@ -368,6 +397,50 @@ pub struct Instance {
     pub extra: Extra,
 }
 
+impl PartialEq for Instance {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            style_id: _,
+            name,
+            location,
+            exports,
+            properties,
+            params,
+            user_data,
+            id,
+            kind,
+            visible,
+            weight_class,
+            width_class,
+            is_bold,
+            is_italic,
+            link_style,
+            interpolation,
+            manual_interpolation,
+            style_map_stated,
+            extra,
+        } = self;
+        *name == other.name
+            && *location == other.location
+            && *exports == other.exports
+            && *properties == other.properties
+            && *params == other.params
+            && *user_data == other.user_data
+            && *id == other.id
+            && *kind == other.kind
+            && *visible == other.visible
+            && *weight_class == other.weight_class
+            && *width_class == other.width_class
+            && *is_bold == other.is_bold
+            && *is_italic == other.is_italic
+            && *link_style == other.link_style
+            && *interpolation == other.interpolation
+            && *manual_interpolation == other.manual_interpolation
+            && *style_map_stated == other.style_map_stated
+            && *extra == other.extra
+    }
+}
+
 /// Which of the two style-map names (family, style) a source states. The others are computed:
 /// compilers derive them from the style name, and a UFO leaves them out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -381,6 +454,7 @@ pub struct StyleMapStated {
 impl Default for Instance {
     fn default() -> Self {
         Self {
+            style_id: StyleId::default(),
             name: String::new(),
             location: Vec::new(),
             exports: true,
