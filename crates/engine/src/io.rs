@@ -991,16 +991,34 @@ pub(crate) fn keep_anchors(font: &mut Font, format: SaveFormat) -> bool {
     format != SaveFormat::Native && glyphcraft_compile::keep_passed_anchors(font, format.is_ufo())
 }
 
+/// Keeps what each master's lists of several parts say (the code pages, the selection bits, the name records) when a
+/// document of another format becomes a UFO or a designspace, where a master's list takes the place of the font's, or the
+/// other way round, where they add up ([`glyphcraft_model::master_lists`]). The caller then makes `font` one of `format`.
+/// Whether anything changed.
+pub(crate) fn keep_lists(font: &mut Font, format: SaveFormat) -> bool {
+    use glyphcraft_model::master_lists::{into_glyphs, into_ufo, mark_stated_whole};
+    match (glyphcraft_model::is_ufo_family(font.source.format), format) {
+        (false, SaveFormat::Ufo | SaveFormat::Ufoz | SaveFormat::Designspace) => {
+            let changed = into_ufo(font);
+            mark_stated_whole(Arc::make_mut(&mut font.extra));
+            changed
+        }
+        (true, SaveFormat::Glyphs | SaveFormat::GlyphsPackage) => into_glyphs(font),
+        _ => false,
+    }
+}
+
 /// `font` with its files where a save in `format` looks for them ([`place_files`]) and its
-/// advances and the anchors of its composites kept ([`keep_advances`], [`keep_anchors`]), and the
-/// losses of that; `None` when nothing changes.
+/// advances, the anchors of its composites and its masters' lists kept ([`keep_advances`],
+/// [`keep_anchors`], [`keep_lists`]), and the losses of that; `None` when nothing changes.
 fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
     if format == SaveFormat::Native || font.source.format == format.source() {
         return None;
     }
     let mut font = font.clone();
     let anchors = keep_anchors(&mut font, format);
-    if !keep_advances(&mut font, format) && !anchors && font.files.is_empty() {
+    let lists = keep_lists(&mut font, format);
+    if !keep_advances(&mut font, format) && !anchors && !lists && font.files.is_empty() {
         return None;
     }
     let (losses, _) = place_files(&mut font, format, None);
@@ -1674,6 +1692,7 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, images: 
     let mut font = crate::stated_placement::as_stated(font).unwrap_or_else(|| font.clone());
     font.source.ufo_version = Some(3);
     keep_anchors(&mut font, SaveFormat::Ufo);
+    keep_lists(&mut font, SaveFormat::Ufo);
     if let Some(converted) = ufo_images_as_png(&font, FilesFrom::PerMaster) {
         font = converted;
     }

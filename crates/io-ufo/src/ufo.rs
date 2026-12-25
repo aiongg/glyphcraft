@@ -1970,7 +1970,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         patch(&mut info, key, value.map(num_value));
     }
     // The rest of the font information. A master's file states the master's value wherever a reader would take another
-    // without it. What the model holds no difference for (an unusable value, a part of a list) stays as the file has it
+    // without it. What the model holds no difference for (an unusable value, the order of a list) stays as the file has it
     // while the master's value is the one the reader made of the two files. A key the file lacks stays out of it only where
     // the document's default master now, whose value a reader takes instead, says the same, in whatever form its file does.
     let (read_info, _) = kept_dict(master, FONTINFO);
@@ -1979,7 +1979,14 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     // What the master itself states, without the font's.
     let own = Info { properties: master.properties.clone(), params: master.params.clone(), ..Default::default() };
     let own_now = fontinfo::write(&own, f64::from(font.units_per_em), Some(&read_info)).0;
-    let (as_read, own_read) = if is_default || !from_ufo { Default::default() } else { entries_as_read(read_default, master) };
+    // What the reader made of the two files. A font that an older version saved holds each list by the parts that differ.
+    let mut as_read = Vec::new();
+    if !is_default && from_ufo {
+        as_read.push(entries_as_read(read_default, master, true));
+        if !glyphcraft_model::master_lists::are_stated_whole(font) {
+            as_read.push(entries_as_read(read_default, master, false));
+        }
+    }
     let mut keys: Vec<&str> = read_info.entries.iter().map(|(k, _)| k.as_str()).chain(mine_now.keys().map(String::as_str)).collect();
     keys.retain(|k| !fontinfo::ELSEWHERE.contains(k));
     keys.dedup();
@@ -1990,8 +1997,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         if !is_default
             && from_ufo
             && !design::KEYS.contains(&key)
-            && value.as_ref() == as_read.get(key)
-            && own_now.get(key) == own_read.get(key)
+            && as_read.iter().any(|(all, own)| value.as_ref() == all.get(key) && own_now.get(key) == own.get(key))
             && read_info.get(key) != default_info.get(key)
             && (read_info.get(key).is_some() || same_as_default)
         {
@@ -2537,8 +2543,8 @@ fn info_entries(font: &Font, master: &Master, read: &Dict) -> fontinfo::Written 
 }
 
 /// The entries ([`info_entries`]) that `master` had when its file was read beside the one of `default`, and those of them it
-/// stated itself. The design values are left out.
-fn entries_as_read(default: &Master, master: &Master) -> (BTreeMap<String, Value>, BTreeMap<String, Value>) {
+/// stated itself ([`fontinfo::split`], `whole` as there). The design values are left out.
+fn entries_as_read(default: &Master, master: &Master, whole: bool) -> (BTreeMap<String, Value>, BTreeMap<String, Value>) {
     let upm = |info: &Dict| units_per_em(info.get("unitsPerEm").and_then(as_f64)).map_or(1000.0, f64::from);
     // The keys a file may hold depend on its format. The files of a UFO 1 are kept as those of a UFO 3.
     let version = |m: &Master| if kept_dict(m, METAINFO).0.get("formatVersion").and_then(as_f64) == Some(2.0) { 2 } else { 3 };
@@ -2550,7 +2556,7 @@ fn entries_as_read(default: &Master, master: &Master) -> (BTreeMap<String, Value
     };
     let (theirs, mine) = (kept_dict(default, FONTINFO).0, kept_dict(master, FONTINFO).0);
     let font = read(&theirs, default);
-    let own = fontinfo::split(&font, read(&mine, master));
+    let own = fontinfo::split(&font, read(&mine, master), whole);
     let entries = |info: &Info| fontinfo::write(info, upm(&theirs), Some(&mine)).0;
     (entries(&fontinfo::effective(&font, &own)), entries(&own))
 }

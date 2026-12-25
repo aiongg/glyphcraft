@@ -6,6 +6,7 @@
 //! designspace's own dictionary goes over the interpolated values and under the instance's names;
 //! the instance's goes over everything, the OS/2 classes its location gives included.
 
+use glyphcraft_model::master_lists::{NAME_ENTRY, NAME_RECORDS};
 use glyphcraft_model::plist::{Dict, Value};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Font, Instance, Localized, Property, PropertyValue, is_ufo_family, metric};
 
@@ -17,7 +18,6 @@ pub const KEY: &str = "public.fontInfo";
 /// Keys of the designspace's dictionary that an instance's own name stands over.
 const INSTANCE_NAMED: [&str; 3] = ["styleName", "styleMapFamilyName", "styleMapStyleName"];
 const FAMILY_PROPERTY: &str = "familyNames";
-const NAME_ENTRY: &str = "Name Table Entry";
 /// The units per em the `head` table allows.
 const UNITS_PER_EM: std::ops::RangeInclusive<f64> = 16.0..=16384.0;
 /// The most keys one dictionary's warnings name.
@@ -154,6 +154,11 @@ fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, info: &Info,
     }
     let shared = std::sync::Arc::clone(&made.info);
     if let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut() {
+        // Records go in by their ids, and a master that states some no longer has the font's.
+        let states = |p: &glyphcraft_model::Param| !p.disabled && [NAME_ENTRY, NAME_RECORDS].contains(&p.name.as_str());
+        if info.params.0.iter().any(states) && !master.params.0.iter().any(states) {
+            master.params.0.extend(shared.params.0.iter().filter(|p| !p.disabled && p.name == NAME_ENTRY).cloned());
+        }
         put(&mut master.properties.0, &mut master.params.0, &properties, info, |key| shared.properties.0.iter().find(|p| p.key == key).cloned());
     }
     if let Some(i) = on_instance

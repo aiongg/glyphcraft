@@ -783,8 +783,9 @@ pub(super) struct Images<'a> {
 /// family is written in (the one asked for, else the document's, else 3 for both) and the format it
 /// is then read from, with the files beside its source where the format keeps them
 /// ([`crate::io::place_files`]), the advances a UFO or designspace has ([`crate::io::keep_advances`]),
-/// the variation sequences its glyph names stand for ([`crate::io::keep_sequences`]) and the anchors
-/// its composites get from their components ([`crate::io::keep_anchors`]).
+/// the variation sequences its glyph names stand for ([`crate::io::keep_sequences`]), the anchors
+/// its composites get from their components ([`crate::io::keep_anchors`]) and the lists its masters state
+/// ([`crate::io::keep_lists`]).
 ///
 /// A `.glyphs` document written in another version than it was read or last saved in has the
 /// values kept in that file's own form converted ([`glyphcraft_io_glyphs::convert`]); what has no
@@ -862,6 +863,7 @@ pub(super) fn prepare(
     crate::io::keep_advances(font, format);
     crate::io::keep_sequences(font, format);
     crate::io::keep_anchors(font, format);
+    crate::io::keep_lists(font, format);
     drop_carried(&mut losses, &carried.keys);
     losses.extend(converted);
     if format != SaveFormat::Native {

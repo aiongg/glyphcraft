@@ -538,6 +538,7 @@ fn build_ufos(
             return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
         }
         crate::io::keep_anchors(&mut made, crate::io::SaveFormat::Ufo);
+        crate::io::keep_lists(&mut made, crate::io::SaveFormat::Ufo);
         let master = made.masters.first().ok_or_else(|| p.bad(format!("instance `{label}` has no master")))?;
         // A postscriptFontName parameter of the instance wins over its stated name.
         let postscript = master.params.get("postscriptFontName").and_then(PValue::as_str).map(str::to_string).or_else(|| names.postscript.clone());
