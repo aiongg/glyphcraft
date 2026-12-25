@@ -89,6 +89,9 @@ const SAME: f64 = 1e-6;
 /// Two bases less than this far from where their advances have them stand there: the difference comes from rounding.
 const ROUNDING: f64 = 0.5;
 
+/// How far two bases may stand from where scaling with their letters brings them: the places and the advance are rounded each on its own.
+const SCALED: f64 = 2.0;
+
 /// How a component is placed automatically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AlignMode {
@@ -226,11 +229,12 @@ pub fn derives_width_with(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, 
 
 /// `layer` of `glyph` with the components just added to it, those from shape index `from` on, side by side where alignment
 /// leaves them in their place. `None` when alignment places them all, and on a layer with something drawn or placed by hand.
-/// - Where alignment gives the layer its width, they join the row: their alignment is forced.
+/// - Where alignment gives the layer its width, they join the row: their alignment is forced. The gaps that the row had in
+///   the font `before` they were added stay ([`Before`]).
 /// - Else each begins where the layer, or the one before it, ends, and the width takes them in. A mark stays with the letter
 ///   added before it. Behind a row that something else has ended the width stays that of the row, and they begin where the
 ///   last component ends.
-pub fn beside_the_rest(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, from: usize) -> Option<Layer> {
+pub fn beside_the_rest(before: &Font, font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, from: usize) -> Option<Layer> {
     let facts = LayerFacts::of(layer);
     if alignment_off(font) || facts.has_paths || has_part_by_hand(layer) {
         return None;
@@ -241,9 +245,10 @@ pub fn beside_the_rest(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Lay
     if left.is_empty() {
         return None;
     }
-    let plan = layout(font, glyph, layer, &mut cache, false).ok()??;
+    let mut before = Before::new(before);
+    let plan = plan_layer_after(&mut before, font, glyph, layer, &mut cache).ok()??;
     if plan.width.is_some()
-        && let Some(joined) = joined_to_row(font, glyph, layer, &left, &mut cache)
+        && let Some(joined) = joined_to_row(&mut before, font, glyph, layer, &left, &mut cache)
     {
         return Some(joined);
     }
@@ -285,7 +290,7 @@ pub fn beside_the_rest(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Lay
 
 /// `layer` with the components `added` in the row that gives it its width, for good. `None` when one of them is a mark, or
 /// cannot stand in the row because something before it has ended it.
-fn joined_to_row(font: &Font, glyph: &Glyph, layer: &Layer, added: &HashSet<usize>, cache: &mut AnchorCache) -> Option<Layer> {
+fn joined_to_row(before: &mut Before, font: &Font, glyph: &Glyph, layer: &Layer, added: &HashSet<usize>, cache: &mut AnchorCache) -> Option<Layer> {
     let mut out = layer.clone();
     for shape in added {
         let Some(Shape::Component(c)) = out.shapes.get_mut(*shape) else { continue };
@@ -298,7 +303,7 @@ fn joined_to_row(font: &Font, glyph: &Glyph, layer: &Layer, added: &HashSet<usiz
     if !plan.parts.iter().filter(|p| added.contains(&p.shape)).all(|p| p.in_row) {
         return None;
     }
-    Some(align_layer_cached(font, glyph, &out, cache).ok()?.unwrap_or(out))
+    Some(align_layer_after(before, font, glyph, &out, cache).ok()?.unwrap_or(out))
 }
 
 /// The aligned placement of the components of `glyph`'s layer `layer`, in shape order; empty
@@ -546,6 +551,7 @@ impl<'a> Before<'a> {
     /// The gaps that stay in `row`, the bases in the row of `glyph`'s layer `layer`, by the shape index of the later base.
     /// - A gap belongs to two neighbours. It stays between the same two glyphs, and only if nothing but alignment has moved
     ///   one of them towards or away from the other since.
+    /// - It grows and shrinks with them where they and their distance were scaled alike, as when the units per em change.
     /// - None from a layer that did not agree with itself ([`stored_gaps`]): it was out of date.
     /// - None for a glyph that the change unlocked: its bases may have changed while it was locked, which looks like a gap.
     fn gaps(&mut self, glyph: &Glyph, layer: &Layer, row: &[RowBase], data: &GlyphData) -> Option<BTreeMap<usize, f64>> {
@@ -569,16 +575,26 @@ impl<'a> Before<'a> {
         for (a, b) in row.iter().zip(row.iter().skip(1)).filter(|(_, b)| !b.joined) {
             let names = (self.name_of(a.name), self.name_of(b.name));
             let apart = b.stored - a.stored;
-            let found = old_pairs.iter().enumerate().skip(next).find(|(_, (old_a, old_b, gap))| {
-                let unmoved = (apart - (old_b.stored - old_a.stored)).abs() <= SAME;
+            let gap_now = apart - (b.planned - a.planned);
+            let found = old_pairs.iter().enumerate().skip(next).find_map(|(at, (old_a, old_b, gap))| {
+                if (old_a.name, old_b.name) != names {
+                    return None;
+                }
+                let old_apart = old_b.stored - old_a.stored;
+                let unmoved = (apart - old_apart).abs() <= SAME;
                 // At the end of a drag the layer has been aligned already, once for each step of it.
-                let aligned = (apart - (b.planned - a.planned) - gap).abs() < ROUNDING;
-                (old_a.name, old_b.name) == names && (unmoved || aligned)
+                let aligned = (gap_now - gap).abs() < ROUNDING;
+                if unmoved || aligned {
+                    return Some((at, *gap));
+                }
+                let scale = if old_a.advance > 0.0 { a.advance / old_a.advance } else { 1.0 };
+                let scaled = scale != 1.0 && (apart - old_apart * scale).abs() <= SCALED;
+                scaled.then_some((at, if *gap == 0.0 { 0.0 } else { gap_now }))
             });
-            let Some((at, (.., gap))) = found else { continue };
+            let Some((at, gap)) = found else { continue };
             next = at.saturating_add(1);
-            if *gap != 0.0 && *gap > -a.advance {
-                out.insert(b.shape, *gap);
+            if gap != 0.0 && gap > -a.advance {
+                out.insert(b.shape, gap);
             }
         }
         Some(out)

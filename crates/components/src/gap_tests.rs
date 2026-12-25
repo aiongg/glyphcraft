@@ -188,3 +188,27 @@ fn a_gap_and_an_anchor_that_moves_do_not_meet() {
     let new = after(&rows(), |f| f.glyph_mut("i").unwrap().layers[0].anchors = vec![Anchor::new("top", 120.0, 700.0)]);
     assert_row(&new, "marked", &[0.0, 260.0, 380.0], 460.0, "`top` of `i` moved by 20");
 }
+
+/// Letters, places and widths scaled together, as when the units per em change, each rounded on its own.
+#[test]
+fn gaps_scale_with_the_letters() {
+    let old = rows();
+    for scale in [2.0, 0.5, 1.024] {
+        let by = |v: f64| (v * scale).round();
+        let new = after(&old, |f| {
+            for name in ["f", "i", "n", "plain", "kerned", "three"] {
+                let mut g = f.glyph_mut(name).unwrap();
+                let l = &mut g.layers[0];
+                l.width = by(l.width);
+                for shape in &mut l.shapes {
+                    if let Shape::Component(c) = shape {
+                        *c = part_at(&c.glyph.clone(), by(c.affine().as_coeffs()[4]), 0.0);
+                    }
+                }
+            }
+        });
+        assert_row(&new, "plain", &[0.0, by(300.0)], by(300.0) + by(200.0), &format!("{scale}"));
+        assert_row(&new, "kerned", &[0.0, by(260.0)], by(260.0) + by(200.0), &format!("{scale}"));
+        assert_row(&new, "three", &[0.0, by(480.0), by(1010.0)], by(1010.0) + by(500.0), &format!("{scale}"));
+    }
+}

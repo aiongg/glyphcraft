@@ -283,7 +283,7 @@ fn added_parts_stand_beside_the_rest() {
     ]);
     let after = |f: &Font, glyph: &str, from: usize| {
         let g = f.glyph(glyph).unwrap();
-        beside_the_rest(f, &built_in(), g, &g.layers[0], from).map(|l| ((0..l.shapes.len()).map(|i| pos(&l, i).0).collect::<Vec<_>>(), l.width))
+        beside_the_rest(f, f, &built_in(), g, &g.layers[0], from).map(|l| ((0..l.shapes.len()).map(|i| pos(&l, i).0).collect::<Vec<_>>(), l.width))
     };
     assert_eq!(after(&f, "dots", 0), Some((vec![0.0, 200.0, 400.0], 600.0)), "into an empty glyph, whose old width says nothing");
     assert_eq!(after(&f, "dots", 2), Some((vec![0.0, 0.0, OWN], OWN + 200.0)));
@@ -295,7 +295,7 @@ fn added_parts_stand_beside_the_rest() {
     assert_eq!(after(&f, "ellipsis", 2), Some((vec![0.0, 200.0, 400.0, 600.0], 800.0)));
     assert_eq!(after(&f, "Aellipsis", 1), Some((vec![0.0, 600.0, 800.0], 1400.0)), "the letter after the period too");
     let g = f.glyph("Aellipsis").unwrap();
-    let joined = beside_the_rest(&f, &built_in(), g, &g.layers[0], 1).unwrap();
+    let joined = beside_the_rest(&f, &f, &built_in(), g, &g.layers[0], 1).unwrap();
     assert!(joined.shapes.iter().all(|s| matches!(s, Shape::Component(c) if c.info.alignment == Forced)));
     assert_eq!(after(&f, "ended", 2), Some((vec![0.0, 600.0, 800.0], OWN)), "behind the last part, and the width stays");
     // The font leaves everything to the person.

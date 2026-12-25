@@ -245,3 +245,31 @@ fn an_edit_of_a_base_leaves_the_kerning_in_a_row() {
     run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "L_n"}));
     assert_eq!(placed(&s, "L_n"), (800.0, vec![(0.0, 0.0), (400.0, 0.0)]));
 }
+
+/// What is added to a row, a change of the units per em, and the reply of an edit of one letter all know the kerning in it.
+#[test]
+fn commands_on_a_kerned_row_keep_its_kerning() {
+    let forced = Alignment::Forced;
+    let mut s = session();
+    add(&mut s, "L_n", &[("L", 0.0, 0.0, forced), ("n", 360.0, 0.0, forced)]);
+    s.edit("width", |f| {
+        f.glyph_mut("L_n")?.layers[0].width = 760.0;
+        Ok(())
+    })
+    .unwrap();
+    for (count, x) in [(1, 760.0), (2, 1160.0)] {
+        run(&mut s, "glyph.addComponent", json!({"glyph": "L_n", "component": "period"}));
+        let (width, places) = placed(&s, "L_n");
+        assert_eq!((width, places.last().copied()), (x + 400.0, Some((x, 0.0))), "period {count}");
+        assert_eq!(places[1], (360.0, 0.0), "period {count}");
+    }
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+
+    let reply = run(&mut s, "component.setTransform", json!({"glyph": "L_n", "component": 1, "scaleY": 110}));
+    assert_eq!((reply["x"].clone(), placed(&s, "L_n").1[1].0), (json!(360.0), 360.0), "the reply says where it stands");
+    run(&mut s, "edit.undo", json!({}));
+
+    run(&mut s, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2000}));
+    assert_eq!(placed(&s, "L_n"), (1520.0, vec![(0.0, 0.0), (720.0, 0.0)]));
+}
