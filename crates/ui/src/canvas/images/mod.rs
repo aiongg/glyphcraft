@@ -215,7 +215,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     app.images.files.collect();
     let keep = app.tools.image && app.tools.selection.is_empty() && current(app).is_some_and(|(_, geom, on)| on && !geom.locked);
     if app.tools.image && !keep {
-        app.tools.image = false;
+        app.tools.drop_image();
     }
     let painted = painted(app);
     if app.tools.view.images != painted {

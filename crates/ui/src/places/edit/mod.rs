@@ -640,15 +640,15 @@ impl Canvas {
             let (size, lead) = (size.clamp(*SIZES.start(), *SIZES.end()), lead.clamp(*LEADS.start(), *LEADS.end()));
             self.stack.look(id, |text| (text.size, text.lead) = (size, lead));
         } else {
-            let depth = depth(cx);
-            self.stack.measure(id, depth, size, lead);
+            let font_step = font_step(cx);
+            self.stack.measure(id, font_step, size, lead);
         }
     }
 
     /// Breaks a line in two at its caret ([`Stack::split`]).
     fn split_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<TextId> {
-        let (depth, offered) = (depth(cx), self.strip_id() == Some(id));
-        let new = self.stack.split(depth, id)?;
+        let (font_step, offered) = (font_step(cx), self.strip_id() == Some(id));
+        let new = self.stack.split(font_step, id)?;
         if offered {
             self.before = None;
         }
@@ -666,8 +666,8 @@ impl Canvas {
     /// Puts what stands in a line behind the one over it ([`Stack::join`]).
     fn join_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<(TextId, usize)> {
         // Into the offered line nothing goes before it is the person's; it is the last one, so it is never the upper.
-        let (depth, offered) = (depth(cx), self.strip_id() == Some(id));
-        let joined = self.stack.join(depth, id)?;
+        let (font_step, offered) = (font_step(cx), self.strip_id() == Some(id));
+        let joined = self.stack.join(font_step, id)?;
         if offered {
             self.before = None;
         }
@@ -1484,8 +1484,8 @@ impl Canvas {
 
     /// The offered text becomes the person's.
     pub fn keep(&mut self, cx: &mut PlaceCx<'_>) {
-        let depth = depth(cx);
-        if self.stack.keep(depth).is_some() {
+        let font_step = font_step(cx);
+        if self.stack.keep(font_step).is_some() {
             self.before = None;
         }
     }
@@ -1514,8 +1514,8 @@ impl Canvas {
     /// Changes the words of a text and lays it out, so that the letters can be read at once.
     pub fn write(&mut self, id: TextId, cx: &mut PlaceCx<'_>, change: impl FnOnce(&mut Text)) {
         self.finish_drag(cx);
-        let depth = depth(cx);
-        self.stack.write(id, depth, change);
+        let font_step = font_step(cx);
+        self.stack.write(id, font_step, change);
         self.lay(cx);
     }
 
@@ -1523,11 +1523,11 @@ impl Canvas {
     /// one over it is the person's from then on. `None` when the canvas is full.
     pub fn new_text(&mut self, cx: &mut PlaceCx<'_>) -> Option<TextId> {
         self.keep(cx);
-        let depth = depth(cx);
+        let font_step = font_step(cx);
         let lead = self.text().map_or(1.0, |text| text.lead);
         let mut text = self.like(Vec::new(), cx);
         text.lead = lead;
-        let id = self.stack.add(depth, text, None)?;
+        let id = self.stack.add(font_step, text, None)?;
         self.lay(cx);
         if let Some(block) = self.laid.blocks.last() {
             self.reveal(Area::new(0.0, self.top_of(block), 0.0, block.bottom));
@@ -1541,8 +1541,8 @@ impl Canvas {
             self.close(cx);
             return;
         }
-        let depth = depth(cx);
-        let next = self.stack.remove(depth, id);
+        let font_step = font_step(cx);
+        let next = self.stack.remove(font_step, id);
         self.lay(cx);
         if let Some(next) = next {
             self.work_in(next, cx);
@@ -1552,8 +1552,8 @@ impl Canvas {
     /// A copy of a line under it, in use. `None` when the canvas is full.
     pub fn double_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<TextId> {
         self.adopt(id, cx);
-        let depth = depth(cx);
-        let new = self.stack.twice(depth, id)?;
+        let font_step = font_step(cx);
+        let new = self.stack.twice(font_step, id)?;
         self.lay(cx);
         self.work_in(new, cx);
         if let Some(block) = self.laid.blocks.iter().find(|block| block.text == new) {
@@ -1564,8 +1564,8 @@ impl Canvas {
 
     /// Moves a text `by` places down.
     pub fn shift_text(&mut self, id: TextId, by: isize, cx: &mut PlaceCx<'_>) {
-        let depth = depth(cx);
-        self.stack.shift(depth, id, by);
+        let font_step = font_step(cx);
+        self.stack.shift(font_step, id, by);
         self.lay(cx);
     }
 
@@ -1586,7 +1586,7 @@ impl Canvas {
     }
 
     fn step(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
-        let depth = depth(cx);
+        let font_step = font_step(cx);
         let before = self.held.and_then(|spot| Some((spot, self.stack.get(spot.text)?.items.items().to_vec())));
         let all = before.as_ref().map(|_| self.stack.letters_in_order());
         let used = self.in_use().and_then(|id| self.stack.texts().position(|text| text.id == id));
@@ -1594,7 +1594,7 @@ impl Canvas {
         if self.stack.measures(redo) {
             self.stay_sized();
         }
-        let done = if redo { self.stack.redo(depth) } else { self.stack.undo(depth) };
+        let done = if redo { self.stack.redo(font_step) } else { self.stack.undo(font_step) };
         if !done {
             self.still = still;
         }
@@ -1982,11 +1982,13 @@ fn place_of_layer(at: &Value, font: &Font) -> Option<Stand> {
     Stand::at_master(font, &glyph.layers.iter().find(|own| own.id == layer)?.master)
 }
 
-/// How many undo steps the font has: where a step of the texts stands among them. A change that is open is one of them: it
-/// ends before anything else is done.
-fn depth(cx: &mut PlaceCx<'_>) -> usize {
+/// The number of the font's newest undo step, 0 for none: where a step of the texts stands among the font's. A change that is
+/// open counts with the number it will have: it ends before anything else is done.
+fn font_step(cx: &mut PlaceCx<'_>) -> u64 {
     let app = cx.old_window();
-    app.session.active().map_or(0, |doc| doc.history.undo.len()) + usize::from(app.change_open)
+    let open = app.session.interaction_step().filter(|_| app.change_open);
+    let newest = || app.session.active().and_then(|doc| doc.history.undo.last()).map_or(0, |step| step.step);
+    open.unwrap_or_else(newest)
 }
 
 /// What a press did while a field had the keyboard. It waits until every field was drawn once more for what is held, and

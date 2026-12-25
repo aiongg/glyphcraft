@@ -7,7 +7,8 @@
 //! Each event sees what the one before it did. [`overlays`] paints the selection and the tool's overlays as layers.
 //!
 //! The selection belongs to the edited glyph's layer on the edited side (decision 0004: the engine never stores it).
-//! A command that returns a `selection` of that layer replaces it.
+//! A command that returns a `selection` of that layer replaces it; after any other it names the same things as before,
+//! and an undo or redo that changes the glyph brings back what was selected in it then (`glyphcraft_editing::past`).
 
 pub mod apply;
 pub mod bridge;
@@ -15,15 +16,16 @@ pub mod options;
 pub mod overlays;
 pub mod targets;
 pub mod tokens;
-pub mod undone;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Weak};
 
 use craft::behavior::CursorIcon;
+use glyphcraft_editing::past::{Live, Parked, Past, found_again};
 use glyphcraft_editing::{EditTarget, SceneOptions};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::glyphdata::GlyphData;
-use glyphcraft_engine::model::{Font, Layer, LayerSide, Master};
+use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master};
 use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::toolbox::Keyboard;
 use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
@@ -143,9 +145,21 @@ pub struct Tools {
     pub marks_key: Option<crate::canvas::bounding_box::MarksKey>,
     /// The nodes last selected on the foreground of each glyph that has some, by document and glyph
     /// ([`Tools::remembered`]).
-    nodes: BTreeMap<(u64, String), BTreeSet<(usize, usize)>>,
+    nodes: BTreeMap<(u64, String), Nodes>,
+    /// What was selected around the undo steps, in every tab.
+    past: Past,
     /// What the tool layers paint; [`Tools::refresh`] copies it from the state above.
     pub view: ToolView,
+}
+
+/// The nodes last selected in a glyph.
+#[derive(Debug)]
+struct Nodes {
+    points: BTreeSet<(usize, usize)>,
+    /// The layer they are on.
+    layer: String,
+    /// The glyph as it was then.
+    glyph: Weak<Glyph>,
 }
 
 /// Most glyphs whose last node selection is remembered.
@@ -175,6 +189,7 @@ impl Default for Tools {
             cloud: crate::canvas::mark_cloud::CloudCache::default(),
             marks_key: None,
             nodes: BTreeMap::new(),
+            past: Past::default(),
             view: ToolView::default(),
         }
     }
@@ -186,17 +201,12 @@ fn keyboard() -> Keyboard {
 }
 
 /// The selection of an Edit View tab that is not showing (`shell::tabs`), with the path focus and what they belong to.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ParkedSelection {
     selection: Selection,
     focus: Option<Vec<usize>>,
     target: Option<Target>,
-}
-
-impl Default for ParkedSelection {
-    fn default() -> Self {
-        ParkedSelection { selection: Selection::new(), focus: None, target: None }
-    }
+    past: Parked,
 }
 
 impl ParkedSelection {
@@ -207,6 +217,7 @@ impl ParkedSelection {
     /// Keeps the selection on glyph `old` after it was renamed `new`.
     pub fn rename_glyph(&mut self, old: &str, new: &str) {
         rename_target(&mut self.target, old, new);
+        self.past.rename_glyph(old, new);
     }
 }
 
@@ -224,15 +235,18 @@ impl Tools {
         self.toolbox.active_id() == "draw" && self.toolbox.open()
     }
 
-    /// The nodes last selected in the edit view in `glyph` of document `document`, by shape and node; `None` when none
-    /// were, or when the selection was last cleared there.
-    pub fn remembered(&self, document: u64, glyph: &str) -> Option<&BTreeSet<(usize, usize)>> {
-        let shown = self.target.as_ref().filter(|t| t.glyph == glyph && t.side == LayerSide::Foreground);
-        let points = match shown.filter(|_| self.checked.is_some_and(|(id, _)| id == document)) {
-            Some(_) => Some(&self.selection.points),
-            None => self.nodes.get(&(document, glyph.to_string())),
+    /// The nodes last selected in the edit view in `glyph` of document `document`, by shape and node, as `glyph` is now;
+    /// `None` when none were, when the selection was last cleared there, or when one of them can't be found any more.
+    pub fn remembered(&self, document: u64, glyph: &Arc<Glyph>) -> Option<BTreeSet<(usize, usize)>> {
+        let shown = self.target.as_ref().filter(|t| t.glyph == glyph.name && t.side == LayerSide::Foreground);
+        let shown = shown.filter(|_| self.checked.is_some_and(|(id, _)| id == document));
+        let found = if let Some(target) = shown {
+            found_again(self.past.glyph()?, glyph, &target.layer, LayerSide::Foreground, &self.selection.points)
+        } else {
+            let nodes = self.nodes.get(&(document, glyph.name.clone()))?;
+            found_again(&nodes.glyph.upgrade()?, glyph, &nodes.layer, LayerSide::Foreground, &nodes.points)
         };
-        points.filter(|points| !points.is_empty())
+        found.filter(|points| !points.is_empty())
     }
 
     /// Remembers the nodes selected in the glyph the selection belongs to, before it leaves that glyph.
@@ -242,11 +256,51 @@ impl Tools {
             return;
         }
         let key = (document, target.glyph.clone());
-        if self.selection.points.is_empty() {
+        let Some(glyph) = self.past.glyph().filter(|_| !self.selection.points.is_empty()) else {
             self.nodes.remove(&key);
-        } else if self.nodes.len() < MAX_REMEMBERED || self.nodes.contains_key(&key) {
-            self.nodes.insert(key, self.selection.points.clone());
+            return;
+        };
+        if self.nodes.len() < MAX_REMEMBERED || self.nodes.contains_key(&key) {
+            let nodes = Nodes { points: self.selection.points.clone(), layer: target.layer.clone(), glyph: Arc::downgrade(glyph) };
+            self.nodes.insert(key, nodes);
         }
+    }
+
+    /// [`Past::follow`] for the target the selection belongs to, in the tab `tab`, which shows.
+    fn follow(&mut self, session: &Session, tab: Option<u64>) {
+        let live = Live { selection: &mut self.selection, focus: &mut self.focus, image: &mut self.image };
+        if self.past.follow(session, tab, self.target.as_ref(), live) {
+            self.recheck();
+        }
+    }
+
+    /// [`Past::checked`]: what [`apply::sync`] left of the selection is what is selected.
+    fn left(&mut self) {
+        self.past.checked(&Live { selection: &mut self.selection, focus: &mut self.focus, image: &mut self.image });
+    }
+
+    /// Lets go of the placed image, which can't be selected any more.
+    pub fn drop_image(&mut self) {
+        self.image = false;
+        self.past.image_gone();
+    }
+
+    /// Selects `selection`, whose numbers are of the drawing the command makes that runs next. Undo brings back what is
+    /// selected now. A view posts [`ViewMsg::SelectForNext`](crate::app::ViewMsg::SelectForNext) right before the command.
+    pub fn select_for_next(&mut self, session: &Session, tab: Option<u64>, selection: Selection) {
+        self.follow(session, tab);
+        self.expect_next(selection);
+    }
+
+    fn expect_next(&mut self, selection: Selection) {
+        self.past.expect_next(selection.clone());
+        self.selection = selection;
+    }
+
+    /// The command [`Tools::select_for_next`] selected for has run or failed. When it changed nothing, what was selected
+    /// before is selected again.
+    pub fn settle(&mut self) {
+        self.past.settle(&mut self.selection);
     }
 
     /// Has the next [`apply::sync`] check the selection: it was replaced by one nothing has checked.
@@ -254,20 +308,28 @@ impl Tools {
         self.shown = None;
     }
 
-    /// Takes the selection out, leaving none: its tab goes behind another. A running interaction is not cancelled
-    /// here; tabs switch between messages, when none runs.
-    pub fn park(&mut self) -> ParkedSelection {
+    /// Takes the selection out, leaving none: its tab `tab` goes behind another. A running interaction is not cancelled
+    /// here: the tab keeps what was selected before the previews.
+    pub fn park(&mut self, session: &Session, tab: Option<u64>) -> ParkedSelection {
         self.remember();
         self.checked = None;
         self.before = None;
+        let live = Live { selection: &mut self.selection, focus: &mut self.focus, image: &mut self.image };
+        let past = self.past.park(session, tab, live);
         // A tab's image selection is not kept: the image is selected again with a click.
         self.image = false;
-        ParkedSelection { selection: std::mem::replace(&mut self.selection, Selection::new()), focus: self.focus.take(), target: self.target.take() }
+        ParkedSelection {
+            selection: std::mem::replace(&mut self.selection, Selection::new()),
+            focus: self.focus.take(),
+            target: self.target.take(),
+            past,
+        }
     }
 
     /// Keeps the selection on glyph `old` after it was renamed `new`.
     pub fn rename_glyph(&mut self, old: &str, new: &str) {
         rename_target(&mut self.target, old, new);
+        self.past.rename_glyph(old, new);
         let Some((document, _)) = self.checked else { return };
         if let Some(points) = self.nodes.remove(&(document, old.to_string())) {
             self.nodes.insert((document, new.to_string()), points);
@@ -281,6 +343,7 @@ impl Tools {
         self.selection = parked.selection;
         self.focus = parked.focus;
         self.target = parked.target;
+        self.past.restore(parked.past);
     }
 }
 
