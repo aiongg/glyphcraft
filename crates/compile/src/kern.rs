@@ -12,7 +12,40 @@ use std::collections::BTreeMap;
 
 use glyphcraft_fea::{GlyphClass, GlyphId16};
 use glyphcraft_features::{FEATURE_WRITERS_KEY, KernGlyph, KernLimits, KernTags, MarkSpacing, kern_tags};
-use glyphcraft_model::{Font, ResolvedGlyph};
+use glyphcraft_model::{Font, ResolvedGlyph, noun};
+
+/// Most contexts the warning about contextual kerning names, and most characters of each: both
+/// come from the file.
+const MAX_NAMED_CONTEXTS: usize = 10;
+const MAX_CONTEXT_CHARS: usize = 80;
+
+/// Warns that the export leaves contextual kerning out (the model keeps a context as stored, so
+/// no writer can read it): the contexts with a value in one of `masters`, the masters of the font
+/// being written.
+pub(crate) fn warn_contextual(font: &Font, masters: &[&str], warnings: &mut Vec<String>) {
+    let mut lost = font.kerning.context.iter().filter(|c| c.values.iter().any(|(m, _)| masters.contains(&m.as_str())));
+    let named: Vec<String> = lost
+        .by_ref()
+        .take(MAX_NAMED_CONTEXTS)
+        .map(|c| {
+            let mut chars = c.context.chars().map(|c| if c.is_control() { ' ' } else { c });
+            let text: String = chars.by_ref().take(MAX_CONTEXT_CHARS).collect();
+            let cut = if chars.next().is_some() { "…" } else { "" };
+            format!("`{text}{cut}`")
+        })
+        .collect();
+    if named.is_empty() {
+        return;
+    }
+    let more = lost.count();
+    let count = named.len().saturating_add(more);
+    let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+    warnings.push(format!(
+        "{count} contextual kerning {pairs} left out of the font: {list}{rest}",
+        pairs = noun(count, "pair was", "pairs were"),
+        list = named.join(", ")
+    ));
+}
 
 #[cfg(test)]
 thread_local! {

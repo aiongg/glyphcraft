@@ -924,6 +924,13 @@ pub(crate) fn layout_tables(
     if options.skip_features {
         return Ok(layout::LayoutTables::default());
     }
+    if let Some(font) = font.filter(|_| !export_params::without_opentype(&resolved.params)) {
+        let masters: Vec<&str> = match variable {
+            Some(v) => v.layout.masters().iter().map(|m| m.id.as_str()).collect(),
+            None => vec![resolved.master.as_str()],
+        };
+        kern::warn_contextual(font, &masters, warnings);
+    }
     // The code's own name IDs start above the source's and a variable font's axis, instance and
     // `STAT` names (`compile.nameFeaOverrides`).
     let first_name_id = match font {
