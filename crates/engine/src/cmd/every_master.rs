@@ -1279,3 +1279,12 @@ fn on_layer(
 #[cfg(test)]
 #[path = "every_master_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "every_master_made_up.rs"]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod made_up;
+
+#[cfg(test)]
+#[path = "every_master_search_tests.rs"]
+mod search;

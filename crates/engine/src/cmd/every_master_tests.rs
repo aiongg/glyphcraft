@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::Session;
 
 /// A font with `count` masters m01, m02… on a weight axis, and n with a rectangle in each, wider from master to master.
-fn font(count: usize) -> Session {
+pub(super) fn font(count: usize) -> Session {
     let mut s = Session::with_document();
     s.execute("path.addRectangle", &json!({"glyph": "n", "x": 50, "y": 0, "width": 100, "height": 500})).unwrap();
     s.edit("masters", |font| {
@@ -434,7 +434,7 @@ fn curved(x: f64, inward: bool) -> Shape {
 }
 
 /// A clock that is a second later each time it is asked, as the app's clock is between two edits.
-fn running(s: &mut Session) {
+pub(super) fn running(s: &mut Session) {
     let now = AtomicI64::new(1_000);
     s.set_clock(Some(Arc::new(move || Some(now.fetch_add(1, Ordering::Relaxed)))));
 }
@@ -651,7 +651,7 @@ fn a_master_in_hand_that_stays_as_it_is_leaves_the_others_alone() {
     assert_eq!(reply["apart"][0]["layer"], "m02", "{reply}");
 }
 
-fn undo_steps(s: &Session) -> usize {
+pub(super) fn undo_steps(s: &Session) -> usize {
     s.active().unwrap().history.undo.len()
 }
 
