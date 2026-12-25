@@ -490,6 +490,14 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
 
 /// Makes `tool` the toolbox's tool; a gesture in progress is cancelled.
 pub fn select_tool(app: &mut GlyphCraftApp, tool: &'static str) -> Result<(), String> {
+    // The tool that is left adds what it has drawn to the layer as it is now, which an Undo or a script in the same pass
+    // may have changed. Where another layer shows meanwhile, `sync` ends the gesture and nothing is read here.
+    if super::target(&app.session, &app.view) == app.tools.target
+        && let Ok(font) = app.session.font()
+        && let Some(scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
+    {
+        app.tools.toolbox.follow(&scene);
+    }
     let switch = app.tools.toolbox.select(tool)?;
     apply(app, switch.output).pop().map_or(Ok(()), Err)
 }

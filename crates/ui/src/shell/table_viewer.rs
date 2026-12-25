@@ -7,10 +7,11 @@
 //! Every view is what an engine query returns: the table list and the tree are `tables.show`, the TTX and hex texts
 //! `font.dumpTables`, the marks and the Differences view `font.diff`. They are read when the command changes a
 //! parameter, which also shows the panel, and kept until the next change. An edit of a file on disk shows with the next
-//! command or Reload, and then everything held is read again, so two versions of a file never show side by side. A
-//! read the command asked for refuses the command where it fails. One made only because a file changed refuses
-//! nothing: what cannot be read any more goes, and the status says why. A tree is read two levels at a time and at most
-//! [`MAX_HELD_NODES`] records are held; texts are held up to [`MAX_HELD_TEXT`] bytes.
+//! command or Reload, and then everything held is read again, so two versions of a file never show side by side. Where
+//! a font the command names cannot be read, or Reload cannot read the font, the command is refused. Otherwise a file
+//! refuses nothing: what was held from one that cannot be read any more goes, the status says why, and the rest of the
+//! command is done where what is left allows it. A tree is read two levels at a time and at most [`MAX_HELD_NODES`]
+//! records are held; texts are held up to [`MAX_HELD_TEXT`] bytes.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -283,6 +284,8 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     });
     let asked = reload || font.is_some() || face.is_some();
     let reload = asked || changed;
+    // Something held was let go because its file cannot be read.
+    let mut lost = false;
     if reload {
         if st.font.is_empty() {
             return Err("open a font first: give `font`".into());
@@ -292,6 +295,7 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
             Ok(tables) => Data { font_seen, tables, ..Data::default() },
             Err(e) if !asked => {
                 app.status = e;
+                lost = true;
                 Data::default()
             }
             Err(e) => return Err(e),
@@ -335,6 +339,7 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
             // A comparison held from before ends where it cannot be made again, so that it holds up nothing else.
             Err(e) if given(p, "compareWith").is_none() => {
                 app.status = e;
+                lost = true;
                 stop(&mut st, &mut data);
                 apply_compare(&mut data.tables, &[]);
             }
@@ -348,6 +353,28 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         st.table = data.tables.iter().find(|t| t.in_font).map(|t| t.tag.clone()).unwrap_or_default();
         clear_table(&mut st, &mut data);
     }
+    if lost && !st.table.is_empty() {
+        load_view(app, &st, &mut data);
+    }
+    let left = lost.then(|| (st.clone(), data.clone()));
+    let (mut st, mut data) = match (select_asked(app, p, st, data), left) {
+        (Ok(done), _) => done,
+        // The command asks for something of what is gone: the viewer shows what is left, and the status says why.
+        (Err(_), Some(left)) => left,
+        (Err(e), None) => return Err(e),
+    };
+
+    refresh_search(&mut data, &st.search);
+
+    st.data = Some(Held(Arc::new(data)));
+    st.generation = st.generation.wrapping_add(1);
+    app.view.table_viewer = st;
+    crate::shell::dock::show_window(&mut app.view.workspace, PanelId::TableViewer, true, app.view.canvas.rect);
+    Ok(())
+}
+
+/// Selects the table, view and record `p` asks for and sets the search, reading what they need.
+fn select_asked(app: &mut GlyphCraftApp, p: &Value, mut st: TableViewerState, mut data: Data) -> Result<(TableViewerState, Data), String> {
     if let Some(table) = text_param(p, "table")? {
         let tag = table.trim_end();
         if !data.tables.iter().any(|t| t.tag == tag) {
@@ -446,13 +473,7 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
             _ => return Err("`search` must be a string".into()),
         }
     }
-    refresh_search(&mut data, &st.search);
-
-    st.data = Some(Held(Arc::new(data)));
-    st.generation = st.generation.wrapping_add(1);
-    app.view.table_viewer = st;
-    crate::shell::dock::show_window(&mut app.view.workspace, PanelId::TableViewer, true, app.view.canvas.rect);
-    Ok(())
+    Ok((st, data))
 }
 
 fn record_param(v: &Value) -> Result<Vec<u32>, String> {
@@ -1283,7 +1304,7 @@ mod tests {
         let out = viewer(&mut app, json!({"view": "fields"})).unwrap();
         assert_eq!(out["differing"], json!([]), "the comparison with a file that is gone ends");
         std::fs::remove_file(&first).unwrap();
-        let out = viewer(&mut app, json!({})).unwrap();
+        let out = viewer(&mut app, json!({"table": "hmtx"})).unwrap();
         assert_eq!(out["tables"], json!([]), "nothing is held of a file that is gone, and the panel still opens");
         viewer(&mut app, json!({"compareWith": null})).unwrap();
         let _ = std::fs::remove_dir_all(first.parent().unwrap());

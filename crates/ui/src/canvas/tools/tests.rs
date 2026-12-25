@@ -11,7 +11,7 @@ use craft::ui::canvas::{CanvasTool, ToolContext, ToolPointer};
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Layer, NodeKind, Shape};
+use glyphcraft_engine::model::{Dimension, Layer, NodeKind, Shape};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
 
@@ -868,4 +868,26 @@ fn a_copied_corner_pastes_onto_selected_nodes_and_mirrors_in_place() {
     let hint = font.glyph("A").unwrap().layer(&master).unwrap().info.hints[0].clone();
     let corner = glyphcraft_engine::model::corner::corner_hint(&hint).unwrap().unwrap();
     assert!(corner.scale.x < 0.0, "the corner is mirrored: {:?}", corner.scale);
+}
+
+/// Leaving a drawing tool adds what it has drawn, with its stroke, to the layer as it is then, also when an Undo came
+/// just before in the same pass.
+#[test]
+fn a_tool_left_right_after_undo_strokes_the_path_it_adds() {
+    let mut app = edit_app();
+    app.sent.push(Msg::View(ViewMsg::SelectTool("spiro")));
+    app.drain();
+    shell(&mut app, "tool.options", json!({"asStroke": true, "stroke": 40}));
+    run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 700, "y": 500, "width": 50, "height": 50}));
+    for (x, y) in [(400.0, 500.0), (500.0, 600.0), (600.0, 500.0)] {
+        press_and_release(&mut app, x, y);
+    }
+    app.sent.push(Msg::run("edit.undo", json!({})));
+    app.sent.push(Msg::View(ViewMsg::SelectTool("select")));
+    app.drain();
+    assert!(app.status.is_empty(), "{}", app.status);
+    match layer(&app).shapes.as_slice() {
+        [_, _, Shape::Path(drawn)] => assert_eq!(drawn.info.attrs.stroke_width, Some(Dimension::Number(40.0))),
+        other => panic!("the square, the line and the drawn path: {other:?}"),
+    }
 }
