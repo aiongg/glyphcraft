@@ -475,8 +475,10 @@ impl Tool for Outline {
         if twice && is_select(app.view.tool) && !canvas.is_alone() && !canvas.is_covered(at) && !self.draw.is_over() {
             let inside = canvas.field().is_some_and(|field| field.contains(at));
             if came && canvas.hit(at).is_some_and(|hit| spot_at(&hit, canvas, true) == Some(held)) {
-                // The click that selected the letter came first: this one is not for the node or the component that lies there.
-                app.sent.retain(|msg| !matches!(msg, Msg::Tool(ToolInput::Pointer(event)) if event.kind == PointerKind::DoubleClick));
+                // The click that selected the letter came first: this one is not for the node or the component that lies there. In a
+                // slow pass its press is still waiting with it.
+                let of_click = |kind| matches!(kind, PointerKind::Down | PointerKind::Up | PointerKind::DoubleClick);
+                app.sent.retain(|msg| !matches!(msg, Msg::Tool(ToolInput::Pointer(event)) if of_click(event.kind)));
                 drop_inside(cx);
                 canvas.go_alone(cx);
                 ui.ctx().request_repaint();

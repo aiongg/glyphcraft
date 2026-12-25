@@ -118,6 +118,10 @@ impl Places {
     pub fn show_panes(&mut self, on: Option<bool>) {
         let on = on.unwrap_or(!self.panes_show());
         self.window.bare = !on;
+        if !on {
+            // The second place goes too, and with it what it had of the keyboard.
+            self.on_second = false;
+        }
         if on && self.docks() {
             if !self.dock.any() {
                 self.dock.take(None);

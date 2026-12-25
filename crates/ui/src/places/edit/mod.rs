@@ -3091,6 +3091,10 @@ impl Place for Edit {
             self.canvas.among_lines();
             return Ok(());
         }
+        // A line without a glyph changes nothing, the tool neither.
+        if !self.canvas.can_go_alone() {
+            return Err("the line in use has no glyph");
+        }
         if self.needs_lines() {
             self.choose("select", cx);
         }
@@ -3098,11 +3102,16 @@ impl Place for Edit {
     }
 
     fn has_in_line(&self, next: bool) -> bool {
-        self.canvas.held().is_some_and(|(line, _)| self.canvas.beside_held(next != line.to_left).is_some())
+        // With Text the caret is what goes along the line.
+        !self.tool_on().is_some_and(|tool| tool.types())
+            && self.canvas.held().is_some_and(|(line, _)| self.canvas.beside_held(next != line.to_left).is_some())
     }
 
     fn step_in_line(&mut self, next: bool, cx: &mut PlaceCx<'_>) -> bool {
         self.begin(cx);
+        if self.tool_on().is_some_and(|tool| tool.types()) {
+            return false;
+        }
         let to_left = self.canvas.held().is_some_and(|(line, _)| line.to_left);
         self.canvas.step_in_line(next != to_left, cx)
     }
@@ -3212,9 +3221,11 @@ impl Place for Edit {
             self.choose("select", cx);
             return true;
         }
-        let selection = &mut cx.old_window().tools.selection;
-        if !selection.is_empty() {
-            *selection = Selection::new();
+        let tools = &mut cx.old_window().tools;
+        if !tools.selection.is_empty() {
+            tools.selection = Selection::new();
+        } else if self.canvas.is_alone() && tools.image {
+            drop_inside(cx);
         } else if self.canvas.is_alone() {
             self.canvas.among_lines();
         } else {

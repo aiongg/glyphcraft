@@ -1573,7 +1573,9 @@ fn foot_of(places: &Places) -> Option<bool> {
         slot.and_then(|slot| slot.made.get(slot.place)).is_some_and(|made| made.has_foot())
     };
     let active = places.on_second && places.second.is_some();
-    [active, !active].into_iter().find(|second| places.doc.is_some() && has(*second))
+    // A second place that is hidden with the panels has no row to show.
+    let shows = |second: bool| !second || !places.window.bare;
+    [active, !active].into_iter().find(|second| places.doc.is_some() && shows(*second) && has(*second))
 }
 
 /// The row at the bottom, which a place fills.

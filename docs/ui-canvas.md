@@ -103,7 +103,8 @@ stay the only record of what one works on: `Canvas::alone` is a way of looking a
   another one comes to the middle at the same zoom (`settle_alone`).
 - Alt with an arrow goes along the line, also among the lines; alone, a plain arrow does while no node is selected. An arrow goes
   where it points, over spaces, and stops at the end of the line. Home, End and Backspace leave the line as it is.
-- Glyphs goes to a glyph the line has and puts another one behind the held one. Edit Base Glyph puts the base there as well, also among
+- Glyphs goes to a glyph the line has and puts another one behind the held one, between spaces where the font
+  would make a ligature or a joined form of it. Edit Base Glyph puts the base there as well, also among
   the lines (`bring_behind`).
 
 **Hide Panels** (F or `\`) leaves the canvas and the row under it, whose sign at the right end brings the rest back. The lines
