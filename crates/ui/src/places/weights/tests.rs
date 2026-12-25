@@ -538,7 +538,8 @@ fn drawings(t: &TestApp) -> Vec<(String, Vec<f64>)> {
 /// Where one looks, and what is drawn there.
 fn looks_at(t: &TestApp) -> (Vec<f64>, Option<String>) {
     let places = t.app.places.as_ref().unwrap();
-    let weight = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
+    let view = places.view_of(false).unwrap();
+    let weight = view.weight().unwrap();
     (weight.location.clone(), weight.drawn.clone())
 }
 
@@ -809,6 +810,36 @@ fn an_axis_gets_a_name_a_range_and_a_map() {
     assert_eq!(points(&t), own);
     click(&mut t, "Reset");
     assert_eq!((points(&t), steps(&t)), (0, before + 6));
+}
+
+/// What is typed in Properties, and the trash can, are for the axis that is marked, wherever it stands among the axes by then. Once
+/// it is gone none is marked, and the trash can does nothing.
+#[test]
+fn what_is_typed_and_deleted_is_of_the_marked_axis() {
+    let mut t = list("axes", 0);
+    t.app.session = two_axes();
+    t.frames(3);
+    let names = |t: &TestApp| t.app.session.font().unwrap().axes.iter().map(|axis| axis.name.clone()).collect::<Vec<_>>();
+    let least = |t: &TestApp, axis: usize| glyphcraft_model::axes::range(t.app.session.font().unwrap(), axis).minimum;
+    click(&mut t, "Breadth");
+    t.ok("engine.execute", json!({"command": "font.axes.reorder", "params": {"order": [1, 0]}}));
+    t.frames(3);
+    enter(&mut t, "Name", "Reach");
+    enter(&mut t, "Minimum", "80");
+    assert_eq!((names(&t), least(&t, 0), least(&t, 1)), (vec!["Reach".to_string(), "Weight".to_string()], 80.0, 100.0));
+    for _ in 0..3 {
+        t.ok("engine.execute", json!({"command": "edit.undo", "params": {}}));
+        t.frames(3);
+    }
+    assert_eq!(names(&t), ["Weight", "Breadth"]);
+    enter(&mut t, "Name", "Reach");
+    assert_eq!(names(&t), ["Weight", "Reach"]);
+    click(&mut t, "Delete Axis");
+    assert_eq!(names(&t), ["Weight"]);
+    let id = element(&mut t, "Delete Axis");
+    t.call("ui.click", json!({"element": id}));
+    t.frames(4);
+    assert_eq!(names(&t), ["Weight"]);
 }
 
 /// The masters the font has stand at the text size of the new axis, not at 0.
@@ -1148,6 +1179,7 @@ fn a_weight_beyond_the_drawings_blends_with_them() {
 fn the_weight_axis_goes_with_its_styles() {
     let mut t = list("axes", 1);
     let before = steps(&t);
+    click(&mut t, "Weight");
     click(&mut t, "Delete Axis");
     let font = t.app.session.font().unwrap();
     assert_eq!((font.axes.len(), font.masters.len(), font.instances.len()), (0, 1, 0));
@@ -1219,7 +1251,7 @@ fn a_master_of_another_width_is_the_drawing_that_opens_from_its_row() {
     go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "masters"}));
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        (places.first.place, places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone())
+        (places.first.place, places.view_of(false).unwrap().weight().unwrap().drawn.clone())
     };
     click(&mut t, "Master Narrow Regular");
     assert_eq!(held(&t), ("weights", Some("m03".into())));

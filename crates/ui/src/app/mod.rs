@@ -398,6 +398,8 @@ pub struct GlyphCraftApp {
     pub(crate) faces_for: Option<String>,
     /// The window with places, while it shows in place of the one with panels (`crate::places`).
     pub places: Option<crate::places::frame::Places>,
+    /// What the old window showed before the message that runs now.
+    pub(crate) watched: Option<crate::places::frame::old_window::Shown>,
     /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).
     pub native_menu: Option<craft::menu::NativeMenu>,
     /// The status text is a failure nobody has seen yet; the window with places tells it apart from an answer.
@@ -495,6 +497,7 @@ impl GlyphCraftApp {
             told: None,
             faces_for: None,
             places: None,
+            watched: None,
             native_menu: None,
             status_failed: false,
             change_open: false,
@@ -672,7 +675,9 @@ impl GlyphCraftApp {
             });
         }
         let command = msg.command_id().map(str::to_owned);
+        let watches = crate::places::frame::old_window::watch(self);
         let result = self.apply_now(msg, ask_files, origin);
+        crate::places::frame::old_window::go_along(self, watches);
         match command {
             Some(id) => {
                 if id == close::ANSWER {

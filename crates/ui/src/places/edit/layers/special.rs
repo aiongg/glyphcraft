@@ -296,7 +296,7 @@ impl Layers {
             return;
         }
         if let Some(layer) = nearest.as_deref().and_then(|master| of(Some(master))).or_else(|| of(None)) {
-            cx.hold_drawing(&layer.master);
+            cx.move_to_master(&layer.master);
         }
         if let Some(passes) = new.passes.checked_sub(1) {
             self.new = Some(New { passes, ..new });
@@ -308,7 +308,7 @@ impl Layers {
     pub fn draw_between(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
         let doc = std::rc::Rc::clone(&cx.view.doc);
-        let (Some(glyph), Some(weight)) = (doc.font.glyph(&cx.focus.glyph), cx.view.weight().cloned()) else { return };
+        let (Some(glyph), Some(weight)) = (doc.font.glyph(&cx.glyph), cx.view.weight().cloned()) else { return };
         let there = glyph.layers.iter().find(|layer| stands_at(&doc.font, layer, &weight.location));
         let add = if let Some(layer) = there {
             Add::Show(vec![layer.id.clone()])
@@ -353,7 +353,7 @@ pub(super) fn standing<'g>(font: &Font, glyph: &'g Glyph, cx: &PlaceCx<'_>, reac
 pub(super) fn adds(cx: &PlaceCx<'_>, reaches: &[Reach], words: &PaneWords) -> Vec<(Add, String)> {
     let mut out = Vec::new();
     let font = &cx.view.doc.font;
-    let (Some(glyph), Some(weight)) = (font.glyph(&cx.focus.glyph), cx.view.weight()) else { return out };
+    let (Some(glyph), Some(weight)) = (font.glyph(&cx.glyph), cx.view.weight()) else { return out };
     // A weight that is drawn, but not in this letter.
     if weight.drawn.as_ref().is_some_and(|master| glyph.layer(master).is_none()) {
         return out;
@@ -385,7 +385,7 @@ impl Layers {
     /// Card L5: where the range or intermediate drawing `id` applies.
     pub(crate) fn range_form(&mut self, ui: &mut Ui, id: &str, cx: &mut PlaceCx<'_>) {
         let font = Arc::clone(&cx.view.doc.font);
-        let Some(glyph) = font.glyph(&cx.focus.glyph).cloned() else { return };
+        let Some(glyph) = font.glyph(&cx.glyph).cloned() else { return };
         let Some(layer) = glyph.layers.iter().find(|l| l.id == id) else { return };
         let words = Env::of(ui).words::<PaneWords>();
         let reaches = reaches(&font);
@@ -445,7 +445,7 @@ fn is_between(layer: &Layer) -> bool {
 
 /// The in-between drawing the canvas is to show of the letter one holds, whatever weight is held.
 fn picked<'f>(font: &'f Font, cx: &mut PlaceCx<'_>) -> Option<&'f Layer> {
-    let glyph = font.glyph(&cx.focus.glyph)?;
+    let glyph = font.glyph(&cx.glyph)?;
     let id = super::shown(font, cx, glyph)?;
     glyph.layers.iter().find(|layer| layer.id == id && is_between(layer))
 }
@@ -464,7 +464,7 @@ pub fn place_shown(cx: &mut PlaceCx<'_>) -> Option<Vec<f64>> {
 pub fn show_own(cx: &mut PlaceCx<'_>, id: &str) {
     let font = Arc::clone(&cx.view.doc.font);
     if picked(&font, cx).is_some_and(|layer| layer.master == id) {
-        let glyph = Arc::clone(&cx.focus.glyph);
+        let glyph = Arc::clone(&cx.glyph);
         cx.run("layers.select", json!({ "glyphs": [&*glyph], "layer": id }));
     }
 }

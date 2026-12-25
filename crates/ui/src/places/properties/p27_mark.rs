@@ -43,7 +43,7 @@ impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
         let Thing::Mark(mark) = of.thing else { return };
         let words = Env::of(ui).words::<MarksWords>();
-        let base = Arc::clone(&cx.focus.glyph);
+        let base = Arc::clone(&cx.glyph);
         let Some(known) = self.keeper.get(cx, cx.app.session.interaction().is_some()) else { return };
         let Some(weight) = cx.view.weight().cloned() else { return };
         let Some(at) = self.at.clone().or_else(|| cells::sits_at(&known, mark).into_iter().next()) else { return };

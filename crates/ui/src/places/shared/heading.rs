@@ -37,7 +37,7 @@ pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 
 /// Gives the held letter the mark [`row`] returned.
 pub fn give(cx: &mut PlaceCx<'_>, color: &Value) {
-    let held = Arc::clone(&cx.focus.glyph);
+    let held = Arc::clone(&cx.glyph);
     cx.run("glyph.setColorLabel", json!({ "glyphs": [&*held], "color": color }));
 }
 
@@ -45,7 +45,7 @@ pub fn give(cx: &mut PlaceCx<'_>, color: &Value) {
 pub fn row(ui: &mut Ui, cx: &PlaceCx<'_>) -> Option<Value> {
     let look = Look::of(ui);
     let marks = Env::of(ui).words::<LetterWords>();
-    let held = Arc::clone(&cx.focus.glyph);
+    let held = Arc::clone(&cx.glyph);
     let code = cx.view.doc.font.glyph(&held).and_then(|g| shown_code(&g.unicodes)).map(|c| format!("U+{c:04X}")).unwrap_or_default();
     let now = cx.view.doc.font.glyph(&held).and_then(|g| mark_of(g.info.color.as_ref()));
     let name = cx.view.doc.show(&held);

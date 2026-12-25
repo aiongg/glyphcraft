@@ -69,6 +69,7 @@ use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, used};
 use crate::app::models::font_features::{self, EntryRow, FeaturesModel};
 use crate::app::models::{ProjectCx, Stamp};
+use crate::places::shared::stand::Stand;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeaturesView};
 
 craft::ui::words! {
@@ -289,7 +290,7 @@ impl FeaturesPlace {
 
     /// Reads which features stand outside the entries, and the included files.
     fn read_files(&mut self, cx: &mut PlaceCx<'_>) {
-        let weight = cx.focus.weight;
+        let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);
         self.files.sync(cx.view.doc.id, &cx.view.doc.font.features, &setting);
         // A request can read what shows here, whoever acted last.
@@ -349,9 +350,11 @@ impl Place for FeaturesPlace {
             None => {}
         }
         let choices: Vec<Choice<usize>> = cx.view.doc.names.iter().enumerate().map(|(at, name)| Choice::new(at, name.clone())).collect();
-        let now = cx.focus.weight;
+        let now = cx.view.weight;
         if let Some(to) = List::new(words.weight.as_str(), Some(&now), &choices).off(choices.len() < 2).show(ui, weight) {
-            cx.hold_weight(to);
+            if let Some(to) = cx.view.at(to).weight().map(Stand::of) {
+                cx.move_to(to);
+            }
         }
     }
 

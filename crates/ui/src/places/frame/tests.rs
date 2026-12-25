@@ -9,6 +9,8 @@ use craft::ui::testing::input::key_press;
 use egui::{Key, Modifiers, PointerButton, pos2};
 use serde_json::{Value, json};
 
+use super::Places;
+use super::arrange::Beside;
 use crate::places::testing::{choose, drag, element, enter, go, hover, key, masters, press, rect, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
@@ -24,6 +26,31 @@ fn every_place_has_its_own_id_and_key() {
     }
 }
 
+/// Whose place the strip shows and moves, by what the sides show. `true` is the second side.
+#[test]
+fn a_linked_side_stands_where_edit_does_and_else_where_the_first_one_does() {
+    let cases = [
+        (("edit", None, true), (false, false)),
+        (("glyphs", None, true), (false, false)),
+        (("glyphs", Some("weights"), true), (false, false)),
+        (("edit", Some("glyphs"), true), (false, false)),
+        (("weights", Some("edit"), true), (true, true)),
+        (("edit", Some("edit"), true), (false, true)),
+        (("glyphs", Some("edit"), false), (false, true)),
+        (("edit", Some("glyphs"), false), (false, true)),
+        (("glyphs", Some("proof"), false), (false, true)),
+    ];
+    let mut places = Places::default();
+    for ((first, second, linked), owners) in cases {
+        places.first.place = first;
+        places.beside(second.map(|id| (id, Beside::Right)));
+        if let Some(setup) = &mut places.window.second {
+            setup.linked = linked;
+        }
+        assert_eq!((places.owner(false), places.owner(true)), owners, "{first} and {second:?}, linked: {linked}");
+    }
+}
+
 #[test]
 fn an_open_change_shows_in_both_places_and_is_one_step() {
     let mut t = window();
@@ -32,7 +59,7 @@ fn an_open_change_shows_in_both_places_and_is_one_step() {
     t.app.places.as_mut().unwrap().on_second = true;
     t.frames(2);
     let before = steps(&t);
-    assert_eq!(t.app.places.as_ref().unwrap().second.as_ref().unwrap().focus.glyph.as_ref(), "n");
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(true), "n");
     key(&mut t, "ArrowRight", json!({}));
     let shown = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
@@ -286,12 +313,12 @@ fn the_held_weight_stays_held_when_the_row_changes() {
     t.frames(2);
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        places.doc.as_ref().unwrap().weights[places.first.focus.weight].name.clone()
+        places.view_of(false).unwrap().weight().unwrap().name.clone()
     };
-    assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().first.focus.weight), ("Bold", 3));
+    assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().view_of(false).unwrap().weight), ("Bold", 3));
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(2);
-    assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().first.focus.weight), ("Bold", 2));
+    assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().view_of(false).unwrap().weight), ("Bold", 2));
 }
 
 /// Of more weights than the row has room for, a drag along the axis reaches the last one that shows and no further, and
@@ -308,11 +335,11 @@ fn a_drag_along_the_axis_of_many_weights_stays_under_the_pointer() {
         })
         .unwrap();
     go(&mut t, json!({"place": "marks", "glyph": "n", "weight": 0}));
-    let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.weight;
+    let held = |t: &TestApp| t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
     let track = of_axis(&mut t, "slider", "Weight").1;
     let (left, right, y) = (track.left(), track.right(), track.center().y);
     drag(&mut t, PointerButton::Primary, pos2(left + 8.0, y), pos2(right - 8.0, y));
-    let count = t.app.places.as_ref().unwrap().doc.as_ref().unwrap().weights.len();
+    let count = t.app.places.as_ref().unwrap().view_of(false).unwrap().doc.weights.len();
     let reached = held(&t);
     assert!(reached > 2 && reached < count - 1, "{reached} of {count}");
     // The held one stands in the middle now, so the same drag goes on from there.
@@ -767,7 +794,7 @@ fn a_font_opens_at_the_first_drawn_letter_of_its_main_script() {
     for (drawn, name) in [("ABCกขคง", "uni0E01"), ("1жзБ", "uni0411")] {
         t.app.session = crate::places::testing::font_of(&drawn.chars().map(u32::from).collect::<Vec<u32>>(), &[]);
         t.frames(3);
-        assert_eq!(t.app.places.as_ref().unwrap().first.focus.glyph.as_ref(), name);
+        assert_eq!(t.app.places.as_ref().unwrap().glyph_of(false).as_ref(), name);
     }
 }
 
@@ -837,8 +864,8 @@ fn every_place_that_leads_to_drawing_opens_the_letter_in_edit_and_escape_leads_b
     }
     t.frames(3);
     let now = |t: &TestApp| {
-        let first = &t.app.places.as_ref().unwrap().first;
-        (first.place, first.focus.glyph.to_string(), first.focus.weight)
+        let places = t.app.places.as_ref().unwrap();
+        (places.first.place, places.glyph_of(false).to_string(), places.view_of(false).unwrap().weight)
     };
     let cases = [
         ("weights", json!({"glyph": "o", "view": "letter"}), Asks::Key("D"), "o"),
@@ -893,7 +920,7 @@ fn backspace_and_the_arrows_in_a_field_leave_the_letters_alone() {
     }
     t.frames(3);
     assert!(t.app.dialogs.open.is_none(), "no question whether to take the letter out");
-    assert_eq!((steps(&t), &*t.app.places.as_ref().unwrap().first.focus.glyph), (before, "o"));
+    assert_eq!((steps(&t), &*t.app.places.as_ref().unwrap().glyph_of(false)), (before, "o"));
 }
 
 /// Search finds a language by its own name and a set by its name, and Glyphs shows its letters.
@@ -926,9 +953,9 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 2}));
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        let doc = places.doc.as_ref().unwrap();
-        let weight = &doc.weights[places.first.focus.weight];
-        (weight.drawn.clone(), weight.location.clone(), doc.names[places.first.focus.weight].clone(), doc.weights.len())
+        let view = places.view_of(false).unwrap();
+        let weight = view.weight().unwrap();
+        (weight.drawn.clone(), weight.location.clone(), view.doc.names[view.weight].clone(), view.doc.weights.len())
     };
     assert_eq!((held(&t).0.as_deref(), held(&t).2.as_str()), (Some("m02"), "Bold"));
     let ends = |t: &mut TestApp| {
@@ -963,8 +990,8 @@ fn of_axis(t: &mut TestApp, role: &str, name: &str) -> (String, egui::Rect) {
 /// The place on the axes one looks at, and how many weights the row has.
 fn stands(t: &TestApp) -> (Vec<f64>, usize) {
     let places = t.app.places.as_ref().unwrap();
-    let doc = places.doc.as_ref().unwrap();
-    (doc.weights[places.first.focus.weight].location.clone(), doc.weights.len())
+    let view = places.view_of(false).unwrap();
+    (view.weight().unwrap().location.clone(), view.doc.weights.len())
 }
 
 /// Types `text` into the number of the axis `name`.
@@ -1063,7 +1090,7 @@ fn a_condensed_drawing_is_named_as_itself_in_the_row() {
     t.app.session.execute("font.master.set", &json!({"masters": [{"id": "m03"}], "name": "Condensed"})).unwrap();
     t.frames(3);
     go(&mut t, json!({"place": "edit", "glyph": "n", "axes": {"wdth": 75}}));
-    assert_eq!(*t.app.places.as_ref().unwrap().doc.as_ref().unwrap().names, ["Condensed", "Bold"]);
+    assert_eq!(*t.app.places.as_ref().unwrap().view_of(false).unwrap().doc.names, ["Condensed", "Bold"]);
 }
 
 /// Bold has a shape more than Regular: in every place but Edit a sign stands at it. A press holds Bold and shows on the
@@ -1073,7 +1100,7 @@ fn a_condensed_drawing_is_named_as_itself_in_the_row() {
 fn a_sign_at_a_weight_that_does_not_blend_shows_the_points_and_leads_to_the_repair() {
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        let drawn = places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone();
+        let drawn = places.view_of(false).unwrap().weight().unwrap().drawn.clone();
         (places.first.place, drawn)
     };
     let found = crate::places::testing::found;
@@ -1108,7 +1135,8 @@ fn the_row_goes_along_when_the_held_drawing_moves_to_another_width() {
     t.ok("engine.execute", json!({"command": "font.master.set", "params": {"masters": [{"id": "m04"}], "axes": {"wdth": 60}}}));
     t.frames(3);
     let places = t.app.places.as_ref().unwrap();
-    let held = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
+    let view = places.view_of(false).unwrap();
+    let held = view.weight().unwrap();
     assert_eq!((held.drawn.as_deref(), held.location.as_slice()), (Some("m04"), [900.0, 60.0].as_slice()));
 }
 

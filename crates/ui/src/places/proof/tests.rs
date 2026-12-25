@@ -12,8 +12,8 @@ use crate::testing::TestApp;
 
 /// The place that shows, and its letter.
 fn shown(t: &TestApp) -> (&'static str, String) {
-    let first = &t.app.places.as_ref().unwrap().first;
-    (first.place, first.focus.glyph.to_string())
+    let places = t.app.places.as_ref().unwrap();
+    (places.first.place, places.glyph_of(false).to_string())
 }
 
 /// Has Proof take `state`, as a workspace does.
@@ -60,8 +60,8 @@ fn a_press_on_a_letter_opens_it_in_edit_and_escape_comes_back_to_the_text() {
         let line = lines(&mut t, "ooo").remove(0);
         t.ok("ui.click", json!({"element": line}));
         t.frames(6);
-        let first = &t.app.places.as_ref().unwrap().first;
-        assert_eq!((shown(&t), first.focus.weight, first.made["edit"].held_tool()), (("edit", "o".to_string()), 2, tool));
+        let places = t.app.places.as_ref().unwrap();
+        assert_eq!((shown(&t), places.view_of(false).unwrap().weight, places.first.made["edit"].held_tool()), (("edit", "o".to_string()), 2, tool));
         key(&mut t, "Escape", json!({}));
         t.frames(3);
         assert_eq!(shown(&t).0, "proof");
@@ -314,8 +314,9 @@ fn every_style_has_the_other_widths_and_a_press_leads_to_them() {
     t.ok("ui.click", json!({"element": all[4]}));
     t.frames(6);
     let places = t.app.places.as_ref().unwrap();
-    let held = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
-    assert_eq!((places.first.place, &*places.first.focus.glyph, held.drawn.as_deref()), ("edit", "o", Some("m04")));
+    let view = places.view_of(false).unwrap();
+    let held = view.weight().unwrap();
+    assert_eq!((places.first.place, &*places.glyph_of(false), held.drawn.as_deref()), ("edit", "o", Some("m04")));
     key(&mut t, "Escape", json!({}));
     t.frames(4);
     assert_eq!((shown(&t).0, lines(&mut t, "noh").len()), ("proof", 5));

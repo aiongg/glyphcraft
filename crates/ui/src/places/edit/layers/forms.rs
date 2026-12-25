@@ -82,7 +82,7 @@ impl Layers {
         let words = Env::of(ui).words::<FormWords>();
         let steps = StepWords::english();
         let font = Arc::clone(&cx.view.doc.font);
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let Some(glyph) = font.glyph(&held) else { return };
         let Some(layer) = shown(&font, cx, glyph) else { return };
         what(ui, Kind::Icon(Icon::Picture), words.picture.as_str(), "", vec![]);
@@ -164,7 +164,7 @@ impl Layers {
         let words = Env::of(ui).words::<FormWords>();
         let Some(at) = key.parse::<usize>().ok() else { return };
         let Some(mut entry) = self.behind.entries.get(at).cloned() else { return };
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let name: Arc<str> = entry.letter.clone().unwrap_or_else(|| Arc::clone(&held));
         let edit = (entry.from == Source::Here).then(|| HeadIcon::new("edit", Icon::Pen, words.edit_glyph.as_str()));
         if what(ui, Kind::Icon(Icon::Behind), words.background.as_str(), "", edit.into_iter().collect()).is_some() {

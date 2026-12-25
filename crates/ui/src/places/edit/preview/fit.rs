@@ -30,8 +30,8 @@ const REST: f64 = 0.3;
 const MAX_LETTERS: usize = 200;
 const MAX_WEIGHTS: usize = 8;
 
-/// The letters that show, by their weight.
-type Wanted = BTreeMap<WeightKey, BTreeSet<Arc<str>>>;
+/// The letters that show, by their weight: each line has that of its own place on the axes.
+type Wanted = BTreeMap<WeightKey, (Weight, BTreeSet<Arc<str>>)>;
 
 #[derive(Default)]
 pub struct Fit {
@@ -60,8 +60,9 @@ impl Fit {
             self.page = turn;
             let mut wanted = Wanted::new();
             for line in &laid.lines {
+                let Some(weight) = line.view.weight() else { continue };
                 let names = line.letters.iter().filter(|letter| letter.missing.is_none()).map(|letter| Arc::clone(&letter.name));
-                wanted.entry(line.view.key()).or_default().extend(names);
+                wanted.entry(line.view.key()).or_insert_with(|| (weight.clone(), BTreeSet::new())).1.extend(names);
             }
             let font = &cx.view.doc.font;
             if wanted != self.wanted || !self.font.as_ref().is_some_and(|f| Arc::ptr_eq(f, font)) {
@@ -83,13 +84,13 @@ impl Fit {
     }
 
     fn build(&mut self, cx: &mut PlaceCx<'_>) {
-        if self.wanted.len() > MAX_WEIGHTS || self.wanted.values().any(|names| names.len() > MAX_LETTERS) {
+        if self.wanted.len() > MAX_WEIGHTS || self.wanted.values().any(|(_, names)| names.len() > MAX_LETTERS) {
             return;
         }
-        let (font, weights) = (Arc::clone(&cx.view.doc.font), std::rc::Rc::clone(&cx.view.doc.weights));
+        let font = Arc::clone(&cx.view.doc.font);
         let options = Options { skip_features: true, ..pixels::options(&cx.old_window().session) };
-        for (at, names) in &self.wanted {
-            let Some(target) = weights.iter().find(|weight| WeightKey::of(weight) == *at).and_then(|weight| target(&font, weight)) else { continue };
+        for (at, (weight, names)) in &self.wanted {
+            let Some(target) = target(&font, weight) else { continue };
             if let Ok(Some(small)) = catch_panic(|| Small::of(&font, &target, names, &options)) {
                 self.built.insert(at.clone(), small);
             }

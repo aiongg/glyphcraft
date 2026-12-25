@@ -140,7 +140,7 @@ pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &Recipe, words: &DrawWord
             cx.say_open(words.now_draw.fill(&[("names", undrawn.join(", ").as_str())]), to_draw.clone());
         }
     }
-    steps.push(step("glyph.createCompositeAllMasters", json!({ "glyph": &*cx.focus.glyph })));
+    steps.push(step("glyph.createCompositeAllMasters", json!({ "glyph": &*cx.glyph })));
     let step_name = label_of(recipe, &cx.view.doc, &DrawWords::english(), &Tongue::default()).map(|name| craft::i18n::strip_isolates(&name));
     cx.edit(batch(step_name.as_deref().unwrap_or(&label), steps));
 }

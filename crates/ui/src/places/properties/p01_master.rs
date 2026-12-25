@@ -373,7 +373,7 @@ fn in_edit(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, at: &At, words: &Mast
         let choices: Vec<Choice<String>> = font.masters.iter().map(|m| Choice::new(m.id.clone(), font.master_name(m))).collect();
         let (field, slot) = with_slot(row(ui, words.master.as_str()));
         if let Some(id) = List::new(words.master.as_str(), at.master.as_ref(), &choices).show(ui, field) {
-            cx.hold_drawing(&id);
+            cx.move_to_master(&id);
         }
         if IconButton::new(Icon::Axis, words.show_masters.as_str()).show(ui, slot).clicked() {
             cx.go(weights::DEF.id, Value::Null);

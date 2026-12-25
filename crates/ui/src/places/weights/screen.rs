@@ -33,7 +33,7 @@ impl Weights {
         let paper = ui.max_rect();
         let words = Env::of(ui).words::<MastersWords>();
         self.check_proposal(cx);
-        let listing = self.lists.read(cx);
+        let listing = self.read_lists(cx);
         let mut picked: Option<(Pick, bool)> = None;
         kit::part(ui, paper, "masters", Layout::top_down(Align::Min), |ui| {
             kit::bare_scroll(ui);
@@ -47,7 +47,7 @@ impl Weights {
         });
         let Some((pick, open)) = picked else { return };
         self.finish(cx);
-        self.lists.pick(cx, &pick, &listing);
+        self.pick_row(&pick, cx, &listing);
         if open {
             let seen = self.as_seen(cx);
             cx.open_in_edit(seen);
@@ -110,7 +110,7 @@ impl Weights {
             Tab::Styles | Tab::Axes => (&listing.styles, words.style_row.as_str()),
         };
         let names = self.word(cx);
-        let selected = self.lists.picked();
+        let selected = self.marked(cx, listing);
         let follow = std::mem::take(&mut self.lists.follow);
         let scale = TEXT_SIZE / cx.view.em() as f32;
         let mut picked = None;

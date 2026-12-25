@@ -343,7 +343,7 @@ impl Checks {
             acts.extend(pairs(&mut child, cx, row).map(|pick| pick.map_or_else(more, |i| Act::Go(Arc::clone(&row.kind), Some(i)))));
         } else {
             let names: Vec<Arc<str>> = row.shown().map(|(_, letter)| Arc::clone(&letter.name)).collect();
-            let pick = Strip::new("checks.glyphs", &names).on(Some(&cx.focus.glyph)).show(&mut child, &cx.view, cx.ink);
+            let pick = Strip::new("checks.glyphs", &names).on(Some(&cx.glyph)).show(&mut child, &cx.view, cx.ink);
             acts.extend(pick.and_then(|pick| match pick {
                 StripPick::Glyph(name) => {
                     let (i, _) = row.shown().find(|(_, letter)| letter.name == name)?;

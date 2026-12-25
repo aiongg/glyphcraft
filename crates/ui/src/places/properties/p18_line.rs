@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::{Of, Thing};
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
-use crate::places::edit::texts::{At, LEADS, SIZES, Text, TextId};
+use crate::places::edit::texts::{LEADS, SIZES, Text, TextId};
 use crate::places::features::due::{self, Due, UPDATE};
 use crate::places::features::files::Files;
 use crate::places::frame::weights_row::new_style;
@@ -26,6 +26,7 @@ use crate::places::proof::effects;
 use crate::places::proof::set::Shapers;
 use crate::places::shared::axis_names;
 use crate::places::shared::language_list::{self, Finder, Listing, key_of};
+use crate::places::shared::stand::Stand;
 use crate::places::shared::turned;
 use crate::places::shared::weights::{Scale, run};
 use crate::places::tokens::part;
@@ -155,10 +156,7 @@ impl Form {
             _ => {}
         }
         if let Some(new) = new {
-            canvas.look(text.id, |text| match text.own.get_mut(&row).and_then(|own| own.features.as_mut()) {
-                Some(own) => *own = new,
-                None => text.features = new,
-            });
+            canvas.look(text.id, |text| text.set_features_of(row, new));
         }
     }
 
@@ -170,7 +168,7 @@ impl Form {
         if cx.changing() || ui.input(|i| i.pointer.any_down()) {
             return;
         }
-        let weight = cx.focus.weight;
+        let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);
         if let Some(wake) = setting.wake {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wake.clamp(0.01, 5.0)));
@@ -232,8 +230,8 @@ fn measures(ui: &mut Ui, text: &Text, canvas: &mut Canvas, cx: &mut PlaceCx<'_>,
     }
 }
 
-/// The axes in the order of the font: that of the weights, which each line has for itself, and the others, which the lines
-/// share. A font without axes has the list of its styles.
+/// The axes in the order of the font, that of the weights among them: the place of this line, which no other line shares. A font
+/// without axes has the list of its styles.
 fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &LineWords) {
     let doc = Rc::clone(&cx.view.doc);
     let held = cx.view.weight;
@@ -247,14 +245,9 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
             List::new(words.style.as_str(), Some(&held), &choices).show(ui, rect)
         });
         if let Some(weight) = picked {
-            canvas.adopt(id, cx);
-            if let Some(at) = doc.weights.get(weight).map(At::of) {
-                canvas.look(id, |text| {
-                    text.at = at;
-                    text.own.values_mut().for_each(|own| own.at = None);
-                });
+            if let Some(to) = doc.weights.get(weight) {
+                canvas.lead_line(id, Stand::of(to), false, cx);
             }
-            cx.hold_weight(weight);
         }
         return;
     }
@@ -286,15 +279,8 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
         }
     });
     if let Some((axis, place)) = to {
-        canvas.adopt(id, cx);
-        let location = cx.view.weight().map(|weight| weight.location.clone());
-        if let Some(mut location) = location
-            && let Some(slot) = location.get_mut(axis)
-            && *slot != place
-        {
-            *slot = place;
-            cx.hold_at(&location);
-        }
+        let drag = ui.input(|i| i.pointer.any_down());
+        canvas.lead_line(id, cx.stand().with(axis, place), drag, cx);
     }
     if let Some(style) = style.filter(|_| pressed.is_some()) {
         cx.edit(style);

@@ -1,6 +1,5 @@
 //! New Glyph: a window over any place with one field, which takes a name, a character or a code.
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
@@ -16,7 +15,6 @@ use crate::places::kit::panel::{self, Button, DialogPress, Text};
 use crate::places::kit::{Way, say};
 use crate::places::properties::p02_glyph::shown_code;
 use crate::places::shared::cell::{self, Cell};
-use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, part};
 
 const WIDE: f32 = 360.0;
@@ -123,8 +121,7 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     };
     let main = if matches!(what, Ok(What::There { .. })) { words.edit.as_str() } else { words.add.as_str() };
     let off = what.is_err();
-    let weight = places.active().focus.weight;
-    let view = places.doc.clone().map(|doc| View { doc, weight, store: Rc::clone(&places.store) });
+    let view = places.view_of(places.active_side());
     let ink = &places.ink;
     let (done, closed) = dialog::show(ui, "glyphs.new", words.title.as_str(), WIDE, |ui| {
         // The field takes Enter for itself, so it is read before.

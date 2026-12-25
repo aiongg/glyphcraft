@@ -389,18 +389,38 @@ impl Glyphs {
 
     /// Makes `names` the chosen letters, `lead` the one the right pane shows.
     fn choose(&mut self, names: Vec<Arc<str>>, lead: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        if names.len() > 1 {
+            cx.hold_several(lead);
+        } else {
+            cx.hold(lead);
+        }
+        self.mark(names, lead, cx);
+    }
+
+    /// The letter the window holds is the chosen one here too. Nobody asked for it.
+    fn take_over(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        self.anchor = Arc::clone(name);
+        self.mark(vec![Arc::clone(name)], name, cx);
+    }
+
+    fn mark(&mut self, names: Vec<Arc<str>>, lead: &Arc<str>, cx: &mut PlaceCx<'_>) {
         self.on = names.iter().cloned().collect();
         self.picked = names;
         self.lead = Arc::clone(lead);
         self.lead_at = self.grid.place_of(lead).unwrap_or(self.lead_at);
-        cx.hold(lead);
-        self.held = Arc::clone(&cx.focus.glyph);
+        self.held = Arc::clone(&cx.glyph);
         self.tell(cx);
     }
 
     fn choose_one(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
         self.anchor = Arc::clone(name);
         self.choose(vec![Arc::clone(name)], name, cx);
+    }
+
+    /// Chooses `name` although nobody picked it: the letter before is gone or is not in the list.
+    fn fall_to(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        cx.hold_own(name);
+        self.take_over(name, cx);
     }
 
     /// Writes the choice where the menus read what they act on.
@@ -571,7 +591,7 @@ impl Glyphs {
 
     /// Opens Edit with the panel Batch Edit, which is for the chosen letters while the one that is held is among them.
     fn change(&self, cx: &mut PlaceCx<'_>) {
-        cx.open_in_edit(super::Seen::letter(&cx.focus.glyph));
+        cx.open_in_edit(super::Seen::letter(&cx.glyph));
         cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::edit::panels::batch::DEF.id, "show": true })));
     }
 
@@ -687,7 +707,7 @@ impl Glyphs {
             self.choose(arrived, &first, cx);
             return;
         }
-        let focus = Arc::clone(&cx.focus.glyph);
+        let focus = Arc::clone(&cx.glyph);
         let to_choose = std::mem::take(&mut self.to_choose);
         if let Some(first) = to_choose.first().cloned().filter(|_| self.sent) {
             self.anchor = Arc::clone(&first);
@@ -699,7 +719,7 @@ impl Glyphs {
             if focus.is_empty() {
                 self.tell(cx);
             } else {
-                self.choose_one(&focus, cx);
+                self.take_over(&focus, cx);
             }
             return;
         }
@@ -707,11 +727,11 @@ impl Glyphs {
             // The letter was taken out: the one that stands in its place now is chosen.
             let at = self.lead_at.min(self.grid.len().saturating_sub(1));
             match self.grid.item(at).map(|i| Arc::clone(i.name())) {
-                Some(next) => self.choose_one(&next, cx),
+                Some(next) => self.fall_to(&next, cx),
                 None => self.held = focus,
             }
         } else if focus != self.held {
-            self.choose_one(&focus, cx);
+            self.take_over(&focus, cx);
             self.reveal(&focus, width, cx, words, kinds);
             self.lead_at = self.grid.place_of(&focus).unwrap_or(0);
         }
@@ -762,14 +782,15 @@ impl Glyphs {
         } else if first || self.grid.place_of(&self.lead).is_some() {
             self.grid.reveal.get_or_insert_with(|| Arc::clone(&self.lead));
         } else if let Some(name) = self.grid.item(0).map(|i| Arc::clone(i.name())) {
-            self.choose_one(&name, cx);
+            self.fall_to(&name, cx);
             self.grid.reveal = Some(name);
         } else if cx.view.doc.font.glyph(&self.lead).is_none() {
             // Nothing shows: a letter the font lacks is chosen only while one sees it.
             let held = Arc::clone(&self.held);
             let there = cx.view.doc.font.glyph(&held).is_some();
             self.anchor = Arc::clone(&held);
-            self.choose(there.then(|| Arc::clone(&held)).into_iter().collect(), &held, cx);
+            cx.hold_own(&held);
+            self.mark(there.then(|| Arc::clone(&held)).into_iter().collect(), &held, cx);
         }
     }
 
@@ -1492,6 +1513,7 @@ pub(super) fn take_menus(app: &mut GlyphCraftApp, master: Option<&str>) {
         }
         app.view_changed();
     }
+    crate::places::frame::old_window::note(app);
 }
 
 #[cfg(test)]

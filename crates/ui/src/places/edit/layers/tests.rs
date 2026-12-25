@@ -748,6 +748,11 @@ fn style_box(t: &mut TestApp, name: &str) -> Option<Value> {
     elements(t).into_iter().find(is).map(|e| e["id"].clone())
 }
 
+fn held_letter(t: &TestApp) -> std::sync::Arc<str> {
+    let places = t.app.places.as_ref().unwrap();
+    places.glyph_of(places.active_side())
+}
+
 /// Puts a first style behind the glyph, in the list that W opens.
 fn put_style_behind(t: &mut TestApp, name: &str) {
     key(t, "w", json!({}));
@@ -755,11 +760,11 @@ fn put_style_behind(t: &mut TestApp, name: &str) {
     let id = style_box(t, name).unwrap_or_else(|| panic!("W opens no list with `{name}`"));
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
-    let held = t.app.places.as_ref().unwrap().active().focus.glyph.clone();
+    let held = held_letter(&t);
     key(t, "Escape", json!({}));
     t.frames(4);
     assert!(style_box(t, name).is_none(), "Escape closes the list");
-    assert_eq!(t.app.places.as_ref().unwrap().active().focus.glyph, held);
+    assert_eq!(held_letter(&t), held);
     assert!(found(t, "Path 1").is_some(), "the glyph stays open: Layers still shows it");
 }
 

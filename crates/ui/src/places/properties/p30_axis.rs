@@ -18,6 +18,7 @@ use crate::places::kit::controls::focus_ring;
 use crate::places::kit::lay_line;
 use crate::places::kit::panel::{HeadIcon, IconButton, Kind, Number, Section, Text, Turn, follow, pair, row, switch, three, what};
 use crate::places::kit::way::as_it_is;
+use crate::places::shared::followed::followed;
 use crate::places::tokens::{Look, font as face, part};
 use crate::places::weights::{WeightsWords, ends};
 
@@ -75,12 +76,30 @@ struct Drag {
     point: Option<usize>,
 }
 
+/// The point of a map that is selected. A point has no id: it is the one at `nth` of the `points` the map had then, and goes along
+/// with it as the map changes ([`Form::go_along`]).
+struct Chosen {
+    doc: u64,
+    /// That of the axis.
+    tag: String,
+    points: Vec<Spot>,
+    nth: usize,
+}
+
+/// A point, equal to another one that is as good as there.
+struct Spot(Point);
+
+impl PartialEq for Spot {
+    fn eq(&self, other: &Spot) -> bool {
+        (self.0.0 - other.0.0).abs() < APART && (self.0.1 - other.0.1).abs() < APART
+    }
+}
+
 /// What the form keeps from pass to pass.
 #[derive(Default)]
 pub struct Form {
     drag: Option<Drag>,
-    /// The point of the map that is selected, and the tag of its axis.
-    chosen: Option<(String, usize)>,
+    chosen: Option<Chosen>,
 }
 
 /// The points of the axis as the commands on its map count them: its own, else those the font gives.
@@ -160,6 +179,7 @@ impl Form {
         Section::new("axis.range", words.range.as_str()).show(ui, cx, |ui, cx| self.range(ui, cx, font, index, axis, &words));
 
         let all = points(font, index, &axis.tag);
+        self.go_along(doc.id, &axis.tag, &all);
         let own = axes::mapping_parameter(font, &axis.tag).is_some_and(|own| !own.is_empty());
         let pressed = Section::new("axis.map", words.map.as_str())
             .icon(HeadIcon::new("add", Icon::Plus, words.add_point.as_str()).off(all.len() < 2))
@@ -176,6 +196,27 @@ impl Form {
             }
             _ => {}
         }
+    }
+
+    /// Selects the point at `nth` of `points`, the map of the axis `tag`.
+    fn choose(&mut self, doc: u64, tag: &str, points: &[Point], nth: usize) {
+        self.chosen = Some(Chosen { doc, tag: tag.to_string(), points: points.iter().copied().map(Spot).collect(), nth });
+    }
+
+    /// The map of the axis `tag` is `all` now: the point that is selected goes along. One that is gone is selected no more.
+    fn go_along(&mut self, doc: u64, tag: &str, all: &[Point]) {
+        let dragged = self.drag.as_ref().and_then(|drag| drag.point);
+        let Some(one) = self.chosen.take_if(|one| one.doc == doc && one.tag == tag) else { return };
+        let now: Vec<Spot> = all.iter().copied().map(Spot).collect();
+        // A drag says which one it is, and can change both of its numbers at once.
+        let akin = |a: &Spot, b: &Spot| dragged == Some(one.nth) || (a.0.0 - b.0.0).abs() < APART || (a.0.1 - b.0.1).abs() < APART;
+        let nth = followed(&one.points, &now, one.nth, |_, _| false, akin);
+        self.chosen = nth.map(|nth| Chosen { points: now, nth, ..one });
+    }
+
+    /// The place among the points of the axis `tag` of the one that is selected.
+    fn chosen(&self, doc: u64, tag: &str) -> Option<usize> {
+        self.chosen.as_ref().filter(|one| one.doc == doc && one.tag == tag).map(|one| one.nth)
     }
 
     /// The font a drag began with, or the font as it is.
@@ -253,7 +294,8 @@ impl Form {
                 ui.painter().line_segment([*a, *b], Stroke::new(1.5, look.hold));
             }
         }
-        let chosen = self.chosen.as_ref().filter(|(tag, nth)| *tag == axis.tag && *nth < all.len()).map(|(_, nth)| *nth);
+        let doc = cx.view.doc.id;
+        let chosen = self.chosen(doc, &axis.tag);
         for (nth, at) in places.iter().enumerate() {
             let fill = if chosen == Some(nth) { look.hold } else { look.paper };
             ui.painter().circle(*at, POINT, fill, Stroke::new(1.5, look.hold));
@@ -270,12 +312,15 @@ impl Form {
         };
         let press = ui.input(|i| i.pointer.press_origin()).or(response.interact_pointer_pos());
         if response.clicked() {
-            self.chosen = response.interact_pointer_pos().and_then(near).map(|nth| (axis.tag.clone(), nth));
+            match response.interact_pointer_pos().and_then(near) {
+                Some(nth) => self.choose(doc, &axis.tag, all, nth),
+                None => self.chosen = None,
+            }
         }
         if response.drag_started_by(PointerButton::Primary)
             && let Some(nth) = press.and_then(near)
         {
-            self.chosen = Some((axis.tag.clone(), nth));
+            self.choose(doc, &axis.tag, all, nth);
             self.drag = Some(Drag { font: Arc::clone(font), point: Some(nth) });
             cx.begin(AxisWords::english().change_map.as_str());
         } else if let Some((nth, font)) = self.drag.as_ref().and_then(|drag| Some((drag.point?, Arc::clone(&drag.font)))) {
@@ -302,6 +347,7 @@ impl Form {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             ui.ctx().stop_dragging();
             self.drag = None;
+            self.choose(cx.view.doc.id, &axis.tag, &points(&font, index, &axis.tag), nth);
             cx.cancel();
             return;
         }
@@ -337,14 +383,18 @@ impl Form {
     /// A point halfway to the next one, on the line, so that nothing changes yet.
     fn add_point(&mut self, cx: &mut PlaceCx<'_>, axis: &Axis, all: &[Point]) {
         let wide = |i: usize| all.get(i).zip(all.get(i + 1)).map(|(a, b)| (b.1 - a.1).abs());
-        let chosen = self.chosen.as_ref().filter(|(tag, _)| *tag == axis.tag).map(|(_, nth)| *nth);
+        let doc = cx.view.doc.id;
+        let chosen = self.chosen(doc, &axis.tag);
         let widest = (0..all.len()).filter_map(|i| Some((i, wide(i)?))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i);
         let Some(after) = chosen.filter(|i| wide(*i).is_some()).or(widest) else { return };
         let Some((a, b)) = all.get(after).zip(all.get(after + 1)) else { return };
         let half = (a.1 + b.1) / 2.0;
         let (low, high) = (a.1.min(b.1), a.1.max(b.1));
         let design = Some(half.round()).filter(|v| *v > low && *v < high).unwrap_or(half);
-        self.chosen = Some((axis.tag.clone(), after + 1));
+        // The map as it is once the point is there.
+        let mut next = all.to_vec();
+        next.insert(after + 1, ((a.0 + b.0) / 2.0, design));
+        self.choose(doc, &axis.tag, &next, after + 1);
         cx.run("axisMappings.addPoint", json!({ "axis": axis.tag, "internal": design }));
     }
 }
@@ -408,4 +458,48 @@ fn set_tag(cx: &mut PlaceCx<'_>, list: &[Axis], axis: usize, tag: &str, words: &
         return;
     }
     cx.run("font.axes.set", json!({ "axis": axis, "tag": tag }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The trash can and the numbers under the map are for the point that is selected, whatever became of the map since.
+    #[test]
+    fn the_selected_point_goes_along_with_its_map() {
+        let before: [Point; 3] = [(100.0, 0.0), (400.0, 400.0), (900.0, 1000.0)];
+        let cases: [(usize, &[Point], Option<usize>); 9] = [
+            (1, &before, Some(1)),
+            // It gets another number, with the other points where they were. With two others it is another point.
+            (1, &[(100.0, 0.0), (500.0, 400.0), (900.0, 1000.0)], Some(1)),
+            (1, &[(100.0, 0.0), (400.0, 420.0), (900.0, 1000.0)], Some(1)),
+            (1, &[(100.0, 0.0), (500.0, 420.0), (900.0, 1000.0)], None),
+            // One comes before it, and goes again with Undo.
+            (1, &[(100.0, 0.0), (200.0, 150.0), (400.0, 400.0), (900.0, 1000.0)], Some(2)),
+            (1, &[(400.0, 400.0), (900.0, 1000.0)], Some(0)),
+            // It is gone, and another one has its place.
+            (1, &[(100.0, 0.0), (900.0, 1000.0)], None),
+            (0, &[(400.0, 400.0), (900.0, 1000.0)], None),
+            (2, &[], None),
+        ];
+        for (nth, now, there) in cases {
+            let mut form = Form::default();
+            form.choose(1, "wght", &before, nth);
+            form.go_along(1, "wght", now);
+            assert_eq!(form.chosen(1, "wght"), there, "{nth} in {now:?}");
+        }
+        // While it is dragged it is the same one, whichever way it goes.
+        let mut form = Form { drag: Some(Drag { font: Arc::new(Font::new("Map")), point: Some(1) }), ..Form::default() };
+        form.choose(1, "wght", &before, 1);
+        form.go_along(1, "wght", &[(100.0, 0.0), (500.0, 420.0), (900.0, 1000.0)]);
+        assert_eq!(form.chosen(1, "wght"), Some(1));
+        // Another font, or another axis, with the same map: nothing is selected there.
+        let mut form = Form::default();
+        form.choose(1, "wght", &before, 1);
+        for (doc, tag) in [(2, "wght"), (1, "opsz")] {
+            form.go_along(doc, tag, &before);
+            assert_eq!(form.chosen(doc, tag), None);
+        }
+        assert_eq!(form.chosen(1, "wght"), Some(1));
+    }
 }

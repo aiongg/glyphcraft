@@ -95,7 +95,7 @@ impl FeaturesPlace {
         if self.shows_code(entry) {
             self.code(ui, entry, inside, cx);
         } else if self.rules.draft.is_some() {
-            let weight = cx.focus.weight;
+            let weight = cx.view.weight;
             let setting = self.shapers.of(cx, weight);
             self.rules.maker(ui, inside, &entry.key.name, &setting, cx, &rule_words);
         } else {

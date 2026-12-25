@@ -78,6 +78,7 @@ use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Flow;
+use crate::places::shared::stand::Stand;
 use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::Look;
 use crate::places::{PlaceCx, Press};
@@ -362,6 +363,8 @@ struct Asked {
     /// The letters around it by their own names, in the order one reads, and the first of the pair among them.
     names: Vec<Arc<str>>,
     at: usize,
+    /// Where it was offered on the axes.
+    place: Stand,
 }
 
 /// A change under way: shown on the canvas, not yet an undo step.
@@ -796,9 +799,10 @@ impl Kern {
         }
         let items = names.iter().map(|n| item(&doc, n)).collect();
         let text = canvas.like(items, cx);
+        let place = text.at().clone();
         self.pick = None;
         canvas.offer(Offer { by: "kern", name: show(&cx.view, pair), text, hold: Some(at + 1) }, cx);
-        self.asked = canvas.strip_id().map(|text| Asked { text, pair: pair.clone(), names: own, at });
+        self.asked = canvas.strip_id().map(|text| Asked { text, pair: pair.clone(), names: own, at, place });
         self.insist(canvas, cx);
     }
 
@@ -815,10 +819,10 @@ impl Kern {
             return;
         }
         let doc = Rc::clone(&cx.view.doc);
-        let mut text = canvas.like(asked.names.iter().map(|n| item(&doc, n)).collect(), cx);
+        let mut text = canvas.like(asked.names.iter().map(|n| item(&doc, n)).collect(), cx).standing(asked.place);
         text.plain = true;
         self.pick = None;
-        canvas.offer(Offer { by: "kern", name: show(&cx.view, &asked.pair), text, hold: Some(asked.at + 1) }, cx);
+        canvas.by_itself(|canvas| canvas.offer(Offer { by: "kern", name: show(&cx.view, &asked.pair), text, hold: Some(asked.at + 1) }, cx));
     }
 
     /// Puts the next letter of the group in the place of the held pair's letter at `side`, in the text. After the last letter
@@ -855,19 +859,19 @@ impl Kern {
         }
     }
 
-    /// The first gap with this pair, taken and shown: in the line in use, else in another one at the same weight, where the pair
-    /// stands as it does here. Without one the pair is offered.
+    /// The first gap with this pair, taken and shown: in a line at the weight of the window, which is the one the pair was asked
+    /// for at, and among those the row in use; else in another row of that text. Without one the pair is offered. While it is
+    /// opened at a place, only the lines that stand there count.
     fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&canvas.laid);
-        let now = canvas.text().and_then(|text| laid.lines.iter().find(|line| line.text == text.id)).map(|line| (line.text, line.view.weight));
-        let find = |here: bool| {
-            let lines = laid.lines.iter().enumerate();
-            let mut lines =
-                lines.filter(|(_, line)| now.is_none_or(|(text, weight)| if here { line.text == text } else { line.view.weight == weight }));
-            lines.find_map(|(l, line)| Some((l, (0..line.gaps.len()).find(|g| pair_of(line, *g).as_ref() == Some(pair))?)))
-        };
-        match find(true).or_else(|| find(false)) {
-            Some((l, g)) => {
+        let (key, opens) = (cx.view.key(), canvas.aim.is_some());
+        let gaps = laid.lines.iter().enumerate().filter(|(_, line)| canvas.is_there(line)).filter_map(|(l, line)| {
+            let (away, (other, row)) = (!opens && line.view.key() != key, canvas.away(line));
+            let gap = (0..line.gaps.len()).filter(|_| !(away && other)).find(|g| pair_of(line, *g).as_ref() == Some(pair))?;
+            Some(((away, other, row), l, gap))
+        });
+        match gaps.min_by_key(|(rank, ..)| *rank) {
+            Some((_, l, g)) => {
                 self.hold_gap(l, g, canvas, cx);
                 if let Some(area) = laid.lines.get(l).and_then(|line| area_of(line, g)) {
                     canvas.reveal(area);
@@ -892,9 +896,10 @@ impl Kern {
 impl Tool for Kern {
     fn take(&mut self, _: &'static str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if self.target(canvas).is_none() {
-            let text = canvas.text().map(|t| t.id);
             let laid = Rc::clone(&canvas.laid);
-            let first = laid.lines.iter().enumerate().find(|(_, l)| Some(l.text) == text && !l.gaps.is_empty());
+            // The row in use comes first: a tool that is taken leads to no other place on the axes without need.
+            let lines = laid.lines.iter().enumerate().filter(|(_, line)| !line.gaps.is_empty() && !canvas.away(line).0);
+            let first = lines.min_by_key(|(_, line)| canvas.away(line));
             if let Some((at, line)) = first {
                 self.hold_gap(at, if line.to_left { line.gaps.len() - 1 } else { 0 }, canvas, cx);
             }

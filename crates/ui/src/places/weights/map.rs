@@ -1,18 +1,18 @@
 //! The map (card W5): two axes, the masters as squares, the styles as rings, and a cross at the place one looks at. A press
 //! on a master or a style selects it; a drag leads the cross to any place, and to a master or style that is near.
 
-use egui::{Align2, PointerButton, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
+use egui::{Align2, Key, PointerButton, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 use glyphcraft_model::axes::{self, Mapping};
 
 use super::axis::APART;
-use super::family;
 use super::fill;
 use super::lists::{Listed, Listing, MastersWords, Pick};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, List};
 use crate::places::kit::text::{number, say};
 use crate::places::shared::axis_names;
+use crate::places::shared::stand::Stand;
 use crate::places::tokens::{Look, bold, font, part, size};
 
 /// The map as wide as it gets, and its height.
@@ -145,7 +145,7 @@ impl Map {
         Some((side(across), up.map(side)))
     }
 
-    /// Draws the map into `rect`. Gives what was pressed. `picked` is selected.
+    /// Draws the map into `rect`. Gives what was pressed.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, listing: &Listing, words: &MastersWords) -> Option<Pick> {
         let (across, up) = self.sides(cx, listing)?;
         let held = cx.view.weight().map(|w| w.location.clone()).unwrap_or_default();
@@ -175,9 +175,16 @@ impl Map {
         {
             return Some(row.pick.clone());
         }
-        let to = near.map_or_else(|| frame.place(p, &held), |row| row.weight.location.clone());
-        if !family::same(&to, &held) {
-            cx.hold_at(&to);
+        // Of two masters at one spot it is the one whose row that is.
+        let to = near.map_or_else(|| Stand::new(frame.place(p, &held), None), |row| Stand::of(&row.weight));
+        if response.clicked() {
+            // A press where one stands already counts as going there too.
+            cx.move_to(to);
+        } else if ui.input(|i| i.key_pressed(Key::Escape)) {
+            // Edit puts its line back.
+            ui.ctx().stop_dragging();
+        } else if to.clone().settled(&cx.view.doc.font) != cx.stand() {
+            cx.drag_to(to);
         }
         None
     }

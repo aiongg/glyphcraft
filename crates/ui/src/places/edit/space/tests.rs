@@ -776,7 +776,7 @@ fn the_keys_of_the_spacing_commands_work_on_the_held_letter() {
 fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     let mut t = at_the_h_of_oho(100);
     t.frames(4);
-    let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.glyph.to_string();
+    let held = |t: &TestApp| t.app.places.as_ref().unwrap().glyph_of(false).to_string();
     let text = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].clone();
     let middle = |t: &mut TestApp, letter: &str| {
         let [left, right] = ["Left", "Right"].map(|side| rect(t, &format!("{side} of {letter}")));

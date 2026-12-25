@@ -14,6 +14,7 @@ use super::{Of, Thing};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, Kind, List, Number, Section, Text, follow, row, switch, what};
 use crate::places::shared::scripts;
+use crate::places::shared::stand::Stand;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::Look;
 use crate::places::weights::{family, names};
@@ -129,7 +130,7 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, place: &[
         // What one looks at goes along.
         if let Some(v) = moved {
             let to: Vec<f64> = place.iter().enumerate().map(|(k, own)| if k == i { v } else { *own }).collect();
-            cx.hold_at(&to);
+            cx.move_to(Stand::new(to, None));
         }
     }
 }
