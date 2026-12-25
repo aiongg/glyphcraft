@@ -4494,7 +4494,7 @@ summary = "The Fix, Fix All Safe and Apply buttons of the Font Audit panel: audi
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "Built in UI.17. Without results it takes the selected results that have a fix; preview takes the results and safeOnly of the fix preview. When the engine's kept run is no longer the panel's, the panel's parameters run again first; otherwise the fix names the run id, so a run that replaced it in between makes the fix refuse."
+notes = "Built in UI.17. Without results it takes the selected results that have a fix; preview takes the results and safeOnly of the fix preview. When the engine's kept run is not the panel's (another replaced it, or a request confined to a folder ran it), the panel's parameters run again first, and the chosen results are found in the new run by check, message, location and data; one that is not there refuses the fix. The fix names the run id, so a run that replaced it in between makes the fix refuse."
 guesses = ["Fix runs the selected rows' fixes with safeOnly false, since the person chose them; watching how people use the panel would settle it."]
 
 [[command]]

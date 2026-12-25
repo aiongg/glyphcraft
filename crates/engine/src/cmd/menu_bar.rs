@@ -283,7 +283,8 @@ fn document_rows(s: &Session) -> Vec<Value> {
     }
     let active = s.active().map(|d| d.id);
     let listed = documents.get(..MAX_DOCUMENTS.min(documents.len())).unwrap_or_default();
-    let names: Vec<(&str, Option<&Path>)> = listed.iter().map(|d| (d.title.as_str(), d.path.as_deref())).collect();
+    let names: Vec<(&str, Option<&Path>)> =
+        listed.iter().map(|d| (d.title.as_str(), d.path.as_deref().filter(|path| crate::file_access::may_tell(path)))).collect();
     let mut rows = vec![separator(WINDOW_MENU)];
     for (index, (d, label)) in listed.iter().zip(told_apart(&names)).enumerate() {
         let path = if index < MAX_LISTED { WINDOW_MENU } else { MORE_MENU };

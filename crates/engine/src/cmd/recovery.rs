@@ -41,6 +41,7 @@ fn recover(s: &mut Session, v: &Value) -> Result<Value> {
     let pending: Vec<Value> = s
         .recovery_pending()
         .iter()
+        .filter(|l| l.told())
         .map(|l| json!({"key": l.key, "title": l.title, "original": l.original.as_ref().map(|p| p.to_string_lossy()), "ageSeconds": l.age.as_secs()}))
         .collect();
     Ok(match recovered {

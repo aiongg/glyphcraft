@@ -371,7 +371,7 @@ pub fn reply(app: &GlyphCraftApp) -> Value {
         "groupMembers": set.group_members,
         "measurementLine": set.measurement,
         "measurementLineHeight": set.measurement_height,
-        "features": features::reply(&app.models.features),
+        "features": features::told(app),
         "metricsLabels": app.models.text.labels.len(),
         "sampleStrings": crate::dialogs::sample_strings::reply(app),
         "findGlyphs": crate::dialogs::find_glyphs::reply(app),

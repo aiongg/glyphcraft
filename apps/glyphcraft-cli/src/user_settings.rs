@@ -161,6 +161,10 @@ impl Backend for KeptSettings {
         self.after(|session| session.interaction(method, params))
     }
 
+    fn folders(&mut self) -> Result<Value, String> {
+        self.session.folders()
+    }
+
     fn record_error(&mut self, message: &str) {
         self.session.record_error(message);
     }

@@ -312,6 +312,15 @@ pub(super) struct Diff {
     pub changes: Vec<Change>,
     pub masters: MasterMap,
     pub pairs: HashMap<List, Pairs>,
+    /// Whether every glyph, the masters and Font Info were compared.
+    whole: bool,
+}
+
+impl Diff {
+    /// Whether `chosen`, changes of this comparison, leave nothing of B out but parts that say nothing about the glyphs.
+    pub(super) fn takes_all(&self, chosen: &[&Change]) -> bool {
+        self.whole && chosen.len() == self.changes.len()
+    }
 }
 
 /// The changes from A to B in the parts and glyphs `opts` names.
@@ -362,7 +371,8 @@ pub(super) fn diff(a: &Font, b: &Font, opts: &Options) -> Result<Diff> {
     if want(Part::Features) {
         features(&mut out, a, b, &mut pairs)?;
     }
-    Ok(Diff { changes: out.changes, masters, pairs })
+    let whole = opts.glyphs.is_none() && [Part::Glyphs, Part::Masters, Part::Info].into_iter().all(want);
+    Ok(Diff { changes: out.changes, masters, pairs, whole })
 }
 
 /// FNV-1a, 64 bits: stable across runs and platforms, unlike the standard library's hasher.
@@ -855,7 +865,7 @@ fn glyphs(out: &mut Builder, a: &Font, b: &Font, mm: &MasterMap, pairs: &Pairs, 
 
 /// Every pair of a kerning table: (master in A's terms, first, second) → value. A pair stored
 /// twice keeps its first value, as lookups do.
-fn kern_pairs(t: &KernTable, mm: Option<&MasterMap>) -> BTreeMap<(String, String, String), f64> {
+pub(super) fn kern_pairs(t: &KernTable, mm: Option<&MasterMap>) -> BTreeMap<(String, String, String), f64> {
     let mut out = BTreeMap::new();
     for mk in &t.0 {
         let master = match mm {

@@ -141,6 +141,86 @@ fn fix_fixes_the_selected_result_after_another_run_replaced_the_kept_one() {
     assert_eq!(undo_len(&app), undo + 1, "the fix is one undo step");
 }
 
+/// Ids are positions, and the font changed since the panel's run: a button finds the chosen result in the new run, and
+/// refuses when it is not there.
+#[test]
+fn a_button_takes_the_chosen_result_and_no_other_that_has_its_id_now() {
+    for (button, check, glyph, done) in
+        [("audit.panel.ignore", "check.outlines.openPath", "B", true), ("audit.panel.fix", "check.outlines.missingExtremes", "A", false)]
+    {
+        let mut app = audited_app();
+        call(&mut app, "audit.panel.run", json!({"profile": "outlines"}));
+        let chosen = id_of(&app, check, glyph);
+        app.session.execute("path.addExtremes", &json!({"glyphs": ["A"]})).unwrap();
+        app.session.execute("audit.run", &json!({"profile": "outlines"})).unwrap();
+        let before = app.session.font().unwrap().clone();
+        if done {
+            call(&mut app, button, json!({"results": [chosen]}));
+            let entries = app.session.query("audit.listIgnored", &json!({})).unwrap()["entries"].clone();
+            assert_eq!((entries.as_array().map(Vec::len), &entries[0]["check"]), (Some(1), &json!(check)), "{entries}");
+        } else {
+            let why = refused(&mut app, button, json!({"results": [chosen]}));
+            assert!(why.contains("choose from the new results"), "{why}");
+            assert!(app.session.font().unwrap().same_as(&before), "no other result was fixed");
+        }
+    }
+}
+
+/// A run a confined agent asked for shows to the person, who can work with it: it is no changed one, and Preview, Ignore and
+/// Fix run it again for them first.
+#[test]
+fn the_person_works_with_the_results_of_a_requests_run() {
+    use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-request-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("rules.fea"), "sub a by b;\n").unwrap();
+    let request = Scope::request(AutomationRoots::new(Some(&dir), None).unwrap());
+    for button in ["audit.panel.previewFix", "audit.panel.fix", "audit.panel.ignore"] {
+        let mut session = Session::new();
+        session.add_document(audited_session().font().unwrap().clone(), Some(dir.join("Font.glyphcraft"))).unwrap();
+        session.execute("font.features.addFeature", &json!({"tag": "liga", "code": "include(rules.fea);"})).unwrap();
+        let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+        request.run(|| call(&mut app, "audit.panel.run", json!({"profile": "outlines"})));
+        let extreme = id_of(&app, "check.outlines.missingExtremes", "A");
+        call(&mut app, "audit.panel.setView", json!({"selected": [extreme], "current": extreme}));
+        assert_eq!(app.models.font_audit.blocked, "", "{button}");
+        call(&mut app, button, json!({}));
+        if button == "audit.panel.previewFix" {
+            let preview = app.view.font_audit.preview.clone().unwrap();
+            assert!(preview.planned.iter().any(|p| p.contains("path.addExtremes")), "{preview:?}");
+            assert_eq!(app.view.font_audit.selected, preview.ids, "the chosen result stays chosen");
+            call(&mut app, "audit.panel.fix", json!({"preview": true}));
+        }
+        assert!(!has(&app, "check.outlines.missingExtremes", "A"), "{button}");
+        assert!(has(&app, "check.outlines.openPath", "B"), "{button}: other results stay");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The panel lists the person's run. A request that reveals a result of its own run leaves that list and what is chosen in
+/// it.
+#[test]
+fn a_request_reveals_its_result_beside_the_persons_run() {
+    use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+    let request = Scope::request(AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap());
+    let mut app = audited_app();
+    call(&mut app, "audit.panel.run", json!({"profile": "outlines"}));
+    let open = id_of(&app, "check.outlines.openPath", "B");
+    call(&mut app, "audit.panel.setView", json!({"selected": [open], "current": open}));
+    let kept = |app: &GlyphCraftApp| {
+        let st = &app.view.font_audit;
+        (st.run.clone(), st.selected.clone(), st.current.clone())
+    };
+    let before = kept(&app);
+    request.run(|| {
+        let report = app.session.execute("audit.run", &json!({"profile": "outlines"})).unwrap();
+        let on_a = report["results"].as_array().unwrap().iter().find(|r| r["location"]["glyph"] == "A").unwrap()["id"].clone();
+        call(&mut app, "audit.revealIssue", json!({"result": on_a}));
+        assert!(refused(&mut app, "audit.nextIssue", json!({})).contains("somebody else"));
+    });
+    assert!(kept(&app) == before);
+}
+
 /// The panel lists the run of the font it audited. Its buttons act on that one, which has a twin in front here.
 #[test]
 fn a_button_of_the_panel_acts_on_the_font_that_was_audited() {

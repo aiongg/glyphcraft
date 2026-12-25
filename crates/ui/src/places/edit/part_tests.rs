@@ -604,6 +604,8 @@ fn the_bar_names_what_is_open_shows_its_users_and_closes_it() {
     open(&mut t, json!({"component": 1}));
     for expected in [inside("mark.on"), itself(LETTER)] {
         close(&mut t, "In 1 glyph", 1);
+        // Later than the second click of a double one.
+        t.frames(30);
         assert_eq!((now(&t), &t.app.view.selected().selection), (expected, &Selection::from_items([Item::Shape(1)])));
     }
     assert!(found(&mut t, "In 1 glyph").is_none());
@@ -612,6 +614,59 @@ fn the_bar_names_what_is_open_shows_its_users_and_closes_it() {
     press(&mut t, "In 2 glyphs");
     t.frames(4);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "glyphs");
+}
+
+/// The second click finds neither the cross of the level that is open now nor its button.
+#[test]
+fn a_double_click_on_the_cross_closes_one_level() {
+    let mut t = opened("mark.on", MOVED);
+    open(&mut t, json!({"component": 1}));
+    open(&mut t, json!({"component": 1}));
+    assert_eq!(now(&t), inside("acutecomb"));
+    close(&mut t, "In 1 glyph", 2);
+    t.frames(30);
+    assert_eq!((now(&t), &t.app.view.selected().selection), (inside("mark.on"), &Selection::from_items([Item::Shape(1)])));
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+}
+
+/// A field gives way to the bar as its label comes to the height of it, but not while somebody types in it.
+#[test]
+fn a_number_that_is_typed_outlasts_a_scroll_under_the_bar() {
+    let field = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Line spacing"}));
+        let paper = t.app.view.canvas.rect;
+        let on_paper = |e: &&Value| {
+            let at = |i: usize| e["rect"][i].as_f64().map(|v| v as f32);
+            at(0).zip(at(1)).is_some_and(|(x, y)| paper.contains(pos2(x, y)))
+        };
+        all["elements"].as_array().unwrap().iter().find(on_paper).map(|e| e["id"].clone())
+    };
+    let mut t = with_lines(&["n\u{e9}o"], LETTER);
+    t.frames.screen(egui::vec2(1100.0, 900.0));
+    t.frames(4);
+    open(&mut t, json!({"component": 1}));
+    let middle = t.app.view.canvas.rect.center();
+    for types in [false, true] {
+        run(&mut t, "view.setZoom", json!({"size": 600, "center": [150, 400]}));
+        let bar = rect(&mut t, "In 2 glyphs");
+        assert!(rect(&mut t, "Move Line").top() > bar.bottom() + 8.0);
+        let id = field(&mut t).unwrap();
+        if types {
+            t.ok("ui.click", json!({"element": id}));
+            t.frames(3);
+            chord(&mut t, "a");
+            t.ok("ui.text", json!({"text": "200"}));
+        }
+        for _ in 0..6 {
+            t.ok("ui.wheel", json!({"x": middle.x, "y": middle.y, "dy": -80, "unit": "point"}));
+        }
+        t.frames(30);
+        assert!(bar.y_range().contains(rect(&mut t, "Move Line").center().y), "types: {types}");
+        assert_eq!(field(&mut t).is_some(), types);
+    }
+    key(&mut t, "Return", json!({}));
+    t.frames(4);
+    assert_eq!((lead(&t), now(&t)), (2.0, inside("acutecomb")));
 }
 
 /// The label of a line that begins above the paper stands where the bar does. A click there is the bar's alone.
@@ -647,6 +702,91 @@ fn a_click_on_the_bar_does_not_reach_the_label_under_it() {
     press(&mut t, "In 2 glyphs");
     t.frames(4);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "glyphs");
+}
+
+/// The controls of the lines at the top of the canvas, and that the bar of the open accent covers none of any line.
+fn beside_the_bar(t: &mut TestApp, what: &str) -> Vec<String> {
+    const CONTROLS: [&str; 7] = ["Move Line", "Size", "Weight", "Line spacing", "Duplicate Line", "Delete Line", "Add Line"];
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let place = |e: &Value| {
+        let at = |i: usize| e["rect"][i].as_f64().map(|v| v as f32);
+        Some(Rect::from_min_max(pos2(at(0)?, at(1)?), pos2(at(2)?, at(3)?)))
+    };
+    let all: Vec<(&str, Rect)> = all["elements"].as_array().unwrap().iter().filter_map(|e| Some((e["label"].as_str()?, place(e)?))).collect();
+    let users = all.iter().find(|(name, _)| *name == "In 2 glyphs").unwrap_or_else(|| panic!("{what}: no bar")).1;
+    let bar = all.iter().find(|(name, at)| *name == "acutecomb" && at.contains_rect(users)).unwrap().1;
+    let controls: Vec<&(&str, Rect)> = all.iter().filter(|(name, _)| CONTROLS.contains(name)).collect();
+    let covered: Vec<_> = controls.iter().filter(|(_, at)| at.intersects(bar)).collect();
+    assert!(covered.is_empty(), "{what}: {bar:?} covers {covered:?}");
+    let paper = t.app.view.canvas.rect;
+    let row = Rect::from_x_y_ranges(paper.x_range(), bar.y_range());
+    controls.iter().filter(|(_, at)| row.contains(at.center())).map(|(name, _)| (*name).to_string()).collect()
+}
+
+/// The label of a line that begins above the paper stands at the height of the bar. What the bar would cover gives way, at every width
+/// of the window and place of the lines, and on either side of a split window. What has room beside it stays.
+#[test]
+fn the_bar_covers_no_control_of_a_line() {
+    for (width, split) in [(1440.0, false), (1200.0, false), (1000.0, false), (1440.0, true)] {
+        let mut t = with_lines(&["n\u{e9}o", "hno"], LETTER);
+        t.frames.screen(egui::vec2(width, 900.0));
+        t.frames(4);
+        if split {
+            go(&mut t, json!({"place": "edit", "glyph": LETTER, "fit": false, "second": true}));
+            t.frames(6);
+        }
+        open(&mut t, json!({"component": 1}));
+        assert_eq!(now_on(&t, split && t.app.places.as_ref().unwrap().active_side()), inside("acutecomb"));
+        for y in [200, 0, -100, -200, -600, -1300, -2000] {
+            run(&mut t, "view.setZoom", json!({"size": 600, "center": [150, y]}));
+            beside_the_bar(&mut t, &format!("{width} wide, split: {split}, at {y}"));
+        }
+        run(&mut t, "view.setZoom", json!({"size": 1200, "center": [150, 0]}));
+        let stay = beside_the_bar(&mut t, &format!("{width} wide, split: {split}, near"));
+        if width == 1440.0 && !split {
+            for name in ["Move Line", "Size", "Weight", "Duplicate Line", "Delete Line"] {
+                assert!(stay.iter().any(|stays| stays == name), "no {name} in {stay:?}");
+            }
+        }
+    }
+}
+
+/// An accent at the upper edge of the canvas comes down from under its bar as it opens, and the view from before is back afterwards.
+#[test]
+fn an_accent_opens_under_its_bar() {
+    for alone in [false, true] {
+        let mut t = in_high_line(alone);
+        t.frames.screen(egui::vec2(1440.0, 900.0));
+        t.frames(4);
+        run(&mut t, "view.setZoom", json!({"size": 1200, "center": [270, 500]}));
+        // Its upper edge, at 750, is that of the canvas.
+        let half = f64::from(t.app.view.canvas.rect.height()) / 2.0 / t.app.view.scale();
+        run(&mut t, "view.setZoom", json!({"size": 1200, "center": [270, 750.0 - half]}));
+        let before = stood(&t);
+        assert!((in_letter(&t, 270.0, 750.0).y - t.app.view.canvas.rect.top()).abs() < 2.0, "alone: {alone}");
+        open(&mut t, json!({"component": 1}));
+        assert_eq!(now(&t), inside("acutecomb"));
+        let area = Rect::from_two_pos(on_screen(&t, 0.0, 0.0), on_screen(&t, 300.0, 200.0));
+        let users = rect(&mut t, "In 2 glyphs");
+        assert!(area.x_range().contains(users.center().x) && area.top() > users.bottom() + 4.0, "alone: {alone}: {area:?} at {users:?}");
+        assert!(t.app.view.canvas.rect.contains_rect(area), "alone: {alone}: {area:?}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(4);
+        assert_stands(&t, before, &format!("alone: {alone}"));
+    }
+}
+
+/// The glyphs of the line stand where the bar does, over one glyph alone. They come back with the letter.
+#[test]
+fn the_bar_takes_the_place_of_the_glyphs_of_the_line() {
+    let mut t = in_high_line(true);
+    assert!(found(&mut t, "Next Glyph in Line").is_some());
+    open(&mut t, json!({"component": 1}));
+    assert!(found(&mut t, "In 2 glyphs").is_some() && found(&mut t, "Next Glyph in Line").is_none());
+    close(&mut t, "In 2 glyphs", 1);
+    t.frames(30);
+    assert_eq!(now(&t), itself(LETTER));
+    assert!(found(&mut t, "Next Glyph in Line").is_some());
 }
 
 /// Undo can take a step of the line back while the accent is open. The letter then has another place on the canvas, and one goes back to

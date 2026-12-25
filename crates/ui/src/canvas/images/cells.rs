@@ -26,6 +26,7 @@ use glyphcraft_model::{Image, LayerSide};
 use super::files::{Loaded, Pixels, shrunk};
 use super::{PlacedImage, drawn_as_color, shown, side_image};
 use crate::app::GlyphCraftApp;
+use crate::control::OWN;
 
 /// Most files one pass reads and decodes for the cells.
 pub const MAX_DECODES_PER_PASS: usize = 4;
@@ -180,7 +181,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     if app.images.cells_seen.as_ref() == Some(&key) {
         return;
     }
-    let assets = app.session.assets();
+    let assets = OWN.run(|| app.session.assets());
     let mut by_glyph = BTreeMap::new();
     let mut pass = Pass::new();
     app.images.thumbs.pass = app.images.thumbs.pass.wrapping_add(1);
@@ -234,7 +235,7 @@ pub fn space_center(app: &mut GlyphCraftApp) {
     if app.images.space_seen.as_ref() == Some(&key) {
         return;
     }
-    let assets = app.session.assets();
+    let assets = OWN.run(|| app.session.assets());
     let mut by_glyph = BTreeMap::new();
     let mut pass = Pass::new();
     app.images.thumbs.pass = app.images.thumbs.pass.wrapping_add(1);

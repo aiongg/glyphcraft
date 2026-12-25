@@ -10,9 +10,9 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Snippet;
 use serde_json::{Value, json};
 
-use crate::app::{Msg, ViewMsg};
+use crate::app::{GlyphCraftApp, Msg, ViewMsg};
 use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps, typed_at_the_start};
-use crate::shell::font_info_tabs::FeatureDraft;
+use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeatureDraft, show_code};
 use crate::testing::TestApp;
 
 /// The field of the line, and those of a rule.
@@ -607,10 +607,9 @@ fn an_included_file_takes_no_typing_and_shows_what_another_program_wrote() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// A request can read the window, so the text of a file outside the automation roots does not show, also after the person
-/// acted.
+/// The window is the person's: the text of a file outside the automation roots goes on showing, whoever acted last.
 #[test]
-fn an_included_file_outside_the_roots_does_not_show_once_the_person_acted() {
+fn an_included_file_outside_the_roots_shows_whoever_acted_last() {
     use glyphcraft_engine::file_access::{AutomationRoots, current};
     let (mut t, folder) = including("told", "# Private words\nfeature smcp { sub n by n.sc; } smcp;\n");
     press(&mut t, "Small Capitals");
@@ -627,7 +626,12 @@ fn an_included_file_outside_the_roots_does_not_show_once_the_person_acted() {
     t.frame_with(vec![egui::Event::WindowFocused(false)]);
     t.frame_with(vec![egui::Event::WindowFocused(true)]);
     t.frames(4);
-    assert!(!shown(&mut t));
+    assert!(shown(&mut t));
+    t.ok("ui.move", json!({"x": 5, "y": 5}));
+    t.frame_with(vec![egui::Event::WindowFocused(false)]);
+    t.frame_with(vec![egui::Event::WindowFocused(true)]);
+    t.frames(4);
+    assert!(shown(&mut t), "a request acted last");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -827,7 +831,7 @@ fn quitting_with_discard_says_that_a_refused_text_is_asked_about() {
         type_in_code(&mut t, "# typed");
         from_elsewhere(&mut t, "ss01", "sub h by o;");
         let quit = Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true})));
-        let error = t.app.run_request(quit).unwrap_err();
+        let error = t.app.run_now(quit, false).unwrap_err();
         assert!(error.contains("ss01") && error.contains("window.fileQuestion"), "{error}");
         assert!(!t.app.closing.quitting());
         assert_eq!((&question(&t)["kind"], held(&t).len()), (&json!("typed"), 1), "nothing is lost before the answer");
@@ -849,9 +853,108 @@ fn quitting_with_too_many_questions_open_says_that_they_come_first() {
     for _ in 0..crate::app::file_questions::MAX_WAITING {
         t.app.view.file_questions.ask_for_test(false, doc);
     }
-    let error = t.app.run_request(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true})))).unwrap_err();
+    let error = t.app.run_now(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true}))), false).unwrap_err();
     assert!(error.contains("ss01") && error.contains("Too many questions"), "{error}");
     assert_eq!((t.app.closing.quitting(), held(&t).len()), (false, 1));
+}
+
+/// For a request, a text that is only typed is unsaved work: Close and Quit are refused with its name, or name what they threw
+/// away. A save leaves it in the field and says so.
+#[test]
+fn a_request_never_loses_what_is_only_typed_without_saying_so() {
+    let cases = [("file.save", false), ("file.close", false), ("file.close", true), ("app.quit", false), ("app.quit", true)];
+    for (command, discard) in cases {
+        for (typed, changed) in [(false, false), (false, true), (true, false), (true, true)] {
+            let case = format!("{command}, discard: {discard}, typed: {typed}, changed: {changed}");
+            let mut t = feature("ss01", "sub n by o;");
+            let path = saved_as("request");
+            t.app.session.execute("file.saveAs", &json!({"path": path})).unwrap();
+            if typed {
+                type_in_code(&mut t, "# typed");
+            }
+            if changed {
+                t.app.session.execute("font.info.set", &json!({"values": {"familyName": "Harbor"}})).unwrap();
+            }
+            assert_eq!(t.app.session.active().unwrap().modified(), changed, "{case}");
+            let params = if discard { json!({"discard": true}) } else { json!({}) };
+            let reply = t.app.run_request(GlyphCraftApp::route(CommandRef::with_params(command, params)));
+            let names = if typed { json!(["ss01"]) } else { Value::Null };
+            let there = !t.app.session.documents().is_empty();
+            let gone = if command == "app.quit" { t.app.closing.quitting() } else { !there };
+            if command == "file.save" {
+                assert_eq!((&reply.unwrap()["stillTyped"], held(&t).len(), gone), (&names, usize::from(typed), false), "{case}");
+                let mut saved = Session::new();
+                saved.execute("file.open", &json!({"path": path})).unwrap();
+                assert!(!saved.font().unwrap().features.features[0].code.contains("# typed"), "{case}");
+            } else if discard || !typed && !changed {
+                assert_eq!((&reply.unwrap()["discardedTyped"], held(&t).len(), gone), (&names, 0, true), "{case}");
+            } else {
+                let error = reply.unwrap_err();
+                assert_eq!((error.contains("ss01"), error.contains("unsaved changes")), (typed, changed), "{case}: {error}");
+                assert_eq!((held(&t).len(), gone), (usize::from(typed), false), "{case}");
+            }
+            if there {
+                assert!(!code(&t).contains("# typed"), "{case}: a request gives the font no text");
+            }
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// A request that answers the question about typed text is told what its answer threw away, and throws away nothing that the
+/// question does not name.
+#[test]
+fn a_request_that_goes_on_without_a_text_is_told_its_name() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    from_elsewhere(&mut t, "ss01", "sub h by o;");
+    let quit = Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true})));
+    t.app.run_now(quit, false).unwrap_err();
+    let go_on = || Msg::Shell(CommandRef::with_params("window.fileQuestion", json!({"answer": "proceed"})));
+
+    let mut more = t.app.view.font_info.features.drafts[0].clone();
+    more.id += 1;
+    more.key.name = "ss02".into();
+    t.app.view.font_info.features.drafts.push(more);
+    let error = t.app.run_request(go_on()).unwrap_err();
+    assert!(error.contains("ss02") && !t.app.closing.quitting() && held(&t).len() == 2, "{error}");
+
+    t.app.view.font_info.features.drafts.pop();
+    let reply = t.app.run_request(go_on()).unwrap();
+    assert_eq!((&reply["discardedTyped"], held(&t).len(), t.app.closing.quitting()), (&json!(["ss01"]), 0, true));
+}
+
+/// Quitting asks about scripts that can't be kept. A request's quit names the typed text beside them, and the font gets none.
+#[test]
+fn a_request_that_quits_over_scripts_names_the_typed_text_too() {
+    let mut t = feature("ss01", "sub n by o;");
+    let path = saved_as("quit-scripts");
+    t.app.session.execute("file.saveAs", &json!({"path": path})).unwrap();
+    type_in_code(&mut t, "# typed");
+    let console = &mut t.app.view.commands.console;
+    console.editor = "a".repeat(200 * 1024);
+    console.open_text("b".repeat(200 * 1024), Default::default()).unwrap();
+    console.editor.push('b');
+    let ask = |command: &str, params: Value| Msg::Shell(CommandRef::with_params(command, params));
+    let error = t.app.run_request(ask("app.quit", json!({"discard": true}))).unwrap_err();
+    assert!(error.contains("ss01") && error.contains("Untitled Script") && error.contains("window.fileQuestion"), "{error}");
+    assert_eq!((held(&t).len(), t.app.closing.quitting(), code(&t).contains("# typed")), (1, false, false));
+    let reply = t.app.run_request(ask("window.fileQuestion", json!({"answer": "proceed"}))).unwrap();
+    assert_eq!((&reply["discardedTyped"], held(&t).len(), t.app.closing.quitting()), (&json!(["ss01"]), 0, true));
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A script may have given the font the very text.
+#[test]
+fn a_typed_text_that_the_font_has_already_is_not_told_as_missing() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    let same = t.app.view.font_info.features.drafts[0].code.clone();
+    t.app.session.execute("font.features.setCode", &json!({"kind": "feature", "name": "ss01", "code": same})).unwrap();
+    let path = saved_as("request-same");
+    let reply = t.app.run_request(Msg::run("file.saveAs", json!({"path": path}))).unwrap();
+    assert!(reply.get("stillTyped").is_none(), "{reply}");
+    let _ = std::fs::remove_file(&path);
 }
 
 /// Without `discard` the typed text of a saved font is asked about.
@@ -881,6 +984,78 @@ fn what_is_typed_in_an_entry_goes_to_its_own_document_and_not_to_the_same_entry_
     assert!(codes[0].contains("# typed"), "{codes:?}");
     assert_eq!(codes[1], "sub h by o;");
     assert!(t.app.view.font_info.features.drafts.is_empty());
+}
+
+/// What the slot `name` of the open rule holds; `None` while no rule is open.
+fn slot(t: &mut TestApp, name: &str) -> Option<String> {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let is = |e: &&Value| e["label"] == name && e["role"].as_str().is_some_and(|role| role.ends_with("Input"));
+    all["elements"].as_array().unwrap().iter().find(is).map(|e| e["value"].as_str().unwrap_or_default().to_string())
+}
+
+/// A rule that is made and one that is changed wait for their own font, and are not in the other one.
+#[test]
+fn an_open_rule_is_there_again_when_its_font_comes_back() {
+    for opens in ["Add Rule", "Edit Rule: n → o"] {
+        let mut t = feature("ss01", "sub n by o;");
+        press(&mut t, opens);
+        set(&mut t, FROM, "h");
+        t.app.sent.push(Msg::run("file.new", json!({})));
+        t.frames(4);
+        run(&mut t, "font.features.addFeature", json!({"tag": "ss01", "code": "sub n by o;"}));
+        go(&mut t, json!({"place": "features"}));
+        t.frames(4);
+        assert_eq!(slot(&mut t, FROM), None, "{opens}: in the other font");
+        run(&mut t, "document.activate", json!({"index": 0}));
+        t.frames(6);
+        assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "{opens}: back in its own");
+    }
+}
+
+/// What is chosen in the other font, a class, is nothing in this one: the feature of the rule is shown, not the first one.
+#[test]
+fn an_open_rule_comes_back_with_its_feature_after_a_choice_its_font_has_not() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "ss02", "code": "sub n by o;"}));
+    let key = |kind: EntryKind, name: &str, index: usize| EntryKey { kind, name: name.into(), index };
+    t.app.view.font_info.features.selected = vec![key(EntryKind::Feature, "ss02", 1)];
+    t.frames(4);
+    press(&mut t, "Edit Rule: n → o");
+    set(&mut t, FROM, "h");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    run(&mut t, "font.features.addClass", json!({"name": "Low", "code": "n o"}));
+    go(&mut t, json!({"place": "features"}));
+    t.app.view.font_info.features.selected = vec![key(EntryKind::Class, "Low", 0)];
+    t.frames(4);
+    assert_eq!(slot(&mut t, FROM), None, "in the other font");
+    run(&mut t, "document.activate", json!({"index": 0}));
+    t.frames(6);
+    assert_eq!(t.app.view.font_info.features.selected, [key(EntryKind::Feature, "ss02", 1)]);
+    assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "back in its own");
+}
+
+/// A row of another place that leads to an entry, without a place in its code.
+#[test]
+fn an_open_rule_waits_while_one_goes_to_another_feature_of_its_font() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "ss02", "code": "sub n by o;"}));
+    let key = |name: &str, index: usize| EntryKey { kind: EntryKind::Feature, name: name.into(), index };
+    press(&mut t, "Edit Rule: n → o");
+    set(&mut t, FROM, "h");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    go(&mut t, json!({"place": "glyphs"}));
+    run(&mut t, "document.activate", json!({"index": 0}));
+    t.frames(4);
+    show_code(&mut t.app, key("ss02", 1), None);
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    assert_eq!(t.app.view.font_info.features.selected, [key("ss02", 1)]);
+    assert_eq!(slot(&mut t, FROM), None, "it is not over the feature one went to");
+    t.app.view.font_info.features.selected = vec![key("ss01", 0)];
+    t.frames(4);
+    assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "with its own feature");
 }
 
 #[test]

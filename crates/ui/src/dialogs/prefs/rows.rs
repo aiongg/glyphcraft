@@ -1,6 +1,6 @@
 //! How a row of the window stands: the label, the control under one line with all others, and the slot for Reset.
 
-use egui::{Align2, CursorIcon, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, CursorIcon, Pos2, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::Asked;
@@ -78,12 +78,57 @@ pub fn label(ui: &mut Ui, at: Rect, words: &str, help: Option<&str>) {
     kit::lay_line(ui, pos2(start, at.center().y), words, font(part::TEXT), look.quiet, wide);
     if let Some(help) = help {
         let x = if way.turns() { start - 10.0 } else { start + wide + 10.0 };
-        let at = Rect::from_center_size(pos2(x, at.center().y), vec2(16.0, 16.0));
-        let response = ui.interact(at, ui.scope_id().with(("prefs.info", kit::key(ui, words))), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, help));
-        kit::icon::paint(ui.painter(), at, Icon::Info, 16.0, look.quiet);
-        response.on_hover_text(help);
+        info(ui, pos2(x, at.center().y), words, help);
     }
+}
+
+/// The "i" at `at` that explains the row called `words`.
+fn info(ui: &mut Ui, at: Pos2, words: &str, help: &str) {
+    let at = Rect::from_center_size(at, vec2(16.0, 16.0));
+    let response = ui.interact(at, ui.scope_id().with(("prefs.info", kit::key(ui, words))), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, help));
+    kit::icon::paint(ui.painter(), at, Icon::Info, 16.0, Look::of(ui).quiet);
+    response.on_hover_text(help);
+}
+
+/// The next row, with a label that takes as many lines as it needs. The control stands beside the first one.
+pub fn labeled(ui: &mut Ui, words: &str, help: Option<&str>) -> Cells {
+    let look = Look::of(ui);
+    let icon = if help.is_some() { 18.0 } else { 0.0 };
+    let room = (LABEL.min(ui.available_width() * 0.4) - icon).max(1.0);
+    let laid = kit::lay_lines(ui.painter(), words, font(part::TEXT), look.quiet, room);
+    let size = laid.size();
+    let line = size.y / laid.rows.len().max(1) as f32;
+    let cells = cells(ui, ROW + (size.y - line).max(0.0));
+    let way = Way::of(cells.row);
+    let at = way.rect(Rect::from_min_size(pos2(cells.row.left(), cells.row.top() + (ROW - line) / 2.0), size));
+    ui.painter().galley(at.min, laid, look.quiet);
+    if let Some(help) = help {
+        let middle = pos2(cells.row.left() + size.x + 10.0, cells.row.top() + ROW / 2.0);
+        info(ui, way.pos(middle), words, help);
+    }
+    cells
+}
+
+/// The room of the button behind a path.
+const PATH_BUTTON: f32 = 28.0;
+
+/// Where in `at` the field of [`path`] stands.
+pub fn path_field(at: Rect) -> Rect {
+    let way = Way::of(at);
+    let logical = way.rect(at);
+    let right = (logical.right() - PATH_BUTTON - part::XS).max(logical.left());
+    way.rect(Rect::from_min_max(logical.min, pos2(right, logical.bottom())))
+}
+
+/// A path to type, with the button `choose` behind it. Gives the path that was entered, and whether the button was pressed.
+pub fn path(ui: &mut Ui, at: Rect, id: egui::Id, name: &str, text: &str, placeholder: &str, choose: &str) -> (Option<String>, bool) {
+    let way = Way::of(at);
+    let logical = way.rect(at);
+    let sign = Rect::from_min_size(pos2(logical.right() - PATH_BUTTON, logical.top()), vec2(PATH_BUTTON, logical.height()));
+    let entered = panel::salted(ui, id, |ui| Text::new(name, Some(text)).placeholder(placeholder).show(ui, path_field(at)));
+    let pressed = panel::salted(ui, (id, "choose"), |ui| panel::IconButton::new(Icon::Folder, choose).show(ui, way.rect(sign)));
+    (entered, pressed.clicked())
 }
 
 /// A line that says something about the row above, under its control.
@@ -267,16 +312,9 @@ pub fn row(ui: &mut Ui, item: Item, state: &State, w: &PrefsWords, drag: &mut Op
         }
         Kind::Path => {
             let text = value.as_str().unwrap_or_default();
-            let button = 28.0;
-            let way = Way::of(cells.control);
-            let logical = way.rect(cells.control);
-            let field = Rect::from_min_max(logical.min, pos2(logical.right() - button - part::XS, logical.bottom()));
-            let choose = Rect::from_min_size(pos2(logical.right() - button, logical.top()), vec2(button, logical.height()));
-            let entered = panel::salted(ui, id, |ui| Text::new(name, Some(text)).placeholder(w.no_program.as_str()).show(ui, way.rect(field)));
+            let (entered, open) = path(ui, cells.control, id, name, text, w.no_program.as_str(), w.choose_program.as_str());
             picked = entered.map(|text| json!(text));
-            let open =
-                panel::salted(ui, (id, "choose"), |ui| panel::IconButton::new(Icon::Folder, w.choose_program.as_str()).show(ui, way.rect(choose)));
-            if open.clicked() {
+            if open {
                 asked.push(Asked::ChooseProgram);
             }
         }

@@ -129,7 +129,10 @@ fn font_files(s: &mut Session, v: &Value) -> Result<Value> {
         (Some("folder"), None) => return Err(p.bad("`source` \"folder\" needs `folder`")),
         (None | Some("lastExport"), None) => {
             let last = s.slot::<LastExport>();
-            ("lastExport", last.map(|l| l.files.clone()).unwrap_or_default(), last.is_some_and(|l| l.more))
+            let mut files = last.map(|l| l.files.clone()).unwrap_or_default();
+            // Neither where the person exported to nor whether the file is still there.
+            files.retain(|path| file_access::may_tell(path));
+            ("lastExport", files, last.is_some_and(|l| l.more && file_access::current().is_none()))
         }
         (Some("lastExport"), Some(_)) => return Err(p.bad("`folder` goes with `source` \"folder\"")),
         (Some(other), _) => {

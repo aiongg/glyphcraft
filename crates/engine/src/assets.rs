@@ -21,7 +21,7 @@
 //! - A path that is empty, holds a NUL, names a network share or a device, is relative in an
 //!   unsaved document or cannot be read is an [`AssetError`], never a panic. Absolute paths and
 //!   paths that climb out of the folder with `..` are read, except outside the automation read
-//!   root while one is in force ([`crate::file_access`]): such an image is missing.
+//!   root while one is in force where the store is made ([`crate::file_access`]): such an image is missing.
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -32,6 +32,7 @@ use glyphcraft_color::{AssetError, AssetStore, MAX_ASSET_BYTES, MemoryAssets};
 use glyphcraft_model::{Layer, Shape};
 
 use crate::Session;
+use crate::file_access::{self, Scope};
 
 /// Most bytes the session's file cache keeps.
 pub const MAX_CACHE_BYTES: usize = 256 << 20;
@@ -104,17 +105,19 @@ impl ByteCache {
     }
 }
 
-/// Files beside a document.
+/// Files beside a document, as the one it was made for may read them, whoever a thread works for that reads through it
+/// later.
 #[derive(Clone, Debug)]
 pub struct FsAssets {
     /// The document's folder; `None` for an unsaved document, which stores absolute paths.
     pub base: Option<PathBuf>,
     cache: Arc<ByteCache>,
+    scope: Scope,
 }
 
 impl FsAssets {
     pub fn new(base: Option<PathBuf>, cache: Arc<ByteCache>) -> Self {
-        Self { base, cache }
+        Self { base, cache, scope: file_access::scope() }
     }
 
     /// The file a stored path names, or `None` when the path is not usable: empty, holding a
@@ -154,11 +157,15 @@ pub fn is_network_or_device(stored: &str) -> bool {
 }
 
 impl FsAssets {
+    fn may_read(&self, file: &Path) -> bool {
+        self.scope.run(|| file_access::check_read(file)).is_ok()
+    }
+
     /// The file `path` names and its metadata, whatever its size.
     fn named(&self, path: &str) -> Result<(PathBuf, std::fs::Metadata), AssetError> {
         let file = self.resolve(path).ok_or_else(|| self.unusable(path))?;
         // An image outside the automation read root shows as missing.
-        if crate::file_access::check_read(&file).is_err() {
+        if !self.may_read(&file) {
             return Err(AssetError::Missing(path.to_string()));
         }
         let meta = std::fs::metadata(&file).map_err(|e| unreadable(path, e))?;
@@ -236,7 +243,7 @@ impl AssetStore for FsAssets {
     }
 
     fn exists(&self, path: &str) -> bool {
-        self.resolve(path).filter(|f| crate::file_access::check_read(f).is_ok()).and_then(|f| std::fs::metadata(f).ok()).is_some_and(|m| m.is_file())
+        self.resolve(path).filter(|f| self.may_read(f)).and_then(|f| std::fs::metadata(f).ok()).is_some_and(|m| m.is_file())
     }
 
     fn version(&self, path: &str) -> Option<u64> {

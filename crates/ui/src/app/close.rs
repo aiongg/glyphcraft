@@ -12,7 +12,8 @@
 //! changes.
 //!
 //! What the person fires in the window (a menu item, a shortcut) opens the question ([`fired`]). Run as commands,
-//! `app.quit` and `file.close` refuse unsaved work unless `discard` is true. `window.closePrompt` reports and answers
+//! `app.quit` and `file.close` refuse unsaved work unless `discard` is true, and for a request what is only typed is
+//! unsaved work too ([`without_typed`], `glyphcraft_engine::held_texts`). `window.closePrompt` reports and answers
 //! the question, so the control channel can drive it. `dialogs/unsaved.rs` shows it.
 
 use craft::ui::runtime::commands::CommandRef;
@@ -38,7 +39,7 @@ pub const COMMANDS: &[UiCommand] = &[
         label: "Quit GlyphCraft",
         menu: &["File"],
         shortcut: Some("Cmd+Q"),
-        params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font or there is no room to keep an unsaved script: then a question about it opens (window.fileQuestion; proceed quits without it). In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
+        params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font or there is no room to keep an unsaved script: then a question about it opens (window.fileQuestion; proceed quits without it). For a request, feature code that is only typed counts as unsaved: discard quits without it, and the result is then {discardedTyped: [name]}. In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
     },
     UiCommand {
         id: "window.closePrompt",
@@ -131,6 +132,13 @@ impl ClosePrompt {
         Some((first, title(session, first).unwrap_or_default(), asking.queue.len().saturating_sub(1)))
     }
 
+    /// `ui.inspect`'s `closing`: whether the question shows, what it is about, how many come after it, and whether it waits
+    /// for a save or the app quits.
+    pub fn inspect(&self, session: &Session) -> Value {
+        let (title, left) = self.current(session).map_or((None, 0), |(_, title, left)| (Some(title), left));
+        json!({"open": self.is_open(), "document": title, "remaining": left, "saving": self.saving(), "quitting": self.quitting()})
+    }
+
     /// Whether `item` was left unsaved on purpose as it is now.
     fn is_discarded(&self, session: &Session, item: Item) -> bool {
         revision(session, item).is_some_and(|now| self.discarded.contains(&(item, now)))
@@ -184,15 +192,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             // document that has no other change than that; without it the question comes. A text its font can't take is
             // asked about either way: the answer quits.
             if super::typed::hold(app, command, None) {
-                let next = matches!(app.view.file_questions.first(), Some((_, super::file_questions::Question::Typed(_))));
-                if !app.view.file_questions.asks_typed() {
-                    return Err(format!(
-                        "{}. Too many questions are open to ask about it: answer them with window.fileQuestion, then quit again",
-                        app.status
-                    ));
-                }
-                let after = if next { "" } else { ", after the question that is open already" };
-                return Err(format!("{}. The window asks about it{after}: answer with window.fileQuestion", app.status));
+                return Err(asked_first(app));
             }
             let left = if discard { unsaved(&app.session) } else { left };
             app.closing.discarded = left.into_iter().filter_map(|item| Some((item, revision(&app.session, item)?))).collect();
@@ -211,6 +211,40 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         },
         other => Err(format!("unknown command `{other}`")),
     }
+}
+
+/// The error of an `app.quit` that a question about typed texts or unsaved scripts came before.
+fn asked_first(app: &GlyphCraftApp) -> String {
+    let questions = &app.view.file_questions;
+    if !questions.asks_typed() {
+        return format!("{}. Too many questions are open to ask about it: answer them with window.fileQuestion, then quit again", app.status);
+    }
+    let next = matches!(questions.first(), Some((_, super::file_questions::Question::Typed(_))));
+    let after = if next { "" } else { ", after the question that is open already" };
+    format!("{}. The window asks about it{after}: answer with window.fileQuestion", app.status)
+}
+
+/// Before a request's `app.quit`: refuses while a text is only typed, unless the request discards; neither the fonts nor
+/// the fields change then. With `discard` it throws the texts away and returns their names for the reply.
+pub(super) fn without_typed(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<Vec<String>, String> {
+    let discard = params::flag(&command.params, "discard")?.unwrap_or(false);
+    let typed = super::typed::only_typed(app);
+    if typed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let names: Vec<String> = typed.iter().map(|text| text.name.clone()).collect();
+    if !discard {
+        let left = unsaved(&app.session);
+        let changes = if left.is_empty() { String::new() } else { format!("{} unsaved changes, and ", named(&app.session, &left)) };
+        let names = names.join(", ");
+        return Err(format!("{changes}text is typed in the window and not in its font yet ({names}): pass discard: true to quit without it"));
+    }
+    // The question about unsaved scripts keeps the window open. It names the texts too, and its answer throws them away.
+    if !scripts_to_ask(app).is_empty() && super::typed::ask(app, command, None, typed.clone()) {
+        return Err(asked_first(app));
+    }
+    super::typed::throw(app, &typed);
+    Ok(names)
 }
 
 /// A command the person fired from a menu item or shortcut: `app.quit` or `file.close` with unsaved work to ask

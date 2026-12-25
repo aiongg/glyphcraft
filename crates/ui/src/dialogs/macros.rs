@@ -77,9 +77,12 @@ fn record_fields(session: &mut Session, _: &Map<String, Value>) -> Result<Vec<Fi
     ])
 }
 
-/// The action set of the Actions window, with its title as the name.
+/// The action set of the Actions window, with its title as the name; nothing where it is somebody else's.
 fn set_window(app: &GlyphCraftApp) -> Map<String, Value> {
     let actions = &app.view.actions;
+    if !actions.tells_set() {
+        return Map::new();
+    }
     let mut out = super::actions::set_macro(actions);
     out.insert("name".into(), json!(actions.set_title()));
     out

@@ -11,6 +11,7 @@ use std::path::Path;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::may_tell;
 use glyphcraft_engine::settings::Reserved;
 use serde_json::{Map, Value, json};
 
@@ -232,7 +233,8 @@ fn open_window(app: &mut GlyphCraftApp, open: bool, chooser: Option<bool>) {
 /// `ui.inspect`'s `startWindow`.
 pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let st = &app.view.start;
-    let recent = recent_documents(&app.session);
+    let mut recent = recent_documents(&app.session);
+    recent.retain(|path| may_tell(Path::new(path)));
     out.insert(
         "startWindow".into(),
         json!({

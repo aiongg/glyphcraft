@@ -126,6 +126,7 @@ use crate::canvas::color::swatch;
 use crate::canvas::text::TEXT_TOOL;
 use crate::canvas::tokens as canvas_tokens;
 use crate::canvas::tools::apply;
+use crate::control::OWN;
 use crate::dialogs::windows::modal_open;
 use crate::places::used;
 
@@ -2015,7 +2016,7 @@ impl Canvas {
     fn find_colors(&mut self, look: &Look, cx: &mut PlaceCx<'_>) {
         self.layers.color.begin(look, cx);
         let laid = Rc::clone(&self.laid);
-        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| cx.old_window().session.files_seen());
         let (left, right) = (self.eye.paper.left(), self.eye.paper.right());
         for line in laid.lines.get(laid.seen(&self.eye)).unwrap_or_default() {
             let Some(weight) = line.view.weight() else { continue };
@@ -3147,6 +3148,7 @@ impl Place for Edit {
         if let Some(placed) = placed {
             cx.old_window().view.placed = placed;
         }
+        self.find_part_bar(ui, space, cx);
         if self.canvas.is_alone() {
             kit::way::as_it_is(|| self.glyphs_in_line(ui, cx));
         } else {
@@ -3157,7 +3159,7 @@ impl Place for Edit {
         self.checks.arrive(ui.ctx(), draws, cx);
         self.panels.compare.over(ui, &self.canvas, cx);
         self.missing_row(ui, space, cx);
-        self.part_bar(ui, space, cx);
+        self.part_bar(ui, cx);
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -3290,6 +3292,9 @@ impl Place for Edit {
         if self.font == Some(change.document) {
             if let Some(names) = Names::of(change).filter(|names| !names.same_glyphs()) {
                 self.canvas.rename(&names);
+            }
+            if let Some(undone) = &mut self.canvas.undone {
+                undone.rename(&change.renames);
             }
             self.canvas.layers.carry(change);
             self.panels.palettes.carry(change);

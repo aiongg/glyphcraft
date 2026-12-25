@@ -13,12 +13,14 @@
 //! command is done where what is left allows it. A tree is read two levels at a time and at most [`MAX_HELD_NODES`]
 //! records are held; texts are held up to [`MAX_HELD_TEXT`] bytes.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::file_access::Reader;
 use glyphcraft_engine::io::{Stamp, source_stamp};
 use serde_json::{Map, Value, json};
 
@@ -188,6 +190,8 @@ pub struct TableViewerState {
     /// Tree records shown open.
     pub expanded: BTreeSet<u32>,
     pub data: Option<Held>,
+    /// Who chose the files and read them.
+    reader: Reader,
     /// Moves with every accepted `tableViewer.show`: the view model copies the state again only then.
     pub generation: u64,
 }
@@ -205,6 +209,7 @@ impl Default for TableViewerState {
             selected: None,
             expanded: BTreeSet::new(),
             data: None,
+            reader: Reader::PERSON,
             generation: 0,
         }
     }
@@ -220,6 +225,13 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         }
         other => Err(format!("no Table Viewer command `{other}`")),
     }
+}
+
+/// The viewer as the one this thread works for may know it: a confined request that did not fill it finds it empty, as its
+/// files may lie outside.
+fn told(app: &GlyphCraftApp) -> Cow<'_, TableViewerState> {
+    let st = &app.view.table_viewer;
+    if st.reader.tells_here() { Cow::Borrowed(st) } else { Cow::Owned(TableViewerState::default()) }
 }
 
 /// Whether the Table Viewer shows.
@@ -263,7 +275,9 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         return Err("the parameters must be a JSON object".into());
     }
     // Work on a copy: a refused change leaves the viewer as it was.
-    let mut st = app.view.table_viewer.clone();
+    let mut st = told(app).into_owned();
+    st.reader = Reader::here();
+    st.generation = app.view.table_viewer.generation;
     let mut data = st.data.as_ref().map(|h| (*h.0).clone()).unwrap_or_default();
 
     let font = text_param(p, "font")?;
@@ -279,7 +293,7 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         st.face = face;
     }
     let changed = st.data.as_ref().is_some_and(|held| {
-        let shown = &app.view.table_viewer;
+        let shown = told(app);
         seen(&shown.font) != held.0.font_seen || seen(&shown.compare_with) != held.0.compare_seen
     });
     let asked = reload || font.is_some() || face.is_some();
@@ -1063,7 +1077,7 @@ fn node_json(node: &Node) -> Value {
 
 /// The viewer as `ui.inspect` reports it, under `tableViewer`.
 pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
-    state.insert("tableViewer".into(), viewer_json(&app.view.table_viewer, shows(app)));
+    state.insert("tableViewer".into(), viewer_json(&told(app), shows(app)));
 }
 
 fn viewer_json(st: &TableViewerState, open: bool) -> Value {

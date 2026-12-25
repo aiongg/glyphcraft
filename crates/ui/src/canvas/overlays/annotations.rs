@@ -3,7 +3,7 @@
 //!
 //! | Kind | Drawn as |
 //! |---|---|
-//! | text | a filled box from its position, as wide as its width, with the text wrapped inside |
+//! | text | a filled box from its position, as wide as its width but never too narrow to read, with the text wrapped inside |
 //! | arrow | a line from its tail to its tip, with a head at the tip |
 //! | circle | a ring of its diameter around its position |
 //! | plus, minus | the sign at its position |
@@ -16,6 +16,7 @@ use glyphcraft_tools::View;
 use glyphcraft_tools::annotate::{Kind, MARK_RADIUS, arrow_tail, diameter, handle, text_box};
 
 use super::Drawn;
+use crate::canvas::camera::Camera;
 use crate::canvas::layers::PaintCx;
 
 /// Most annotations drawn.
@@ -23,6 +24,12 @@ const MAX_DRAWN: usize = glyphcraft_engine::model::MAX_ANNOTATIONS;
 
 fn view(cx: &PaintCx<'_>) -> View {
     crate::canvas::tools::apply::tools_view(&cx.camera)
+}
+
+/// The box of the text note `a` on screen.
+pub fn note_rect(a: &Annotation, camera: &Camera) -> Rect {
+    let (lo, hi) = text_box(a, &crate::canvas::tools::apply::tools_view(camera));
+    Rect::from_two_pos(camera.to_screen(lo), camera.to_screen(hi))
 }
 
 fn usable(p: Pos2) -> bool {
@@ -56,7 +63,6 @@ pub fn note_boxes<'a>(cx: &'a PaintCx<'_>) -> Vec<(usize, &'a Annotation, Rect)>
     if !cx.display.annotations {
         return Vec::new();
     }
-    let v = view(cx);
     glyph
         .layer
         .info
@@ -65,11 +71,8 @@ pub fn note_boxes<'a>(cx: &'a PaintCx<'_>) -> Vec<(usize, &'a Annotation, Rect)>
         .enumerate()
         .take(MAX_DRAWN)
         .filter(|(_, a)| Kind::of(a) == Kind::Text)
-        .filter_map(|(i, a)| {
-            let (lo, hi) = text_box(a, &v);
-            let (lo, hi) = (cx.camera.to_screen(lo), cx.camera.to_screen(hi));
-            (usable(lo) && usable(hi)).then(|| (i, a, Rect::from_two_pos(lo, hi)))
-        })
+        .map(|(i, a)| (i, a, note_rect(a, &cx.camera)))
+        .filter(|(_, _, rect)| usable(rect.min) && usable(rect.max))
         .collect()
 }
 
@@ -90,10 +93,8 @@ pub fn annotation_shapes(cx: &PaintCx<'_>) -> Drawn {
         }
         match Kind::of(a) {
             Kind::Text => {
-                let (lo, hi) = text_box(a, &v);
-                let (lo, hi) = (cx.camera.to_screen(lo), cx.camera.to_screen(hi));
-                if usable(lo) && usable(hi) {
-                    let rect = Rect::from_two_pos(lo, hi);
+                let rect = note_rect(a, &cx.camera);
+                if usable(rect.min) && usable(rect.max) {
                     out.shapes.push(Shape::rect_filled(rect, 2.0, t.annotation_note_fill));
                     out.shapes.push(Shape::rect_stroke(rect, 2.0, Stroke::new(1.0, t.annotation), StrokeKind::Inside));
                 }

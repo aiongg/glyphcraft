@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (default: the first master or instance; ignored for the font), check?: [{key: string, kind?: 'field'|'param', value}]} the rows of the Font tab (scope font), the Masters tab (master) or the Exports tab (instance) as the tab shows them → {scope, targets: [index], general: [row], params: [row], axes?: [{name, tag, value, mixed}] (exports: the static targets; none when the first is a variable font setting), metrics? (each with its label: its name, else its category's), stems?, numbers? (masters), more: count of rows left out, refusals?: [{key, message}]}. Row: {kind: 'field'|'param', key, label, occurrence (among rows of that key, from 0), enabled, removable, mixed (the targets that hold it disagree), holders? (the targets that hold it, when others lack it), value (null when mixed), editor: {kind: bool|number|text|lines|menu|multiMenu|master|axis|dict|localized|languages|dialog|code|summary, choices?, dialog?, languages?: [{language, value}], on?: [text] (the items a multiMenu has on, spelled as its choices), master?: id (the master a master menu names)}, warnings: [text] (also the cautions font.info.set and font.instance.set give for the built-in fields), refusal?: text (why the stored value fails its check)}. The Masters tab lists no added fields; the Exports tab's classes, Bold, Italic and Link Style read the static targets and do not show when the first target is a variable font setting. `check` asks what each candidate value would be refused with: message is null when accepted",
         has_doc,
         rows_query
-    )]
+    ).own_text(const { &["value"] })]
 }
 
 fn rows_query(s: &mut Session, p: &Value) -> Result<Value> {

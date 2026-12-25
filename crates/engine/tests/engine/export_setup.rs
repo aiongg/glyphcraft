@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::cmd::export_setup::DesignFontFolder;
+use glyphcraft_engine::file_access::{AutomationRoots, Scope};
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_model::{Alignment, Axis, Component, Font, Instance, Master, PerAxis, Shape};
 use serde_json::{Value, json};
@@ -182,5 +183,10 @@ fn the_folder_of_the_design_apps_is_named_and_never_made() {
     assert!(!dir.exists(), "asking does not make it");
     std::fs::create_dir_all(&dir).unwrap();
     assert_eq!(run(&mut s, "file.designAppsFontFolder", json!({}))["exists"], true);
+    let elsewhere = dir.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let request = Scope::request(AutomationRoots::new(Some(&elsewhere), None).unwrap());
+    let told = request.run(|| run(&mut s, "file.designAppsFontFolder", json!({})));
+    assert_eq!(told, json!({"folder": null, "exists": false}), "to a request confined to another folder");
     let _ = std::fs::remove_dir_all(&dir);
 }

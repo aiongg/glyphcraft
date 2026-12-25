@@ -38,6 +38,8 @@ pub type MakeFrameHook = Box<dyn FnOnce(&egui::Context) -> Box<dyn app::preview_
 pub struct Options {
     /// The control channel's listener (`--control PORT`), bound before the window opens.
     pub control: Option<std::net::TcpListener>,
+    /// The port of `--control`, also when it could not be bound: agents are not let in by the settings then.
+    pub control_port: Option<u16>,
     /// The folders control requests may read from and write to.
     pub roots: Option<std::sync::Arc<glyphcraft_engine::file_access::AutomationRoots>>,
     /// Work done each frame beside the UI (External Preview's server).
@@ -162,6 +164,7 @@ pub fn open_window(ctx: &egui::Context, options: Options) -> GlyphCraftApp {
     let mut app = GlyphCraftApp::open(ctx, app::tongue::catalogs(options.languages));
     app.session.set_clock(options.clock);
     app.control.roots = options.roots;
+    app.control.agents = Some(control::agents::Agents::new(options.settings_dir.clone(), options.control_port, ctx));
     app.frame_hook = options.frame_hook.map(|make| make(ctx));
     app.preview_host = options.preview_host;
     app.print_host = options.print_host;

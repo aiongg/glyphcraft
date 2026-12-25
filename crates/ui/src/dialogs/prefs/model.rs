@@ -76,6 +76,9 @@ pub struct Model {
     pub word_lists: WordListsModel,
     pub sharing: SharingModel,
     pub indexes: IndexesModel,
+    /// What agents may do; `None` in a window that has no agents.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub agents: Option<super::agents::AgentsModel>,
     pub colors: Colors,
     /// The theme in use, light and dark.
     pub looks: [Look; 2],
@@ -111,6 +114,8 @@ impl Model {
             word_lists: WordListsModel::of(app, page.id()),
             sharing: SharingModel::of(app),
             indexes: extension_manager::indexes_model(app),
+            #[cfg(not(target_arch = "wasm32"))]
+            agents: app.control.agents.as_ref().map(super::agents::AgentsModel::of),
             conflict: app.suite.as_ref().is_some_and(Suite::conflict),
             failure: app.suite.as_ref().and_then(|suite| suite.failure().map(ToString::to_string)),
             stays_here: Suite::stays_here(&settings.draft),

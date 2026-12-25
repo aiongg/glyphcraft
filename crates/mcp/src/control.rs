@@ -472,7 +472,7 @@ fn reporter(peer: Peer, id: Value) -> work::Report {
         }
         last.set(Some(now));
         sent.set(sent.get().saturating_add(1));
-        let message: String = message.chars().take(MAX_PROGRESS_MESSAGE).collect();
+        let message: String = file_access::told_error(message.to_string()).chars().take(MAX_PROGRESS_MESSAGE).collect();
         let _ = peer.out.send(Out::Line(with_id(json!({"progress": {"done": done, "total": total, "message": message}}), &id)));
     })
 }

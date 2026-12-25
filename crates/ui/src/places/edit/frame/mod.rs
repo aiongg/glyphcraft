@@ -601,8 +601,11 @@ impl Panels<'_> {
             self.places.on_second = false;
         }
         let here = Part { slot: self.places.first.id, place: self.places.first.place, name: panel.id() };
+        // A panel beside its icon that was closed fades out for some passes more. No key is for it any more.
+        let fades = self.app.view.workspace.layout().opens_in_flyout(panel) && self.places.dock.flyout != Some(*panel);
+        let here = Some(here).filter(|_| !fades);
         let Some(def) = panels::def(panel.id()) else {
-            used::part(ui, with_tabs, here, |ui| dock::show_panel(ui, self.app, *panel));
+            in_use(ui, with_tabs, here, |ui| dock::show_panel(ui, self.app, *panel));
             return;
         };
         // The dock measures a panel in the pass that shows it. The panel fills its room whatever is in it, and egui sets
@@ -617,7 +620,7 @@ impl Panels<'_> {
             let high = room.height() / old.len().max(1) as f32;
             for (nth, old) in old.iter().enumerate() {
                 let rect = Rect::from_min_size(room.min + vec2(0.0, high * nth as f32), vec2(room.width(), high));
-                used::part(ui, with_tabs, here, |ui| {
+                in_use(ui, with_tabs, here, |ui| {
                     kit::part(ui, rect, ("edit.old", old.id()), Layout::top_down(Align::Min), |ui| dock::show_panel(ui, self.app, *old));
                 });
             }
@@ -628,7 +631,7 @@ impl Panels<'_> {
         self.places.with(self.app, false, |made, cx| {
             // In a field that was drawn before this panel.
             let elsewhere = used::entered(ui.ctx());
-            used::part(ui, with_tabs, here, |ui| {
+            in_use(ui, with_tabs, here, |ui| {
                 kit::part(ui, room, (cx.slot, def.id), Layout::top_down(Align::Min), |ui| time(def.id, || made.panel(def.id, ui, cx)));
             });
             if def.panel() == panels::PROPERTIES && !elsewhere && used::entered(ui.ctx()) {
@@ -641,6 +644,14 @@ impl Panels<'_> {
             }
         });
         ui.allocate_rect(room, egui::Sense::hover());
+    }
+}
+
+/// Draws a panel with `add`, as the part `here` of the window, or as none of its parts.
+fn in_use(ui: &mut Ui, rect: Rect, here: Option<Part>, add: impl FnOnce(&mut Ui)) {
+    match here {
+        Some(here) => used::part(ui, rect, here, add),
+        None => add(ui),
     }
 }
 

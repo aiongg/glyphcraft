@@ -228,8 +228,8 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
         }
         Taken::Link(key) => {
             cx.edit(match side {
-                Some(side) => links::hold(&doc.font, &base.links, &[(held, side)], &key, &label),
-                None => links::hold_width(&doc.font, &base.links, &[held], &key, &label),
+                Some(side) => links::hold(&doc.font, &base.links, &weight, &[(held, side)], &key, &label),
+                None => links::hold_width(&doc.font, &base.links, &weight, &[held], &key, &label),
             });
             return;
         }
@@ -278,7 +278,7 @@ fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>) {
         let glyph = doc.font.glyph(name)?;
         glyphcraft_spacing::glyph_metric(&doc.font, glyph, links::layer(glyph, master)?, links::field(side)).ok().flatten()
     };
-    let mut all = links::release(&doc.font, &links, &[(Arc::clone(&held), side)], now, &label);
+    let mut all = links::release(&doc.font, &links, &weight, &[(Arc::clone(&held), side)], now, &label);
     let moved = links::shift(&doc.font, &links.without(&held, side), &weight, &held, side, delta, &label);
     if let (Some(Value::Array(steps)), Some(Value::Array(more))) = (all.params.get_mut("steps"), moved.params.get("steps")) {
         steps.extend(more.iter().cloned());

@@ -28,11 +28,13 @@ pub enum Page {
     WordLists,
     Languages,
     Devices,
+    /// Not on the web, where no program can reach the window.
+    Agents,
     Extensions,
 }
 
 impl Page {
-    pub const ALL: [Page; 12] = [
+    pub const ALL: [Page; 13] = [
         Page::General,
         Page::Theme,
         Page::Appearance,
@@ -44,8 +46,14 @@ impl Page {
         Page::WordLists,
         Page::Languages,
         Page::Devices,
+        Page::Agents,
         Page::Extensions,
     ];
+
+    /// The sections this build has.
+    pub fn listed() -> impl Iterator<Item = Page> {
+        Page::ALL.into_iter().filter(|page| *page != Page::Agents || cfg!(not(target_arch = "wasm32")))
+    }
 
     /// The id `app.settings` names the section by.
     pub fn id(self) -> &'static str {
@@ -61,12 +69,13 @@ impl Page {
             Page::WordLists => "wordLists",
             Page::Languages => "languages",
             Page::Devices => "sharing",
+            Page::Agents => "agents",
             Page::Extensions => "addons",
         }
     }
 
     pub fn of_id(id: &str) -> Option<Page> {
-        Page::ALL.into_iter().find(|p| p.id() == id)
+        Page::listed().find(|p| p.id() == id)
     }
 
     pub fn title(self, w: &PrefsWords) -> &str {
@@ -82,6 +91,7 @@ impl Page {
             Page::WordLists => w.word_lists.as_str(),
             Page::Languages => w.languages.as_str(),
             Page::Devices => w.devices.as_str(),
+            Page::Agents => w.agents.as_str(),
             Page::Extensions => w.extensions.as_str(),
         }
     }
@@ -99,6 +109,7 @@ impl Page {
             Page::WordLists => "words spacing kerning proof",
             Page::Languages => "letters alphabet marks script",
             Page::Devices => "external preview phone address show other devices network browser",
+            Page::Agents => "ai agents assistant mcp script automation control port folder connect",
             Page::Extensions => "extension plugin manager scripts modules folder index sources log terminal",
             _ => "",
         }
@@ -106,7 +117,7 @@ impl Page {
 
     /// Whether the section's rows can all be given their defaults with one button.
     pub fn resettable(self) -> bool {
-        self == Page::Keys || Item::ALL.iter().any(|item| item.page() == self && item.resettable())
+        matches!(self, Page::Keys | Page::Agents) || Item::ALL.iter().any(|item| item.page() == self && item.resettable())
     }
 }
 

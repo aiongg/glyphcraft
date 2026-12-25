@@ -573,11 +573,12 @@ fn a_window_chosen_from_a_menu_opens_after_the_menu_has_faded() {
     assert!(!taken, "the main window does not take the keyboard back");
 }
 
-/// What the control `name` of the window `id` holds.
+/// What the control `name` of the window `id` holds. The caption over it has the same name, and its own words as its value.
 fn value(t: &NativeApp, id: ViewportId, name: &str) -> Option<String> {
     t.window(id, |window| {
         let tree = window.tree.as_ref()?;
-        tree.keys().into_iter().filter(|key| tree.name_of(*key) == Some(name)).find_map(|key| tree.value_of(key).map(str::to_string))
+        let called = tree.keys().into_iter().filter(|key| tree.name_of(*key) == Some(name));
+        called.filter_map(|key| tree.value_of(key)).find(|value| *value != name).map(str::to_string)
     })
 }
 

@@ -21,8 +21,12 @@
 //! | [`canvas`] | the colours of the canvas |
 //! | [`preview`] | the piece of a line the canvas colours are tried on |
 //! | [`lists`] | Sample Texts, Word Lists, Languages |
+//! | [`other`] | Device Preview and Extensions |
+//! | `agents` | AI Agents, not on the web |
 //! | [`model`] | what the window shows, copied from the app each pass |
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod agents;
 pub mod canvas;
 pub mod lists;
 pub mod model;
@@ -34,6 +38,9 @@ pub mod table;
 pub mod theme;
 pub mod words;
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod agents_tests;
 #[cfg(test)]
 mod tests;
 
@@ -84,6 +91,11 @@ pub enum Asked {
     Retry,
     Dismiss,
     ChooseProgram,
+    /// The folder agents save to when `write`, else the one they open from.
+    #[cfg(not(target_arch = "wasm32"))]
+    ChooseAgentsFolder {
+        write: bool,
+    },
 }
 
 /// What the window keeps of its own while it is open.
@@ -146,6 +158,11 @@ impl PrefsDialog {
 }
 
 fn carry_out(app: &mut GlyphCraftApp, asked: Asked) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Asked::ChooseAgentsFolder { write } = asked {
+        agents::choose(app, write);
+        return;
+    }
     if asked == Asked::ChooseProgram {
         let w = app.tongue.words::<PrefsWords>();
         let request = craft::host::PickRequest::open("program").title(w.choose_program.as_str().trim_end_matches('…'));
@@ -166,6 +183,8 @@ fn carry_out(app: &mut GlyphCraftApp, asked: Asked) {
         Asked::Retry => suite.retry(),
         Asked::Dismiss => suite.dismiss(),
         Asked::ChooseProgram => {}
+        #[cfg(not(target_arch = "wasm32"))]
+        Asked::ChooseAgentsFolder { .. } => {}
     }
 }
 
@@ -179,17 +198,18 @@ pub(crate) fn pick(page: Page) -> Msg {
 }
 
 impl StackDialog for PrefsDialog {
-    /// What OK still has to post: the click on it may have ended an edit in a field.
-    type Result = Vec<Msg>;
+    /// What OK still has to post: the click on it may have ended an edit in a field. `None` when the app closed the window.
+    type Result = Option<Vec<Msg>>;
 
     fn id(&self) -> DialogId {
         self.id
     }
 
-    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Vec<Msg>>> {
+    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
         if self.close {
-            return Some(DialogResult::Cancel);
+            return Some(DialogResult::Ok(None));
         }
+        ui.data_mut(|d| d.insert_temp(drawn(), true));
         let w = Env::of(ui).words::<PrefsWords>();
         let title = if cfg!(target_os = "macos") { w.title.clone() } else { w.title_pc.clone() };
         let dialog = Dialog::new(title).id_salt("glyphcraft.prefs").opened(Bind::given(true)).roomy(true).title_rule(false);
@@ -233,10 +253,20 @@ impl StackDialog for PrefsDialog {
             None => {}
         }
         press.map(|press| match press {
-            DialogPress::Main => DialogResult::Ok(std::mem::take(outbox)),
+            DialogPress::Main => DialogResult::Ok(Some(std::mem::take(outbox))),
             _ => DialogResult::Cancel,
         })
     }
+}
+
+/// Where the window notes that it was drawn.
+fn drawn() -> egui::Id {
+    egui::Id::new("glyphcraft.prefs.drawn")
+}
+
+/// Whether the window was drawn since it was last asked.
+pub(crate) fn take_drawn(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(drawn())).unwrap_or_default()
 }
 
 /// Whether a drag goes on or a mouse button is still down after one.
@@ -302,9 +332,10 @@ fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narro
     if narrow {
         let at = ui.allocate_space(vec2(ui.available_width(), part::field() + part::S)).1;
         let field = Rect::from_center_size(at.center(), vec2((at.width() - 2.0 * pad).max(1.0), part::field()));
-        let now = Page::ALL.iter().position(|p| *p == model.page);
-        let entries: Vec<Choice<usize>> = Page::ALL.iter().enumerate().map(|(nth, p)| Choice::new(nth, p.title(w))).collect();
-        if let Some(page) = List::new(w.section.as_str(), now.as_ref(), &entries).show(ui, field).and_then(|nth| Page::ALL.get(nth)) {
+        let pages: Vec<Page> = Page::listed().collect();
+        let now = pages.iter().position(|p| *p == model.page);
+        let entries: Vec<Choice<usize>> = pages.iter().enumerate().map(|(nth, p)| Choice::new(nth, p.title(w))).collect();
+        if let Some(page) = List::new(w.section.as_str(), now.as_ref(), &entries).show(ui, field).and_then(|nth| pages.get(nth)) {
             local.find.clear();
             sent.push(pick(*page));
         }
@@ -312,7 +343,7 @@ fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narro
     }
     ScrollArea::vertical().id_salt(kit::scroll_id(ui, "prefs.sections")).auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        for page in Page::ALL {
+        for page in Page::listed() {
             if page.starts_group() {
                 let rule = ui.allocate_space(vec2(ui.available_width(), part::M)).1;
                 ui.painter().hline(rule.shrink2(vec2(pad, 0.0)).x_range(), rule.center().y, look.rule());
@@ -444,6 +475,8 @@ fn title_row(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
     if model.page.resettable() {
         let differs = match model.page {
             Page::Keys => model.own_shortcuts,
+            #[cfg(not(target_arch = "wasm32"))]
+            Page::Agents => model.agents.as_ref().is_some_and(|agents| !agents.resets().is_empty()),
             page => table::page_differs(page, &model.state),
         };
         let side = rows::SLOT;
@@ -451,6 +484,8 @@ fn title_row(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
         let button = panel::IconButton::new(Icon::Reset, w.reset_section.as_str());
         let button = if differs { button } else { button.off(true).quiet() };
         if button.show(ui, at).clicked() {
+            #[cfg(not(target_arch = "wasm32"))]
+            sent.extend(model.agents.iter().filter(|_| model.page == Page::Agents).flat_map(agents::AgentsModel::resets));
             sent.extend(table::reset_page(model.page, &model.state));
         }
     }
@@ -459,11 +494,14 @@ fn title_row(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
 /// Opens the window while the app asks for it, refreshes it, posts what the person did and closes it when the app
 /// closed it.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    if let Some(answer) = host.take::<PrefsDialog>()
+    // Settings may have opened again since the app closed them.
+    let answer = host.take::<PrefsDialog>().filter(|answer| !matches!(answer, DialogResult::Ok(None)));
+    if let Some(answer) = answer
         && app.view.settings.open
     {
         let close = match answer {
-            DialogResult::Ok(mut edits) => {
+            DialogResult::Ok(edits) => {
+                let mut edits = edits.unwrap_or_default();
                 app.sent.append(&mut edits);
                 json!({ "open": false })
             }

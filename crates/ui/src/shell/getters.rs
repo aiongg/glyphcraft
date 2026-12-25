@@ -80,7 +80,7 @@ fn tool_list(app: &GlyphCraftApp) -> Value {
 }
 
 fn features(app: &GlyphCraftApp) -> Value {
-    crate::canvas::text::features::reply(&app.models.features)
+    crate::canvas::text::features::told(app)
 }
 
 /// The View menu's display toggles, by the earlier window's names.

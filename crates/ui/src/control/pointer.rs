@@ -146,6 +146,8 @@ fn key(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
         if reply.get("handled").and_then(Value::as_bool) == Some(true) {
             return Ok(reply);
         }
+        // What is typed into the person's dialog would become theirs once they leave the field.
+        crate::dialogs::form::mine(app).map_err(|e| format!("{M}: {e}"))?;
     }
     // An open context menu takes the window's keys before anything under it, so the key goes to the window as the
     // keyboard sends it.

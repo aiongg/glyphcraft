@@ -51,6 +51,7 @@ pub mod font_changes;
 pub mod font_record;
 pub mod glyph_data;
 pub(crate) mod glyph_renames;
+pub mod held_texts;
 pub mod help;
 mod image_carry;
 pub mod include_files;
@@ -655,6 +656,12 @@ impl DocState {
         self.path.as_deref().map_or_else(Vec::new, |path| io::stamped_files(path, &self.saved, self.file_format(), self.written_ufos()))
     }
 
+    /// Whether this thread may be told what became of the document's files since they were read or written: a confined
+    /// request only when all of them lie inside its folders, since [`DocState::stamp_now`] is one for all.
+    pub(crate) fn tells_of_files(&self) -> bool {
+        crate::file_access::current().is_none() || self.stamped_files().iter().all(|file| crate::file_access::may_tell(file))
+    }
+
     /// The names of the UFOs saves of this designspace wrote, beside those its masters name.
     pub(crate) fn written_ufos(&self) -> &[String] {
         self.ext::<WrittenUfos>().map_or(&[], |w| w.0.as_slice())
@@ -804,6 +811,8 @@ pub struct Session {
     window_commands: Vec<shortcuts::WindowCommand>,
     /// The steps the host runs itself ([`Session::set_host_steps`]).
     host_steps: Option<HostSteps>,
+    /// What the window holds while a request runs ([`Session::with_held_texts`]).
+    held_texts: Vec<held_texts::HeldText>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
