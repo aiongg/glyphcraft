@@ -100,8 +100,8 @@ pub struct ViewState {
     /// The glyph the glyph panels show; `None` shows the font's first glyph. This field and `canvas`, `text`'s text,
     /// `layers`' master and picked layers and `edit_background` belong to the live Edit View tab (`tabs`).
     pub glyph: Option<String>,
-    /// The name of the weight one holds when it is calculated from masters and has no drawing of its own
-    /// (`places::frame`). `layers` then still names a master, which commands must not take for the one in use.
+    /// While the window with places is lent out, the name of the weight one holds when it lies between masters: `layers` then
+    /// still names a master, which commands must not take for the one in use. Read it with `GlyphCraftApp::between`.
     pub between: Option<String>,
     /// The Edit View tabs beside Font View, the showing one and the closed ones (`shell::tabs`).
     pub tabs: crate::shell::tabs::EditTabs,

@@ -275,22 +275,28 @@ pub(crate) fn target_sets(command: &CommandRef, id: &str) -> Vec<Map<String, Val
     steps.iter().filter(|s| s.get("command").and_then(Value::as_str) == Some(id)).filter_map(|s| s.get("params").and_then(object)).collect()
 }
 
-/// Whether `spec` changes one drawing: it acts on a layer or on things in one, and takes the layer that shows for it.
-fn changes_a_drawing(spec: &CommandSpec) -> bool {
-    let hints = spec.id.starts_with("hint.ps.") || spec.id.starts_with("hint.tt.");
-    spec.journal && (hints || layer_param(spec).is_some() || item_state::objects_wanted(spec).is_some())
+/// Whether `spec`, fired without targets, changes the drawing that shows: its targets are a layer or things in one, or glyphs
+/// in the layer that shows. What takes no such target (of the file, the font as a whole, a script, a view) changes none, and
+/// what writes files changes no font.
+fn changes_shown_drawing(app: &GlyphCraftApp, spec: &CommandSpec) -> bool {
+    if !spec.journal || spec.writes_files {
+        return false;
+    }
+    let takes = |kind: &TargetKind| *kind != TargetKind::Glyphs || layer_param(spec).is_some();
+    spec.targets.iter().any(takes) || hinting::takes_layer(app, spec.id)
 }
 
 /// Why `spec`, fired without targets, does not run at the weight one holds: that is calculated from masters, and the change
-/// would go into one of them that doesn't show.
+/// would go into the drawing that showed last.
 pub(super) fn off_between(app: &GlyphCraftApp, spec: &CommandSpec) -> Option<String> {
-    let weight = app.view.between.as_ref()?;
-    changes_a_drawing(spec).then(|| no_drawing(weight))
+    let weight = app.between()?;
+    changes_shown_drawing(app, spec).then(|| no_drawing(&weight))
 }
 
-/// What to say of a weight without a drawing where something would change one.
+/// What to say where something would change a drawing and none is open at `weight`. That is so also when the glyph has a
+/// drawing at just that place, until it is opened.
 pub(crate) fn no_drawing(weight: &str) -> String {
-    format!("{weight} has no drawing of its own: choose a master, or draw {weight} first")
+    format!("no drawing is open at {weight}: choose a master, or draw {weight} in Edit first")
 }
 
 /// [`off_between`] for a command as it was fired. One that names its glyph or master itself says what it changes, and runs.
@@ -299,11 +305,21 @@ pub(super) fn between_masters(app: &GlyphCraftApp, fired: &CommandRef) -> Option
     if ["glyph", "glyphs", "layer", "layers", "master"].iter().any(|key| names(key)) || text::text_mode(&app.view) {
         return None;
     }
+    // What is pasted is decided once the clipboard is read ([`super::clipboard::paste_msg`]).
+    if super::clipboard::waits(fired) {
+        return None;
+    }
     let spec = glyphcraft_engine::find_command(&fired.id)?;
     off_between(app, spec).map(|why| format!("{}: {why}", spec.label))
 }
 
 impl GlyphCraftApp {
+    /// The name of the weight one holds when it lies between masters, asked of the window with places. While that is lent out
+    /// for a pass or a command, it is what [`ViewState::between`] was given then.
+    pub(crate) fn between(&self) -> Option<String> {
+        self.places.as_ref().map_or_else(|| self.view.between.clone(), |places| places.between())
+    }
+
     /// `command` with the targets it acts on filled in (module doc), when it takes targets and was given none. While
     /// Font View is in front with nothing selected, it stays as it is.
     pub(crate) fn with_targets(&mut self, command: CommandRef) -> CommandRef {

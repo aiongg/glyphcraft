@@ -35,8 +35,9 @@ use glyphcraft_tools::{Scene, Selection};
 use serde_json::{Map, Value, json};
 
 use self::tokens::HintTokens;
-use crate::app::ViewState;
+use crate::app::context_menu::scene_of;
 use crate::app::models::hint_canvas::HintCanvas;
+use crate::app::{GlyphCraftApp, ViewState};
 
 /// The TrueType Instructor's tool id.
 pub const INSTRUCTOR: &str = tt_instructor::ID;
@@ -254,6 +255,18 @@ pub fn targets(scene: &Scene, selection: &Selection, view: &HintingView, id: &st
         "hint.tt.removeHints" => Some(json!({"glyphs": [scene.glyph], "layer": scene.layer_id})),
         _ => None,
     }
+}
+
+/// Whether the hint command `id` takes the layer that shows, or the hints and nodes in it, when it is fired without targets.
+pub fn takes_layer(app: &GlyphCraftApp, id: &str) -> bool {
+    if !id.starts_with("hint.") {
+        return false;
+    }
+    let on_canvas = || {
+        let (scene, selection) = scene_of(app)?;
+        targets(&scene, selection, &app.view.hinting, id)
+    };
+    GLYPH_COMMANDS.contains(&id) || on_canvas().is_some()
 }
 
 /// The hint commands that act on whole glyphs: from Font View's selection or the text selection they take the glyphs
