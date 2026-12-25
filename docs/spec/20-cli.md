@@ -170,7 +170,7 @@ Nothing else is written to standard output in this mode.
 | 2 | the command line is wrong |
 | 3 | an input is missing, unreadable or not a supported format |
 | 4 | the operation itself failed |
-| 5 | a batch finished with some inputs failed |
+| 5 | a batch finished with some inputs failed, or `compile` wrote its fonts but one whose axis turns back or that has a code point on two glyphs |
 | 130 | interrupted |
 
 ### Diagnostics (`cli.global.logging`, `.color`, `.backtrace`, `.timing`)

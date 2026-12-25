@@ -14,7 +14,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use glyphcraft_features::auto::{self, AutoContext};
+use glyphcraft_features::auto::{self, AutoContext, AutoEntry};
 use glyphcraft_features::rename::Subject;
 use glyphcraft_features::{EntryKind, EntryRef, FeatureError, MAX_ENTRIES, MAX_ENTRY_BYTES, registry};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Features, Font, Localized, MAX_NAME_LEN, Snippet, language_id};
@@ -33,6 +33,8 @@ pub(super) const MAX_LABELS: usize = 1_000;
 pub(super) const MAX_LABEL_CHARS: usize = 8_000;
 /// Most characters of a class name (the feature file specification's limit).
 const MAX_CLASS_NAME: usize = 63;
+/// Access All Alternates, which only lists other features.
+const ALTERNATES: &str = "aalt";
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -59,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Search Feature Tags",
             [],
             None,
-            "{query?: string (matched against the tag and the name, ignoring case; default: every feature)} the registered feature tags, as the Add Feature picker lists them: the one named in full first, then those that begin with the query → {features: [{tag, name, url: the specification's section, inFont: bool, canGenerate: bool (Update could write its code for this font)}]}",
+            "{query?: string (matched against the tag and the name, ignoring case; default: every feature)} the registered feature tags, as the Add Feature picker lists them: the one named in full first, then those that begin with the query → {features: [{tag, name, url: the specification's section, inFont: bool, canGenerate: bool (Update could write its code for this font, and a rule of it leads to another drawing, or for a feature about spacing to another width)}]}",
             has_doc,
             list_available
         ),
@@ -430,9 +432,15 @@ fn list_available(s: &mut Session, raw: &Value) -> Result<Value> {
     let query = p.opt_str("query")?.unwrap_or("");
     let cx = auto_context(s, &p)?;
     // A generator that fails on this font cannot write its features here.
-    let can: HashSet<String> =
-        auto::generators().iter().filter_map(|g| g.generate(&cx).ok()).flatten().filter(|e| e.kind == EntryKind::Feature).map(|e| e.name).collect();
+    let written: Vec<AutoEntry> =
+        auto::generators().iter().filter_map(|g| g.generate(&cx).ok()).flatten().filter(|e| e.kind == EntryKind::Feature).collect();
     let f = &s.font()?.features;
+    let mut can: HashSet<&str> = written.iter().filter(|e| e.name != ALTERNATES && cx.changes_anything(e)).map(|e| e.name.as_str()).collect();
+    // Access All Alternates has one line per other feature, and does nothing where none of them does.
+    let lists = |tag: &str| can.contains(tag) || f.features.iter().any(|e| e.name == tag);
+    if written.iter().any(|e| e.name == ALTERNATES && e.code.lines().filter_map(auto::listed_feature).any(lists)) {
+        can.insert(ALTERNATES);
+    }
     let features: Vec<Value> = registry::search(query)
         .map(|t| {
             json!({

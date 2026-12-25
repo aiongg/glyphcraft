@@ -20,6 +20,7 @@ use std::fmt;
 use serde_json::{Value, json};
 
 use crate::cycling::{remember, tool_for_letter};
+use crate::drawn::Drawn;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::keymap::edit_view_key;
 use crate::output::{Action, Invocation, Output, Overlay};
@@ -55,6 +56,8 @@ pub struct Toolbox {
     /// The tool held with modifiers ([`held_tool`]), under a `Space` one.
     held: Option<Box<dyn Tool>>,
     keyboard: Keyboard,
+    /// The line drawn last by hand; another tool in between leaves it.
+    drawn: Option<Drawn>,
 }
 
 /// The modifiers that hold the Measurement tool are all down.
@@ -122,7 +125,7 @@ impl Default for Toolbox {
 impl Toolbox {
     /// A toolbox with the Select tool active.
     pub fn new() -> Self {
-        Self { active: Box::new(SelectTool::default()), recent: vec!["select"], temporary: None, held: None, keyboard: Keyboard::Mac }
+        Self { active: Box::new(SelectTool::default()), recent: vec!["select"], temporary: None, held: None, keyboard: Keyboard::Mac, drawn: None }
     }
 
     /// Sets where the modifier keys come from. A tool held with the old keys stays until its keys
@@ -230,6 +233,7 @@ impl Toolbox {
         let mut out = self.hold(ev.mods);
         let seen = PointerEvent { mods: self.seen(ev.mods), ..*ev };
         out.extend(self.current().pointer(cx, &seen));
+        self.drawn = self.current().take_drawn().or(self.drawn.take());
         if ev.kind == PointerKind::Up {
             out.extend(self.hold(ev.mods));
         }
@@ -316,6 +320,11 @@ impl Toolbox {
     /// Whether Escape ends something of the chosen tool and leaves it on ([`Tool::open`]).
     pub fn open(&self) -> bool {
         self.active.open()
+    }
+
+    /// The line drawn last by hand.
+    pub fn drawn(&mut self) -> Option<&mut Drawn> {
+        self.drawn.as_mut()
     }
 
     /// The active tool's picked interpolation knobs.

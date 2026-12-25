@@ -25,10 +25,10 @@ use serde_json::{Map, Value, json};
 use crate::draw::params;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
-use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
+use crate::output::{Invocation, Output, Overlay, OverlayKind};
 use crate::pencil::nodes_of;
 use crate::rapid::{lines, node_value, preview_lines};
-use crate::stroked::{self, curved, stroked};
+use crate::stroked::{self, curved};
 use crate::tool::{Context, Tool, ToolSettings};
 
 /// How near the added cubics stay to the spiral, in font units.
@@ -142,7 +142,7 @@ impl SpiroTool {
         match invocation {
             Some(invocation) => {
                 let add = curved(invocation, &self.settings);
-                Output::with(Action::Run { invocation: stroked(add, &self.target, self.shapes, stroked::pen(&self.settings)) })
+                stroked::drawn(add, &self.target, self.shapes, stroked::pen(&self.settings))
             }
             None => Output::handled(),
         }
@@ -189,7 +189,7 @@ impl Tool for SpiroTool {
         (self.shapes, self.settings) = (cx.scene.layer.shapes.len(), cx.settings);
         let tolerance = cx.view.units(cx.settings.hit_tolerance);
         let free = !self.points.is_empty() && self.points.len() < MAX_SPIRO_POINTS && self.points.iter().all(|p| dist(p.at, ev.pos) > tolerance);
-        self.hover = Some(ev.pos).filter(|_| free && ev.kind == PointerKind::Move && !cx.scene.locked);
+        self.hover = (free && ev.kind == PointerKind::Move && !cx.scene.locked).then_some(ev.pos);
         self.aim(cx.settings.options.spiro.held(ev.mods));
         match ev.kind {
             PointerKind::Down => {
@@ -298,6 +298,7 @@ mod tests {
     use glyphcraft_model::Layer;
 
     use super::*;
+    use crate::output::Action;
     use crate::scene::Scene;
     use crate::{Selection, ToolSettings, View};
 

@@ -6,7 +6,7 @@
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::layer_outline;
 use glyphcraft_engine::io::{SaveFormat, open, save};
-use glyphcraft_engine::model::{Layer, Shape, node_width};
+use glyphcraft_engine::model::{Layer, NodeKind, Shape, node_width};
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
@@ -109,6 +109,9 @@ fn expand_outline_and_saving_keep_node_widths() {
     run(&mut s, "path.expandOutline", json!({"glyph": "A"}));
     let shapes = layer(&s).shapes;
     let outline: Vec<BezPath> = shapes.iter().map(|sh| if let Shape::Path(p) = sh { p.to_bez().unwrap() } else { panic!("not a path") }).collect();
+    let kinds: Vec<Vec<NodeKind>> =
+        shapes.iter().filter_map(|sh| if let Shape::Path(p) = sh { Some(p.nodes.iter().map(|n| n.kind).collect()) } else { None }).collect();
+    assert_eq!(kinds, [vec![NodeKind::Line; 4]], "one path with straight edges");
     let (y0, y1) = bounds(&outline);
     assert!((y0 + 10.0).abs() < 0.5 && (y1 - 30.0).abs() < 0.5, "the expanded outline follows the node widths: {y0} {y1}");
 }

@@ -80,16 +80,23 @@ pub(crate) fn offsets(glyph: &Glyph, layer: &Layer) -> (f64, f64) {
     (side(&own.left, &shared.left), side(&own.right, &shared.right))
 }
 
-/// The derived metrics of `glyph`'s layer `layer`, with the layer's offset keys applied; `None`
-/// when the layer's metrics are not derived: no component is aligned, or a path is on the layer.
-pub fn derived_metrics(font: &Font, glyph: &str, layer: &str) -> Result<Option<DerivedMetrics>, ComponentsError> {
-    let (g, l) = find_layer(font, glyph, layer)?;
+/// What alignment reads of the base parts of one layer.
+struct Reached<'a> {
+    width: f64,
+    /// Where the parts begin and end, and which glyph reaches there; `None` without outlines.
+    ends: Option<[(f64, &'a str); 2]>,
+}
+
+fn reached<'a>(font: &'a Font, g: &'a Glyph, l: &'a Layer) -> Result<Option<(Reached<'a>, Vec<&'a str>)>, ComponentsError> {
     let Some(plan) = plan_layer(font, g, l, &mut AnchorCache::new())? else { return Ok(None) };
     let Some(width) = plan.width else { return Ok(None) };
-    let mut extent: Option<(f64, f64)> = None;
+    let mut ends: Option<[(f64, &str); 2]> = None;
+    let mut names = Vec::new();
     for part in plan.parts.iter().filter(|p| p.base) {
         let Some((base, base_layer)) = &part.source else { continue };
         let Some(base_glyph) = font.glyph(base) else { continue };
+        let name = base_glyph.name.as_str();
+        names.push(name);
         let smart = match l.shapes.get(part.shape) {
             Some(Shape::Component(c)) if !base_glyph.info.parts.is_empty() => Some(c),
             _ => None,
@@ -111,9 +118,28 @@ pub fn derived_metrics(font: &Font, glyph: &str, layer: &str) -> Result<Option<D
             continue;
         }
         let b = outline.bounding_box();
-        extent = Some(extent.map_or((b.x0, b.x1), |(lo, hi)| (lo.min(b.x0), hi.max(b.x1))));
+        let [lo, hi] = ends.unwrap_or([(b.x0, name), (b.x1, name)]);
+        ends = Some([if b.x0 < lo.0 { (b.x0, name) } else { lo }, if b.x1 > hi.0 { (b.x1, name) } else { hi }]);
     }
-    Ok(Some(DerivedMetrics { width, lsb: extent.map(|(lo, _)| lo), rsb: extent.map(|(_, hi)| width - hi) }))
+    Ok(Some((Reached { width, ends }, names)))
+}
+
+/// The derived metrics of `glyph`'s layer `layer`, with the layer's offset keys applied; `None`
+/// when the layer's metrics are not derived: no component is aligned, or a path is on the layer.
+pub fn derived_metrics(font: &Font, glyph: &str, layer: &str) -> Result<Option<DerivedMetrics>, ComponentsError> {
+    let (g, l) = find_layer(font, glyph, layer)?;
+    let Some((Reached { width, ends }, _)) = reached(font, g, l)? else { return Ok(None) };
+    Ok(Some(DerivedMetrics { width, lsb: ends.map(|[lo, _]| lo.0), rsb: ends.map(|[_, hi]| width - hi.0) }))
+}
+
+/// The glyphs the left and the right sidebearing of an aligned layer come from: the base parts that reach furthest to
+/// each side, or the first base part where none is drawn. `None` when the layer's metrics are not derived.
+pub fn side_sources(font: &Font, glyph: &str, layer: &str) -> Result<Option<[String; 2]>, ComponentsError> {
+    let (g, l) = find_layer(font, glyph, layer)?;
+    let Some((Reached { ends, .. }, names)) = reached(font, g, l)? else { return Ok(None) };
+    let first = names.first();
+    let ends = ends.map(|ends| ends.map(|(_, name)| name.to_string()));
+    Ok(ends.or_else(|| first.map(|name| [name.to_string(), name.to_string()])))
 }
 
 /// The outline the component `c` of `glyph`'s layer `layer` draws with `transform`, resolved as

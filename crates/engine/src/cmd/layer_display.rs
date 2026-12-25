@@ -14,7 +14,7 @@ use glyphcraft_model::shown_metrics::{ShownMetric, shown_metrics};
 use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Master, MetricDef, Path, Shape, metric};
 use serde_json::{Value, json};
 
-use super::stroke::{CornerCache, OpenCorners, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
+use super::stroke::{CornerCache, OpenCorners, drawn_outline, drawn_shapes, format_version, mask_mode, stroke_style};
 use super::*;
 use crate::components::align::{AlignMode, component_alignment};
 use crate::interp_cache::SessionInterpExt as _;
@@ -109,11 +109,11 @@ pub fn display(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: &Laye
     let (descender, ascender) = vertical_span(font, master);
     let hidden = data.map(|d| out_of_scope(font, d, glyph, &master.id)).unwrap_or_default();
     let (lines, zones) = metric_lines(font, data, master, glyph, &hidden);
-    let plain = shapes_outline(font, &layer.shapes, &layer.master).map(concat).unwrap_or_else(|_| resolved(font, &layer.shapes, &layer.master));
+    let plain = drawn_shapes(font, &layer.shapes, &layer.master).map(concat).unwrap_or_else(|_| resolved(font, &layer.shapes, &layer.master));
     let (outline, source) = if side == LayerSide::Background {
         (plain, None)
     } else {
-        match layer_outline(font, &layer) {
+        match drawn_outline(font, &layer) {
             // The source is the paths as drawn: strokes not expanded, masks not applied.
             Ok(parts) if styled(&layer, format_version(font)) => (concat(parts), Some(resolved(font, &layer.shapes, &layer.master))),
             Ok(parts) => (concat(parts), None),
@@ -147,7 +147,7 @@ fn concat(parts: Vec<BezPath>) -> BezPath {
 /// What the canvas fills for the foreground of `layer`: strokes expanded, masks applied, components resolved.
 /// When the composite cannot be built, the shapes with components resolved.
 pub fn canvas_outline(font: &Font, layer: &Layer) -> BezPath {
-    layer_outline(font, layer).map(concat).unwrap_or_else(|_| resolved(font, &layer.shapes, &layer.master))
+    drawn_outline(font, layer).map(concat).unwrap_or_else(|_| resolved(font, &layer.shapes, &layer.master))
 }
 
 /// The outline of `shapes` on `master`, components resolved. Shapes that cannot be resolved (a missing component

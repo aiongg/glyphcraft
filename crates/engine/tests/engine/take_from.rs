@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Alignment, Anchor, Axis, Component, Font, Glyph, GlyphTable, KernGroups, Kerning, Layer, Master, Path, Shape};
+use glyphcraft_engine::other_font::{Matched, What};
 use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
@@ -198,6 +199,50 @@ fn parts_stay_where_the_other_font_has_them() {
     assert_eq!(place(&s, "odieresis", 1), (240.0, 0.0));
     run(&mut s, "document.takeFrom", json!({"path": path, "glyphs": ["odieresis"]}));
     assert_eq!(place(&s, "odieresis", 1), (300.0, 30.0));
+}
+
+/// The letters both the document and `there` have that differ by themselves.
+fn differences(s: &Session, there: &Font) -> Vec<String> {
+    let matched = Matched::of(s.font().unwrap(), there);
+    let mut black = 0;
+    let mut differs = |a: &Arc<Glyph>, b: &Arc<Glyph>| matched.what(a, b, &mut black).0 != What::default();
+    matched.both.iter().filter(|(a, b)| differs(a, b)).map(|(a, _)| a.name.clone()).collect()
+}
+
+/// The other font's o is wider, and its odieresis was not made to follow: once o is taken nothing differs any more, though
+/// here odieresis would follow o.
+#[test]
+fn a_letter_built_from_a_taken_one_stays_as_the_other_font_has_it() {
+    let mut there = font();
+    for layer in &mut there.glyph_mut("o").unwrap().layers {
+        layer.width += 200.0;
+    }
+    let path = file("stale", "There.glyphcraft", there.clone());
+    let mut s = open(font());
+    assert_eq!(differences(&s, &there), ["o"]);
+    run(&mut s, "document.takeFrom", json!({"path": path, "glyphs": ["o"]}));
+    assert_eq!((layer(&s, "o", "light").width, layer(&s, "odieresis", "light").width), (680.0, 480.0));
+    assert_eq!(differences(&s, &there), Vec::<String>::new());
+}
+
+/// A file states whole units where alignment works out parts of one. Taking that letter would change nothing, so it is no
+/// difference; a whole unit is one, and so is part of a unit where a component is placed by hand.
+#[test]
+fn a_mark_that_alignment_puts_back_is_no_difference() {
+    let with = |y: f64, alignment: Alignment| {
+        let mut font = font();
+        for layer in &mut font.glyph_mut("odieresis").unwrap().layers {
+            let Some(Shape::Component(mark)) = layer.shapes.get_mut(1) else { panic!("no mark") };
+            let [.., x, _] = mark.affine().as_coeffs();
+            *mark = Component::new("dieresiscomb", x, y);
+            mark.info.alignment = alignment;
+        }
+        font
+    };
+    let s = open(font());
+    assert_eq!(differences(&s, &with(0.225, Alignment::Default)), Vec::<String>::new());
+    assert_eq!(differences(&s, &with(1.0, Alignment::Default)), ["odieresis"]);
+    assert_eq!(differences(&s, &with(0.225, Alignment::Disabled)), ["odieresis"]);
 }
 
 /// A layer beside the drawings comes back from an earlier state of the document alone, and at every master alone; what

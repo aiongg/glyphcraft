@@ -36,6 +36,15 @@ pub fn specs() -> Vec<CommandSpec> {
             v,
             "view.showExtraNodes"
         )),
+        cmd!(
+            "view.showPathDirection",
+            "Path Direction",
+            ["View", "Nodes"],
+            None,
+            "{on?: bool} draw an arrowhead in the middle of every segment of the edited layer's paths, in the direction of the path (omitted: toggle) → {on: bool}",
+            always,
+            |s, v| flip(s, v, "view.showPathDirection")
+        ),
         cmd!("view.showMetrics", "Show Metrics", ["View"], Some("Cmd+Shift+M"), "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
             s,
             v,

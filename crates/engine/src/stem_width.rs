@@ -48,9 +48,17 @@ pub fn width(outline: &BezPath, em: f64, strokes: Strokes) -> Option<f64> {
     Cut::of(outline, strokes)?.usual(em)
 }
 
-/// The filled stretches of a letter at several heights, or from side to side for lying strokes.
+/// The usual room between the strokes that run up and down, in font units: the middle one of the narrowest gaps at several
+/// heights. `None` for a letter without a gap there.
+pub fn counter(outline: &BezPath) -> Option<f64> {
+    let cut = Cut::of(outline, Strokes::Upright)?;
+    let gaps = |row: &Vec<(f64, f64)>| row.iter().zip(row.iter().skip(1)).map(|(a, b)| b.0 - a.1).filter(|gap| *gap > 0.0).min_by(f64::total_cmp);
+    middle(cut.stretches.iter().filter_map(gaps).collect())
+}
+
+/// The filled stretches of a letter at several heights, or from side to side for lying strokes: where each begins and ends.
 struct Cut {
-    stretches: Vec<Vec<f64>>,
+    stretches: Vec<Vec<(f64, f64)>>,
     /// How far the letter reaches along the stretches.
     reach: f64,
 }
@@ -75,14 +83,18 @@ impl Cut {
     /// The middle one of the widest strokes.
     fn usual(&self, em: f64) -> Option<f64> {
         let limit = em * WIDEST;
-        middle(self.stretches.iter().filter_map(|row| row.iter().copied().filter(|w| *w > 0.0 && *w < limit).max_by(f64::total_cmp)).collect())
+        middle(self.stretches.iter().filter_map(|row| widths(row).filter(|w| *w > 0.0 && *w < limit).max_by(f64::total_cmp)).collect())
     }
 
     /// Whether the letter is nothing but bars, or bars with air between them.
     fn bars(&self) -> bool {
-        let widest = middle(self.stretches.iter().filter_map(|row| row.iter().copied().max_by(f64::total_cmp)).collect());
+        let widest = middle(self.stretches.iter().filter_map(|row| widths(row).max_by(f64::total_cmp)).collect());
         widest.is_none_or(|w| w >= self.reach * BAR)
     }
+}
+
+fn widths(row: &[(f64, f64)]) -> impl Iterator<Item = f64> + '_ {
+    row.iter().map(|(from, to)| to - from)
 }
 
 fn middle(mut values: Vec<f64>) -> Option<f64> {
@@ -121,8 +133,8 @@ fn lines(outline: &BezPath, strokes: Strokes) -> Option<Vec<(Point, Point)>> {
     (!many).then_some(out)
 }
 
-/// The widths of the filled stretches at the height `y`; shapes that overlap count as one.
-fn stretches(lines: &[(Point, Point)], y: f64) -> Vec<f64> {
+/// The filled stretches at the height `y`, from left to right; shapes that overlap count as one.
+fn stretches(lines: &[(Point, Point)], y: f64) -> Vec<(f64, f64)> {
     let mut crossings: Vec<(f64, i32)> = Vec::new();
     for (a, b) in lines {
         let turn = if a.y <= y && b.y > y {
@@ -143,7 +155,7 @@ fn stretches(lines: &[(Point, Point)], y: f64) -> Vec<f64> {
         if before == 0 {
             begun = x;
         } else if winding == 0 {
-            out.push(x - begun);
+            out.push((begun, x));
         }
     }
     out
@@ -163,6 +175,14 @@ mod tests {
         // H: two stems of 80 and 84, and a bar.
         let h = rects(&[(60.0, 0.0, 140.0, 700.0), (460.0, 0.0, 544.0, 700.0), (140.0, 330.0, 460.0, 390.0)]);
         assert_eq!(usual(&h, 1000.0), Some((Strokes::Upright, 84.0)));
+    }
+
+    #[test]
+    fn the_counter_is_the_room_between_the_stems() {
+        // m has two counters and a bar over them; l has none.
+        let m = rects(&[(50.0, 0.0, 130.0, 400.0), (250.0, 0.0, 330.0, 400.0), (460.0, 0.0, 540.0, 400.0), (50.0, 400.0, 540.0, 500.0)]);
+        assert_eq!(counter(&m), Some(120.0));
+        assert_eq!(counter(&rects(&[(50.0, 0.0, 130.0, 700.0)])), None);
     }
 
     #[test]

@@ -21,7 +21,14 @@
 //! 3. The entries are added after the font's, as one undo step. A class or prefix whose name the
 //!    font already uses gets the first free numeric suffix (`Upper2`), and the imported code's
 //!    references to a renamed class follow it. A feature keeps its tag: blocks of one tag add up
-//!    in the feature-file language, and a suffix would not be a tag.
+//!    in the feature-file language, and a suffix would not be a tag. A font has each
+//!    `languagesystem` statement once, `DFLT dflt` before the others, so those the font has
+//!    already are left out ([`leave_languages_out`]).
+//!
+//! A text most of whose statements begin with no word of the language is refused before
+//! anything else is said of it ([`other_text`]): a font source is text too. Glyphs the code names
+//! and the font lacks are listed ([`missing_glyphs`]); `onMissingGlyphs` says whether the code comes
+//! in as it is, not at all, or without what needs them ([`leave_glyphs_out`]).
 //!
 //! The scanner never recurses except through includes, which are bounded by depth; braces only
 //! count a depth, capped at [`glyphcraft_io_ufo::features::MAX_DEPTH`].
@@ -29,7 +36,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use glyphcraft_features::{MAX_ENTRIES, MAX_ENTRY_BYTES, Target, assemble};
+use glyphcraft_features::edit::STATEMENT_KEYWORDS;
+use glyphcraft_features::glyph_refs::{tokenize, undefined_glyphs};
+use glyphcraft_features::{EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES, Target, assemble};
 use glyphcraft_io_ufo::features as ufo_features;
 use glyphcraft_model::{Features, Font, Snippet};
 use glyphcraft_spacing::fea_kern;
@@ -37,6 +46,7 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, 
 use glyphcraft_spacing::{metrics_source, round_half_up};
 use serde_json::{Value, json};
 
+use super::subset_source_fea::Pruner;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -55,6 +65,10 @@ const MAX_REPORTED: usize = 1000;
 const MAX_FILE_NAME: usize = 200;
 /// Bytes that end a word of feature code.
 const SEPARATORS: &[u8] = b"{};[]()=,<>'\"#";
+/// Words that begin a statement of feature code, beside [`STATEMENT_KEYWORDS`].
+const MORE_KEYWORDS: [&str; 3] = ["anon", "anonymous", "condition"];
+/// Most times the code is read again for glyphs the font lacks: one reading lists a limited number of them.
+const MAX_READINGS: usize = 20;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -63,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Features…",
             ["File", "Import"],
             None,
-            "{file?: path of a .fea file | text?: feature code (exactly one of the two)} adds the prefixes, classes and features of a feature file after the font's, as one undo step. A file's include statements are replaced by the files they name, which must lie inside the file's folder; text keeps its includes as written. A file in the form UFO features are written in splits back into its entries with their flags; any other file splits at the top level: each class definition is a class, each feature block a feature, and each run of other statements and comments between them a prefix named Prefix (a `# Prefix: name` comment names the prefix that follows it). A class or prefix whose name the font already has gets a numeric suffix (Upper2), and the imported code's references to a renamed class follow it; a feature keeps its tag even when the font has one with that tag. Refused: unbalanced braces, an unclosed string, a missing or outside include, nesting deeper than 64 or includes deeper than 50, more than 16 MB of text, no feature code → {source, prefixes, classes, features (the names added), counts: {prefixes, classes, features}, renamed: [{kind, from, to}], sharedTags, includes (files read), unresolvedIncludes}",
+            "{file?: path of a .fea file | text?: feature code (exactly one of the two), onMissingGlyphs?: \"keep\" (default) | \"ask\" | \"leaveOut\"} adds the prefixes, classes and features of a feature file after the font's, as one undo step. A file's include statements are replaced by the files they name, which must lie inside the file's folder; text keeps its includes as written. A file in the form UFO features are written in splits back into its entries with their flags; any other file splits at the top level: each class definition is a class, each feature block a feature, and each run of other statements and comments between them a prefix named Prefix (a `# Prefix: name` comment names the prefix that follows it). A class or prefix whose name the font already has gets a numeric suffix (Upper2), and the imported code's references to a renamed class follow it; a feature keeps its tag even when the font has one with that tag. languagesystem statements the font has already are left out (`languageSystemsLeftOut`). Glyphs that the enabled code names and the font does not have are listed in `missingGlyphs` with the entries that name them, `missingCount` in all: `keep` imports the code as it is, which does not compile then; `ask` imports nothing when there are any and gives only source, includes and the list; `leaveOut` takes the glyphs out of classes and leaves out the rules that need them, and the classes and entries nothing is left of (`leftOut`). Refused: text that is not feature code, unbalanced braces, an unclosed string, a missing or outside include, nesting deeper than 64 or includes deeper than 50, more than 16 MB of text, no feature code → {source, prefixes, classes, features (the names added), counts: {prefixes, classes, features}, renamed: [{kind, from, to}], sharedTags, languageSystemsLeftOut: [\"script language\"], missingGlyphs: [{glyph, entries: [{kind, name}]}], missingCount, leftOut?: {rules: number, classes: [names], entries: [names], warnings: [string]}, includes (files read), unresolvedIncludes}",
             has_doc,
             import_features
         ).files(const { &[FileParam::read("file")] }),
@@ -236,8 +250,11 @@ fn canonical(path: &std::path::Path) -> std::io::Result<PathBuf> {
 
 /// Replaces include statements by the files they name.
 struct Inliner {
-    /// The imported file's folder, canonical: every included file lies inside it.
+    /// The folder names are looked up in first, canonical.
     root: PathBuf,
+    /// Every included file must lie inside `root`. Otherwise it may lie beside it, as for the compiler, which refuses
+    /// only names that begin at the top of the file system.
+    inside: bool,
     cache: HashMap<PathBuf, std::sync::Arc<str>>,
     statements: usize,
     /// The files read, relative to `root`, in the order first read.
@@ -260,10 +277,13 @@ impl Inliner {
         if raw.is_empty() {
             return Err(format!("the include on line {} names no file", line()));
         }
+        if !self.inside && (raw.starts_with(['/', '\\']) || raw.as_bytes().get(1) == Some(&b':')) {
+            return Err(format!("the included file `{}` (line {}) is not named from the folder of the font", clip(raw), line()));
+        }
         let mut found = None;
         for candidate in [self.root.join(raw), dir.join(raw)] {
             if let Ok(path) = canonical(&candidate) {
-                if !path.starts_with(&self.root) {
+                if self.inside && !path.starts_with(&self.root) {
                     return Err(format!("the included file `{}` lies outside the folder of the imported file", clip(raw)));
                 }
                 found = Some(path);
@@ -319,6 +339,85 @@ impl Inliner {
         }
         Self::push(out, text.get(copied..).unwrap_or_default())
     }
+
+    /// The file, of those read, whose own text has a block of the feature `tag`.
+    fn file_of(&self, tag: &str) -> Option<String> {
+        let path = self.cache.iter().filter(|(_, text)| !blocks_of(text, tag).is_empty()).map(|(path, _)| path).min()?;
+        Some(path.strip_prefix(&self.root).unwrap_or(path).to_string_lossy().replace('\\', "/"))
+    }
+}
+
+/// Feature code with the files it includes put in the place of the statements that name them.
+pub(super) struct Placed {
+    pub features: Features,
+    /// The entries that hold text of files: places in them are no places in the stored code.
+    pub entries: HashSet<EntryRef>,
+    inliner: Inliner,
+}
+
+impl Placed {
+    /// The files read, in the order first read.
+    pub fn files(&self) -> &[String] {
+        &self.inliner.files
+    }
+
+    pub fn file_of(&self, tag: &str) -> Option<String> {
+        self.inliner.file_of(tag)
+    }
+
+    /// The blocks of the feature `tag` in the code that is compiled, one after another.
+    pub fn code_of(&self, tag: &str) -> String {
+        let prefixes = self.features.prefixes.iter().filter(|e| !e.disabled);
+        prefixes.flat_map(|e| blocks_of(&e.code, tag)).collect::<Vec<_>>().join("\n\n")
+    }
+}
+
+/// `features` with the files that its entries include from the folder `dir`. An entry that is turned off stays as it is.
+pub(super) fn with_files(features: &Features, dir: Option<&std::path::Path>) -> std::result::Result<Placed, String> {
+    let mut inliner = Inliner { root: PathBuf::new(), inside: false, cache: HashMap::new(), statements: 0, files: Vec::new() };
+    let mut placed = features.clone();
+    let mut entries = HashSet::new();
+    let mut total = 0usize;
+    for (kind, group) in [(EntryKind::Prefix, &mut placed.prefixes), (EntryKind::Feature, &mut placed.features)] {
+        for (index, entry) in group.iter_mut().enumerate().filter(|(_, e)| !e.disabled && e.code.contains("include")) {
+            if include_paths(&entry.code)?.is_empty() {
+                continue;
+            }
+            if entries.is_empty() {
+                let dir = dir.ok_or("the files its feature code includes can't be read: save the font beside them first")?;
+                inliner.root = canonical(dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
+            }
+            let (mut out, root) = (String::new(), inliner.root.clone());
+            inliner.inline(&entry.code, &root, 0, &mut out)?;
+            total = total.saturating_add(out.len());
+            if total > MAX_TEXT_BYTES {
+                return Err(format!("the feature code with its included files holds more than {} MB", MAX_TEXT_BYTES >> 20));
+            }
+            entry.code = out;
+            entries.insert(EntryRef { kind, index });
+        }
+    }
+    Ok(Placed { features: placed, entries, inliner })
+}
+
+/// The `feature tag { … } tag;` blocks at the top level of `text`; those before a statement that can't be read when there
+/// is one.
+fn blocks_of<'t>(text: &'t str, tag: &str) -> Vec<&'t str> {
+    let mut lex = Lexer::new(text);
+    let mut out = Vec::new();
+    while let Ok(Some((tok, start, end))) = lex.next() {
+        if matches!(tok, Tok::Comment | Tok::Sym(_)) {
+            continue;
+        }
+        let Ok(stmt_end) = statement_end(&mut lex, tok, start, end) else { break };
+        let stmt = text.get(start..stmt_end).unwrap_or_default();
+        let head = stmt.split_once('{').map(|(head, _)| head).unwrap_or_default();
+        let mut words = head.split_whitespace();
+        if words.next() == Some("feature") && words.next() == Some(tag) {
+            out.push(stmt);
+        }
+    }
+    out
 }
 
 // ── Splitting ─────────────────────────────────────────────────────────────────────────────────
@@ -514,6 +613,194 @@ pub(super) fn entries_of(text: &str) -> std::result::Result<Features, String> {
     split(text)
 }
 
+/// Why `text` is not feature code; `None` when it is, or when there is nothing to tell by. Half of its statements at
+/// least have to begin as feature code does, so a slip of the pen does not count against a file.
+pub(super) fn other_text(text: &str) -> Option<String> {
+    let begins = |word: &str| word.starts_with(['@', '$']) || STATEMENT_KEYWORDS.contains(&word) || MORE_KEYWORDS.contains(&word);
+    let mut lex = Lexer::new(text);
+    let (mut code, mut other) = (0_usize, 0_usize);
+    let mut first = None;
+    while let Ok(Some((tok, start, end))) = lex.next() {
+        match tok {
+            Tok::Comment | Tok::Sym(b';') => continue,
+            // The end of a block that has no beginning says nothing about the rest.
+            Tok::Sym(b'}') => break,
+            _ => {}
+        }
+        let word = text.get(start..end).unwrap_or_default();
+        if tok == Tok::Word && begins(word) {
+            code += 1;
+        } else {
+            other += 1;
+            first.get_or_insert((start, word));
+        }
+        if statement_end(&mut lex, tok, start, end).is_err() {
+            break;
+        }
+    }
+    let (start, word) = first.filter(|_| other > code)?;
+    Some(format!("this is not feature code: line {} begins with `{}`", line_of(text, start), clip(word)))
+}
+
+// ── Glyphs the font lacks ─────────────────────────────────────────────────────────────────────
+
+/// A glyph that feature code names and the font does not have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissingGlyph {
+    pub name: String,
+    /// The entries that name it: `prefix`, `class` or `feature`, and the entry's name.
+    pub entries: Vec<(&'static str, String)>,
+}
+
+/// The glyphs the enabled entries of `new` name and the font of `s` does not have, in the order the code names them.
+fn missing_glyphs(s: &Session, new: &Features) -> Result<std::result::Result<Vec<MissingGlyph>, String>> {
+    let data = s.glyph_data()?;
+    let font = Font { features: std::sync::Arc::new(new.clone()), ..s.font()?.clone() };
+    let found = match undefined_glyphs(&font, &data) {
+        Ok(found) => found,
+        Err(why) => return Ok(Err(why)),
+    };
+    let mut out: Vec<MissingGlyph> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    // One the font has and does not export is there.
+    for one in found.into_iter().filter(|one| !one.not_exported) {
+        let place = *at.entry(one.name.clone()).or_insert(out.len());
+        if place == out.len() {
+            out.push(MissingGlyph { name: one.name, entries: Vec::new() });
+        }
+        let entry = (one.kind, one.entry);
+        if let Some(missing) = out.get_mut(place).filter(|missing| !missing.entries.contains(&entry)) {
+            missing.entries.push(entry);
+        }
+    }
+    Ok(Ok(out))
+}
+
+/// The glyphs a run of `file.importFeatures` with the parameters `v` would name that the font does not have.
+pub fn missing_in_import(s: &Session, v: &Value) -> Result<Vec<MissingGlyph>> {
+    let p = Params::new("file.importFeatures", v)?;
+    let (text, ..) = import_text(&p)?;
+    let new = entries_of(&text).map_err(|e| p.bad(e))?;
+    missing_glyphs(s, &new)?.map_err(|why| p.bad(why))
+}
+
+/// What was left out of an import because the font lacks the glyphs.
+#[derive(Default)]
+struct LeftOut {
+    rules: usize,
+    classes: Vec<String>,
+    entries: Vec<String>,
+    warnings: Vec<String>,
+}
+
+/// Takes the glyphs `missing` out of the enabled entries of `new`, and the rules, classes and entries that are nothing
+/// without them.
+fn leave_glyphs_out(s: &Session, new: &mut Features, missing: &[MissingGlyph]) -> Result<LeftOut> {
+    let mut out = LeftOut::default();
+    let mut missing: HashSet<String> = missing.iter().map(|m| m.name.clone()).collect();
+    let mut known: HashSet<String> = s.font()?.glyphs.iter().map(|g| g.name.to_string()).collect();
+    for _ in 0..MAX_READINGS {
+        if missing.is_empty() {
+            return Ok(out);
+        }
+        known.extend(missing.iter().cloned());
+        let mut pruner = Pruner::new(&known, &missing);
+        new.classes.retain_mut(|class| {
+            let kept = if class.disabled { Some(class.code.clone()) } else { pruner.class_entry(&class.name, &class.code) };
+            let stays = kept.is_some();
+            class.code = kept.unwrap_or_default();
+            stays
+        });
+        for list in [&mut new.prefixes, &mut new.features] {
+            list.retain_mut(|entry| {
+                let code = if entry.disabled { entry.code.clone() } else { pruner.code(&entry.code) };
+                let emptied = code != entry.code && tokenize(&code).is_empty();
+                if emptied {
+                    report(&mut out.entries, &entry.name);
+                }
+                entry.code = code;
+                !emptied
+            });
+        }
+        out.rules += pruner.rules_removed;
+        pruner.classes_removed.iter().for_each(|name| report(&mut out.classes, name));
+        pruner.warnings.iter().for_each(|warning| report(&mut out.warnings, warning));
+        let left: HashSet<String> = match missing_glyphs(s, new)? {
+            Ok(left) => left.into_iter().map(|m| m.name).collect(),
+            Err(_) => return Ok(out),
+        };
+        if left == missing {
+            break;
+        }
+        missing = left;
+    }
+    if !missing.is_empty() {
+        report(&mut out.warnings, &format!("the code still names {} glyphs the font does not have", missing.len()));
+    }
+    Ok(out)
+}
+
+// ── Language systems ──────────────────────────────────────────────────────────────────────────
+
+/// The `languagesystem` statements of `code` outside blocks: the script and the language, and where each stands.
+fn language_systems(code: &str) -> Vec<(String, std::ops::Range<usize>)> {
+    let mut lex = Lexer::new(code);
+    let (mut out, mut depth) = (Vec::new(), 0_usize);
+    while let Ok(Some((tok, start, end))) = lex.next() {
+        match tok {
+            Tok::Sym(b'{') => depth += 1,
+            Tok::Sym(b'}') => depth = depth.saturating_sub(1),
+            Tok::Word if depth == 0 && code.get(start..end) == Some("languagesystem") => {
+                let after = lex.pos;
+                let mut word = || match lex.next() {
+                    Ok(Some((Tok::Word, a, b))) => code.get(a..b),
+                    _ => None,
+                };
+                let (script, language) = (word(), word());
+                match (script, language, lex.take_sym(b';')) {
+                    (Some(script), Some(language), Ok(Some(end))) => out.push((format!("{script} {language}"), start..end)),
+                    _ => lex.pos = after,
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Takes the `languagesystem` statements out of `new` that the enabled prefixes `have` state already, and
+/// `DFLT dflt` where they state any: it has to be the first of all. A prefix of nothing else goes with them.
+fn leave_languages_out(have: &[Snippet], new: &mut Vec<Snippet>, left_out: &mut Vec<String>) {
+    let have: HashSet<String> = have.iter().filter(|p| !p.disabled).flat_map(|p| language_systems(&p.code)).map(|(system, _)| system).collect();
+    if have.is_empty() {
+        return;
+    }
+    new.retain_mut(|prefix| {
+        if prefix.disabled {
+            return true;
+        }
+        let mut out = String::with_capacity(prefix.code.len());
+        let mut at = 0;
+        for (system, range) in language_systems(&prefix.code) {
+            if have.contains(&system) || system == "DFLT dflt" {
+                out.push_str(prefix.code.get(at..range.start).unwrap_or_default());
+                at = range.end;
+                // Its line goes too when nothing else stands on it.
+                if out.is_empty() || out.ends_with('\n') {
+                    at += prefix.code.get(at..).map_or(0, |rest| usize::from(rest.starts_with('\n')));
+                }
+                report(left_out, &system);
+            }
+        }
+        if at == 0 {
+            return true;
+        }
+        out.push_str(prefix.code.get(at..).unwrap_or_default());
+        prefix.code = out;
+        !tokenize(&prefix.code).is_empty()
+    });
+}
+
 // ── Adding the entries ────────────────────────────────────────────────────────────────────────
 
 /// `name`, or `name` with the first numeric suffix from 2 that `taken` does not hold. `next` remembers for each name the
@@ -568,6 +855,8 @@ pub(super) struct Added {
     pub(super) counts: [usize; 3],
     pub(super) renamed: Vec<Value>,
     pub(super) shared_tags: Vec<String>,
+    /// The language systems the font had already.
+    pub(super) languages: Vec<String>,
 }
 
 fn report(list: &mut Vec<String>, name: &str) {
@@ -579,6 +868,7 @@ fn report(list: &mut Vec<String>, name: &str) {
 /// Adds `new` after the entries of `into` (see the module doc).
 pub(super) fn add_entries(into: &mut Features, mut new: Features) -> Added {
     let mut added = Added::default();
+    leave_languages_out(&into.prefixes, &mut new.prefixes, &mut added.languages);
     let mut class_names: HashSet<String> = into.classes.iter().map(|c| c.name.clone()).collect();
     let font_classes = class_names.clone();
     let mut renames: HashMap<String, String> = HashMap::new();
@@ -654,6 +944,9 @@ fn import_text(p: &Params) -> Result<(String, &'static str, Vec<String>, Vec<Str
                 return Err(p.bad(format!("`text` is {} bytes long; at most {MAX_TEXT_BYTES} are allowed", text.len())));
             }
             let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+            if let Some(why) = other_text(text) {
+                return Err(p.bad(why));
+            }
             let unresolved = include_paths(text).map_err(|e| p.bad(e))?;
             Ok((text.to_string(), "text", Vec::new(), unresolved))
         }
@@ -665,9 +958,12 @@ fn import_text(p: &Params) -> Result<(String, &'static str, Vec<String>, Vec<Str
 fn read_file(p: &Params, file: &str) -> Result<(String, Vec<String>)> {
     let path = std::path::Path::new(file);
     let text = read_text(path, MAX_TEXT_BYTES).map_err(|e| p.bad(e))?;
+    if let Some(why) = other_text(&text) {
+        return Err(p.bad(why));
+    }
     let canonical = canonical(path).map_err(|e| p.bad(format!("cannot open {}: {e}", path.display())))?;
     let root = canonical.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    let mut inliner = Inliner { root: root.clone(), cache: HashMap::new(), statements: 0, files: Vec::new() };
+    let mut inliner = Inliner { root: root.clone(), inside: true, cache: HashMap::new(), statements: 0, files: Vec::new() };
     let mut out = String::new();
     inliner.inline(&text, &root, 0, &mut out).map_err(|e| p.bad(e))?;
     Ok((out, inliner.files))
@@ -677,9 +973,33 @@ fn import_features(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.importFeatures", v)?;
     s.font()?;
     let (text, source, files, unresolved) = import_text(&p)?;
-    let new = entries_of(&text).map_err(|e| p.bad(e))?;
+    let on_missing = p.opt_str("onMissingGlyphs")?.unwrap_or("keep");
+    if !["keep", "ask", "leaveOut"].contains(&on_missing) {
+        return Err(p.bad(format!("`onMissingGlyphs` must be keep, ask or leaveOut, got `{}`", clip(on_missing))));
+    }
+    let mut new = entries_of(&text).map_err(|e| p.bad(e))?;
     if new.is_empty() {
         return Err(p.bad("the file holds no feature code"));
+    }
+    let missing = match missing_glyphs(s, &new)? {
+        Ok(missing) => missing,
+        Err(_) if on_missing == "keep" => Vec::new(),
+        Err(why) => return Err(p.bad(why)),
+    };
+    let listed: Vec<Value> = missing
+        .iter()
+        .take(MAX_REPORTED)
+        .map(|m| {
+            let entries: Vec<Value> = m.entries.iter().take(MAX_REPORTED).map(|(kind, name)| json!({"kind": kind, "name": name})).collect();
+            json!({"glyph": m.name, "entries": entries})
+        })
+        .collect();
+    if on_missing == "ask" && !missing.is_empty() {
+        return Ok(json!({"source": source, "includes": files, "missingGlyphs": listed, "missingCount": missing.len()}));
+    }
+    let left_out = if on_missing == "leaveOut" { Some(leave_glyphs_out(s, &mut new, &missing)?) } else { None };
+    if new.is_empty() {
+        return Err(p.bad("nothing is left to import: every rule needs glyphs the font does not have"));
     }
     if let Some(big) = new.prefixes.iter().chain(&new.classes).chain(&new.features).find(|e| e.code.len() > MAX_ENTRY_BYTES) {
         return Err(p.bad(format!("`{}` holds more than the {} MB of code one entry may hold", clip(&big.name), MAX_ENTRY_BYTES >> 20)));
@@ -694,7 +1014,7 @@ fn import_features(s: &mut Session, v: &Value) -> Result<Value> {
         Ok(add_entries(features, new))
     })?;
     let [prefixes, classes, features] = added.counts;
-    Ok(json!({
+    let mut reply = json!({
         "source": source,
         "prefixes": added.prefixes,
         "classes": added.classes,
@@ -702,9 +1022,17 @@ fn import_features(s: &mut Session, v: &Value) -> Result<Value> {
         "counts": {"prefixes": prefixes, "classes": classes, "features": features},
         "renamed": added.renamed,
         "sharedTags": added.shared_tags,
+        "languageSystemsLeftOut": added.languages,
+        "missingGlyphs": listed,
+        "missingCount": missing.len(),
         "includes": files,
         "unresolvedIncludes": unresolved,
-    }))
+    });
+    if let Some((out, left)) = reply.as_object_mut().zip(left_out) {
+        let left = json!({"rules": left.rules, "classes": left.classes, "entries": left.entries, "warnings": left.warnings});
+        out.insert("leftOut".into(), left);
+    }
+    Ok(reply)
 }
 
 // ── file.exportFeatures ───────────────────────────────────────────────────────────────────────

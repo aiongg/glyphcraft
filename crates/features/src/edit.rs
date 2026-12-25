@@ -229,7 +229,7 @@ pub(crate) fn is_keyword(word: &str) -> bool {
 }
 
 /// The keywords that start a statement, offered at the start of one.
-const STATEMENT_KEYWORDS: &[&str] = &[
+pub const STATEMENT_KEYWORDS: &[&str] = &[
     "sub",
     "pos",
     "ignore",
@@ -625,8 +625,8 @@ fn starts_with_ignoring_case(name: &str, typed: &str) -> bool {
     name.as_bytes().get(..typed.len()).is_some_and(|head| head.eq_ignore_ascii_case(typed.as_bytes()))
 }
 
-/// The completions of `kind` among `names` for the partial word `typed`: names starting with
-/// it as typed first, then those that match ignoring case; each labelled `sigil` + name.
+/// The completions of `kind` among `names` for the partial word `typed`: the name that is `typed`,
+/// names starting with it as typed, then those that match ignoring case; each labelled `sigil` + name.
 fn narrow<'a>(
     out: &mut Vec<Completion>,
     names: impl Iterator<Item = &'a str>,
@@ -636,19 +636,22 @@ fn narrow<'a>(
     replace: &Range<usize>,
 ) {
     let room = MAX_COMPLETIONS.saturating_sub(out.len());
+    let mut whole = None;
     let mut exact = Vec::new();
     let mut loose = Vec::new();
+    // A name that is there whole is listed however many longer ones come before it.
     for name in names {
-        if exact.len() >= room {
-            break;
-        }
-        if name.starts_with(typed) {
-            exact.push(name);
+        if name == typed {
+            whole = Some(name);
+        } else if name.starts_with(typed) {
+            if exact.len() < room {
+                exact.push(name);
+            }
         } else if loose.len() < room && starts_with_ignoring_case(name, typed) {
             loose.push(name);
         }
     }
-    for name in exact.into_iter().chain(loose).take(room) {
+    for name in whole.into_iter().chain(exact).chain(loose).take(room) {
         out.push(Completion { label: format!("{sigil}{name}"), kind, replace: replace.clone() });
     }
 }
@@ -1329,6 +1332,10 @@ mod tests {
         let glyphs: Vec<String> = (0..5_000).map(|i| format!("g{i}")).collect();
         let names = CompletionNames { glyphs: &glyphs, ..CompletionNames::default() };
         assert_eq!(complete("sub g", 5, &names).len(), MAX_COMPLETIONS);
+        // The name that is typed whole is among them, wherever the font has it.
+        let glyphs: Vec<String> = glyphs.into_iter().chain(["g".to_string()]).collect();
+        let names = CompletionNames { glyphs: &glyphs, ..CompletionNames::default() };
+        assert_eq!(complete("sub g", 5, &names)[0].label, "g");
     }
 
     /// Each fix, applied, gives code that compiles.

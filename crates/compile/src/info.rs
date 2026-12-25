@@ -104,6 +104,8 @@ pub struct Info {
     pub vendor: Tag,
     pub fs_type: u16,
     pub fixed_pitch: bool,
+    /// Whether a parameter says `fixed_pitch`; without one the advance widths decide.
+    pub fixed_pitch_stated: bool,
     pub weight_class: u16,
     pub width_class: u16,
     pub family_class: i16,
@@ -738,7 +740,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
         .map(|b| Flags::from_bits_truncate(u16::try_from(bits(&b, 15)).unwrap_or(0)))
         .unwrap_or(Flags::BASELINE_AT_Y_0 | Flags::LSB_AT_X_0);
     let lowest_rec_ppem = param(params, &["openTypeHeadLowestRecPPEM", "lowestRecPPEM"], int).and_then(|v| u16::try_from(v).ok()).unwrap_or(6);
-    let fixed_pitch = param(params, &["isFixedPitch", "postscriptIsFixedPitch"], boolean).unwrap_or(false);
+    let stated_fixed_pitch = param(params, &["isFixedPitch", "postscriptIsFixedPitch"], boolean);
 
     let metrics = metrics(font, italic_angle, ufo);
     let vhea_stated = ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().all(|n| params.get(n).and_then(float).is_some());
@@ -750,7 +752,8 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
         selection,
         vendor,
         fs_type,
-        fixed_pitch,
+        fixed_pitch: stated_fixed_pitch.unwrap_or(false),
+        fixed_pitch_stated: stated_fixed_pitch.is_some(),
         weight_class,
         width_class,
         family_class,

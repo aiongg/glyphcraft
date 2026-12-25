@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_geom::BezPath;
-use glyphcraft_model::glyphdata::GeneralCategory;
+use glyphcraft_model::glyphdata::{GeneralCategory, SubCategory};
 use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionLookupList, SubstitutionSubtables};
 use read_fonts::tables::layout::{ChainedSequenceContext, CoverageTable, SequenceContext, SequenceLookupRecord};
 use read_fonts::types::{GlyphId, Tag};
@@ -29,7 +29,7 @@ use skrifa::{GlyphNameSource, GlyphNames};
 use crate::budget::DrawBudget;
 use crate::contour::tight_box;
 use crate::data::chars::MATH_SIGNS;
-use crate::data::glyphs::general_category;
+use crate::data::glyphs::{general_category, glyph_data};
 use crate::{BinaryCtx, GlyphCtx, Hit, Location, Params, Sink, Threshold, num};
 
 /// Most cmap mappings one check walks: one per Unicode code point.
@@ -1135,6 +1135,30 @@ pub(crate) fn negative_advance(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: &mut Si
             let place = Location { layer: layer.id.clone(), master: Some(layer.master.clone()), ..Location::default() };
             sink.push(Hit::new("negative-width", msg).data("width", layer.width).place(place));
         }
+    }
+}
+
+/// Whether the glyph is exported without a width, as a mark or a form of one: by what the font says of it, else by its
+/// name and code points.
+fn is_nonspacing(glyph: &glyphcraft_model::Glyph) -> bool {
+    match glyph.info.sub_category.as_deref().filter(|stored| !stored.is_empty()) {
+        Some(stored) => stored == SubCategory::Nonspacing.as_str(),
+        None => glyph_data().and_then(|d| d.lookup(&glyph.name, &glyph.unicodes).sub_category).is_some_and(|s| s.value == SubCategory::Nonspacing),
+    }
+}
+
+/// `check.metrics.zeroAdvance`: a drawing of the glyph with a width of 0 beside one that has a width. A drawing without
+/// shapes beside one with shapes is one that is missing, which the compatibility checks report.
+pub(crate) fn zero_advance(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
+    if is_nonspacing(ctx.glyph) {
+        return;
+    }
+    let drawings = || ctx.glyph.layers.iter().filter(|l| l.is_source_layer());
+    let Some(wide) = drawings().find(|l| l.width.is_finite() && l.width > 0.0) else { return };
+    for layer in drawings().filter(|l| l.width == 0.0 && (!l.shapes.is_empty() || wide.shapes.is_empty())) {
+        let msg = format!("{} has a width of 0 on this layer and of {} on another.", ctx.glyph.name, num(wide.width));
+        let place = Location { layer: layer.id.clone(), master: Some(layer.master.clone()), ..Location::default() };
+        sink.push(Hit::new("zero-width", msg).data("expected", wide.width).place(place));
     }
 }
 
