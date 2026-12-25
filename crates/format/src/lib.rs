@@ -402,12 +402,12 @@ mod tests {
             |n: usize| serde_json::from_str::<glyphcraft_model::GlyphTable>(&format!("[{}]", glyphs(n))).map(|t| t.len()).map_err(|e| e.to_string());
         assert_eq!(count(glyphcraft_model::MAX_GLYPHS), Ok(glyphcraft_model::MAX_GLYPHS));
         let too_many = glyphcraft_model::MAX_GLYPHS + 1;
-        assert!(count(too_many).unwrap_err().contains("more than 65535 glyphs"));
+        assert!(count(too_many).unwrap_err().contains("more than 65,535 glyphs"));
         // In every version of the file.
         for version in [1, VERSION] {
             let font = format!("{{\"family_name\": \"a\", \"units_per_em\": 1000, \"masters\": [], \"glyphs\": [{}]}}", glyphs(too_many));
             let error = load(format!("{{\"format\": \"glyphcraft\", \"version\": {version}, \"font\": {font}}}").as_bytes()).unwrap_err();
-            assert!(matches!(&error, FormatError::NotGlyphcraft(why) if why.contains("more than 65535 glyphs")), "{version}: {error}");
+            assert!(matches!(&error, FormatError::NotGlyphcraft(why) if why.contains("more than 65,535 glyphs")), "{version}: {error}");
         }
     }
 
