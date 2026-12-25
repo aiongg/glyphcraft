@@ -5,6 +5,7 @@
 use glyphcraft_engine::color::palette;
 
 use super::GlyphCraftApp;
+use crate::places::doors;
 use crate::places::edit::layers::Peek;
 
 /// The commands [`missing`] has a rule for.
@@ -21,6 +22,8 @@ pub const NEEDS: &[&str] = &[
     "view.leftPane",
     "view.rightPane",
     "view.resetWindow",
+    doors::ADD,
+    doors::REPLACE,
     Peek::Similar.command(),
     Peek::Styles.command(),
     Peek::Saved.command(),
@@ -41,6 +44,7 @@ pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
         return match id {
             "view.leftPane" => need(!places.has_pane(true), "nothing stands at the left here"),
             "view.rightPane" => need(!places.has_pane(false), "nothing stands at the right here"),
+            doors::ADD | doors::REPLACE => doors::lacks(app, id),
             _ => None,
         };
     }

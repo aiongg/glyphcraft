@@ -26,6 +26,8 @@ pub enum MenuRow {
         /// `Some` for a row with a check mark.
         on: Option<bool>,
         off: bool,
+        /// Why it is off, for its tooltip.
+        why: Option<String>,
         icon: Option<Icon>,
     },
     Head(String),
@@ -34,7 +36,7 @@ pub enum MenuRow {
 
 impl MenuRow {
     pub fn new(id: &'static str, words: impl Into<String>) -> MenuRow {
-        MenuRow::Row { id, words: words.into(), key: "", on: None, off: false, icon: None }
+        MenuRow::Row { id, words: words.into(), key: "", on: None, off: false, why: None, icon: None }
     }
 
     /// The key that does the same.
@@ -63,6 +65,17 @@ impl MenuRow {
         self
     }
 
+    /// Off for the reason `new`, which its tooltip gives; no reason leaves it as it is.
+    #[must_use]
+    pub fn off_for(mut self, new: Option<String>) -> MenuRow {
+        if let MenuRow::Row { off, why, .. } = &mut self
+            && new.is_some()
+        {
+            (*off, *why) = (true, new);
+        }
+        self
+    }
+
     #[must_use]
     pub fn icon(mut self, new: Icon) -> MenuRow {
         if let MenuRow::Row { icon, .. } = &mut self {
@@ -73,8 +86,11 @@ impl MenuRow {
 
     fn entry(&self, ctx: &egui::Context) -> Entry<&'static str> {
         match self {
-            MenuRow::Row { id, words, key, on, off, icon } => {
+            MenuRow::Row { id, words, key, on, off, why, icon } => {
                 let mut entry = Entry::new(*id, words.clone()).enabled(!off);
+                if let Some(why) = why {
+                    entry = entry.disabled_reason(why.clone());
+                }
                 if let Some(on) = on {
                     entry = entry.checked(*on);
                 }

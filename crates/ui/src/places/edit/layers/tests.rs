@@ -677,6 +677,17 @@ fn a_range_turns_into_a_version_that_is_renamed_and_deleted_in_every_master() {
     assert_eq!(layers(&t).len(), before);
 }
 
+/// The row of a component names it, whatever is selected on the canvas.
+#[test]
+fn the_row_of_a_component_replaces_it() {
+    let mut t = at(LIGHT);
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o", "allMasters": true}}));
+    t.frames(6);
+    pick_in(&mut t, "o", "Replace Component\u{2026}");
+    let picker = t.app.view.components.picker.clone().unwrap();
+    assert_eq!((picker.from.as_deref(), picker.targets.get("components")), (Some("o"), Some(&json!([1]))));
+}
+
 #[test]
 fn every_row_of_the_menus_of_layers_does_something() {
     let version = || {

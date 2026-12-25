@@ -4,7 +4,7 @@
 //! |---|---|
 //! | [`visible`] | Lock Path or Unlock Path, never both; a guide's Lock or Unlock, Make Global or Make Local; Guide Properties… for one editable guide; Slice Along Guide for one guide; Open Corner for a selected corner node that is not an open end; Make Node First for nodes of closed paths; Decompose Corner on a node that holds a corner component; Add Cap Component for the two nodes of one straight segment; Add Segment Component for selected segments; Add Brush for selected segments or nodes that end one; Decompose Cap, Segment Component or Brush for one selected or on a selected node |
 //! | [`component_targets`] | the component section: Enable Automatic Alignment, Disable Automatic Alignment, Lock Component, Unlock Component and Flatten Components act on the selected components they change and hide when there are none |
-//! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise |
+//! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise; Replace names the kind of part that is selected |
 //! | [`ready`] | Connect Nodes needs two open ends; Close Open Paths needs an open path; Decompose needs every selected component unlocked |
 //! | [`checked`] | Locked (the glyph), Measurement Guide, Reverse Paths |
 
@@ -22,6 +22,7 @@ use serde_json::Value;
 
 use crate::app::models::components::{caps_on_nodes, segments_on_nodes, selected_components};
 use crate::canvas::tools::targets::{selected_segments, selection_targets};
+use crate::places::doors;
 
 /// The context menu item that opens the Guide Properties dialog.
 pub const GUIDE_PROPERTIES: &str = guide_drag::PROPERTIES_DIALOG;
@@ -160,6 +161,12 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
 pub fn label(scene: &Scene, selection: &Selection, id: &str) -> Option<&'static str> {
     if id == "anchor.remove" {
         return Some(if selection.anchors.len() > 1 { "Remove Anchors" } else { "Remove Anchor" });
+    }
+    if id == doors::ADD {
+        return Some("Add to Other Glyphs…");
+    }
+    if id == doors::REPLACE {
+        return doors::kind(&scene.layer, scene.side, selection).map(doors::Kind::replaces);
     }
     if id != "path.reverseContours" {
         return None;
