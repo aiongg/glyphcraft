@@ -134,6 +134,11 @@ impl<'a> Names<'a> {
         self.renamed.get(glyph).copied()
     }
 
+    /// Whether the glyph was removed. A name the font did not have before is not gone.
+    pub(crate) fn is_gone(&self, glyph: &str) -> bool {
+        self.gone.contains(glyph)
+    }
+
     pub(crate) fn glyph(&self, name: &mut String) {
         if let Some(new) = self.new_name(name) {
             *name = new.to_string();

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::WordSet as _;
 use egui::{Event, Modifiers, PointerButton};
 use glyphcraft_engine::file_access::AutomationRoots;
 use serde_json::json;

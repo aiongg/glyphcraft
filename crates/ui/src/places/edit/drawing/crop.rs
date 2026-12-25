@@ -110,7 +110,7 @@ impl Draw {
         }
         painter.add(Shape::closed_line(corners(frame, place), Stroke::new(t.outline_width, look.hold)));
 
-        let id = ui.id().with("glyphcraftCrop");
+        let id = ui.scope_id().with("glyphcraftCrop");
         let mut wish = None;
         // These sense clicks too, or the press would reach the canvas under them, where a tool would move the picture. The picture
         // takes it, over that the frame, over that its knobs.

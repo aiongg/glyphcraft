@@ -215,6 +215,8 @@ pub(super) fn pending(app: &GlyphCraftApp) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use craft::ui::runtime::env::WordSet as _;
+
     use super::*;
 
     /// Items have rows of their own, glyphs and files stand behind their kind, and a list that is cut says so.

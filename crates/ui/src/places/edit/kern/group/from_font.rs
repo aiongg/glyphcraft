@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, WordSet as _};
+use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_engine::cmd::groups_from;
 use glyphcraft_model::link::metrics_source;

@@ -611,7 +611,7 @@ mod tests {
     use craft::ui::testing::Fixture;
     use serde_json::json;
 
-    use super::{SettingsModel, SharingModel, section, settings_rows, settings_state};
+    use super::{SettingsModel, SharingModel, extension_indexes, section, settings_rows, settings_state};
     use crate::app::Msg;
 
     /// Lines typed into the Sample Strings field replace the shown group's strings, and the Select Sample Text window
