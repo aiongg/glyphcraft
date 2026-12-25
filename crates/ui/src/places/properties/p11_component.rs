@@ -125,7 +125,7 @@ fn off_in<'a>(hand: &'a Hand, list: &[usize]) -> Vec<&'a str> {
     }
     let base = |layer: &'a Layer, i: usize| if let Some(Shape::Component(c)) = layer.shapes.get(i) { Some(c.glyph.as_str()) } else { None };
     let (mut masters, mut off) = (0, Vec::new());
-    for master in &hand.font().masters {
+    for master in hand.font().masters.iter() {
         let Some(layer) = glyph.layer(&master.id) else { continue };
         if !list.iter().all(|&i| base(layer, i) == base(held, i)) {
             continue;

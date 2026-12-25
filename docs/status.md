@@ -30,6 +30,11 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     its own. An edit in all masters skips a master whose path begins at another node. After a number typed in Properties for
     selected nodes, Delete does nothing until the canvas is used. On the canvas, a drag on an intermediate drawing moves the
     matching masters too while Edit All Masters is on.
+- **ENG.3 (one part in many glyphs): built in the engine.** `component.replaceInGlyphs` (`cmd/replace_part.rs`), `glyph.markPlaces`
+  and `glyph.addMark` (`cmd/mark_places.rs`, `cmd/mark_giving.rs`), and `distance` on `spacing.autoSpace`. The replacing and
+  the adding command judge a glyph by its result: `cmd/holds.rs` compares what stands on an anchor before and after, also in glyphs built
+  with the changed one. Nothing in the window calls them yet. Open: a mark ligature counts only where it is named itself; the
+  note beside Automatic alignment in Properties speaks of masters, not of intermediate or alternate layers.
 - **UI.22 (cheap edits in UFO and designspace fonts): built.** The warning about what the file cannot hold
   (`crates/engine/src/cmd/format_warnings.rs`) is worked out from the glyphs and the kerning a command changed. In Newsreader
   (designspace, 9 masters, release build) a one-glyph edit or a kerning pair takes 2 to 3 ms, against 320 to 390 ms for a
