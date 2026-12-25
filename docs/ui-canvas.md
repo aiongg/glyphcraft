@@ -89,6 +89,26 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   Letters outside the canvas, in lines, lists and the cells of Glyphs, follow the same rule (`View::shown_at`, `cell::letter`).
   A style that can be calculated and comes out broken shows as it is, in the strip with the sign alone.
 
+### One glyph alone
+
+`edit/alone.rs`, the row at the top in `edit/row.rs`. Edit shows the held glyph of a line and nothing else of the lines, which
+stay the only record of what one works on: `Canvas::alone` is a way of looking at them, never saved.
+
+- All lines stay laid out. What is painted, what a click is on and what the view goes by asks `shows_letter`, `shows_line` and
+  `Canvas::hit`. A new thing that is painted or pressed on the canvas asks them too.
+- In: a double click with Select on a glyph, the sign One Glyph at the lower left, `view.oneGlyph`. Out: a double click beside its
+  field, the sign Lines, the same command, Escape after the nodes and the tool, and choosing Text, Spacing or Kerning. The lines come
+  back at the zoom and place they had.
+- The view is fitted on the way in. After that the same glyph stays where it is on the screen whatever moves it in its line, and
+  another one comes to the middle at the same zoom (`settle_alone`).
+- Alt with an arrow goes along the line, also among the lines; alone, a plain arrow does while no node is selected. An arrow goes
+  where it points, over spaces, and stops at the end of the line. Home, End and Backspace leave the line as it is.
+- Glyphs goes to a glyph the line has and puts another one behind the held one. Edit Base Glyph puts the base there as well, also among
+  the lines (`bring_behind`).
+
+**Hide Panels** (F or `\`) leaves the canvas and the row under it, whose sign at the right end brings the rest back. The lines
+do not move on the screen.
+
 ### Colors
 
 `edit/color/` has everything about colors.
