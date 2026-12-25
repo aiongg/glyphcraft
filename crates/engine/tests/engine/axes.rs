@@ -79,7 +79,7 @@ fn two_axes() -> Session {
             masters.push(Master {
                 id: id.into(),
                 name: name.into(),
-                location: location.to_vec(),
+                location: PerAxis::as_read(location.to_vec()),
                 metric_values: metric_values.clone(),
                 ..Default::default()
             });
