@@ -717,6 +717,9 @@ impl GlyphCraftApp {
                 let began = self.session.active().map(|d| d.revision);
                 let window_text = crate::canvas::text::commands::before_engine(self, &command.id, &mut params);
                 let before = self.session.active().map(|d| (d.id, Arc::clone(&d.font)));
+                // While a path is being drawn nothing is said of the masters: one draws them one after the other. The
+                // Backspace that takes its last node ends it.
+                let drew = self.tools.by_key;
                 let font_before = of_masters.as_ref().and(before.as_ref()).map(|(_, font)| Arc::clone(font));
                 let was = crate::canvas::tools::undone::Was::before(self, &command.id);
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
@@ -807,8 +810,7 @@ impl GlyphCraftApp {
                 let notice = told.or_else(|| self.after_command(&command, &reply)).or_else(|| notices::notice(&command.id, &reply));
                 let notice = notice.or(locked).or(left_out);
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
-                // While a path is being drawn nothing is said of the masters: one draws them one after the other.
-                let drawing = self.tools.by_tool && self.tools.drawing();
+                let drawing = drew || (self.tools.by_tool && self.tools.drawing());
                 let told = of_masters.filter(|_| !drawing).zip(font_before).zip(self.session.font().ok());
                 let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message(&before, font, &asked, &reply));
                 if let Some(mut told) = told {
