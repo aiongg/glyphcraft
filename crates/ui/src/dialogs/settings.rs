@@ -365,9 +365,7 @@ fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words
 fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
     let t = Tongue::of(ui);
     if let Some(def) = SCREEN.iter().find(|def| def.id == ENABLE_SETTING) {
-        if let Some(on) =
-            Checkbox::new(Bind::given(model.enabled)).label(named(&t, def.label)).show(ui).events.committed()
-        {
+        if let Some(on) = Checkbox::new(Bind::given(model.enabled)).label(named(&t, def.label)).show(ui).events.committed() {
             sent.push(set(ENABLE_SETTING, json!(on)));
         }
         note(ui, &named(&t, def.help));

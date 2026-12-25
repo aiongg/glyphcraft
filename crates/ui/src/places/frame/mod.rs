@@ -108,7 +108,7 @@ craft::ui::words! {
         /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
         style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
         /// `{place}` is a place, or several with commas.
-        too_large: "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
+        too_large: template "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
 }
 

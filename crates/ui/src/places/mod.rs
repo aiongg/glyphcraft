@@ -566,12 +566,13 @@ impl PlaceCx<'_> {
 
     /// Begins a change that is shown while it is made: any number of [`PlaceCx::preview`], then [`PlaceCx::commit`] or
     /// [`PlaceCx::cancel`]. Each preview starts from the font as it was at the beginning, so it states the whole change.
-    /// Whatever else happens to the font, the letter, the weight or the window commits it first ([`Place::settle`]).
+    /// Whatever else happens to the font, the letter, the weight or the window commits it first ([`Place::settle`]). `label` is
+    /// the English name of the undo step.
     pub fn begin(&mut self, label: &str) {
         self.end();
         *self.change = Some(self.slot);
         self.ended = false;
-        self.app.sent.push(Msg::Change(Preview::Begin(label.to_string())));
+        self.app.sent.push(Msg::Change(Preview::Begin(craft::i18n::strip_isolates(label))));
     }
 
     /// Shows the change as `command` makes it. Nothing happens once the change ended.

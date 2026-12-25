@@ -368,7 +368,7 @@ impl Edit {
                 // The name of the step is English.
                 let label = MissingWords::english().repair(&PartWords::english(), &told, &cx.view.doc);
                 if let (Some(cause), Some(label)) = (&told.cause, label) {
-                    cx.edit(CommandRef::with_params("command.batch", json!({ "label": label, "steps": cause.repair })));
+                    cx.edit(CommandRef::with_params("command.batch", json!({ "label": craft::i18n::strip_isolates(&label), "steps": cause.repair })));
                 }
             }
             Some(Pressed::Show) => show(&told, cx),

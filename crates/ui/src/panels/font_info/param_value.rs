@@ -62,7 +62,7 @@ struct Speaks(Arc<Tongue>);
 
 impl MemoProps for Speaks {
     fn key(&self, key: &mut MemoKey) {
-        key.feed_hash(self.0.generation());
+        key.feed_hash(&self.0.generation());
     }
 }
 

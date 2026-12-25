@@ -77,7 +77,8 @@ craft::ui::words! {
         import: "glyphcraftShortcuts.import" = "Import…";
         export: "glyphcraftShortcuts.export" = "Export…";
         none: "glyphcraftShortcuts.none" = "Every command has its built-in shortcut.";
-        own: count "glyphcraftShortcuts.own" = "One command has a shortcut of your own." | "{n} commands have a shortcut of your own.";
+        one: "glyphcraftShortcuts.one" = "One command has a shortcut of your own.";
+        own: count "glyphcraftShortcuts.own" = "{n} command has a shortcut of your own." | "{n} commands have a shortcut of your own.";
         note: "glyphcraftShortcuts.note" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Command, Control, Option or Shift.";
         note_pc: "glyphcraftShortcuts.notePc" = "Click a command's shortcut in the list, or select a command without one, and press the keys. A shortcut needs Ctrl, Alt or Shift.";
         /// Why a key cannot be given to a command.
@@ -90,6 +91,7 @@ pub fn section(ui: &mut Ui, customized: usize, sent: &mut Vec<Msg>) {
     let (words, t) = (Env::of(ui).words::<ShortcutSettingsWords>(), Tongue::of(ui));
     let count = match customized {
         0 => words.none.as_str().to_string(),
+        1 => words.one.as_str().to_string(),
         n => counted(&t, &words.own, n),
     };
     Text::new(count).show(ui);
