@@ -568,7 +568,8 @@ fn a_list_that_is_off_by_one_node_is_put_right() {
 }
 
 /// What is made of crossings alone, meets itself, or begins at a node that is left over in one master only: the shapes and nodes are
-/// listed as they stand in the layer in hand, and only what still doesn't belong together is named.
+/// listed as they stand in the layer in hand. A node left over on a straight side pairs up with another on that side, which bends
+/// nothing worth a word.
 #[test]
 fn shapes_and_nodes_are_listed_by_where_they_stand() {
     let lines = |points: &[(f64, f64)]| Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
@@ -594,7 +595,7 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
                 lines(&[(50.0, 174.0), (600.0, 170.0), (600.0, 280.0), (50.0, 284.0)]),
                 bar(50.0, 420.0, 550.0, 110.0),
             ],
-            false,
+            0,
         ),
         (
             "two counters",
@@ -612,31 +613,29 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
                 bar(50.0, 170.0, 600.0, 110.0),
                 lines(&[(50.0, 424.0), (650.0, 418.0), (650.0, 528.0), (50.0, 534.0)]),
             ],
-            false,
+            0,
         ),
-        ("a band that meets itself", ring(0.0), ring(20.0), false),
+        ("a band that meets itself", ring(0.0), ring(20.0), 0),
         (
             "a frame",
             vec![late(0.0, 0.0, 60.0, 700.0), late(440.0, 0.0, 60.0, 700.0), late(10.0, 0.0, 480.0, 60.0), late(10.0, 640.0, 480.0, 60.0)],
             vec![late(0.0, 10.0, 110.0, 680.0), late(390.0, 10.0, 110.0, 680.0), late(0.0, 0.0, 500.0, 110.0), late(0.0, 590.0, 500.0, 110.0)],
-            true,
+            1,
         ),
     ];
-    for (what, regular, bold, twisted) in cases {
+    for (what, regular, bold, left_over) in cases {
         for hand in 0..2 {
             let mut s = font(2);
             each(&mut s, |nth, layer| layer.shapes = [&regular, &bold][nth].iter().cloned().map(Shape::Path).collect());
             let (_, _, reply) = every(&mut s, "path.removeOverlap", json!({"glyph": "n", "layer": format!("m{:02}", hand + 1)}));
-            let named = reply["apart"].as_array().unwrap().iter().filter(|entry| entry["why"] == "twisted").count();
-            assert_eq!(named, usize::from(twisted), "{what}, hand {hand}: {reply}");
-            assert_eq!(reply["apart"].as_array().unwrap().len(), named, "{what}, hand {hand}: {reply}");
+            assert_eq!(reply["apart"], json!([]), "{what}, hand {hand}");
             let glyph = n(&s);
             let nodes = |nth: usize| {
                 let paths = glyph.layers[nth].shapes.iter().map(|shape| if let Shape::Path(path) = shape { path } else { panic!("no path") });
                 paths.flat_map(|path| path.from_start().map(Node::point).collect::<Vec<_>>()).collect::<Vec<_>>()
             };
-            let far = nodes(0).iter().zip(nodes(1)).map(|(a, b)| a.distance(b)).fold(0.0, f64::max);
-            assert!(twisted || far < 90.0, "{what}, hand {hand}: {far}, {:?} {:?}", nodes(0), nodes(1));
+            let far = nodes(0).iter().zip(nodes(1)).filter(|(a, b)| a.distance(*b) > 90.0).count();
+            assert_eq!(far, left_over, "{what}, hand {hand}: {:?} {:?}", nodes(0), nodes(1));
         }
     }
 }
