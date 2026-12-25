@@ -47,8 +47,8 @@ pub(super) const COMING: f64 = 0.5;
 /// What a list in an order of the panel's own was made from.
 type MadeFrom = (Rc<Vec<Pair>>, Arc<Font>, WeightKey);
 
-/// A count of checked rows and what it was made for: the list, a number of its state, the font and the count.
-type Counted = (Rc<Vec<Pair>>, u64, Arc<Font>, usize);
+/// A count of checked rows and what it was made for: the list, a number of its state, the font, the drawn place and the count.
+type Counted = (Rc<Vec<Pair>>, u64, Arc<Font>, WeightKey, usize);
 
 /// What the tab holds beside [`super::pairs::Pairs`].
 #[derive(Default)]
@@ -521,15 +521,17 @@ impl Kern {
     fn count_checked(&mut self, cx: &PlaceCx<'_>, list: &Rc<Vec<Pair>>) -> usize {
         let version = self.seen.version();
         let font_now = Arc::clone(&cx.view.doc.font);
-        if let Some((from, was, font, count)) = &self.list.counted
+        let weight = cx.view.key();
+        if let Some((from, was, font, at, count)) = &self.list.counted
             && Rc::ptr_eq(from, list)
             && *was == version
+            && *at == weight
             && (Arc::ptr_eq(font, &font_now) || self.changing())
         {
             return *count;
         }
         let count = list.iter().filter(|p| self.seen.state(&cx.view, p) == State::Seen).count();
-        self.list.counted = Some((Rc::clone(list), version, font_now, count));
+        self.list.counted = Some((Rc::clone(list), version, font_now, weight, count));
         count
     }
 

@@ -43,6 +43,11 @@ pub const DEF: ToolDef = ToolDef {
 
 const ALT_SHIFT: Mods = Mods { shift: true, ..Mods::ALT };
 const CMD_SHIFT: Mods = Mods { shift: true, ..Mods::CMD };
+/// The kerning commands' keys: Ctrl and Cmd are two on the Mac and one elsewhere.
+const CMD_ALT: Mods = Mods { alt: true, ..Mods::CMD };
+const CTRL_ALT: Mods = Mods { alt: true, ..Mods::CTRL };
+const CMD_ALT_SHIFT: Mods = Mods { shift: true, ..CMD_ALT };
+const CTRL_ALT_SHIFT: Mods = Mods { shift: true, ..CTRL_ALT };
 
 /// What moves the caret or kerns there and has a command elsewhere, for spacing or for the letter shown. Cmd+Down is not
 /// among them: it has a row in a menu, which would do nothing.
@@ -61,6 +66,18 @@ const CARET_KEYS: &[Chord] = &[
     Chord::new(Mods::ALT, CKey::Right),
     Chord::new(ALT_SHIFT, CKey::Left),
     Chord::new(ALT_SHIFT, CKey::Right),
+    Chord::new(CMD_ALT, CKey::Left),
+    Chord::new(CMD_ALT, CKey::Right),
+    Chord::new(CMD_ALT, CKey::Home),
+    Chord::new(CMD_ALT, CKey::End),
+    Chord::new(CTRL_ALT, CKey::Left),
+    Chord::new(CTRL_ALT, CKey::Right),
+    Chord::new(CMD_ALT_SHIFT, CKey::Left),
+    Chord::new(CMD_ALT_SHIFT, CKey::Right),
+    Chord::new(CMD_ALT_SHIFT, CKey::Home),
+    Chord::new(CMD_ALT_SHIFT, CKey::End),
+    Chord::new(CTRL_ALT_SHIFT, CKey::Left),
+    Chord::new(CTRL_ALT_SHIFT, CKey::Right),
     // Duplicate Line, which the place does.
     Chord::new(Mods::CMD, CKey::D),
 ];
