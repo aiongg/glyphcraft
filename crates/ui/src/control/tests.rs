@@ -162,7 +162,7 @@ fn control_requests_honour_the_automation_roots() {
     }
     let at = |p: &str| base.join(p).to_str().unwrap().to_string();
     let mut t = TestApp::new();
-    t.app.control.roots = glyphcraft_engine::file_access::AutomationRoots::new(Some(&base.join("in")), Some(&base.join("out"))).unwrap();
+    t.confine(glyphcraft_engine::file_access::AutomationRoots::new(Some(&base.join("in")), Some(&base.join("out"))).unwrap());
     let save = |path: String| json!({"command": "file.saveAs", "params": {"path": path}});
 
     assert!(t.error("engine.execute", save(at("outside/x.glyphcraft"))).contains("outside the write root"));
@@ -199,7 +199,7 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
     }
     let mut t = crate::places::testing::started();
     let outside = base.join("outside");
-    t.app.control.roots = glyphcraft_engine::file_access::AutomationRoots::new(Some(&base.join("root")), Some(&base.join("root"))).unwrap();
+    t.confine(glyphcraft_engine::file_access::AutomationRoots::new(Some(&base.join("root")), Some(&base.join("root"))).unwrap());
     for (command, params, root) in [
         ("places.go", json!({"place": "release", "page": "files", "folder": outside, "write": true}), "write root"),
         ("places.go", json!({"place": "compare", "path": outside.join("a.ttf")}), "read root"),

@@ -21,15 +21,19 @@ use craft::ui::shell::app::ShellApp;
 use craft::ui::testing::Frames;
 use craft_ext::ui::runtime::keys::gate::{self, Gate, Now};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::AutomationRoots;
 use serde_json::{Value, json};
 
 use crate::app::{APP, GlyphCraftApp};
+use crate::control::agents::Agents;
 
 #[cfg(test)]
 pub mod native;
 
 /// The window size the frames run at, in points.
 pub const SCREEN: [f32; 2] = [1280.0, 800.0];
+/// The port [`TestApp::confine`] says the control channel was given; nothing listens on it.
+const CONTROL_PORT: u16 = 7985;
 /// Most frames [`TestApp::call`] runs for one request's window input.
 const MAX_INPUT_FRAMES: usize = 64;
 
@@ -126,6 +130,16 @@ impl TestApp {
         self.frames(crate::control::SETTLES as usize);
         gate::acted(&self.frames.ctx);
         self.frame()
+    }
+
+    /// Confines requests to `roots`, as in an app started with `--control` and the root flags. In a window where the person
+    /// lets agents in, the folders last only while they are let in.
+    pub fn confine(&mut self, roots: Option<Arc<AutomationRoots>>) {
+        let control = &mut self.app.control;
+        if control.agents.is_some() {
+            control.agents = Some(Agents::new(None, Some(CONTROL_PORT), &self.frames.ctx));
+        }
+        control.roots = roots;
     }
 
     /// `n` frames.

@@ -262,7 +262,7 @@ fn a_request_does_not_confine_a_save_of_the_person() {
             t.frame();
             assert!(t.app.held.waits() && !to.exists(), "{}", t.app.status);
         }
-        t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+        t.confine(AutomationRoots::new(Some(&root), Some(&root)).unwrap());
         t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "asked"}}));
         t.ok("ui.move", json!({"x": 5, "y": 5}));
         t.frames(12);

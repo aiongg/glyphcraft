@@ -187,7 +187,7 @@ fn a_file_the_person_chose_is_read_while_a_request_is_carried() {
     t.by_person();
     let chosen = CommandRef::with_params("places.go", json!({"place": "compare", "path": file}));
     t.app.run_now(Msg::Shell(chosen), false).unwrap();
-    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.confine(AutomationRoots::new(Some(&root), Some(&root)).unwrap());
     t.ok("ui.move", json!({"x": 5, "y": 5}));
     wait(&mut t, "Missing", 1);
     let _ = std::fs::remove_dir_all(&dir);

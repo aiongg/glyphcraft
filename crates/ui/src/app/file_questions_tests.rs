@@ -216,11 +216,16 @@ fn a_request_is_told_of_included_files_only_what_it_may_know() {
     let read = |app: &mut GlyphCraftApp| ["ui.inspect", "app.state", "events.list"].map(|method| ask(app, method, json!({}))["result"].clone());
     assert!(read(&mut app).iter().all(|told| told.to_string().contains("private")), "without roots a request is told");
     app.control.roots = Some(roots);
-    let told = read(&mut app);
+    let told = read(&mut app).map(|told| told.to_string());
     for told in &told {
-        let told = told.to_string();
-        assert!(!told.contains("private/x.fea") && told.contains("a message for the person"), "{told}");
+        assert!(!told.contains("private/x.fea"), "{told}");
     }
+    let [inspected, stated, _] = &told;
+    assert!([inspected, stated].iter().all(|told| told.contains("a message for the person")), "{told:?}");
+    // The answer that failed is a command that ran, and no more.
+    let events = read(&mut app)[2]["events"].clone();
+    let answered = events.as_array().unwrap().iter().find(|e| e["command"] == "window.fileQuestion").unwrap();
+    assert!(answered.get("ok").is_none() && answered.get("error").is_none(), "{answered}");
     // Its own failure it gets, and the person's stays the person's.
     let own = ask(&mut app, "engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "A"}}));
     let own = own["error"].as_str().unwrap();
