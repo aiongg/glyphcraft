@@ -100,16 +100,6 @@ pub(crate) fn fitted(font: &Font, layer: &Layer) -> Option<Vec<Shape>> {
     crate::attach::fit_layer(font, layer).ok().flatten().map(|f| f.shapes)
 }
 
-/// What [`fitted`] takes for `layer` at most, in nodes read and moved: each attachment and corner goes over its path, which may
-/// have grown by all the others.
-pub(crate) fn fitting_cost(font: &Font, layer: &Layer) -> usize {
-    let nodes = |l: &Layer| l.shapes.iter().fold(0usize, |n, s| n.saturating_add(if let Shape::Path(p) = s { p.nodes.len() } else { 0 }));
-    let used = layer.info.hints.iter().filter_map(|h| font.glyph(crate::attach::used_glyph(h)?.1));
-    let (count, added) =
-        used.fold((0usize, 0usize), |(count, added), g| (count.saturating_add(1), added.saturating_add(g.layer(&layer.master).map_or(0, nodes))));
-    if count == 0 { 0 } else { count.saturating_mul(nodes(layer).saturating_add(added)).min(crate::attach::MAX_ATTACH_WORK) }
-}
-
 /// `font` with the pinned components of its layers (not the backgrounds) written as paths, and
 /// the components of the same base glyphs on the other layers of those glyphs.
 pub fn draw_pinned_components(font: &Font) -> (Font, PinnedOutlines) {
@@ -291,7 +281,7 @@ impl Drawing<'_> {
 
     /// Appends the paths of `layer`, moved by `affine`.
     fn layer(&mut self, layer: &Layer, affine: Affine, depth: usize, out: &mut Vec<Path>) -> Result<(), String> {
-        self.count(fitting_cost(self.font, layer));
+        self.count(crate::attach::fitting_cost(self.font, layer));
         let fitted = fitted(self.font, layer);
         for shape in fitted.as_deref().unwrap_or(&layer.shapes) {
             self.shape(shape, affine, &layer.master, depth, out)?;

@@ -1028,7 +1028,7 @@ impl Font {
         let mut out = BezPath::new();
         // Caps and other attachments go in first, then corners. One that cannot be fitted is left
         // out, as the compile leaves it.
-        budget.read = budget.read.saturating_add(crate::pinned::fitting_cost(self, layer));
+        budget.read = budget.read.saturating_add(crate::attach::fitting_cost(self, layer));
         let cornered = crate::pinned::fitted(self, layer);
         let shapes = cornered.as_deref().unwrap_or(&layer.shapes);
         // Smart components come after the layer's other shapes.
@@ -1086,8 +1086,10 @@ impl Font {
         self.component_outline_counted(c, master).0
     }
 
-    /// [`Font::component_outline`], and what it took: the nodes, shapes and path elements that were read and put together. A
-    /// component that draws nothing or cannot be resolved may take as much as a large one.
+    /// [`Font::component_outline`], and an estimate of what it took: the nodes, shapes and path elements that were read and put
+    /// together, and the fitting of attachments and corners ([`crate::attach::fitting_cost`]). A component that draws nothing or
+    /// cannot be resolved may take as much as a large one. The number is known only afterwards: it stops nothing. The search for
+    /// a layer among many, and the copies of what a layer holds beside its shapes and hints, are not in it.
     pub fn component_outline_counted(&self, c: &Component, master: &str) -> (Result<BezPath, ModelError>, usize) {
         let mut budget = OutlineBudget::default();
         let drawn = crate::smart::component_shapes_counted(self, c, master, &mut budget.smart_draws, &mut budget.read).ok().flatten();
@@ -1448,8 +1450,8 @@ struct OutlineBudget {
     smart_draws: usize,
     /// Components looked at while components at a location of their own are drawn.
     visits: usize,
-    /// What was read so far: the nodes of paths, those of every layer an interpolated component is made from, and the fitting of
-    /// attachments and corners. It has no limit of its own.
+    /// What was read so far: the nodes of paths, those of every layer an interpolated component is made from, and an estimate of
+    /// the fitting of attachments and corners. It has no limit of its own.
     read: usize,
 }
 

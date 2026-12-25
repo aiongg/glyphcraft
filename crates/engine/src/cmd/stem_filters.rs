@@ -24,7 +24,7 @@ use std::sync::Arc;
 use glyphcraft_components::align::{self, AlignMode};
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
-use glyphcraft_model::{Font, Layer, MAX_OUTLINE_ELEMENTS, Metrics, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_model::{Font, Layer, MAX_OUTLINE_ELEMENTS, Metrics, ModelError, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::stem_filters::{
     self as sf, AdjustStems, ChangeWeight, ChangeXHeight, CondenseExtend, CounterMode, PositionMap, StemRule, WeightMethod,
 };
@@ -338,7 +338,8 @@ pub(super) enum TooMuch {
 /// `contours`, the paths of `layer`, with what the components draw that touch them or one another: together they are one
 /// shape, whose stems count. A mark that stands apart is not part of it. `None` when no component touches.
 ///
-/// Each component is paid for from `work`, also one that stands apart or cannot be read.
+/// Each component is paid for from `work` once it is drawn, also one that stands apart or cannot be read. What one takes is
+/// [`Font::component_outline_counted`]'s estimate, and a single one may take more than `work` holds.
 pub(super) fn with_parts(font: &Font, layer: &Layer, contours: &[Contour], work: &mut usize) -> std::result::Result<Option<Vec<Contour>>, TooMuch> {
     let bounds = |list: &[Contour]| {
         let boxes = list.iter().filter_map(|c| c.to_bez().ok()).filter(|b| b.elements().len() > 1).map(|b| b.bounding_box());
@@ -350,14 +351,15 @@ pub(super) fn with_parts(font: &Font, layer: &Layer, contours: &[Contour], work:
     let parts = layer.shapes.iter().filter_map(|shape| if let Shape::Component(c) = shape { Some(c) } else { None });
     for part in parts.take(MAX_PARTS) {
         let (drawn, read) = font.component_outline_counted(part, &layer.master);
-        // One that cannot be resolved draws nothing.
+        let past = matches!(drawn, Err(ModelError::OutlineTooLarge(_)));
+        // One that cannot be resolved for another reason draws nothing.
         let drawn = drawn.unwrap_or_default();
         total = total.saturating_add(drawn.elements().len());
         *work = work.saturating_sub(read.saturating_mul(PART_WORK).max(LEAST_PART_WORK));
         if *work == 0 {
             return Err(TooMuch::Work);
         }
-        if total > MAX_OUTLINE_ELEMENTS {
+        if past || total > MAX_OUTLINE_ELEMENTS {
             return Err(TooMuch::Layer);
         }
         let drawn = contours_from_bez(&drawn);

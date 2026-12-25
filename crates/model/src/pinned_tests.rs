@@ -124,4 +124,12 @@ fn what_a_component_reads_is_counted() {
     }
     let (_, spent) = font.component_outline_counted(&Component::new("bar", 0.0, 0.0), "m01");
     assert!(spent >= 100 * 2000, "{spent}");
+    // Each cap reads every layer of its glyph.
+    {
+        let mut g = font.glyph_mut("_cap.none").unwrap();
+        let empty = g.layers[0].clone();
+        g.layers.extend((0..500).map(|i| crate::Layer { id: format!("more{i}"), ..empty.clone() }));
+    }
+    let (_, more) = font.component_outline_counted(&Component::new("bar", 0.0, 0.0), "m01");
+    assert!(more >= spent + 100 * 500, "{more} after {spent}");
 }

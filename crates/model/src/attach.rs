@@ -425,6 +425,10 @@ pub fn fit_layer(font: &Font, layer: &Layer) -> Result<Option<LayerFit>, AttachE
             }
         }
     }
+    // Most layers have nothing to fit: they are not copied.
+    if indices.is_empty() && failed.is_empty() && !layer.info.hints.iter().any(crate::corner::is_corner) {
+        return Ok(None);
+    }
     let attached = !indices.is_empty();
     let (fitted, unfitted) = fit_attachments(font, layer, &indices)?;
     // The positions in `layer` of the hints `fitted` still holds.
@@ -442,6 +446,29 @@ pub fn fit_layer(font: &Font, layer: &Layer) -> Result<Option<LayerFit>, AttachE
     };
     failed.sort_by_key(|f| f.hint);
     Ok(Some(LayerFit { shapes, failed }))
+}
+
+/// An estimate of what [`fit_layer`] takes for `layer`, in nodes read and moved: each attachment and corner reads every layer
+/// of its glyph and goes over its path, which the others may have made longer, and over the hints. The search for the extra
+/// nodes that corners sit on is not in it, nor is what an outline of its own takes to be bent or measured.
+pub fn fitting_cost(font: &Font, layer: &Layer) -> usize {
+    // Past its limits the fitting stops, and so does the reading here.
+    let most = MAX_ATTACH_WORK.saturating_add(crate::corner::MAX_CORNER_WORK);
+    let nodes = |l: &Layer| l.shapes.iter().fold(0usize, |n, s| n.saturating_add(if let Shape::Path(p) = s { p.nodes.len() } else { 0 }));
+    let (mut count, mut read, mut added) = (0usize, 0usize, 0usize);
+    for glyph in layer.info.hints.iter().filter_map(|h| font.glyph(used_glyph(h)?.1)) {
+        count = count.saturating_add(1);
+        read = read.saturating_add(reading_cost(glyph));
+        added = added.saturating_add(glyph.layer(&layer.master).map_or(0, nodes));
+        if read >= most {
+            return most;
+        }
+    }
+    if count == 0 {
+        return 0;
+    }
+    let length = nodes(layer).saturating_add(added).saturating_add(layer.info.hints.len());
+    count.saturating_mul(length).saturating_add(read).min(most)
 }
 
 /// `layer` with the attachments at `indices` (positions in the layer's hints) fitted into its

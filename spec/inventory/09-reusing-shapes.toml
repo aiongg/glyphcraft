@@ -1507,7 +1507,7 @@ summary = "Query listing where a corner or cap glyph fits in many glyphs: the en
 ref = "Reusing Shapes › Corner Components › Using Corner Components; Reusing Shapes › Cap Components › Using Cap Components"
 status = "inferred"
 own = true
-notes = "ENG.1: `crates/engine/src/cmd/shape_places.rs` on `crates/pathops/src/stem_ends.rs`. A place counts when one master has it, and its nodes must make a corner in all of them. A glyph made of components only is not listed: it follows its parts."
+notes = "ENG.1: `crates/engine/src/cmd/shape_places.rs` on `crates/pathops/src/stem_ends.rs`. A place counts when one master has it, and its nodes must make a corner in all of them. A glyph made of components only is not listed: it follows its parts. Known gaps, not the wanted behaviour: a component is paid for once it is drawn, and its cost is an estimate, so that a font built for it can make one glyph take far longer than its limit (LIMIT.1); a corner is called `short` beside one that turns out `unfitted` afterwards."
 guesses = [
   "A stem ends at a height when its level edge lies within 1 percent of the em around the line and its overshoot; a stem that stands farther off in every master is not found.",
   "A stem is straight, leans at most 60 degrees, and both its sides run on from the end for at least 1.3 times its width and 0.2 em, crossbars included; a level edge is within 2 degrees, or 1 unit, of level.",
@@ -1534,7 +1534,7 @@ summary = "Hangs a corner or cap glyph at every free place `glyph.shapePlaces` f
 ref = "Reusing Shapes › Corner Components › Using Corner Components; Reusing Shapes › Cap Components › Using Cap Components"
 status = "inferred"
 own = true
-notes = "ENG.1: `crates/engine/src/cmd/add_shape.rs`, through the planner of `glyph.shapePlaces`. A serif that is only drawn stays and is listed in `skipped`. Known gap, not the wanted behaviour: a corner shape drawn for the right foot goes only on right feet and left heads, as it cannot be mirrored (see `cornerComponent.add`); the others are listed as `rightOnly`."
+notes = "ENG.1: `crates/engine/src/cmd/add_shape.rs`, through the planner of `glyph.shapePlaces`. A serif that is only drawn stays and is listed in `skipped`. Known gap, not the wanted behaviour: a corner shape drawn for the right foot goes only on right feet and left heads, as it cannot be mirrored (see `cornerComponent.add`); the others are listed as `rightOnly`. Its work limit has the gap named at `glyph.shapePlaces` (LIMIT.1)."
 guesses = [
   "A corner shape turns with the level edge (alignment left where that edge begins at the node, right where it ends there), so that a serif stands flat under a leaning stem.",
   "A cap gets Fit and the alignment to both sides, so that it is as wide as each stem and square to it. With `source` it has the fit and the alignment it has there, except that one aligned to neither side is aligned to both, or it would stand upside down at the other end of a stem.",
