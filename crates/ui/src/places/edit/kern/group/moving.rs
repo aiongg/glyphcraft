@@ -5,13 +5,13 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::WordSet as _;
 use craft_ext::ui::runtime::shown::passes;
-use egui::{CursorIcon, Id, Key, LayerId, Modifiers, Order, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, vec2};
+use egui::{CursorIcon, Id, LayerId, Modifiers, Order, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, vec2};
 
 use super::super::groups::{self, Families, Going};
 use super::{GroupWords, Page};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
-use crate::places::kit::say;
+use crate::places::kit::{gives_up, say};
 use crate::places::properties::p28_groups::{Pick, group_side, picture};
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, part};
@@ -120,7 +120,7 @@ impl Page {
         if self.dragged.is_none() {
             return;
         }
-        let (escape, up) = ui.input(|i| (i.key_pressed(Key::Escape), !i.pointer.any_down() && !i.pointer.any_released()));
+        let (escape, up) = (gives_up(ui.ctx()), ui.input(|i| !i.pointer.any_down() && !i.pointer.any_released()));
         if escape {
             self.escaped = Some(cx.now());
         }

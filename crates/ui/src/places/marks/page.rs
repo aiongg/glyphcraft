@@ -397,7 +397,8 @@ impl Marks {
             self.drag = None;
             return;
         }
-        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+        if kit::gives_up(ui.ctx()) {
+            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
             cx.cancel();
             self.drag = None;
             return;

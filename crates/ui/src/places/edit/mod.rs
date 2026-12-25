@@ -2431,7 +2431,7 @@ impl Edit {
     /// The pass is over for a place of a line that is dragged, here or in a screen that is linked beside. While such a screen has
     /// the keyboard, Escape does not come to [`Place::key`].
     fn drag_goes_on(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
-        if ui.input(|i| i.key_pressed(Key::Escape)) {
+        if kit::gives_up(ui.ctx()) {
             self.canvas.give_up_drag(cx);
         }
         self.canvas.pass_over(ui.input(|i| i.pointer.any_down()), cx);

@@ -13,11 +13,10 @@ use serde_json::json;
 
 use super::{Of, Thing};
 use crate::places::PlaceCx;
-use crate::places::kit::Icon;
 use crate::places::kit::controls::focus_ring;
-use crate::places::kit::lay_line;
 use crate::places::kit::panel::{HeadIcon, IconButton, Kind, Number, Section, Text, Turn, follow, pair, row, switch, three, what};
 use crate::places::kit::way::as_it_is;
+use crate::places::kit::{Icon, gives_up, lay_line};
 use crate::places::tokens::{Look, font as face, part};
 use crate::places::weights::{WeightsWords, ends};
 
@@ -340,7 +339,7 @@ impl Form {
         nth: usize,
         font: Arc<Font>,
     ) {
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if gives_up(ui.ctx()) {
             ui.ctx().stop_dragging();
             self.drag = None;
             cx.cancel();
