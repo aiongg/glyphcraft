@@ -35,7 +35,6 @@ use glyphcraft_spacing::{self as spacing, SIDEBEARING_RANGE, metrics_source, rou
 use serde_json::{Map, Value, json};
 
 use super::autospace::{default_glyphs, master_ids, opt_in};
-use super::common::master_metrics;
 use super::kerning_group_edits::{Along, keep_own_values};
 use super::shared::{MAX_KERN_VALUE, direction as any_direction};
 use super::*;
