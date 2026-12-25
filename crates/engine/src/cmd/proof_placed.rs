@@ -11,7 +11,6 @@ use glyphcraft_compile::drawing::shown_outline;
 use glyphcraft_geom::{BezPath, PathEl};
 use glyphcraft_model::Font;
 use glyphcraft_model::alternates::switches_at;
-use glyphcraft_model::axes::design_value;
 use glyphcraft_proof::{Colors as _, MAX_VECTOR_GLYPHS, MAX_VECTOR_SEGMENTS, PageMark, PlacedLetter, PlacedPages, ProofOptions};
 use serde_json::{Map, Value};
 
