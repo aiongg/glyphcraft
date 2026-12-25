@@ -457,16 +457,6 @@ pub(crate) fn contextual_name(name: &str) -> Result<Option<ContextualName>, &'st
     }
 }
 
-/// The anchor name a parsed kind came from, for `*` names (which read as base or ligature
-/// anchors).
-fn kind_name(kind: &AnchorKind) -> Option<String> {
-    match kind {
-        AnchorKind::Base(g) => Some(g.clone()),
-        AnchorKind::Ligature { group, index } => Some(format!("{group}_{index}")),
-        _ => None,
-    }
-}
-
 /// One contextual anchor that takes part.
 #[derive(Clone, Debug)]
 struct Contextual {
@@ -950,9 +940,13 @@ fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<Written>,
                 }
                 _ => {}
             }
-            let Some(name) = kind_name(&a.kind).filter(|n| n.starts_with('*')) else { continue };
+            // A `*` name reads as a base or a ligature anchor.
+            if !a.name.starts_with('*') || !matches!(a.kind, AnchorKind::Base(_) | AnchorKind::Ligature { .. }) {
+                continue;
+            }
+            let name = &a.name;
             let Some(context) = req.contexts.0.get(&(glyph.to_string(), name.clone())) else { continue };
-            match contextual_name(&name) {
+            match contextual_name(name) {
                 Ok(Some(parsed)) => {
                     base_keys.insert(parsed.key.clone());
                     found.push((*gid, parsed, (a.point(), a.kind.clone()), context.as_str()));
@@ -964,7 +958,12 @@ fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<Written>,
     }
     if !refused.is_empty() {
         let shown: Vec<String> = refused.iter().take(NAMED_IN_WARNING).cloned().collect();
-        warnings.push(format!("{} contextual anchors were left out, their names are not valid: {}", refused.len(), listed(&shown, refused.len())));
+        warnings.push(format!(
+            "{} contextual {anchors} not valid: {}",
+            refused.len(),
+            listed(&shown, refused.len()),
+            anchors = glyphcraft_model::noun(refused.len(), "anchor was left out, its name is", "anchors were left out, their names are")
+        ));
     }
 
     // The mark classes: the marks of each key some base-side anchor uses.
@@ -1076,7 +1075,12 @@ fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<Written>,
     }
     if !skipped.is_empty() {
         let shown: Vec<String> = skipped.iter().take(NAMED_IN_WARNING).cloned().collect();
-        warnings.push(format!("{} contextual anchors were left out: {}", skipped.len(), listed(&shown, skipped.len())));
+        warnings.push(format!(
+            "{} contextual {anchors} left out: {}",
+            skipped.len(),
+            listed(&shown, skipped.len()),
+            anchors = glyphcraft_model::noun(skipped.len(), "anchor was", "anchors were")
+        ));
     }
 
     // The plain lookups and the contextual ones, feature by feature, in ufo2ft's order: the

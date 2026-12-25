@@ -407,13 +407,22 @@ fn show_in_font_view_and_the_swatches_carry_their_steps_and_text_mode_acts_on_th
     );
     let glyph = out["sections"].as_array().unwrap().iter().find(|s| s["context"] == "canvas").unwrap();
     let colors = glyph["colors"].as_array().unwrap();
-    assert_eq!(colors.len(), 13, "twelve label colours and No Color");
+    assert_eq!(colors.len(), 13, "twelve label colors and No Color");
     assert_eq!(colors[0]["steps"], json!([{"command": "glyph.setColorLabel", "params": {"glyphs": ["T"], "color": 0}}]));
     assert_eq!(colors[12]["value"], Value::Null);
     s.execute("glyph.setColorLabel", &colors[3]["steps"][0]["params"]).unwrap();
     let out = menu(&mut s, json!({}));
     let glyph = out["sections"].as_array().unwrap().iter().find(|s| s["context"] == "canvas").unwrap();
     assert_eq!(glyph["colors"][3]["checked"], true);
+    // A color of the glyph's own is none of the swatches, and not No Color either.
+    s.edit("own color", |font| {
+        font.glyph_mut("T")?.info.color = Some(glyphcraft_model::ColorLabel::Rgba([1.0, 0.0, 0.0, 1.0]));
+        Ok(())
+    })
+    .unwrap();
+    let out = menu(&mut s, json!({}));
+    let glyph = out["sections"].as_array().unwrap().iter().find(|s| s["context"] == "canvas").unwrap();
+    assert!(glyph["colors"].as_array().unwrap().iter().all(|c| c["checked"] == false), "{glyph}");
 
     // Text mode: only the glyph section, with the items that act on whole glyphs, on the text's glyphs.
     let text = menu(&mut s, json!({"selection": {"points": [[0, 0]]}, "textGlyphs": ["A", "B", "nosuch"]}));

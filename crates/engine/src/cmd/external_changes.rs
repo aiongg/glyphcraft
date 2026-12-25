@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Review External Changes",
         [],
         None,
-        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents, its title, the path it was opened from or its reference; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph whose layers or metrics keys an accepted item would change stays as it is, is listed under skipped and counts as rejected; when the masters or the axes are accepted too, it refuses the review. The document's locks stay on: a glyph the file has unlocked is named in warnings. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, skipped?: [{glyph, reason}] (with accept), saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, the glyphs with an intermediate layer left out of interpolation since another source stands at its place now, the masters that came to one place, the styles that could not stay in their style-linked family, and whether the text was cut]}",
+        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents, its title, the path it was opened from or its reference; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph whose layers or metrics keys an accepted item would change stays as it is, is listed under skipped and counts as rejected; when the masters or the axes are accepted too, it refuses the review. The document's locks stay on: a glyph the file has unlocked is named in warnings. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, skipped?: [{glyph, reason}] (with accept), saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, the glyphs with an intermediate layer left out of interpolation since another source stands at its place now, the masters that came to one place, the instances that could not stay in their style-linked family, and whether the text was cut]}",
         has_file,
         review
     )]
@@ -117,9 +117,10 @@ fn written_base(s: &Session, path: &std::path::Path, font: &Font, format: SaveFo
     if super::format_module::claimed(s, path)?.is_some() {
         return Ok(None);
     }
-    let (font, native) = crate::io::prepare_save(font, path, format)?.read_back(left)?;
-    let font = crate::linked::resolve(&font, Some(path), &mut Vec::new())?.unwrap_or(font);
-    Ok(Some(if native { font } else { super::shared::keep_placement(s, font).0 }))
+    let data = crate::project::glyph_data_for(&s.user_glyph_data, font, path, &mut Vec::new())?;
+    let (font, native) = crate::io::prepare_save(font, &data, path, format)?.read_back(left)?;
+    let font = crate::linked::resolve(&font, Some(path), &data, &mut Vec::new())?.unwrap_or(font);
+    Ok(Some(if native { font } else { super::shared::keep_placement(s, &data, font).0 }))
 }
 
 fn has_file(s: &Session) -> std::result::Result<(), String> {
@@ -275,7 +276,8 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let (saved, cur) = (doc.saved.clone(), doc.font.clone());
     use super::kerning_group_edits::{Along, Version, keep_all_own_values};
     use crate::font_record::same_font_but_notes;
-    let alike = crate::stated_placement::comparable;
+    let data = s.glyph_data_of(doc)?;
+    let alike = |font: &Font| crate::stated_placement::comparable(font, &data);
     let base = file_base(s, doc, &path);
     // The file names its axes by its own numbers. In those of the document its places can be compared and taken.
     let states: Vec<&Font> = base.as_deref().into_iter().chain([&*saved, &*cur]).collect();
@@ -289,10 +291,12 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         None => None,
     };
     let mut accept = parse_accept(&p, &diff)?;
-    let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &disk, &diff, picks)).unwrap_or_default();
+    // `disk` counts as the saved state does. What goes into the document goes onto the axes it has now.
+    let theirs = disk.for_state(&cur);
+    let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &theirs, &diff, picks)).unwrap_or_default();
     let (accepted, rejected) = match &accept {
         Some(picks) => {
-            let mut next = merge(&cur, &disk, &diff, picks);
+            let mut next = merge(&cur, &theirs, &diff, picks);
             warnings.extend(super::merged_layers::settle_places(&cur, &mut next));
             // The file does not say what another program renamed.
             warnings.extend(locks::keep(&mut next, &cur, &[]));
@@ -301,7 +305,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             let everything = picks.count(&diff) == diff.items();
             if picks.parts.contains("info") && !picks.parts.contains("instances") {
                 let links = super::style_links::StyleLinks::of(&cur);
-                warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&disk)));
+                warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&*theirs)));
             } else if !everything {
                 let mut before = (*cur).clone();
                 if picks.parts.contains("instances") {
@@ -310,8 +314,8 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
                 }
                 warnings.extend(super::made_names::follow(&before, &mut next));
             }
-            keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&disk)))?;
-            replace_font(s, i, "Accept External Changes", next)?;
+            keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&theirs)))?;
+            replace_font(s, i, "Accept External Changes", next, &theirs, picks.parts.contains("masters"))?;
             let accepted = picks.count(&diff);
             (accepted, diff.items().saturating_sub(accepted))
         }
@@ -408,11 +412,12 @@ fn read_source(s: &Session, path: &std::path::Path, face: Option<u32>, through: 
     }
     let mut native = false;
     let (font, mut warnings) = crate::io::open_source(path, face, &mut native)?;
-    let font = crate::linked::resolve(&font, Some(path), &mut warnings)?.unwrap_or(font);
+    let data = crate::project::glyph_data_for(&s.user_glyph_data, &font, path, &mut Vec::new())?;
+    let font = crate::linked::resolve(&font, Some(path), &data, &mut warnings)?.unwrap_or(font);
     if native {
         return Ok((font, true, warnings));
     }
-    let (font, _) = super::shared::keep_placement(s, font);
+    let (font, _) = super::shared::keep_placement(s, &data, font);
     Ok((font, false, warnings))
 }
 
@@ -607,7 +612,7 @@ fn part_differs(a: &Font, b: &Font, part: &str) -> bool {
                 || ne(&a.info, &b.info) && !crate::font_record::same_but_notes(&a.info, &b.info)
         }
         "axes" => a.axes != b.axes,
-        "masters" => ne(&a.masters, &b.masters) || ne(&a.metrics, &b.metrics) || ne(&a.stems, &b.stems) || ne(&a.numbers, &b.numbers),
+        "masters" => ne(&a.masters, &b.masters) || a.metrics != b.metrics || a.stems != b.stems || a.numbers != b.numbers,
         "instances" => ne(&a.instances, &b.instances),
         "kerning" => ne(&a.kerning, &b.kerning),
         "features" => ne(&a.features, &b.features),
@@ -857,6 +862,9 @@ fn merge(cur: &Font, disk: &Font, diff: &Diff, picks: &Picks) -> Font {
     }
     let gone: Vec<AxisId> = cur.axes.iter().map(|axis| axis.id).filter(|id| next.axes.place(*id).is_none()).collect();
     gone.into_iter().for_each(|axis| next.forget_axis(axis));
+    // After the parts, which bring the file's sequences and bitmaps.
+    let gone: HashSet<&str> = replace.iter().filter(|(name, new)| new.is_none() && next.glyph(name).is_none()).map(|(name, _)| *name).collect();
+    next.forget_glyphs(|name| gone.contains(name));
     next
 }
 
@@ -903,14 +911,19 @@ fn merge_glyph(mine: &Glyph, theirs: &Glyph, attributes: bool, layers: &BTreeSet
 
 /// Puts `next` in place of document `i`'s font as one undo step, with the checks
 /// [`Session::edit`] makes (locked glyphs, the model's checks). The glyphs keep the file's
-/// last-change stamps: nothing here was edited in this app.
-fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font) -> Result<()> {
+/// last-change stamps: nothing here was edited in this app. `file` is the font read from there; `masters`: those of `next` are its own.
+fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, file: &Font, masters: bool) -> Result<()> {
+    let mut upkeep = glyphcraft_hinting::Upkeep::default();
     let (id, before, revision) = {
         let doc = s.docs_mut().get_mut(i).ok_or(EngineError::NoDocument)?;
         if next.same_as(&doc.font) {
             return Ok(());
         }
-        doc.ids.number(&mut next, Some(&doc.font));
+        let mut done = glyphcraft_hinting::Renumbered::default();
+        let source = super::shared::Source { file, masters: HashMap::new(), with_masters: masters };
+        super::shared::note_lists_of_file(&doc.font, &mut next, &source, &[], &mut done);
+        doc.ids.number(&mut next, &doc.font, &[]);
+        crate::follow_nodes(&doc.font, &mut next, &done, true, &mut upkeep);
         if let Some(name) = locks::broken(&next, &doc.font, &[], Lock::Stays) {
             return Err(EngineError::Locked(name));
         }
@@ -921,6 +934,7 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font) -> Resul
         crate::text_session::follow_glyphs(doc, &before, &[]);
         (doc.id, before, revision)
     };
+    s.upkeep.extend(upkeep);
     match &mut s.batch {
         Some(batch) => batch.changed(id, before, revision, &[]),
         None => {
@@ -938,12 +952,8 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font) -> Resul
 /// difference of at most [`MAX_TEXT_LINES`] lines, and whether lines past that were left out.
 fn glyph_text(p: &Params, cur: &Font, disk: &Font, name: &str) -> Result<(Vec<(char, String)>, bool)> {
     let text = |f: &Font| -> Result<String> {
-        match f.glyphs.get(name) {
-            Some(g) => {
-                let mut glyph = Glyph::clone(g);
-                glyph.layers.iter_mut().for_each(|layer| layer.leave_axes(&f.axes));
-                serde_json::to_string_pretty(&glyph).map_err(|e| EngineError::Internal(e.to_string()))
-            }
+        match f.as_file().glyphs.get(name) {
+            Some(g) => serde_json::to_string_pretty(&**g).map_err(|e| EngineError::Internal(e.to_string())),
             None => Ok(String::new()),
         }
     };

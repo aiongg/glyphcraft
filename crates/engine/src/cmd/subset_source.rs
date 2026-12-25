@@ -91,7 +91,15 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
     let retained: Vec<&str> = font.glyphs.iter().map(|g| g.name.as_str()).collect();
     let mut warnings = report.warnings;
     if !removed.is_empty() && !font.kerning.context.is_empty() {
-        warnings.push(format!("{} contextual kerning entries are kept as they are; their contexts are not read", font.kerning.context.len()));
+        warnings.push(format!(
+            "{} {entries} not read",
+            font.kerning.context.len(),
+            entries = glyphcraft_model::noun(
+                font.kerning.context.len(),
+                "contextual kerning entry is kept as it is; its contexts are",
+                "contextual kerning entries are kept as they are; their contexts are"
+            )
+        ));
     }
     let mut out = json!({
         "output": output.display().to_string(),
@@ -269,17 +277,7 @@ fn prune(font: &mut Font, all: &HashSet<String>, removed: &HashSet<String>) -> R
     }
     font.glyphs.retain(|g| !removed.contains(&g.name));
     super::axis_refs::drop_ignored_of_glyphs(font, |name| removed.contains(name));
-    if font.info.variation_sequences.iter().any(|s| removed.contains(&s.glyph)) {
-        Arc::make_mut(&mut font.info).variation_sequences.retain(|s| !removed.contains(&s.glyph));
-    }
-    if font.bitmap_strikes.iter().any(|s| s.glyphs.iter().any(|g| removed.contains(&g.glyph))) {
-        for s in Arc::make_mut(&mut font.bitmap_strikes).iter_mut() {
-            s.glyphs.retain(|g| !removed.contains(&g.glyph));
-            for g in s.glyphs.iter_mut() {
-                g.references.retain(|r| !removed.contains(&r.glyph));
-            }
-        }
-    }
+    font.forget_glyphs(|name| removed.contains(name));
 
     // A kerning group lives on as long as a kept glyph is in it, on any side.
     let groups: HashSet<&str> = font

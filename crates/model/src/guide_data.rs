@@ -310,7 +310,7 @@ pub fn line_position(font: &Font, master: &Master, line: MetricLine) -> Option<f
     if def.kind == metric::ITALIC_ANGLE {
         return None;
     }
-    let value = master.metric_values.get(line.metric).copied().unwrap_or_default();
+    let value = master.metric_values.on(def.id).copied().unwrap_or_default();
     let y = match (line.zone, value.over) {
         (false, _) => value.pos,
         (true, 0.0) => return None,

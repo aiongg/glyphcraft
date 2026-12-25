@@ -129,7 +129,7 @@ fn the_instructions_marked_as_dropped_are_those_the_variable_export_warns_about(
     let out = run(&mut s, "file.exportVariable", json!({"timestamp": 0}));
     let warnings: Vec<&str> = out["fonts"][0]["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect();
     let count = |part: &str| warnings.iter().filter(|w| w.contains(part)).count();
-    assert_eq!(count("`X`: 1 TrueType instructions on extra nodes"), 1, "{warnings:?}");
+    assert_eq!(count("`X`: 1 TrueType instruction on extra nodes was"), 1, "{warnings:?}");
     assert_eq!(count("Delta instructions are not written"), 1, "{warnings:?}");
     let layers: Vec<&&str> = warnings.iter().filter(|w| w.contains("intermediate layers of")).collect();
     assert_eq!(layers.len(), 1, "{warnings:?}");

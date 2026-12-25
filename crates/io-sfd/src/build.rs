@@ -125,7 +125,7 @@ pub(crate) fn build(mut raw: RawFont, report: &mut Report, sort_by_gid: bool) ->
         if let Some(m) = masters.first_mut() {
             m.name = master_name;
             // Font::new defines ascender, cap height, x-height, baseline and descender, in this order.
-            m.metric_values = [ascent, cap, x_height, 0.0, -descent].iter().map(|&pos| MetricValue { pos, over: 0.0 }).collect();
+            m.metric_values = font.metrics.at([ascent, cap, x_height, 0.0, -descent].map(|pos| MetricValue { pos, over: 0.0 }));
             m.params = master_params(&h, &hn, report);
         }
     }
@@ -482,12 +482,12 @@ fn properties<'a>(raw: &RawFont, h: &dyn Fn(&str) -> Option<&'a str>, family: &s
                 (1, _) if tag != DEFAULT_LANGUAGE => localized(&mut props, "familyNames", tag, value, Some(family)),
                 (1 | 2 | 4, _) => {
                     if tag != DEFAULT_LANGUAGE && id != 4 {
-                        report.skip("localised style names", "the font header");
+                        report.skip("localized style names", "the font header");
                     }
                 }
                 (_, Some((_, key, true))) => localized(&mut props, key, tag, value, None),
                 (_, Some((_, key, false))) if tag == DEFAULT_LANGUAGE => props.set(key, value, false),
-                (_, Some(_)) => report.skip("localised values of names that have one value for all languages", "the font header"),
+                (_, Some(_)) => report.skip("localized values of names that have one value for all languages", "the font header"),
                 (_, None) => report.skip("name table entries with no property", "the font header"),
             }
         }

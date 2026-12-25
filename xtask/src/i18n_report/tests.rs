@@ -136,7 +136,7 @@ fn the_list_has_the_tables_and_no_kept_text() {
     rows.add(Kind::Message, Context::Message, "Select".into(), "a.rs:5".into(), false);
     let list = rows.finish();
     let by_source = by_source(&list);
-    for (text, old) in [("Select", false), ("File", false), ("Fix Faults", false), ("Language", false), ("Vendor ID", false), (OF_COMMAND, false)] {
+    for (text, old) in [("Select", false), ("File", false), ("Fix Problems", false), ("Language", false), ("Vendor ID", false), (OF_COMMAND, false)] {
         assert_eq!(by_source.get(text).map(|entry| (entry.old, entry.is_message())), Some((old, false)), "{text}");
     }
     let locked = by_source.get("{glyph} is locked").expect("the name most places have");
@@ -145,6 +145,16 @@ fn the_list_has_the_tables_and_no_kept_text() {
     assert_eq!(list.without.len(), 1, "a text craft cannot tell apart is listed by itself");
     let text = list.catalog();
     assert!(text.lines().filter(|line| !line.starts_with('#') && !line.is_empty()).all(|line| line.split('\t').count() == 3));
+}
+
+/// An exception is found by its template: one that is no row any more has no effect.
+#[test]
+fn every_exception_is_a_row() {
+    let root = crate::root();
+    let list = List::read(&root, &["ui", "engine"].map(|name| (format!("glyphcraft-{name}"), root.join("crates").join(name))));
+    let rows: std::collections::HashSet<&str> = list.entries.iter().flat_map(|entry| entry.source.split('|')).collect();
+    let gone: Vec<&str> = tongue::EXCEPTIONS.iter().map(|(template, ..)| *template).filter(|template| !rows.contains(template)).collect();
+    assert!(gone.is_empty(), "{gone:?}");
 }
 
 /// The words behind `{n}` in `text`, up to the first that begins with a sign; values are passed over.

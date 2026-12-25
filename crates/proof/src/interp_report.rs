@@ -306,7 +306,11 @@ li{{margin:.2em 0}}nav a{{margin-right:.8em}}</style>\n</head>\n<body>\n<h1>{tit
         out.push_str("<p>No interpolation problems found.</p>\n</body>\n</html>\n");
         return out.into_bytes();
     }
-    out.push_str(&format!("<p>{} glyphs with problems.</p>\n<nav>", report.glyphs.len()));
+    out.push_str(&format!(
+        "<p>{} {glyphs} with problems.</p>\n<nav>",
+        report.glyphs.len(),
+        glyphs = glyphcraft_model::noun(report.glyphs.len(), "glyph", "glyphs")
+    ));
     for (i, g) in report.glyphs.iter().enumerate() {
         out.push_str(&format!("<a href=\"#glyph-{i}\">{}</a>", escape(&g.name)));
     }

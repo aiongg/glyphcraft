@@ -15,7 +15,7 @@ fn the_parser_reads_what_expat_reads() {
     assert_eq!(a.attribute("v"), Some("x&y"));
     assert_eq!(a.attribute("w"), Some("line one line two"), "literal line ends and tabs in values become spaces");
     assert_eq!(root.child("b").unwrap().text, "t<1>A<raw>");
-    assert!(root.text.contains('\n') && !root.text.contains('\r'), "line ends are normalised");
+    assert!(root.text.contains('\n') && !root.text.contains('\r'), "line ends are normalized");
 }
 
 #[test]

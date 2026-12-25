@@ -35,7 +35,7 @@ fn font(s: &Session) -> &Font {
 
 fn x_height(font: &Font, master: usize) -> f64 {
     let i = font.metrics.iter().position(|d| d.kind == "x-height").unwrap();
-    font.masters[master].metric_values[i].pos
+    font.masters[master].metric_values.on(font.metrics[i].id).unwrap().pos
 }
 
 /// The right edge of the first path of `glyph`'s layer `layer`.
@@ -310,6 +310,74 @@ fn fonts_open_as_masters_through_add_other_font() {
     refused(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 7, "master": "Black"}]}), "no open document");
     refused(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": "Light"}]}), "Light");
     refused(&mut s, "font.master.addFromOtherFont", json!({"sources": []}), "empty");
+}
+
+/// [`two_fonts`] with Black at `at` of its own axis, and the points of the axis maps of both, `(user, design)`; none leaves a
+/// font without one.
+fn mapped_fonts(sans: &[(f64, f64)], black: &[(f64, f64)], at: f64) -> Session {
+    let mut s = two_fonts();
+    for (index, points) in [(1, black), (0, sans)] {
+        run(&mut s, "document.activate", json!({"index": index}));
+        s.edit("a map", |font| {
+            if index == 1 {
+                Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![at]);
+            }
+            if !points.is_empty() {
+                let params = glyphcraft_engine::interp::params::set_axis_mappings(&font.info.params, "wght", points).unwrap();
+                Arc::make_mut(&mut font.info).params = params;
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+    s
+}
+
+/// Where the added master lies on the weight axis, and which weight people see there.
+fn black_added(s: &mut Session) -> (f64, f64) {
+    let out = run(s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": "Black"}]}));
+    assert!(!out["warnings"].to_string().contains("axis mapping"), "{out}");
+    let at = font(s).masters[1].location.design(&font(s).axes, 0);
+    (at, glyphcraft_model::axes::mapping(font(s), 0).to_user(at))
+}
+
+/// Black is 700 at 170 of its own axis. Its place in Sans is that of 700 there, not 170.
+#[test]
+fn a_master_from_another_font_stands_at_the_weight_people_see() {
+    let black = [(400.0, 90.0), (700.0, 170.0)];
+    let mut s = mapped_fonts(&[(400.0, 400.0), (700.0, 710.0)], &black, 170.0);
+    assert_eq!(black_added(&mut s), (710.0, 700.0));
+    // Without a map the numbers of the axis are what people see.
+    assert_eq!(black_added(&mut mapped_fonts(&[], &black, 170.0)), (700.0, 700.0));
+    // Both have the same one.
+    assert_eq!(black_added(&mut mapped_fonts(&black, &black, 133.7)).0, 133.7);
+}
+
+/// The map of Sans ends at 600: it goes on as its last part does, and as far as the new master.
+#[test]
+fn the_axis_map_reaches_a_master_that_was_added_beyond_it() {
+    let mut s = mapped_fonts(&[(400.0, 400.0), (600.0, 644.0)], &[(400.0, 90.0), (700.0, 170.0)], 170.0);
+    assert_eq!(black_added(&mut s), (766.0, 700.0));
+    let points = glyphcraft_model::axes::mapping_parameter(font(&s), "wght").unwrap();
+    assert_eq!(points, [(400.0, 400.0), (600.0, 644.0), (700.0, 766.0)]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(glyphcraft_model::axes::mapping_parameter(font(&s), "wght").unwrap().len(), 2, "one undo step");
+}
+
+/// Sans has no map of its own: its styles say that 700 is at 170, though its only master is at 90.
+#[test]
+fn the_styles_of_a_font_say_where_an_added_master_stands() {
+    let mut s = mapped_fonts(&[], &[], 700.0);
+    s.edit("one master", |font| {
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![90.0]);
+        Arc::make_mut(&mut font.instances).clear();
+        Ok(())
+    })
+    .unwrap();
+    for (name, class, at) in [("Light", 300, 40), ("Regular", 400, 90), ("Bold", 700, 170)] {
+        run(&mut s, "font.instance.add", json!({"styleName": name, "axes": {"wght": at}, "weightClass": class}));
+    }
+    assert_eq!(black_added(&mut s), (170.0, 700.0));
 }
 
 #[test]

@@ -22,11 +22,19 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   `glyph.addShape` with `replace` exchanges a drawn serif for the shape (`replace_drawing.rs`), and
   `glyph.addMark` with `replace` a drawn accent for the mark (`mark_replace.rs`). Not done: a mirrored stroke end, which is not
   linked.
+- **SMOOTH.1 (super-smooth nodes between two curves): on branch `super-smooth`.** The mark is `NodeInfo::super_smooth`, the place
+  is worked out in `crates/model/src/super_smooth.rs`. A path has three forms there: drawn, resolved (what everything that uses the
+  outline reads) and settled (for edits that keep the look). `crates/engine/src/cmd/keep_marks.rs` keeps the marks through path
+  operations. Limits: Reshape Segment is one pass, so the point can land slightly off the pointer beside a marked node; a component
+  with fitted corners is decomposed to ordinary nodes; a handle length set on both sides of a marked node slides its handles along
+  their line; the marks of a background are lost in an interpolated layer.
 - **UI.20 (the new window): built, behind `--new-window` and the setting `appearance.newWindow`.** The window with panels stays
   the default until the owner has worked with the new one.
   - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the
     drawing tools, Spacing, Kerning and Hint on one canvas, with docked panels (Glyphs, Kerning, Properties, Layers and a column of
     icons). How a screen or a panel is built: `docs/ui-places.md`; how the canvas behaves: `docs/ui-canvas.md`.
+  - One glyph of a line shows alone after a double click (`crates/ui/src/places/edit/alone.rs`, `docs/ui-canvas.md` › One glyph
+    alone).
   - Rules the code keeps: a value typed in a field goes to the thing it was typed for, so a press on the canvas reaches the tool
     after every field was drawn (`Place::after`); Escape belongs to what is open over the window before it is the canvas's.
   - Delete and Backspace belong to the part of the window used last (`crates/ui/src/places/used.rs`): in a panel they take only
@@ -73,6 +81,15 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   work it out. A save after one
   edit writes the glyph's files. The choices are guesses in the rows `open.appliesNamingScheme` and
   `open.alignsCompositeMetrics`.
+- **What automatic alignment places (ALIGN.2): built, not compared with the reference app.** Alignment that is left to the layer
+  covers letters and numbers. A component of punctuation, a mark or a symbol that hangs on no anchor counts as placed by hand
+  (`Kind` in `crates/components/src/align.rs`, `components.autoAlignMixed`), so an edit of `period` leaves `colon` alone; Enable
+  Automatic Alignment on it stores a forced alignment, which places every category. A component alone on its layer gives the width
+  and keeps its height. The rule was measured on about 60 public sources; `corpus_alignment` compares our places with theirs.
+  - The gaps that a row of bases has, as the kerning in a file of the reference app, stay when a base is edited (`Before` in
+    `crates/components/src/align.rs`, `gap_tests.rs`).
+  - Open: the reference app counts the kerning between bases that stand side by side. Ours looks none up, so a new composite has
+    none and an edit of the kerning moves nothing (`components.multipleBasesSetSideBySide`). Glyph data loaded by a command aligns nothing again until the next edit.
 - **The window (UI.1 to UI.14, on craft-libs 8f2543c): the technical base for a redesign.** The owner wants a design pass
   over the whole window before outside users see it. What was built is in `ROADMAP.md`, Shipped so far.
   - Rules the code keeps: a dialog closes with Escape, its × and its cancel button (module doc of
@@ -1544,7 +1561,7 @@ M3, Edit View drawing (`docs/plans/M3.md`), as built:
 | Wave 3 | M3.6 path-operation commands (each layer under a time limit) and the Knife; M3.11 strokes, masks and shape order in the engine; M3.12 the filter framework (`filter.apply`, `filter.list`, Repeat Last Filter) and the six filters |
 | Wave 4 | M3.13 Draw, Pencil, Rectangle, Ellipse and shared tool letters; M3.5 Rotate and Scale tools and the bounding box; M3.9, M3.10, M3.16 on the canvas: guides, grid, measurement, the Measurement tool, background, annotations and the Annotation tools; M3.15 Info box, Palette (Dimensions, Fit Curve, Layers, Transformations), bottom bar |
 | M3.14 | the dialog framework: a form over a command's parameters with a live preview, OK one undo step, Cancel restores the font; run-on-OK mode, follow-up questions, shaped fields, "…" actions, reorderable lists, multi-choice and folder fields, tabs. Dialogs: each filter, Transformations, Shape Order, Interpolate with Background, Primitive Measurements, Guide Properties, the missing-glyph and pasted-outline questions, Export (OTF and UFO tabs) |
-| M3.7 | overlap removal at export: the compiler's outline stage, each glyph under a time limit, the `removeOverlap` option, coverage-equal comparison in the oracle |
+| M3.7 | overlap removal at export: the compiler's outline stage, each glyph under a time limit, the `removeOverlap` option, coverage-equal comparison in the oracle; composites of a static TrueType font whose components overlap are joined, or marked where they stay composites |
 | M3.8 (window) | the system clipboard in Edit View; system choosers for the export folder and File › Import › Outlines |
 | M3.9 (window) | guides dragged and edited on the canvas, guide context menu items |
 | M3.10 (window) | the active layer (`layers.select`), the tab's master (`view.selectMaster`, Cmd+1 to Cmd+9), Edit Background (Cmd+B) |

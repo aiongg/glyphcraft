@@ -55,6 +55,7 @@ pub const KEYMAP: &[KeyBinding] = &[
     KeyBinding { keys: "Return", when: "editView", command: "path.toggleNodeType", note: "the selected on-curve nodes" },
     KeyBinding { keys: "Return", when: "editView", command: "anchor.editName", note: "with one anchor selected alone" },
     KeyBinding { keys: "Alt+Return", when: "editView", command: "path.toggleNodeTypeKeepingOutline", note: "the selected on-curve nodes" },
+    KeyBinding { keys: "Alt+Shift+Return", when: "editView", command: "path.toggleSuperSmooth", note: "the selected on-curve nodes" },
     KeyBinding { keys: "Delete", when: "editView", command: "edit.delete", note: "the selection" },
     KeyBinding { keys: "Backspace", when: "tool:draw", command: "edit.delete", note: "the last node of the path being drawn" },
     KeyBinding { keys: "Shift+Delete", when: "editView", command: "path.deleteAndBreak", note: "the selected points" },
@@ -200,7 +201,7 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent, every: bool) -> Option<Act
                 return Some(Action::Run { invocation: Invocation::new(id, params) });
             }
             params.insert("points".into(), json!(points.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
-            Some(run("path.toggleNodeTypeKeepingOutline", params))
+            Some(run(if m.shift { "path.toggleSuperSmooth" } else { "path.toggleNodeTypeKeepingOutline" }, params))
         }
         Key::Delete | Key::Backspace if !m.ctrl => {
             if sel.is_empty() {

@@ -25,6 +25,11 @@ impl<T: RareDefault> Rare<T> {
         if value == T::default() { Self(None) } else { Self(Some(Box::new(value))) }
     }
 
+    /// The value, or nothing when none is stored: then it is the default.
+    pub fn stored(&self) -> Option<&T> {
+        self.0.as_deref()
+    }
+
     /// Whether the value is the default.
     pub fn is_default(&self) -> bool {
         self.0.as_deref().is_none_or(|v| *v == T::default())

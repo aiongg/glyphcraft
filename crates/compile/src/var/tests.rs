@@ -21,6 +21,7 @@ mod feature_axes;
 mod interpolatable;
 mod locations;
 mod strokes;
+mod super_smooth;
 mod threads;
 
 fn rect(w: f64) -> Shape {
@@ -155,6 +156,35 @@ fn kept_tables_pass_through_a_variable_font_without_a_warning() {
     let out = compile_variable(&f, None, &options, &VariableOptions::default()).unwrap().compiled;
     assert_eq!(FontRef::new(&out.bytes).unwrap().table_data(Tag::new(b"JSTF")).unwrap().as_bytes(), b"JSTF table bytes");
     assert!(!out.warnings.iter().any(|w| w.contains("JSTF")), "{:?}", out.warnings);
+}
+
+/// Widths by size belong to the drawing at the opened font's default location: the variable font and its origin master
+/// take them, no other master does.
+#[test]
+fn kept_device_tables_go_only_into_a_build_of_the_master_they_were_made_for() {
+    let mut f = two_masters();
+    // It has no layer for the other master.
+    f.glyphs.remove("e");
+    for origin in ["thin", "black"] {
+        Arc::make_mut(&mut f.info).params.set("Variable Font Origin", glyphcraft_model::plist::Value::String(origin.into()));
+        let order = build(&f, None).compiled.glyph_order;
+        let bytes = b"twenty bytes of table".as_slice();
+        crate::extras::store_tables(&mut f, &[b"hdmx", b"JSTF"].map(|t| (Tag::new(t), bytes)), &order);
+        let options = Options { pass_through_tables: true, remove_overlap: false, ..Options::default() };
+        let kept = |out: &crate::Compiled| {
+            let font = FontRef::new(&out.bytes).unwrap();
+            [b"hdmx", b"JSTF"].map(|t| font.table_data(Tag::new(t)).is_some())
+        };
+        assert_eq!(kept(&compile_variable(&f, None, &options, &VariableOptions::default()).unwrap().compiled), [true, true], "{origin}");
+        for master in ["thin", "black"] {
+            let target = Target::Master(master.into());
+            let out = crate::compile(&f, &target, crate::Flavour::TrueType, &options).unwrap();
+            assert_eq!(kept(&out), [master == origin, true], "{master} of a font opened with {origin}");
+            assert_eq!(out.warnings.iter().any(|w| w.contains("hdmx") && w.contains("another master")), master != origin, "{:?}", out.warnings);
+            let planned = crate::plan::plan(&f, &target, crate::Flavour::TrueType, &options).unwrap();
+            assert_eq!(planned.tables.iter().any(|t| t == "hdmx"), master == origin, "the plan says what the build does");
+        }
+    }
 }
 
 #[test]
@@ -315,7 +345,7 @@ fn incompatible_glyphs_block_the_export() {
     let mut f = two_masters();
     f.glyph_mut("a").unwrap().layers[1].shapes.push(rect(10.0));
     let err = compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap_err();
-    assert!(err.to_string().contains("not compatible") && err.to_string().contains('a'), "{err}");
+    assert!(err.to_string().contains("do not match") && err.to_string().contains('a'), "{err}");
 }
 
 /// The compatibility gate checks the glyphs the export holds after Export, Keep and Remove Glyphs.
@@ -341,14 +371,14 @@ fn incompatible_glyph_gate_uses_the_exported_glyph_set() {
     let mut kept = f.clone();
     set(&mut kept, "Keep Glyphs", &["o", "a"]);
     let err = refused(&kept).expect("a kept incompatible glyph is refused");
-    assert!(err.contains("not compatible") && err.contains('o'), "{err}");
+    assert!(err.contains("do not match") && err.contains('o'), "{err}");
 
     let mut added = f;
     added.glyph_mut("o").unwrap().export = false;
     assert!(refused(&added).is_none(), "a glyph that does not export is not checked");
     set(&mut added, "Export Glyphs", &["o"]);
     let err = refused(&added).expect("a glyph Export Glyphs adds is checked");
-    assert!(err.contains("not compatible") && err.contains('o'), "{err}");
+    assert!(err.contains("do not match") && err.contains('o'), "{err}");
     assert_eq!(incompatible_glyphs(&added, None).unwrap().first().map(|(g, _)| g.as_str()), Some("o"));
 }
 
@@ -436,8 +466,13 @@ fn every_glyph_of_a_variable_font_has_its_overlap_flag() {
     };
     let v = build(&f, None).compiled;
     assert_eq!((flags(&v.bytes, &v.glyph_order, "a"), flags(&v.bytes, &v.glyph_order, "d")), (vec![true], vec![true, false]));
-    let thin = crate::compile(&f, &Target::Master("thin".into()), Flavour::TrueType, &Options::default()).unwrap();
-    assert_eq!((flags(&thin.bytes, &thin.glyph_order, "a"), flags(&thin.bytes, &thin.glyph_order, "d")), (vec![false], vec![false, false]));
+    // In a static font the two components of `d`, which overlap, are joined, or marked where overlaps are kept.
+    let thin = |options: &Options| {
+        let out = crate::compile(&f, &Target::Master("thin".into()), Flavour::TrueType, options).unwrap();
+        (flags(&out.bytes, &out.glyph_order, "a"), flags(&out.bytes, &out.glyph_order, "d"))
+    };
+    assert_eq!(thin(&Options::default()), (vec![false], vec![false]));
+    assert_eq!(thin(&Options { remove_overlap: false, ..Options::default() }), (vec![false], vec![true, false]));
 }
 
 /// The glyph order that TTFAutohint control text reads is the one of the font it is for, a setting's too.
@@ -794,7 +829,7 @@ fn feature_code_names_start_above_the_axis_and_instance_names() {
     let code = "featureNames { name \"Swash\"; };\nsub a by b;".to_string();
     Arc::make_mut(&mut f.features).features.push(Snippet { name: "ss01".into(), code, ..Default::default() });
     let v = build(&f, None);
-    assert!(!v.compiled.warnings.iter().any(|w| w.contains("were left out")), "{:?}", v.compiled.warnings);
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("left out")), "{:?}", v.compiled.warnings);
 
     let font = FontRef::new(&v.compiled.bytes).unwrap();
     let name = font.name().unwrap();
@@ -987,7 +1022,7 @@ fn cff2_incompatible_glyphs_block_the_export() {
     f.glyph_mut("a").unwrap().layers[1].shapes.push(rect(10.0));
     let var = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
     let err = compile_variable(&f, None, &Options::default(), &var).unwrap_err();
-    assert!(err.to_string().contains("not compatible"), "{err}");
+    assert!(err.to_string().contains("do not match"), "{err}");
 }
 
 /// A one-axis `CFF2` font of one curve glyph whose every coordinate varies over `regions`
@@ -1839,7 +1874,8 @@ fn a_curve_fades_along_the_other_axes_as_in_instances() {
     let mut f = two_masters();
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
     f.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
-    let master = |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: location.to_vec(), ..Master::default() };
+    let master =
+        |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(location.to_vec()), ..Master::default() };
     f.masters = Arc::new(vec![
         master("thin", [100.0, 0.0]),
         master("black", [900.0, 0.0]),

@@ -14,6 +14,7 @@ pub mod cu2qu_multi;
 pub mod curvature;
 pub mod expr;
 pub mod fit;
+pub mod joint;
 pub mod line_crossings;
 pub mod parallel;
 pub mod qu2cu;

@@ -492,7 +492,7 @@ impl Designspace {
     /// Checks that a location has one usable value per axis.
     fn check_location(&self, values: &[f64]) -> Result<(), InterpError> {
         if values.len() != self.axes.len() {
-            return Err(InterpError::BadNumber { what: format!("a location with {} values for {} axes", values.len(), self.axes.len()) });
+            return Err(InterpError::BadNumber { what: format!("a location (values: {}, axes: {})", values.len(), self.axes.len()) });
         }
         for (v, a) in values.iter().zip(&self.axes) {
             usable(*v, || format!("the {} coordinate {v}", a.name))?;
@@ -904,7 +904,7 @@ fn axis_info(
         let repair = if stated {
             "make the design values all rise or all fall in its Axis Mappings"
         } else {
-            "correct the Axis Location or the class of the master or style there, or set the font's Axis Mappings"
+            "correct the Axis Location or the class of the master or instance there, or set the font's Axis Mappings"
         };
         let message = format!(
             "the mapping of the {name} axis turns back: {} stands for {}, but {} for {}; {repair}",

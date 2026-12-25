@@ -27,10 +27,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{Point, Rect, Shape as _};
-use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_glyphdata::{Category, GlyphData};
 use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Layer, Shape};
 
-use crate::compose::is_mark;
+use crate::compose::{category_of, is_mark};
 use crate::default_anchors::{PLACED, default_anchor_names, default_anchors, usual_place};
 use crate::metrics::changed_glyphs;
 use crate::propagate::{effective_anchors_with, upright_anchors};
@@ -236,17 +236,25 @@ fn over_an_earlier(font: &Font, layer: &Layer, at: usize) -> bool {
 
 /// Whether the component `at` of `layer` stands where a person or the font put it, no anchor holding it: one alignment
 /// leaves alone, a mark without a place that was moved from the baseline, or one that lies over its letter although it
-/// only follows the advance. One that alignment put beside its letter for want of an anchor was placed by nobody.
+/// only follows the advance. One that alignment put beside its letter for want of an anchor was placed by nobody, and so
+/// was a mark without an anchor that still lies at the origin, where adding it put it.
 pub fn placed(font: &Font, glyph: &Glyph, layer: &Layer, at: usize, cache: &mut AnchorCache) -> bool {
     placed_among(font, glyph, layer, &[at], cache).contains(&at)
 }
 
 /// Those of the components `shapes` of `layer` that are [`placed`]. The layer is laid out once for all of them.
 pub fn placed_among(font: &Font, glyph: &Glyph, layer: &Layer, shapes: &[usize], cache: &mut AnchorCache) -> Vec<usize> {
-    let aligned: HashSet<usize> = align::aligned_components(font, layer).into_iter().map(|(at, _)| at).collect();
-    if !shapes.iter().any(|at| aligned.contains(at)) {
+    let aligned: HashSet<usize> = align::aligned_components(font, cache.data(), glyph, layer).into_iter().map(|(at, _)| at).collect();
+    let released = align::released_components(font, cache.data(), glyph, layer);
+    if !shapes.iter().any(|at| aligned.contains(at) || released.contains(at)) {
         return shapes.to_vec();
     }
+    // A mark that alignment lets go stands where it was added until somebody moves it.
+    let is_let_go = |at: usize| {
+        let Some(Shape::Component(c)) = layer.shapes.get(at).filter(|_| released.contains(&at)) else { return false };
+        category_of(font, cache.data(), &c.glyph) == Some(Category::Mark)
+    };
+    let let_go: HashSet<usize> = shapes.iter().copied().filter(|at| is_let_go(*at)).collect();
     let now = align::layer_alignment(font, glyph, layer, cache).unwrap_or_default();
     let (unattached, attached): (HashSet<usize>, HashSet<usize>) =
         (now.unattached.into_iter().collect(), now.attachments.iter().map(|a| a.shape).collect());
@@ -255,8 +263,15 @@ pub fn placed_among(font: &Font, glyph: &Glyph, layer: &Layer, shapes: &[usize],
         let [.., y] = c.affine().as_coeffs();
         y != 0.0
     };
+    let off_the_left_edge = |at: usize| {
+        let Some(Shape::Component(c)) = layer.shapes.get(at) else { return false };
+        let [.., x, _] = c.affine().as_coeffs();
+        x != 0.0
+    };
     let is_placed = |at: &usize| {
-        if !aligned.contains(at) {
+        if let_go.contains(at) {
+            off_the_baseline(*at) || (off_the_left_edge(*at) && over_an_earlier(font, layer, *at))
+        } else if !aligned.contains(at) {
             true
         } else if unattached.contains(at) {
             off_the_baseline(*at)
@@ -333,7 +348,7 @@ struct Letters<'f> {
 
 impl<'f> Letters<'f> {
     fn new(pairs: &'f Pairs<'_>, data: &'f GlyphData, name: &'f str) -> Self {
-        Self { font: pairs.font, data, pairs: pairs.all(), name, said: HashMap::new(), sides: HashMap::new(), cache: AnchorCache::new() }
+        Self { font: pairs.font, data, pairs: pairs.all(), name, said: HashMap::new(), sides: HashMap::new(), cache: AnchorCache::new(data) }
     }
 
     /// What the letters have beside `part`, in the order of the names.
@@ -467,7 +482,7 @@ fn plans(pairs: &Pairs, data: &GlyphData, name: &str, parts: &[String], marks: &
             _ if held => Plan::Anchors,
             _ => {
                 let itself = font.glyph(name).filter(|_| first);
-                let mut at = itself.and_then(|g| said_in(font, g, base, part, side.as_deref(), &mut AnchorCache::new())).map(Plan::At);
+                let mut at = itself.and_then(|g| said_in(font, g, base, part, side.as_deref(), &mut AnchorCache::new(data))).map(Plan::At);
                 if at.is_none() && first && lacks {
                     at = letters.by_other_marks(base, part).map(Plan::At);
                 }
@@ -528,7 +543,7 @@ pub(crate) fn as_in_other_letters(
     if plans.iter().all(|plan| matches!(plan, Plan::Anchors)) {
         return Ok(glyph);
     }
-    let mut cache = AnchorCache::new();
+    let mut cache = AnchorCache::new(data);
     for master in font.masters.iter() {
         let Some(built) = glyph.layer(&master.id).filter(|l| l.shapes.len() == parts.len()).cloned() else { continue };
         // The bases alone, since a mark without an attaching anchor counts as one more base.
@@ -619,12 +634,15 @@ pub fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[S
     };
     let turned: Vec<&String> = given.iter().filter(at_side).collect();
     let users = ComponentIndex::new(font).dependents(given.iter().map(String::as_str));
-    let (mut before, mut after) = (AnchorCache::new(), AnchorCache::new());
+    let (mut before, mut after) = (AnchorCache::new(data), AnchorCache::new(data));
+    // What a gap between two letters does is no move: it stays.
+    let mut gaps = align::Before::new(font);
     users.iter().filter(|user| *user != name).filter_map(|user| font.glyph(user)).any(|glyph| {
         glyph.layers.iter().filter(|l| l.shapes.len() <= MAX_LAYER_COMPONENTS).any(|layer| {
-            let Ok(Some(new)) = align::align_layer_cached(next, glyph, layer, &mut after) else { return false };
+            let Ok(Some(new)) = align::align_layer_after(&mut gaps, next, glyph, layer, &mut after) else { return false };
             let moved = |i: &usize| layer.shapes.get(*i) != new.shapes.get(*i);
-            let stated = align::align_layer_cached(font, glyph, layer, &mut before).ok().flatten().is_some_and(|l| l.shapes != layer.shapes);
+            let stated =
+                align::align_layer_after(&mut gaps, font, glyph, layer, &mut before).ok().flatten().is_some_and(|l| l.shapes != layer.shapes);
             let sideways = layer.shapes.iter().any(|s| matches!(s, Shape::Component(c) if turned.contains(&&c.glyph)));
             (0..layer.shapes.len()).filter(moved).any(|i| placed(font, glyph, layer, i, &mut before))
                 || ((stated || sideways) && layer.shapes != new.shapes)

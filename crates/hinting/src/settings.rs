@@ -428,7 +428,7 @@ pub fn family_tt_zones(font: &Font) -> Result<Vec<TtZone>, HintingError> {
 pub fn derived_tt_zones(font: &Font, master: &Master) -> Vec<TtZone> {
     let mut out: Vec<TtZone> = Vec::new();
     let mut taken = HashSet::new();
-    for (def, v) in font.metrics.iter().zip(master.metric_values.iter()) {
+    for (def, v) in font.metrics.with(&master.metric_values) {
         if def.kind == metric::ITALIC_ANGLE || v.over == 0.0 {
             continue;
         }
@@ -447,7 +447,7 @@ pub fn derived_tt_zones(font: &Font, master: &Master) -> Vec<TtZone> {
 pub fn derived_tt_stems(font: &Font, master: &Master) -> Vec<TtStem> {
     let mut out: Vec<TtStem> = Vec::new();
     let mut taken = HashSet::new();
-    for (i, (def, size)) in font.stems.iter().zip(master.stem_values.iter()).enumerate() {
+    for (i, (def, size)) in font.stems.iter().zip(master.stem_values.in_order(&font.stems).iter()).enumerate() {
         let base = if def.name.is_empty() { format!("stem {}", i + 1) } else { def.name.clone() };
         let name = unique(&mut taken, base);
         out.push(TtStem { name, horizontal: def.horizontal, size: *size, filter: def.filter.clone(), ..TtStem::default() });
@@ -497,7 +497,7 @@ fn tt_definitions(font: &Font, m: &Master, main: &str) -> Result<(Vec<TtZone>, V
             Some(v) => read_tt_zones(v)?,
             None => {
                 // Checked before the names are made: the main master is not checked by `read`.
-                let count = font.metrics.iter().zip(m.metric_values.iter()).filter(|(d, v)| d.kind != metric::ITALIC_ANGLE && v.over != 0.0).count();
+                let count = font.metrics.with(&m.metric_values).filter(|(d, v)| d.kind != metric::ITALIC_ANGLE && v.over != 0.0).count();
                 if count.saturating_add(m.zones.len()) > MAX_SOURCE_ZONES {
                     return Err(HintingError::LimitExceeded { what: "alignment zones in a master", limit: MAX_SOURCE_ZONES });
                 }
@@ -889,11 +889,11 @@ mod tests {
     #[test]
     fn tt_stems_default_to_the_standard_stems() {
         let mut font = Font::new("T");
-        Arc::make_mut(&mut font.stems).extend([
+        font.stems.edit().extend([
             StemDef { name: "hStem".into(), horizontal: true, ..StemDef::default() },
             StemDef { name: String::new(), horizontal: false, ..StemDef::default() },
         ]);
-        master_mut(&mut font, 0).stem_values = vec![20.0, 80.0];
+        master_mut(&mut font, 0).stem_values = glyphcraft_model::Keyed::as_read(vec![20.0, 80.0]);
         let s = HintSettings::for_master(&font, "m01").unwrap();
         assert_eq!((s.stems_h.as_slice(), s.stems_v.as_slice()), ([20.0].as_slice(), [80.0].as_slice()));
         let stems: Vec<(&str, bool, f64)> = s.tt_stems.iter().map(|t| (t.name.as_str(), t.horizontal, t.size)).collect();
@@ -984,7 +984,7 @@ mod tests {
         masters[0].location = PerAxis::as_read(vec![100.0, 0.0]);
         masters[1].location = PerAxis::as_read(vec![200.0, 0.0]);
         for (id, location) in [("m03", vec![200.0, 1.0]), ("m04", vec![100.0, 1.0])] {
-            masters.push(Master { id: id.into(), name: id.into(), location, ..masters[0].clone() });
+            masters.push(Master { id: id.into(), name: id.into(), location: PerAxis::as_read(location), ..masters[0].clone() });
         }
         font
     }

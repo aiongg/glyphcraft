@@ -203,11 +203,11 @@ impl TtInstruction {
         if let (Some(v), Some(old)) = (&self.source, &old)
             && old.same_as(self)
         {
-            return Hint { family, value: v.clone() };
+            return Hint::new(family, v.clone());
         }
         let mut d = self.source.as_ref().and_then(|v| v.as_dict().cloned()).unwrap_or_default();
         self.write(&mut d, old.as_ref(), syntax, order);
-        Hint { family, value: Value::Dict(d) }
+        Hint::new(family, Value::Dict(d))
     }
 
     fn write(&self, d: &mut Dict, old: Option<&TtInstruction>, syntax: Syntax, order: &NodeOrder) {
@@ -640,7 +640,7 @@ mod tests {
 
     fn hints(text: &str) -> Vec<Hint> {
         let v = openstep::parse_value(text).unwrap();
-        v.as_array().unwrap().items.iter().map(|value| Hint { family: Family::Glyphs, value: value.clone() }).collect()
+        v.as_array().unwrap().items.iter().map(|value| Hint::new(Family::Glyphs, value.clone())).collect()
     }
 
     fn text(v: &Value) -> String {

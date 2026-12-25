@@ -14,7 +14,7 @@ use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, v
 use glyphcraft_interp::places::Places;
 use glyphcraft_interp::reach;
 use glyphcraft_interp::sources::set_inactive;
-use glyphcraft_model::axes::design_value;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
 use serde_json::{Map, Value, json};
@@ -111,10 +111,10 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "font.master.remove",
-            "Remove Master",
+            "Delete Master",
             [],
             None,
-            "{masters: [id|name|index]} delete the masters with their layers in every glyph and their kerning; the last master is refused. Parameters that name a removed master and components pinned to one are kept and listed. An axis the masters left do not reach to the end of ends at the last of them: mapping points beyond it go, and the static instances that lie beyond it now stay in the list but are switched off for export. `axes` has the new ends in user coordinates (one value where a single place is left), `off` the instances switched off, `start` the master the font starts from where that is another one, and `warnings` says it in words → {removed: [id], axes: [{axis: tag, minimum?: number, maximum?: number}], off: [{index, name}], start: id|null, warnings: [string]}",
+            "{masters: [id|name|index]} delete the masters with their layers in every glyph and their kerning; the last master is refused. Parameters that name a deleted master and components pinned to one are kept and listed. An axis the masters left do not reach to the end of ends at the last of them: mapping points beyond it go, and the static instances that lie beyond it now stay in the list but are switched off for export. `axes` has the new ends in user coordinates (one value where a single place is left), `off` the instances switched off, `start` the master the font starts from where that is another one, and `warnings` says it in words → {removed: [id], axes: [{axis: tag, minimum?: number, maximum?: number}], off: [{index, name}], start: id|null, warnings: [string]}",
             has_doc,
             remove
         ),
@@ -183,7 +183,7 @@ fn stem_key(name: &str, i: usize) -> String {
 
 fn axes_json(font: &Font, m: &Master) -> Value {
     let mut out = Map::new();
-    for (i, a) in font.axes.iter().enumerate() {
+    for a in font.axes.iter() {
         out.insert(a.tag.clone(), json!(m.location.on(a.id).copied().unwrap_or(0.0)));
     }
     Value::Object(out)
@@ -219,17 +219,17 @@ fn display_colors(m: &Master) -> Value {
 
 fn master_json(font: &Font, i: usize, m: &Master) -> Value {
     let mut metrics = Map::new();
-    for (k, def) in font.metrics.iter().enumerate() {
-        let v = m.metric_values.get(k).copied().unwrap_or_default();
+    for def in font.metrics.iter() {
+        let v = m.metric_values.on(def.id).copied().unwrap_or_default();
         metrics.entry(metric_key(def)).or_insert_with(|| json!({"position": v.pos, "zone": v.over}));
     }
     let mut stems = Map::new();
     for (k, def) in font.stems.iter().enumerate() {
-        stems.entry(stem_key(&def.name, k)).or_insert_with(|| json!(m.stem_values.get(k).copied().unwrap_or(0.0)));
+        stems.entry(stem_key(&def.name, k)).or_insert_with(|| json!(m.stem_values.on(def.id).copied().unwrap_or(0.0)));
     }
     let mut numbers = Map::new();
-    for (k, def) in font.numbers.iter().enumerate() {
-        numbers.entry(def.name.clone()).or_insert_with(|| json!(m.number_values.get(k).copied().unwrap_or(0.0)));
+    for def in font.numbers.iter() {
+        numbers.entry(def.name.clone()).or_insert_with(|| json!(m.number_values.on(def.id).copied().unwrap_or(0.0)));
     }
     let params: Vec<Value> =
         m.params.0.iter().map(|prm| json!({"name": prm.name, "value": value::to_json(&prm.value), "disabled": prm.disabled})).collect();
@@ -345,7 +345,12 @@ fn finite_coordinate(p: &Params, what: &str, v: &Value) -> Result<f64> {
 fn read_axes(p: &Params, font: &Font) -> Result<Option<Vec<(usize, f64)>>> {
     let Some(obj) = p.opt_object("axes")? else { return Ok(None) };
     if obj.len() > font.axes.len() {
-        return Err(p.bad(format!("`axes` names {} axes; the font has {}", obj.len(), font.axes.len())));
+        return Err(p.bad(format!(
+            "`axes` names {} {axes}; the font has {}",
+            obj.len(),
+            font.axes.len(),
+            axes = glyphcraft_model::noun(obj.len(), "axis", "axes")
+        )));
     }
     let mut out = Vec::with_capacity(obj.len());
     for (tag, v) in obj {
@@ -469,10 +474,8 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
             }
             if let Some(metrics) = &metrics {
                 for e in metrics {
-                    if m.metric_values.len() <= e.index {
-                        m.metric_values.resize(e.index + 1, MetricValue::default());
-                    }
-                    if let Some(slot) = m.metric_values.get_mut(e.index) {
+                    let Some(def) = font.metrics.get(e.index) else { continue };
+                    if let Some(slot) = m.metric_values.entry(&font.metrics, def.id) {
                         if let Some(pos) = e.position {
                             slot.pos = pos;
                         }
@@ -483,13 +486,17 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
             for &(k, v) in stems.iter().flatten() {
-                put(&mut m.stem_values, k, v);
+                if let Some(def) = font.stems.get(k) {
+                    m.stem_values.put(&font.stems, def.id, v);
+                }
             }
             for &(k, v) in numbers.iter().flatten() {
-                put(&mut m.number_values, k, v);
+                if let Some(def) = font.numbers.get(k) {
+                    m.number_values.put(&font.numbers, def.id, v);
+                }
             }
         }
-        hints.follow(&p, font, &Some::<usize>, &Some::<usize>)?;
+        hints.follow(&p, font)?;
         Ok(warnings)
     })?;
     Ok(json!({"masters": ids, "warnings": warnings}))
@@ -591,9 +598,9 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         id: id.clone(),
         name: name.to_string(),
         location: font.axes.at(location),
-        metric_values: font.metrics.iter().map(|d| default_metric(font, d)).collect(),
-        stem_values: vec![0.0; font.stems.len()],
-        number_values: vec![0.0; font.numbers.len()],
+        metric_values: font.metrics.at(font.metrics.iter().map(|d| default_metric(font, d))),
+        stem_values: font.stems.at(vec![0.0; font.stems.len()]),
+        number_values: font.numbers.at(vec![0.0; font.numbers.len()]),
         ..Default::default()
     };
     let first_id = first.id.clone();
@@ -628,6 +635,7 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
         taken.insert(copy.clone());
         pairs.push((original, copy));
     }
+    let data = s.glyph_data()?;
     let (made, warnings) = s.edit("Duplicate Masters", |font| {
         let mut made = Vec::with_capacity(pairs.len());
         let mut warnings = Vec::new();
@@ -653,7 +661,7 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
                 return Err(p.bad(format!("`axes` places the copy of `{}` where master `{there}` is: give another place", label(font, original))));
             }
             made.push(json!({"index": at + 1, "id": copy, "of": original}));
-            warnings.extend(copy_layers(font, original, copy)?);
+            warnings.extend(copy_layers(font, &data, original, copy)?);
             warnings.extend(make_room(font, copy));
             copy_kerning(font, original, copy);
         }
@@ -697,10 +705,10 @@ fn label(font: &Font, id: &str) -> String {
 /// ids. An intermediate layer is not copied where the glyph has a source at the place of the copy
 /// ([`Places::crowded`]); returns what to tell the user about those. Components stay where the
 /// original has them.
-fn copy_layers(font: &mut Font, original: &str, copy: &str) -> Result<Option<String>> {
+fn copy_layers(font: &mut Font, data: &GlyphData, original: &str, copy: &str) -> Result<Option<String>> {
     let places = Places::of(font);
     let mut left: Vec<String> = Vec::new();
-    let mut copies = Copies::new(font, font);
+    let mut copies = Copies::new(font, font, data);
     for gi in 0..font.glyphs.len() {
         let has = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| l.master == original));
         if !has {
@@ -796,13 +804,13 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let indices = targets(&p, font, None)?;
     if indices.len() >= font.masters.len() {
-        return Err(p.bad("a font needs at least one master: the last master cannot be removed"));
+        return Err(p.bad("a font needs at least one master: the last master cannot be deleted"));
     }
     let gone: Vec<&Master> = indices.iter().filter_map(|i| font.masters.get(*i)).collect();
     let ids: BTreeSet<String> = gone.iter().map(|m| m.id.clone()).collect();
     let mut warnings = super::master_refs::naming_removed(font, &gone);
     let ordered: Vec<String> = gone.iter().map(|m| m.id.clone()).collect();
-    let reach = s.edit("Remove Master", |font| {
+    let reach = s.edit("Delete Master", |font| {
         let before = font.clone();
         let hints = HintLists::of(font);
         glyphcraft_io_ufo::designspace::release_masters(font, &ids);

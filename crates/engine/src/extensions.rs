@@ -1178,12 +1178,7 @@ mod module_checks {
                 if scopes.is_some_and(|s| !s.contains(&row_scope(manifest.scope))) {
                     continue;
                 }
-                let by_default = profile.checks.iter().any(|c| match manifest.scope {
-                    Scope::Layer => c.scope == CheckScope::Layer,
-                    Scope::Source => c.scope.row_scope() == CheckScope::Layer.row_scope(),
-                    Scope::Binary => c.scope == CheckScope::Binary,
-                    Scope::Family => c.scope == CheckScope::Family,
-                });
+                let by_default = profile.checks.iter().any(|c| c.scope.row_scope() == row_scope(manifest.scope));
                 let own = format!("{MODULE_CHECK_PREFIX}{}.", manifest.id);
                 let wanted = if manifest.checks.is_empty() {
                     // The names are not known before the module runs.
@@ -1248,7 +1243,7 @@ mod module_checks {
                 if m.plugin.manifest().scope != Scope::Layer || state.errors.contains_key(m.plugin.id()) {
                     continue;
                 }
-                let input = LayerInput::from_layer(font, glyph, layer).and_then(|input| input.to_json()).map_err(|e| e.to_string());
+                let input = LayerInput::of_outline(font, glyph, layer).and_then(|input| input.to_json()).map_err(|e| e.to_string());
                 let found = state.call(m, input, || format!("glyph {}, layer {}", glyph.name, layer.id));
                 for f in found {
                     let at = Location { glyph: glyph.name.clone(), layer: layer.id.clone(), point: f.position, ..Location::default() };

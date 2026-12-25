@@ -165,7 +165,10 @@ fn step_through(s: &mut Session, p: &Value, redoing: bool) -> Result<Value> {
         return Err(EngineError::Disabled(id.into(), format!("nothing to {list}")));
     }
     if kept < n {
-        return Err(EngineError::Disabled(id.into(), format!("only {kept} {list} steps are kept, not {n}")));
+        return Err(EngineError::Disabled(
+            id.into(),
+            format!("only {kept} {list} {steps} kept, not {n}", steps = glyphcraft_model::noun(kept, "step is", "steps are")),
+        ));
     }
     let labels = travel(doc, n, redoing);
     let mut out = serde_json::Map::new();

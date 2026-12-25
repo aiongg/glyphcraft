@@ -223,7 +223,7 @@ impl OutputRequest {
         }
         if (variable || masters) && self.no_compatibility_check {
             return Err(EngineError::Unsupported(
-                "`checkCompatibility: false` with a variable or interpolatable format: such fonts cannot be built from incompatible glyphs".into(),
+                "`checkCompatibility: false` with a variable or interpolatable format: such fonts cannot be built from glyphs whose masters do not match".into(),
             ));
         }
         if collection && rewrites {
@@ -375,11 +375,14 @@ fn with_lines_repaired(font: &Font, warnings: &mut Vec<String>) -> Result<Font> 
     let Some((repaired, repairs)) = glyphcraft_interp::repair::lines_to_curves(font, &designspace) else { return Ok(font.clone()) };
     warnings.extend(repairs.iter().take(MAX_REPAIR_NOTES).map(|r| r.describe(font)));
     if repairs.len() > MAX_REPAIR_NOTES {
-        warnings.push(format!("lines of {} more shapes became curves, as other layers have them", repairs.len() - MAX_REPAIR_NOTES));
+        warnings.push(format!(
+            "lines of {} {shapes} became curves, as other layers have them",
+            repairs.len() - MAX_REPAIR_NOTES,
+            shapes = glyphcraft_model::noun(repairs.len() - MAX_REPAIR_NOTES, "more shape", "more shapes")
+        ));
     }
-    let (repaired, hints) =
-        glyphcraft_hinting::remap_after_edit(font, repaired, glyphcraft_hinting::RemapMode::Edit, &glyphcraft_hinting::Renumbered::default())
-            .map_err(|e| EngineError::Internal(format!("moving the hints of the repaired glyphs: {e}")))?;
+    let (repaired, hints) = glyphcraft_hinting::remap_after_edit(font, repaired, &glyphcraft_hinting::Renumbered::default())
+        .map_err(|e| EngineError::Internal(format!("moving the hints of the repaired glyphs: {e}")))?;
     warnings.extend(hints.removed);
     Ok(repaired)
 }

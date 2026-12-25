@@ -771,13 +771,10 @@ fn write_made(p: &Params<'_>, made: Vec<Made>, extra: &Extras, log: &[String], r
         if read.contains(&place) {
             return Err(p.bad(format!("{} is a file the proof reads: choose another output", path.display())));
         }
-        if !seen.insert(place) {
+        if !seen.insert(file_io::output_key(path, false)) {
             return Err(p.bad(format!("two files would both be written to {}: give `outputDir` or distinct file names", path.display())));
         }
-        file_io::check_write(path)?;
-        if req.no_clobber && glyphcraft_format::output::exists(path) {
-            return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
-        }
+        file_io::check_output(path, req)?;
     }
     let write = |path: &Path, bytes: &[u8]| -> Result<()> {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
@@ -785,22 +782,25 @@ fn write_made(p: &Params<'_>, made: Vec<Made>, extra: &Extras, log: &[String], r
         }
         file_io::write_output(path, bytes, req)
     };
-    if let Some(path) = &extra.error_log {
-        let mut text = log.join("\n");
-        if !text.is_empty() {
-            text.push('\n');
+    let proofs = file_io::write_together(|| {
+        if let Some(path) = &extra.error_log {
+            let mut text = log.join("\n");
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            write(path, text.as_bytes())?;
         }
-        write(path, text.as_bytes())?;
-    }
-    let mut proofs = Vec::with_capacity(made.len());
-    for m in made {
-        let mut written = Vec::with_capacity(m.files.len());
-        for (path, bytes) in &m.files {
-            write(path, bytes)?;
-            written.push(path.display().to_string());
+        let mut proofs = Vec::with_capacity(made.len());
+        for m in &made {
+            let mut written = Vec::with_capacity(m.files.len());
+            for (path, bytes) in &m.files {
+                write(path, bytes)?;
+                written.push(path.display().to_string());
+            }
+            proofs.push(json!({ "font": m.font, "format": m.format, "layout": m.layout, "pages": m.pages, "files": written }));
         }
-        proofs.push(json!({ "font": m.font, "format": m.format, "layout": m.layout, "pages": m.pages, "files": written }));
-    }
+        Ok(proofs)
+    })?;
     let mut result = json!({ "proofs": proofs });
     if let (Some(path), Value::Object(m)) = (&extra.error_log, &mut result) {
         m.insert("errorLog".into(), json!(path.display().to_string()));

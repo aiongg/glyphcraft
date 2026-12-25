@@ -78,7 +78,7 @@ fn uses(font: &Font, key: &str) -> bool {
             "note" => !font.note.is_empty(),
             "versionMajor" => font.version_major != 0,
             "versionMinor" => font.version_minor != 0,
-            "ascender" | "capHeight" | "xHeight" | "descender" | "italicAngle" => m.metric_values.iter().any(|v| v.pos != 0.0),
+            "ascender" | "capHeight" | "xHeight" | "descender" | "italicAngle" => m.metric_values.values().any(|v| v.pos != 0.0),
             _ => false,
         }
 }
@@ -473,7 +473,7 @@ fn guidelines_with_values_the_format_does_not_allow_are_guides() {
     ]);
     let (files, text) = ufo(&format!("<key>guidelines</key>{list}"));
     let (mut font, warnings) = read_reporting(&files).unwrap();
-    for part in ["identifiers that are repeated", "colours that are not", "angles that are not"] {
+    for part in ["identifiers that are repeated", "colors that are not", "angles that are not"] {
         assert!(warnings.iter().any(|w| w.starts_with("fontinfo.plist has guidelines") && w.contains(part)), "{part}: {warnings:?}");
     }
     let guides = &font.masters[0].guides;

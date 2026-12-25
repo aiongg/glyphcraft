@@ -2,13 +2,25 @@
 //! sideways, the kerning parameter readers, path parameter checks, finding an open document,
 //! the composites of an imported font and the clock.
 
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+
+use glyphcraft_geom::Affine;
+pub(crate) use glyphcraft_hinting::shape_refs::{hint_shapes, move_hint_origin, move_hint_shapes as remap_hint};
+use glyphcraft_hinting::{Renumbered, metric_place};
+use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::guide_data::{Link, MetricLine, line_links, links};
 use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
-use glyphcraft_model::plist::{Num, Number, Str, Value as Plist};
-use glyphcraft_model::{Font, Guide, Hint, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_model::{
+    Font, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Master, Path, RawShape, Renamed, Shape, ShapeId, Transform,
+    hint_place,
+};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::metrics_source;
 
 use super::common::in_range;
+use super::selections::{Said, said};
 use crate::params::Params;
 use crate::{Result, Session};
 
@@ -18,46 +30,10 @@ use crate::{Result, Session};
 /// Also the most components decomposing one layer may visit, nested ones included.
 pub(crate) const MAX_LAYER_SHAPES: usize = 65_535;
 
-/// The hint keys that hold node references: `(path, node)`, or `(path, node, path, node)` for an
-/// intersection.
-const NODE_REF_KEYS: [&str; 4] = ["origin", "target", "other1", "other2"];
-
-/// Where the shape indices sit in a node reference of `len` numbers.
-fn shape_slots(len: usize) -> &'static [usize] {
-    match len {
-        2 => &[0],
-        4 => &[0, 2],
-        _ => &[],
-    }
-}
-
-/// The numbers of a node reference: a list (format version 3) or a `{a, b}` string (version 2).
-fn ref_numbers(v: &Plist) -> Option<Vec<usize>> {
-    let index = |f: f64| (f.is_finite() && f >= 0.0 && f.fract() == 0.0 && f <= f64::from(u32::MAX)).then_some(f as usize);
-    match v {
-        Plist::Array(a) if a.items.len() <= 4 => a.items.iter().map(|i| i.as_num().map(Num::as_f64).and_then(index)).collect(),
-        Plist::String(s) => {
-            let inner = s.as_str().trim().strip_prefix('{')?.strip_suffix('}')?;
-            let parts: Vec<&str> = inner.split(',').collect();
-            if parts.len() > 4 {
-                return None;
-            }
-            parts.iter().map(|p| p.trim().parse::<f64>().ok().and_then(index)).collect()
-        }
-        _ => None,
-    }
-}
-
-/// The shape indices `hint` points at.
-pub(crate) fn hint_shapes(hint: &Hint) -> Vec<usize> {
-    let Some(d) = hint.value.as_dict() else { return Vec::new() };
-    let mut out = Vec::new();
-    for key in NODE_REF_KEYS {
-        if let Some(nums) = d.get(key).and_then(ref_numbers) {
-            out.extend(shape_slots(nums.len()).iter().filter_map(|&i| nums.get(i).copied()));
-        }
-    }
-    out
+/// Whether the node references of `hint`, which is on the layer side with `shapes`, count the paths alone, as those of PostScript hints
+/// and TrueType instructions do.
+fn counts_paths(hint: &Hint, shapes: &[Shape]) -> bool {
+    !glyphcraft_model::corner::is_corner(hint) && !glyphcraft_model::attach::is_attachment(hint) && glyphcraft_hinting::follows_nodes(hint, shapes)
 }
 
 /// The shapes of `shapes` (a layer side) that the node references of `hint` point at. PostScript
@@ -65,144 +41,236 @@ pub(crate) fn hint_shapes(hint: &Hint) -> Vec<usize> {
 /// indices; a reference past the paths comes back as `usize::MAX`.
 pub(crate) fn hint_shapes_on(hint: &Hint, shapes: &[Shape]) -> Vec<usize> {
     let refs = hint_shapes(hint);
-    if glyphcraft_model::corner::is_corner(hint) || glyphcraft_model::attach::is_attachment(hint) || !glyphcraft_hinting::follows_nodes(hint, shapes)
-    {
+    if !counts_paths(hint, shapes) {
         return refs;
     }
     let slots: Vec<usize> = shapes.iter().enumerate().filter(|(_, sh)| matches!(sh, Shape::Path(_))).map(|(i, _)| i).collect();
     refs.into_iter().map(|p| slots.get(p).copied().unwrap_or(usize::MAX)).collect()
 }
 
-/// `hint` with each shape index it points at replaced by what `map` gives; `None` when `map`
-/// drops one of them. A hint without node references comes back unchanged.
-pub(crate) fn remap_hint(hint: &Hint, map: &impl Fn(usize) -> Option<usize>) -> Option<Hint> {
-    let mut out = hint.clone();
-    let Plist::Dict(d) = &mut out.value else { return Some(out) };
-    for key in NODE_REF_KEYS {
-        let Some(v) = d.get_mut(key) else { continue };
-        let Some(nums) = ref_numbers(v) else { continue };
-        let mut new = nums.clone();
-        for &slot in shape_slots(nums.len()) {
-            if let Some(n) = new.get_mut(slot) {
-                *n = map(*n)?;
-            }
-        }
-        if new != nums {
-            write_ref(v, &nums, &new);
+/// A file an edit takes parts of.
+pub(crate) struct Source<'f> {
+    pub file: &'f Font,
+    /// The ids its masters have there, by those they have in the document. Empty when they are the same in both.
+    pub masters: HashMap<String, String>,
+    /// Whether the edit takes the lists of the masters as well.
+    pub with_masters: bool,
+}
+
+impl Source<'_> {
+    /// The id in the file of the master or layer that has the id `id` in the document; `None` when the file has that id for another one.
+    fn id<'a>(&'a self, id: &'a str) -> Option<&'a str> {
+        match self.masters.get(id) {
+            Some(there) => Some(there.as_str()),
+            None => (self.masters.is_empty() || !self.file.masters.iter().any(|master| master.id == id)).then_some(id),
         }
     }
-    Some(out)
 }
 
-/// `hint` with its `origin`, a path and a node, replaced by what `map` gives; `None` when it has
-/// no such origin, or when `map` drops it.
-pub(crate) fn move_hint_origin(hint: &Hint, map: &impl Fn(usize, usize) -> Option<(usize, usize)>) -> Option<Hint> {
-    let mut out = hint.clone();
-    let Plist::Dict(d) = &mut out.value else { return None };
-    let v = d.get_mut("origin")?;
-    let old = ref_numbers(v)?;
-    let &[shape, node] = old.as_slice() else { return None };
-    let (shape, node) = map(shape, node)?;
-    write_ref(v, &old, &[shape, node]);
-    Some(out)
+/// Which shapes of two lists are the same at the same index, and which of their paths where only those are counted.
+struct Alike {
+    shapes: Vec<bool>,
+    paths: Vec<bool>,
 }
 
-/// Keeps the hints of `side` of `layer` (glyph `glyph`) on their nodes after an edit that replaced
-/// some shapes of that side by others and kept the rest as they were. `before` is the layer before
-/// the edit; `layer` still holds the side's hints as they were. `map` gives the new index of each
-/// old shape, `None` for a replaced one. Hints that `glyphcraft_hinting` follows go through
-/// [`glyphcraft_hinting::renumber_side`]: on a replaced path a PostScript end becomes a number, and
-/// a TrueType instruction or corner component is removed and reported in `report`. Other hints
-/// get their shape indices renumbered, and are dropped when their shape was replaced.
-pub(crate) fn renumber_hints(
-    before: &Layer,
-    layer: &mut Layer,
-    side: LayerSide,
-    glyph: &str,
-    map: &impl Fn(usize) -> Option<usize>,
-    report: &mut glyphcraft_hinting::RemapReport,
-) {
-    let was = before.parts(side).shapes;
-    let hints = match side {
-        LayerSide::Foreground => &before.info.hints,
-        LayerSide::Background => match before.info.background.as_ref() {
-            Some(b) => &b.hints,
-            None => return,
-        },
+impl Alike {
+    fn of(a: &[Shape], b: &[Shape]) -> Alike {
+        fn paths(shapes: &[Shape]) -> impl Iterator<Item = &Path> {
+            shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None })
+        }
+        Alike { shapes: a.iter().zip(b).map(|(a, b)| a == b).collect(), paths: paths(a).zip(paths(b)).map(|(a, b)| a == b).collect() }
+    }
+
+    /// Whether everything `hint`, which is on the side with `shapes`, names is the same.
+    fn has_all_of(&self, hint: &Hint, shapes: &[Shape]) -> bool {
+        let named = hint_shapes(hint);
+        if named.is_empty() {
+            // It names nothing, or in a form that is not read here.
+            return self.shapes.len() == shapes.len() && self.shapes.iter().all(|same| *same);
+        }
+        let list = if counts_paths(hint, shapes) { &self.paths } else { &self.shapes };
+        named.iter().all(|at| list.get(*at) == Some(&true))
+    }
+}
+
+fn hints_of(layer: &Layer, side: LayerSide) -> &[Hint] {
+    match side {
+        LayerSide::Foreground => &layer.info.hints,
+        LayerSide::Background => layer.info.background.as_ref().map(|b| b.hints.as_slice()).unwrap_or_default(),
+    }
+}
+
+/// The hints and guides of a layer side, by index, that say in the document's drawing what they say in the file's: those that are the
+/// same there and name shapes that are.
+fn right_in_both(layer: &Layer, there: &Layer, side: LayerSide, alike: &Alike) -> (Vec<usize>, Vec<usize>) {
+    let (parts, theirs) = (layer.parts(side), hints_of(there, side));
+    let mut hints = Vec::new();
+    if theirs.len() <= MAX_LAYER_HINTS {
+        // Both lists mostly have one order: look for each from where the one before it was.
+        let mut from = 0;
+        for (k, hint) in hints_of(layer, side).iter().enumerate().take(MAX_LAYER_HINTS) {
+            let found = theirs.iter().enumerate().cycle().skip(from).take(theirs.len()).find(|(_, other)| *other == hint);
+            let Some((at, _)) = found else { continue };
+            from = at + 1;
+            if alike.has_all_of(hint, parts.shapes) {
+                hints.push(k);
+            }
+        }
+    }
+    let linked: HashSet<Vec<Link>> = there.parts(side).guides.iter().map(links).filter(|links| !links.is_empty()).collect();
+    let is_right = |guide: &Guide| {
+        let links = links(guide);
+        linked.contains(&links) && links.iter().all(|link| link.glyph.is_some() || alike.shapes.get(link.shape) == Some(&true))
     };
-    if hints.is_empty() {
+    let guides = parts.guides.iter().enumerate().filter(|(_, guide)| is_right(guide)).map(|(k, _)| k).collect();
+    (hints, guides)
+}
+
+/// Gives the global guides a master has from a file the ids of those it `had`, so that their links follow the nodes. A program that
+/// doesn't know the links leaves them as they are; where the file has others than the document they are right as they are, and all
+/// guides are new.
+fn recognize_guides(had: &[Guide], guides: &mut [Guide]) {
+    if had == guides {
+        guides.iter_mut().zip(had).for_each(|(guide, was)| guide.id = was.id);
         return;
     }
-    let kept: Vec<Hint> =
-        hints.iter().filter_map(|h| if glyphcraft_hinting::follows_nodes(h, was) { Some(h.clone()) } else { remap_hint(h, map) }).collect();
-    // The new path index of each new shape, then of each old path.
-    let mut count = 0usize;
-    let new_paths: Vec<Option<usize>> = layer
-        .parts(side)
-        .shapes
-        .iter()
-        .map(|sh| {
-            matches!(sh, Shape::Path(_)).then(|| {
-                count += 1;
-                count - 1
-            })
-        })
-        .collect();
-    let paths: Vec<Option<usize>> = was
-        .iter()
-        .enumerate()
-        .filter(|(_, sh)| matches!(sh, Shape::Path(_)))
-        .map(|(i, _)| map(i).and_then(|j| new_paths.get(j).copied().flatten()))
-        .collect();
-    let set = |l: &mut Layer, hints: Vec<Hint>| match side {
-        LayerSide::Foreground => l.info.hints = hints,
-        LayerSide::Background => {
-            if let Some(b) = l.info.background.as_mut() {
-                b.hints = hints;
-            }
+    let mut known: HashMap<Vec<Link>, VecDeque<ShapeId>> = HashMap::new();
+    for guide in had {
+        known.entry(links(guide)).or_default().push_back(guide.id);
+    }
+    known.remove(&Vec::new());
+    let named: Vec<Vec<Link>> = guides.iter().map(links).collect();
+    if named.iter().any(|links| !links.is_empty() && !known.contains_key(links)) {
+        return;
+    }
+    for (guide, links) in guides.iter_mut().zip(&named) {
+        if let Some(id) = known.get_mut(links).and_then(VecDeque::pop_front) {
+            guide.id = id;
         }
-    };
-    // `renumber_side` reads the hints as both layers hold them.
-    let adjusted;
-    let before = if kept == *hints {
-        before
-    } else {
-        let mut b = before.clone();
-        set(layer, kept.clone());
-        set(&mut b, kept);
-        adjusted = b;
-        &adjusted
-    };
-    if let Some(out) = glyphcraft_hinting::renumber_side(before, layer, side, glyph, &paths, report) {
-        *layer = out;
     }
 }
 
-/// Writes `new` into the node reference `v`, which held `old`, in its own syntax.
-fn write_ref(v: &mut Plist, old: &[usize], new: &[usize]) {
-    let int = |n: usize| Plist::Number(Number::int(i64::try_from(n).unwrap_or(i64::MAX)));
-    match v {
-        Plist::Array(a) => {
-            for ((slot, &was), &now) in a.items.iter_mut().zip(old).zip(new) {
-                if was != now {
-                    *slot = int(now);
+/// Says in `done` what of `next`, which takes parts of `source` into `old`, names nodes by the numbers of that file. One rule for each
+/// hint, guide, link and stored selection by itself: a number is right where the file has it in the same thing, and the drawing has the
+/// shape it names from there.
+///
+/// - The hints and the guides of a layer for which that holds are new, so that they stand as they are. The others follow their nodes.
+/// - What lies outside of the layers follows its nodes too, since the program that wrote the file may not know it, and stands where
+///   that holds and its node is gone ([`InFile`](glyphcraft_hinting::InFile)).
+/// - The stored selections of a glyph and the links of a master's metric lines come from the file as a whole. Where they say something
+///   else than in `old`, the program that wrote the file knows them, and they stand. So do the global guides ([`recognize_guides`]).
+///
+/// `renames` are the glyphs that `next` renames.
+pub(crate) fn note_lists_of_file(old: &Font, next: &mut Font, source: &Source<'_>, renames: &[Renamed], done: &mut Renumbered) {
+    const SIDES: [LayerSide; 2] = [LayerSide::Foreground, LayerSide::Background];
+    fn master<'f>(font: &'f Font, id: &str) -> Option<&'f Master> {
+        font.masters.iter().find(|master| master.id == id)
+    }
+    done.set_renames(renames);
+    let of_masters = next.masters.iter().flat_map(|one| {
+        let of_lines = line_links(one).into_iter().map(|(_, link)| link);
+        one.guides.iter().flat_map(links).chain(of_lines).collect::<Vec<Link>>()
+    });
+    let linked: HashSet<String> = of_masters.filter_map(|link| link.glyph).collect();
+    // By glyph and layer, both by index, the side and its hints and guides.
+    let mut right: Vec<(usize, usize, LayerSide, (Vec<usize>, Vec<usize>))> = Vec::new();
+    for (i, glyph) in next.glyphs.as_arcs().iter().enumerate() {
+        let Some(was) = glyphcraft_hinting::changed_from(old, i, glyph, done) else { continue };
+        let there = source.file.glyph(&glyph.name);
+        let stored = said(glyph);
+        if stored != said(was) {
+            done.put_back(&glyph.name, "");
+        } else if !stored.is_empty()
+            && let Some(there) = there
+        {
+            let theirs = said(there);
+            let by_name: HashMap<&str, &Said> = theirs.iter().rev().filter_map(|one| Some((one.name.as_deref()?, one))).collect();
+            let same = stored.iter().filter_map(|one| one.name.as_ref().filter(|name| by_name.get(name.as_str()) == Some(&one)).cloned());
+            done.in_file.selections.insert(glyph.name.clone(), same.collect());
+        }
+        let Some(there) = there else { continue };
+        let outside = !stored.is_empty() || linked.contains(&glyph.name);
+        for (nth, layer) in glyph.layers.iter().enumerate() {
+            let inside = SIDES.into_iter().any(|side| !hints_of(layer, side).is_empty() || !layer.parts(side).guides.is_empty());
+            if !inside && !outside {
+                continue;
+            }
+            let of_file = source.id(&layer.id).and_then(|id| there.layers.iter().find(|layer| layer.id == id));
+            let before = was.layers.iter().find(|was| was.id == layer.id);
+            let Some((of_file, before)) = of_file.zip(before) else { continue };
+            let alike = SIDES.map(|side| Alike::of(layer.parts(side).shapes, of_file.parts(side).shapes));
+            for (side, alike) in SIDES.into_iter().zip(&alike) {
+                // Where the drawing stays, everything stays on its node.
+                if before.parts(side).shapes != layer.parts(side).shapes {
+                    right.push((i, nth, side, right_in_both(layer, of_file, side, alike)));
                 }
             }
+            if outside {
+                let of_glyph = done.in_file.drawn.entry(glyph.name.clone()).or_default();
+                of_glyph.insert(layer.id.clone(), alike.map(|alike| alike.shapes));
+            }
         }
-        Plist::String(s) => {
-            let parts: Vec<String> = new.iter().map(usize::to_string).collect();
-            *s = Str::new(format!("{{{}}}", parts.join(", ")));
+    }
+    for (i, nth, side, (hints, guides)) in right.into_iter().filter(|(_, _, _, (hints, guides))| !hints.is_empty() || !guides.is_empty()) {
+        let Some(mut glyph) = next.glyphs.get_mut_at(i) else { continue };
+        let Some(layer) = glyph.layers.get_mut(nth) else { continue };
+        let info = &mut *layer.info;
+        let (own_hints, own_guides) = match (side, &mut info.background) {
+            (LayerSide::Foreground, _) => (&mut info.hints, &mut info.guides),
+            (LayerSide::Background, Some(background)) => (&mut background.hints, &mut background.guides),
+            (LayerSide::Background, None) => continue,
+        };
+        for at in hints {
+            if let Some(hint) = own_hints.get_mut(at) {
+                hint.id = ShapeId::default();
+            }
         }
-        _ => {}
+        for at in guides {
+            if let Some(guide) = own_guides.get_mut(at) {
+                guide.id = ShapeId::default();
+            }
+        }
+    }
+
+    for one in next.masters.iter() {
+        let lines = line_links(one);
+        if source.with_masters && master(old, &one.id).is_some_and(|was| line_links(was) != lines) {
+            done.put_back_lines(&one.id);
+        }
+        let Some(there) = source.id(&one.id).and_then(|id| master(source.file, id)) else { continue };
+        let theirs: HashSet<(MetricLine, Link)> = line_links(there).into_iter().collect();
+        for (line, link) in lines {
+            // Each font counts its own metrics.
+            let place = |font: &Font| metric_place(old, font, line.metric).map(|metric| MetricLine { metric, zone: line.zone });
+            if let Some((there, now)) = place(source.file).zip(place(next))
+                && theirs.contains(&(there, link.clone()))
+            {
+                done.in_file.lines.insert((one.id.clone(), now, link));
+            }
+        }
+        let theirs: HashSet<Vec<Link>> = there.guides.iter().map(links).collect();
+        for (k, guide) in one.guides.iter().enumerate() {
+            let links = links(guide);
+            if !links.is_empty() && theirs.contains(&links) {
+                done.in_file.guides.insert((one.id.clone(), k));
+            }
+        }
+    }
+    if !source.with_masters || Arc::ptr_eq(&old.masters, &next.masters) {
+        return;
+    }
+    for one in Arc::make_mut(&mut next.masters) {
+        if let Some(was) = master(old, &one.id) {
+            recognize_guides(&was.guides, &mut one.guides);
+        }
     }
 }
 
 // ── Moving a layer ───────────────────────────────────────────────────────────────────────────
 
-/// Moves everything drawn in a layer sideways by `dx`: outlines, components, images, anchors,
-/// guides, annotations, the placed image and the background. Hints stay as they are. Fails when a
-/// coordinate would leave the model's range or a shape cannot be moved, and then leaves the
-/// layer as it was. `both` says whether guides referenced to both sidebearings move too.
+/// Moves everything drawn in a layer sideways by `dx`, the background and the placed images too
+/// ([`drawing`]). Fails when a coordinate would leave the model's range or a shape cannot be moved,
+/// and then leaves the layer as it was. `both` says whether guides referenced to both sidebearings move too.
 pub(crate) fn shift_layer(layer: &mut Layer, dx: f64, both: BothGuides) -> std::result::Result<(), String> {
     shift(layer, dx, |r| r == Reference::Both && both == BothGuides::Keep)
 }
@@ -220,65 +288,88 @@ fn shift(layer: &mut Layer, dx: f64, kept: impl Fn(Reference) -> bool) -> std::r
         return Ok(());
     }
     let mut moved = layer.clone();
-    shift_in_place(&mut moved, dx, &kept)?;
+    drawing::change_layer(&mut moved, &mut Sideways { dx, kept })?;
     *layer = moved;
     Ok(())
 }
 
-fn shift_guides(guides: &mut [Guide], dx: f64, kept: &impl Fn(Reference) -> bool) -> std::result::Result<(), String> {
-    for g in guides.iter_mut().filter(|g| !kept(guide_follow::reference(g))) {
-        shift_x(&mut g.x, dx)?;
-    }
-    Ok(())
+/// Everything a layer holds, moved by `dx`, but for the guides whose reference `kept` names. The
+/// advances are lengths, and stay.
+struct Sideways<K> {
+    dx: f64,
+    kept: K,
 }
 
-fn shift_in_place(layer: &mut Layer, dx: f64, kept: &impl Fn(Reference) -> bool) -> std::result::Result<(), String> {
-    shift_shapes(&mut layer.shapes, dx)?;
-    for a in &mut layer.anchors {
-        shift_x(&mut a.x, dx)?;
+type Moved = std::result::Result<(), String>;
+
+impl<K: Fn(Reference) -> bool> Change for Sideways<K> {
+    type Error = String;
+
+    fn width(&mut self, _width: &mut f64) -> Moved {
+        Ok(())
     }
-    if layer.info.is_default() {
-        return Ok(());
+
+    fn vert_width(&mut self, _height: &mut f64) -> Moved {
+        Ok(())
     }
-    let info = &mut *layer.info;
-    shift_guides(&mut info.guides, dx, kept)?;
-    for a in &mut info.annotations {
-        shift_x(&mut a.x, dx)?;
+
+    fn vert_origin(&mut self, _origin: &mut f64) -> Moved {
+        Ok(())
     }
-    if let Some(img) = &mut info.image {
-        shift_transform(&mut img.transform, dx)?;
+
+    fn node(&mut self, _at: NodeAt, x: &mut f64, _y: &mut f64) -> Moved {
+        shift_x(x, self.dx)
     }
-    if let Some(b) = &mut info.background {
-        shift_shapes(&mut b.shapes, dx)?;
-        for a in &mut b.anchors {
-            shift_x(&mut a.x, dx)?;
-        }
-        shift_guides(&mut b.guides, dx, kept)?;
-        for a in &mut b.annotations {
-            shift_x(&mut a.x, dx)?;
-        }
-        if let Some(img) = &mut b.image {
-            shift_transform(&mut img.transform, dx)?;
-        }
+
+    fn curve(&mut self, _at: NodeAt, curve: &mut HoiCurve) -> Moved {
+        curve.position_mut().map_or(Ok(()), |(x, _)| shift_x(x, self.dx))
     }
-    Ok(())
+
+    fn node_widths(&mut self, _at: NodeAt, _widths: &mut [f64; 2]) -> Moved {
+        Ok(())
+    }
+
+    fn component(&mut self, _at: PartAt, _base: &str, placement: &mut Transform) -> Moved {
+        shift_transform(placement, self.dx)
+    }
+
+    fn image(&mut self, _side: LayerSide, _shape: Option<usize>, placement: &mut Transform) -> Moved {
+        shift_transform(placement, self.dx)
+    }
+
+    /// Its points are not in the model, so it cannot follow the rest.
+    fn raw(&mut self, _at: PartAt, _shape: &mut RawShape) -> Moved {
+        Err("the layer holds a shape of a kind that cannot be moved yet".into())
+    }
+
+    fn stroke(&mut self, _at: PartAt, _size: &mut f64) -> Moved {
+        Ok(())
+    }
+
+    fn shadow(&mut self, _at: PartAt, _blur: &mut f64, _offset: &mut [f64; 2]) -> Moved {
+        Ok(())
+    }
+
+    fn anchor(&mut self, _at: PartAt, x: &mut f64, _y: &mut f64) -> Moved {
+        shift_x(x, self.dx)
+    }
+
+    fn guide(&mut self, _at: PartAt, guide: &mut Guide) -> Moved {
+        if (self.kept)(guide_follow::reference(guide)) { Ok(()) } else { shift_x(&mut guide.x, self.dx) }
+    }
+
+    fn hint(&mut self, _at: PartAt, hint: &mut Hint) -> std::result::Result<bool, String> {
+        hint_place::map(hint, Affine::translate((self.dx, 0.0)), |v| if in_range(v) { Ok(v) } else { Err(beyond(v)) })
+    }
+
+    fn annotation(&mut self, _at: PartAt, note: NoteMut<'_>) -> Moved {
+        shift_x(note.x, self.dx)
+    }
 }
 
-fn shift_shapes(shapes: &mut [Shape], dx: f64) -> std::result::Result<(), String> {
-    for shape in shapes {
-        match shape {
-            Shape::Path(path) => {
-                for n in &mut path.nodes {
-                    shift_x(&mut n.x, dx)?;
-                }
-            }
-            Shape::Component(c) => shift_transform(&mut c.transform, dx)?,
-            Shape::Image(img) => shift_transform(&mut img.transform, dx)?,
-            // Its points are not in the model, so it cannot follow the rest.
-            Shape::Raw(_) => return Err("the layer holds a shape of a kind that cannot be moved yet".into()),
-        }
-    }
-    Ok(())
+/// Why nothing goes to `x`.
+fn beyond(x: f64) -> String {
+    format!("the change puts a point at x = {x}, beyond ±{MAX_COORDINATE}")
 }
 
 fn shift_transform(t: &mut Transform, dx: f64) -> std::result::Result<(), String> {
@@ -291,7 +382,7 @@ fn shift_transform(t: &mut Transform, dx: f64) -> std::result::Result<(), String
 fn shift_x(x: &mut f64, dx: f64) -> std::result::Result<(), String> {
     let v = *x + dx;
     if !in_range(v) {
-        return Err(format!("the change puts a point at x = {v}, beyond ±{MAX_COORDINATE}"));
+        return Err(beyond(v));
     }
     *x = v;
     Ok(())
@@ -438,10 +529,10 @@ pub(crate) const DISABLE_ALIGNMENT_FOR_IMPORTED: &str = "user.disableAutomaticAl
 /// What opening an imported font does about its composites (`open.alignsCompositeMetrics`,
 /// `components.importedFilesDisableAutoAlignSetting`): nothing moves, and alignment is limited or
 /// turned off where it would move something ([`crate::stated_placement::keep`]). Returns the font and how many
-/// glyphs that is.
+/// glyphs that is. `data` is the glyph data the document has once it is open.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn keep_placement(s: &Session, font: Font) -> (Font, usize) {
-    crate::stated_placement::keep(s.settings().get_bool(DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true), font)
+pub(crate) fn keep_placement(s: &Session, data: &GlyphData, font: Font) -> (Font, usize) {
+    crate::stated_placement::keep(s.settings().get_bool(DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true), data, font)
 }
 
 /// `font`, read from a file for a command that writes a file, with the alignment of an imported

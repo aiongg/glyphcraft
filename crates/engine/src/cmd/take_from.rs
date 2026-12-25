@@ -129,7 +129,8 @@ fn take_from(s: &mut Session, p: &Value) -> Result<Value> {
     {
         return Err(p.bad(format!("the other font has no master that goes with `{id}`")));
     }
-    let plan = matched.plan(glyphs.iter().copied(), with_parts, only.as_deref(), kin);
+    let data = s.glyph_data()?;
+    let plan = matched.plan(&data, glyphs.iter().copied(), with_parts, only.as_deref(), kin);
     let added = matched.added(&plan);
     let writes = matched.pairs(&pairs, only.as_deref(), &added).map_err(|e| p.bad(e))?;
     let label = match (plan.letters.is_empty(), writes.changed == 0) {
@@ -137,16 +138,16 @@ fn take_from(s: &mut Session, p: &Value) -> Result<Value> {
         (true, _) => KERNING,
         (false, false) => BOTH,
     };
-    let (hints, crowded) = s.edit(label, |font| {
+    let crowded = s.edit_told(label, |font, told| {
         let before = font.clone();
-        let taken = matched.take(font, &plan, only.as_deref(), kin);
+        let (done, crowded) = matched.take(font, &data, &plan, only.as_deref(), kin);
+        told.done = done;
         writes.write(font);
         let names = matched.renamed.iter().map(|(there, here)| (*here, *there)).collect();
         let version = Version { font: &then, masters: matched.masters.clone(), names };
         keep_all_own_values(p.command(), font, &before, &Along::Version(&version))?;
-        Ok(taken)
+        Ok(crowded)
     })?;
-    s.hints_renumbered(hints);
     let here = |names: &[String]| -> Vec<String> { names.iter().map(|n| matched.name_here(n).to_string()).collect() };
     let mut reply = json!({"glyphs": here(&plan.letters), "parts": here(&plan.along), "added": added, "pairs": writes.changed});
     if let (Some(warning), Some(o)) = (left_out(&crowded), reply.as_object_mut()) {

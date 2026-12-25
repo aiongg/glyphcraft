@@ -110,11 +110,11 @@ const MAX_ROUNDS: usize = 64;
 /// Most constructs named in the warning about what was not written.
 const MAX_LISTED: usize = 10;
 
-/// The kerning reader's warnings that mean the document's kerning does not give back every pair.
-const PARTIAL_KERNING: [&str; 4] =
-    ["kerning was read only in part", "kerning class tables with more than", "damaged kerning lookups", crate::gpos_kern::DIFFERS];
+/// Parts of the kerning reader's warnings that mean the document's kerning does not give back every pair, the same in
+/// the singular and the plural.
+const PARTIAL_KERNING: [&str; 4] = ["kerning was read only in part", "kerning class table", "damaged kerning", crate::gpos_kern::DIFFERS];
 /// The kerning reader's note on contextual kerning, which the `kern` feature's code keeps.
-const CONTEXTUAL_NOT_READ: &str = "(contextual kerning) were not read";
+const CONTEXTUAL_NOT_READ: &str = "(contextual kerning)";
 /// The start of the readers' list of tables left out.
 const NOT_READ: &str = "tables not read: ";
 

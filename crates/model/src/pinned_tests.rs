@@ -133,3 +133,32 @@ fn what_a_component_reads_is_counted() {
     let (_, more) = font.component_outline_counted(&Component::new("bar", 0.0, 0.0), "m01");
     assert!(more >= spent + 100 * 500, "{more} after {spent}");
 }
+
+/// A glyph drawn from some of its layers only would have another shape, so it is not drawn.
+#[test]
+fn a_glyph_with_more_locations_than_are_read_is_refused() {
+    let mut font = font();
+    font.axes = vec![crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
+    for (m, at) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([0.0, 100.0]) {
+        m.location = PerAxis::as_read(vec![at]);
+    }
+    let mut c = Component::new("bar", 0.0, 0.0);
+    c.set_location(&BTreeMap::from([("wght".to_string(), 50.0)]));
+    let mut add = |at: f64| {
+        let mut g = font.glyph_mut("bar").unwrap();
+        let mut l = Layer::new("m01", 600.0);
+        l.id = format!("at {at} {}", g.layers.len());
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(at)]);
+        l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.0 + 2.0 * at, 50.0))];
+        g.layers.push(l);
+        drop(g);
+        font.component_outline_counted(&c, "m01").0.map(|o| o.bounding_box().width()).map_err(|e| e.to_string())
+    };
+    // The two masters and these are the most that are read; one at a master's place adds none.
+    for i in 1..MAX_LOCATION_SOURCES - 1 {
+        assert!(add(i as f64).is_ok_and(|w| (w - 200.0).abs() < 1e-6), "{i}");
+    }
+    assert!(add(100.0).is_ok());
+    let refused = add(99.0).unwrap_err();
+    assert!(refused.contains("more than 64 locations"), "{refused}");
+}

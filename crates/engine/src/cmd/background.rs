@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_geom::round_to_grid;
+use glyphcraft_model::super_smooth::resolved_shapes;
 use glyphcraft_model::{Anchor, Background, Font, Layer, LayerSide, Shape, Transform};
 use serde_json::{Value, json};
 
@@ -423,10 +424,12 @@ fn interpolate_with_background(s: &mut Session, p: &Value) -> Result<Value> {
     let out = s.edit("Interpolate with Background", |font| {
         each_layer(font, &scope, "path.interpolateWithBackground", |_, layer| {
             let bg = layer.parts(LayerSide::Background);
-            let shapes = match blend_shapes(&layer.shapes, bg.shapes, t, step) {
+            let shapes = match blend_shapes(&resolved_shapes(&layer.shapes), &resolved_shapes(bg.shapes), t, step) {
                 Ok(shapes) => shapes,
                 Err(reason) => return Ok(Some(reason)),
             };
+            let of = |shapes: &[Shape]| Layer { shapes: shapes.to_vec(), ..Layer::new(layer.master.as_str(), 0.0) };
+            let drawn = [of(&layer.shapes), of(bg.shapes)];
             let anchors: Vec<Anchor> = layer
                 .anchors
                 .iter()
@@ -437,6 +440,7 @@ fn interpolate_with_background(s: &mut Session, p: &Value) -> Result<Value> {
                 .collect();
             layer.shapes = shapes;
             layer.anchors = anchors;
+            glyphcraft_interp::marks::put_back(layer, &drawn.iter().collect::<Vec<_>>());
             Ok(None)
         })
     })?;
@@ -459,7 +463,12 @@ fn shape_kind(s: &Shape) -> &'static str {
 /// The foreground shapes moved `t` of the way to the background's, or why they do not match.
 fn blend_shapes(fg: &[Shape], bg: &[Shape], t: f64, step: f64) -> std::result::Result<Vec<Shape>, String> {
     if fg.len() != bg.len() {
-        return Err(format!("the foreground has {} shapes and the background {}", fg.len(), bg.len()));
+        return Err(format!(
+            "the foreground has {} {shapes} and the background {}",
+            fg.len(),
+            bg.len(),
+            shapes = glyphcraft_model::noun(fg.len(), "shape", "shapes")
+        ));
     }
     let mut out = Vec::with_capacity(fg.len());
     for (i, (a, b)) in fg.iter().zip(bg).enumerate() {
@@ -469,7 +478,12 @@ fn blend_shapes(fg: &[Shape], bg: &[Shape], t: f64, step: f64) -> std::result::R
                     return Err(format!("path {i} is closed on one side and open on the other"));
                 }
                 if pa.nodes.len() != pb.nodes.len() {
-                    return Err(format!("path {i} has {} nodes in the foreground and {} in the background", pa.nodes.len(), pb.nodes.len()));
+                    return Err(format!(
+                        "path {i} has {} {nodes} in the foreground and {} in the background",
+                        pa.nodes.len(),
+                        pb.nodes.len(),
+                        nodes = glyphcraft_model::noun(pa.nodes.len(), "node", "nodes")
+                    ));
                 }
                 let mut path = pa.clone();
                 for (j, (n, m)) in pa.indices_from_start().zip(path.from_start_mut().zip(pb.from_start())) {

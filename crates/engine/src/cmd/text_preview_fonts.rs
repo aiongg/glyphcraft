@@ -256,7 +256,10 @@ fn single(bytes: &[u8], face: u32) -> Result<Vec<u8>> {
     let bytes = unwrapped(bytes)?;
     let count = sfnt::face_count(&bytes)?;
     if face >= count {
-        return Err(EngineError::Io(format!("the file holds {count} fonts; `face` {face} does not exist")));
+        return Err(EngineError::Io(format!(
+            "the file holds {count} {fonts}; `face` {face} does not exist",
+            fonts = glyphcraft_model::noun(count, "font", "fonts")
+        )));
     }
     if glyphcraft_container::sniff(&bytes) == Some(glyphcraft_container::Kind::Collection) {
         return Ok(sfnt::write(&sfnt::read(&bytes, face)?, &sfnt::WriteOptions::default())?);

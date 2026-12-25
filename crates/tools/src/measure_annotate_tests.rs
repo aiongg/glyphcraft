@@ -14,7 +14,7 @@ use crate::*;
 const NONE: Modifiers = Modifiers::NONE;
 
 fn note(kind: &str, x: f64, y: f64, angle: f64, width: f64) -> Annotation {
-    Annotation { kind: kind.into(), x, y, angle, text: None, width, extra: Extra::new() }
+    Annotation { id: Default::default(), kind: kind.into(), x, y, angle, text: None, width, extra: Extra::new() }
 }
 
 /// A square (0,0)–(100,100), and three annotations: an arrow with its tip at (300,300) at 45°,

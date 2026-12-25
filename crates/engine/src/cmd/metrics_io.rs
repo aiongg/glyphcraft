@@ -7,6 +7,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use glyphcraft_components::AnchorCache;
+use glyphcraft_components::align::{Before, align_layer_after};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Alignment, Font, Glyph, KernGroups, Layer, MetricsKeys, Shape, SourceFormat};
 use glyphcraft_spacing::afm::{self, Afm};
@@ -239,14 +242,7 @@ fn vertical_line(font: &Font, g: &Glyph, layer: &Layer) -> Option<VerticalMetric
 
 /// The key a metrics field of `layer` shows, as the field shows it (`=H`, `==n`).
 fn shown_key(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> Option<String> {
-    let (scope, text) = spacing::effective_key(glyph, layer, field)?;
-    Some(match spacing::parse_stored(text, scope, field, |n| font.glyph(n).is_some()) {
-        Ok(k) => k.display(),
-        Err(_) => match scope {
-            Scope::Local => format!("=={}", text.trim_start_matches('=')),
-            Scope::Glyph => text.to_string(),
-        },
-    })
+    super::metrics_keys::shown_key(font, glyph, layer, field).map(|(_, _, shown)| shown)
 }
 
 /// Where the export goes: `path`, or `destination` joined with `fileName` and the format's
@@ -470,6 +466,7 @@ fn import_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
     let plan = if kerning { kerning_plan(&p, &source, src_master.as_deref())? } else { Vec::new() };
+    let data = s.glyph_data()?;
     let out = s.edit("Import Metrics", |font| {
         let mut out = Map::new();
         out.insert("master".into(), json!(master));
@@ -485,7 +482,7 @@ fn import_metrics(s: &mut Session, v: &Value) -> Result<Value> {
             keep_all_own_values(p.command(), font, &before, &Along::Tables(&replaced(&master, &plan)))?;
         }
         if let Some(mode) = mode {
-            out.insert("metrics".into(), import_glyph_metrics(font, &master, &source, mode, scope.as_ref(), keep)?);
+            out.insert("metrics".into(), import_glyph_metrics(font, &data, &master, &source, mode, scope.as_ref(), keep)?);
         }
         Ok(out)
     })?;
@@ -699,11 +696,27 @@ fn plan_glyph(mode: Mode, want: &Wanted, lsb: Option<f64>, rsb: Option<f64>, wid
     }
 }
 
+/// `glyph`'s layer `master` as alignment leaves it, with the gaps between its bases that it had in `before`; `None` when
+/// nothing would change or it cannot be aligned.
+fn realigned_since(before: &Font, font: &Font, data: &GlyphData, glyph: &str, master: &str) -> Option<Layer> {
+    let glyph = font.glyph(glyph)?;
+    let layer = glyph.layers.iter().find(|l| l.id == master)?;
+    align_layer_after(&mut Before::new(before), font, glyph, layer, &mut AnchorCache::new(data)).ok().flatten()
+}
+
 /// Applies the metrics `source` gives to layer `master` of each glyph. A composite aligned
 /// automatically (`import.metricsBreaksAutoAlignment`) is first aligned with its new bases and the
 /// file's keys; values that differ from that switch its components' alignment off, unless `keep`
 /// (Keep Aligned Components), which leaves the glyph as it was. A locked glyph is skipped.
-fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mode, scope: Option<&HashSet<String>>, keep: bool) -> Result<Value> {
+fn import_glyph_metrics(
+    font: &mut Font,
+    data: &GlyphData,
+    master: &str,
+    source: &Source,
+    mode: Mode,
+    scope: Option<&HashSet<String>>,
+    keep: bool,
+) -> Result<Value> {
     let wanted: Vec<Wanted> = match source {
         Source::Text(doc) => doc
             .metrics
@@ -755,8 +768,9 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
         }
     }
     let afm_source = matches!(source, Source::Afm(_));
+    let before = Font::clone(font);
     let mut unaligned: Vec<String> = Vec::new();
-    for slot in spacing::update_order(font, &slots) {
+    for slot in spacing::update_order(font, data, &slots) {
         let Some(&want) = last.get(slot.glyph.as_str()) else { continue };
         let Some(g) = font.glyph(want.glyph) else { continue };
         let Some(layer) = g.layers.iter().find(|l| l.id == master) else {
@@ -771,13 +785,13 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
         // A composite aligned automatically is compared with what alignment gives it once its
         // bases have their new metrics and its own keys are in (an offset key changes it).
         let original = g.clone();
-        let aligned = spacing::derives_metrics(font, layer);
+        let aligned = spacing::derives_metrics(font, data, g, layer);
         if aligned {
             {
                 let mut gm = font.glyph_mut(want.glyph)?;
                 set_keys(&mut gm, master, &keys);
             }
-            if let Ok(Some(realigned)) = glyphcraft_components::align::align_layer(font, want.glyph, master)
+            if let Some(realigned) = realigned_since(&before, font, data, want.glyph, master)
                 && let Some(l) = font.glyph_mut(want.glyph)?.layers.iter_mut().find(|l| l.id == master)
             {
                 *l = realigned;

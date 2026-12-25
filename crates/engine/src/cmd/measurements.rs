@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Measure Stems and Corners",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", stems?: bool = true, counters?: bool = true, corners?: bool = true, minWidth?: units = 20, maxWidth?: units = 250 (0 to 2000), tolerance?: units = 5 (0 to 100)} measure the layer side's outline, components included: its stems from `minWidth` to `maxWidth` wide, the white space between neighbouring vertical (or horizontal) stems, and the angle at each sharp node of its paths. A stem is `common` when its width is one of the master's stem values of its direction (diagonal stems compare with the vertical values), `uncommon` when it is within `tolerance` of one (`nearest` names it), else `other`; it is `editable` when nodes of the side's paths carry both its edges → {glyph, layer, stems: [{index, direction: \"vertical\" | \"horizontal\" | \"diagonal\", width, round, first: [[x, y], [x, y]], second: [[x, y], [x, y]], class: \"common\" | \"uncommon\" | \"other\", nearest?: number, editable}], counters: [{direction, width, from: [x, y], to: [x, y]}], corners: [{shape, node, x, y, angle: degrees between the two segments, 0 to 180}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", stems?: bool = true, counters?: bool = true, corners?: bool = true, minWidth?: units = 20, maxWidth?: units = 250 (0 to 2000), tolerance?: units = 5 (0 to 100)} measure the layer side's outline, components included: its stems from `minWidth` to `maxWidth` wide, the white space between neighboring vertical (or horizontal) stems, and the angle at each sharp node of its paths. A stem is `common` when its width is one of the master's stem values of its direction (diagonal stems compare with the vertical values), `uncommon` when it is within `tolerance` of one (`nearest` names it), else `other`; it is `editable` when nodes of the side's paths carry both its edges → {glyph, layer, stems: [{index, direction: \"vertical\" | \"horizontal\" | \"diagonal\", width, round, first: [[x, y], [x, y]], second: [[x, y], [x, y]], class: \"common\" | \"uncommon\" | \"other\", nearest?: number, editable}], counters: [{direction, width, from: [x, y], to: [x, y]}], corners: [{shape, node, x, y, angle: degrees between the two segments, 0 to 180}]}",
             has_doc,
             measure
         )
@@ -182,12 +182,7 @@ fn direction_name(d: StemDirection) -> &'static str {
 /// values left out.
 fn common_widths(font: &Font, master: &Master, d: StemDirection) -> Vec<f64> {
     let horizontal = d == StemDirection::Horizontal;
-    font.stems
-        .iter()
-        .zip(master.stem_values.iter())
-        .filter(|(def, v)| def.horizontal == horizontal && v.is_finite() && **v > 0.0)
-        .map(|(_, v)| *v)
-        .collect()
+    font.stems.with(&master.stem_values).filter(|(def, v)| def.horizontal == horizontal && v.is_finite() && **v > 0.0).map(|(_, v)| *v).collect()
 }
 
 /// The stem value nearest to `width`, if any.
@@ -233,6 +228,7 @@ fn edge_nodes(parts: &LayerParts, edge: &Line) -> Vec<(usize, usize)> {
     let len = d.hypot();
     for (si, shape) in parts.shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
+        let path = path.settled();
         if len < ON_EDGE {
             for (ni, node) in path.nodes.iter().enumerate() {
                 if node.on_curve() && node.point().distance(edge.p0) <= ON_EDGE {
@@ -448,6 +444,7 @@ pub fn measure_parts(font: &Font, master: &Master, parts: &LayerParts, options: 
     if want_corners {
         'shapes: for (si, shape) in parts.shapes.iter().enumerate() {
             let Shape::Path(path) = shape else { continue };
+            let path = path.settled();
             for (ni, node) in path.nodes.iter().enumerate() {
                 if corners.len() >= MAX_CORNERS {
                     break 'shapes;
@@ -652,10 +649,10 @@ pub fn quick_measure_parts(font: &Font, master: &str, parts: &LayerParts, at: Po
 
 // ── autometer.setStemWidth ──────────────────────────────────────────────────────────────────────
 
-/// Where the node `(shape, node)` of the side's paths lies.
+/// Where the outline has the node `(shape, node)` of the side's paths.
 fn node_at(parts: &LayerParts, (shape, node): (usize, usize)) -> Option<Point> {
     match parts.shapes.get(shape)? {
-        Shape::Path(path) => path.nodes.get(node).map(Node::point),
+        Shape::Path(path) => path.settled().nodes.get(node).map(Node::point),
         _ => None,
     }
 }
@@ -732,7 +729,7 @@ fn set_stem_width(s: &mut Session, v: &Value) -> Result<Value> {
             // In a letter made of overlapping shapes, what ends inside the stem stays inside.
             let outside: Vec<Point> = joined.elements().iter().filter_map(PathEl::end_point).collect();
             for (si, path) in (0..r.parts.shapes.len()).filter_map(|i| Some((i, r.parts.path(i)?))) {
-                for (ni, at) in path.nodes.iter().enumerate().filter(|(_, node)| node.on_curve()).map(|(ni, node)| (ni, node.point())) {
+                for (ni, at) in path.settled().nodes.iter().enumerate().filter(|(_, node)| node.on_curve()).map(|(ni, node)| (ni, node.point())) {
                     if moves.contains_key(&(si, ni)) || outside.iter().any(|q| q.distance(at) <= ON_EDGE) {
                         continue;
                     }
@@ -981,29 +978,21 @@ fn recalculate(s: &mut Session, v: &Value) -> Result<Value> {
                 match w {
                     NewValue::Pos(k, v) => font.set_metric_pos(master, k, *v).map_err(|e| p.bad(e.to_string()))?,
                     NewValue::Over(k, v) => {
-                        let Some(i) = font.metrics.iter().position(|d| d.kind == *k && d.name.is_none() && d.filter.is_none()) else { continue };
+                        let Some(id) = font.metrics.iter().find(|d| d.is_plain(k)).map(|d| d.id) else { continue };
                         let Some(m) = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == *master) else { continue };
-                        if m.metric_values.len() <= i {
-                            m.metric_values.resize(i + 1, MetricValue::default());
-                        }
-                        if let Some(slot) = m.metric_values.get_mut(i) {
+                        if let Some(slot) = m.metric_values.entry(&font.metrics, id) {
                             slot.over = *v;
                         }
                     }
                     NewValue::Stem(i, v) => {
-                        let count = font.stems.len();
+                        let Some(id) = font.stems.get(*i).map(|d| d.id) else { continue };
                         let Some(m) = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == *master) else { continue };
-                        if m.stem_values.len() < count {
-                            m.stem_values.resize(count, 0.0);
-                        }
-                        if let Some(slot) = m.stem_values.get_mut(*i) {
-                            *slot = *v;
-                        }
+                        m.stem_values.put(&font.stems, id, *v);
                     }
                 }
             }
         }
-        hints.follow(&p, font, &Some::<usize>, &Some::<usize>)
+        hints.follow(&p, font)
     })?;
     Ok(json!({"masters": report, "skipped": skipped}))
 }

@@ -784,6 +784,15 @@ fn with_hint_composites_a_composite_is_hinted_as_one_outline() {
     runs_everywhere(&out.bytes);
     assert!(!simple(&compile_ttf(&font(""), &autohinted()).unwrap()), "off by default");
     assert!(!simple(&compile_ttf(&font("--composites"), &Options::default()).unwrap()), "only an autohinted build");
+    // A font the autohinter may not hint keeps its composites.
+    let restricted = |options: &str| {
+        let mut f = font(options);
+        let bits = Array { items: vec![Value::Number(Number::int(1))], ..Default::default() };
+        std::sync::Arc::make_mut(&mut f.info).params.set("fsType", Value::Array(bits));
+        simple(&compile_ttf(&f, &autohinted()).unwrap())
+    };
+    assert!(!restricted("--composites"));
+    assert!(restricted("--composites --ignore-restrictions"));
 }
 
 #[test]
@@ -1222,7 +1231,7 @@ fn a_source_made_from_an_instance_has_the_instructions_the_instance_exports_with
         let mut d = glyphcraft_model::plist::Dict::new();
         d.insert("horizontal", Value::Bool(true));
         d.insert("place", Value::Array(Array { items: place.map(|v| Value::Number(Number::int(v))).to_vec(), ..Default::default() }));
-        glyphcraft_model::Hint { family: glyphcraft_model::Family::Glyphs, value: Value::Dict(d) }
+        glyphcraft_model::Hint::new(glyphcraft_model::Family::Glyphs, Value::Dict(d))
     };
     let zone = |position: i64| {
         let mut d = glyphcraft_model::plist::Dict::new();

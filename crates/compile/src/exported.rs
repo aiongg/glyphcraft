@@ -8,8 +8,9 @@
 //! The names that feature code (`featureNames`, `cvParameters`, `sizemenuname`, a `name` table block)
 //! and colour palettes (CPAL labels) add are here too: the feature code is compiled against the
 //! glyph names alone, with the compiler's own name ID rules ([`crate::build::merge_code_names`],
-//! [`crate::build::cpal_with_labels`]). The names a TrueType autohinting run appends to the version
-//! string are not, and a token that reads a glyph reads it before Filter and PreFilter run.
+//! [`crate::build::cpal_with_labels`]). What a TrueType autohinting run adds, its
+//! family suffix and its note in the version string, is here too
+//! ([`crate::tt_hints::add_autohint_names`]). A token that reads a glyph reads it before Filter and PreFilter run.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -193,10 +194,8 @@ impl<'a> ExportedNames<'a> {
         if options.version_stamp {
             info::stamp_version(&mut info, &named);
         }
-        // As a TrueType export writes it, the autohinter's Detailed info included.
-        if let Some(suffix) = crate::tt_hints::version_suffix(&source, &named, options, info.fs_type) {
-            crate::tt_hints::add_version_suffix(&mut info, &suffix);
-        }
+        // As a TrueType export writes them.
+        crate::tt_hints::add_autohint_names(&source, &named, options, &mut info);
         if has_color_layers(self.font) {
             let plan = crate::color::plan(Some(self.font), &resolved, options);
             palette_names(plan, &mut info, &mut warnings);
@@ -224,9 +223,7 @@ impl<'a> ExportedNames<'a> {
             info::stamp_version(&mut info, &resolved);
         }
         let hinted = var::setting_options(font, Some(setting), options, &mut warnings);
-        if let Some(suffix) = crate::tt_hints::version_suffix(font, &resolved, &hinted, info.fs_type) {
-            crate::tt_hints::add_version_suffix(&mut info, &suffix);
-        }
+        crate::tt_hints::add_autohint_names(font, &resolved, &hinted, &mut info);
         if has_color_layers(self.font) {
             let switches = Switches { cbdt: options.cbdt, ..Switches::from_params(&resolved.params) };
             palette_names(crate::color::variable_plan(Some(self.font), &resolved.master, &switches, &[]), &mut info, &mut warnings);

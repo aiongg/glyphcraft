@@ -261,6 +261,8 @@ fn draw(font: &Font, layer: &Layer, turned: bool, out: &mut String, depth: usize
                 if !p.closed || p.nodes.iter().any(|n| n.kind == NodeKind::Curve) {
                     return None;
                 }
+                // The nodes are where the file has them: a path without cubic curves has no
+                // super-smooth node that the outline passes at another place.
                 let p = numbered(p, turned);
                 // An on-curve point after an off-curve one ends a quadratic segment (`q`), any
                 // other a line (`l`); the first looks back to the last.

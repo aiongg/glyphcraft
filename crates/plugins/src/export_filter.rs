@@ -171,7 +171,8 @@ fn put(given: &mut Map<String, Value>, key: &str, spec: &ParamSpec, text: &str) 
 /// Runs the filter module `plugin` once on `layer` of `glyph` in `font` with `params` (from
 /// [`FilterCall::params_for`] or [`Manifest::validate_params`]). Returns the layer as the module
 /// left it, every value checked against the model's limits, and the module's log lines. Nothing
-/// is changed here; the caller applies the layers of one run in one edit.
+/// is changed here; the caller applies the layers of one run in one edit. The module gets `layer` as it is: for a filter at export
+/// that is the resolved one ([`Layer::resolved`]).
 pub fn run_on_layer(plugin: &Plugin, font: &Font, glyph: &Glyph, layer: &Layer, params: &Map<String, Value>) -> Result<(Layer, Vec<String>)> {
     if plugin.kind() != Kind::Filter {
         return Err(Error::Params(format!("module {:?} is a {} module, not a filter", plugin.id(), plugin.kind().name())));

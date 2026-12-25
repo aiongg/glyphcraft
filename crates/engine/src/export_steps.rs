@@ -128,8 +128,8 @@ pub(crate) struct StepContext<'a> {
 /// `font` with its linked sources read from their files, once for a whole export: every job
 /// shares the result. `path` is the document's file, which relative paths start from; `None` for
 /// a document never saved.
-pub(crate) fn linked<'f>(font: &'f Font, path: Option<&Path>, warnings: &mut Vec<String>) -> Result<Cow<'f, Font>> {
-    Ok(match crate::linked::resolve(font, path, warnings)? {
+pub(crate) fn linked<'f>(font: &'f Font, path: Option<&Path>, data: &GlyphData, warnings: &mut Vec<String>) -> Result<Cow<'f, Font>> {
+    Ok(match crate::linked::resolve(font, path, data, warnings)? {
         Some(linked) => Cow::Owned(linked),
         None => Cow::Borrowed(font),
     })
@@ -466,7 +466,7 @@ fn take_compatible(mut font: Font, again: &Font, setting: Option<usize>, broken:
         let list = taken.iter().take(MAX_NAMED_GLYPHS).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
         let more = taken.len().saturating_sub(MAX_NAMED_GLYPHS);
         let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
-        warnings.push(format!("Offset Curve left the masters of {list}{rest} incompatible, so it ran with Keep Compatible on these glyphs"));
+        warnings.push(format!("after Offset Curve the masters of {list}{rest} no longer matched, so it ran with Keep Compatible on these glyphs"));
     }
     font
 }
@@ -813,7 +813,7 @@ fn run_module(s: &mut crate::Session, master: &str, step: &ModuleStep, warnings:
                 continue;
             }
             let Some(layer) = glyph.layer(master) else { continue };
-            match module_filter::run_on_layer(&step.plugin, font, glyph, layer, &step.params) {
+            match module_filter::run_on_layer(&step.plugin, font, glyph, &layer.resolved(), &step.params) {
                 Ok((new, _log)) => changed.push((glyph.name.clone(), new)),
                 Err(e) => {
                     warnings.push(format!("the {} parameter \"{}\" was not used: on `{}`, {e}", step.param, step.text, glyph.name));
@@ -847,7 +847,8 @@ fn left_as_they_were(result: &Value, param: &str, text: &str, warnings: &mut Vec
         .collect();
     let Some((first, reason)) = failed.first() else { return };
     let more = failed.len().saturating_sub(1);
-    let others = if more == 0 { String::new() } else { format!(" and {more} more glyphs") };
+    let others =
+        if more == 0 { String::new() } else { format!(" and {more} {glyphs}", glyphs = glyphcraft_model::noun(more, "more glyph", "more glyphs")) };
     warnings.push(format!("the {param} parameter \"{text}\" left `{first}`{others} as they were: {reason}"));
 }
 
@@ -1136,7 +1137,11 @@ fn decompose_master(font: &Font, drawn: Option<Font>, master: &str, data: &Glyph
     }
     if let Some((first, why)) = kept.first() {
         let more = kept.len().saturating_sub(1);
-        let others = if more == 0 { String::new() } else { format!(" and {more} more glyphs") };
+        let others = if more == 0 {
+            String::new()
+        } else {
+            format!(" and {more} {glyphs}", glyphs = glyphcraft_model::noun(more, "more glyph", "more glyphs"))
+        };
         warnings.push(format!("`{first}`{others} kept their components for the Filter parameters: {why}"));
     }
     for (i, shapes) in changes {

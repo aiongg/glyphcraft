@@ -5,6 +5,7 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_geom::Shape as _;
+use glyphcraft_model::plist::{Str, Value as Plist};
 use glyphcraft_model::{Alignment, Anchor, Component, Shape, Transform};
 use serde_json::{Value, json};
 
@@ -225,6 +226,29 @@ fn a_composite_whose_base_cannot_be_made_is_skipped_and_a_disabled_feature_is_na
     assert!(out["warnings"].to_string().contains("`smcp` is disabled"), "{out}");
 }
 
+/// No generator writes `test`, so its automatic entry stays as it was and the report does not call it regenerated.
+#[test]
+fn an_automatic_feature_that_cannot_be_regenerated_is_named() {
+    let mut s = fixture();
+    s.edit("automatic", |f| {
+        for tag in ["test", "sups"] {
+            std::sync::Arc::make_mut(&mut f.features).features.push(glyphcraft_model::Snippet {
+                name: tag.into(),
+                automatic: true,
+                ..Default::default()
+            });
+        }
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.addSubSuperscripts", json!({"glyphs": ["H"], "suffix": "test", "feature": "test"}));
+    assert_eq!(out["features"][0]["action"], "notRegenerated", "{out}");
+    assert!(out["warnings"].to_string().contains("`test` was not regenerated"), "{out}");
+    assert_eq!(feature(&s, "test"), "");
+    let out = run(&mut s, "glyph.addSubSuperscripts", json!({"glyphs": ["H"], "suffix": "sups", "feature": "sups"}));
+    assert_eq!(out["features"][0]["action"], "automatic", "{out}");
+}
+
 /// `i.sc` and `dotlessi.sc` both come from `I`; an accented small capital is built on `I`'s own one.
 #[test]
 fn a_component_points_at_the_small_cap_of_its_own_base() {
@@ -308,4 +332,36 @@ fn a_composite_takes_the_width_of_its_derived_base_and_its_accents_are_centred_a
         assert!(near(got_width, *width, 1.0), "{wanted}: width {got_width}, not {width}");
         assert!(got.len() == offsets.len() && got.iter().zip(offsets).all(|(a, b)| near(*a, *b, 1.0)), "{wanted}: {got:?}, not {offsets:?}");
     }
+}
+
+/// The master stands upright and Cyrillic leans 10 degrees: an accent of a Cyrillic letter is kept over the middle along
+/// that lean, so it goes less far than the one of a Latin letter with the same drawing.
+#[test]
+fn an_accent_keeps_its_place_along_the_angle_of_its_letters_script() {
+    let mut s = fixture();
+    s.edit("mark", |f| Ok(f.add_glyph("mark", vec![], 0.0)?)).unwrap();
+    add_polygon(&mut s, "mark", &[(-50, 750), (50, 750), (50, 850), (-50, 850)]);
+    s.edit("two scripts", |f| {
+        std::sync::Arc::make_mut(&mut f.info).params.set("italicAngle", Plist::String(Str::new("cyrillic: 10")));
+        f.glyph_mut("H")?.layers[0].width = 600.0;
+        let outline = f.glyph("H").unwrap().layers[0].shapes.clone();
+        f.add_glyph("Ii-cy", vec![0x418], 600.0)?;
+        f.glyph_mut("Ii-cy")?.layers[0].shapes = outline;
+        for (name, unicode, base) in [("Hcircumflex", 0x124, "H"), ("Iishort-cy", 0x419, "Ii-cy")] {
+            f.add_glyph(name, vec![unicode], 600.0)?;
+            for mut part in [Component::new(base, 0.0, 0.0), Component::new("mark", 300.0, 0.0)] {
+                part.info.alignment = Alignment::Disabled;
+                f.glyph_mut(name)?.layers[0].shapes.push(Shape::Component(part));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let glyphs = ["Hcircumflex", "Iishort-cy", "H", "Ii-cy"];
+    let out = run(&mut s, "glyph.addSmallCaps", json!({"glyphs": glyphs, "stemScale": {"v": 1.0}}));
+    let accent = |nth: usize| placement(&s, out["created"][nth].as_str().unwrap()).0[1];
+    // The middle of the mark is 571 up after scaling, and the base grew from 429 to 452 units.
+    let lean = 800.0 * 500.0 / 700.0 * 10f64.to_radians().tan();
+    assert!(near(accent(0), 226.0, 1.0), "latin: {}", accent(0));
+    assert!(near(accent(1), 226.0 - lean * (452.0 / 428.6 - 1.0), 1.0), "cyrillic: {}", accent(1));
 }

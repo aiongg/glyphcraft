@@ -241,7 +241,10 @@ pub fn lost_lines(lost: impl IntoIterator<Item = String>) -> Vec<String> {
     let more = counts.len().saturating_sub(MAX_LOST_LINES);
     let mut out: Vec<String> = counts.into_iter().take(MAX_LOST_LINES).map(line).collect();
     if more > 0 {
-        out.push(format!("{more} more kinds of key are from a newer GlyphCraft and cannot be kept"));
+        out.push(format!(
+            "{more} {kinds} from a newer GlyphCraft and cannot be kept",
+            kinds = glyphcraft_model::noun(more, "more kind of key is", "more kinds of key are")
+        ));
     }
     out
 }
@@ -502,7 +505,13 @@ mod tests {
         {
             let mut a = font.glyph_mut("A").unwrap();
             let transform = Transform::Decomposed { pos: (10.0, 0.0), scale: (1.0, 1.0), angle: 0.0, slant: (0.0, 0.0) };
-            a.layers[0].shapes.push(Shape::Component(Component { glyph: "B".into(), transform, info: Default::default(), extra: Extra::new() }));
+            a.layers[0].shapes.push(Shape::Component(Component {
+                id: Default::default(),
+                glyph: "B".into(),
+                transform,
+                info: Default::default(),
+                extra: Extra::new(),
+            }));
         }
         serde_json::from_slice(&save(&font).unwrap()).unwrap()
     }

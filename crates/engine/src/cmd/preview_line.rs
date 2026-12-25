@@ -103,10 +103,11 @@ pub(super) struct Nodes {
 }
 
 impl Nodes {
-    /// Adds the nodes of `layer`'s own paths, moved by `at`. Answers whether they fit.
+    /// Adds the nodes of `layer`'s own paths, where the outline has them, moved by `at`. Answers whether they fit.
     pub fn add(&mut self, layer: &Layer, at: (f64, f64)) -> bool {
         for shape in &layer.shapes {
             let Shape::Path(path) = shape else { continue };
+            let path = path.resolved();
             if self.marks.len().saturating_add(path.nodes.len()) > MAX_SHOWN_NODES {
                 return false;
             }
@@ -755,7 +756,12 @@ pub(super) fn svg_colors(colors: &[PlacedColor], to_pixels: Affine, width: u32, 
     }
     if left_out > 0 {
         warnings.push(format!(
-            "{left_out} color glyphs are left out of the SVG: their images are too large together; draw fewer glyphs, a smaller size or a PNG"
+            "{left_out} {glyphs} too large together; draw fewer glyphs, a smaller size or a PNG",
+            glyphs = glyphcraft_model::noun(
+                left_out,
+                "color glyph is left out of the SVG: the images are",
+                "color glyphs are left out of the SVG: their images are"
+            )
         ));
     }
     out

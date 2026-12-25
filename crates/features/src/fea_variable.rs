@@ -60,7 +60,7 @@ use glyphcraft_geom::variation::{VariationModel, normalize_value};
 use glyphcraft_interp::designspace::{AxisInfo, Designspace};
 use glyphcraft_interp::overlay::{AxisSpan, OverlayRule, RegionBox, overlay};
 use glyphcraft_model::axes::Mapping;
-use glyphcraft_model::{AxisRange, Font};
+use glyphcraft_model::{AxisRange, Font, NumberDef};
 
 use crate::source_map::OffsetMap;
 
@@ -291,12 +291,12 @@ impl FeatureAxes {
 /// The master at `index` of `font`.
 fn feature_master(font: &Font, index: usize) -> Option<FeatureMaster> {
     let master = font.masters.get(index)?;
-    let number = |i: usize| master.number_values.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0);
+    let number = |n: &NumberDef| master.number_values.on(n.id).copied().filter(|v| v.is_finite()).unwrap_or(0.0);
     Some(FeatureMaster {
         index,
         name: font.master_label(master).to_string(),
         location: (0..font.axes.len().min(MAX_CONDITION_AXES)).map(|i| master.location.design(&font.axes, i)).collect(),
-        numbers: font.numbers.iter().enumerate().map(|(i, n)| (n.name.clone(), number(i))).collect(),
+        numbers: font.numbers.iter().map(|n| (n.name.clone(), number(n))).collect(),
     })
 }
 

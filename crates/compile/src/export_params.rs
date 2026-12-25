@@ -212,7 +212,14 @@ pub fn apply(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<St
                 dropped = dropped.saturating_add(before.saturating_sub(g.components.len()));
             }
             if dropped > 0 {
-                warnings.push(format!("`{REMOVE_GLYPHS}` `export=0`: {dropped} components of glyphs that do not export were left out"));
+                warnings.push(format!(
+                    "`{REMOVE_GLYPHS}` `export=0`: {dropped} {components} left out",
+                    components = glyphcraft_model::noun(
+                        dropped,
+                        "component of a glyph that does not export was",
+                        "components of glyphs that do not export were"
+                    )
+                ));
             }
         }
     }
@@ -312,8 +319,8 @@ pub(crate) fn fixed_pitch(font: Option<&Font>, resolved: &mut Resolved, warnings
         return;
     }
     let number = font.and_then(|f| {
-        let index = f.numbers.iter().position(|n| n.name == MONOSPACE_NUMBER)?;
-        f.master(&resolved.master).ok()?.number_values.get(index).copied()
+        let number = f.numbers.iter().find(|n| n.name == MONOSPACE_NUMBER)?;
+        f.master(&resolved.master).ok()?.number_values.on(number.id).copied()
     });
     let space = || resolved.glyphs.iter().find(|g| g.name == "space").map(|g| g.width);
     let Some(width) = number.filter(|w| *w > 0.0).or_else(space) else {
@@ -497,7 +504,7 @@ pub(crate) fn renamed_source(font: &Font, params: &Params, data: Option<&GlyphDa
     let pairs: Vec<(String, String)> = moved.iter().map(|(old, new)| (old.name.clone(), new.name.clone())).collect();
     let mut out = font.clone();
     if let Err(e) = glyphcraft_model::rename_glyphs(&mut out, &pairs) {
-        warnings.push(format!("`{RENAME_GLYPHS}`: hints, colours and other data kept by glyph name were not renamed: {e}"));
+        warnings.push(format!("`{RENAME_GLYPHS}`: hints, colors and other data kept by glyph name were not renamed: {e}"));
         return None;
     }
     // A variation sequence, like a code point, stays with the name.

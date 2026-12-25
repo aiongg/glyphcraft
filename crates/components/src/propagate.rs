@@ -41,8 +41,9 @@
 //!   reused for components with the same values.
 //! - When [`propagate_anchors_enabled`] is false the result is the layer's own anchors.
 //! - Errors: a cycle ([`ComponentsError::Cycle`]), nesting past [`MAX_COMPONENT_DEPTH`], more
-//!   than [`MAX_LAYER_ANCHORS`] anchors or [`MAX_LAYER_COMPONENTS`] components, a transform that
-//!   is not finite, a missing layer of the glyph asked for. A missing base glyph passes nothing
+//!   than [`MAX_LAYER_ANCHORS`] anchors or [`MAX_LAYER_COMPONENTS`] components, a base read at a
+//!   location that has layers at more than [`MAX_LOCATION_SOURCES`], a transform that is not
+//!   finite, a missing layer of the glyph asked for. A missing base glyph passes nothing
 //!   on and is not an error (compile's preflight reports it).
 //! - A whole master ([`effective_anchors_for_master`]) never fails for one glyph: a glyph whose
 //!   anchors cannot be worked out keeps its own anchors and is listed in
@@ -57,7 +58,8 @@
 //! - Propagated anchors are computed, never stored in the font.
 //! - [`AnchorCache`] keeps results across edits. An entry stays valid while the glyph's `Arc`
 //!   and the `Arc`s of every glyph it reaches through components are pointer-equal to those it
-//!   was computed from; the font has no revision counter, so pointers are the key.
+//!   was computed from; the font has no revision counter, so pointers are the key. A cache belongs to
+//!   the glyph database it was made with ([`AnchorCache::reads`]).
 //!
 //! The rules, for one layer with components (names are compared exactly, case included):
 //!
@@ -83,10 +85,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
-use glyphcraft_model::pinned::{LocationSources, intermediate_location, is_outline_layer, is_redirected};
+use glyphcraft_model::pinned::{LocationError, LocationSources, MAX_LOCATION_SOURCES, intermediate_location, is_outline_layer, is_redirected};
 use glyphcraft_model::{Anchor, Axes, Component, Font, FontInfo, Glyph, Layer, Master, Shape, param_flag, smart};
 
-use crate::align::in_range;
+use crate::align::{Kind as AlignKind, in_range, kind_of};
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_COMPONENT_DEPTH, MAX_LAYER_ANCHORS, MAX_LAYER_COMPONENTS};
 
 /// The font custom parameter that turns propagation off when its checkbox is off.
@@ -410,19 +412,49 @@ impl CacheEntry {
     }
 }
 
-/// A cache of [`effective_anchors`] results. See the module doc for when an entry is valid.
-#[derive(Clone, Debug, Default)]
+/// A cache of [`effective_anchors_with`] results for one glyph database. See the module doc for when an entry is valid.
+#[derive(Clone, Debug)]
 pub struct AnchorCache {
+    data: GlyphData,
     /// Keyed by (glyph, layer id).
     entries: HashMap<(String, String), CacheEntry>,
+    /// What each glyph is to alignment, with the category and code points it was worked out from.
+    kinds: HashMap<String, (Option<String>, Vec<u32>, AlignKind)>,
 }
 
 impl AnchorCache {
-    pub fn new() -> Self {
-        Self::default()
+    /// An empty cache that reads categories from `data`: the glyph data of the document the fonts are of.
+    pub fn new(data: &GlyphData) -> Self {
+        Self { data: data.clone(), entries: HashMap::new(), kinds: HashMap::new() }
     }
 
-    /// [`effective_anchors`], from the cache when the entry is still valid.
+    /// The glyph data it reads.
+    pub fn data(&self) -> &GlyphData {
+        &self.data
+    }
+
+    /// What the glyph called `name` is to alignment.
+    pub(crate) fn kind(&mut self, font: &Font, name: &str) -> AlignKind {
+        let glyph = font.glyph(name);
+        let category = glyph.and_then(|g| g.info.category.as_deref());
+        let unicodes = glyph.map_or(&[][..], |g| g.unicodes.as_slice());
+        if let Some((stored, codes, kind)) = self.kinds.get(name)
+            && stored.as_deref() == category
+            && codes == unicodes
+        {
+            return *kind;
+        }
+        let kind = kind_of(font, &self.data, name);
+        self.kinds.insert(name.to_string(), (category.map(str::to_string), unicodes.to_vec(), kind));
+        kind
+    }
+
+    /// Whether the results are what `data` gives.
+    pub fn reads(&self, data: &GlyphData) -> bool {
+        self.data.is_same(data)
+    }
+
+    /// [`effective_anchors_with`], from the cache when the entry is still valid.
     pub fn get(&mut self, font: &Font, glyph: &str, layer: &str) -> Result<Arc<[EffectiveAnchor]>, ComponentsError> {
         let key = (glyph.to_string(), layer.to_string());
         if let Some(entry) = self.entries.get(&key)
@@ -430,8 +462,7 @@ impl AnchorCache {
         {
             return Ok(entry.anchors.clone());
         }
-        let data = GlyphData::new().ok();
-        let mut run = Run::new(font, data.as_ref());
+        let mut run = Run::new(font, Some(&self.data));
         run.reached = Some(HashMap::new());
         let anchors = run.layer_anchors(glyph, layer)?;
         let glyphs = run.reached.take().map(|m| m.into_iter().collect()).unwrap_or_default();
@@ -449,11 +480,11 @@ impl AnchorCache {
 
     /// How many results are kept.
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.entries.len().max(self.kinds.len())
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
     }
 }
 
@@ -776,7 +807,7 @@ impl<'a> Run<'a> {
         master: &str,
         depth: usize,
     ) -> Result<Option<Worked>, ComponentsError> {
-        let Ok(sources) = LocationSources::of(self.font, base, location, master) else { return Ok(None) };
+        let Some(sources) = location_sources(self.font, base, location, master)? else { return Ok(None) };
         let mut lists = Vec::with_capacity(sources.layers.len());
         let mut height = 0;
         for &l in &sources.layers {
@@ -928,6 +959,24 @@ pub fn base_layer<'g>(font: &Font, base: &'g Glyph, layer: &Layer, c: &Component
     base_read(font, base, layer, c)?.layer()
 }
 
+/// The layers `base` is interpolated from at `location`; `None` when it cannot be interpolated there, where it is read
+/// at its master layer. A base with more sources than are read is an error: its master layer is not a stand-in for a
+/// drawing that interpolates.
+fn location_sources<'g>(
+    font: &Font,
+    base: &'g Glyph,
+    location: &BTreeMap<String, f64>,
+    master: &str,
+) -> Result<Option<LocationSources<'g>>, ComponentsError> {
+    match LocationSources::of(font, base, location, master) {
+        Ok(sources) => Ok(Some(sources)),
+        Err(LocationError::TooManyLocations { .. }) => {
+            Err(ComponentsError::LimitExceeded { what: "locations to interpolate one component's glyph from", limit: MAX_LOCATION_SOURCES })
+        }
+        Err(LocationError::Unusable(_)) => Ok(None),
+    }
+}
+
 /// A base glyph's effective anchors and advance width at a location.
 pub(crate) type LocatedBase = (Arc<[EffectiveAnchor]>, f64);
 
@@ -941,7 +990,7 @@ pub(crate) fn located_base(
     location: &BTreeMap<String, f64>,
     master: &str,
 ) -> Result<Option<LocatedBase>, ComponentsError> {
-    let Ok(sources) = LocationSources::of(font, base, location, master) else { return Ok(None) };
+    let Some(sources) = location_sources(font, base, location, master)? else { return Ok(None) };
     let mut lists = Vec::with_capacity(sources.layers.len());
     for l in &sources.layers {
         lists.push(cache.get(font, &base.name, &l.id)?);

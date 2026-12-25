@@ -24,10 +24,15 @@ fn session() -> Session {
 /// [`session`]'s font after `edit`.
 fn session_with(edit: impl FnOnce(&mut Font)) -> Session {
     let mut font = Font::new("Rows");
-    font.metrics = Arc::new(vec![MetricDef::new(metric::X_HEIGHT)]);
+    font.metrics = vec![MetricDef::new(metric::X_HEIGHT)].into();
     let mut regular = font.masters[0].clone();
-    regular.metric_values = vec![MetricValue { pos: 500.0, over: 10.0 }];
-    let bold = Master { id: "m02".into(), name: "Bold".into(), metric_values: vec![MetricValue { pos: 540.0, over: 10.0 }], ..regular.clone() };
+    regular.metric_values = glyphcraft_model::Keyed::as_read(vec![MetricValue { pos: 500.0, over: 10.0 }]);
+    let bold = Master {
+        id: "m02".into(),
+        name: "Bold".into(),
+        metric_values: glyphcraft_model::Keyed::as_read(vec![MetricValue { pos: 540.0, over: 10.0 }]),
+        ..regular.clone()
+    };
     font.masters = Arc::new(vec![regular, bold]);
     font.instances = Arc::new(vec![
         Instance { name: "Regular".into(), ..Default::default() },

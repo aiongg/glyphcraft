@@ -64,7 +64,7 @@ pub fn in_all_layers(mut inv: Invocation) -> Invocation {
         return inv;
     }
     let id = match inv.id.as_str() {
-        "selection.move" | "edit.delete" | "path.reshapeSegment" | "path.convertNodes" => {
+        "selection.move" | "edit.delete" | "path.reshapeSegment" | "path.convertNodes" | "path.toggleSuperSmooth" => {
             params.insert("matchLayers".into(), json!(true));
             return inv;
         }

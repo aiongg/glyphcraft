@@ -143,16 +143,17 @@ fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
     let needs: Vec<&str> = report.get("needs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let mut fields = Vec::new();
     if needs.contains(&"components") {
-        let uses = [("usedAsComponent", "a component"), ("usedAsAttachment", "a corner, cap, segment component or brush")];
-        let users: Vec<String> = uses
-            .iter()
-            .map(|(key, what)| (what, glyph_names(&report, key)))
-            .filter(|(_, names)| !names.is_empty())
-            .map(|(what, names)| format!("as {what} in {names}"))
-            .collect();
+        let (parts, hung) = (glyph_names(&report, "usedAsComponent"), glyph_names(&report, "usedAsAttachment"));
+        let label = if hung.is_empty() {
+            format!("Used as a component in {parts}")
+        } else if parts.is_empty() {
+            format!("Used as a corner, cap, segment component or brush in {hung}")
+        } else {
+            format!("Used as a component in {parts}, as a corner, cap, segment component or brush in {hung}")
+        };
         fields.push(Field::choice(
             "components",
-            &format!("Used {}", users.join(", ")),
+            &label,
             &[("decompose", "Decompose them"), ("remove", "Remove them")],
             "decompose",
             "decompose first turns every component, corner, cap, segment component and brush that uses a removed glyph into outlines; remove deletes them",
@@ -232,7 +233,7 @@ fn find_fields(_: &Session) -> Vec<Field> {
     vec![
         Field::text("find", "Find", MAX_NAME_LEN, "The text replaced in each name; empty appends Replace to every name"),
         Field::text("replace", "Replace", MAX_NAME_LEN, "What takes its place; with Regex, \\1 to \\9 name the expression's groups"),
-        Field::bool("matchCase", "Match Case", true, "Find matches only the same capitals and small letters"),
+        Field::bool("matchCase", "Match Case", true, "Find matches only the same uppercase and lowercase letters"),
         Field::bool("regex", "Regex", false, "Find is a regular expression"),
         Field::bool("updateFeatureCode", "Update Feature Code", false, "Prefixes, classes and features written by hand follow the new names"),
     ]
