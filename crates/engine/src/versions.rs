@@ -108,12 +108,11 @@ pub fn keep(dir: &Path, path: &Path, font: &Font, limits: &Limits) -> Result<(),
 /// [`keep`] with the time in milliseconds given.
 pub fn keep_at(dir: &Path, path: &Path, font: &Font, limits: &Limits, now: u64) -> Result<(), String> {
     static NUMBER: AtomicU64 = AtomicU64::new(0);
-    let bytes = crate::recovery::encode(font)?;
     let folder = dir.join(document_key(path));
     std::fs::create_dir_all(&folder).map_err(|e| format!("cannot make {}: {e}", folder.display()))?;
     let n = NUMBER.fetch_add(1, Ordering::Relaxed) % 1_000_000;
     let file = folder.join(format!("{now:013}-{n:06}.{EXTENSION}"));
-    craft_atomic::atomic_write(&file, &bytes).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+    glyphcraft_format::stage(&file, |out| glyphcraft_format::write_to(font, out)).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
     prune(&folder, limits, now);
     Ok(())
 }

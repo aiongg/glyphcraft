@@ -928,6 +928,18 @@ fn bounds_of(path: &BezPath) -> Option<Rect> {
     (!path.elements().is_empty()).then(|| path.bounding_box())
 }
 
+/// How many nodes of a layer are compared at most with those of another to find the ones that belong together, over all its paths. A
+/// path that would take more than is left keeps its own list.
+pub(super) const PAIRING_WORK: usize = 20_000_000;
+/// Another list of a path's nodes is taken for its own only when it is nearer to those of the layer in hand by this factor, in
+/// squares of the distance: a master whose nodes pair up, but are drawn at other places, keeps them.
+pub(super) const NEARER: f64 = 0.5;
+/// The nodes of a path that are this near to those in the layer in hand, by the mean of the squares and in a box of size 1, belong to
+/// them, when they are also well within the distance from one node to the next ([`OF_A_STEP`]).
+const NEAR: f64 = 0.0025;
+/// The part of the mean square between neighbouring nodes that counts as near: a list that is off by one node is a whole one away.
+const OF_A_STEP: f64 = 0.25;
+
 /// A path or component in its new place among the shapes.
 struct Put {
     /// The shape it was.
@@ -1013,16 +1025,124 @@ fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines)
     Ok(Some(Picked::default()))
 }
 
-/// Correct Path Direction on `layers`, all of which are built the same way: worked out on the first, and the same order,
-/// directions and start nodes on the others.
+/// Turns `path` round its start node. One of off-curve nodes only keeps its start, between its last node and its first.
+fn turn_round(path: &mut Path) {
+    if path.nodes.iter().any(Node::on_curve) { path.reverse() } else { path.turn() }
+}
+
+/// `path`, turned round as [`turn_round`] does.
+fn turned_round(path: &Path) -> Path {
+    let mut path = path.clone();
+    turn_round(&mut path);
+    path
+}
+
+/// Whether `shapes` are built as `like` are, but for the way closed paths run and the nodes they begin at.
+pub(super) fn same_but_for_order(shapes: &[Shape], like: &[Shape]) -> bool {
+    let mut work = PAIRING_WORK;
+    let mut same = |(shape, like): (&Shape, &Shape)| match (shape, like) {
+        (Shape::Path(path), Shape::Path(like)) => listed_as(path, like, &mut work).is_some(),
+        (Shape::Component(a), Shape::Component(b)) => a.glyph == b.glyph,
+        (Shape::Image(_) | Shape::Raw(_), Shape::Image(_) | Shape::Raw(_)) => true,
+        _ => false,
+    };
+    !shapes.is_empty() && shapes.len() == like.len() && shapes.iter().zip(like).all(&mut same)
+}
+
+/// Where the nodes of `path` are in the box round all of them, from 0 to 1 along each axis.
+fn in_box(path: &Path) -> Vec<(f64, f64)> {
+    let along = |of: fn(&Node) -> f64| {
+        let (low, high) = path.nodes.iter().map(of).fold((f64::MAX, f64::MIN), |(low, high), v| (low.min(v), high.max(v)));
+        let size = high - low;
+        move |node: &Node| if size > 0.0 { (of(node) - low) / size } else { 0.0 }
+    };
+    let (x, y) = (along(|node| node.x), along(|node| node.y));
+    path.nodes.iter().map(|node| (x(node), y(node))).collect()
+}
+
+/// `path` with its nodes listed so that each stands at the place of the one of `like` it belongs to: of all lists with the kinds of
+/// nodes that `like` has, in both directions and from every node on the curve, the one that is nearest to it, both scaled to
+/// their own box. Its own list stays unless another is clearly nearer ([`NEARER`]). `None` when no list has these kinds, or when
+/// its own hasn't and two others are about as near, as in a circle, or `work` is used up ([`PAIRING_WORK`]).
+fn listed_as(path: &Path, like: &Path, work: &mut usize) -> Option<Path> {
+    let count = path.nodes.len();
+    let own = path.same_structure(like);
+    if !path.closed || !like.closed || like.nodes.len() != count || count == 0 {
+        return own.then(|| path.clone());
+    }
+    let wanted: Vec<(NodeKind, (f64, f64))> = {
+        let places = in_box(like);
+        like.indices_from_start().filter_map(|at| Some((like.nodes.get(at)?.kind, *places.get(at)?))).collect()
+    };
+    // How far the nodes of `path` from `at` on are from those of `like`; nothing when the kinds are others.
+    let far = |path: &Path, places: &[(f64, f64)], at: usize| -> Option<f64> {
+        let from = |at: usize| path.nodes.iter().zip(places).cycle().skip(at).take(count);
+        if !from(at).map(|(node, _)| node.kind).eq(wanted.iter().map(|(kind, _)| *kind)) {
+            return None;
+        }
+        let squares = from(at).zip(&wanted).map(|((_, (x, y)), (_, (to_x, to_y)))| (x - to_x).powi(2) + (y - to_y).powi(2));
+        Some(squares.sum::<f64>() / count as f64)
+    };
+    let places = in_box(path);
+    let stays = if own { far(path, &places, path.start()) } else { None };
+    let next = wanted.iter().cycle().skip(1);
+    let steps = wanted.iter().zip(next).map(|((_, (x, y)), (_, (to_x, to_y)))| (x - to_x).powi(2) + (y - to_y).powi(2)).sum::<f64>();
+    if stays.is_some_and(|stays| stays <= NEAR.min(steps / count as f64 * OF_A_STEP)) {
+        return Some(path.clone());
+    }
+    let all = !path.nodes.iter().any(Node::on_curve);
+    let starts = if all { count } else { path.nodes.iter().filter(|node| node.on_curve()).count() };
+    let Some(left) = work.checked_sub(starts.saturating_mul(count).saturating_mul(2)) else { return own.then(|| path.clone()) };
+    *work = left;
+    let turned = turned_round(path);
+    let turned_places = in_box(&turned);
+    let mut found: Vec<(f64, bool, usize)> = Vec::new();
+    for (back, path, places) in [(false, path, &places), (true, &turned, &turned_places)] {
+        let starts = path.indices_from_start().filter(|at| all || path.nodes.get(*at).is_some_and(Node::on_curve));
+        found.extend(starts.filter_map(|at| Some((far(path, places, at)?, back, at))));
+    }
+    // The first of two that are as near: the sort keeps their order.
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let &(nearest, back, at) = found.first()?;
+    let clear = match stays {
+        Some(stays) => nearest < stays * NEARER,
+        None => found.get(1).is_none_or(|(next, ..)| nearest < next * NEARER),
+    };
+    if !clear {
+        return own.then(|| path.clone());
+    }
+    let mut out = if back { turned } else { path.clone() };
+    out.nodes.rotate_left(at);
+    Some(out)
+}
+
+/// Whether the nodes of `path` belong to those of `like` as they are listed.
+pub(super) fn pairs_up(path: &Path, like: &Path, work: &mut usize) -> bool {
+    path.same_structure(like) && listed_as(path, like, work).is_some_and(|listed| listed.nodes == path.nodes)
+}
+
+/// Correct Path Direction on `layers`, all of which are built the same way but for the order of the nodes of closed paths: the order of
+/// the shapes, the start nodes and the directions are worked out on the first and are the same on the others. Their drawings may
+/// need opposite directions, as when a counter reaches over the edge in one master; turned in one of them alone, the masters
+/// would no longer match.
 fn correct_together(glyph: &str, layers: &mut [&mut Layer], outlines: &Outlines, out: &mut Outcome) -> Op<bool> {
     let Some((first, others)) = layers.split_first_mut() else { return Ok(false) };
     let edited = first.shapes.clone();
     let Some(order) = corrected(&edited, &first.master, outlines)? else { return Ok(false) };
     put_in_order(&mut first.shapes, &order, &edited)?;
     for other in others {
-        if let Err(why) = put_in_order(&mut other.shapes, &order, &edited) {
-            out.skip(glyph, Some(other.id.as_str()), why);
+        let mut work = PAIRING_WORK;
+        let mut shapes = other.shapes.clone();
+        for pair in shapes.iter_mut().zip(&edited) {
+            if let (Shape::Path(path), Shape::Path(like)) = pair
+                && let Some(listed) = listed_as(path, like, &mut work)
+            {
+                *path = listed;
+            }
+        }
+        match put_in_order(&mut shapes, &order, &edited) {
+            Ok(()) => other.shapes = shapes,
+            Err(why) => out.skip(glyph, Some(other.id.as_str()), why),
         }
     }
     Ok(true)

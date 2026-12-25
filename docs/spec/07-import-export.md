@@ -334,7 +334,8 @@ Edit › Paste (Cmd+V) onto the current glyph accepts outlines from common vecto
 
 - Scale: 1 pt = 1 font unit; there is no automatic scaling to the em
   (`paste.onePointIsOneUnit`).
-- Coordinates are rounded to the grid unless the font's grid spacing is 0 (`paste.roundsToGrid`).
+- Coordinates are rounded to the grid unless the font's grid spacing is 0 (`paste.roundsToGrid`). What GlyphCraft copied and a
+  master gets back as its own, neither moved nor scaled, keeps its coordinates.
 - If the result lies far outside the glyph box, the editor offers to correct its bounds
   (`paste.outOfBoundsCorrection`, `dialog.pastedOutlineBounds`).
 - Affinity Designer: both its standard clipboard data and its SVG clipboard mode are accepted;

@@ -1,7 +1,9 @@
 use glyphcraft_geom::{BezPath, Rect};
 use glyphcraft_model::{Anchor, Component, Dimension, Guide, Node, NodeKind, Path, Shape};
 
-use crate::clipboard::{self, ClipboardError, Fragment, FragmentGuide, FragmentShape, GuideScope};
+use crate::clipboard::{
+    self, ClipboardError, Fragment, FragmentGuide, FragmentLayer, FragmentMaster, FragmentMasters, FragmentPlace, FragmentShape, GuideScope,
+};
 use crate::{Placement, SvgError, bez_to_svg, glyph_name_for_file, looks_like_svg, read_svg, read_svg_painted, shapes_to_svg};
 
 const UNSCALED: Placement = Placement::Unscaled { top: 0.0 };
@@ -229,12 +231,28 @@ fn sample_fragment() -> Fragment {
     let mut path = curve_path();
     path.nodes[0].smooth = true;
     let guide = Guide { x: 10.0, y: 500.0, angle: 90.0, name: Some("stem".into()), ..Guide::default() };
+    let place = |id: &str, at: f64| FragmentPlace { layer: id.into(), master: id.into(), location: vec![at], axis_rules: Vec::new() };
+    let master = |id: &str, at: f64| FragmentMaster { id: id.into(), location: vec![at] };
+    let masters = FragmentMasters {
+        glyph: Some("n".into()),
+        document: Some(3),
+        session: Some("a1".into()),
+        axes: vec!["wght".into()],
+        masters: vec![master("m01", 400.0), master("m02", 700.0)],
+        from: place("m01", 400.0),
+        layers: vec![FragmentLayer {
+            place: place("m02", 700.0),
+            shapes: vec![FragmentShape::Path(path.clone()), FragmentShape::Component(Component::new("acutecomb", 150.0, 0.0))],
+            anchors: vec![Anchor::new("top", 280.0, 700.0)],
+        }],
+    };
     Fragment {
         shapes: vec![FragmentShape::Path(path), FragmentShape::Component(Component::new("acutecomb", 120.0, 0.0))],
         anchors: vec![Anchor::new("top", 250.0, 700.0)],
         guides: vec![FragmentGuide { scope: GuideScope::Local, guide: guide.clone() }, FragmentGuide { scope: GuideScope::Global, guide }],
         units_per_em: Some(2048),
         glyphs_version: Some(4),
+        masters: Some(masters),
     }
 }
 
@@ -281,6 +299,35 @@ fn foreign_newer_and_damaged_fragments_are_refused() {
         std::iter::repeat_n(r#"{"name":"a","x":0,"y":0}"#, clipboard::MAX_FRAGMENT_ANCHORS + 1).collect::<Vec<_>>().join(",")
     );
     assert!(matches!(clipboard::decode(&many), Err(ClipboardError::TooMany { what: "anchors", .. })));
+    // The drawings of the other masters are checked as the first one is.
+    let with = |masters: &str, layers: &str| {
+        format!(
+            r#"{{"format":"glyphcraft-clipboard","version":1,"masters":{{"masters":[{masters}],"from":{{"layer":"m01","master":"m01"}},"layers":[{layers}]}}}}"#
+        )
+    };
+    let layer = |more: &str| format!(r#"{{"place":{{"layer":"m02","master":"m02"}}{more}}}"#);
+    assert!(clipboard::decode(&with(r#"{"id":"m01"}"#, &layer(""))).is_ok());
+    let several = |one: &str, count: usize| vec![one; count].join(",");
+    let named = |count: usize| clipboard::decode(&with(&several(r#"{"id":"m01"}"#, count), ""));
+    assert!(named(clipboard::MAX_FRAGMENT_MASTERS).is_ok());
+    assert!(matches!(named(clipboard::MAX_FRAGMENT_MASTERS + 1), Err(ClipboardError::TooMany { what: "masters", .. })));
+    let layers = several(&layer(""), clipboard::MAX_FRAGMENT_LAYERS + 1);
+    assert!(matches!(clipboard::decode(&with("", &layers)), Err(ClipboardError::TooMany { what: "layers", .. })));
+    for (from, sound) in [
+        (r#""glyph":"n""#, true),
+        (r#""document":7"#, true),
+        (r#""document":7,"session":"a1""#, true),
+        (r#""glyph":" ""#, false),
+        (r#""glyph":7"#, false),
+        (r#""document":-1"#, false),
+        (r#""session":7"#, false),
+    ] {
+        let text = with("", "").replacen(r#""masters":[]"#, &format!(r#""masters":[],{from}"#), 1);
+        assert_eq!(clipboard::decode(&text).is_ok(), sound, "{text}");
+    }
+    for bad in [r#","anchors":[{"name":"","x":0,"y":0}]"#, r#","anchors":[{"name":"a","x":1e9,"y":0}]"#, r#","shapes":[{"path":7}]"#] {
+        assert!(matches!(clipboard::decode(&with("", &layer(bad))), Err(ClipboardError::Invalid(_))), "{bad}");
+    }
     assert!(matches!(clipboard::decode(&" ".repeat(clipboard::MAX_FRAGMENT_BYTES + 1)), Err(ClipboardError::TooLarge { .. })));
 }
 

@@ -1,5 +1,9 @@
 //! gzip (RFC 1952) around the native file's bytes (`roundtrip.nativeGzip`).
 
+use std::io::{self, Write};
+
+use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compress_to_output, create_comp_flags_from_zip_params};
+
 use crate::{FormatError, MAX_BYTES};
 
 const MAGIC: [u8; 2] = [0x1f, 0x8b];
@@ -8,30 +12,89 @@ pub fn is_gzip(bytes: &[u8]) -> bool {
     bytes.get(..2) == Some(&MAGIC[..])
 }
 
-fn crc32(data: &[u8]) -> u32 {
-    let mut table = [0u32; 256];
-    for (i, slot) in table.iter_mut().enumerate() {
-        let mut c = i as u32;
-        for _ in 0..8 {
-            c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-        }
-        *slot = c;
-    }
-    let mut crc = !0u32;
-    for b in data {
-        let i = usize::from((crc as u8) ^ b);
-        crc = table.get(i).copied().unwrap_or(0) ^ (crc >> 8);
-    }
-    !crc
+/// The checksum of data that comes in pieces.
+struct Crc {
+    table: [u32; 256],
+    value: u32,
 }
 
-/// `data` as a gzip stream, without a file name or time, so the same data gives the same bytes.
-pub fn compress(data: &[u8]) -> Vec<u8> {
-    let mut out = vec![MAGIC[0], MAGIC[1], 8, 0, 0, 0, 0, 0, 0, 255];
-    out.extend(miniz_oxide::deflate::compress_to_vec(data, 9));
-    out.extend_from_slice(&crc32(data).to_le_bytes());
-    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    out
+impl Crc {
+    fn new() -> Crc {
+        let mut table = [0u32; 256];
+        for (i, slot) in table.iter_mut().enumerate() {
+            let mut c = i as u32;
+            for _ in 0..8 {
+                c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+            *slot = c;
+        }
+        Crc { table, value: !0 }
+    }
+
+    fn add(&mut self, data: &[u8]) {
+        for b in data {
+            let i = usize::from((self.value as u8) ^ b);
+            self.value = self.table.get(i).copied().unwrap_or(0) ^ (self.value >> 8);
+        }
+    }
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = Crc::new();
+    crc.add(data);
+    !crc.value
+}
+
+/// Compresses data that comes in pieces, without a file name or time: the same data gives the same bytes, however it
+/// is cut.
+pub struct Encoder {
+    deflate: Box<CompressorOxide>,
+    crc: Crc,
+    length: u32,
+}
+
+impl Encoder {
+    /// Begins a stream in `out`.
+    pub fn begin(out: &mut dyn Write) -> io::Result<Encoder> {
+        out.write_all(&[MAGIC[0], MAGIC[1], 8, 0, 0, 0, 0, 0, 0, 255])?;
+        let deflate = Box::new(CompressorOxide::new(create_comp_flags_from_zip_params(9, 0, 0)));
+        Ok(Encoder { deflate, crc: Crc::new(), length: 0 })
+    }
+
+    fn put(&mut self, mut data: &[u8], flush: TDEFLFlush, out: &mut dyn Write) -> io::Result<()> {
+        let mut failed = None;
+        loop {
+            let (status, taken) = compress_to_output(&mut self.deflate, data, flush, |bytes| match out.write_all(bytes) {
+                Ok(()) => true,
+                Err(e) => {
+                    failed = Some(e);
+                    false
+                }
+            });
+            if let Some(e) = failed.take() {
+                return Err(e);
+            }
+            data = data.get(taken..).unwrap_or_default();
+            match status {
+                TDEFLStatus::Done => return Ok(()),
+                TDEFLStatus::Okay if data.is_empty() && flush != TDEFLFlush::Finish => return Ok(()),
+                TDEFLStatus::Okay if taken > 0 => {}
+                _ => return Err(io::Error::other("the data cannot be compressed")),
+            }
+        }
+    }
+
+    pub fn write(&mut self, data: &[u8], out: &mut dyn Write) -> io::Result<()> {
+        self.crc.add(data);
+        self.length = self.length.wrapping_add(data.len() as u32);
+        if data.is_empty() { Ok(()) } else { self.put(data, TDEFLFlush::None, out) }
+    }
+
+    pub fn finish(mut self, out: &mut dyn Write) -> io::Result<()> {
+        self.put(&[], TDEFLFlush::Finish, out)?;
+        out.write_all(&(!self.crc.value).to_le_bytes())?;
+        out.write_all(&self.length.to_le_bytes())
+    }
 }
 
 /// The data a gzip stream holds, at most [`MAX_BYTES`].
@@ -67,8 +130,31 @@ pub fn decompress(bytes: &[u8]) -> Result<Vec<u8>, FormatError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+
+    /// `data` as a gzip stream.
+    pub fn compress(data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut z = Encoder::begin(&mut out).unwrap();
+        z.write(data, &mut out).unwrap();
+        z.finish(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn pieces_compress_to_the_bytes_of_the_whole() {
+        let data: Vec<u8> = (0..60_000u32).flat_map(|i| format!("{{\"x\": {}, \"y\": {}}},\n", i * 7919 % 1000, i % 977).into_bytes()).collect();
+        let whole = miniz_oxide::deflate::compress_to_vec(&data, 9);
+        for size in [1_000, 100_000, data.len()] {
+            let mut out = Vec::new();
+            let mut z = Encoder::begin(&mut out).unwrap();
+            data.chunks(size).for_each(|piece| z.write(piece, &mut out).unwrap());
+            z.finish(&mut out).unwrap();
+            assert!(out[10..out.len() - 8] == whole, "pieces of {size}");
+            assert!(decompress(&out).unwrap() == data);
+        }
+    }
 
     #[test]
     fn data_round_trips_and_damage_is_caught() {
