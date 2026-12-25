@@ -24,6 +24,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 
 use craft::behavior::{ColumnKey, ColumnWidth, DisplayOrder, EditEvent, ItemSource, Mixed, Selection};
+use craft::i18n::fmt;
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{
@@ -50,6 +51,8 @@ use serde_json::{Map, Value, json};
 
 use crate::app::Msg;
 use crate::app::models::kerning_window::{KernRow, KernRows, KerningWindowModel};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::icons;
 use crate::shell::kerning_window::{Column, MATCHES};
 
@@ -95,10 +98,13 @@ craft::ui::words! {
         values_tip: "glyphcraftKerningWindow.valuesTip" = "A number sets every selected pair; +10, -10 or *0.9 changes each; =-10 sets a negative value";
         clean_up: "glyphcraftKerningWindow.cleanUp" = "Clean Up";
         compress: "glyphcraftKerningWindow.compress" = "Compress";
-        count: "glyphcraftKerningWindow.count" = "pairs";
-        of: "glyphcraftKerningWindow.of" = "of";
-        selected: "glyphcraftKerningWindow.selected" = "selected";
-        linked: "glyphcraftKerningWindow.linked" = "the kerning of master";
+        count: count "glyphcraftKerningWindow.count" = "{n} pairs" | "{n} pairs";
+        /// While a search leaves pairs out.
+        of: count "glyphcraftKerningWindow.of" = "{listed} of {n} pairs" | "{listed} of {n} pairs";
+        /// The counts before it, then the selected pairs.
+        selected: count "glyphcraftKerningWindow.selected" = "{pairs}, {n} selected" | "{pairs}, {n} selected";
+        /// The counts of a master that takes its kerning from another.
+        linked: template "glyphcraftKerningWindow.linked" = "{note} (the kerning of master {master})";
         direction: "glyphcraftKerningWindow.direction" = "Writing Direction";
         tab_direction: "glyphcraftKerningWindow.tabDirection" = "As in Edit View";
         ltr: "glyphcraftKerningWindow.leftToRight" = "Left to Right";
@@ -561,20 +567,17 @@ fn delete(model: &KerningWindowModel, picked: &[usize], all_masters: bool, sent:
 }
 
 /// The counts under the list.
-pub fn counts_text(words: &KerningWindowWords, model: &KerningWindowModel) -> String {
+pub fn counts_text(words: &KerningWindowWords, t: &Tongue, model: &KerningWindowModel) -> String {
     let (listed, total) = (model.rows.len(), model.total);
-    let mut note = if listed == total {
-        format!("{total} {}", words.count.as_str())
-    } else {
-        format!("{listed} {} {total} {}", words.of.as_str(), words.count.as_str())
-    };
+    let mut note =
+        if listed == total { counted(t, &words.count, total) } else { fmt(&counted(t, &words.of, total), &[("listed", &t.count(listed))]) };
     if !model.selected.is_empty() {
-        note.push_str(&format!(", {} {}", model.selected.len(), words.selected.as_str()));
+        note = fmt(&counted(t, &words.selected, model.selected.len()), &[("pairs", &note)]);
     }
     if let (Some(m), Some(s)) = (&model.master, &model.source)
         && m != s
     {
-        note.push_str(&format!(" ({} {s})", words.linked.as_str()));
+        note = words.linked.fill(&[("note", &note), ("master", s.as_str())]);
     }
     note
 }
@@ -606,7 +609,7 @@ fn footer(ui: &mut Ui, words: &KerningWindowWords, model: &KerningWindowModel, s
                 sent.push(set_pair(model, row, *v));
             }
         }
-        Text::new(counts_text(words, model)).shade(Shade::Muted).show(ui);
+        Text::new(counts_text(words, &Tongue::of(ui), model)).shade(Shade::Muted).show(ui);
         let more = icons::button("more").label(words.actions.clone()).tooltip(words.actions.clone()).show(ui);
         let items = [
             Entry::new("showAll", words.show_all.clone()).enabled(current.is_some()),

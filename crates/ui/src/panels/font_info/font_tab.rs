@@ -38,6 +38,7 @@ use super::param_value::number_json;
 use super::{font_lists, param_order, rows, tools_menu};
 use crate::app::Msg;
 use crate::app::models::font_info::{AxisModel, FontInfoModel, PredefinedAxis};
+use crate::app::tongue::Tongue;
 use crate::icons;
 use crate::shell::font_info::{InfoDialog, Target, open_params};
 
@@ -209,11 +210,12 @@ fn axes(ui: &mut Ui, axes: &[AxisModel], predefined: &[PredefinedAxis], words: &
         Text::new(words.no_axes.clone()).shade(Shade::Muted).show(ui);
         return;
     }
+    let t = Tongue::of(ui);
     let mut entries =
         vec![TreeEntry::folder(REGISTERED.to_string(), words.registered.clone()), TreeEntry::folder(CUSTOM.to_string(), words.custom.clone())];
     entries.extend(predefined.iter().map(|p| {
         let folder = if p.registered { REGISTERED } else { CUSTOM };
-        TreeEntry::new(p.tag.clone(), format!("{} ({})", p.name, p.tag)).within(folder.to_string())
+        TreeEntry::new(p.tag.clone(), format!("{} ({})", t.name(&p.name), p.tag)).within(folder.to_string())
     }));
     if axes.len() > 1 {
         axis_order(ui, axes, words, sent);
@@ -247,7 +249,7 @@ fn axes(ui: &mut Ui, axes: &[AxisModel], predefined: &[PredefinedAxis], words: &
                 }
             });
             for warning in &axis.warnings {
-                Text::new(warning.clone()).shade(Shade::Muted).show(ui);
+                Text::new(t.message(warning).into_owned()).shade(Shade::Muted).show(ui);
             }
         });
     }

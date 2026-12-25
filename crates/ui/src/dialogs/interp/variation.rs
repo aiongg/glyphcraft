@@ -16,7 +16,7 @@ use glyphcraft_engine::interp::MAX_COORDINATE;
 use glyphcraft_engine::model::{Font, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
 
-use super::super::fields::{Field, Kind, MAX_CHOICES, MAX_FIELDS};
+use super::super::fields::{Field, Kind, MAX_CHOICES, MAX_FIELDS, Names};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::no_link;
 
@@ -87,6 +87,7 @@ fn choice(key: &str, label: &str, list: Vec<(String, String)>, doc: &str) -> Fie
         group: None,
         blocks_ok: false,
         same_as: None,
+        names: Names::CHOICES,
     }
 }
 
@@ -121,12 +122,10 @@ fn adjust_fields(session: &Session) -> Vec<Field> {
         choice("master", "Master", masters(font), "The master whose layers take the interpolated outlines"),
         Field::bool("relative", "Relative", true, "On: each coordinate is an offset from the master's own; off: the location itself"),
     ];
-    out.extend(
-        font.axes
-            .iter()
-            .take(MAX_FIELDS - ADJUST_KEYS.len())
-            .map(|a| Field::number(&a.tag, &a.name, -MAX_COORDINATE, MAX_COORDINATE, 0.0, &format!("The coordinate on this axis ({})", a.tag))),
-    );
+    out.extend(font.axes.iter().take(MAX_FIELDS - ADJUST_KEYS.len()).map(|a| {
+        Field::number(&a.tag, &a.name, -MAX_COORDINATE, MAX_COORDINATE, 0.0, &format!("The coordinate on this axis ({tag})", tag = a.tag))
+            .with_names(Names::LABEL)
+    }));
     out
 }
 
@@ -316,6 +315,7 @@ fn merge_fields(session: &Session) -> Vec<Field> {
             group: None,
             blocks_ok: false,
             same_as: None,
+            names: Names::CHOICES,
         },
         Field::text("family", "Family Name", MAX_NAME_LEN, "The merged font's family name; empty keeps the first font's"),
     ]

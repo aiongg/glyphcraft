@@ -70,6 +70,8 @@ use serde_json::{Value, json};
 use super::code_find::{self, FindAction};
 use super::feature_previews;
 use crate::app::models::font_features::{CompletionModel, DiagnosticModel, EntryPane, FindModel, UnkeptModel};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::shell::font_info_tabs::{CompletionAsk, EntryKey, EntryKind, FeatureDraft, FindState, select_entries};
 
@@ -80,11 +82,11 @@ craft::ui::words! {
         automatic_hint: "glyphcraftFeatureCode.automaticHint" = "Generated automatically: turn off Generate Feature Automatically to edit the code";
         locked_hint: "glyphcraftFeatureCode.lockedHint" = "Can't be changed here";
         files_hint: "glyphcraftFeatureCode.filesHint" = "Change this file in the program you use for it; GlyphCraft reads it again.";
-        line: "glyphcraftFeatureCode.line" = "Line";
-        fix: "glyphcraftFeatureCode.fix" = "Fix";
+        line: template "glyphcraftFeatureCode.line" = "Line {line}: {problem}";
+        fix: template "glyphcraftFeatureCode.fix" = "Fix: {label}";
         fix_tip: "glyphcraftFeatureCode.fixTip" = "Make the suggested correction";
-        problems: "glyphcraftFeatureCode.problems" = "Problems on line";
-        fixable: "glyphcraftFeatureCode.fixable" = "a fix is available";
+        problems: template "glyphcraftFeatureCode.problems" = "Problems on line {line}";
+        fixable: template "glyphcraftFeatureCode.fixable" = "Problems on line {line} (a fix is available)";
         details: "glyphcraftFeatureCode.details" = "Problem details";
         /// What to do with typed code the font did not take.
         discard: "glyphcraftFeatureCode.discard" = "Discard";
@@ -92,6 +94,10 @@ craft::ui::words! {
         use_mine_tip: "glyphcraftFeatureCode.useMineTip" = "Put this code in place of the entry's";
         show: "glyphcraftFeatureCode.show" = "Show";
         copy: "glyphcraftFeatureCode.copy" = "Copy";
+        /// An entry without a name.
+        prefix: "glyphcraftFeatureCode.prefix" = "prefix";
+        class: "glyphcraftFeatureCode.class" = "class";
+        feature: "glyphcraftFeatureCode.feature" = "feature";
     }
 }
 
@@ -159,7 +165,7 @@ pub(super) fn lines_in(height: f32, line: f32) -> usize {
 /// Why the font did not take the code in the field, and what one can do about it.
 fn refusal(ui: &mut Ui, id: u64, why: &str, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<CodeEditorWords>();
-    Text::new(why.to_string()).tone(Tone::Bad).show(ui);
+    Text::new(plain_text::refusal(&Tongue::of(ui), why, None)).tone(Tone::Bad).show(ui);
     Row::new().id_salt("glyphcraftFeatureCode.refused").show(ui, |ui, _| {
         if Button::new(words.discard.clone()).id_salt("glyphcraftFeatureCode.discard").show(ui).clicked() {
             sent.push(Msg::View(ViewMsg::FeatureDiscard(id)));
@@ -171,13 +177,23 @@ fn refusal(ui: &mut Ui, id: u64, why: &str, sent: &mut Vec<Msg>) {
     });
 }
 
+/// What an entry of `kind` without a name is called.
+pub fn unnamed(words: &CodeEditorWords, kind: EntryKind) -> &str {
+    match kind {
+        EntryKind::Prefix => words.prefix.as_str(),
+        EntryKind::Class => words.class.as_str(),
+        EntryKind::Feature => words.feature.as_str(),
+    }
+}
+
 /// Lists the typed codes of `list` that no field shows: those of entries that are gone, and of the others but `shown`.
 /// Returns the entry the person wants to see.
 pub fn unkept(ui: &mut Ui, list: &[UnkeptModel], shown: Option<&EntryKey>, sent: &mut Vec<Msg>) -> Option<EntryKey> {
-    let words = Env::of(ui).words::<CodeEditorWords>();
+    let (words, t) = (Env::of(ui).words::<CodeEditorWords>(), Tongue::of(ui));
     let mut wanted = None;
     for text in list.iter().filter(|text| text.gone || shown != Some(&text.key)) {
-        Text::new(format!("{}: {}", text.key.said(), text.why)).tone(Tone::Bad).show(ui);
+        let name = if text.key.name.trim().is_empty() { unnamed(&words, text.key.kind) } else { &text.key.name };
+        Text::new(format!("{name}: {}", plain_text::refusal(&t, &text.why, None))).tone(Tone::Bad).show(ui);
         Row::new().id_salt(("glyphcraftFeatureCode.unkept", text.id)).show(ui, |ui, _| {
             if Button::new(words.discard.clone()).id_salt(("glyphcraftFeatureCode.discardOther", text.id)).show(ui).clicked() {
                 sent.push(Msg::View(ViewMsg::FeatureDiscard(text.id)));
@@ -953,6 +969,7 @@ fn gutter(
     let gutter = Rect::from_min_max(pos2(area.min.x - width, area.min.y), pos2(area.min.x, area.max.y));
     let clip = gutter.intersect(ui.clip_rect());
     let painter = ui.painter().with_clip_rect(clip);
+    let t = Tongue::of(ui);
     let message_painter = ui.painter().with_clip_rect(area.intersect(ui.clip_rect()));
     let open_id = open_line_id(field);
     let open: Option<u64> = ui.ctx().data(|d| d.get_temp(open_id));
@@ -979,11 +996,9 @@ fn gutter(
         if mark.fixable {
             paint_wrench(&painter, icon.translate(vec2(side, 0.0)), muted, stroke);
         }
-        message_painter.text(pos2(pos.x + span.end + 2.0 * gap, top), Align2::LEFT_TOP, mark.message, font.clone(), muted);
-        let mut label = format!("{} {}", words.problems.as_str(), mark.line);
-        if mark.fixable {
-            label = format!("{label} ({})", words.fixable.as_str());
-        }
+        message_painter.text(pos2(pos.x + span.end + 2.0 * gap, top), Align2::LEFT_TOP, t.message(mark.message), font.clone(), muted);
+        let line = mark.line.to_string();
+        let label = if mark.fixable { words.fixable.fill(&[("line", &line)]) } else { words.problems.fill(&[("line", &line)]) };
         let response = ui.interact(icon.intersect(clip), field.id.with(("glyphcraftFeatureCode.mark", mark.line)), Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
         if response.clicked() {
@@ -1037,12 +1052,13 @@ fn details(ui: &mut Ui, field: &Response, opener: Option<Response>, diagnostics:
     };
     let mut open = true;
     let out = Popover::new(words.details.clone(), Bind::bound(&mut open)).opened_by(&opener).show(ui, |ui, _| {
+        let t = Tongue::of(ui);
         let mut fixed = false;
         for d in &here {
-            let text = Text::new(format!("{} {}: {}", words.line.as_str(), d.line, d.message));
+            let text = Text::new(words.line.fill(&[("line", d.line.to_string().as_str()), ("problem", &t.message(&d.message))]));
             if d.error { text.tone(Tone::Bad) } else { text.shade(Shade::Muted) }.show(ui);
             for (at, label) in d.fixes.iter().enumerate() {
-                let button = Button::new(format!("{}: {label}", words.fix.as_str())).tooltip(words.fix_tip.clone()).id_salt(("fix", d.id, at));
+                let button = Button::new(words.fix.fill(&[("label", &t.message(label))])).tooltip(words.fix_tip.clone()).id_salt(("fix", d.id, at));
                 if button.show(ui).clicked() {
                     sent.push(Msg::run("font.features.applyFix", json!({ "error": d.id, "fix": at })));
                     fixed = true;

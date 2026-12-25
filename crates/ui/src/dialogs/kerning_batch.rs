@@ -37,6 +37,9 @@ use serde_json::{Map, Value, json};
 
 use super::windows;
 use crate::app::GlyphCraftApp;
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::panels::kerning_window::format_value;
 use crate::panels::widgets::row_field;
 use crate::shell::kerning_window::{Batch, Given, MasterChoice};
@@ -48,7 +51,7 @@ craft::ui::words! {
         distance_title: "glyphcraftKerningBatch.distanceTitle" = "Kern to Distance";
         remove_title: "glyphcraftKerningBatch.removeTitle" = "Remove Pairs";
         vertical_title: "glyphcraftKerningBatch.verticalTitle" = "Vertical Kerning from Horizontal";
-        vertical_message: "glyphcraftKerningBatch.verticalMessage" = "Replaces the vertical kerning with the kerning of the glyphs' horizontal forms. Vertical pairs deleted:";
+        vertical_message: template "glyphcraftKerningBatch.verticalMessage" = "Replaces the vertical kerning with the kerning of the glyphs' horizontal forms. Vertical pairs deleted: {count}";
         pairs_from: "glyphcraftKerningBatch.pairsFrom" = "Pairs";
         from_chosen: "glyphcraftKerningBatch.fromChosen" = "Chosen Pairs";
         from_window: "glyphcraftKerningBatch.fromWindow" = "Rows Selected in Kerning";
@@ -93,13 +96,11 @@ craft::ui::words! {
         now: "glyphcraftKerningBatch.now" = "Now";
         new_value: "glyphcraftKerningBatch.new" = "New";
         class_value: "glyphcraftKerningBatch.classValue" = "Class Value";
-        pairs_change: "glyphcraftKerningBatch.pairsChange" = "pairs change";
-        pair_changes: "glyphcraftKerningBatch.pairChanges" = "pair changes";
-        pairs_go: "glyphcraftKerningBatch.pairsGo" = "pairs are removed";
-        pair_goes: "glyphcraftKerningBatch.pairGoes" = "pair is removed";
-        skipped: "glyphcraftKerningBatch.skipped" = "skipped";
-        kept: "glyphcraftKerningBatch.kept" = "keep their value";
-        listed: "glyphcraftKerningBatch.listed" = "listed";
+        pairs_change: count "glyphcraftKerningBatch.pairsChange" = "{n} pair changes" | "{n} pairs change";
+        pairs_go: count "glyphcraftKerningBatch.pairsGo" = "{n} pair is removed" | "{n} pairs are removed";
+        skipped: count "glyphcraftKerningBatch.skipped" = "{n} skipped" | "{n} skipped";
+        kept: count "glyphcraftKerningBatch.kept" = "{n} keep their value" | "{n} keep their value";
+        listed: count "glyphcraftKerningBatch.listed" = "{n} listed" | "{n} listed";
         done: "glyphcraftKerningBatch.done" = "Applied.";
         stale: "glyphcraftKerningBatch.stale" = "The font changed since the preview; preview again.";
     }
@@ -606,26 +607,21 @@ impl BatchDialog {
         }
     }
 
-    fn summary(&self, words: &KerningBatchWords) -> String {
-        let Some(r) = self.current() else { return self.note.clone() };
+    fn summary(&self, words: &KerningBatchWords, t: &Tongue) -> String {
+        let Some(r) = self.current() else { return plain_text::refusal(t, &self.note, None) };
         let count = r.count.saturating_sub(r.unticked.len());
-        let what = match (self.kind == Batch::Remove, count == 1) {
-            (true, true) => &words.pair_goes,
-            (true, false) => &words.pairs_go,
-            (false, true) => &words.pair_changes,
-            (false, false) => &words.pairs_change,
-        };
-        let mut line = format!("{count} {}", what.as_str());
+        let what = if self.kind == Batch::Remove { &words.pairs_go } else { &words.pairs_change };
+        let mut parts = vec![counted(t, what, count)];
         if r.kept > 0 {
-            line.push_str(&format!(" · {} {}", r.kept, words.kept.as_str()));
+            parts.push(counted(t, &words.kept, r.kept));
         }
         if r.skipped > 0 {
-            line.push_str(&format!(" · {} {}", r.skipped, words.skipped.as_str()));
+            parts.push(counted(t, &words.skipped, r.skipped));
         }
         if r.count > r.rows.len() {
-            line.push_str(&format!(" · {} {}", r.rows.len(), words.listed.as_str()));
+            parts.push(counted(t, &words.listed, r.rows.len()));
         }
-        line
+        parts.join(" · ")
     }
 }
 
@@ -774,14 +770,14 @@ impl StackDialog for BatchDialog {
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
-        let words = Env::of(ui).words::<KerningBatchWords>();
+        let (words, t) = (Env::of(ui).words::<KerningBatchWords>(), Tongue::of(ui));
         let title = match self.kind {
             Batch::AutoKern => &words.auto_title,
             Batch::Distance => &words.distance_title,
             Batch::Remove => &words.remove_title,
             Batch::Vertical => &words.vertical_title,
         };
-        let summary = self.summary(&words);
+        let summary = self.summary(&words, &t);
         let can_apply = self.can_apply();
         let kind = self.kind;
         let extra: Vec<FooterButton> =
@@ -806,7 +802,7 @@ impl StackDialog for BatchDialog {
                 if kind == Batch::Vertical {
                     let wanted = vertical_pairs.iter().filter(|(id, _)| settings.master.is_empty() || *id == settings.master);
                     let total: usize = wanted.map(|(_, n)| *n).sum();
-                    Text::new(format!("{} {total}", words.vertical_message.as_str())).show(ui);
+                    Text::new(words.vertical_message.fill(&[("count", &t.count(total))])).show(ui);
                 }
                 Text::new(summary.clone()).shade(Shade::Muted).show(ui);
                 if let Some(report) = report.as_mut().filter(|r| r.settings == *settings && !r.rows.is_empty()) {

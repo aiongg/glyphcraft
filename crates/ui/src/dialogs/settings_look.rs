@@ -16,6 +16,7 @@ use egui::Ui;
 use super::settings_rows::{group, note};
 use crate::app::GlyphCraftApp;
 use crate::app::suite::Suite;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words around the theme group.
@@ -25,7 +26,7 @@ craft::ui::words! {
         conflict: "glyphcraftLook.conflict" = "Another app changed the theme";
         apply_mine: "glyphcraftLook.applyMine" = "Apply Mine";
         dismiss: "glyphcraftLook.dismiss" = "Dismiss";
-        not_kept: "glyphcraftLook.notKept" = "The theme couldn't be saved";
+        not_kept: template "glyphcraftLook.notKept" = "The theme couldn't be saved: {why}";
         retry: "glyphcraftLook.retry" = "Retry";
     }
 }
@@ -87,8 +88,8 @@ impl LookGroup {
     pub fn show(&mut self, ui: &mut Ui) {
         let LookGroup { view, draft, conflict, failure, asked, .. } = self;
         let Some(view) = view else { return };
-        let words = Env::of(ui).words::<LookWords>();
-        group(ui, &words.theme, |ui| {
+        let (words, t) = (Env::of(ui).words::<LookWords>(), Tongue::of(ui));
+        group(ui, "theme", &words.theme, |ui| {
             let _ = FieldGroup::new(words.theme.clone()).show(ui, |ui, _| {
                 if let Some(action) = AppearanceGroup::new(view, Bind::bound(draft)).show(ui).action {
                     asked.push(Asked::Library(action));
@@ -103,7 +104,7 @@ impl LookGroup {
                 asked.extend(notice.show(ui).action.map(|at| if at == 0 { Asked::ApplyMine } else { Asked::Dismiss }));
             }
             if let Some(why) = failure {
-                let notice = Notice::new(Tone::Bad, format!("{}: {why}", words.not_kept.as_str())).layout(NoticeLayout::Inline);
+                let notice = Notice::new(Tone::Bad, words.not_kept.fill(&[("why", &t.message(why))])).layout(NoticeLayout::Inline);
                 let notice = notice.action(NoticeAction::new(words.retry.clone())).action(NoticeAction::new(words.dismiss.clone()));
                 asked.extend(notice.show(ui).action.map(|at| if at == 0 { Asked::Retry } else { Asked::Dismiss }));
             }

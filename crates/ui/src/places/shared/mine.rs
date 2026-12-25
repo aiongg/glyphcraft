@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use craft::ui::contract::Entry;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::font_record;
 use glyphcraft_model::{Font, FontInfo};
@@ -56,10 +56,20 @@ pub fn choice(ui: &mut Ui, now: Shelf) -> Option<Shelf> {
     kit::pick(ui, words.name.as_str(), &now, &choices, CHOICE).filter(|picked| *picked != now)
 }
 
-/// The undo step that moves something to the shelf `to`.
+/// What moves something to the shelf `to`, for a menu.
 pub fn label(ui: &Ui, to: Shelf) -> String {
-    let words = Env::of(ui).words::<MineWords>();
-    if to == Shelf::Font { words.keep.as_str().to_string() } else { words.take_out.as_str().to_string() }
+    Env::of(ui).words::<MineWords>().moves(to)
+}
+
+/// The undo step that moves something to the shelf `to`. Its name is English, as those of all steps are.
+pub fn step(to: Shelf) -> String {
+    MineWords::english().moves(to)
+}
+
+impl MineWords {
+    fn moves(&self, to: Shelf) -> String {
+        if to == Shelf::Font { self.keep.as_str().to_string() } else { self.take_out.as_str().to_string() }
+    }
 }
 
 /// `steps` as one undo step called `label`.
@@ -178,8 +188,7 @@ impl Texts {
         let choices = [Choice::new(Shelf::Font, words.font.as_str()), Choice::new(Shelf::Computer, words.computer.as_str())];
         let rect = panel::one(ui);
         let to = List::new(words.name.as_str(), Some(&now), &choices).show(ui, rect)?;
-        let label = label(ui, to);
-        self.keep(cx, key, (to == Shelf::Font).then_some(shown), &label);
+        self.keep(cx, key, (to == Shelf::Font).then_some(shown), &step(to));
         (to == Shelf::Computer && !mine).then(|| shown.to_string())
     }
 }

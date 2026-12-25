@@ -14,6 +14,7 @@
 use std::borrow::Cow;
 
 use craft::behavior::{ColumnKey, ColumnWidth, DisplayOrder, ItemSource, Selection};
+use craft::i18n::fmt;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{
     Bind, CollectionEvent, ColumnEvent, ColumnSort, ColumnSpec, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Tracked,
@@ -30,6 +31,9 @@ use serde_json::{Value, json};
 
 use crate::app::Msg;
 use crate::app::models::glyph_info::{GlyphInfoModel, InfoRow};
+use crate::app::notices::counted;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::dialogs::glyph_data_file;
 use crate::shell::glyph_info::{Column, MAX_QUERY_CHARS, MAX_ROWS};
 
@@ -45,12 +49,10 @@ craft::ui::words! {
         sub_category: "glyphcraftGlyphInfo.subCategory" = "Subcategory";
         script: "glyphcraftGlyphInfo.script" = "Script";
         description: "glyphcraftGlyphInfo.description" = "Description";
-        /// After the number of matches.
-        matches: "glyphcraftGlyphInfo.matches" = "matches";
-        /// After the number of selected rows.
-        selected: "glyphcraftGlyphInfo.selected" = "selected";
-        /// Before the row limit when the search found more rows than the table lists.
-        first: "glyphcraftGlyphInfo.first" = "The first";
+        /// The matches and the selected rows.
+        matches: count "glyphcraftGlyphInfo.matches" = "{n} matches, {selected} selected" | "{n} matches, {selected} selected";
+        /// The same when the search found more rows than the table lists: `n` is the row limit.
+        first: count "glyphcraftGlyphInfo.first" = "The first {n} matches, {selected} selected" | "The first {n} matches, {selected} selected";
         add: "glyphcraftGlyphInfo.add" = "Add to Font";
         add_tip: "glyphcraftGlyphInfo.addTip" = "Add the selected glyphs to the font";
         save: "glyphcraftGlyphInfo.save" = "Save as File…";
@@ -140,6 +142,7 @@ fn table(ui: &mut Ui, words: &GlyphInfoWords, model: &GlyphInfoModel, sent: &mut
     let sort = Some(ColumnSort::new(key(model.sort_by.unwrap_or_default()), false));
     let lead = model.selected.last().copied();
     let mut selection = Selection::new(model.selected.clone(), lead, lead);
+    let t = Tongue::of(ui);
     let out = Table::<usize>::new(words.table.clone(), specs)
         .empty(words.none.clone())
         .sort(sort)
@@ -151,7 +154,9 @@ fn table(ui: &mut Ui, words: &GlyphInfoWords, model: &GlyphInfoModel, sent: &mut
             let text = |c: Column| row.map(|r| r.cell(c).to_string()).unwrap_or_default();
             let mut list_row = ListRow::new(text(Column::Name)).cells(icx.cells()).striped(icx.row.striped);
             for &c in Column::ALL.iter().skip(1) {
-                list_row = list_row.cell(key(c), text(c));
+                let raw = text(c);
+                let named = matches!(c, Column::Category | Column::SubCategory | Column::Script);
+                list_row = list_row.cell(key(c), if named { t.name(&raw).into_owned() } else { raw });
             }
             list_row
         });
@@ -174,13 +179,14 @@ fn table(ui: &mut Ui, words: &GlyphInfoWords, model: &GlyphInfoModel, sent: &mut
 
 fn footer(ui: &mut Ui, words: &GlyphInfoWords, model: &GlyphInfoModel, sent: &mut Vec<Msg>) {
     let _ = Row::new().fill_width().show(ui, |ui, _| {
-        let selected = format!("{} {}", model.selected.len(), words.selected.as_str());
+        let t = Tongue::of(ui);
+        let selected = t.count(model.selected.len());
         match &model.error {
-            Some(error) => Text::new(error.clone()).show(ui),
+            Some(error) => Text::new(plain_text::refusal(&t, error, None)).show(ui),
             None if model.rows.len() >= MAX_ROWS => {
-                Text::new(format!("{} {MAX_ROWS} {}, {selected}", words.first.as_str(), words.matches.as_str())).shade(Shade::Muted).show(ui)
+                Text::new(fmt(&counted(&t, &words.first, MAX_ROWS), &[("selected", &selected)])).shade(Shade::Muted).show(ui)
             }
-            None => Text::new(format!("{} {}, {selected}", model.rows.len(), words.matches.as_str())).shade(Shade::Muted).show(ui),
+            None => Text::new(fmt(&counted(&t, &words.matches, model.rows.len()), &[("selected", &selected)])).shade(Shade::Muted).show(ui),
         };
         let enabled = model.has_font && !model.selected.is_empty();
         let tip = if model.has_font { words.add_tip.clone() } else { words.no_font.clone() };

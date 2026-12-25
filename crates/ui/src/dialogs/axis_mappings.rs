@@ -63,10 +63,13 @@ craft::ui::words! {
     /// The words of the Axis Mappings dialog.
     pub struct AxisMappingsWords {
         title: "glyphcraftAxisMappings.title" = "Axis Mappings";
+        /// The title for a variable font setting.
+        title_of: template "glyphcraftAxisMappings.titleOf" = "Axis Mappings: {name}";
         axes: "glyphcraftAxisMappings.axes" = "Axes";
         axis: "glyphcraftAxisMappings.axis" = "Axis";
         points: "glyphcraftAxisMappings.points" = "Points";
         point: "glyphcraftAxisMappings.point" = "Point";
+        point_number: template "glyphcraftAxisMappings.pointNumber" = "Point {n}";
         internal: "glyphcraftAxisMappings.internal" = "Internal";
         external: "glyphcraftAxisMappings.external" = "External";
         /// The fields of the selected point, named apart from the list's column headers.
@@ -472,7 +475,7 @@ impl StackDialog for AxisMappingsDialog {
         }
         let words = Env::of(ui).words::<AxisMappingsWords>();
         let title: Label = match &self.model.setting {
-            Some(name) => format!("{}: {name}", words.title.as_str()).into(),
+            Some(name) => words.title_of.fill(&[("name", name)]).into(),
             None => words.title.clone(),
         };
         let AxisMappingsDialog { model, outbox, open, held, drag, .. } = self;
@@ -531,7 +534,7 @@ fn drawn_points<'m>(words: &'m AxisMappingsWords, m: &'m AxisModel, rect: Rect) 
     let size = rect.width() * HIT_SHARE;
     m.points.iter().enumerate().map(move |(at, point)| Drawn {
         key: ("point", at, 0),
-        name: format!("{} {}", words.point.as_str(), at.saturating_add(1)),
+        name: words.point_number.fill(&[("n", &at.saturating_add(1).to_string())]),
         value: Some(format!("{}, {}", number(point.1), number(point.0))),
         rect: Rect::from_center_size(g.at(*point), Vec2::splat(size)),
         selected: Some(m.point == Some(at)),

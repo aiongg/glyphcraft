@@ -26,7 +26,7 @@ use craft::ui::layout_components::Stack;
 use craft::ui::list::{List, ListRow};
 use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use craft_ext::ui::menu::{MarkedEntry, PickMarked as _, danger_icon};
 use egui::Ui;
 use serde_json::{Value, json};
@@ -35,7 +35,9 @@ use super::inspector;
 use super::sidebar_moves::{Move, moves};
 use crate::app::models::glyph_props::GlyphPropsModel;
 use crate::app::models::sidebar::{SidebarModel, SidebarRow};
+use crate::app::plain_text;
 use crate::app::sidebar::{path_value, unique_name};
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::dialogs::sidebar_filters;
 use crate::icons;
@@ -56,8 +58,7 @@ craft::ui::words! {
         move_up: "glyphcraftSidebar.moveUp" = "Move Up";
         move_down: "glyphcraftSidebar.moveDown" = "Move Down";
         move_out: "glyphcraftSidebar.moveOut" = "Move Out of Folder";
-        /// Before the name of a folder.
-        move_into: "glyphcraftSidebar.moveInto" = "Move into";
+        move_into: template "glyphcraftSidebar.moveInto" = "Move into {folder}";
         /// Why Move Up or Move Down is off.
         no_neighbour: "glyphcraftSidebar.noNeighbour" = "There is no entry to move past";
         remove_filter: "glyphcraftSidebar.removeFilter" = "Remove Filter";
@@ -101,7 +102,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         })
         .show(ui, |ui, _| {
             if let Some(error) = &model.error {
-                Text::new(error.clone()).show(ui);
+                Text::new(plain_text::refusal(&Tongue::of(ui), error, None)).show(ui);
             }
             entries(ui, model, &words, &mut body);
         });
@@ -111,6 +112,12 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
 /// The rows shown, keyed by their index in the model.
 struct Entries<'a> {
     model: &'a SidebarModel,
+    t: &'a Tongue,
+}
+
+/// What `row` shows: a filter's or folder's own name, else the name the app gives the entry.
+fn label<'a>(row: &'a SidebarRow, t: &'a Tongue) -> Cow<'a, str> {
+    if row.is_filter() { Cow::Borrowed(row.label.as_str()) } else { t.name(&row.label) }
 }
 
 impl Entries<'_> {
@@ -153,7 +160,7 @@ impl DisplayOrder<usize> for Entries<'_> {
     }
 
     fn text(&self, at: usize) -> Option<Cow<'_, str>> {
-        self.row(at).map(|r| Cow::Borrowed(r.label.as_str()))
+        self.row(at).map(|r| label(r, self.t))
     }
 }
 
@@ -174,14 +181,15 @@ fn selection(model: &SidebarModel) -> Selection<usize> {
 fn entries(ui: &mut Ui, model: &SidebarModel, words: &SidebarWords, sent: &mut Vec<Msg>) {
     let mut picked = selection(model);
     let before = picked.items.clone();
-    let source = Entries { model };
+    let t = Tongue::of(ui);
+    let source = Entries { model, t: &t };
     let out = List::<usize>::new(words.entries.clone())
         .tree(true)
         .selection(Bind::bound(&mut picked))
         .can_rename(|k: &usize| model.rows.get(*k).is_some_and(SidebarRow::is_filter))
         .show_items(ui, &source, &mut |key, _| {
             let Some(row) = model.rows.get(*key) else { return ListRow::new(String::new()) };
-            let mut item = ListRow::new(row.label.clone()).depth(row.depth);
+            let mut item = ListRow::new(label(row, &t).into_owned()).depth(row.depth);
             if row.is_section() {
                 item = item.section_heading();
             }
@@ -193,9 +201,9 @@ fn entries(ui: &mut Ui, model: &SidebarModel, words: &SidebarWords, sent: &mut V
             } else if row.complete() {
                 item.trailing_icon(icons::id("check"), words.complete.clone())
             } else if let (Some(p), Some(e)) = (row.present, row.expected) {
-                item.trailing(format!("{p}/{e}"))
+                item.trailing(format!("{}/{}", t.count(p), t.count(e)))
             } else {
-                item.trailing(row.count.to_string())
+                item.trailing(t.count(row.count))
             }
         });
     if picked.items != before {
@@ -268,7 +276,7 @@ fn move_label(way: &Move, words: &SidebarWords) -> Label {
         Move::Up => words.move_up.clone(),
         Move::Down => words.move_down.clone(),
         Move::Out => words.move_out.clone(),
-        Move::Into(folder) => format!("{} {folder}", words.move_into.as_str()).into(),
+        Move::Into(folder) => words.move_into.fill(&[("folder", folder.as_str())]).into(),
     }
 }
 
@@ -334,7 +342,7 @@ fn actions(ui: &mut Ui, model: &SidebarModel, selected: &[String], words: &Sideb
             sent.push(open_dialog(json!({ "command": "fontView.addListFilter", "params": params })));
         }
         if MenuItem::new(words.add_folder.clone()).show(ui).ran {
-            let name = unique_name(&model.filter_names(), words.new_folder.as_str());
+            let name = unique_name(&model.filter_names(), SidebarWords::english().new_folder.as_str());
             sent.push(Msg::run("fontView.addFilterFolder", json!({ "name": name })));
         }
         if MenuItem::new(words.edit_filter.clone()).enabled(edit.is_some()).show(ui).ran

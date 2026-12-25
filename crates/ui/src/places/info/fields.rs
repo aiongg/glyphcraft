@@ -9,7 +9,9 @@ use egui::{Align, Color32, Rect, Response, Ui, vec2};
 use serde_json::Value;
 
 use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{self, Button, List, Number, Text, Turn, follow};
+use crate::places::kit::{self, Way};
 use crate::places::tokens::{Look, font, part};
 use crate::places::{Ask, PlaceCx};
 
@@ -41,7 +43,7 @@ impl Fields {
         cx.ask(FIELD, command, params);
     }
 
-    /// Carries out `turn` for the field `key` as one undo step, which a drag calls `label`: `command` states the whole change
+    /// Carries out `turn` for the field `key` as one undo step, which a drag calls `label`, in English: `command` states the whole change
     /// for a value.
     pub fn turn<T>(&mut self, cx: &mut PlaceCx<'_>, key: &str, label: &str, turn: Turn<T>, command: impl Fn(T) -> CommandRef) {
         match turn {
@@ -69,7 +71,7 @@ impl Fields {
     pub fn answer(&mut self, out: &Result<Value, String>) {
         let key = self.asked.pop_front();
         if let (Some(key), Err(why)) = (key, out) {
-            self.fault = Some((key, plain_text::message(why).to_string()));
+            self.fault = Some((key, why.clone()));
         }
     }
 
@@ -137,7 +139,8 @@ impl Fields {
     /// Writes under the field `key` why it was refused.
     pub fn fault(&self, ui: &mut Ui, key: &str) {
         if let Some((_, why)) = self.fault.as_ref().filter(|(of, _)| of == key) {
-            lines(ui, why, Look::of(ui).bad);
+            let why = plain_text::refusal(&Tongue::of(ui), why, None);
+            lines(ui, &why, Look::of(ui).bad);
         }
     }
 
@@ -198,7 +201,7 @@ impl Fields {
 
 /// Words over as many lines as they need: what is wrong with the fields above them.
 pub fn lines(ui: &mut Ui, words: &str, colour: Color32) {
-    let galley = ui.painter().layout(words.to_string(), font(part::TEXT), colour, ui.available_width());
+    let galley = kit::lay_lines(ui.painter(), words, font(part::TEXT), colour, ui.available_width());
     let rect = ui.allocate_space(galley.size()).1;
     ui.painter().galley(rect.min, galley, colour);
 }
@@ -207,7 +210,7 @@ pub fn lines(ui: &mut Ui, words: &str, colour: Color32) {
 pub fn button(ui: &mut Ui, button: Button<'_>) -> Response {
     let row = panel::one(ui);
     let rect = Rect::from_min_size(row.min, vec2(button.width(ui).min(row.width()), row.height()));
-    button.show(ui, rect)
+    button.show(ui, Way::of(row).rect(rect))
 }
 
 #[cfg(test)]
@@ -223,7 +226,7 @@ mod tests {
         fields.asked.extend(["date".to_string(), "vendorID".to_string()]);
         fields.answer(&Err("font.info.set: no date".to_string()));
         fields.answer(&Ok(json!({})));
-        assert_eq!(fields.fault, Some(("date".to_string(), "no date".to_string())));
+        assert_eq!(fields.fault, Some(("date".to_string(), "font.info.set: no date".to_string())));
         fields.answer(&Err("nobody asked".to_string()));
         assert_eq!(fields.fault.map(|(key, _)| key).as_deref(), Some("date"));
     }

@@ -28,6 +28,7 @@ use glyphcraft_glyphquery::{MAX_GROUP_DEPTH, MAX_RULES};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field, format_number};
+use crate::app::tongue::Tongue;
 use crate::icons;
 use crate::places::kit::panel::{Choice, List};
 use crate::places::tokens::part;
@@ -363,20 +364,26 @@ fn row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Fi
     shown.output
 }
 
-fn entries(list: &[(&str, &str)]) -> Vec<Entry<String>> {
-    list.iter().map(|(word, label)| Entry::new((*word).to_string(), Label::from((*label).to_string()))).collect()
+fn entries(t: &Tongue, list: &[(&str, &str)]) -> Vec<Entry<String>> {
+    list.iter().map(|(word, label)| Entry::new((*word).to_string(), Label::from(t.name(label).into_owned()))).collect()
 }
 
 /// A pop-up of `(word, label)` pairs showing `current`; the word picked, if it is another.
 fn popup(ui: &mut Ui, label: &Label, salt: (&str, &[usize], &str), list: &[(&'static str, &'static str)], current: &str) -> Option<&'static str> {
-    let picked = Select::new(label.clone(), Bind::given(current.to_string()), &entries(list)).id_salt(salt).show(ui).events.committed().cloned()?;
+    let picked = Select::new(label.clone(), Bind::given(current.to_string()), &entries(&Tongue::of(ui), list))
+        .id_salt(salt)
+        .show(ui)
+        .events
+        .committed()
+        .cloned()?;
     list.iter().map(|(w, _)| *w).find(|w| *w == picked && *w != current)
 }
 
 /// The list of the properties, with a search; the property picked, if it is another.
 fn properties(ui: &mut Ui, words: &RuleTreeWords, salt: (&str, &[usize]), current: &str) -> Option<&'static str> {
     let now = PROPERTIES.iter().map(|(word, _)| *word).find(|word| *word == current);
-    let choices: Vec<Choice<&'static str>> = PROPERTIES.iter().map(|(word, label)| Choice::new(*word, *label)).collect();
+    let t = Tongue::of(ui);
+    let choices: Vec<Choice<&'static str>> = PROPERTIES.iter().map(|(word, label)| Choice::new(*word, t.name(label))).collect();
     let rect = ui.allocate_space(vec2(PROPERTY_WIDTH, part::field())).1;
     let list = List::new(words.property.as_str(), now.as_ref(), &choices).find(words.find_property.as_str());
     ui.push_id((salt, "property"), |ui| list.show(ui, rect)).inner

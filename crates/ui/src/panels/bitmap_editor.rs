@@ -28,6 +28,7 @@ use serde_json::json;
 
 use crate::app::models::bitmap_editor::BitmapEditorModel;
 use crate::app::models::font_view::{StrikeCell, StrikeShown};
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::canvas::tokens::Tokens;
 use crate::panels::attributes::srgba;
@@ -93,7 +94,7 @@ craft::ui::words! {
         properties: "glyphcraftBitmapEditor.properties" = "Strike Properties…";
         shades: "glyphcraftBitmapEditor.shades" = "Shades";
         /// One swatch of the Shades palette.
-        level: "glyphcraftBitmapEditor.level" = "Level {n}";
+        level: template "glyphcraftBitmapEditor.level" = "Level {n}";
         canvas: "glyphcraftBitmapEditor.canvas" = "Bitmap";
         /// Shown when the glyph has no bitmap in the strike yet.
         empty: "glyphcraftBitmapEditor.empty" = "No bitmap yet: draw to start one";
@@ -150,7 +151,7 @@ fn top_row(
 ) {
     let strike_param = json!({"ppem": strike.ppem, "depth": strike.depth});
     let _ = Row::new().wrap(true).show(ui, |ui, _| {
-        Text::new(Label::from(format!("{glyph}  {}", model.strike_label))).show(ui);
+        Text::new(Label::from(format!("{glyph}  {}", Tongue::of(ui).message(&model.strike_label)))).show(ui);
         actual_size(ui, words, model, strike, tokens);
         let entries = vec![
             Entry::new("magnify".to_string(), words.magnify.clone()),
@@ -214,7 +215,7 @@ fn shades(ui: &mut Ui, words: &BitmapEditorWords, model: &BitmapEditorModel, sen
     let cells: Vec<(Label, craft::theme::Srgba)> = (0..=top)
         .map(|level| {
             let grey = (255 - level * 255 / top) as u8;
-            (Label::from(words.level.as_str().replace("{n}", &level.to_string())), srgba([grey, grey, grey, 0xff]))
+            (Label::from(words.level.fill(&[("n", level.to_string().as_str())])), srgba([grey, grey, grey, 0xff]))
         })
         .collect();
     let level = usize::from(model.level);

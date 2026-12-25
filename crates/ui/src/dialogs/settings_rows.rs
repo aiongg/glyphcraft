@@ -16,12 +16,14 @@
 
 use std::collections::BTreeMap;
 
+use craft::host::Host;
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
 use craft::ui::layout_components::Stack;
+use craft::ui::pickers::Select;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::style::TypeRole;
 use craft::ui::text::{NumberField, TextField};
@@ -33,6 +35,7 @@ use glyphcraft_engine::settings::{
 use serde_json::{Value, json};
 
 use crate::app::Msg;
+use crate::app::tongue::{self, Tongue};
 use crate::shell::extension_manager::LOG_SETTING;
 
 craft::ui::words! {
@@ -51,6 +54,15 @@ craft::ui::words! {
         font_guides: "glyphcraftSettingsRows.fontGuides" = "Font Guides";
         metric_lines: "glyphcraftSettingsRows.metricLines" = "Metric Lines";
         zones: "glyphcraftSettingsRows.zones" = "Alignment Zones";
+        system_language: "glyphcraftSettingsRows.systemLanguage" = "Language of the Computer";
+        /// Instead of a language's own name, where no font on the computer can show it.
+        needs_font: template "glyphcraftSettingsRows.needsFont" = "{language}: needs a font";
+        arabic: "glyphcraftSettingsRows.arabic" = "Arabic";
+        chinese_simplified: "glyphcraftSettingsRows.chineseSimplified" = "Chinese (Simplified)";
+        chinese_traditional: "glyphcraftSettingsRows.chineseTraditional" = "Chinese (Traditional)";
+        hebrew: "glyphcraftSettingsRows.hebrew" = "Hebrew";
+        hindi: "glyphcraftSettingsRows.hindi" = "Hindi";
+        japanese: "glyphcraftSettingsRows.japanese" = "Japanese";
         one_opacity: "glyphcraftSettingsRows.oneOpacity" = "Use One Value for All";
     }
 }
@@ -86,9 +98,9 @@ fn groups(section: &str) -> Vec<(&'static str, Vec<&'static ScreenDef>)> {
     groups
 }
 
-/// A bold heading with what belongs to it.
-pub fn group(ui: &mut Ui, title: &Label, mut body: impl FnMut(&mut Ui)) {
-    let _ = Stack::new().id_salt(("glyphcraftSettings.group", title.as_str())).show(ui, |ui, _| {
+/// A bold heading with what belongs to it. `key` tells the group from the others of its section.
+pub fn group(ui: &mut Ui, key: &str, title: &Label, mut body: impl FnMut(&mut Ui)) {
+    let _ = Stack::new().id_salt(("glyphcraftSettings.group", key)).show(ui, |ui, _| {
         Text::new(title.clone()).role(TypeRole::BodyStrong).show(ui);
         body(ui);
     });
@@ -106,11 +118,11 @@ pub fn set(id: &str, value: Value) -> Msg {
 
 /// Shows the groups of `section`.
 pub fn show(ui: &mut Ui, section: &str, values: &Values, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<RowWords>();
+    let (words, t) = (Env::of(ui).words::<RowWords>(), Tongue::of(ui));
     for (title, defs) in groups(section) {
-        group(ui, &Label::Static(title), |ui| {
+        group(ui, title, &named(&t, title), |ui| {
             for def in &defs {
-                row(ui, def, values.get(def.id).unwrap_or(&Value::Null), sent, &words);
+                row(ui, def, values.get(def.id).unwrap_or(&Value::Null), sent, &words, &t);
             }
             if defs.iter().any(|def| def.id == GUIDE_OPACITY) {
                 one_opacity(ui, values, sent, &words);
@@ -119,9 +131,14 @@ pub fn show(ui: &mut Ui, section: &str, values: &Values, sent: &mut Vec<Msg>) {
     }
 }
 
-fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>, words: &RowWords) {
+/// A name or a help line of the engine's table, in the language of `t`.
+pub fn named(t: &Tongue, english: &'static str) -> Label {
+    Label::from(t.name(english).into_owned())
+}
+
+fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>, words: &RowWords, t: &Tongue) {
     let Some(kind) = setting(def.id).map(|s| s.kind) else { return };
-    let label = Label::Static(def.label);
+    let label = named(t, def.label);
     let salt = ("glyphcraftSettings.row", def.id);
     match kind {
         Kind::Bool => {
@@ -131,7 +148,7 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
             }
         }
         Kind::Choice(choices) => {
-            let entries: Vec<Entry<String>> = choices.iter().map(|c| Entry::new((*c).to_string(), choice(c, words))).collect();
+            let entries: Vec<Entry<String>> = choices.iter().map(|c| Entry::new((*c).to_string(), choice(c, words, t))).collect();
             let held = value.as_str().unwrap_or_default().to_string();
             let mut picked = held.clone();
             Field::new(label.clone()).show(ui, |ui, _| {
@@ -159,7 +176,8 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
                 sent.push(set(def.id, json!(n)));
             }
         }
-        Kind::Text if def.id == POWER_GUIDE_KINDS => lines(ui, def, value.as_str().unwrap_or_default(), sent, words),
+        Kind::Text if def.id == tongue::SETTING => language(ui, def, value.as_str().unwrap_or(tongue::SYSTEM), sent, words, t),
+        Kind::Text if def.id == POWER_GUIDE_KINDS => lines(ui, def, value.as_str().unwrap_or_default(), sent, words, t),
         Kind::Text => {
             let held = value.as_str().unwrap_or_default().to_string();
             Field::new(label.clone()).show(ui, |ui, _| {
@@ -174,11 +192,49 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
         // The colours stand in a grid of their own.
         Kind::Color => return,
     }
-    note(ui, &Label::Static(def.help));
+    note(ui, &named(t, def.help));
+}
+
+/// The languages, each in its own name; one that no font can show is off and says so. A stored one without a catalog shows as
+/// the computer's.
+fn language(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords, t: &Tongue) {
+    let host = Host::try_of_ctx(ui.ctx());
+    let choices = tongue::choices(host.as_ref().and_then(|host| host.i18n()), words.system_language.as_str());
+    let held = choices.iter().find(|(code, _)| code.eq_ignore_ascii_case(held)).map_or(tongue::SYSTEM, |(code, _)| code.as_str()).to_owned();
+    let entry = |(code, name): (String, String)| {
+        if tongue::drawable(&code) {
+            return Entry::new(code, Label::from(name));
+        }
+        let off = words.needs_font.fill(&[("language", plain_name(&code, words))]);
+        Entry::new(code, Label::from(off)).enabled(false)
+    };
+    let entries: Vec<Entry<String>> = choices.into_iter().map(entry).collect();
+    let label = named(t, def.label);
+    let mut picked = None;
+    Field::new(label.clone()).show(ui, |ui, _| {
+        let select = Select::new(label.clone(), Bind::given(held.clone()), &entries).id_salt(("glyphcraftSettings.row", def.id));
+        picked = select.show(ui).events.committed().cloned();
+    });
+    if let Some(picked) = picked.filter(|picked| *picked != held) {
+        sent.push(set(def.id, json!(picked)));
+    }
+}
+
+/// The name of the language `code` in the language of the window, for one whose own name can't be shown; else its code.
+fn plain_name<'a>(code: &'a str, words: &'a RowWords) -> &'a str {
+    match code {
+        "ar" => words.arabic.as_str(),
+        "zh-hans" => words.chinese_simplified.as_str(),
+        "zh-hant" => words.chinese_traditional.as_str(),
+        "he" => words.hebrew.as_str(),
+        "hi" => words.hindi.as_str(),
+        "ja" => words.japanese.as_str(),
+        code => code,
+    }
 }
 
 /// How a choice reads.
-fn choice(value: &str, words: &RowWords) -> Label {
+fn choice(value: &str, words: &RowWords, t: &Tongue) -> Label {
     match value {
         "small" => words.small.clone(),
         "regular" => words.regular.clone(),
@@ -189,7 +245,7 @@ fn choice(value: &str, words: &RowWords) -> Label {
         "immediately" => words.immediately.clone(),
         "onPointerIdle" => words.pointer_idle.clone(),
         "afterDelay" => words.after_delay.clone(),
-        other => Label::from(other.to_string()),
+        other => Label::from(t.name(other).into_owned()),
     }
 }
 
@@ -201,8 +257,8 @@ fn with_line(list: &str, kind: &str, on: bool) -> String {
 }
 
 /// A check box for each kind of line nodes can be linked to.
-fn lines(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords) {
-    Text::new(Label::Static(def.label)).show(ui);
+fn lines(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords, t: &Tongue) {
+    Text::new(named(t, def.label)).show(ui);
     for (kind, word) in &LINES {
         let on = held.split(',').any(|part| part.trim().eq_ignore_ascii_case(kind));
         let check = Checkbox::new(Bind::given(on)).label(word(words).clone()).id_salt(("glyphcraftSettings.line", *kind));
@@ -212,12 +268,16 @@ fn lines(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &
     }
 }
 
-/// The button that has every guide opacity follow the first one again.
+/// The button that gives every guide opacity the value of the first one.
 fn one_opacity(ui: &mut Ui, values: &Values, sent: &mut Vec<Msg>, words: &RowWords) {
     let all = values.get(GUIDE_OPACITY);
     let differs = GUIDE_OPACITY_KINDS.iter().any(|(_, id)| values.get(id) != all);
     if Button::new(words.one_opacity.clone()).enabled(differs).show(ui).clicked() && differs {
-        sent.extend(GUIDE_OPACITY_KINDS.iter().map(|(_, id)| set(id, Value::Null)));
+        // The metric lines never follow the first one by themselves, so they are given its number.
+        sent.extend(GUIDE_OPACITY_KINDS.iter().map(|(kind, id)| {
+            let own = if *kind == "metricLines" { all.cloned() } else { None };
+            set(id, own.unwrap_or(Value::Null))
+        }));
     }
 }
 
@@ -265,6 +325,8 @@ mod tests {
         let one = fixture.by_label("Use One Value for All").expect("the button");
         fixture.click(&one).settle();
         assert_eq!(posted.borrow().len(), GUIDE_OPACITY_KINDS.len());
+        let shared = values(&settings).get(GUIDE_OPACITY).cloned().unwrap();
+        assert!(posted.borrow().contains(&set("appearance.guideOpacity.metricLines", shared)), "the metric lines are given the number");
     }
 
     #[test]

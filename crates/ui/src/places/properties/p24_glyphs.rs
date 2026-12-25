@@ -4,6 +4,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 
 use super::p02_glyph::facts::Facts;
@@ -12,6 +13,8 @@ use super::p02_glyph::{Begun, Way, show_groups};
 use super::p25_missing::Adder;
 use super::p28_groups::{Groups, Went};
 use super::{Of, Thing};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::glyphs::Glyphs;
 use crate::places::glyphs::data::Wish;
@@ -21,8 +24,18 @@ use crate::places::kit::panel::{Button, Kind, Section, buttons, what};
 /// The form shows. Until then the place shows what it did before.
 pub const READY: bool = true;
 
-/// The button that makes a set of the glyphs, which the dialog for its name is called after.
-const NEW_SET: &str = "New Set…";
+craft::ui::words! {
+    /// The words of the form of several glyphs.
+    pub(crate) struct SeveralGlyphsWords {
+        glyphs: count "glyphcraftSeveralGlyphs.glyphs" = "{n} glyph" | "{n} glyphs";
+        /// `{has}` glyphs of the font and `{lacks}` that it lacks.
+        mixed: template "glyphcraftSeveralGlyphs.mixed" = "{has} + {lacks} glyphs";
+        add: "glyphcraftSeveralGlyphs.add" = "Add Glyphs";
+        rename: "glyphcraftSeveralGlyphs.rename" = "Rename Glyphs…";
+        /// The button that makes a set of the glyphs, which the dialog for its name is called after.
+        new_set: "glyphcraftSeveralGlyphs.newSet" = "New Set…";
+    }
+}
 
 /// What the form keeps from pass to pass.
 #[derive(Default)]
@@ -42,16 +55,18 @@ impl Form {
         let Thing::Glyphs(names) = thing else { return };
         let doc = Rc::clone(&cx.view.doc);
         let (has, lacks): (Vec<Arc<str>>, Vec<Arc<str>>) = names.iter().cloned().partition(|name| doc.font.glyph(name).is_some());
-        let count = match (has.len(), lacks.len()) {
-            (_, 0) | (0, _) => names.len().to_string(),
-            (has, lacks) => format!("{has} + {lacks}"),
+        let (words, t) = (Env::of(ui).words::<SeveralGlyphsWords>(), Tongue::of(ui));
+        let title = if has.is_empty() || lacks.is_empty() {
+            counted(&t, &words.glyphs, names.len())
+        } else {
+            words.mixed.fill(&[("has", t.count(has.len()).as_str()), ("lacks", t.count(lacks.len()).as_str())])
         };
-        what(ui, Kind::Icon(Icon::Grid), &format!("{count} glyphs"), "", Vec::new());
+        what(ui, Kind::Icon(Icon::Grid), &title, "", Vec::new());
         if !lacks.is_empty() {
             self.adder.refresh(cx);
             let wishes: Vec<Rc<Wish>> = lacks.iter().filter_map(|name| self.adder.named(cx, name)).collect();
             let key = if has.is_empty() { "Enter" } else { "" };
-            self.adder.button(ui, cx, ("Add Glyphs", key), &wishes, Some("made"));
+            self.adder.button(ui, cx, (words.add.as_str(), key), &wishes, Some("made"));
         }
         if !has.is_empty() {
             let to = self.begun.begin(ui, &has);
@@ -72,10 +87,12 @@ impl Form {
                 None => {}
             }
         }
-        let pressed = Section::bare(ui, "glyphs.do", |ui| buttons(ui, &[Button::new("Rename Glyphs…").off(has.is_empty()), Button::new(NEW_SET)]));
+        let pressed = Section::bare(ui, "glyphs.do", |ui| {
+            buttons(ui, &[Button::new(words.rename.as_str()).off(has.is_empty()), Button::new(words.new_set.as_str())])
+        });
         match pressed {
             Some(0) => self.renames = true,
-            Some(_) => Glyphs::make_set_of(names, None, NEW_SET, cx),
+            Some(_) => Glyphs::make_set_of(names, None, SeveralGlyphsWords::english().new_set.as_str(), cx),
             None => {}
         }
     }

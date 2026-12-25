@@ -5,11 +5,12 @@ use craft::ui::contract::Pad;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::shell::TitleBar;
-use egui::{Align, Align2, Id, Layout, Rect, Ui, Vec2, pos2, vec2};
+use egui::{Align, Align2, Id, Rect, Ui, Vec2, pos2, vec2};
 
 use super::{FrameWords, Places, fire, font_menu};
 use crate::app::GlyphCraftApp;
 use crate::places::kit::text::lay_in;
+use crate::places::kit::way::{self, Way};
 use crate::places::kit::{self, Icon, icon, press};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
@@ -34,6 +35,7 @@ pub fn title_bar(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 pub fn row(ui: &mut Ui, bar: Rect, places: &mut Places, app: &mut GlyphCraftApp) {
     let split = (bar.right() - places.top_end).max(bar.left());
     let (start, end) = bar.split_left_right_at_x(split);
+    let (start, end) = (Way::of(bar).rect(start), Way::of(bar).rect(end));
     let _ = in_room(ui, start, "leading", |ui| leading(ui, places, app));
     let used = in_room(ui, end, "trailing", |ui| trailing(ui, places, app));
     if (used - places.top_end).abs() > 0.5 {
@@ -51,10 +53,10 @@ fn whole_height(ui: &mut Ui, bar: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
     ui.allocate_space(vec2(used, size::control()));
 }
 
-/// Lays `add` out from the left of `room`, over the height of the row; the width it took.
+/// Lays `add` out from the start of `room`, over the height of the row; the width it took.
 fn in_room(ui: &mut Ui, room: Rect, name: &str, add: impl FnOnce(&mut Ui)) -> f32 {
     let room = Rect::from_min_size(room.min, vec2(room.width(), size::top()));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)).id_salt(name));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(way::from_start(Align::Center)).id_salt(name));
     child.set_clip_rect(room);
     child.spacing_mut().item_spacing = Vec2::ZERO;
     add(&mut child);
@@ -93,12 +95,13 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     }
     let name = lay_in(ui.painter(), &title, bold(size::TEXT), look.text, width - 34.0);
     let end = rect.left() + gap::S + name.size().x;
-    let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), name.size());
+    let way = Way::of(rect);
+    let at = way.rect(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), name.size()));
     kit::tell_cut(ui, at, &name, &title);
     ui.painter().galley(at.min, name, look.text);
     if let Some(button) = &button {
         let arrow = Rect::from_center_size(pos2(end + 12.0, rect.center().y), Vec2::splat(16.0));
-        icon::paint(ui.painter(), arrow, Icon::Down, size::icon(), look.quiet);
+        icon::paint(ui.painter(), way.rect(arrow), Icon::Down, size::icon(), look.quiet);
         let was_open = places.font_menu;
         font_menu::show(ui, words.open_fonts.as_str(), button, &mut places.font_menu, app);
         if places.font_menu && !was_open {
@@ -142,11 +145,12 @@ fn trailing(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let doc = places.doc.clone();
     let (modified, can_undo, can_redo) = doc.as_ref().map_or((false, false, false), |d| (d.modified, d.can_undo, d.can_redo));
     let changing = app.session.interaction().is_some() || places.undoes();
-    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+    ui.with_layout(way::from_start(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap::XS;
         let save = kit::icon_button(ui, Icon::Save, words.save.as_str(), "Ctrl S", None, doc.is_some());
         if modified {
-            ui.painter().circle_filled(pos2(save.rect.right() - 7.5, save.rect.top() + 6.5), 3.5, look.unsaved);
+            let at = Way::of(save.rect).pos(pos2(save.rect.right() - 7.5, save.rect.top() + 6.5));
+            ui.painter().circle_filled(at, 3.5, look.unsaved);
         }
         if save.clicked() {
             fire(places, app, CommandRef::new("file.save"));
@@ -176,16 +180,18 @@ fn search_button(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, word
     let rect = ui.allocate_space(vec2(width, size::control())).1;
     let button = press(ui, rect, ui.scope_id().with("search"), words.search.as_str(), true);
     ui.painter().rect(rect, look.radius, look.pane, look.control_edge(button.hovered()), egui::StrokeKind::Outside);
+    let way = Way::of(rect);
     icon::paint(
         ui.painter(),
-        Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(16.0)),
+        way.rect(Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(16.0))),
         Icon::Find,
         size::icon(),
         look.quiet,
     );
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + 32.0, rect.center().y), word.size()).min, word, look.quiet);
+    let at = way.rect(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + 32.0, rect.center().y), word.size())).min;
+    ui.painter().galley(at, word, look.quiet);
     if with_key {
-        let cap = Rect::from_min_size(pos2(rect.right() - 6.0 - key_wide, rect.center().y - 8.5), vec2(key_wide, 17.0));
+        let cap = way.rect(Rect::from_min_size(pos2(rect.right() - 6.0 - key_wide, rect.center().y - 8.5), vec2(key_wide, 17.0)));
         ui.painter().rect(cap, gap::XS, look.paper, look.control_edge(false), egui::StrokeKind::Inside);
         ui.painter().galley(Align2::CENTER_CENTER.anchor_size(cap.center(), key.size()).min, key, look.quiet);
     }

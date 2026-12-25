@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::runtime::env::WordSet as _;
 use egui::Ui;
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::pairs::stored_pairs;
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 use super::reading::reads;
 use super::values::{self, Pair};
 use super::{Kern, KernToolWords, fill};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, List};
 use crate::places::kit::{self, Icon};
@@ -253,8 +255,8 @@ impl Kern {
             cx.say(words.compressed_none.as_str());
             return;
         }
-        cx.edit(values::batch(words.compress.as_str(), steps));
-        cx.say(fill(&fill(words.compressed.as_str(), "before", &before.to_string()), "after", &after.to_string()));
+        cx.edit(values::batch(KernToolWords::english().compress.as_str(), steps));
+        cx.say(words.compressed.fill(&[("before", &before.to_string()), ("after", &after.to_string())]));
     }
 
     /// The part over the list, while one is open.
@@ -289,7 +291,8 @@ impl Kern {
         };
         let rows = Some(self.chosen_pairs()).filter(|rows| rows.len() > 1);
         if let Some(rows) = &rows
-            && let Some(on) = panel::switch(ui, &fill(words.take_chosen.as_str(), "count", &rows.len().to_string()), Some(take.chosen), false)
+            && let Some(on) =
+                panel::switch(ui, &fill(words.take_chosen.as_str(), "count", &Tongue::of(ui).count(rows.len())), Some(take.chosen), false)
         {
             take.chosen = on;
         }
@@ -324,7 +327,7 @@ impl Kern {
             Some(_) => {
                 let steps = plan.steps.clone();
                 self.finish(cx);
-                cx.edit(values::batch(words.take_label.as_str(), steps));
+                cx.edit(values::batch(KernToolWords::english().take_label.as_str(), steps));
                 true
             }
             None => false,
@@ -345,14 +348,16 @@ impl Kern {
             }
         };
         let more = if covered.more { "+" } else { "" };
-        if let Some(on) = panel::check(ui, &format!("{}: {idle}", words.idle.as_str()), Some(clean.idle), false) {
+        if let Some(on) = panel::check(ui, &words.idle_count.fill(&[("count", &Tongue::of(ui).count(idle))]), Some(clean.idle), false) {
             clean.idle = on;
         }
-        if let Some(on) = panel::check(ui, &format!("{}: {}{more}", words.covered.as_str(), covered.count), Some(clean.covered), false) {
+        if let Some(on) =
+            panel::check(ui, &words.covered.fill(&[("count", &format!("{}{more}", Tongue::of(ui).count(covered.count)))]), Some(clean.covered), false)
+        {
             clean.covered = on;
         }
         let count = if clean.idle { idle } else { 0 } + if clean.covered { covered.count } else { 0 };
-        let go = fill(words.clean_up.as_str(), "count", &count.to_string());
+        let go = fill(words.clean_up.as_str(), "count", &Tongue::of(ui).count(count));
         match panel::buttons(ui, &[Button::new(words.cancel.as_str()), Button::new(&go).main().off(count == 0)]) {
             Some(0) => return true,
             Some(_) => {}
@@ -369,7 +374,7 @@ impl Kern {
         if clean.idle {
             steps.extend(delete_unused(&cx.view));
         }
-        cx.edit(values::batch(words.clean_label.as_str(), steps));
+        cx.edit(values::batch(KernToolWords::english().clean_label.as_str(), steps));
         true
     }
 }

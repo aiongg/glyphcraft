@@ -23,7 +23,7 @@ use glyphcraft_engine::cmd::export_profiles::{Profile, profiles};
 use glyphcraft_engine::cmd::export_settings::{self, export_all_needs_folder, kept_for_active};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Field, Kind, MAX_CHOICES};
+use super::fields::{Field, Kind, MAX_CHOICES, Names};
 use super::spec::{DialogSpec, Fields, Shaped, Tab};
 use crate::app::GlyphCraftApp;
 
@@ -202,6 +202,7 @@ pub fn master_field(session: &Session, key: &str, label: &str, doc: &str) -> Fie
         group: None,
         blocks_ok: false,
         same_as: None,
+        names: Names::CHOICES,
     }
 }
 
@@ -259,6 +260,7 @@ fn ufo_fields(session: &Session) -> Vec<Field> {
             group: None,
             blocks_ok: false,
             same_as: None,
+            names: Names::CHOICES,
         },
         Field::bool(
             "productionNames",
@@ -308,14 +310,15 @@ fn profile_names(session: &Session) -> Vec<String> {
 
 fn profile_fields(session: &Session) -> Vec<Field> {
     let (all, problems) = profiles(session);
-    let mut rows: Vec<String> = all.iter().map(|p| if p.built_in { format!("{} (built-in)", p.name) } else { p.name.clone() }).collect();
+    let mut rows: Vec<String> = all.iter().map(|p| if p.built_in { format!("{name} (built-in)", name = p.name) } else { p.name.clone() }).collect();
     rows.extend(problems);
     let mut based: Vec<String> = vec![String::new()];
     based.extend(all.iter().take(MAX_CHOICES - 1).map(|p| p.name.clone()));
     let mut labels: Vec<String> = vec!["None".into()];
     labels.extend(based.iter().skip(1).cloned());
     vec![
-        Field::rows("existing", "Profiles", rows, "The export profiles; built-in ones are read-only"),
+        Field::rows("existing", "Profiles", rows, "The export profiles; built-in ones are read-only")
+            .with_names(Names::but(|row| row.ends_with("(built-in)") || row.contains(": "))),
         Field::text("name", "Name", 128, "The profile to create or update; a built-in name is refused"),
         Field {
             key: "basedOn".into(),
@@ -326,6 +329,7 @@ fn profile_fields(session: &Session) -> Vec<Field> {
             group: None,
             blocks_ok: false,
             same_as: None,
+            names: Names::but(str::is_empty),
         },
         Field::text(
             "folder",
@@ -532,6 +536,7 @@ fn export_fields(session: &Session) -> Vec<Field> {
             group: None,
             blocks_ok: false,
             same_as: None,
+            names: Names::CHOICES,
         },
         Field::bool(
             "bySource",
@@ -548,6 +553,7 @@ fn export_fields(session: &Session) -> Vec<Field> {
             group: None,
             blocks_ok: false,
             same_as: None,
+            names: Names::CHOICES,
         },
         Field::folder("destination", "Export Folder", "The folder the profiles' subfolders are made in; files of the same name are replaced"),
     ]

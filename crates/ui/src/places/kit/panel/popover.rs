@@ -8,7 +8,9 @@ use craft::ui::runtime::windows::WindowHost;
 use egui::{Id, Key, Modifiers, Rect, Response, ScrollArea, Ui, pos2, vec2};
 
 use super::super::field::{end_typing, find as search};
+use super::super::way::Way;
 use super::{Button, form, list};
+use crate::app::appearance::in_window;
 use crate::dialogs::windows;
 use crate::places::tokens::{Look, part};
 
@@ -53,13 +55,12 @@ fn hung<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, covers: bool,
     // The rows stand in a body of this width: in one as wide as its content a field is as wide as its text, not as its frame.
     let wide = Sizing::RoleWidth(LeastWidth::Points(width.round() as u16));
     let out = if open {
-        Popover::new(name.to_string(), Bind::bound(&mut open))
-            .opened_by(opener)
-            .overlay(|overlay| {
-                let place = overlay.place.clone();
-                if covers { overlay.place(place.covering_anchor()) } else { overlay }
-            })
-            .show(ui, |ui, _| {
+        let popover = Popover::new(name.to_string(), Bind::bound(&mut open)).opened_by(opener).overlay(|overlay| {
+            let place = overlay.place.clone();
+            if covers { overlay.place(place.covering_anchor()) } else { overlay }
+        });
+        in_window(ui, opener.id.with("popover"), |ui| {
+            popover.show(ui, |ui, _| {
                 Stack::new()
                     .sizing(wide)
                     .show(ui, |ui, _| {
@@ -71,8 +72,9 @@ fn hung<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, covers: bool,
                     })
                     .inner
             })
-            .inner
-            .flatten()
+        })
+        .inner
+        .flatten()
     } else {
         None
     };
@@ -251,24 +253,24 @@ pub enum DialogPress {
     Main,
 }
 
-/// The bottom row of a dialog: `other` at the left, `cancel` and `main` at the right.
+/// The bottom row of a dialog: `other` where one begins to read, `cancel` and `main` at the other end.
 pub fn dialog_foot(ui: &mut Ui, other: Option<Button<'_>>, cancel: Button<'_>, main: Button<'_>) -> Option<DialogPress> {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::dialog_foot())).1;
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
     let line = Rect::from_center_size(rect.center(), vec2((rect.width() - 2.0 * part::DIALOG_SIDE).max(0.0), part::field()));
     let mut pressed = None;
-    let mut right = line.right();
+    let (way, mut right) = (Way::of(line), line.right());
     for (button, what) in [(main.main(), DialogPress::Main), (cancel, DialogPress::Cancel)] {
         let at = Rect::from_min_max(pos2((right - button.width(ui)).max(line.left()), line.top()), pos2(right, line.bottom()));
         right = at.left() - part::M;
-        if button.show(ui, at).clicked() {
+        if button.show(ui, way.rect(at)).clicked() {
             pressed = Some(what);
         }
     }
     if let Some(other) = other {
         let wide = other.width(ui).min((right - line.left()).max(0.0));
-        if other.show(ui, Rect::from_min_size(line.min, vec2(wide, line.height()))).clicked() {
+        if other.show(ui, way.rect(Rect::from_min_size(line.min, vec2(wide, line.height())))).clicked() {
             pressed = Some(DialogPress::Other);
         }
     }

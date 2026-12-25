@@ -36,6 +36,7 @@ use serde_json::{Value, json};
 use super::widgets::labelled;
 use crate::app::Msg;
 use crate::app::models::space_center::{MatrixColumn, SpaceCenterModel};
+use crate::app::tongue::Tongue;
 use crate::canvas::images::cells::CellImages;
 use crate::canvas::tokens::Tokens;
 use crate::shell::space_center::drag::SpacePreview;
@@ -132,7 +133,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
             return;
         }
         if let Some(message) = &model.message {
-            Text::new(message.clone()).show(ui);
+            Text::new(Tongue::of(ui).message(message).into_owned()).show(ui);
         }
         // The selected glyph's fields come before the two parts that share the room left.
         cells(ui, &words, model, sent);

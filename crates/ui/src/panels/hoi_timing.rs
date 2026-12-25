@@ -21,7 +21,7 @@ craft::ui::words! {
     pub struct TimingWords {
         title: "glyphcraftHoiTiming.title" = "Interpolation Timing";
         graph: "glyphcraftHoiTiming.graph" = "Timing graph: position along the span across, share of the path travelled up";
-        axis: "glyphcraftHoiTiming.axis" = "Axis";
+        axis: template "glyphcraftHoiTiming.axis" = "Axis {axis}";
     }
 }
 
@@ -31,7 +31,7 @@ const DIAGONAL_SHARE: f32 = 0.3;
 pub fn view(ui: &mut Ui, graph: &TimingGraph, clock: Option<f64>) {
     let words = Env::of(ui).words::<TimingWords>();
     Section::new(words.title.clone()).id_salt("glyphcraftHoiTiming").show(ui, |ui, _| {
-        Text::new(format!("{} {}", words.axis.as_str(), graph.axis)).show(ui);
+        Text::new(words.axis.fill(&[("axis", graph.axis.as_str())])).show(ui);
         let points = graph.points.clone();
         Picture::painter(words.graph.clone(), ThumbAspect::SQUARE, move |cx, rect| paint(&cx.painter, cx.ink(), rect, &points, clock))
             .extent(PictureSize::Thumb(ThumbSize::Large))

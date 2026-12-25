@@ -1,6 +1,7 @@
 //! The page as `file.print` takes it: every line, label and cell where it stands on the paper, so the print has the lines
 //! and columns of the screen. The color of the paper stays on the screen.
 
+use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::proof::{MAX_PLACED, label_prints};
 use glyphcraft_textlayout::preview::{FALLBACK_RAISE, Source};
 use serde_json::{Value, json};
@@ -71,10 +72,16 @@ fn units(v: f64) -> f64 {
 impl Printer<'_> {
     /// Puts the page on the sheets; `None` when they do not take all of it.
     fn fill(&mut self, sheet: &Sheet, words: &ProofWords) -> Option<()> {
+        // A word of ours that the font of the labels lacks letters for is printed in English.
+        let english = ProofWords::english();
         for piece in &sheet.pieces {
             let weight = &sheet.key.settings.get(piece.setting)?.weight;
             if let Some((title, spot)) = &piece.title {
-                let title = if sheet.key.page == Page::Languages { language(words, title) } else { title.as_str() };
+                let title = if sheet.key.page == Page::Languages {
+                    Some(language(words, title)).filter(|name| label_prints(name)).unwrap_or_else(|| language(&english, title))
+                } else {
+                    title.as_str()
+                };
                 self.label((title, (piece.setting, weight)), Spot { y: spot.y + TITLE / 2.0 + LABEL_MIDDLE * NOTE, ..*spot }, NOTE)?;
             }
             if let (false, Some(spot)) = (piece.note.is_empty(), piece.spots.first()) {
@@ -84,7 +91,9 @@ impl Printer<'_> {
             self.lines(piece, weight)?;
         }
         if sheet.key.left_out > 0 {
-            let more = words.styles_more.as_str().replace("{count}", &sheet.key.left_out.to_string());
+            let count = sheet.key.left_out.to_string();
+            let more = |words: &ProofWords| words.styles_more.fill(&[("count", count.as_str())]);
+            let more = Some(more(words)).filter(|more| label_prints(more)).unwrap_or_else(|| more(&english));
             let [_, high] = sheet.key.paper;
             let foot = high - MARGIN / 2.0 + LABEL_MIDDLE * NOTE;
             let weight = &sheet.key.settings.first()?.weight;

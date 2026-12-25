@@ -25,6 +25,7 @@ use crate::app::font_view::LABEL_MIN_CELL;
 use crate::app::models::cell_marks::UnicodeMark;
 use crate::app::models::font_view::FontViewModel;
 use crate::app::models::incompatibility::{CellCompat, MAX_CELLS};
+use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::canvas::images::cells::CellImages;
 use crate::canvas::images::drop;
@@ -75,7 +76,7 @@ impl ItemSource<usize> for Shown<'_> {
 
 pub fn show(ui: &mut Ui, model: &FontViewModel, images: &CellImages, sent: &mut Vec<Msg>) {
     let env = Env::of(ui);
-    let words = env.words::<FontViewWords>();
+    let (words, t) = (env.words::<FontViewWords>(), Tongue::of(ui));
     let card = env.tokens.size.thumb.card;
     let zoom = if card > 0.0 { (model.cell_size as f32 / card).max(f32::EPSILON) } else { 1.0 };
     let labels = model.cell_size >= LABEL_MIN_CELL || model.strike.is_some();
@@ -116,7 +117,7 @@ pub fn show(ui: &mut Ui, model: &FontViewModel, images: &CellImages, sent: &mut 
                     }
                     None
                 }
-                CellCompat::Differs(reason) => Some(reason.to_string()),
+                CellCompat::Differs(reason) => Some(t.message(reason).into_owned()),
             };
             let incompatible = reason.is_some();
             if incompatible {

@@ -2644,6 +2644,8 @@ fn the_height_lines_have_the_chosen_color() {
     set(&mut t, "appearance.color.metricLines.light", json!("#ff0000"));
     assert_eq!((height_lines(&mut t, LIGHT.level), height_lines(&mut t, red)), (0, all));
     set(&mut t, "appearance.guideOpacity", json!(50));
+    assert_eq!(height_lines(&mut t, red), all, "Guide Opacity leaves them");
+    set(&mut t, "appearance.guideOpacity.metricLines", json!(50));
     assert_eq!(height_lines(&mut t, red.gamma_multiply(0.5)), all);
     t.ok("engine.execute", json!({"command": "settings.resetColors", "params": {}}));
     t.frames(3);

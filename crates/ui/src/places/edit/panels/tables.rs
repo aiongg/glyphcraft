@@ -12,9 +12,10 @@ use serde_json::{Value, json};
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::app::models::table_viewer::{TableItem, TableViewerModel, TextPane, TreeRow};
+use crate::app::tongue::Tongue;
 use crate::panels::table_viewer::{TableViewerWords, status_text};
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, banner, body_and_foot, empty, foot, one, over_list};
-use crate::places::kit::{self, Icon, bare_scroll, lay, lay_line};
+use crate::places::kit::{self, Icon, Way, bare_scroll, lay, lay_line};
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::dock::PanelId;
@@ -36,6 +37,8 @@ craft::ui::words! {
         range: template "glyphcraftTables.range" = "Bytes {start} to {end}";
         compared: template "glyphcraftTables.compared" = "Compared with {file}";
         same: template "glyphcraftTables.same" = "Same as {file}";
+        /// Under the last of the fields that show.
+        left_out: template "glyphcraftTables.leftOut" = "Some records are left out; the viewer holds up to {n}";
     }
 }
 
@@ -145,13 +148,14 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let look = Look::of(ui);
         ui.painter().hline(room.x_range(), room.top() + 0.5, look.rule());
         let split = (room.left() + TAGS).min(room.right());
-        ui.painter().vline(split + 0.5, room.y_range(), look.rule());
+        let way = Way::of(room);
+        ui.painter().vline(way.x(split + 0.5), room.y_range(), look.rule());
         let left = Rect::from_min_max(pos2(room.left(), room.top() + 1.0), pos2(split, room.bottom()));
         let right = Rect::from_min_max(pos2(split + 1.0, room.top() + 1.0), room.max);
         let layout = Layout::top_down(Align::Min);
         if left.height() > part::row() && right.is_positive() {
-            let table = kit::part(ui, left, "tables.tags", layout, |ui| tags(ui, &viewer, model));
-            let field = kit::part(ui, right, "tables.fields", layout, |ui| content(ui, &words, &viewer, model, selected));
+            let table = kit::part(ui, way.rect(left), "tables.tags", layout, |ui| tags(ui, &viewer, model));
+            let field = kit::part(ui, way.rect(right), "tables.fields", layout, |ui| content(ui, &words, &viewer, model, selected));
             asked = table.or(field).or(asked.take());
         }
         ui.allocate_space(room.size());
@@ -163,6 +167,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         if !model.font.is_empty() {
             let left = line.left() + 2.0 * part::S + part::slot();
             let rect = Rect::from_min_max(pos2(left, line.top()), pos2((line.right() - part::SIDE).max(left), line.bottom()));
+            let rect = Way::of(line).rect(rect);
             lay_line(ui, rect.left_center(), &file(&model.font), font(part::TEXT), Look::of(ui).quiet, rect.width());
             kit::tip(ui, "tables.file", rect, &model.font);
         }
@@ -184,7 +189,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 
 /// The tables of the file by their names, and those only the second file has.
 fn tags(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel) -> Option<Value> {
-    let look = Look::of(ui);
+    let (look, t) = (Look::of(ui), Tongue::of(ui));
     let mut pressed = None;
     let mut tables: Vec<&TableItem> = model.tables.iter().collect();
     tables.sort_by_cached_key(|table| table.tag.to_lowercase());
@@ -192,7 +197,8 @@ fn tags(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel) -> Opti
     ScrollArea::vertical().id_salt("tables.tags").auto_shrink([false, false]).show_rows(ui, part::row(), tables.len(), |ui, seen| {
         inset(ui, part::SIDE, |ui| {
             for table in tables.iter().skip(seen.start).take(seen.len()) {
-                let status = status_text(words, table);
+                let error = table.error.as_deref().map(|error| t.message(error).into_owned());
+                let status = if error.is_some() { status_text(words, &TableItem { error, ..(*table).clone() }) } else { status_text(words, table) };
                 let mut row = Row::new(table.tag.as_str(), table.tag.trim_end()).on(table.tag == model.table);
                 match (&table.error, table.status.as_deref()) {
                     (Some(_), _) => row = row.sign(Icon::Fault, look.bad, &status),
@@ -220,7 +226,7 @@ fn content(ui: &mut Ui, words: &TableWords, viewer: &TableViewerWords, model: &T
         return None;
     }
     if let Some(note) = &model.tree_note {
-        inset(ui, part::SIDE, |ui| empty(ui, note));
+        inset(ui, part::SIDE, |ui| empty(ui, &Tongue::of(ui).message(note)));
         return None;
     }
     let all = ui.available_rect_before_wrap();
@@ -271,10 +277,11 @@ fn records(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, befo
     }
     let digit = ui.ctx().fonts_mut(|fonts| fonts.glyph_width(&font(part::TEXT), '0')).max(1.0);
     let mut asked = None;
+    let own = Env::of(ui).words::<TableWords>();
     scroll.show_rows(ui, tall, model.rows.len() + usize::from(model.rows_cut), |ui, seen| {
         for nth in seen {
             let Some(row) = model.rows.get(nth) else {
-                let says = format!("{} {MAX_HELD_NODES}", words.left_out.as_str());
+                let says = own.left_out.fill(&[("n", MAX_HELD_NODES.to_string().as_str())]);
                 let rect = ui.allocate_space(vec2(ui.available_width(), tall)).1.shrink2(vec2(part::SIDE, 0.0));
                 lay_line(ui, rect.left_center(), &says, font(part::TEXT), Look::of(ui).quiet, rect.width());
                 continue;
@@ -306,7 +313,7 @@ fn record(ui: &mut Ui, row: &TreeRow, on: bool, digit: f32) -> Option<Value> {
     if row.has_children {
         shows = shows.icon(if row.open { Icon::Down } else { Icon::Fold });
     }
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inside).id_salt(("tables.record", row.id)));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Way::of(rect).rect(inside)).id_salt(("tables.record", row.id)));
     child.set_clip_rect(ui.clip_rect().intersect(rect));
     let (response, turn) = shows.show(&mut child);
     if cut.len() != value.len() {
@@ -323,7 +330,8 @@ fn record(ui: &mut Ui, row: &TreeRow, on: bool, digit: f32) -> Option<Value> {
 fn text(ui: &mut Ui, words: &TableViewerWords, pane: &TextPane, marked: Option<(usize, usize)>) {
     let look = Look::of(ui);
     let Some(text) = &pane.text else {
-        inset(ui, part::SIDE, |ui| empty(ui, pane.note.as_deref().unwrap_or(words.reading.as_str())));
+        let note = pane.note.as_deref().map_or(Cow::Borrowed(words.reading.as_str()), |note| Tongue::of(ui).message(note));
+        inset(ui, part::SIDE, |ui| empty(ui, &note));
         return;
     };
     let count = pane.hits.as_ref().map_or(text.len(), Vec::len);
@@ -336,6 +344,9 @@ fn text(ui: &mut Ui, words: &TableViewerWords, pane: &TextPane, marked: Option<(
     let tall = size::line(LINE);
     let digits = text.len().max(1).ilog10() as usize + 1;
     bare_scroll(ui);
+    // Bytes and the text of a table are code: their lines begin at the left in every language, and so does what one scrolls.
+    let mut lines = ui.new_child(egui::UiBuilder::new().layout(Layout::top_down(Align::Min)).id_salt("tables.lines"));
+    let ui = &mut lines;
     let mut scroll = ScrollArea::both().id_salt("tables.text").auto_shrink([false, false]);
     let key = ui.scope_id().with("tables.marked");
     if let Some((first, _)) = marked

@@ -80,11 +80,11 @@ craft::ui::words! {
         stop_offset: "glyphcraftAttributes.stopOffset" = "Offset";
         stop_color: "glyphcraftAttributes.stopColor" = "Stop Color";
         remove_stop: "glyphcraftAttributes.removeStop" = "Remove Stop";
-        shadow_line: "glyphcraftAttributes.shadowLine" = "Shadow: blur {blur}, offset {x}, {y}";
-        inner_shadow_line: "glyphcraftAttributes.innerShadowLine" = "Inner Shadow: blur {blur}, offset {x}, {y}";
+        shadow_line: template "glyphcraftAttributes.shadowLine" = "Shadow: blur {blur}, offset {x}, {y}";
+        inner_shadow_line: template "glyphcraftAttributes.innerShadowLine" = "Inner Shadow: blur {blur}, offset {x}, {y}";
         remove_shadow: "glyphcraftAttributes.removeShadow" = "Remove Shadow";
         remove_inner_shadow: "glyphcraftAttributes.removeInnerShadow" = "Remove Inner Shadow";
-        pattern_line: "glyphcraftAttributes.patternLine" = "Pattern Image: {file}";
+        pattern_line: template "glyphcraftAttributes.patternLine" = "Pattern Image: {file}";
         remove_pattern: "glyphcraftAttributes.removePattern" = "Remove Pattern Image";
         /// Shown while no glyph is edited.
         no_glyph: "glyphcraftAttributes.noGlyph" = "Open a glyph and select a path on a layer of the kind Color";
@@ -98,8 +98,8 @@ craft::ui::words! {
 craft::ui::words! {
     /// The words of a colour field.
     pub struct ColorFieldWords {
-        /// Follows the field's label in the name of its swatch.
-        swatch: "glyphcraftColorField.swatch" = "swatch";
+        /// The name of the swatch beside the field.
+        swatch: template "glyphcraftColorField.swatch" = "{label} swatch";
     }
 }
 
@@ -145,7 +145,7 @@ pub fn color_cell(ui: &mut Ui, label: &Label, color: Option<Rgba8>, salt: impl s
     let mut picked = None;
     let row = Row::new().show(ui, |ui, _| {
         let well = color.map_or(Mixed::Mixed, |c| Mixed::Same(PickedColor::rgb(srgba(c))));
-        let swatch = format!("{} {}", label.as_str(), Env::of(ui).words::<ColorFieldWords>().swatch.as_str());
+        let swatch = Env::of(ui).words::<ColorFieldWords>().swatch.fill(&[("label", label.as_str())]);
         let popover = ColorPopover::new(Label::from(swatch), Bind::given(well)).picker(|p| p.alpha(true)).show(ui);
         if let Some(c) = popover.events.committed().map(|p| rgba8(p.color))
             && Some(c) != color
@@ -232,12 +232,10 @@ pub fn new_stop_offset(stops: &[(f64, Rgba8)]) -> f64 {
         .map_or(0.5, |(a, b)| (a + b) / 2.0)
 }
 
-fn shadow_text(template: &Label, s: &ShadowLine) -> String {
-    template
-        .as_str()
-        .replace("{blur}", &widgets::format_number(s.blur))
-        .replace("{x}", &widgets::format_number(s.x))
-        .replace("{y}", &widgets::format_number(s.y))
+/// `fill`, which fills a template, with the values of the shadow `s`.
+fn shadow_text(s: &ShadowLine, fill: impl Fn(&[(&str, &str)]) -> String) -> String {
+    let [blur, x, y] = [s.blur, s.x, s.y].map(widgets::format_number);
+    fill(&[("blur", &blur), ("x", &x), ("y", &y)])
 }
 
 /// [`color_field`] with its label shown beside it.
@@ -357,9 +355,9 @@ fn add(ui: &mut Ui, words: &AttributesWords, targets: &Targets, addable: &[(&str
 /// image export only; listed so the person knows they are there.
 fn effects(ui: &mut Ui, words: &AttributesWords, m: &AttributesModel, targets: &Targets, sent: &mut Vec<Msg>) {
     let effects = [
-        ("shadow", m.shadow.as_ref().map(|s| shadow_text(&words.shadow_line, s)), &words.remove_shadow),
-        ("innerShadow", m.inner_shadow.as_ref().map(|s| shadow_text(&words.inner_shadow_line, s)), &words.remove_inner_shadow),
-        ("patternImage", m.pattern_image.as_ref().map(|file| words.pattern_line.as_str().replace("{file}", file)), &words.remove_pattern),
+        ("shadow", m.shadow.as_ref().map(|s| shadow_text(s, |values| words.shadow_line.fill(values))), &words.remove_shadow),
+        ("innerShadow", m.inner_shadow.as_ref().map(|s| shadow_text(s, |values| words.inner_shadow_line.fill(values))), &words.remove_inner_shadow),
+        ("patternImage", m.pattern_image.as_ref().map(|file| words.pattern_line.fill(&[("file", file.as_str())])), &words.remove_pattern),
     ];
     for (attribute, line, remove) in effects {
         let Some(line) = line else { continue };

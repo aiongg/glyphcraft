@@ -13,7 +13,7 @@ use glyphcraft_engine::model::MAX_NAME_LEN;
 use glyphcraft_engine::model::cid::{CidFont, is_cid_keyed};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Field, Kind, MAX_CHOICES, Needed};
+use super::fields::{Field, Kind, MAX_CHOICES, Names, Needed};
 use super::interp::{OpenFonts, no_link};
 use super::spec::{DialogSpec, Fields, Shaped};
 
@@ -132,6 +132,7 @@ fn edit_fields(session: &Session) -> Vec<Field> {
         group: None,
         blocks_ok: false,
         same_as: None,
+        names: Names::but(|word| word == BLANK),
     };
     let add = format!("The sub-font to add: an empty one, or the glyphs of another open font{note}");
     vec![

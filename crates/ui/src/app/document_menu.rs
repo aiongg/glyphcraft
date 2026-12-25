@@ -25,6 +25,7 @@ use glyphcraft_engine::Session;
 use serde_json::json;
 
 use super::GlyphCraftApp;
+use super::tongue::Tongue;
 use crate::icons;
 
 /// The submenu of File that lists the recent files.
@@ -47,7 +48,7 @@ const MAX_LABEL_CHARS: usize = 120;
 pub struct OpenDocument {
     /// Shows the document.
     pub command: CommandRef,
-    /// Its name, the folder where names repeat, and Edited while it has unsaved changes.
+    /// Its name, the folder where names repeat, and Edited while it has unsaved changes. In English: [`drawn`].
     pub label: String,
     /// The active font.
     pub active: bool,
@@ -70,10 +71,21 @@ pub fn open_documents(session: &Session) -> Vec<OpenDocument> {
         .into_iter()
         .zip(labels)
         .map(|((command, _, _, modified, active), label)| {
-            let label = if modified { format!("{label} — Edited") } else { label };
+            let label = if modified { format!("{label}{EDITED}") } else { label };
             OpenDocument { command, label, active }
         })
         .collect()
+}
+
+/// What the label of a document with unsaved changes ends in.
+const EDITED: &str = " — Edited";
+
+/// The `label` of a document ([`OpenDocument::label`]) in the language of `t`.
+pub fn drawn(t: &Tongue, label: &str) -> String {
+    match label.strip_suffix(EDITED) {
+        Some(name) => t.words::<DocumentWords>().edited.fill(&[("name", name)]),
+        None => label.to_string(),
+    }
 }
 
 /// Each name, with its file's folder after it where two names are the same: the folder's own name, or its whole path
@@ -217,6 +229,8 @@ craft::ui::words! {
         documents: "glyphcraftDocuments.documents" = "Documents";
         /// The button's tooltip.
         tip: "glyphcraftDocuments.tip" = "Show another open document";
+        /// A document with unsaved changes, in a list of them.
+        edited: template "glyphcraftDocuments.edited" = "{name} — Edited";
     }
 }
 
@@ -229,7 +243,8 @@ pub fn button(ui: &mut Ui) -> egui::Response {
 /// The documents' menu, opened by `button`; returns the command of the row that ran.
 pub fn show_menu(ui: &mut Ui, button: &egui::Response, documents: &[OpenDocument]) -> Option<CommandRef> {
     let words = Env::of(ui).words::<DocumentWords>();
-    let entries: Vec<Entry<usize>> = documents.iter().enumerate().map(|(at, d)| Entry::new(at, d.label.clone()).checked(d.active)).collect();
+    let t = Tongue::of(ui);
+    let entries: Vec<Entry<usize>> = documents.iter().enumerate().map(|(at, d)| Entry::new(at, drawn(&t, &d.label)).checked(d.active)).collect();
     let picked = Menu::new(words.documents.clone()).opened_by(button, Trigger::Click).pick(ui, &entries).picked;
     picked.and_then(|at| documents.get(at)).map(|d| d.command.clone())
 }

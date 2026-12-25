@@ -521,9 +521,9 @@ fn list_fields_are_the_lead_rows() {
         }
     }
     let words = super::list::ColumnWords::english();
-    let (current, entries) = super::list_edit::pop_up(&m, 1, Column::Category, &words);
+    let (current, entries) = super::list_edit::pop_up(&m, 1, Column::Category, &words, &crate::app::tongue::Tongue::default());
     assert_eq!((current.as_str(), entries.len()), ("", 9));
-    assert_eq!(super::list_edit::pop_up(&m, 1, Column::Color, &words).0, "3");
+    assert_eq!(super::list_edit::pop_up(&m, 1, Column::Color, &words, &crate::app::tongue::Tongue::default()).0, "3");
     let set = |column, value| super::list_edit::command(&m, 1, column, value);
     assert_eq!(set(Column::Category, "Symbol"), Some(Msg::run("glyph.setCategory", json!({"glyphs": ["B"], "category": "Symbol"}))));
     assert_eq!(set(Column::Color, ""), Some(Msg::run("glyph.setColorLabel", json!({"glyphs": ["B"], "color": null}))));

@@ -3,6 +3,7 @@
 //! it is a style that is calculated.
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::stem_width;
 use glyphcraft_model::{Font, Layer, Master, axes};
 use serde_json::{Map, Value, json};
@@ -11,7 +12,8 @@ use super::axis::{APART, Axis};
 use super::edit::{batch, step};
 use super::family::Family;
 use super::stem::Stems;
-use super::{WeightsWords, family, fill, names};
+use super::{WeightsWords, family, fill, names, step_name};
+use crate::app::tongue::Tongue;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts;
 use crate::places::shared::store::View;
@@ -167,17 +169,11 @@ pub fn choices(doc: &Doc, held: usize, words: &WeightsWords) -> Vec<((Which, Sid
 }
 
 /// The plan for `which` with its command, or why it cannot be done here. `None` where the font has no room for it.
-pub fn ready(
-    view: &View,
-    (which, sides): (Which, Sides),
-    held: usize,
-    stems: &Stems,
-    words: &WeightsWords,
-) -> Option<Result<(Plan, CommandRef), String>> {
+pub fn ready(view: &View, (which, sides): (Which, Sides), held: usize, stems: &Stems, t: &Tongue) -> Option<Result<(Plan, CommandRef), String>> {
     let doc = &view.doc;
     let plan = plan(doc, which, held)?;
     if too_many(doc, &plan) {
-        return Some(Err(fill(words.too_many.as_str(), "count", &MAX_LETTERS.to_string())));
+        return Some(Err(t.words::<WeightsWords>().too_many.text(MAX_LETTERS as u64, &t.count(MAX_LETTERS))));
     }
     let start = view.at(doc.start);
     let plain = scripts::plain_letter(doc).map(|name| {
@@ -191,7 +187,8 @@ pub fn ready(
             side: Some((letter.left() + letter.right()) / 2.0).filter(|_| strokes),
         }
     });
-    let command = command(doc, &plan, sides, plain.unwrap_or_default(), &fill(words.add_step.as_str(), "name", &plan.name))?;
+    let label = step_name(WeightsWords::english().add_step.as_str(), "name", &plan.name);
+    let command = command(doc, &plan, sides, plain.unwrap_or_default(), &label)?;
     Some(Ok((plan, command)))
 }
 
@@ -211,7 +208,7 @@ pub fn place(doc: &Doc, plan: &Plan) -> Vec<f64> {
 }
 
 /// A style where the row of weights is held, by its name and the command that adds it. `None` where there is one.
-pub fn here(doc: &Doc, family: &Family, held: usize, words: &WeightsWords) -> Option<(String, CommandRef)> {
+pub fn here(doc: &Doc, family: &Family, held: usize) -> Option<(String, CommandRef)> {
     let font = &doc.font;
     let weight = doc.weights.get(held)?;
     let own = || family.styles.iter().filter(|s| s.row == Some(held));
@@ -233,7 +230,7 @@ pub fn here(doc: &Doc, family: &Family, held: usize, words: &WeightsWords) -> Op
         }
         None => names::class_of(&name).unwrap_or(400.0),
     };
-    let label = fill(words.add_step.as_str(), "name", &name);
+    let label = step_name(WeightsWords::english().add_step.as_str(), "name", &name);
     let mut steps = of_drawings(font);
     // The drawing one holds may be among those already.
     if steps.is_empty() || weight.drawn.is_none() {

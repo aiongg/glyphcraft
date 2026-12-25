@@ -40,9 +40,14 @@ impl Lacking {
 
     /// What there is to say, a line for each reason.
     pub fn says(&self, words: &ProofWords) -> Vec<String> {
-        let lists = [(&self.blend, words.no_blend.as_str()), (&self.drawing, words.no_drawing.as_str())];
-        let said = |(list, words): (&Vec<(String, Vec<String>)>, &str)| (!list.is_empty()).then(|| words.replace("{letters}", &named(list)));
-        lists.into_iter().filter_map(said).collect()
+        let mut said = Vec::new();
+        if !self.blend.is_empty() {
+            said.push(words.no_blend.fill(&[("letters", named(&self.blend).as_str())]));
+        }
+        if !self.drawing.is_empty() {
+            said.push(words.no_drawing.fill(&[("letters", named(&self.drawing).as_str())]));
+        }
+        said
     }
 }
 

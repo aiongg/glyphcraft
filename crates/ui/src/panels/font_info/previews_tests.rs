@@ -145,7 +145,10 @@ fn a_click_in_a_token_takes_all_of_it() {
         values: vec![("master Regular".into(), Some(10), String::new()), ("instance Thin".into(), None, "no value".into())],
         ..PreviewModel::default()
     };
-    assert_eq!(preview_lines(&number, &words), ["$gap = 10", "master Regular: 10", "instance Thin: no value"]);
+    assert_eq!(
+        preview_lines(&number, &words, &crate::app::tongue::Tongue::default()),
+        ["$gap = 10", "master Regular: 10", "instance Thin: no value"]
+    );
 }
 
 /// A double click on a member of a class opens it in a tab and closes the preview.

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::{Point, Shape as _};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Area, Frame, Key, Margin, Order, Pos2, Rect, Ui, vec2};
 use glyphcraft_engine::components::align::{Standing, standing};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
@@ -110,20 +110,31 @@ impl Draw {
             self.stays = None;
             return false;
         }
-        let (look, words) = (Look::of(ui), Env::of(ui).words::<DrawWords>());
+        let words = Env::of(ui).words::<DrawWords>();
         let why = match &stays.by {
-            Some(name) => words.held_by.as_str().replace("{name}", name),
+            Some(name) => words.held_by.fill(&[("name", name.as_str())]),
             None => words.placed.as_str().to_string(),
         };
         let area = Area::new(cx.slot.with("part stays")).order(Order::Foreground).fixed_pos(stays.at + vec2(gap::M, gap::M)).constrain_to(room);
         let shown = area.show(ui.ctx(), |ui| {
+            // A layer of its own has the window's look, also over paper that is kept light.
+            let look = Look::of(ui);
             let frame = Frame::new().fill(look.paper).stroke(look.control_edge(false)).corner_radius(look.radius_menu).inner_margin(Margin::same(8));
             frame
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing = vec2(gap::S, 0.0);
-                        ui.label(egui::RichText::new(&why).font(font(size::TEXT)).color(look.text));
-                        kit::button(ui, words.move_freely.as_str(), false, true).clicked()
+                        // The box is as wide as this row, which goes from the left in every language; from the right its words come last.
+                        let say = |ui: &mut Ui| _ = ui.label(egui::RichText::new(&why).font(font(size::TEXT)).color(look.text));
+                        let turns = kit::way::from_right();
+                        if !turns {
+                            say(ui);
+                        }
+                        let pressed = kit::button(ui, words.move_freely.as_str(), false, true).clicked();
+                        if turns {
+                            say(ui);
+                        }
+                        pressed
                     })
                     .inner
                 })
@@ -133,7 +144,7 @@ impl Draw {
         if shown.inner {
             self.stays = None;
             let steps = freeing(cx, &stays);
-            cx.edit(CommandRef::with_params("command.batch", json!({ "label": words.move_freely.as_str(), "steps": steps })));
+            cx.edit(CommandRef::with_params("command.batch", json!({ "label": DrawWords::english().move_freely.as_str(), "steps": steps })));
         } else if !on_it && ui.input(|i| i.pointer.any_pressed()) {
             self.stays = None;
         }

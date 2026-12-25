@@ -14,7 +14,7 @@ use glyphcraft_engine::fontinfo::{Scope, fields as info_fields};
 use glyphcraft_engine::model::{DEFAULT_LANGUAGE, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Field, Kind, MAX_CHOICES, format_number};
+use super::fields::{Field, Kind, MAX_CHOICES, Names, format_number};
 use super::spec::{DialogSpec, Fields, Shaped, TargetedFields};
 use crate::app::GlyphCraftApp;
 
@@ -130,16 +130,12 @@ const AXIS_KEY: &str = "axis:";
 const MAX_CODE_CHARS: usize = 16;
 
 craft::ui::words! {
-    /// The words of the clean-up dialogs' list of changes.
+    /// The words of the clean-up dialogs' list of changes. The list keeps its lines in English and shows them as messages.
     pub struct ChangeWords {
-        font: "glyphcraftFontInfoTools.font" = "Font";
         nothing: "glyphcraftFontInfoTools.nothing" = "Nothing to change: the font is fine as it is.";
         empty: "glyphcraftFontInfoTools.empty" = "none";
         yes: "glyphcraftFontInfoTools.yes" = "yes";
         no: "glyphcraftFontInfoTools.no" = "no";
-        removed: "glyphcraftFontInfoTools.removed" = "removed, it repeats an earlier export";
-        order: "glyphcraftFontInfoTools.order" = "Order";
-        more: "glyphcraftFontInfoTools.more" = "more changes";
         bold: "glyphcraftFontInfoTools.bold" = "Bold";
         italic: "glyphcraftFontInfoTools.italic" = "Italic";
         base_style: "glyphcraftFontInfoTools.baseStyle" = "Base Style Name";
@@ -206,7 +202,8 @@ fn changes(s: &mut Session, command: &str, params: &Map<String, Value>) -> Resul
     let reply = s.execute(command, &Value::Object(params)).map_err(|e| e.to_string())?;
     let nothing = reply.get("changed").and_then(Value::as_array).is_none_or(Vec::is_empty);
     let found = reply.get("changed").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let changes = Field::rows("changes", "Changes", change_rows(found), "What Apply changes: the value now, then the new one");
+    let changes =
+        Field::rows("changes", "Changes", change_rows(found), "What Apply changes: the value now, then the new one").with_names(Names::NONE);
     Ok(vec![Field { blocks_ok: nothing, ..changes }])
 }
 
@@ -220,7 +217,7 @@ fn change_rows(found: &[Value]) -> Vec<String> {
     let mut rows: Vec<String> = found.iter().take(MAX_LISTED).map(|change| change_row(change, &words)).collect();
     let more = found.len().saturating_sub(MAX_LISTED);
     if more > 0 {
-        rows.push(format!("+{more} {}", words.more.as_str()));
+        rows.push(format!("+{more} more changes"));
     }
     rows
 }
@@ -230,17 +227,17 @@ fn change_row(change: &Value, words: &ChangeWords) -> String {
     let shown = |key: &str| shown_value(change.get(key).unwrap_or(&Value::Null), words);
     let (scope, target, field) = (text("scope"), text("target"), text("field"));
     if field == "removed" {
-        return format!("{target}: {}", words.removed.as_str());
+        return format!("{target}: removed, it repeats an earlier export");
     }
     if field == "order" {
-        return format!("{}: {} → {}", words.order.as_str(), shown("old"), shown("new"));
+        return format!("Order: {old} → {new}", old = shown("old"), new = shown("new"));
     }
     let scope = match scope {
         "master" => Scope::Master,
         "instance" => Scope::Instance,
         _ => Scope::Font,
     };
-    let target = if target.is_empty() || scope == Scope::Font { words.font.as_str() } else { target };
+    let of_font = target.is_empty() || scope == Scope::Font;
     // One language of a localizable field reads `licenses[DEU]`.
     let (field, language) = field.strip_suffix(']').and_then(|f| f.split_once('[')).unwrap_or((field, ""));
     let label = match field {
@@ -250,7 +247,8 @@ fn change_row(change: &Value, words: &ChangeWords) -> String {
         key => info_fields::field(scope, key).map_or(key, |f| f.label),
     };
     let label = if language.is_empty() || language == DEFAULT_LANGUAGE { label.to_string() } else { format!("{label} ({language})") };
-    format!("{target}, {label}: {} → {}", shown("old"), shown("new"))
+    let (old, new) = (shown("old"), shown("new"));
+    if of_font { format!("Font, {label}: {old} → {new}") } else { format!("{target}, {label}: {old} → {new}") }
 }
 
 /// A value on one line, cut to [`MAX_VALUE_CHARS`].
@@ -299,7 +297,7 @@ fn label_fields(s: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Fie
             MAX_CODE_CHARS,
             "The value on this axis as users of the font see it; empty: the axis's default",
         );
-        out.push(Field { default: json!(value), ..field }.in_group("Axis Values"));
+        out.push(Field { default: json!(value), ..field }.in_group("Axis Values").with_names(Names::LABEL));
     }
     let on = |read: fn(&glyphcraft_engine::model::LocationLabel) -> bool| label.is_some_and(read);
     out.push(
@@ -399,6 +397,7 @@ fn own_profiles(s: &mut Session, _: &Map<String, Value>) -> Result<Vec<Field>, S
         group: None,
         blocks_ok: false,
         same_as: None,
+        names: Names::CHOICES,
     }])
 }
 

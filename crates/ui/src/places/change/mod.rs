@@ -22,7 +22,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use craft::host::PickRequest;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::{Session, extensions, file_access};
 use glyphcraft_model::Font;
@@ -36,7 +36,9 @@ use super::PlaceCx;
 use super::glyphs::data::Known;
 use super::release::work::{Desk, Running};
 use super::shared::order::{Entry, Kind};
+use crate::app::plain_text;
 use crate::app::targets::BATCH;
+use crate::app::tongue::Tongue;
 use crate::shell::every_master::LISTED;
 
 craft::ui::words! {
@@ -117,11 +119,11 @@ craft::ui::words! {
         no_change: "glyphcraftBatch.noChange" = "Nothing to change";
         not_made: "glyphcraftBatch.notMade" = "Not made";
         failed: "glyphcraftBatch.failed" = "Failed";
+        /// The masters a reason is about, and the reason.
+        of_masters: template "glyphcraftBatch.ofMasters" = "{names}: {why}";
         // Doing it.
-        change_one: "glyphcraftBatch.changeOne" = "Change 1 Glyph";
-        change_many: template "glyphcraftBatch.changeMany" = "Change {n} Glyphs";
-        add_one: "glyphcraftBatch.addOne" = "Add 1 Glyph";
-        add_many: template "glyphcraftBatch.addMany" = "Add {n} Glyphs";
+        change: count "glyphcraftBatch.change" = "Change {n} Glyph" | "Change {n} Glyphs";
+        add: count "glyphcraftBatch.add" = "Add {n} Glyph" | "Add {n} Glyphs";
         stop: "glyphcraftBatch.stop" = "Stop";
         stopped: "glyphcraftBatch.stopped" = "Stopped";
         moved: "glyphcraftBatch.moved" = "Nothing done: the font changed";
@@ -227,15 +229,24 @@ struct Said {
 #[derive(Clone)]
 struct Last {
     report: Rc<Report>,
+    /// `report` in the language of the window, and which language that is.
+    drawn: Rc<Report>,
+    tongue: Option<u64>,
     /// The font before it. While the font is this one the run is undone.
     base: Weak<Font>,
 }
 
+impl Last {
+    fn new(report: Rc<Report>, base: Weak<Font>, t: &Tongue) -> Last {
+        Last { drawn: Rc::new(report.drawn(t)), report, tongue: t.generation(), base }
+    }
+}
+
 impl Said {
-    fn of(pairs: &[Pair], out: &Outcome, last: Last, words: &BatchWords) -> Said {
+    fn of(pairs: &[Pair], out: &Outcome, last: Last, words: &BatchWords, t: &Tongue) -> Said {
         let Outcome { wrong, font, .. } = out;
         let new = last.report.new;
-        let text = if wrong.is_empty() { last.report.words(words) } else { words.to_check.fill(&[("n", wrong.len().to_string().as_str())]) };
+        let text = if wrong.is_empty() { last.report.words(words, t) } else { words.to_check.fill(&[("n", t.count(wrong.len()).as_str())]) };
         let shows = |pair: &&Pair| if wrong.is_empty() { new && font.glyph(&pair.to).is_some() } else { wrong.contains(&pair.to) };
         let opens = pairs.iter().filter(shows).take(OPENED).map(|pair| pair.to.to_string()).collect();
         Said { words: text, opens, last }
@@ -360,6 +371,10 @@ impl Batch {
             self.listed = None;
             self.known_due = true;
         }
+        let t = Tongue::of(ui);
+        if let Some(last) = self.last.as_mut().filter(|last| last.tongue != t.generation()) {
+            *last = Last::new(Rc::clone(&last.report), Weak::clone(&last.base), &t);
+        }
         if let Some(what) = self.due.take() {
             self.file(what, ui, cx, &words);
         }
@@ -372,16 +387,17 @@ impl Batch {
     }
 
     fn file(&self, what: File, ui: &Ui, cx: &mut PlaceCx<'_>, words: &BatchWords) {
-        let (came, ctx) = (Rc::clone(&self.came), ui.ctx().clone());
+        let (came, ctx, t) = (Rc::clone(&self.came), ui.ctx().clone(), Tongue::of(ui));
+        let no_window = BatchWords::english().no_window;
         let kind = |request: PickRequest| request.filter(words.recipes.as_str(), &["json"]);
         match what {
             File::Save => {
                 let request = kind(PickRequest::save("recipe").title(words.save_recipe.as_str()));
                 let request = request.file_name("Recipe.json").suggested_extension("json");
                 let text = self.recipe.written();
-                cx.pick(request, words.no_window.as_str(), move |path| {
+                cx.pick(request, no_window.as_str(), move |path| {
                     if let Err(why) = extensions::write_file(&path, text.as_bytes()) {
-                        came.set(Some(Err(why)));
+                        came.set(Some(Err(plain_text::refusal(&t, &why, None))));
                         ctx.request_repaint();
                     }
                     None
@@ -390,9 +406,11 @@ impl Batch {
             File::Open => {
                 let request = kind(PickRequest::open("recipe").title(words.open_recipe.as_str()));
                 let other = words.no_recipe.clone();
-                cx.pick(request, words.no_window.as_str(), move |path| {
+                cx.pick(request, no_window.as_str(), move |path| {
                     let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
-                    let recipe = read(&path).and_then(|found| found.ok_or_else(|| other.fill(&[("file", name.as_str())])));
+                    let recipe = read(&path)
+                        .map_err(|why| plain_text::refusal(&t, &why, None))
+                        .and_then(|found| found.ok_or_else(|| other.fill(&[("file", name.as_str())])));
                     came.set(Some(recipe));
                     ctx.request_repaint();
                     None
@@ -483,7 +501,7 @@ impl Batch {
     /// What the last run did to `font`, unless it is undone.
     pub fn report(&self, font: &Arc<Font>) -> Option<Rc<Report>> {
         let last = self.last.as_ref().filter(|last| !std::ptr::eq(last.base.as_ptr(), Arc::as_ptr(font)))?;
-        Some(Rc::clone(&last.report))
+        Some(Rc::clone(&last.drawn))
     }
 
     /// Whether the last run landed since this was asked.
@@ -508,7 +526,7 @@ impl Batch {
     }
 
     /// Carries the recipe out, on a thread of its own.
-    pub fn go(&mut self, words: &BatchWords, cx: &mut PlaceCx<'_>) {
+    pub fn go(&mut self, cx: &mut PlaceCx<'_>) {
         // A press on the button also enters what was being typed.
         self.list(cx);
         if !self.can_go() {
@@ -519,9 +537,10 @@ impl Batch {
         let held = cx.view.weight().and_then(|w| w.nearest()).filter(|_| self.recipe.one_weight && !self.recipe.makes_new());
         let masters: Vec<String> = held.map_or_else(|| cx.view.doc.font.masters.iter().map(|m| m.id.clone()).collect(), |id| vec![id.to_string()]);
         let order = Rc::new(Order { recipe: self.recipe.clone(), masters, sample: run::sample(&pairs) });
+        let english = BatchWords::english();
         let label = match self.recipe.steps.as_slice() {
-            [step] if !self.recipe.makes_new() => step.kind.title(words),
-            _ => words.title.as_str(),
+            [step] if !self.recipe.makes_new() => step.kind.title(&english),
+            _ => english.title.as_str(),
         };
         self.last = None;
         self.start((pairs, skipped), order, label.to_string(), 0, cx);
@@ -539,6 +558,7 @@ impl Batch {
     /// Takes what a run made into the font, as one undo step.
     fn land(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, words: &BatchWords) {
         let Some(work) = self.work.take() else { return };
+        let t = Tongue::of(ui);
         // Something else is being moved: it becomes an undo step first.
         if cx.old_window().session.interaction().is_some() {
             self.work = Some(work);
@@ -551,7 +571,7 @@ impl Batch {
             }
             Some(Ok(Ok(out))) => out,
             Some(Ok(Err(error)) | Err(error)) => {
-                cx.say(if error.is_empty() { words.stopped.as_str().to_string() } else { error });
+                cx.say(if error.is_empty() { words.stopped.as_str().to_string() } else { plain_text::refusal(&t, &error, Some(&cx.view.doc.font)) });
                 return;
             }
         };
@@ -568,12 +588,12 @@ impl Batch {
         self.unseen = true;
         if out.changed == 0 {
             // Nothing to undo.
-            cx.say(report.words(words));
-            self.last = Some(Last { report, base: Weak::new() });
+            cx.say(report.words(words, &t));
+            self.last = Some(Last::new(report, Weak::new(), &t));
             ui.ctx().request_repaint();
             return;
         }
-        let said = Said::of(&work.pairs, &out, Last { report, base: Arc::downgrade(&work.base) }, words);
+        let said = Said::of(&work.pairs, &out, Last::new(report, Arc::downgrade(&work.base), &t), words, &t);
         if out.ran.len() <= COMMANDS && work.pairs.len().saturating_mul(work.order.masters.len()) <= BY_COMMAND {
             // The same commands again, so that they can be recorded and repeated like any others.
             let steps: Vec<Value> = out.ran.iter().map(|(id, params)| json!({ "command": id, "params": params })).collect();
@@ -595,7 +615,7 @@ impl Batch {
                 self.last = Some(said.last.clone());
                 said.say(cx);
             }
-            Err(error) => cx.say(error.to_string()),
+            Err(error) => cx.say(plain_text::refusal(&t, &error.to_string(), Some(&cx.view.doc.font))),
         }
         ui.ctx().request_repaint();
     }

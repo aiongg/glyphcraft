@@ -13,7 +13,7 @@ use crate::app::models::font_view::{StrikeCell, StrikeShown};
 use crate::canvas::tokens::{chosen, metric_line};
 use crate::panels::bitmap_editor::{BitmapEditorWords, MIN_GRID_CELL, paint_bitmap, pixels};
 use crate::places::kit::panel::{Choice, HeadIcon, IconButton, List, MenuRow, Number, Section, Slider, Turn, body_and_foot, empty, foot, one};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::tokens::{DARK, LIGHT, Look, part};
 use crate::places::{PlaceCx, inset};
 use crate::shell::bitmap_editor::{PixelFrame, SET, WINDOW};
@@ -207,6 +207,7 @@ fn head(
     let rect = one(ui);
     let slot = Rect::from_center_size(pos2(rect.right() + part::OUT - part::slot() / 2.0, rect.center().y), vec2(part::slot(), part::slot()));
     let field = Rect::from_min_max(rect.min, pos2(slot.left() - part::XS, rect.bottom()));
+    let [slot, field] = [slot, field].map(|at| Way::of(rect).rect(at));
     let mut ask = List::new(words.size.as_str(), now.as_ref(), choices).show(ui, field).map(Ask::Size);
     let redraw = IconButton::new(Icon::Refresh, words.redraw.as_str()).show(ui, slot).clicked();
     if let Some(strike) = now.filter(|_| redraw) {

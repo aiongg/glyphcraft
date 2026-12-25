@@ -11,9 +11,11 @@ use super::cells::{self, By, Head};
 use super::known::Known;
 use super::ready::{self, missing_marks};
 use super::{Adding, Marks, MarksWords};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, HeadIcon, MenuRow, Row, Section, Segment};
-use crate::places::kit::{self, Icon, say};
+use crate::places::kit::{self, Icon, Way, say};
 use crate::places::shared::cell;
 use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
@@ -144,7 +146,7 @@ impl Marks {
     #[allow(clippy::too_many_arguments)]
     fn mark_row(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords, known: &Known, weight: &Weight, mark: &Arc<str>, on: bool) {
         let lack = self.lack(known, weight, mark);
-        let count = lack.to_string();
+        let count = Tongue::of(ui).count(lack);
         let wide = if lack > 0 { kit::mark_width(ui, &count) } else { 0.0 };
         let (view, ink) = (&cx.view, cx.ink);
         let paint = |ui: &Ui, room: Rect| {
@@ -186,7 +188,9 @@ impl Marks {
                 _ => words.letters.as_str(),
             };
             let at = ui.allocate_space(vec2(ui.available_width(), HIGH / 2.0)).1;
-            say(ui, pos2(at.left() + gap::L, at.center().y), Align2::LEFT_CENTER, title, bold(size::SMALL), look.quiet);
+            let way = Way::of(at);
+            let start = way.pos(pos2(at.left() + gap::L, at.center().y));
+            say(ui, start, way.anchor(Align2::LEFT_CENTER), title, bold(size::SMALL), look.quiet);
             for row in names.chunks(ACROSS) {
                 let line = ui.allocate_space(vec2(ui.available_width(), HIGH)).1.shrink2(vec2(gap::M, 0.0));
                 if !ui.is_rect_visible(line) {
@@ -194,7 +198,7 @@ impl Marks {
                 }
                 let wide = line.width() / ACROSS as f32;
                 for (nth, name) in row.iter().enumerate() {
-                    let room = Rect::from_min_size(pos2(line.left() + nth as f32 * wide, line.top()), vec2(wide, HIGH));
+                    let room = Way::of(line).rect(Rect::from_min_size(pos2(line.left() + nth as f32 * wide, line.top()), vec2(wide, HIGH)));
                     let response = kit::press(ui, room, cx.slot.with(("marks.base", name)), name, true).on_hover_text(name.to_string());
                     if *name == chosen {
                         ui.painter().rect_filled(room, look.radius_chip, look.soft);
@@ -217,7 +221,7 @@ impl Marks {
         let Some(adding) = &mut self.adding else { return };
         let look = Look::of(ui);
         let count = adding.rows.iter().filter(|r| r.on).count();
-        let label = super::fill(words.add_count.as_str(), "count", &count.to_string());
+        let label = counted(&Tongue::of(ui), &words.add_count, count);
         let (_, pressed) = panel::body_and_foot(
             ui,
             "marks.add",
@@ -242,10 +246,11 @@ impl Marks {
                 let cancel_wide = cancel.width(ui);
                 let left = Rect::from_min_size(room.min, vec2(cancel_wide, room.height()));
                 ui.painter().hline(room.x_range(), room.top() - gap::XS, look.rule());
-                if cancel.show(ui, left).clicked() {
+                let way = Way::of(room);
+                if cancel.show(ui, way.rect(left)).clicked() {
                     return Some(false);
                 }
-                add.show(ui, at).clicked().then_some(true)
+                add.show(ui, way.rect(at)).clicked().then_some(true)
             },
         );
         match pressed {
@@ -310,5 +315,6 @@ impl Marks {
 fn anchor_head(ui: &mut Ui, name: &str) {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::over_list())).1;
-    kit::mark(ui, rect.left_center(), Icon::Anchor, name, look.quiet);
+    let drawn = Rect::from_min_size(rect.min, vec2(kit::mark_width(ui, name), rect.height()));
+    kit::mark(ui, pos2(Way::of(rect).rect(drawn).left(), rect.center().y), Icon::Anchor, name, look.quiet);
 }

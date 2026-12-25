@@ -16,7 +16,7 @@ pub mod panels;
 pub mod rail;
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use craft::behavior::CancelReason;
 use craft::behavior::dock::{Action, PanelPlace, PanelState, Permissions, Workspace};
@@ -46,6 +46,7 @@ use crate::dialogs::windows::modal_open;
 use crate::places::frame::{Places, search, slot};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{IconButton, MenuRow, menu};
+use crate::places::kit::way::{self, Way};
 use crate::places::tokens::{Look, part, size};
 use crate::places::used::{self, Part};
 use crate::places::{Parts, Place, PlaceCx, kit};
@@ -56,7 +57,7 @@ craft::ui::words! {
     /// The words of Edit's panels.
     pub struct EditPanelWords {
         /// `{place}` is the place it goes to.
-        go_to: "glyphcraftEditPanel.goTo" = "Open {place}";
+        go_to: template "glyphcraftEditPanel.goTo" = "Open {place}";
         save_workspace: "glyphcraftEditPanel.saveWorkspace" = "Save Workspace…";
         reset_workspace: "glyphcraftEditPanel.resetWorkspace" = "Reset Workspace";
         panel_menu: "glyphcraftEditPanel.panelMenu" = "Panel Menu";
@@ -496,9 +497,11 @@ impl MemoProps for PanelDef {
     }
 }
 
-/// The title of `panel`.
+/// The title of `panel`. The English one is in the words of the window; those stand for nothing in another language.
 fn title(panel: PanelId, words: &PanelWords) -> String {
-    names::words(panel.title(words).as_str()).into_owned()
+    static ENGLISH: LazyLock<PanelWords> = LazyLock::new(PanelWords::english);
+    let (shown, english) = (panel.title(words), panel.title(&ENGLISH));
+    if shown.as_str() == english.as_str() { names::words(english.as_str()).into_owned() } else { shown.as_str().to_string() }
 }
 
 /// Asks every panel that stands as an icon in `layout` whether it has a dot.
@@ -582,7 +585,7 @@ impl DockPanels<PanelId> for Panels<'_> {
             ui.allocate_rect(room, egui::Sense::hover());
             return;
         }
-        self.places.dock.ends.insert(*panel, room.right_top());
+        self.places.dock.ends.insert(*panel, Way::of(room).pos(room.right_top()));
         if let Body::Old(old) = def.body {
             // They stand under each other, each in its part of the height.
             let high = room.height() / old.len().max(1) as f32;
@@ -623,8 +626,9 @@ impl DockPanels<PanelId> for Panels<'_> {
         let Some(panel) = group.get(active).copied() else { return };
         let (line, side) = (ui.max_rect(), part::tabs());
         // `ui` is the row before anything stands in it, without a height of its own.
-        let end = self.places.dock.ends.get(&panel).copied().unwrap_or(line.right_top() + vec2(side, side));
-        let rect = Rect::from_min_size(end - vec2(side, side), vec2(side, side));
+        let beside = if way::from_right() { line.left_top() + vec2(-side, side) } else { line.right_top() + vec2(side, side) };
+        let end = self.places.dock.ends.get(&panel).copied().unwrap_or(beside);
+        let rect = Rect::from_min_size(end - vec2(if way::from_right() { 0.0 } else { side }, side), vec2(side, side));
         let mut dots = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("edit.panel.dots"));
         dots.set_clip_rect(rect);
         self.places.with(self.app, false, |made, cx| made.panel_head(panel.id(), &mut dots, cx));
@@ -808,7 +812,7 @@ impl Edit {
             // Over the tab the dock draws for the panel, which is still dragged by them, and up to the three dots. The dock
             // draws its row before the body, so they stand in front.
             let (room, side) = (ui.max_rect(), part::tabs());
-            let row = Rect::from_min_max(room.min - vec2(0.0, side), room.right_top() - vec2(side, 0.0));
+            let row = Way::of(room).rect(Rect::from_min_max(room.min - vec2(0.0, side), room.right_top() - vec2(side, 0.0)));
             let mut row_ui = ui.new_child(UiBuilder::new().max_rect(row).id_salt("edit.panel.tabs"));
             row_ui.set_clip_rect(row);
             tabs(self, &mut row_ui);

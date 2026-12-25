@@ -2,16 +2,18 @@
 //!
 //! The window is light, dark or as the system is, as the theme's choice says (`app::suite`). Font View and Edit View
 //! content follow it too, unless Settings › Appearance › Always use Light Mode keeps them
-//! light under a dark window; then the view is shown in a light [`ThemeScope`] and the canvas takes the light colour
-//! set. The window chrome, panels and sidebars stay in the window's mode.
+//! light under a dark window; then the view is shown in a light [`ThemeScope`] of the theme chosen for light, and the
+//! canvas takes the light colour set. The window chrome, panels and sidebars stay in the window's mode, and so does what
+//! opens over such a view as a layer of its own ([`in_window`]); the two value lists in the rows of Font View, in the
+//! window without places, take the view's.
 
 use std::sync::Arc;
 
-use craft::theme::{Mode, ModeChoice};
-use craft::ui::runtime::env::{RootEnv, ThemeScope};
+use craft::theme::{Mode, ModeChoice, ThemeDef};
+use craft::ui::runtime::env::{Env, RootEnv, ThemeScope};
+use egui::{Id, Ui, UiBuilder};
 use glyphcraft_engine::settings::UserSettings;
 
-use super::suite::Looks;
 use crate::places::theme;
 
 /// Always use Light Mode for Font View.
@@ -28,15 +30,35 @@ pub fn root() -> RootEnv {
     }
 }
 
-/// Whether `root` draws dark on `ctx`'s pass; `looks` are those of its theme. A theme that has only one of the two
-/// stays as it is in the other mode.
-pub fn system_dark(root: &RootEnv, ctx: &egui::Context, looks: &Looks) -> bool {
-    let [light, dark] = looks;
-    if root.resolved(ctx).mode == Mode::Dark { dark.dark } else { light.dark }
+/// Whether `root` draws dark on `ctx`'s pass. `Suite::frame` gave it the mode its theme is drawn in.
+pub fn system_dark(root: &RootEnv, ctx: &egui::Context) -> bool {
+    root.resolved(ctx).mode == Mode::Dark
+}
+
+/// Runs `add` in the look of the window where `ui` is in a view that is kept light under a dark window; elsewhere in `ui`
+/// itself. craft hands the theme of a `Ui` on to every layer opened from it, so what opens a menu, a popover or a dialog
+/// opens it in here: only the paper and what is drawn on it is light. `opener` is an id of the thing that opens, one per
+/// opener in a pass. `add` may draw nothing into the `Ui` it gets but what has a layer of its own.
+pub fn in_window<R>(ui: &mut Ui, opener: Id, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let ctx = ui.ctx().clone();
+    if Env::of(ui).view().mode() == Env::of_root(&ctx).view().mode() {
+        return add(ui);
+    }
+    let mut builder = UiBuilder::new().layer_id(ui.layer_id()).max_rect(ui.max_rect());
+    if ui.is_sizing_pass() {
+        builder = builder.sizing_pass();
+    }
+    if !ui.is_enabled() {
+        builder = builder.disabled();
+    }
+    // A `Ui` with no parent has the values of the window's root.
+    let mut window = Ui::new(ctx, Id::unique(("appearance.in window", opener)), builder);
+    window.set_clip_rect(ui.clip_rect());
+    add(&mut window)
 }
 
 /// The appearance of the window and of the two document views.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Appearance {
     /// The window is drawn dark.
     pub dark: bool,
@@ -44,38 +66,44 @@ pub struct Appearance {
     pub font_view_light: bool,
     /// Always use Light Mode for Edit View.
     pub edit_view_light: bool,
+    /// The theme a view kept light is drawn in; without one, the window's.
+    light: Option<Arc<ThemeDef>>,
 }
 
 impl Appearance {
-    /// The appearance under `settings` while the window is dark when `dark`.
-    pub fn of(settings: &UserSettings, dark: bool) -> Appearance {
+    /// The appearance under `settings` while the window is dark when `dark`, with `light` the theme of what is drawn light.
+    pub fn of(settings: &UserSettings, dark: bool, light: Option<Arc<ThemeDef>>) -> Appearance {
         let on = |id: &str| settings.get_bool(id).unwrap_or(false);
-        Appearance { dark, font_view_light: on(FONT_VIEW_LIGHT), edit_view_light: on(EDIT_VIEW_LIGHT) }
+        Appearance { dark, font_view_light: on(FONT_VIEW_LIGHT), edit_view_light: on(EDIT_VIEW_LIGHT), light }
     }
 
     /// Whether Edit View's content, the canvas, is drawn dark: the colour set it takes.
-    pub fn edit_view_dark(self) -> bool {
+    pub fn edit_view_dark(&self) -> bool {
         self.dark && !self.edit_view_light
     }
 
     /// Whether Font View's content is drawn dark.
-    pub fn font_view_dark(self) -> bool {
+    pub fn font_view_dark(&self) -> bool {
         self.dark && !self.font_view_light
     }
 
     /// The scope Font View's content is shown in: light while it is kept light under a dark window, else none.
-    pub fn font_view_scope(self) -> Option<ThemeScope> {
-        (self.dark && self.font_view_light).then(light)
+    pub fn font_view_scope(&self) -> Option<ThemeScope> {
+        (self.dark && self.font_view_light).then(|| self.light())
     }
 
     /// The scope Edit View's content is shown in: light while it is kept light under a dark window, else none.
-    pub fn edit_view_scope(self) -> Option<ThemeScope> {
-        (self.dark && self.edit_view_light).then(light)
+    pub fn edit_view_scope(&self) -> Option<ThemeScope> {
+        (self.dark && self.edit_view_light).then(|| self.light())
     }
-}
 
-fn light() -> ThemeScope {
-    ThemeScope::new().mode(Mode::Light)
+    fn light(&self) -> ThemeScope {
+        let scope = ThemeScope::new().mode(Mode::Light);
+        match &self.light {
+            Some(def) => scope.theme(Arc::clone(def)),
+            None => scope,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -84,13 +112,49 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
+    use craft::ui::contract::ShowContainer as _;
+    use craft::ui::layout_components::Stack;
+    use craft::ui::testing::Frames;
+    use egui::{Rect, Sense, vec2};
     use glyphcraft_engine::Session;
     use serde_json::json;
 
     use super::*;
     use crate::app::{APP, GlyphCraftApp, Msg};
     use crate::canvas::tokens::Tokens;
-    use crate::places::tokens::{DARK, LIGHT};
+    use crate::places::kit::panel;
+    use crate::places::tokens::{DARK, LIGHT, Look};
+
+    /// Only the paper of a view kept light is light, and what is drawn on it: a popover and a dialog opened from it are as
+    /// dark as the window, and so is what they open in turn.
+    #[test]
+    fn what_opens_over_a_light_view_keeps_the_mode_of_the_window() {
+        let scope = Appearance { dark: true, edit_view_light: true, ..Appearance::default() }.edit_view_scope().unwrap();
+        for dialog in [false, true] {
+            let mut frames = Frames::new();
+            frames.root(root().mode(ModeChoice::Dark));
+            let (mut paper, mut opened) = (None, None);
+            for _ in 0..4 {
+                frames.frame(Vec::new(), |ui| {
+                    let _ = Stack::new().fill().theme(scope.clone()).show(ui, |ui, _| {
+                        paper = Some(Look::of(ui).dark);
+                        if dialog {
+                            let _ = crate::places::glyphs::dialog::show(ui, "tests.over a light view", "Dialog", 200.0, |ui| {
+                                opened = Some((Look::of(ui).dark, in_window(ui, Id::unique("tests.inner"), |ui| Look::of(ui).dark)));
+                            });
+                            return;
+                        }
+                        let at = Rect::from_min_size(ui.max_rect().min, vec2(40.0, 20.0));
+                        let opener = ui.interact(at, Id::unique("tests.opener"), Sense::click());
+                        panel::open(ui, &opener);
+                        let _ = panel::popover(ui, &opener, "Popover", 120.0, |ui| opened = Some((Look::of(ui).dark, true)));
+                    });
+                });
+            }
+            assert_eq!(paper, Some(false), "the paper is light");
+            assert_eq!(opened, Some((true, true)), "dialog: {dialog}");
+        }
+    }
 
     fn app() -> GlyphCraftApp {
         GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()))

@@ -21,7 +21,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::math_base::{AssemblyPart, BaseAxis, GlyphMath, baselines, glyph_math, math_constants};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Field, Kind};
+use super::fields::{Field, Kind, Names};
 use super::spec::{DialogSpec, Fields, Shaped};
 
 pub const SPECS: &[DialogSpec] = &[
@@ -352,6 +352,7 @@ fn script_fields(s: &glyphcraft_engine::Session) -> Vec<Field> {
         group: None,
         blocks_ok: false,
         same_as: None,
+        names: Names::NONE,
     }]
 }
 

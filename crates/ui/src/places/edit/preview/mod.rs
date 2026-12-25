@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 use craft::host::PickRequest;
 use craft::ui::primitives::TextureCache;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Color32, ColorImage, Rect, Role, Sense, TextureOptions, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_imagery::{Rgba8, to_png};
 use glyphcraft_textlayout::Item;
@@ -28,10 +28,10 @@ use self::fit::Fit;
 use self::page::{Of, Page, UNIT};
 use self::picture::Sheet;
 use super::texts::{At, MAX_LETTERS, Own, Spot, Text};
-use super::{Canvas, Edit};
+use super::{Canvas, Edit, refused};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, IconButton, List, MenuRow, Number};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::shared::doc::MAX_TEXT;
 use crate::places::shared::turned;
 use crate::places::tokens::{AS_IT_IS, Look, gap, part, size};
@@ -60,7 +60,7 @@ craft::ui::words! {
         window: "glyphcraftEditPreview.window" = "Open in New Window";
         /// The name of the file of a picture.
         file: "glyphcraftEditPreview.file" = "Preview";
-        not_saved: "glyphcraftEditPreview.notSaved" = "Picture not saved: {why}";
+        not_saved: template "glyphcraftEditPreview.notSaved" = "Picture not saved: {why}";
         no_window: "glyphcraftEditPreview.noWindow" = "No file window here";
     }
 }
@@ -125,8 +125,8 @@ pub struct Preview {
     held: Option<Spot>,
     /// Save Picture was chosen: the next pass makes it.
     wanted: bool,
-    /// The picture to write once its file is chosen, and what to say when that fails.
-    made: Option<(Vec<u8>, String)>,
+    /// The picture to write once its file is chosen.
+    made: Option<Vec<u8>>,
 }
 
 impl Default for Preview {
@@ -214,9 +214,11 @@ impl Preview {
 
     /// Writes the picture that was made to the file that was chosen for it.
     pub fn write(&mut self, path: &Path, cx: &mut PlaceCx<'_>) {
-        let Some((picture, failed)) = self.made.take() else { return };
+        let Some(picture) = self.made.take() else { return };
         if let Err(why) = glyphcraft_engine::file_access::write(path, &picture) {
-            cx.say(failed.replace("{why}", &why));
+            let why = refused(cx, &why);
+            let words = cx.old_window().tongue.words::<PreviewWords>();
+            cx.say(words.not_saved.fill(&[("why", why.as_str())]));
         }
     }
 
@@ -227,7 +229,7 @@ impl Preview {
         }
     }
 
-    /// The bar over the text: what shows, its styles and size, and at the right end how it looks. A narrow panel has two rows.
+    /// The bar over the text: what shows, its styles and size, and at the end how it looks. A narrow panel has two rows.
     fn controls(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<PreviewWords>();
         let wide = ui.available_width();
@@ -236,7 +238,8 @@ impl Preview {
         ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Look::of(ui).rule());
         let line = |nth: f32| bar.top() + BAR / 2.0 + nth * (part::field() + part::S);
         let (left, right) = (bar.left() + part::SIDE, bar.right() - part::M);
-        let field = |x: f32, y: f32, wide: f32| Rect::from_min_size(pos2(x, y - part::field() / 2.0), vec2(wide, part::field()));
+        let way = Way::of(bar);
+        let field = |x: f32, y: f32, wide: f32| way.rect(Rect::from_min_size(pos2(x, y - part::field() / 2.0), vec2(wide, part::field())));
         let half = ((right - left - part::S) / 2.0).max(1.0);
         let (source, style) = if narrow { (half, half) } else { (SOURCE, STYLE) };
         let second = left + source + part::S;
@@ -267,7 +270,7 @@ impl Preview {
         let side = size::icon_button();
         let mut x = right - side * switches.len() as f32;
         for (icon, name, on) in switches {
-            let rect = Rect::from_min_size(pos2(x, low - side / 2.0), vec2(side, side));
+            let rect = way.rect(Rect::from_min_size(pos2(x, low - side / 2.0), vec2(side, side)));
             if IconButton::new(icon, name).on(*on).show(ui, rect).clicked() {
                 *on = !*on;
             }
@@ -403,11 +406,13 @@ impl Preview {
     fn save_picture(&mut self, picture: Option<Vec<u8>>, ui: &Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<PreviewWords>();
         let Some(picture) = picture else { return };
-        self.made = Some((picture, words.not_saved.as_str().to_string()));
-        let name = format!("{}.png", words.file.as_str());
+        self.made = Some(picture);
+        // The name of the file and the words for the status line.
+        let english = PreviewWords::english();
+        let name = format!("{}.png", english.file.as_str());
         let title = words.save.as_str().trim_end_matches('…');
         let request = PickRequest::save("export").title(title).filter("PNG", &["png"]).file_name(name).suggested_extension("png");
-        cx.pick_for(request, words.no_window.as_str(), super::SAVE_PICTURE, json!({}));
+        cx.pick_for(request, english.no_window.as_str(), super::SAVE_PICTURE, json!({}));
     }
 
     /// The picture of so many pixels that `shown` says.

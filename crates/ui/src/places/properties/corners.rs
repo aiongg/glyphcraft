@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::cmd::corner_helpers::{default_ink_trap_width, default_loop_size};
 use glyphcraft_engine::cmd::corner_made::{self, CornerKind, MadeCorner};
@@ -20,6 +20,7 @@ use super::nodes::{NodeWords, is_still, matched};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Number, Section, Segment, Slider, Turn, follow, one, segments};
+use crate::places::kit::way::as_it_is;
 use crate::shell::every_master::for_chosen;
 
 /// A round corner begins with this part of the em as its radius.
@@ -130,9 +131,10 @@ impl Corners {
             let kinds = KINDS.map(|kind| Segment::icon(Some(kind), icon(kind), name(Some(kind), &words)).off(still));
             let segs: Vec<Segment<'_, Option<CornerKind>>> = std::iter::once(sharp).chain(kinds).collect();
             let rect = one(ui);
-            if let Some(kind) = segments(ui, rect, now, &segs).filter(|kind| now != Some(*kind)) {
+            // Pictures of a corner of the drawing, from left to right in every language.
+            if let Some(kind) = as_it_is(|| segments(ui, rect, now, &segs)).filter(|kind| now != Some(*kind)) {
                 let size = kind.map(|kind| self.size(kind, hand));
-                cx.edit(command(hand, std::slice::from_ref(&hand.layer_id), nodes, (kind, size), &words));
+                cx.edit(command(hand, std::slice::from_ref(&hand.layer_id), nodes, (kind, size)));
                 select(cx, hand, nodes, kind, size);
             } else if let Some(Some(kind)) = now {
                 let own = std::slice::from_ref(&hand.layer_id);
@@ -174,18 +176,18 @@ impl Corners {
             self.keep(kind, size);
         }
         // The points keep their numbers, so the corners stay selected.
-        follow(cx, name(Some(kind), words), turn, |size| for_chosen(command(hand, layers, nodes, (Some(kind), Some(size)), words)));
+        follow(cx, name(Some(kind), &NodeWords::english()), turn, |size| for_chosen(command(hand, layers, nodes, (Some(kind), Some(size)))));
     }
 }
 
 /// Makes the corners at `nodes` of each of `layers` what it says.
-fn command(hand: &Hand, layers: &[String], nodes: &[At], (kind, size): (Option<CornerKind>, Option<f64>), words: &NodeWords) -> CommandRef {
+fn command(hand: &Hand, layers: &[String], nodes: &[At], (kind, size): (Option<CornerKind>, Option<f64>)) -> CommandRef {
     let mut extra = json!({ "points": nodes.iter().map(|at| [at.0, at.1]).collect::<Vec<_>>(), "kind": kind.map_or("sharp", CornerKind::name) });
     if let (Some(size), Some(extra)) = (size, extra.as_object_mut()) {
         extra.insert("size".into(), json!(size));
     }
     let steps: Vec<Value> = layers.iter().map(|layer| step("path.setCorner", hand.on(layer, &extra))).collect();
-    batch(name(kind, words), steps)
+    batch(name(kind, &NodeWords::english()), steps)
 }
 
 /// Selects the corners at `nodes` as they are once [`command`] ran.

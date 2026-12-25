@@ -229,7 +229,7 @@ impl Draw {
             if let Some(main) = main.filter(|_| colour == look.warn && free)
                 && self.movable(cx, edited, stem).is_some()
             {
-                let text = words.make.as_str().replace("{width}", &number(main));
+                let text = words.make.fill(&[("width", number(main).as_str())]);
                 let at = pos2(x, a.y + 16.0);
                 let make = Label { what: Typing::Make(i), at, anchor, text, name, colour: look.warn, strong: false };
                 if self.press_paper(ui, cx, &make) {

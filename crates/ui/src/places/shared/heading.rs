@@ -7,7 +7,7 @@ use egui::{Align, Align2, Layout, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::letters::{LetterWords, MARK_LABELS, mark_of};
-use crate::places::kit::{self, say};
+use crate::places::kit::{self, Way, say};
 use crate::places::properties::p02_glyph::shown_code;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -22,10 +22,10 @@ pub fn rooms(ui: &mut Ui, height: f32) -> (Rect, Rect) {
     let line = ui.allocate_space(vec2(ui.available_width(), height)).1;
     if line.width() < ONE_LINE {
         let below = ui.allocate_space(vec2(line.width(), height)).1;
-        return (line, Rect::from_min_size(below.min, vec2(MARKS, height)));
+        return (line, Way::of(below).rect(Rect::from_min_size(below.min, vec2(MARKS, height))));
     }
-    let at = line.right() - MARKS;
-    (Rect::from_min_max(line.min, pos2(at - gap::S, line.bottom())), Rect::from_min_max(pos2(at, line.top()), line.max))
+    let (at, way) = (line.right() - MARKS, Way::of(line));
+    (way.rect(Rect::from_min_max(line.min, pos2(at - gap::S, line.bottom()))), way.rect(Rect::from_min_max(pos2(at, line.top()), line.max)))
 }
 
 /// Draws the letter, its code and the marks one can give it.
@@ -56,10 +56,11 @@ pub fn row(ui: &mut Ui, cx: &PlaceCx<'_>) -> Option<Value> {
         let room = line.width() - code_wide - gap::S;
         let galley = kit::text::lay_in(ui.painter(), &name, bold(size::TITLE), look.text, room);
         let end = line.left() + galley.size().x + gap::S;
-        let at = Align2::LEFT_CENTER.anchor_size(line.left_center(), galley.size());
+        let way = Way::of(line);
+        let at = way.rect(Align2::LEFT_CENTER.anchor_size(line.left_center(), galley.size()));
         kit::tell_cut(ui, at, &galley, &name);
         ui.painter().galley(at.min, galley, look.text);
-        say(ui, pos2(end, line.center().y), Align2::LEFT_CENTER, &code, font(size::SMALL), look.quiet);
+        say(ui, way.pos(pos2(end, line.center().y)), way.anchor(Align2::LEFT_CENTER), &code, font(size::SMALL), look.quiet);
         kit::part(ui, dots, "marks", Layout::left_to_right(Align::Center), |ui| {
             if kit::dot(ui, marks.no_mark.as_str(), None, now.is_none()) {
                 set = Some(Value::Null);

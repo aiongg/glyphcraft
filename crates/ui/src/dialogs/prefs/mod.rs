@@ -1,0 +1,373 @@
+//! Settings in the window with places (`app.settings`), called Preferences on Windows and Linux: the sections in a list
+//! at the left with a search field above it, the shown section at the right, Cancel and OK below. The window without
+//! places keeps its own (`dialogs/settings.rs`); both read and write the same settings.
+//!
+//! A change acts at once. OK keeps the changes; Cancel, Escape and the close box put the settings back as they were when
+//! the window opened (`app.settings {cancel: true}`). Escape in a field leaves the field first, and during a drag it gives up
+//! the drag. A row whose value differs from its default has Reset beside it, but for the two sets of themes, where one picks
+//! another; the sign beside the section's title resets the section, the themes too. Below [`NARROW`] points the list is a
+//! field at the top.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`table`] | every row: its section and group, what it shows, what a choice writes, what Reset gives back |
+//! | [`rows`] | how a row stands |
+//! | [`page`] | the body of a section and the rows a search finds |
+//! | [`theme`] | the themes as pictures |
+//! | [`canvas`] | the colours of the canvas |
+//! | [`lists`] | Sample Texts, Word Lists, Languages |
+//! | [`model`] | what the window shows, copied from the app each pass |
+
+pub mod canvas;
+pub mod lists;
+pub mod model;
+pub mod page;
+pub mod rows;
+pub mod table;
+pub mod theme;
+pub mod words;
+
+#[cfg(test)]
+mod tests;
+
+use craft::theme_store::AppearanceAction;
+use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
+use craft::ui::dialog::{Dialog, DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
+use craft::ui::runtime::env::Env;
+use craft::ui::runtime::keys;
+use craft::ui::runtime::overlay::{Backdrop, CloseReason};
+use egui::{Align2, Layout, Rect, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
+use serde_json::{Value, json};
+
+use self::model::Model;
+use self::table::Page;
+use self::words::PrefsWords;
+use super::windows;
+use crate::app::suite::Suite;
+use crate::app::{GlyphCraftApp, Msg};
+use crate::places::kit::panel::{self, Button, Choice, DialogPress, List, Text};
+use crate::places::kit::{self, Icon, Way};
+use crate::places::tokens::{Look, bold, font, part};
+
+/// The size the window opens at.
+const SIZE: Vec2 = vec2(760.0, 620.0);
+/// The width of the list of sections.
+const LIST: f32 = 184.0;
+/// Narrower than this the list is a field at the top.
+pub const NARROW: f32 = 640.0;
+/// The height of one section in the list.
+const ENTRY: f32 = 28.0;
+/// The most characters searched for.
+const MAX_FIND: usize = 80;
+
+/// What the window asks of the app that no command of the engine does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Asked {
+    Library(AppearanceAction),
+    ApplyMine,
+    Retry,
+    Dismiss,
+    ChooseProgram,
+}
+
+/// What the window keeps of its own while it is open.
+#[derive(Default)]
+pub struct Local {
+    /// What is typed into the search field.
+    pub find: String,
+    /// The pictures of the themes.
+    pub tiles: theme::Tiles,
+    /// The text field of the Extensions section's Add.
+    pub new_index: String,
+    pub shortcuts: crate::dialogs::settings_shortcuts::ShortcutsInPage,
+    /// The section whose body stood last, so that a new one starts at its top.
+    pub shown: Option<Page>,
+    /// The drag of a number that goes on.
+    pub drag: Option<rows::Drag>,
+}
+
+/// The window on the dialog host.
+pub struct PrefsDialog {
+    id: DialogId,
+    pub model: Model,
+    pub local: Local,
+    pub outbox: Vec<Msg>,
+    pub asked: Vec<Asked>,
+    /// The app closed the window: the next pass ends the dialog.
+    pub close: bool,
+}
+
+impl PrefsDialog {
+    fn new(model: Model) -> PrefsDialog {
+        PrefsDialog { id: dialog_id("glyphcraft.prefs"), model, local: Local::default(), outbox: Vec::new(), asked: Vec::new(), close: false }
+    }
+
+    /// Before a pass: what the app holds now, and what the window asked of it.
+    fn sync(&mut self, app: &mut GlyphCraftApp) {
+        for asked in std::mem::take(&mut self.asked) {
+            carry_out(app, asked);
+        }
+        if let Some(suite) = &mut app.suite {
+            if let Some(theme) = suite.take_imported() {
+                let draft = &mut app.view.settings.draft;
+                draft.change = std::mem::take(&mut draft.change).then(theme);
+                app.view.settings.section = Page::Theme.id().to_string();
+            }
+            suite.preview(Some(&app.view.settings.draft));
+        }
+        self.local.shortcuts.sync(app);
+        self.model = Model::of(app);
+        self.local.tiles.sync(app);
+    }
+}
+
+fn carry_out(app: &mut GlyphCraftApp, asked: Asked) {
+    if asked == Asked::ChooseProgram {
+        let w = app.tongue.words::<PrefsWords>();
+        let request = craft::host::PickRequest::open("program").title(w.choose_program.as_str().trim_end_matches('…'));
+        app.picks.pick(&app.host, &app.session, request, w.no_picker.as_str(), |path| {
+            let path = path.to_str()?.to_string();
+            Some(Msg::run("settings.set", json!({ "id": "export.ttfAutohintBinary", "value": path })))
+        });
+        return;
+    }
+    let Some(suite): Option<&mut Suite> = app.suite.as_mut() else { return };
+    match asked {
+        Asked::Library(action) => {
+            if let Err(why) = suite.run(action) {
+                app.status = why.to_string();
+            }
+        }
+        Asked::ApplyMine => suite.apply_mine(),
+        Asked::Retry => suite.retry(),
+        Asked::Dismiss => suite.dismiss(),
+        Asked::ChooseProgram => {}
+    }
+}
+
+fn shell(id: &str, params: Value) -> Msg {
+    Msg::Shell(craft::ui::runtime::commands::CommandRef::with_params(id, params))
+}
+
+/// Picks a section.
+pub(crate) fn pick(page: Page) -> Msg {
+    shell("app.settings", json!({ "section": page.id() }))
+}
+
+impl StackDialog for PrefsDialog {
+    /// What OK still has to post: the click on it may have ended an edit in a field.
+    type Result = Vec<Msg>;
+
+    fn id(&self) -> DialogId {
+        self.id
+    }
+
+    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Vec<Msg>>> {
+        if self.close {
+            return Some(DialogResult::Cancel);
+        }
+        let w = Env::of(ui).words::<PrefsWords>();
+        let title = if cfg!(target_os = "macos") { w.title.clone() } else { w.title_pc.clone() };
+        let dialog = Dialog::new(title).id_salt("glyphcraft.prefs").opened(Bind::given(true)).title_rule(true).backdrop(Backdrop::None);
+        let dialog = dialog.escape_leaves_fields(true);
+        let PrefsDialog { model, local, outbox, asked, .. } = self;
+        let mut press = None;
+        // An Escape during a drag is the drag's, also where craft hands it to the dialog.
+        let dragged = rows::drags(local.drag.as_ref());
+        let shown = windows::listing(ui, "settings", SIZE)(dialog).show(ui, |ui, _| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            if !ui.is_sizing_pass() && !keys::escape_places(ui.ctx()).is_empty() {
+                give_up(ui, local, outbox);
+            }
+            press = body(ui, model, local, &w, outbox, asked);
+        });
+        match shown.output.closed {
+            Some(CloseReason::Escape) if dragged => give_up(ui, local, outbox),
+            Some(_) => return Some(DialogResult::Cancel),
+            None => {}
+        }
+        press.map(|press| match press {
+            DialogPress::Main => DialogResult::Ok(std::mem::take(outbox)),
+            _ => DialogResult::Cancel,
+        })
+    }
+}
+
+/// Ends the drag that goes on, if one does, with the settings as they were before it.
+fn give_up(ui: &Ui, local: &mut Local, sent: &mut Vec<Msg>) {
+    if rows::drags(local.drag.as_ref()) {
+        ui.ctx().stop_dragging();
+        rows::give_up(&mut local.drag, sent);
+    }
+}
+
+/// Everything inside the window.
+pub fn body(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &mut Vec<Msg>, asked: &mut Vec<Asked>) -> Option<DialogPress> {
+    let look = Look::of(ui);
+    let mut room = ui.available_rect_before_wrap();
+    if !room.is_finite() || ui.is_sizing_pass() {
+        room = Rect::from_min_size(room.min, SIZE);
+        ui.allocate_rect(room, Sense::hover());
+        return None;
+    }
+    ui.allocate_rect(room, Sense::hover());
+    let way = Way::of(room);
+    let logical = room;
+    let foot = Rect::from_min_max(pos2(logical.left(), (logical.bottom() - part::dialog_foot()).max(logical.top())), logical.max);
+    let above = Rect::from_min_max(logical.min, pos2(logical.right(), foot.top()));
+    let narrow = room.width() < NARROW;
+    let (list, content) = if narrow {
+        let top = Rect::from_min_size(above.min, vec2(above.width(), 2.0 * (part::field() + part::S) + part::S));
+        (top, Rect::from_min_max(pos2(above.left(), top.bottom()), above.max))
+    } else {
+        let list = Rect::from_min_size(above.min, vec2(LIST, above.height()));
+        ui.painter().vline(way.x(list.right()), above.y_range(), look.rule());
+        (list, Rect::from_min_max(pos2(list.right(), above.top()), above.max))
+    };
+    kit::part(ui, way.rect(list), "prefs.list", Layout::top_down(egui::Align::Min), |ui| sections(ui, model, local, w, narrow, sent));
+    kit::part(ui, way.rect(content), "prefs.page", Layout::top_down(egui::Align::Min), |ui| {
+        content_of(ui, model, local, w, sent, asked);
+    });
+    let mut press = None;
+    kit::part(ui, foot, "prefs.foot", Layout::top_down(egui::Align::Min), |ui| {
+        press = panel::dialog_foot(ui, None, Button::new(w.cancel.as_str()), Button::new(w.ok.as_str()));
+    });
+    // A drag whose row went away while the button was down is over with the button.
+    if !ui.input(|i| i.pointer.any_down()) {
+        local.drag = None;
+    }
+    press
+}
+
+/// The search field and the list of sections; in a narrow window a field to pick a section.
+fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narrow: bool, sent: &mut Vec<Msg>) {
+    let look = Look::of(ui);
+    let pad = part::M;
+    let at = ui.allocate_space(vec2(ui.available_width(), part::field() + part::S + part::S)).1;
+    let field = Rect::from_center_size(at.center(), vec2((at.width() - 2.0 * pad).max(1.0), part::field()));
+    let _ = Text::new(w.find.as_str(), None).icon(Icon::Find).placeholder(w.find.as_str()).limit(MAX_FIND).live(ui, field, &mut local.find);
+    if narrow {
+        let at = ui.allocate_space(vec2(ui.available_width(), part::field() + part::S)).1;
+        let field = Rect::from_center_size(at.center(), vec2((at.width() - 2.0 * pad).max(1.0), part::field()));
+        let now = Page::ALL.iter().position(|p| *p == model.page);
+        let entries: Vec<Choice<usize>> = Page::ALL.iter().enumerate().map(|(nth, p)| Choice::new(nth, p.title(w))).collect();
+        if let Some(page) = List::new(w.section.as_str(), now.as_ref(), &entries).show(ui, field).and_then(|nth| Page::ALL.get(nth)) {
+            local.find.clear();
+            sent.push(pick(*page));
+        }
+        return;
+    }
+    ScrollArea::vertical().id_salt("prefs.sections").auto_shrink([false, false]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        for page in Page::ALL {
+            if page.starts_group() {
+                let rule = ui.allocate_space(vec2(ui.available_width(), part::M)).1;
+                ui.painter().hline(rule.shrink2(vec2(pad, 0.0)).x_range(), rule.center().y, look.rule());
+            }
+            let row = ui.allocate_space(vec2(ui.available_width(), ENTRY)).1;
+            let way = Way::of(row);
+            let on = page == model.page && local.find.trim().is_empty();
+            let name = page.title(w);
+            let response = ui.interact(row, ui.scope_id().with(("prefs.section", page)), Sense::click());
+            response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
+            if on {
+                ui.painter().rect_filled(row, 0.0, look.soft);
+            } else if response.hovered() {
+                ui.painter().rect_filled(row, 0.0, look.hover);
+            }
+            if response.has_focus() {
+                ui.painter().rect_stroke(row.shrink(1.0), 0.0, egui::Stroke::new(1.0, look.hold), egui::StrokeKind::Inside);
+            }
+            let at = way.pos(pos2(row.left() + pad, row.center().y));
+            kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), name, font(part::TEXT), look.text);
+            if response.clicked() {
+                local.find.clear();
+                sent.push(pick(page));
+            }
+        }
+    });
+}
+
+/// The title with its reset, and the section or the rows found.
+fn content_of(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &mut Vec<Msg>, asked: &mut Vec<Asked>) {
+    let look = Look::of(ui);
+    let pad = part::DIALOG_SIDE;
+    let searching = !local.find.trim().is_empty();
+    let head = ui.allocate_space(vec2(ui.available_width(), rows::ROW + part::M)).1;
+    let inner = head.shrink2(vec2(pad, 0.0));
+    let way = Way::of(inner);
+    if !searching {
+        let at = way.pos(pos2(inner.left(), inner.center().y));
+        kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), model.page.title(w), bold(part::TEXT), look.text);
+        if model.page.resettable() {
+            let side = rows::SLOT;
+            let button = Rect::from_center_size(pos2(inner.right() - side / 2.0, inner.center().y), vec2(side, side));
+            if panel::IconButton::new(Icon::Reset, w.reset_section.as_str()).show(ui, way.rect(button)).clicked() {
+                sent.extend(table::reset_page(model.page, &model.state));
+            }
+        }
+    }
+    let shown = (!searching).then_some(model.page);
+    let fresh = local.shown != shown;
+    local.shown = shown;
+    let lists = !searching && matches!(model.page, Page::Keys | Page::SampleTexts | Page::WordLists | Page::Languages);
+    let mut scroll = ScrollArea::vertical().id_salt("prefs.body").auto_shrink([false, false]);
+    if fresh {
+        scroll = scroll.vertical_scroll_offset(0.0);
+    }
+    let room = ui.available_rect_before_wrap().shrink2(vec2(pad, 0.0));
+    if lists {
+        // They scroll their own parts.
+        kit::part(ui, room, ("prefs.lists", model.page), Layout::top_down(egui::Align::Min), |ui| {
+            page::show(ui, model, local, w, sent, asked);
+        });
+        return;
+    }
+    kit::part(ui, ui.available_rect_before_wrap(), "prefs.scrolled", Layout::top_down(egui::Align::Min), |ui| {
+        scroll.show(ui, |ui| {
+            let wide = (ui.available_width() - 2.0 * pad).max(1.0);
+            let top = ui.cursor().top();
+            let left = ui.max_rect().left() + pad;
+            let at = Rect::from_min_size(pos2(left, top), vec2(wide, f32::INFINITY));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(Layout::top_down(egui::Align::Min)));
+            child.spacing_mut().item_spacing = Vec2::ZERO;
+            page::show(&mut child, model, local, w, sent, asked);
+            let used = child.min_rect().height() + part::L;
+            ui.allocate_space(vec2(ui.available_width(), used));
+        });
+    });
+}
+
+/// Opens the window while the app asks for it, refreshes it, posts what the person did and closes it when the app
+/// closed it.
+pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    if let Some(answer) = host.take::<PrefsDialog>()
+        && app.view.settings.open
+    {
+        let close = match answer {
+            DialogResult::Ok(mut edits) => {
+                app.sent.append(&mut edits);
+                json!({ "open": false })
+            }
+            _ => json!({ "cancel": true }),
+        };
+        app.sent.push(shell("app.settings", close));
+    } else if !app.view.settings.open {
+        if let Some(dialog) = host.get_mut::<PrefsDialog>() {
+            dialog.close = true;
+        }
+    } else {
+        match host.get_mut::<PrefsDialog>() {
+            Some(dialog) => {
+                app.sent.append(&mut dialog.outbox);
+                dialog.sync(app);
+            }
+            None if super::queued(app, "app.settings") => {}
+            None => {
+                let mut dialog = PrefsDialog::new(Model::of(app));
+                dialog.sync(app);
+                host.open(dialog);
+            }
+        }
+    }
+}

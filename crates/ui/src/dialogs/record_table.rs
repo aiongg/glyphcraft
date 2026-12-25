@@ -21,7 +21,7 @@ use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::pickers::Select;
-use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use craft::ui::text::TextField;
 use egui::Ui;
 use glyphcraft_engine::fontinfo::value as fv;
@@ -31,6 +31,7 @@ use serde_json::{Map, Value, json};
 use super::os2_bits::stored_value;
 use super::windows;
 use crate::app::models::font_info::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::icons;
 use crate::panels::font_info::param_value::refusal;
@@ -306,10 +307,10 @@ impl StackDialog for RecordTableDialog {
                 }
                 let refused = match kind.write(records) {
                     Some(value) => refusal(name, &value),
-                    None => Some(kind.problem(&words).as_str().to_string()),
+                    None => Some(kind.problem(&RecordTableWords::english()).as_str().to_string()),
                 };
                 if let Some(message) = &refused {
-                    Text::new(message.clone()).tone(Tone::Bad).show(ui);
+                    Text::new(crate::app::plain_text::refusal(&Tongue::of(ui), message, None)).tone(Tone::Bad).show(ui);
                 }
                 windows::fits(ui, cx);
                 refused.is_none()

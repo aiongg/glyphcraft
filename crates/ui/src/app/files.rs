@@ -47,6 +47,7 @@ use glyphcraft_model::SourceFormat;
 use serde_json::{Value, json};
 
 use super::about::About;
+use super::tongue::Tongue;
 use super::{GlyphCraftApp, Msg};
 
 /// `(command, parameter)`: the commands the app completes with a picker, and the parameter the path goes into.
@@ -342,7 +343,13 @@ pub struct Picks {
 impl Picks {
     /// Asks for the path `command` lacks and returns true, or returns false when it runs as given.
     pub fn ask(&mut self, host: &Host, session: &Session, command: &CommandRef) -> bool {
-        let Some((request, param, fill)) = request(session, command) else { return false };
+        let Some((mut request, param, fill)) = request(session, command) else { return false };
+        // The picker stands only while it is asked, so it can have its names in the language of the window.
+        let t = Tongue::new(host);
+        request.title = request.title.map(|title| t.name(&title).into_owned());
+        for filter in &mut request.filters {
+            filter.name = t.name(&filter.name).into_owned();
+        }
         let mut command = command.clone();
         let about = about(session, &mut command);
         self.waiting.push(Waiting { id: host.files().pick(request), about, then: Then::Run(command, param, fill) });
