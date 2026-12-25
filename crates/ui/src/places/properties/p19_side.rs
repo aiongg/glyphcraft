@@ -17,6 +17,8 @@ use crate::places::edit::space::alike::alike;
 use crate::places::edit::space::links::{self, Edge, Links};
 use crate::places::edit::space::sides::{self, Base, Kind, Taken};
 use crate::places::edit::space::{asked, letter_of, reads_link, side_of};
+use crate::places::glyphs::GlyphsWords;
+use crate::places::glyphs::fields::notes_of;
 use crate::places::kit::panel::{self, Choice, HeadIcon, IconButton, List, Number, Section, Strip, StripPick, Turn, follow, one, pair, switch, what};
 use crate::places::kit::{Icon, number};
 use crate::places::shared::line::Side;
@@ -212,6 +214,8 @@ impl Form {
             now = 0;
         }
         let linked = link.is_some() || matches!(kind, Kind::Aligned(_));
+        let [left, _, right] = notes_of(std::slice::from_ref(name), &here.view, &Env::of(ui).words::<GlyphsWords>());
+        let note = if *side == Side::Left { left } else { right };
 
         let done = Section::bare(ui, "side.room", |ui| {
             let mut done = Done::default();
@@ -225,7 +229,7 @@ impl Form {
                 None => one(ui),
             };
             (done.turn, done.text) =
-                Number::new(title, Some(here.now)).key("\u{2190} \u{2192}").icon(icon).off(!kind.takes(*side)).show_text(ui, rect);
+                Number::new(title, Some(here.now)).key("\u{2190} \u{2192}").icon(icon).note(&note).off(!kind.takes(*side)).show_text(ui, rect);
             let rect = one(ui);
             let sign = if linked { Icon::Chain } else { Icon::Unchain };
             done.link = List::new(words.link.as_str(), Some(&now), &choices).key("=").icon(sign).off(*kind != Kind::Free).show(ui, rect);
