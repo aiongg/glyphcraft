@@ -148,6 +148,28 @@ fn a_cut_of_both_directions_keeps_the_pairs_it_did_not_copy() {
     assert_eq!((kern(&t, "n", "o", 0), hebrew), (None, Some(-20.0)));
 }
 
+/// A text on the clipboard has the values of one master, so a cut takes them from that one only.
+#[test]
+fn a_cut_between_the_masters_deletes_nothing_and_asks_for_one() {
+    let mut t = kerned();
+    let bold = masters(&t.app.session)[1].clone();
+    for (left, value) in [("n", -5), ("h", -6)] {
+        run(&mut t, "kerning.setPair", json!({"left": left, "right": "o", "value": value, "master": bold}));
+    }
+    let all = ([Some(-10.0), Some(-20.0), Some(-30.0)], [Some(-5.0), Some(-6.0), None]);
+    // Light, Medium, which has no drawing, and Bold.
+    go(&mut t, json!({"place": "edit", "weight": 1}));
+    row(&mut t, "no ", json!({}));
+    let before = steps(&t);
+    chord(&mut t, "X");
+    assert_eq!((values(&t, 0), values(&t, 1), steps(&t)), (all.0, all.1, before));
+    assert!(said(&mut t).as_str().is_some_and(|s| s.contains("choose a master")), "{}", said(&mut t));
+    go(&mut t, json!({"place": "edit", "weight": 2}));
+    row(&mut t, "ho ", json!({}));
+    chord(&mut t, "X");
+    assert_eq!((values(&t, 0), values(&t, 1)), (all.0, [Some(-5.0), None, None]), "in Bold");
+}
+
 #[test]
 fn pairs_of_a_letter_the_font_lacks_stand_in_a_list_of_their_own() {
     let mut t = started(font(), "n", "o");

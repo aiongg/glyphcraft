@@ -154,6 +154,8 @@ craft::ui::words! {
         copied: "glyphcraftEditKern.copied" = "Copied pairs: {count}";
         /// After a cut of pairs of both directions.
         cut_one_way: "glyphcraftEditKern.cutOneWay" = "Pairs of the other direction were not cut";
+        /// At a weight between masters.
+        cut_between: "glyphcraftEditKern.cutBetween" = "Nothing was cut: choose a master first";
         /// Also the undo step.
         delete: "glyphcraftEditKern.delete" = "Delete Pair";
         delete_all: "glyphcraftEditKern.deleteAll" = "Delete in All Masters";
