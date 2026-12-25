@@ -384,11 +384,16 @@ pub(crate) fn open_document<'a>(s: &'a Session, p: &Params, what: &str, text: &s
     Ok(id.and_then(|id| s.documents().iter().find(|d| d.id == id)))
 }
 
-/// The fonts the list `key` names; one that stands alone is a list of one.
+/// The fonts the list `key` names; one that stands alone is a list of one. A number is refused, as in [`named_or_active`].
 pub(crate) fn font_list<'a>(p: &Params<'a>, key: &str) -> Result<Option<&'a [serde_json::Value]>> {
     match p.get(key) {
         Some(one @ serde_json::Value::String(_)) => Ok(Some(std::slice::from_ref(one))),
-        _ => Ok(p.opt_array(key)?.map(Vec::as_slice)),
+        _ => match p.opt_array(key)? {
+            Some(fonts) if !fonts.iter().all(serde_json::Value::is_string) => {
+                Err(p.bad(format!("`{key}` holds titles, paths or references of open fonts")))
+            }
+            fonts => Ok(fonts.map(Vec::as_slice)),
+        },
     }
 }
 
