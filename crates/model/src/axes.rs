@@ -799,7 +799,8 @@ fn add_mapping_points(font: &mut Font, tag: &str, points: &[(f64, f64)]) {
 /// What was outside before the edit and still is where it was changes nothing, so a document that
 /// states a narrower range than its sources need keeps it until one of them moves. A range never gets
 /// smaller, its default stays, and an axis without a stated range gets none. Left alone too: an axis
-/// whose range the edit itself changed, and a discrete axis, which has a list of values.
+/// whose range the edit itself changed, a discrete axis, which has a list of values, and an end that
+/// needs a point in a falling axis map that has no room for one.
 ///
 /// An instance beyond every master widens nothing. A variable font has no drawing to go on to there:
 /// its outlines would return to the default towards the new end.
