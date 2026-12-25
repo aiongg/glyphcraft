@@ -742,7 +742,8 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     let before = app.session.interaction_start().filter(|_| app.places.is_some()).cloned();
     let changed = app.session.commit().map_err(|e| e.to_string())?;
     // OK ran the command once more, with a check the preview had left out: it can have left a master as it was.
-    if let Some(reply) = app.session.committed() {
+    let checked = app.session.committed().cloned();
+    if let Some(reply) = &checked {
         told = before
             .zip(app.session.font().ok())
             .and_then(|(before, font)| every_master::message_in(&app.tongue, (&before, font), doc_of(app), &Open::of(&app.session), &asked, reply));
@@ -759,7 +760,11 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             None => app.status = format!("{title}: done"),
         },
     }
-    Ok(json!({"confirmed": true, "changed": changed, "command": command, "params": params}))
+    let mut out = json!({"confirmed": true, "changed": changed, "command": command, "params": params});
+    if let (Some(result), Some(out)) = (checked, out.as_object_mut()) {
+        out.insert("result".into(), result);
+    }
+    Ok(out)
 }
 
 /// OK of a [`Mode::RunOnOk`] dialog: runs the command once, then opens the question its result asks for, as after a
