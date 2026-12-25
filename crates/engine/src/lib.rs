@@ -44,6 +44,7 @@ pub mod extensions;
 pub mod external_autohint;
 pub mod feature_state;
 pub mod file_access;
+pub mod font_changes;
 pub mod font_record;
 pub mod glyph_data;
 pub(crate) mod glyph_renames;
@@ -97,6 +98,7 @@ pub use cmd::audit::AuditMemory;
 pub use cmd::audit_services::NOT_COMPILED as AUDIT_NOT_COMPILED;
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
 pub use detached::Detached;
+use font_changes::{ChangeKind, FontChange};
 use glyph_renames::GlyphRenames;
 pub use glyphcraft_color as color;
 pub use glyphcraft_compile as compile;
@@ -677,11 +679,13 @@ pub struct Session {
     active: Option<usize>,
     journal: Vec<(String, Value)>,
     depth: u32,
+    /// What became of the fonts, for the host ([`font_changes`]).
+    font_changes: font_changes::Changes,
     /// The layer sides the running command renumbered the hints of itself
     /// ([`Session::hints_renumbered`]); the hint upkeep leaves them alone.
     renumbered: glyphcraft_hinting::Renumbered,
-    /// The glyphs the running command renamed so far, by document id; the hint upkeep compares each with the one
-    /// it was.
+    /// The glyphs the running command renamed so far, by document id: the hint upkeep compares each with the one it was, and
+    /// the host is told of them.
     renamed: HashMap<u64, GlyphRenames>,
     /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
@@ -972,7 +976,10 @@ impl Session {
         let budget = self.undo_budget();
         // Every preview starts from the font before the interaction, so the texts follow only its commit.
         let previewing = self.interaction.is_some();
+        // A command tells of all its edits at once ([`font_changes`]).
+        let alone = self.depth == 0 && self.batch.is_none() && !previewing;
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        let steps = doc.last_step_change();
         let mut next = Font::clone(&doc.font);
         let mut renames = Vec::new();
         let out = f(&mut next, &mut renames)?;
@@ -1004,7 +1011,12 @@ impl Session {
         match &mut self.batch {
             Some(batch) => batch.changed(doc.id, before, revision, &renames),
             None => {
-                if let Some(dropped) = push_undo(doc, label.into(), before, revision, GlyphRenames::of(&renames).pairs(), budget) {
+                let renames = GlyphRenames::of(&renames).pairs();
+                let dropped = push_undo(doc, label.into(), Arc::clone(&before), revision, Arc::clone(&renames), budget);
+                if alone {
+                    self.font_changes.note(FontChange::made(doc, before, renames, steps));
+                }
+                if let Some(dropped) = dropped {
                     self.note_dropped(dropped);
                 }
             }
@@ -1064,14 +1076,19 @@ impl Session {
         let doc = self.doc_mut()?;
         let keep = doc.history.undo.len().saturating_sub(n);
         let steps: Vec<HistoryEntry> = doc.history.undo.drain(keep..).collect();
+        let mut renamed = Vec::new();
         for step in steps.iter().rev() {
             doc.includes.swap(&step.includes);
             doc.steps.note(StepChange::Withdrawn(step.step));
+            renamed.push(glyph_renames::reversed(&step.renames));
         }
         let Some(first) = steps.into_iter().next() else { return Ok(()) };
         let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
         doc.font = assets::rebased(first.font, first.path.as_deref(), doc.path.as_deref(), ufo);
         doc.bump_revision();
+        let id = doc.id;
+        let all = self.renamed.entry(id).or_default();
+        renamed.iter().for_each(|renames| all.add(renames));
         Ok(())
     }
 
@@ -1121,8 +1138,12 @@ impl Session {
                     if doc.font.same_as(&b.font) && b.includes.is_empty() {
                         continue;
                     }
-                    let dropped = push_undo(doc, batch.label.clone(), b.font, b.revision, b.renames.pairs(), budget);
+                    let (steps, renames) = (doc.last_step_change(), b.renames.pairs());
+                    let dropped = push_undo(doc, batch.label.clone(), Arc::clone(&b.font), b.revision, Arc::clone(&renames), budget);
                     include_files::note(doc, b.includes);
+                    if self.depth == 0 {
+                        self.font_changes.note(FontChange::made(doc, b.font, renames, steps));
+                    }
                     if let Some(dropped) = dropped {
                         self.note_dropped(dropped);
                     }
@@ -1547,6 +1568,15 @@ impl Session {
                 for message in dropped {
                     self.events.error(&message);
                 }
+                // A preview is told with the font its interaction began from.
+                if record && let Some((before, ..)) = &snapshot {
+                    let kind = match id {
+                        "edit.undo" => ChangeKind::Undo,
+                        "edit.redo" => ChangeKind::Redo,
+                        _ => ChangeKind::Edit,
+                    };
+                    self.tell_changes(kind, before);
+                }
                 if spec.journal && record {
                     self.journal.push((id.to_string(), params.clone()));
                     if self.journal.len() > JOURNAL_LIMIT {
@@ -1580,7 +1610,6 @@ impl Session {
     /// the same nodes ([`hint_upkeep`]); what that removed or unlinked is returned.
     fn realign_after(&mut self, id: &str, before: Option<&[DocState]>) -> Result<glyphcraft_hinting::RemapReport> {
         let mut skip = std::mem::take(&mut self.renumbered);
-        let renamed = std::mem::take(&mut self.renamed);
         let saves = std::mem::take(&mut self.saves);
         let mut upkeep = skip.report.clone();
         let Some(before) = before else { return Ok(upkeep) };
@@ -1594,7 +1623,7 @@ impl Session {
             if let Some(font) = realigned(id, &since_saves(&old.font, doc.id, &saves), &doc.font, stamp.as_deref())? {
                 doc.font = font;
             }
-            skip.set_renames(&renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
+            skip.set_renames(&self.renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
             if let Some(font) = hint_upkeep(id, &old.font, &doc.font, &skip, &mut upkeep)? {
                 doc.font = font;
             }
@@ -1742,11 +1771,14 @@ impl Session {
             Ok(value) => {
                 doc.revision = if Arc::ptr_eq(&doc.font, &shown) { shown_revision } else { next_revision() };
                 let changed = changes::between(&before, &doc.font);
+                let renames = renames.unwrap_or_default();
                 if let Some(it) = &mut self.interaction {
                     it.last = Some((id.to_string(), params.clone()));
-                    it.renames = renames.unwrap_or_default();
+                    it.renames = Arc::clone(&renames);
                     it.elsewhere = self.elsewhere;
                 }
+                let after = Arc::clone(&doc.font);
+                self.font_changes.note(FontChange { document: doc_id, before, after, renames, steps: Vec::new(), kind: ChangeKind::Preview });
                 let mut fields = serde_json::Map::new();
                 fields.insert("command".into(), json!(id));
                 fields.insert("changes".into(), changed.to_json());
@@ -1808,6 +1840,7 @@ impl Session {
         doc.ids.go_on_from(it.furthest);
         if Arc::ptr_eq(&doc.font, &it.before) || doc.font.same_as(&it.before) {
             doc.font = it.before;
+            self.font_changes.note(FontChange::cancelled(doc));
             return Ok(false);
         }
         // Each preview was aligned as it ran (`run_command`); this catches a font changed by
@@ -1821,6 +1854,7 @@ impl Session {
             Err(e) => {
                 doc.font = it.before;
                 doc.bump_revision();
+                self.font_changes.note(FontChange::cancelled(doc));
                 return Err(e);
             }
         }
@@ -1829,7 +1863,10 @@ impl Session {
         // The numbers grow along the undo list, also when something else made a step meanwhile.
         let later = doc.history.undo.last().is_some_and(|newest| newest.step > it.step);
         let step = if later { undo_steps::next_number() } else { it.step };
-        if let Some(dropped) = push_numbered(doc, step, it.label, it.before, it.revision, it.renames, budget) {
+        let steps = doc.last_step_change();
+        let dropped = push_numbered(doc, step, it.label, Arc::clone(&it.before), it.revision, Arc::clone(&it.renames), budget);
+        self.font_changes.note(FontChange { kind: ChangeKind::Commit, ..FontChange::made(doc, it.before, it.renames, steps) });
+        if let Some(dropped) = dropped {
             self.note_dropped(dropped);
         }
         if let Some(entry) = it.last {
@@ -1868,6 +1905,7 @@ impl Session {
                 doc.font = it.before;
                 doc.bump_revision();
             }
+            self.font_changes.note(FontChange::cancelled(doc));
         }
         Ok(())
     }
