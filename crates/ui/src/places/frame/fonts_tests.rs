@@ -225,7 +225,10 @@ const ROWS: &[Row] = &[
         what: "the question before a kerning group goes",
         pick: |t| {
             go(t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}));
-            key(t, "G", json!({}));
+            // The tab stays in front when another font comes, and G once more would show the pairs.
+            if found(t, "Groups from Shapes…").is_none() {
+                key(t, "G", json!({}));
+            }
             press(t, "Right side");
             press(t, "Delete Group…");
         },
@@ -237,8 +240,8 @@ const ROWS: &[Row] = &[
         pick: |t| {
             go(t, json!({"place": "edit", "tool": "select", "glyph": "n"}));
             run(t, "window.togglePanel", json!({"panel": "edit.palettes", "show": true}));
-            // The color that was added is selected.
-            press(t, "Add Color");
+            // The swatch selects its row, the first one, which the other font has too.
+            press(t, "Edit Color");
         },
         is: |t| {
             let id = element(t, "Delete Color");

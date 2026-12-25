@@ -133,6 +133,13 @@ pub struct Images {
     thumbs: cells::Thumbs,
 }
 
+impl Images {
+    /// Forgets the drag in progress; whoever calls ends its interaction.
+    pub fn let_go(&mut self) {
+        self.drag = None;
+    }
+}
+
 /// The image of `layer` on `side`.
 pub fn side_image(layer: &Layer, side: LayerSide) -> Option<&Image> {
     match side {
