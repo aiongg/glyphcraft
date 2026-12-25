@@ -127,6 +127,10 @@ segments. One that would still cross itself or close up goes three, two or one q
 the nearest master, else none; the reply names it in `limited` with that `share`. Between the masters
 nothing of this applies.
 
+The straight line has the pace of the masters next to it, in design coordinates. An axis mapping that goes
+on past the masters does not change it. A variable font normalizes each side of the origin by its own
+length, as OpenType does; static instances and new masters do so only where masters lie on both sides.
+
 Static instances:
 
 - One coordinate per axis (`instances.multiAxisCoordinates`).
