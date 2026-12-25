@@ -243,7 +243,7 @@ fn stored_tables_that_depend_on_the_drawing_go_when_it_changes() {
             kept.iter().filter(|k| **k).count(),
             "the plan says what the build does"
         );
-        assert_eq!(ttf.warnings.iter().any(|w| w.contains("hdmx") && w.contains("no longer those")), !kept[0], "{:?}", ttf.warnings);
+        assert_eq!(ttf.warnings.iter().any(|w| w.contains("hdmx") && w.contains("are not those")), !kept[0], "{:?}", ttf.warnings);
         let cff = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &Options { keep_outline_table: true, ..options() }).unwrap();
         (kept, table(&cff, b"CFF ").unwrap() == bytes)
     };

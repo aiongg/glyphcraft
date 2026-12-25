@@ -979,7 +979,7 @@ fn location_sources<'g>(
     match LocationSources::of(font, base, location, master) {
         Ok(sources) => Ok(Some(sources)),
         Err(LocationError::TooManyLocations { .. }) => {
-            Err(ComponentsError::LimitExceeded { what: "locations with a layer of one component's glyph", limit: MAX_LOCATION_SOURCES })
+            Err(ComponentsError::LimitExceeded { what: "locations to interpolate one component's glyph from", limit: MAX_LOCATION_SOURCES })
         }
         Err(LocationError::Unusable(_)) => Ok(None),
     }

@@ -18,25 +18,32 @@ pub fn names_of(name: &str) -> Names {
     catalog::lookup(name).map(|spec| spec.names).unwrap_or_default()
 }
 
-/// The parameters whose text is read as names separated by commas and spaces as well as lines. The items of a list are
-/// names as they stand, but for Instance Preview.
-const SEPARATED: [&str; 3] = ["Decompose Glyphs", "Disable autohinting for glyphs", INSTANCE_PREVIEW];
 const INSTANCE_PREVIEW: &str = "Instance Preview";
 
-/// The items of the list a text of the list parameter `param` is stored as: its lines, or each name of a text of
-/// separated names, which the export would read as separate names while it is a text. Instance Preview keeps its lines,
-/// as its readers split the items too.
+/// Whether the export, reading a line of a text that is the value of the list parameter `param`, takes `c` as standing
+/// between two names. It takes the items of a list as whole names.
+fn splits_text(param: &str, c: char) -> bool {
+    match param {
+        "Decompose Glyphs" | "Disable autohinting for glyphs" => c == ',' || c.is_whitespace(),
+        "Disable Masters" | "Remove Classes" | "Remove Features" | "Remove Prefixes" => c == ',',
+        _ => false,
+    }
+}
+
+/// The items of the list a text of the list parameter `param` is stored as: the names the export reads in the text
+/// ([`splits_text`]), so the parameter does the same in either form.
 pub(crate) fn list_items<'a>(param: &str, text: &'a str) -> Vec<&'a str> {
-    let split = param != INSTANCE_PREVIEW && SEPARATED.contains(&param);
-    let items = text.lines().flat_map(|line| line.split(move |c: char| split && separates(param, c)));
+    let items = text.lines().flat_map(|line| line.split(move |c: char| splits_text(param, c)));
     items.map(str::trim).filter(|item| !item.is_empty()).collect()
 }
 
-/// Whether `c` stands between two names of one line of the parameter `param`.
+/// Whether `c` stands between two names of one line of the glyph parameter `param`. The readers of Instance Preview
+/// split the items of a list too.
 fn separates(param: &str, c: char) -> bool {
     match param {
         "Rename Glyphs" | "Local Interpolation" => c == ',',
-        _ => SEPARATED.contains(&param) && (c == ',' || c.is_whitespace()),
+        INSTANCE_PREVIEW => c == ',' || c.is_whitespace(),
+        _ => splits_text(param, c),
     }
 }
 
@@ -71,9 +78,7 @@ pub fn unknown(font: &Font, param: &str, value: &Value) -> (Vec<String>, usize) 
     let list = text_lines(value);
     let mentioned: Vec<&str> = match names_of(param) {
         Names::Nothing => return (Vec::new(), 0),
-        Names::Glyph if matches!(value, Value::Array(_)) && param != INSTANCE_PREVIEW && SEPARATED.contains(&param) => {
-            list.into_iter().take(MAX_NAMES).collect()
-        }
+        Names::Glyph if matches!(value, Value::Array(_)) && splits_text(param, ',') => list.into_iter().take(MAX_NAMES).collect(),
         Names::Glyph => list.iter().flat_map(|line| glyph_names(param, line)).take(MAX_NAMES).collect(),
         // A text of several masters separates them with commas.
         Names::Master if matches!(value, Value::String(_)) && catalog::lookup(param).is_some_and(|s| s.kind == catalog::ParamKind::List) => {
@@ -192,14 +197,18 @@ mod tests {
         }
     }
 
-    /// What the picker shows as ticked is what the list it stores holds: the export takes each item as one name.
+    /// The export takes each item of a stored list as one name, and the picker shows the names of the text as ticked.
     #[test]
-    fn the_text_of_the_picker_is_stored_as_the_names_it_shows() {
+    fn a_text_is_stored_as_the_names_the_export_reads_in_it() {
         for (param, typed, stored) in [
             ("Decompose Glyphs", "a, e o\nu,,", &["a", "e", "o", "u"][..]),
             ("Disable autohinting for glyphs", "a e", &["a", "e"]),
             ("Remove Glyphs", "a,e\n o ", &["a,e", "o"]),
             ("Instance Preview", "a e\no", &["a e", "o"]),
+            ("Disable Masters", "Regular, Semi Bold\nBold", &["Regular", "Semi Bold", "Bold"]),
+            ("Remove Features", "liga, kern", &["liga", "kern"]),
+            ("Remove Classes", "Upper,Lower", &["Upper", "Lower"]),
+            ("Remove Prefixes", "Languages, My lookups", &["Languages", "My lookups"]),
         ] {
             let spec = catalog::lookup(param).unwrap();
             let value = crate::value::check(spec, &Value::String(Str::new(typed))).unwrap();

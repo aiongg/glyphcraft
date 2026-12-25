@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::instance::{InterpOptions, instance_font};
-use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+use glyphcraft_engine::model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -126,4 +126,43 @@ fn glyph_sources_query_weighs_a_location_and_an_instance_and_lists_what_is_missi
 
     assert!(s.query("interpolation.glyphSources", &json!({"glyph": "e", "instance": 0, "location": {"wght": 1}})).is_err());
     assert!(s.query("interpolation.glyphSources", &json!({"glyph": "e", "instance": "Nope"})).is_err());
+}
+
+/// The reply of an edit tells where alignment put the component. Where the layer cannot be aligned, as its base has more
+/// layers than are read, the edit still stands and is reported as done.
+#[test]
+fn a_component_is_transformed_on_a_layer_that_cannot_be_aligned() {
+    let mut f = Font::new("Many Sources");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    f.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
+    let at = |mut l: Layer, place: f64| {
+        l.info.attrs.coordinates = vec![Some(place)];
+        l
+    };
+    let letter = |name: &str, layers: Vec<Layer>| {
+        let mut g = Glyph::new(name);
+        g.info.category = Some("Letter".into());
+        g.layers = layers;
+        Arc::new(g)
+    };
+    let part = |master: &str, id: &str| {
+        let mut l = layer(master, id, 100.0);
+        l.shapes = vec![Shape::Component(Component::new("e", 0.0, 0.0))];
+        l
+    };
+    let mut layers = vec![layer("thin", "thin", 100.0), layer("black", "black", 300.0)];
+    layers.extend((0..63).map(|i| at(layer("thin", &format!("e{i}"), 200.0), 200.0 + f64::from(i))));
+    let composite = vec![part("thin", "thin"), part("black", "black"), at(part("thin", "c650"), 650.0)];
+    f.glyphs = GlyphTable::from_glyphs(vec![letter("e", layers), letter("c", composite)]);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let placed = |s: &Session, layer: &str| glyphcraft_engine::components::align::aligned_placement(s.font().unwrap(), "c", layer);
+    assert!(placed(&s, "thin").is_ok_and(|p| p.len() == 1) && placed(&s, "c650").is_err());
+
+    let r = run(&mut s, "component.setTransform", json!({"glyph": "c", "layer": "c650", "component": 0, "scaleX": 90}));
+    assert!((r["scaleX"].as_f64().unwrap() - 90.0).abs() < 1e-9, "{r}");
+    let font = s.font().unwrap();
+    let Some(Shape::Component(c)) = font.glyph("c").unwrap().layers[2].shapes.first() else { panic!("the component is gone") };
+    assert!((c.affine().as_coeffs()[0] - 0.9).abs() < 1e-9);
 }
