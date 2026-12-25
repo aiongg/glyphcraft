@@ -10,7 +10,6 @@ use glyphcraft_engine::find_command;
 use super::{Places, lent};
 use crate::app::GlyphCraftApp;
 use crate::places::change::BatchWords;
-use crate::places::commands::edit_side;
 use crate::places::used;
 
 /// The commands of the engine that keep a journal and still leave the glyphs alone begin with one of these.
@@ -65,10 +64,11 @@ pub(super) fn keeps_answer(places: &mut Places, app: &mut GlyphCraftApp, command
     covered
 }
 
-/// Whether files that were dropped on the canvas must not go into its glyph now, and says why. They go into the glyph of an
-/// Edit also while the place beside it has the keys.
+/// Whether files that were dropped on the canvas must not go into the font now, and says why. They go into the glyph the old
+/// window shows, or into those with their names. It may show the covered glyph whichever side has the keys, so they wait
+/// while something lies over either side.
 pub fn keeps_files(app: &mut GlyphCraftApp) -> bool {
-    let covered = lent(app, |places, app| edit_side(places).is_some_and(|second| covers(places, app, second)));
+    let covered = lent(app, |places, app| covers(places, app, false) || covers(places, app, true));
     if covered {
         say_why(app);
     }

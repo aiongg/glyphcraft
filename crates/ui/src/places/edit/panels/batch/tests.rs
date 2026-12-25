@@ -361,6 +361,14 @@ fn the_view_opens_with_a_step_and_escape_or_a_tool_closes_it() {
     go(&mut t, json!({"place": "edit"}));
     t.frames(6);
     assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
+    // Choosing it there is, also when it stood open as one left.
+    go(&mut t, json!({"place": "proof"}));
+    shows_panel(&mut t, true);
+    assert!(view_shows(&mut t));
+    go(&mut t, json!({"place": "proof"}));
+    go(&mut t, json!({"place": "change"}));
+    t.frames(6);
+    assert!(view_shows(&mut t));
 
     // The Text tool comes by a command of the older window.
     shows_panel(&mut t, false);
@@ -396,12 +404,12 @@ fn a_dropped_image_waits_also_when_the_place_beside_has_the_keys() {
     assert_eq!(drop(&mut t), (0, WHY.to_string()));
 }
 
-/// With Edit on both sides the panel is the first one's, and so is the view: a recipe of the second side covers nothing, and
-/// what is dropped there while it has the keys goes into its glyph.
+/// With Edit on both sides the panel is the first one's, and so is the view: a recipe of the second side covers nothing. A
+/// dropped image waits whichever side has the keys: a tool that doesn't draw leaves the covered glyph the one it goes into.
 #[test]
 fn only_the_side_with_the_panel_has_the_view() {
     let mut t = panel();
-    go(&mut t, json!({"place": "edit", "glyph": "o", "fit": false, "second": true}));
+    go(&mut t, json!({"place": "edit", "glyph": "o", "fit": false, "tool": "kern", "second": true}));
     shows_panel(&mut t, false);
     let kept = json!({"steps": [{"kind": "slant", "a": 10}]});
     let mut places = t.app.places.take().unwrap();
@@ -412,10 +420,10 @@ fn only_the_side_with_the_panel_has_the_view() {
     t.frames(4);
     shows_panel(&mut t, true);
     assert_eq!(called(&mut t, "Show Changes").len(), 1);
-    for (second, runs) in [(true, 1), (false, 0)] {
+    for second in [false, true] {
         t.app.places.as_mut().unwrap().on_second = second;
         t.frames(4);
-        assert_eq!(drop_image(&mut t).0, runs, "second: {second}");
+        assert_eq!(drop_image(&mut t), (0, WHY.to_string()), "second: {second}");
     }
 }
 
