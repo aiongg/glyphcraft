@@ -129,16 +129,16 @@ impl Marks {
     }
 
     /// Takes the marks off, and puts the shapes and nodes of each layer in the order of the layer in hand where that is all in
-    /// which the two differ. One whose nodes don't belong for sure to those of the layer in hand, or that is drawn wrong halfway to it
-    /// ([`between::far`]), gets back what it had before the step.
+    /// which the two differ. One that is drawn wrong halfway to the layer in hand ([`between::far`]) gets back what it had before the
+    /// step. Where the drawing halfway can't tell, and in a preview, so does one whose nodes don't belong for sure to those of the
+    /// layer in hand ([`is_sure`]).
     /// A layer with hints or corner components, which go by the places of nodes, keeps its order.
     pub fn take_off(self, s: &mut Session) -> Result<Left> {
         let mut left = Left::default();
         let mut back: Vec<(String, Layer)> = Vec::new();
         let mut orders: Vec<(String, String, Order)> = Vec::new();
-        let limit = between::limit();
-        // The layers to look at halfway to the one in hand, with what they were.
-        let mut pairs: Vec<(Pair, Layer)> = Vec::new();
+        // The layers to look at halfway to the one in hand, with what they were and whether their nodes surely belong together.
+        let mut pairs: Vec<(Pair, Layer, bool)> = Vec::new();
         {
             let font = s.font()?;
             for (name, own, take) in &self.of {
@@ -163,18 +163,19 @@ impl Marks {
                     }
                     if !same_nodes(own, &ordered, &guide) {
                         left.twisted.push((name.clone(), own.id.clone(), other.id.clone()));
-                    } else if !trusted()
-                        && other != other_was
-                        && !only_marks_differ(other, other_was)
-                        && !is_sure(&self.id, (own, &ordered), (own_was, other_was))
-                    {
-                        back.push((name.clone(), other_was.clone()));
-                        continue;
-                    } else if limit.is_some()
-                        && [(other, other_was), (own, own_was)].iter().any(|(now, was)| now != was && !only_marks_differ(now, was))
-                    {
-                        let pair = Pair { glyph: name.clone(), own: own.id.clone(), other: other.id.clone() };
-                        pairs.push((pair, other_was.clone()));
+                    } else {
+                        let changed = |now: &Layer, was: &Layer| now != was && !only_marks_differ(now, was);
+                        let taken = changed(other, other_was);
+                        let sure = trusted() || !taken || is_sure(&self.id, (own, &ordered), (own_was, other_was));
+                        if between::tells(&self.id) && !trusted() {
+                            if taken || changed(own, own_was) {
+                                let pair = Pair { glyph: name.clone(), own: own.id.clone(), other: other.id.clone() };
+                                pairs.push((pair, other_was.clone(), sure));
+                            }
+                        } else if !sure {
+                            back.push((name.clone(), other_was.clone()));
+                            continue;
+                        }
                     }
                     if !is_as_listed(&order) {
                         orders.push((name.clone(), other.id.clone(), order));
@@ -194,11 +195,14 @@ impl Marks {
             })?;
         }
         self.on_each(s, "Unmark", unmark)?;
-        if let Some((limit, before)) = limit.zip(self.before.as_ref()).filter(|_| !pairs.is_empty()) {
-            let (pairs, were): (Vec<Pair>, Vec<Layer>) = pairs.into_iter().unzip();
-            let far = between::far(s, before, &self.step, &pairs, limit)?;
-            let bad = pairs.into_iter().zip(were).zip(far).filter(|(_, far)| far.is_some_and(|far| far > limit));
-            back.extend(bad.map(|((pair, was), _)| (pair.glyph, was)));
+        if let Some(before) = self.before.as_ref().filter(|_| !pairs.is_empty()) {
+            let (pairs, were): (Vec<Pair>, Vec<(Layer, bool)>) = pairs.into_iter().map(|(pair, was, sure)| (pair, (was, sure))).unzip();
+            let far = if s.leaves_out_checks() { vec![None; pairs.len()] } else { between::far(s, before, &self.step, &pairs)? };
+            for ((pair, (was, sure)), far) in pairs.into_iter().zip(were).zip(far) {
+                if far.map_or(!sure, between::too_far) {
+                    back.push((pair.glyph, was));
+                }
+            }
         }
         if !back.is_empty() {
             left.unsure = back.iter().map(|(name, layer)| (name.clone(), layer.id.clone())).collect();

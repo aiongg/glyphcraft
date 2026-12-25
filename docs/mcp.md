@@ -43,7 +43,7 @@ Other clients take the same command in their configuration:
 | `run_queries` | `{queries: [{command, params?}]}` | up to 64 read-only queries from one state, in order: `{revision, document, results: [{ok: true, result} \| {ok: false, error}]}`, where `document` is the active document's index and `revision` its revision. A failing query, one the server's restrictions refuse, or a command that changes something fails in its own result; the others still run |
 | `interaction_begin` | `{label}` | headless only: starts a live preview on the active document, as a dialog or a drag does; `label` names the undo step. Every interaction tool's reply holds `running`, `label`, and the active document's index and `revision` |
 | `interaction_preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction_begin`, replacing the previous preview, with no undo step: `{result}`. The restrictions check the command as for `run_command` |
-| `interaction_commit` | `{}` | keeps the last preview as one undo step: `{changed}` |
+| `interaction_commit` | `{}` | keeps the last preview as one undo step: `{changed, result?}`, `result` as in `docs/control-protocol.md` |
 | `interaction_cancel` | `{}` | puts the font back as it was at `interaction_begin`. A read-only server neither lists nor runs the interaction tools; attached to the app they answer that the window drives its own previews (`docs/control-protocol.md`, Live previews without a window) |
 
 ### Task tools

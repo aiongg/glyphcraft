@@ -54,7 +54,9 @@ fn definition(name: &str) -> Value {
             &["command"],
         ),
         "interaction_commit" => (
-            format!("End the interaction, keeping the last preview as one undo step; changed is false when the font ended as it began. {state}"),
+            format!(
+                "End the interaction, keeping the last preview as one undo step; changed is false when the font ended as it began. A command whose preview left out a check that takes long runs once more with it; result is its reply then. {state}"
+            ),
             json!({}),
             &[],
         ),

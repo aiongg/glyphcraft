@@ -5,7 +5,10 @@
 //! results: whatever nodes it made, only a wrong pairing makes these clearly differ. Shapes are compared, not nodes.
 //!
 //! A command can take a size from the master, such as its stems or what its corner shape looks like there. So a result that is far from the
-//! halfway one is compared with that of the other master too, and counts only as far as it isn't between the two.
+//! halfway one is compared with that of the other master too, and counts only as far as it isn't between the two. Two masters that didn't
+//! pair up before the step lose ink halfway already; that isn't the step's doing, and is taken off.
+//!
+//! The check runs the step again for each other master, so a preview leaves it out ([`Session::leaves_out_checks`]).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -25,18 +28,34 @@ const ACCURACY: f64 = 0.1;
 /// Half the width an open path is compared with, in units: it has no ink of its own.
 const HALF_LINE: f64 = 5.0;
 
+/// How far the outline halfway may be from where the step draws it, on the mean over its length, in units. Of real letters, those from
+/// 1.64 up were visibly dented and those up to 1.54 were not.
+const FURTHEST: f64 = 1.6;
+/// The commands whose halfway drawing says nothing of the pairing: the lines of a hatch stand elsewhere there. That of Roughen is not
+/// measured. What the nodes themselves tell ([`super::order::is_sure`]) has to do for them.
+const ELSEWHERE: &[&str] = &["filter.hatchOutline", "filter.roughen"];
+
 #[cfg(test)]
 thread_local! {
-    pub(super) static LIMIT: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+    pub(super) static LIMIT: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(Some(FURTHEST)) };
 }
 
-/// How far the outline halfway may be from where the step draws it, on the mean over its length, in units; `None` while nothing is checked.
+/// Whether the drawing halfway tells whether the command `id` left the masters paired.
+pub(super) fn tells(id: &str) -> bool {
+    limit().is_some() && !ELSEWHERE.contains(&id)
+}
+
+/// Whether two masters that are `far` from each other's drawing halfway ([`far`]) are drawn wrong there.
+pub(super) fn too_far(far: f64) -> bool {
+    limit().is_some_and(|limit| far > limit)
+}
+
 #[cfg(not(test))]
-pub(super) fn limit() -> Option<f64> {
-    None
+fn limit() -> Option<f64> {
+    Some(FURTHEST)
 }
 #[cfg(test)]
-pub(super) fn limit() -> Option<f64> {
+fn limit() -> Option<f64> {
     LIMIT.get()
 }
 
@@ -58,18 +77,18 @@ pub(super) struct Pair {
 type Run<'p> = Vec<(usize, &'p Pair)>;
 
 /// For each of `pairs`, how far the shape halfway between the two layers is from what `step` makes of the drawing halfway between those
-/// in `before`: the area where only one of them has ink, by the length of the outline. What is further than `limit` is compared with the
-/// result in the other master too. `None` where the step can't be made halfway, or the shapes can't be compared.
-pub(super) fn far(s: &mut Session, before: &Arc<Font>, step: &Step, pairs: &[Pair], limit: f64) -> Result<Vec<Option<f64>>> {
+/// in `before`: the area where only one of them has ink, by the length of the outline. What is [`too_far`] is compared with the
+/// result in the other master too, and then counts only as far as the halfway drawing in `before` was whole. `None` where the step can't be made halfway, or the shapes can't be compared.
+pub(super) fn far(s: &mut Session, before: &Arc<Font>, step: &Step, pairs: &[Pair]) -> Result<Vec<Option<f64>>> {
     let now = Arc::clone(&s.doc()?.font);
     let numbers = std::mem::take(&mut s.renumbered);
-    let out = far_of(s, before, &now, step, pairs, limit);
+    let out = far_of(s, before, &now, step, pairs);
     s.renumbered = numbers;
     put_font(s, &now)?;
     out
 }
 
-fn far_of(s: &mut Session, before: &Arc<Font>, now: &Font, step: &Step, pairs: &[Pair], limit: f64) -> Result<Vec<Option<f64>>> {
+fn far_of(s: &mut Session, before: &Arc<Font>, now: &Font, step: &Step, pairs: &[Pair]) -> Result<Vec<Option<f64>>> {
     // Those with the same layer in hand go in one run, each glyph once in it.
     let mut runs: BTreeMap<(usize, &str), Run> = BTreeMap::new();
     let mut seen: HashMap<(&str, &str), usize> = HashMap::new();
@@ -85,14 +104,16 @@ fn far_of(s: &mut Session, before: &Arc<Font>, now: &Font, step: &Step, pairs: &
             let Some(blend) = both(now, pair).map(|(own, other)| halfway(own, other)) else { continue };
             let Some((made, length)) = made.as_ref().and_then(|made| Some((made, length(made)?))) else { continue };
             let Some(mut far) = between(made, &blend) else { continue };
-            if far > limit * length
+            if too_far(far / length)
                 && let Some(there) = made_there(s, before, step, pair)?
                 && let Some((other, apart)) = between(&there, &blend).zip(between(made, &there))
             {
                 far = far.min(((far + other - apart) / 2.0).max(0.0));
             }
             if let Some(slot) = out.get_mut(*nth) {
-                *slot = Some(far / length);
+                let far = far / length;
+                let lost = if too_far(far) { both(before, pair).and_then(|(own, other)| lost_halfway(own, other)).unwrap_or(0.0) } else { 0.0 };
+                *slot = Some((far - lost).max(0.0));
             }
         }
     }
@@ -180,6 +201,16 @@ pub(super) fn halfway(own: &Layer, other: &Layer) -> Layer {
         }
     }
     out
+}
+
+/// How much ink the drawing halfway between two layers has less than the one of them with less, by the length of its outline: none when
+/// their nodes pair up, as between a light and a bold stem.
+pub(super) fn lost_halfway(own: &Layer, other: &Layer) -> Option<f64> {
+    let blend = halfway(own, other);
+    let mut blank = blend.clone();
+    blank.shapes.clear();
+    let ink = |layer: &Layer| between(layer, &blank);
+    Some((ink(own)?.min(ink(other)?) - ink(&blend)?).max(0.0) / length(&blend)?)
 }
 
 /// The outlines of the closed paths of `layer`, or of the open ones; `None` when one can't be drawn.

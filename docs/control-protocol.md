@@ -153,7 +153,7 @@ only the last value becomes an undo step.
 |---|---|---|
 | `interaction.begin` | `{label}` | starts an interaction on the active document; `label` names its undo step. One runs at a time |
 | `interaction.preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction.begin`, replacing the previous preview, with no undo step: `{result}`. A failed preview changes nothing. Undo, redo and commands that open, close or switch documents, write files or change the settings or the view cannot be previewed |
-| `interaction.commit` | | ends it, keeping the last preview as one undo step: `{changed}`, false when the font ended as it began |
+| `interaction.commit` | | ends it, keeping the last preview as one undo step: `{changed, result?}`; `changed` is false when the font ended as it began. A command whose preview left out a check that takes long runs once more with it: `result` is its reply then, and can name masters that stayed as they were |
 | `interaction.cancel` | | ends it and puts the font back as it was at `interaction.begin`: `{cancelled}` |
 | `interaction.state` | | `{running, label, document, revision, dialog}` |
 
