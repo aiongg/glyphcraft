@@ -12,27 +12,34 @@
 //!   document's current folder ([`rebased`]). A file name in a UFO's `images/` folder is not a path
 //!   on disk and stays ([`crate::image_carry`] moves such files); in the document of a UFO the
 //!   path of a file on disk names a folder, `./` for the UFO's own ([`crate::image_carry::disk_path`]).
+//! - In the document of a UFO an image with a bare file name is read from the `images/` folder of the UFO of its layer's
+//!   master ([`AssetStore::on_layer`]), as the font holds that folder ([`glyphcraft_model::Font::files`]), so nothing outside
+//!   the UFO is reached that way. A name the folder lacks is looked up beside the document. A save looks only in the folder.
 //! - [`FsAssets`] reads regular files at most [`glyphcraft_color::MAX_ASSET_BYTES`] long and
 //!   caches their bytes by absolute path and state ([`AssetStore::version`]), at most [`MAX_CACHE_BYTES`] in
 //!   all, least recently used evicted. The cache is shared by every store of one session.
 //! - [`Session::assets`] gives the store of the active document: the file store on the desktop
-//!   and in the CLI, the files uploaded to the session in the web build. What is kept for longer than one call reads
+//!   and in the CLI, the files uploaded to the session in the web build, behind the files of its UFOs. What is kept for longer than one call reads
 //!   through [`Session::files_seen`] ([`crate::kept_files`]).
 //! - A path that is empty, holds a NUL, names a network share or a device, is relative in an
 //!   unsaved document or cannot be read is an [`AssetError`], never a panic. Absolute paths and
 //!   paths that climb out of the folder with `..` are read, except outside the automation read
 //!   root while one is in force where the store is made ([`crate::file_access`]): such an image is missing.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use glyphcraft_color::{AssetError, AssetStore, MAX_ASSET_BYTES, MemoryAssets};
-use glyphcraft_model::{Layer, Shape};
+use glyphcraft_io_ufo::images;
+use glyphcraft_io_ufo::ufo::FilesFrom;
+use glyphcraft_model::{FileStore, Layer, Master, Shape, SourceFormat};
 
-use crate::Session;
 use crate::file_access::{self, Scope};
+use crate::image_carry::KEYED;
+use crate::{DocState, Session};
 
 /// Most bytes the session's file cache keeps.
 pub const MAX_CACHE_BYTES: usize = 256 << 20;
@@ -253,6 +260,118 @@ impl AssetStore for FsAssets {
     }
 }
 
+/// The files of the `images/` folders of a document's UFOs, as its font holds them.
+#[derive(Clone, Debug)]
+pub(crate) struct UfoImages {
+    files: Arc<FileStore>,
+    masters: Arc<Vec<Master>>,
+    /// Where `files` holds the UFO of each master of a designspace; `None` for the document of one UFO, whose files are at
+    /// the root for every master.
+    prefixes: Option<HashMap<String, String>>,
+}
+
+impl UfoImages {
+    /// Those of `doc`; `None` when it is no document of UFOs or they hold no such files.
+    pub fn of(doc: Option<&DocState>) -> Option<UfoImages> {
+        let font = &doc.filter(|d| has_ufo_files(d))?.font;
+        let prefix = |m: &Master| Some((m.id.clone(), images::folder(font, FilesFrom::Designspace, &m.id)?));
+        let prefixes = (font.source.format == SourceFormat::Designspace).then(|| font.masters.iter().filter_map(prefix).collect());
+        Some(UfoImages { files: Arc::clone(&font.files), masters: Arc::clone(&font.masters), prefixes })
+    }
+
+    /// Whether `kept` is certainly what [`UfoImages::of`] gives for `doc`, found without working it out.
+    pub fn is_of(kept: Option<&UfoImages>, doc: Option<&DocState>) -> bool {
+        match (kept, doc.filter(|d| has_ufo_files(d))) {
+            (None, None) => true,
+            (Some(kept), Some(doc)) => {
+                Arc::ptr_eq(&kept.files, &doc.font.files)
+                    && Arc::ptr_eq(&kept.masters, &doc.font.masters)
+                    && kept.prefixes.is_some() == (doc.font.source.format == SourceFormat::Designspace)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether every image of a layer is the same file in both.
+    pub fn same(a: Option<&UfoImages>, b: Option<&UfoImages>) -> bool {
+        match (a, b) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(&a.files, &b.files) && a.prefixes == b.prefixes,
+            _ => false,
+        }
+    }
+
+    /// The path in [`glyphcraft_model::Font::files`] of the file that the image path `path` of a layer of `master` names.
+    fn key(&self, master: &str, path: &str) -> Option<String> {
+        if path.is_empty() || crate::image_carry::on_disk(path) {
+            return None;
+        }
+        let prefix = match &self.prefixes {
+            Some(prefixes) => prefixes.get(master)?.as_str(),
+            None => "",
+        };
+        let key = format!("{prefix}images/{path}");
+        self.files.0.contains_key(&key).then_some(key)
+    }
+}
+
+fn has_ufo_files(doc: &DocState) -> bool {
+    ImageBase::of(doc).in_ufo && !doc.font.files.is_empty()
+}
+
+/// The files of a document's UFOs, and the store of the files beside it for every other path.
+struct UfoAssets {
+    images: UfoImages,
+    beside: Arc<dyn AssetStore>,
+}
+
+impl UfoAssets {
+    /// For a path [`AssetStore::on_layer`] made of a file of a UFO: its name and its bytes. `None` for another path.
+    fn held(&self, path: &str) -> Option<(String, Option<&Arc<[u8]>>)> {
+        let key = path.strip_prefix(KEYED)?;
+        Some((crate::image_carry::file_name(key), self.images.files.0.get(key)))
+    }
+}
+
+impl AssetStore for UfoAssets {
+    fn on_layer<'a>(&self, master: &str, path: &'a str) -> Cow<'a, str> {
+        self.images.key(master, path).map_or(Cow::Borrowed(path), |key| Cow::Owned(format!("{KEYED}{key}")))
+    }
+
+    fn read(&self, path: &str) -> Result<Arc<[u8]>, AssetError> {
+        match self.held(path) {
+            None => self.beside.read(path),
+            Some((name, None)) => Err(AssetError::Missing(name)),
+            Some((name, Some(bytes))) if bytes.len() > MAX_ASSET_BYTES => {
+                Err(AssetError::TooLarge { path: name, size: bytes.len() as u64, limit: MAX_ASSET_BYTES })
+            }
+            Some((_, Some(bytes))) => Ok(Arc::clone(bytes)),
+        }
+    }
+
+    fn read_head(&self, path: &str, max: usize) -> Result<Arc<[u8]>, AssetError> {
+        if path.starts_with(KEYED) { self.read(path) } else { self.beside.read_head(path, max) }
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        self.held(path).map_or_else(|| self.beside.exists(path), |(_, bytes)| bytes.is_some())
+    }
+
+    /// Of a file of a UFO, from what it holds: the store has nothing else that tells one state of it from another.
+    fn version(&self, path: &str) -> Option<u64> {
+        use std::hash::{Hash, Hasher};
+        let Some((_, bytes)) = self.held(path) else { return self.beside.version(path) };
+        let bytes = bytes?;
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        // One that is too large is refused whatever it holds.
+        bytes.len().hash(&mut h);
+        if bytes.len() <= MAX_ASSET_BYTES {
+            bytes.hash(&mut h);
+        }
+        Some(h.finish())
+    }
+}
+
 /// The session's asset state: the file cache, and the files uploaded in the web build.
 #[derive(Debug, Default)]
 pub struct SessionAssets {
@@ -266,17 +385,18 @@ impl Session {
     /// The asset store of the active document (see the module documentation).
     pub fn assets(&self) -> Arc<dyn AssetStore> {
         #[cfg(target_arch = "wasm32")]
-        {
-            Arc::new(self.assets.memory.clone())
-        }
+        let beside: Arc<dyn AssetStore> = Arc::new(self.assets.memory.clone());
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            Arc::new(FsAssets::new(self.document_folder(), Arc::clone(&self.assets.cache)))
+        let beside: Arc<dyn AssetStore> = Arc::new(FsAssets::new(self.document_folder(), Arc::clone(&self.assets.cache)));
+        match UfoImages::of(self.active()) {
+            Some(images) => Arc::new(UfoAssets { images, beside }),
+            None => beside,
         }
     }
 
-    /// The file a stored image path of the active document names, for revealing it in the file
-    /// manager; `None` in the web build and for a path that is not usable.
+    /// The file on disk of an image of the active document, for revealing it in the file manager. `stored` is what
+    /// [`AssetStore::on_layer`] gives. `None` in the web build, for a path that is not usable, and for a file of a UFO that
+    /// is not on disk by itself: the document was never saved, or its UFO is compressed.
     pub fn asset_file(&self, stored: &str) -> Option<PathBuf> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -285,7 +405,15 @@ impl Session {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            FsAssets::new(self.document_folder(), Arc::clone(&self.assets.cache)).resolve(stored)
+            let Some(key) = stored.strip_prefix(KEYED) else {
+                return FsAssets::new(self.document_folder(), Arc::clone(&self.assets.cache)).resolve(stored);
+            };
+            let doc = self.active()?;
+            let root = match doc.font.source.format {
+                SourceFormat::Designspace => self.document_folder()?,
+                _ => std::path::absolute(doc.path.as_deref()?).ok()?,
+            };
+            Some(root.join(key)).filter(|file| file.is_file())
         }
     }
 

@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, SourceFormat};
 
-use crate::{Clock, DocState, EngineError, Result, Session, glyph_data, settings};
+use crate::{Clock, DocState, EngineError, Result, SavedAs, Session, glyph_data, settings};
 
 /// A document and what queries and exports of it read ([`Session::detached`]). Installed modules stay behind: a font
 /// whose filters need one is refused as without the module.
@@ -15,6 +15,8 @@ pub struct Detached {
     font: Arc<Font>,
     ids: glyphcraft_model::Ids,
     path: Option<PathBuf>,
+    /// The format of the file at `path`, which decides where bare image names are looked up.
+    format: SourceFormat,
     title: String,
     glyph_data: glyph_data::CustomData,
     settings: settings::UserSettings,
@@ -54,6 +56,7 @@ impl Session {
             font: Arc::clone(&doc.font),
             ids: doc.ids,
             path: doc.path.clone(),
+            format: doc.file_format(),
             title: doc.title.clone(),
             glyph_data: doc.glyph_data.clone(),
             settings: self.settings.clone(),
@@ -86,6 +89,7 @@ impl Detached {
         s.push_numbered_document(Arc::unwrap_or_clone(self.font), self.ids, None);
         if let Ok(doc) = s.doc_mut() {
             doc.path = self.path;
+            doc.set_ext(SavedAs(self.format));
             doc.title = self.title;
             doc.glyph_data = self.glyph_data;
         }

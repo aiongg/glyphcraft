@@ -4,6 +4,7 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::layer_display::vertical_span;
+use glyphcraft_engine::color::AssetStore as _;
 use glyphcraft_engine::interp::hoi::{Span, auto_center, handles, neighbour_layer, position, rotation_center};
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
 use glyphcraft_engine::model::{Font, Glyph, HoiCurve, HoiDirection, Layer, LayerSide, Path, Shape};
@@ -49,7 +50,7 @@ pub fn scene_image(session: &Session, edit: &EditTarget, show_image: bool, sizes
         }
     };
     let empty = !shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Component(_)));
-    let size = sizes.get(session, image.path.as_deref());
+    let size = sizes.get(session, &layer.master, image.path.as_deref());
     Some(SceneImage { geom: ImageGeom::new(image, size), shown: show_image || empty })
 }
 
@@ -130,10 +131,11 @@ pub struct ImageSizes {
 }
 
 impl ImageSizes {
-    /// The pixel size of the file at `path`, read from the session's assets the first time.
-    pub fn get(&mut self, session: &Session, path: Option<&str>) -> Option<(f64, f64)> {
-        let path = path?;
+    /// The pixel size of the file of the image `path` on a layer of `master`, read from the session's assets the first time.
+    pub fn get(&mut self, session: &Session, master: &str, path: Option<&str>) -> Option<(f64, f64)> {
         let seen = session.files_seen();
+        let file = seen.on_layer(master, path?);
+        let path = file.as_ref();
         seen.note(path);
         if self.number != seen.number() {
             *self = ImageSizes { number: seen.number(), ..ImageSizes::default() };

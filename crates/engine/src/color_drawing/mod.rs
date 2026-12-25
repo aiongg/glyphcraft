@@ -173,7 +173,7 @@ fn vector(font: &Font, glyph: &Glyph, master: &str, src: &mut Sources<'_>) -> Op
 fn svg(layer: &Layer, src: &mut Sources<'_>) -> Option<Content> {
     let image = layer.info.image.as_ref()?;
     let path = image.path.as_deref()?;
-    let shapes = src.files.svg(src.assets, path, image.transform.affine());
+    let shapes = src.files.svg(src.assets, &src.assets.on_layer(&layer.master, path), image.transform.affine());
     let items = shapes
         .iter()
         .take(artwork::MAX_DRAWABLES)
@@ -186,7 +186,7 @@ fn svg(layer: &Layer, src: &mut Sources<'_>) -> Option<Content> {
 fn bitmap(layer: &Layer, src: &mut Sources<'_>) -> Option<Content> {
     let image = layer.info.image.as_ref()?;
     let path = image.path.as_deref()?;
-    let bitmap = src.files.bitmap(src.assets, path)?;
+    let bitmap = src.files.bitmap(src.assets, &src.assets.on_layer(&layer.master, path))?;
     let place = image.transform.affine() * Affine::scale_non_uniform(bitmap.step.0, bitmap.step.1);
     Some(Content::Bitmap { bitmap, place })
 }

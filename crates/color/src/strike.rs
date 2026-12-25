@@ -44,7 +44,9 @@ pub struct StrikeGlyph {
     pub glyph: String,
     /// The iColor layer's id.
     pub layer: String,
-    /// The image's stored path, as the [`crate::AssetStore`] takes it.
+    /// The master the layer belongs to.
+    pub master: String,
+    /// The image's stored path, which [`crate::AssetStore::on_layer`] takes with the master.
     pub image: String,
     /// Where the image sits on the layer, in font units (the image's transform).
     pub placement: Transform,
@@ -133,7 +135,10 @@ fn icolor_entries(font: &Font, master_id: &str) -> Vec<Entry> {
             } else if !seen.insert(ppem) {
                 out.push(Entry::SecondOfSize { glyph: name, ppem });
             } else {
-                out.push(Entry::Exported { ppem, glyph: StrikeGlyph { glyph: name, layer: layer.id.clone(), image, placement, crop } });
+                out.push(Entry::Exported {
+                    ppem,
+                    glyph: StrikeGlyph { glyph: name, layer: layer.id.clone(), master: layer.master.clone(), image, placement, crop },
+                });
             }
         }
     }
@@ -252,6 +257,7 @@ mod tests {
         let glyph = |name: &str, image: &str| StrikeGlyph {
             glyph: name.into(),
             layer: "l".into(),
+            master: "m".into(),
             image: image.into(),
             placement: Transform::default(),
             crop: None,

@@ -460,7 +460,7 @@ fn placed_images(
             let image = d.layer.info.image.as_ref()?;
             let path = image.path.as_deref()?;
             let id = format!("i{}", art.len());
-            match image_svg(assets.as_ref(), image, path, &id) {
+            match image_svg(assets.as_ref(), image, &assets.on_layer(&d.layer.master, path), &id) {
                 Ok((svg, reach)) if bytes.saturating_add(svg.len()) <= MAX_IMAGE_BYTES => {
                     bytes += svg.len();
                     art.push(VectorArt { name: None, svg });
