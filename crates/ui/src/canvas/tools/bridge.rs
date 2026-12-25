@@ -238,6 +238,17 @@ impl ToolBridge {
         self.presses.iter().rev().find(|(pressed, _)| *pressed == key).map_or_else(|| key_mods(now), |(_, mods)| *mods)
     }
 
+    /// The modifiers of a `ToolKey::Delete` for `key`. craft gives such a key once a pass for the presses without a modifier,
+    /// then, where a tool has the whole keyboard, once for those with Alt. A press with other modifiers comes as a chord
+    /// of its own, also in the same pass.
+    fn deleted_with(&mut self, key: Key, now: Mods) -> Modifiers {
+        let with = |alt| Modifiers { alt, ..Modifiers::NONE };
+        let pressed = [with(false), with(true)].into_iter().find(|mods| self.presses.contains(&(key, *mods)));
+        let Some(mods) = pressed else { return with(now.alt) };
+        self.presses.retain(|press| *press != (key, mods));
+        mods
+    }
+
     fn key(&mut self, key: Key, mods: Modifiers, pressed: bool) {
         self.post(ToolInput::Key(KeyEvent { key, mods, pressed }));
     }
@@ -315,7 +326,7 @@ impl CanvasTool for ToolBridge {
             return false;
         }
         let mods = match key {
-            ToolKey::Delete { forward, .. } => self.pressed_with(if *forward { Key::Delete } else { Key::Backspace }, cx.mods),
+            ToolKey::Delete { forward, .. } => self.deleted_with(if *forward { Key::Delete } else { Key::Backspace }, cx.mods),
             ToolKey::Submit => self.pressed_with(Key::Return, cx.mods),
             ToolKey::Cancel => self.pressed_with(Key::Escape, cx.mods),
             ToolKey::Kept(chord) => key_mods(chord.mods),
