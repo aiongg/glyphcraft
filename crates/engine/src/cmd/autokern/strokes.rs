@@ -32,6 +32,9 @@ const LOWEST: f64 = -1.0;
 const HIGHEST: f64 = 2.0;
 /// Most pieces of one row of a letter.
 const MAX_PIECES: usize = 32;
+/// Most pieces of all letters of one master, and most steps of laying them over each other. Past either none is looked for.
+const MAX_HELD: usize = 4_000_000;
+const MAX_WORK: u64 = 2_000_000_000;
 
 /// How much more ink than the other letter one can have, and how much of the other one's can be missing, as shares.
 const MOST_INK: f64 = 2.0;
@@ -65,6 +68,9 @@ struct Ink {
     rows: Vec<Vec<Span>>,
     /// The widths of all pieces.
     area: f64,
+    /// How many pieces there are, and the most in one row.
+    pieces: usize,
+    most: usize,
     /// Where the letter begins and ends.
     ends: Span,
 }
@@ -116,7 +122,7 @@ impl Ink {
         let lines = lines(&outline.path, Strokes::Upright)?;
         let first = (outline.y0 / step).floor() as i64;
         let last = (outline.y1 / step).floor() as i64;
-        let mut ink = Ink { first, rows: Vec::new(), area: 0.0, ends: (f64::INFINITY, f64::NEG_INFINITY) };
+        let mut ink = Ink { first, rows: Vec::new(), area: 0.0, pieces: 0, most: 0, ends: (f64::INFINITY, f64::NEG_INFINITY) };
         for n in first..=last {
             let row = stretches(&lines, height(n, step));
             if row.len() > MAX_PIECES {
@@ -126,6 +132,8 @@ impl Ink {
                 ink.area += to - from;
                 ink.ends = (ink.ends.0.min(*from), ink.ends.1.max(*to));
             }
+            ink.pieces += row.len();
+            ink.most = ink.most.max(row.len());
             ink.rows.push(row);
         }
         (ink.area > 0.0).then_some(ink)
@@ -209,12 +217,13 @@ struct Stroke {
     out: [Option<f64>; 2],
 }
 
-/// The stroke that makes `letter` of `base`, if one does.
-fn stroke(letter: &Ink, base: &Ink, em: f64) -> Option<Stroke> {
+/// The stroke that makes `letter` of `base`, if one does. The steps it took are added to `work`.
+fn stroke(letter: &Ink, base: &Ink, em: f64, work: &mut u64) -> Option<Stroke> {
     if letter.area <= base.area || letter.area > MOST_INK * base.area {
         return None;
     }
     let (step, slack) = (em / ROWS, GROUP_DIFFERENCE * em);
+    *work = work.saturating_add(base.rows.len() as u64);
     let numbered = (base.first..).zip(&base.rows).filter(|(_, own)| !own.is_empty());
     let rows: Vec<(i64, &[Span], &[Span])> = numbered.map(|(n, own)| (n, own.as_slice(), letter.row(n))).collect();
     let few = rows.len() as f64 * FEW;
@@ -223,6 +232,8 @@ fn stroke(letter: &Ink, base: &Ink, em: f64) -> Option<Stroke> {
     if rows.iter().filter(|(_, own, all)| wide(own) > wide(all) + slack).count() as f64 > few {
         return None;
     }
+
+    *work = work.saturating_add((base.rows.len() * base.most * letter.most) as u64);
 
     // The base stands where most of the rows begin, or end, as in the letter.
     let both: Vec<(Span, Span)> = rows.iter().filter_map(|(_, own, all)| Some((ends(own)?, ends(all)?))).collect();
@@ -279,9 +290,16 @@ fn stroke(letter: &Ink, base: &Ink, em: f64) -> Option<Stroke> {
         };
         rows.iter().filter(row).count() as f64
     };
+    // Ink above or below the other letter is left over too. More of it than of the stroke makes the letter another one, as
+    // the ascender of an l beside an i.
+    let beyond: f64 = (letter.first..).zip(&letter.rows).filter(|(n, _)| base.row(*n).is_empty()).flat_map(|(_, row)| row).map(|(a, b)| b - a).sum();
+    if beyond > pieces.area {
+        return None;
+    }
+
     let [left, right] = reach;
     let out = [(strange(0) <= few).then_some(left), (strange(1) <= few).then_some(right)];
-    out.iter().any(Option::is_some).then_some(Stroke { ink: pieces.area, out })
+    out.iter().any(Option::is_some).then_some(Stroke { ink: pieces.area + beyond, out })
 }
 
 /// A letter that a stroke makes another one of, by its name, and the stroke.
@@ -299,12 +317,18 @@ pub(super) fn bases(font: &Font, masters: &[String], glyphs: &[(String, Kind)]) 
     if letters.len() > MAX_LETTERS {
         return Ok(found);
     }
+    let mut work = 0;
     for (nth, master) in masters.iter().enumerate() {
+        let mut held = 0;
         let mut inks: HashMap<&str, Ink> = HashMap::with_capacity(letters.len());
         for (name, _) in &letters {
             crate::work::check()?;
             let outline = font.glyph(name).and_then(|glyph| Outline::of(font, glyph, master).ok());
             if let Some(ink) = outline.and_then(|outline| Ink::of(&outline, em)) {
+                held += ink.pieces;
+                if held > MAX_HELD {
+                    return Ok(HashMap::new());
+                }
                 inks.insert(name, ink);
             }
         }
@@ -313,8 +337,15 @@ pub(super) fn bases(font: &Font, masters: &[String], glyphs: &[(String, Kind)]) 
                 crate::work::check()?;
                 let Some(ink) = inks.get(name.as_str()) else { continue };
                 let alike = letters.iter().filter(|(_, other)| [GroupSide::Left, GroupSide::Right].iter().any(|side| kind.goes_with(other, *side)));
-                let made = alike.filter_map(|(other, _)| Some(Base { name: other.clone(), stroke: stroke(ink, inks.get(other.as_str())?, em)? }));
-                let made: Vec<Base> = made.collect();
+                let mut made = Vec::new();
+                for (other, _) in alike {
+                    crate::work::check()?;
+                    let Some(stroke) = inks.get(other.as_str()).and_then(|base| stroke(ink, base, em, &mut work)) else { continue };
+                    made.push(Base { name: other.clone(), stroke });
+                }
+                if work > MAX_WORK {
+                    return Ok(HashMap::new());
+                }
                 if !made.is_empty() {
                     found.insert(name.clone(), made);
                 }
@@ -324,7 +355,7 @@ pub(super) fn bases(font: &Font, masters: &[String], glyphs: &[(String, Kind)]) 
                 crate::work::check()?;
                 let ink = inks.get(name.as_str());
                 made.retain_mut(|base| {
-                    let here = ink.zip(inks.get(base.name.as_str())).and_then(|(ink, other)| stroke(ink, other, em));
+                    let here = ink.zip(inks.get(base.name.as_str())).and_then(|(ink, other)| stroke(ink, other, em, &mut work));
                     let Some(here) = here else { return false };
                     base.stroke.ink += here.ink;
                     for (out, here) in base.stroke.out.iter_mut().zip(here.out) {
@@ -332,6 +363,9 @@ pub(super) fn bases(font: &Font, masters: &[String], glyphs: &[(String, Kind)]) 
                     }
                     true
                 });
+                if work > MAX_WORK {
+                    return Ok(HashMap::new());
+                }
             }
         }
     }
@@ -339,16 +373,47 @@ pub(super) fn bases(font: &Font, masters: &[String], glyphs: &[(String, Kind)]) 
 }
 
 /// For each of `candidates`, the place of the letter it is made of by a stroke that reaches out by at most `most` on
-/// `side`. Of several it is the one with the smallest stroke.
+/// `side`. Of several such it is the one that leaves the least over.
 pub(super) fn places(bases: &HashMap<String, Vec<Base>>, candidates: &[Candidate], side: GroupSide, most: f64) -> Vec<Option<usize>> {
     let at: HashMap<&str, usize> = candidates.iter().enumerate().map(|(i, one)| (one.name.as_str(), i)).collect();
     let place = |letter: &Candidate| {
-        let there = bases.get(&letter.name)?.iter().filter_map(|base| Some((&base.stroke, *at.get(base.name.as_str())?)));
+        let reaches = |stroke: &Stroke| {
+            let [left, right] = stroke.out;
+            if side == GroupSide::Left { left } else { right }.is_some_and(|out| out <= most)
+        };
+        let there = bases.get(&letter.name)?.iter().filter(|base| reaches(&base.stroke));
+        let there = there.filter_map(|base| Some((&base.stroke, *at.get(base.name.as_str())?)));
         let alike = there.filter(|(_, i)| candidates.get(*i).is_some_and(|other| letter.kind.goes_with(&other.kind, side)));
-        let (stroke, i) = alike.min_by(|(a, i), (b, j)| a.ink.total_cmp(&b.ink).then(i.cmp(j)))?;
-        let [left, right] = stroke.out;
-        let out = if side == GroupSide::Left { left } else { right };
-        out.is_some_and(|out| out <= most).then_some(i)
+        alike.min_by(|(a, i), (b, j)| a.ink.total_cmp(&b.ink).then(i.cmp(j))).map(|(_, i)| i)
     };
     candidates.iter().map(place).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stem of `rows` rows, with a slanted bar through it where `struck`.
+    fn stem(rows: i64, struck: bool) -> Ink {
+        let row = |n: i64| {
+            if !struck || !(40..80).contains(&n) {
+                return vec![(60.0, 140.0)];
+            }
+            let middle = 20.0 + 4.0 * (n - 40) as f64;
+            let (from, to): Span = (middle - 30.0, middle + 30.0);
+            vec![(from.min(60.0), to.max(140.0))]
+        };
+        let rows: Vec<Vec<Span>> = (0..rows).map(row).collect();
+        let area = rows.iter().flatten().map(|(from, to)| to - from).sum();
+        let ends = rows.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |all, one| (all.0.min(one.0), all.1.max(one.1)));
+        Ink { first: 0, pieces: rows.len(), most: 1, rows, area, ends }
+    }
+
+    /// The ł is an l with a stroke, not an i with one: the ascender is more than the stroke.
+    #[test]
+    fn a_shorter_letter_is_not_the_one_under_the_stroke() {
+        let struck = stem(140, true);
+        assert!(stroke(&struck, &stem(140, false), 1000.0, &mut 0).is_some());
+        assert!(stroke(&struck, &stem(100, false), 1000.0, &mut 0).is_none());
+    }
 }
