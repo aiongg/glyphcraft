@@ -674,10 +674,10 @@ impl<'a> Slider<'a> {
 
     /// Where the arrows of the keyboard lead. They are the slider's own, at its ends and without a value too.
     fn keys(&self, ui: &Ui, way: Way) -> Option<f64> {
-        let far = if ui.input(|i| i.modifiers.shift) { FAR } else { 1.0 };
         let (more, less) = if way.turns() { (Key::ArrowLeft, Key::ArrowRight) } else { (Key::ArrowRight, Key::ArrowLeft) };
         let mut by = 0.0;
-        take_keys(ui, |key| {
+        take_keys(ui, |key, held| {
+            let far = if held.shift { FAR } else { 1.0 };
             let step = match key {
                 Key::ArrowUp => far,
                 Key::ArrowDown => -far,
