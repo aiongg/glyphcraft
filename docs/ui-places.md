@@ -179,9 +179,11 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   `take_work`, outside every arrangement. Taking, saving or deleting a workspace leaves it alone.
   - A new part needs a row in `PARTS` (`frame/work.rs`): its name `<place>.<thing>`, where `ui.inspect` shows it in the
     state of the place, its limit in bytes and its rule. The limits of all parts are added up when the app is compiled:
-    with the arrangements they must fit into the 1 MB of the settings file.
+    with the arrangements they must fit into the 2 MB of the layout file.
   - Settings kept as `change.used`, one for each ready change, are not taken over: Batch Edit keeps one recipe,
     `edit.batch`.
+  - The panel Scripts shows the one editor of the Macro Panel wherever it stands, so no place gives its texts:
+    `app/script_texts.rs` has them, and `user_store` puts those the scripts folder lacks into the part `edit.scripts`.
   - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
     of anything else the last value that fitted stays. The window says so once, except for marks.
   - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, lists of

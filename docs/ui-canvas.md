@@ -24,7 +24,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A press in Glyphs follows one rule** with every tool, the same as typing (`Canvas::pick`): the caret takes the letter; else
   it takes the place of the held one and the view stays; with nothing selected it begins a new line.
 - **An offered text** (`Canvas::offer`) is what a tool, a panel or another place puts on the canvas: a line like the others,
-  under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label.
+  under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label. Until then no save
+  has it (`Stack::kept`).
 - **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
 - **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there.
 - **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a drag
