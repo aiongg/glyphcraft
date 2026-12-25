@@ -36,7 +36,7 @@ fn parts(s: &Session, glyph: &str, id: &str) -> Vec<(String, f64, f64)> {
 
 fn add(f: &mut Font, name: &str, anchors: &[[(&str, f64, f64); 2]]) {
     f.add_glyph(name, Vec::new(), 500.0).unwrap();
-    for (i, mut layer) in f.glyph_mut(name).unwrap().layers.iter_mut().enumerate() {
+    for (i, layer) in f.glyph_mut(name).unwrap().layers.iter_mut().enumerate() {
         for both in anchors {
             let (anchor, x, y) = both[i];
             layer.anchors.push(Anchor::new(anchor, x, y));
@@ -63,7 +63,7 @@ fn session() -> (Session, [String; 2]) {
         add(f, "dot", &[]);
         for name in ["aligned", "held", "locked"] {
             add(f, name, &[]);
-            for mut layer in f.glyph_mut(name).unwrap().layers.iter_mut() {
+            for layer in f.glyph_mut(name).unwrap().layers.iter_mut() {
                 layer.shapes.push(Shape::Component(Component::new("base", 0.0, 0.0)));
                 layer.shapes.push(Shape::Component(Component::new("acute", 0.0, 0.0)));
             }

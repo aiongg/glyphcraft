@@ -39,7 +39,7 @@ fn held(s: &Session, glyph: &str, id: &str) -> Vec<String> {
 }
 
 fn set_parts(f: &mut Font, glyph: &str, names: &[&str]) {
-    for mut layer in f.glyph_mut(glyph).unwrap().layers.iter_mut() {
+    for layer in f.glyph_mut(glyph).unwrap().layers.iter_mut() {
         layer.shapes = names.iter().map(|n| Shape::Component(Component::new(*n, 0.0, 0.0))).collect();
     }
 }
@@ -66,7 +66,7 @@ fn session() -> (Session, [String; 2]) {
             (&["acutecomb", "acutecomb.case", "acutecomb.001"][..], "_top", [(0.0, 500.0), (0.0, 520.0)]),
         ] {
             for name in names {
-                for (i, mut layer) in f.glyph_mut(name).unwrap().layers.iter_mut().enumerate() {
+                for (i, layer) in f.glyph_mut(name).unwrap().layers.iter_mut().enumerate() {
                     layer.anchors.push(Anchor::new(anchor, at[i].0, at[i].1));
                 }
             }
