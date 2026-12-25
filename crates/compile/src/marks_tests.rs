@@ -446,3 +446,59 @@ fn the_automatic_code_marker_places_the_generated_mark_lookups() {
     assert_eq!(mark_feature_bases(&compiled(format!("{first}{second}{marker}"))), ["V", "space", "A"]);
     assert_eq!(mark_feature_bases(&compiled(format!("{first}# Automatic code\n{second}"))), ["V", "space"]);
 }
+
+/// In an exported instance marks attach to a letter where its parts are drawn: a pinned part passes on the anchor of its
+/// own layer, an ordinary one that of its glyph at the instance. Neither a backup nor a layer for a range the instance is
+/// not in changes that.
+#[test]
+fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
+    use glyphcraft_model::{Axis, AxisRule, Instance, Layer, Master};
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    let layer = |id: &str, master: &str, shapes: Vec<Shape>, anchors: &[(&str, f64, f64)]| {
+        let mut l = Layer::new(master, 600.0);
+        l.id = id.into();
+        l.shapes = shapes;
+        l.anchors = anchors.iter().map(|(name, x, y)| Anchor::new(*name, *x, *y)).collect();
+        l
+    };
+    let rect = || vec![Shape::Path(Path::rect(0.0, 0.0, 400.0, 700.0))];
+    let plain = || vec![Shape::Component(Component::new("A", 0.0, 0.0))];
+    let pinned = || {
+        let mut c = Component::new("A", 0.0, 0.0);
+        c.info.master_id = Some("black".into());
+        vec![Shape::Component(c)]
+    };
+    let ranged = || {
+        ["thin", "black"].map(|m| {
+            let mut l = layer(&format!("{m}-range"), m, pinned(), &[]);
+            l.info.attrs.axis_rules = vec![AxisRule { min: Some(700.0), max: None }];
+            l
+        })
+    };
+    let cases: [(&str, Vec<Shape>, Vec<Layer>, (i16, i16)); 5] = [
+        ("ordinary", plain(), vec![], (320, 760)),
+        ("pinned", pinned(), vec![], (300, 740)),
+        ("pinned, with a backup drawn as paths", pinned(), vec![layer("backup", "thin", rect(), &[])], (300, 740)),
+        ("ordinary, with a pinned backup", plain(), vec![layer("backup", "thin", pinned(), &[])], (320, 760)),
+        ("ordinary, pinned in a range", plain(), ranged().to_vec(), (320, 760)),
+    ];
+    for (case, shapes, others, want) in cases {
+        let mut f = Font::new("Parts");
+        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
+        f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() }]);
+        for (name, code) in [("A", 0x41), ("Adieresis", 0xC4), ("acutecomb", 0x301)] {
+            f.add_glyph(name, vec![code], 600.0).unwrap();
+        }
+        let mut between = layer("between", "thin", rect(), &[("top", 320.0, 760.0)]);
+        between.info.attrs.coordinates = vec![Some(500.0)];
+        f.glyph_mut("A").unwrap().layers =
+            vec![layer("thin", "thin", rect(), &[("top", 200.0, 700.0)]), layer("black", "black", rect(), &[("top", 300.0, 740.0)]), between];
+        f.glyph_mut("Adieresis").unwrap().layers =
+            [layer("thin", "thin", shapes.clone(), &[]), layer("black", "black", shapes, &[])].into_iter().chain(others).collect();
+        f.glyph_mut("acutecomb").unwrap().layers = ["thin", "black"].map(|m| layer(m, m, rect(), &[("_top", 100.0, 500.0)])).to_vec();
+        let out = crate::compile(&f, &crate::Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
+        let places: Vec<(i16, i16)> = base_anchors(&out, "Adieresis").iter().map(|(x, y, ..)| (*x, *y)).collect();
+        assert_eq!(places, [want], "{case}");
+    }
+}

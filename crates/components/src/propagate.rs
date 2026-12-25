@@ -280,35 +280,91 @@ fn shape_needs_layers(font: &Font, layer: &Layer, shape: &Shape) -> bool {
     font.glyph(&c.glyph).is_some_and(|base| !base.info.parts.is_empty()) || is_redirected(font, c, layer)
 }
 
+/// The layer of its base glyph a component is drawn from.
+#[derive(PartialEq)]
+enum DrawnFrom<'a> {
+    /// The one at the place of the component's own layer, an intermediate one.
+    Place,
+    Layer(&'a str),
+    Location(BTreeMap<String, f64>),
+}
+
+/// What a component is to [`pass_part_anchors`].
+#[derive(PartialEq)]
+struct Part<'a> {
+    base: &'a str,
+    smart: bool,
+    from: DrawnFrom<'a>,
+}
+
+/// The components of `layer` by their index among its shapes.
+fn parts_of<'a>(font: &'a Font, layer: &'a Layer) -> BTreeMap<usize, Part<'a>> {
+    let components = layer.shapes.iter().enumerate().filter_map(|(i, s)| if let Shape::Component(c) = s { Some((i, c)) } else { None });
+    let part = |c: &'a Component| {
+        let base = font.glyph(&c.glyph);
+        let from = if let Some(at) = c.location() {
+            DrawnFrom::Location(at)
+        } else if let Some(pinned) = base.and_then(|b| c.pinned_layer(b)) {
+            DrawnFrom::Layer(&pinned.id)
+        } else if layer.info.attrs.coordinates.is_empty() {
+            DrawnFrom::Layer(&layer.master)
+        } else {
+            DrawnFrom::Place
+        };
+        Part { base: &c.glyph, smart: base.is_some_and(|b| !b.info.parts.is_empty()), from }
+    };
+    components.map(|(i, c)| (i, part(c))).collect()
+}
+
+/// The indices of the smart and redirected components of `layers`, when every layer has the same components: of the same
+/// glyphs in the same places, and a redirected one drawn from the same layer in all of them.
+fn same_parts(font: &Font, layers: &[&Layer]) -> Option<HashSet<usize>> {
+    let (first, others) = layers.split_first()?;
+    let shapes = layers.iter().flat_map(|l| l.shapes.iter().enumerate().map(move |(i, s)| (i, *l, s)));
+    let redirected: HashSet<usize> =
+        shapes.filter(|(_, l, s)| matches!(s, Shape::Component(c) if is_redirected(font, c, l))).map(|(i, ..)| i).collect();
+    let wanted = parts_of(font, first);
+    let same = |(i, a): (&usize, &Part), (j, b): (&usize, &Part)| {
+        i == j && a.base == b.base && a.smart == b.smart && (!redirected.contains(i) || a.from == b.from)
+    };
+    let all_same = others.iter().map(|l| parts_of(font, l)).all(|p| p.len() == wanted.len() && wanted.iter().zip(&p).all(|(a, b)| same(a, b)));
+    all_same.then(|| wanted.iter().filter(|(i, p)| p.smart || redirected.contains(i)).map(|(i, _)| *i).collect())
+}
+
 /// Writes into the glyphs `hosts` of `to` the anchors that smart components and components drawn from another layer pass
 /// on to them in `font`, for a font that is interpolated: at one location such a component has the one layer its base
 /// glyph has there, and passes on that one's anchors. The other components pass theirs on at the location, where their
 /// base glyphs can have drawings of their own.
 ///
+/// Only the layers the glyph is made from count, not its backups. A glyph is left as it is unless all of them have the
+/// same components ([`same_parts`]): the layers for a range are interpolated by themselves, and an anchor written for a
+/// part only they have would stand in the masters too.
+///
 /// A stored anchor goes before one passed on, so nothing is written where that would take another anchor away: an anchor
-/// that some layer of the host does not have, `_top` and its like in a glyph that is no mark, and in a mark unless it
-/// covers all that is passed on, because a mark with anchors of its own takes none from its components.
+/// that not every layer has from the same component or as its own, `_top` and its like in a glyph that is no mark, and in
+/// a mark unless it covers all that is passed on, because a mark with anchors of its own takes none from its components.
 pub fn pass_part_anchors(font: &Font, data: Option<&GlyphData>, to: &mut Font, hosts: &[String]) {
     let mut run = Run::new(font, data);
     run.whole_master = true;
     for host in hosts.iter().filter_map(|name| font.glyph(name)) {
-        let layers: Vec<&Layer> = host.layers.iter().filter(|l| is_outline_layer(l)).collect();
-        let shapes = layers.iter().flat_map(|l| l.shapes.iter().enumerate().map(move |(i, s)| (i, *l, s)));
-        let parts: HashSet<usize> = shapes.filter(|(_, l, s)| shape_needs_layers(font, l, s)).map(|(i, ..)| i).collect();
-        if parts.is_empty() {
-            continue;
-        }
+        let layers: Vec<&Layer> = host.layers.iter().filter(|l| l.is_source_layer()).collect();
+        let Some(parts) = same_parts(font, &layers).filter(|p| !p.is_empty()) else { continue };
         let Ok(lists) = layers.iter().map(|l| run.layer_anchors(&host.name, &l.id)).collect::<Result<Vec<_>, _>>() else { continue };
         let mark = run.kind(host).mark;
-        let everywhere = |name: &str| lists.iter().all(|list| list.iter().any(|a| a.name == name));
-        let by_part = |a: &&EffectiveAnchor| matches!(&a.source, AnchorSource::Component { component, .. } if parts.contains(component));
-        let names: HashSet<&str> = lists
-            .iter()
-            .flat_map(|list| list.iter())
-            .filter(by_part)
-            .map(|a| a.name.as_str())
-            .filter(|name| everywhere(name) && (mark || !name.starts_with('_')))
-            .collect();
+        // How many layers have each name, and the component that passes it on in one of them.
+        let mut found: HashMap<&str, (usize, Option<usize>)> = HashMap::new();
+        for a in lists.iter().flat_map(|list| list.iter()) {
+            let from = if let AnchorSource::Component { component, .. } = &a.source { Some(*component) } else { None };
+            let (count, part) = found.entry(a.name.as_str()).or_insert((0, from));
+            // A name that comes from two components is never complete.
+            let differs = matches!((*part, from), (Some(a), Some(b)) if a != b);
+            *count = if differs { usize::MAX } else { count.saturating_add(1) };
+            *part = part.or(from);
+        }
+        let written = |name: &str, count: usize, part: Option<usize>| {
+            count == lists.len() && part.is_some_and(|i| parts.contains(&i)) && (mark || !name.starts_with('_'))
+        };
+        let names: HashSet<&str> = found.iter().filter(|(name, (count, part))| written(name, *count, *part)).map(|(name, _)| *name).collect();
         let left_out = |a: &EffectiveAnchor| a.source != AnchorSource::Own && !names.contains(a.name.as_str());
         if names.is_empty() || (mark && lists.iter().any(|list| list.iter().any(left_out))) {
             continue;
@@ -318,13 +374,17 @@ pub fn pass_part_anchors(font: &Font, data: Option<&GlyphData>, to: &mut Font, h
             let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == layer.id) else { continue };
             // Stored anchors are read from the glyph's origin anchor.
             let (ox, oy) = layer.anchors.iter().rfind(|a| a.name == "*origin").map_or((0.0, 0.0), |a| (a.x, a.y));
+            // Of two anchors of one name the last counts.
+            let mut own: HashMap<String, &mut Anchor> = layer.anchors.iter_mut().map(|a| (a.name.clone(), a)).collect();
+            let mut more = Vec::new();
             for a in list.iter().filter(|a| names.contains(a.name.as_str())) {
                 let (x, y) = (a.x + ox, a.y + oy);
-                match layer.anchors.iter_mut().rfind(|own| own.name == a.name) {
+                match own.get_mut(a.name.as_str()) {
                     Some(own) => (own.x, own.y) = (x, y),
-                    None => layer.anchors.push(Anchor::new(a.name.clone(), x, y)),
+                    None => more.push(Anchor::new(a.name.clone(), x, y)),
                 }
             }
+            layer.anchors.extend(more);
         }
     }
 }
