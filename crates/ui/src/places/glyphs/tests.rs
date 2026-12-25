@@ -1358,3 +1358,30 @@ fn a_font_with_nothing_drawn_shows_pale_letters_beside_its_sets() {
     let words = written(&t, row);
     assert!(["A", "a"].iter().all(|letter| words.iter().any(|w| w == letter)), "{words:?}");
 }
+
+/// The middle of the row called `name` in the left pane.
+fn row_middle(t: &mut TestApp, name: &str) -> (f64, f64) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let row = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == name).unwrap_or_else(|| panic!("no {name}"));
+    let at = |i: usize| row["rect"][i].as_f64().unwrap();
+    ((at(0) + at(2)) / 2.0, (at(1) + at(3)) / 2.0)
+}
+
+#[test]
+fn a_folder_of_sets_is_made_takes_a_dragged_set_and_goes_without_it() {
+    let mut t = glyphs();
+    t.ok("engine.execute", json!({"command": "fontView.addListFilter", "params": {"name": "Rounds", "glyphs": ["o"]}}));
+    t.frames(3);
+    t.ok("ui.menu.invoke", json!({"command": "fontView.addFilterFolder"}));
+    t.frames(3);
+    name_the_set(&mut t, "Shapes");
+    assert_eq!(on_computer(&t), ["Rounds", "Shapes"]);
+    let folder = called(&mut t, "Shapes").remove(0);
+    reveal(&mut t, &json!(folder));
+    let (from, to) = (row_middle(&mut t, "Rounds"), row_middle(&mut t, "Shapes"));
+    t.ok("ui.drag", json!({"x": from.0, "y": from.1, "toX": to.0, "toY": to.1, "steps": 8}));
+    t.frames(4);
+    assert_eq!(on_computer(&t), ["Shapes"], "the set is in the folder");
+    row_menu(&mut t, "Shapes", "Delete Folder");
+    assert_eq!(on_computer(&t), ["Rounds"], "and stays when the folder goes");
+}

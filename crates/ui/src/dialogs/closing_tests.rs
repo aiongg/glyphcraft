@@ -347,7 +347,7 @@ fn needs(id: &str) -> (Value, Option<fn(&mut Session)>) {
         "dialog.bitmapWidth" => json!({"glyph": "A", "strike": strike}),
         "dialog.importFeaturesMissingGlyphs" => json!({"text": "feature liga {\n  sub f i by f_i;\n} liga;\n"}),
         "dialog.importOutlinesMissingGlyph" => json!({"files": ["Z.svg"], "onMissingGlyph": "add"}),
-        "dialog.listFilterEditor" => json!({"filter": "filters/Wanted"}),
+        "dialog.listFilterEditor" | "dialog.filterFolder" => json!({"filter": "filters/Wanted"}),
         "dialog.missingGlyphs" => json!({"entry": "filters/Wanted"}),
         "dialog.pasteSpecial" => json!({"text": "", "targets": ["A"]}),
         "fontInfo.masterIconPicker" => json!({"masters": [0]}),

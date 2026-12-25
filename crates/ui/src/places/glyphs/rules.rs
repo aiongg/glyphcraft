@@ -647,7 +647,7 @@ impl Glyphs {
                 cx.ask("dialog", "fontView.editFilter", params);
             }
             Some((path, _)) => {
-                let own = OwnSet { name, path: path.clone(), names: Vec::new(), rules: Some(smart.tree.clone()) };
+                let own = OwnSet { name, path: path.clone(), names: Vec::new(), rules: Some(smart.tree.clone()), folder: false };
                 let (steps, there) = self.known.moved_set(&own);
                 self.moving = Some(there);
                 cx.ask("moved", "command.batch", json!({ "label": mine::label(ui, smart.shelf), "steps": steps }));

@@ -7,8 +7,9 @@ use std::sync::Arc;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Color32, Key, Rect, Response, Ui, Vec2, pos2, vec2};
+use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use glyphcraft_engine::language_list::folded;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::add::Source;
 use super::data::{self, Cover, FOUND as FOUND_MOST, Item, Set, Wish};
@@ -16,14 +17,14 @@ use super::{Glyphs, GlyphsWords, fill};
 use crate::app::sidebar::path_value;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, HeadIcon, MenuRow, Row, Section};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, icon};
 use crate::places::shared::cell;
 use crate::places::shared::language_list::Row as Listed;
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::mine::{self, Shelf};
 use crate::places::shared::order::{Kind, Order};
 use crate::places::shared::ready_sets::{ReadyWords, share};
-use crate::places::tokens::{Look, gap, part};
+use crate::places::tokens::{Look, gap, part, size};
 
 /// The room of the letters before the name of a row, and their size.
 const BEFORE: f32 = 26.0;
@@ -34,6 +35,8 @@ const BAR: f32 = 2.0;
 const FOUND: usize = 12;
 /// Most tags listed; the search finds the others.
 const MAX_TAGS: usize = 100;
+/// How far a set stands in for each folder it is in.
+const INDENT: f32 = 12.0;
 
 /// The letters `names` in `rect`, in the weight the font starts from, whatever weight one holds.
 fn letters(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, names: &[Arc<str>]) {
@@ -93,7 +96,7 @@ impl Glyphs {
         let menu = [
             MenuRow::new("set", words.new_set.as_str()),
             MenuRow::new("smart", words.new_smart_set.as_str()),
-            MenuRow::new("folder", words.new_folder.as_str()).off(true),
+            MenuRow::new("folder", words.new_folder.as_str()),
             MenuRow::Line,
             MenuRow::new("languages", words.choose_languages.as_str()),
         ];
@@ -167,10 +170,11 @@ impl Glyphs {
             }
             "set" => Self::make_set_of(&[], None, words.new_set.as_str(), cx),
             "smart" => self.open_smart(cx),
+            "folder" => self.new_folder(words.new_folder.as_str(), cx),
             "languages" => self.open_add(Source::Languages),
             "delete" => {
                 if let Set::Own(path) = self.show.set.clone() {
-                    self.remove_set(&path, cx);
+                    self.remove_set(&path, ui, cx);
                 }
             }
             _ => {}
@@ -346,33 +350,59 @@ impl Glyphs {
         (find.chars().count() > 1).then(|| folded(find))
     }
 
-    /// The person's own sets.
+    /// The person's own sets, those of a folder under it. A set dragged onto a folder goes into it.
     fn own_sets(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         let query = self.query();
         let finds = |name: &str| query.as_ref().is_none_or(|q| folded(name).contains(q.as_str()));
         let (own, own_drawn) = (Rc::clone(&self.known.own), Rc::clone(&self.known.own_drawn));
-        let (mut go, mut asked) = (None, None);
+        let folders = own.iter().any(|one| one.folder);
+        let (mut go, mut asked, mut dropped) = (None, None, None);
+        let mut targets: Vec<(Rect, Vec<String>)> = Vec::new();
         let add = HeadIcon::new("set", Icon::Plus, words.new_set.as_str());
         let pressed = Section::new("glyphs.mine", words.my_sets.as_str()).icon(add).show(ui, cx, |ui, _| {
             panel::list(ui, |ui| {
                 for (i, one) in own.iter().enumerate().filter(|(_, one)| finds(&one.name)) {
                     let set = Set::Own(one.path.clone());
+                    // How many folders it stands in: a path begins with its shelf.
+                    let deep = one.path.len().saturating_sub(2);
                     // One that fills itself has nothing missing.
-                    let (icon, count) = if one.rules.is_some() {
+                    let (icon, count) = if one.folder {
+                        (Icon::Folder, String::new())
+                    } else if one.rules.is_some() {
                         (Icon::Filter, one.names.len().to_string())
                     } else {
                         (Icon::Set, share(own_drawn.get(i).copied().unwrap_or(0), one.names.len()))
                     };
-                    let (response, _) = Row::new(("own", &one.path), &one.name).icon(icon).quiet(&count).on(self.shows(&set)).show(ui);
+                    let inset = deep as f32 * INDENT;
+                    // In a folder the icon stands in with the name.
+                    let within = |ui: &Ui, rect: Rect| {
+                        let at = Rect::from_center_size(pos2(rect.left() + inset + size::icon() / 2.0, rect.center().y), Vec2::splat(size::icon()));
+                        icon::paint(ui.painter(), at, icon, size::icon(), Look::of(ui).icon);
+                    };
+                    let row = Row::new(("own", &one.path), &one.name).quiet(&count).on(self.shows(&set));
+                    let mut row = if deep > 0 { row.paint(inset + size::icon(), &within) } else { row.icon(icon) };
+                    if folders {
+                        row = row.grip();
+                    }
+                    let (response, _) = row.show(ui);
                     let to = if data::shelf_of(&one.path) == Shelf::Font { Shelf::Computer } else { Shelf::Font };
-                    let menu = [
-                        MenuRow::new("change", words.change_set.as_str()),
-                        MenuRow::new("keep", mine::label(ui, to)),
-                        MenuRow::Line,
-                        MenuRow::new("delete", words.remove_set.as_str()),
-                    ];
+                    let mut menu = vec![MenuRow::new("change", words.change_set.as_str())];
+                    if !one.folder {
+                        menu.push(MenuRow::new("keep", mine::label(ui, to)));
+                    }
+                    if deep > 0 {
+                        menu.push(MenuRow::new("out", words.out_of_folder.as_str()));
+                    }
+                    let remove = if one.folder { &words.remove_folder } else { &words.remove_set };
+                    menu.extend([MenuRow::Line, MenuRow::new("delete", remove.as_str())]);
                     if let Some(what) = panel::context_menu(ui, &response, &one.name, &menu) {
                         asked = Some((what, one.path.clone(), to));
+                    }
+                    if one.folder {
+                        targets.push((response.rect, one.path.clone()));
+                    }
+                    if response.drag_stopped() {
+                        dropped = response.interact_pointer_pos().map(|at| (one.path.clone(), at));
                     }
                     if response.clicked() {
                         go = Some(set);
@@ -386,20 +416,81 @@ impl Glyphs {
         match asked {
             Some(("change", path, _)) => self.change_set(&path, cx),
             Some(("keep", path, to)) => self.move_set(&path, to, ui, cx),
-            Some(("delete", path, _)) => self.remove_set(&path, cx),
+            Some(("out", path, _)) => {
+                // One level up: beside the folder that holds it.
+                let parent: Vec<String> = path.iter().take(path.len().saturating_sub(2)).cloned().collect();
+                self.move_into(&path, &parent, cx);
+            }
+            Some(("delete", path, _)) => self.remove_set(&path, ui, cx),
             _ => {}
+        }
+        if let Some((path, at)) = dropped
+            && let Some((_, folder)) = targets.iter().find(|(rect, _)| rect.contains(at))
+        {
+            self.move_into(&path, folder, cx);
         }
         if let Some(set) = go {
             self.turn_set(set, ui);
         }
     }
 
-    pub(super) fn remove_set(&mut self, path: &[String], cx: &mut PlaceCx<'_>) {
-        cx.ask("own", "fontView.removeFilter", json!({ "filter": path_value(path) }));
+    /// Asks for the name of a new folder; it goes to the shelf of the set that shows.
+    fn new_folder(&self, title: &str, cx: &mut PlaceCx<'_>) {
+        let font = matches!(&self.show.set, Set::Own(path) if data::shelf_of(path) == Shelf::Font);
+        let params = if font { json!({ "parent": [FONT_FILTERS] }) } else { json!({}) };
+        cx.run("dialog.open", json!({ "command": "fontView.addFilterFolder", "params": params, "title": title }));
+    }
+
+    /// Moves the set or folder at `path` into `folder`, as its last entry. A folder takes neither itself nor what holds it,
+    /// and nothing changes shelves this way.
+    fn move_into(&mut self, path: &[String], folder: &[String], cx: &mut PlaceCx<'_>) {
+        let held = path.len().checked_sub(1).and_then(|n| path.get(..n));
+        if folder.starts_with(path) || held == Some(folder) || data::shelf_of(folder) != data::shelf_of(path) {
+            return;
+        }
+        // First among the entries there: the only place every list has. Without `parent` that is the top of the shelf.
+        let mut params = json!({ "filter": path_value(path), "index": 0 });
+        if folder.len() > 1
+            && let Some(params) = params.as_object_mut()
+        {
+            params.insert("parent".into(), path_value(folder));
+        }
+        if self.show.set == Set::Own(path.to_vec())
+            && let Some(name) = path.last()
+        {
+            self.moving = Some(folder.iter().chain([name]).cloned().collect());
+        }
+        cx.ask("moved", "fontView.moveFilter", params);
+    }
+
+    pub(super) fn remove_set(&mut self, path: &[String], ui: &Ui, cx: &mut PlaceCx<'_>) {
+        let remove = json!({ "command": "fontView.removeFilter", "params": { "filter": path_value(path) } });
+        if !self.known.own.iter().any(|o| o.path == path && o.folder) {
+            cx.ask("own", "fontView.removeFilter", json!({ "filter": path_value(path) }));
+            return;
+        }
+        // A folder goes and what it holds stays, one level up: a set on this computer has no undo.
+        let parent = path.get(..path.len().saturating_sub(1)).unwrap_or_default();
+        let held = self.known.own.iter().filter(|o| o.path.len() == path.len() + 1 && o.path.starts_with(path));
+        let mut steps: Vec<Value> = held
+            .map(|o| {
+                let mut params = json!({ "filter": path_value(&o.path), "index": 0 });
+                if parent.len() > 1
+                    && let Some(params) = params.as_object_mut()
+                {
+                    params.insert("parent".into(), path_value(parent));
+                }
+                json!({ "command": "fontView.moveFilter", "params": params })
+            })
+            .collect();
+        steps.push(remove);
+        cx.ask("own", "command.batch", json!({ "label": Env::of(ui).words::<GlyphsWords>().remove_folder.as_str(), "steps": steps }));
     }
 
     fn change_set(&mut self, path: &[String], cx: &mut PlaceCx<'_>) {
-        if self.known.own.iter().any(|o| o.path == path && o.rules.is_some()) {
+        if self.known.own.iter().any(|o| o.path == path && o.folder) {
+            cx.run("dialog.open", json!({ "dialog": "dialog.filterFolder", "params": { "filter": path_value(path) } }));
+        } else if self.known.own.iter().any(|o| o.path == path && o.rules.is_some()) {
             self.open_rules(path);
         } else {
             let params = json!({ "filter": path_value(path) });

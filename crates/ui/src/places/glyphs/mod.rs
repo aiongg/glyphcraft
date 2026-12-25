@@ -95,6 +95,8 @@ craft::ui::words! {
         remove_filter: "glyphcraftGlyphs.removeFilter" = "Remove Filter";
         change_set: "glyphcraftGlyphs.changeSet" = "Change Set…";
         remove_set: "glyphcraftGlyphs.removeSet" = "Delete Set";
+        remove_folder: "glyphcraftGlyphs.removeFolder" = "Delete Folder";
+        out_of_folder: "glyphcraftGlyphs.outOfFolder" = "Move out of Folder";
         // The left pane.
         glyph_sets: "glyphcraftGlyphs.glyphSets" = "Glyph Sets";
         panel_menu: "glyphcraftGlyphs.panelMenu" = "Panel Menu";
