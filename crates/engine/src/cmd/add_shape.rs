@@ -88,7 +88,7 @@ fn change(font: &Font, glyph: &str, found: &Found, planner: &Planner<'_>, replac
         if let Some(failed) = fit.and_then(|fit| fit.failed.into_iter().find(|f| f.hint >= first_new)) {
             return Err(failed.message);
         }
-        out.layers.push((id.clone(), fitted.info.hints));
+        out.layers.push((id.clone(), std::mem::take(&mut fitted.info.hints)));
     }
     Ok((out, count))
 }

@@ -198,7 +198,6 @@ fn run(ring: &Ring, from: usize, forward: bool) -> Result<Run, NoEnd> {
 struct Terminal {
     contour: usize,
     run: Run,
-    forward: bool,
     /// The nodes from the side of the stem to the level edge: one for a plain corner.
     way: Vec<usize>,
     /// The direction from there up or down the stem, away from the end, and how far the segment there runs.
@@ -388,7 +387,7 @@ impl Search<'_> {
         if within(at.y) {
             match run(ring, node, forward) {
                 Ok(run) if run.toward == inward => {
-                    let terminal = Terminal { contour, run, forward, way: vec![node], stem, side };
+                    let terminal = Terminal { contour, run, way: vec![node], stem, side };
                     if self.is_corner(at, stem, inward)? {
                         return Some(Ok(terminal));
                     }
@@ -417,7 +416,7 @@ impl Search<'_> {
                 continue;
             }
             match run(ring, step.to, forward) {
-                Ok(run) if run.toward == inward => return Some(Ok(Terminal { contour, run, forward, way, stem, side })),
+                Ok(run) if run.toward == inward => return Some(Ok(Terminal { contour, run, way, stem, side })),
                 Ok(_) => {}
                 Err(no) => why = why.or(Some(no)),
             }

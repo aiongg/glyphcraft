@@ -371,6 +371,7 @@ fn targets(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<Map<Strin
                     m.insert(key.into(), v);
                 }
             }
+            m.insert("mirrored".into(), json!("auto"));
         }
         Purpose::AddCap => {
             let given = list("points")?;
