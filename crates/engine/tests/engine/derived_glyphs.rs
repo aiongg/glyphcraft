@@ -181,6 +181,40 @@ fn numerators_hang_from_the_flat_figures_of_each_master() {
     assert!(near(top, 720.0, 1.0), "{top}");
 }
 
+/// Figures lower than the capitals: heavier stems grow into the copy, so numerators end where the figures end and
+/// denominators are as high as they are.
+#[test]
+fn small_figures_keep_their_foot_and_top_when_their_stems_get_heavier() {
+    let mut s = Session::with_document();
+    // Upright and level strokes of 80 units.
+    add_polygon(
+        &mut s,
+        "H",
+        &[(0, 0), (80, 0), (80, 300), (520, 300), (520, 0), (600, 0), (600, 700), (520, 700), (520, 380), (80, 380), (80, 700), (0, 700)],
+    );
+    s.edit("figures", |f| {
+        f.add_glyph("one", vec![0x31], 300.0)?;
+        f.add_glyph("two", vec![0x32], 300.0)?;
+        f.add_glyph("two.osf", vec![], 300.0)?;
+        f.add_glyph("six", vec![0x36], 300.0)?;
+        Ok(())
+    })
+    .unwrap();
+    for (name, top) in [("one", 460), ("two.osf", 460), ("six", 720)] {
+        add_polygon(&mut s, name, &[(200, 0), (280, 0), (280, top), (200, top)]);
+    }
+    for (tag, foot) in [("numr", 460.0 / 3.0), ("dnom", 0.0)] {
+        let p = json!({"glyphs": ["one", "two.osf", "six"], "suffix": tag, "feature": tag, "stemScale": 1.0});
+        run(&mut s, "glyph.addSubSuperscripts", p);
+        let font = s.font().unwrap();
+        for (name, top) in [("one", 460.0), ("two.osf", 460.0), ("six", 720.0)] {
+            let bounds = font.outline(&format!("{name}.{tag}"), &font.masters[0].id).unwrap().bounding_box();
+            assert!(near(bounds.width(), 80.0, 1.5), "{name}.{tag}: {bounds:?}");
+            assert!(near(bounds.y0, foot, 1.0) && near(bounds.y1, foot + top * 2.0 / 3.0, 1.0), "{name}.{tag}: {bounds:?}");
+        }
+    }
+}
+
 #[test]
 fn derived_glyph_commands_refuse_bad_parameters_and_change_nothing() {
     let mut s = fixture();
