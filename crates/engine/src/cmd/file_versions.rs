@@ -5,9 +5,11 @@
 
 use std::sync::Arc;
 
+use glyphcraft_model::{Font, Glyph, Renamed};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::HistoryEntry;
 use crate::glyph_renames::{self, GlyphRenames};
 use crate::locks::Lock;
 use crate::params::Params;
@@ -102,50 +104,42 @@ fn revert_to(_: &mut Session, _: &Value) -> Result<Value> {
     Err(crate::EngineError::Unsupported("versions of a file on disk in the browser".into()))
 }
 
-/// The glyph renames from the document's font back to `earlier`, a font of the same document that no list holds: those
-/// the undo steps made, as far as `earlier` has a glyph under the old name and none under the new one.
-fn renames_to(doc: &crate::DocState, earlier: &glyphcraft_model::Font) -> Vec<glyphcraft_model::Renamed> {
-    // What each glyph renamed later is called now, by its name before the step looked at.
-    let mut now_of: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    let mut found: Vec<glyphcraft_model::Renamed> = Vec::new();
-    let mut taken = std::collections::HashSet::new();
-    for step in doc.history.undo.iter().rev() {
-        let back: Vec<(String, String)> =
-            step.renames.iter().map(|r| (r.from.clone(), now_of.remove(&r.to).unwrap_or_else(|| r.to.clone()))).collect();
-        for (then, now) in back {
-            let known = earlier.glyph(&then).is_some() && earlier.glyph(&now).is_none() && doc.font.glyph(&now).is_some();
-            if known && !taken.contains(&then) && !taken.contains(&now) {
-                taken.extend([then.clone(), now.clone()]);
-                found.push(glyphcraft_model::Renamed { from: now.clone(), to: then.clone() });
-            }
-            now_of.insert(then, now);
+/// The glyph renames from the document's font to `earlier`, a font it had: known while the undo or redo list holds that
+/// font, or one with the same glyphs and drawings (a version is read from its file). Names alone don't tell: another glyph
+/// may have had one of them in between.
+fn renames_to(doc: &crate::DocState, earlier: &Font) -> Vec<Renamed> {
+    let (undo, redo) = (&doc.history.undo, &doc.history.redo);
+    if undo.iter().chain(redo.iter()).all(|e| e.renames.is_empty()) {
+        return Vec::new();
+    }
+    let the_one = |e: &HistoryEntry| std::ptr::eq(&*e.font, earlier);
+    let like_it = |e: &HistoryEntry| same_drawings(&e.font, earlier);
+    let is_earlier: [&dyn Fn(&HistoryEntry) -> bool; 2] = [&the_one, &like_it];
+    for is_earlier in is_earlier {
+        let mut all = GlyphRenames::default();
+        if let Some(at) = undo.iter().rposition(is_earlier) {
+            undo.iter().skip(at).for_each(|e| all.add(&e.renames));
+            return glyph_renames::reversed(&all.pairs());
+        }
+        if let Some(at) = redo.iter().rposition(is_earlier) {
+            redo.iter().skip(at).rev().for_each(|e| all.add(&e.renames));
+            return all.pairs().to_vec();
         }
     }
-    found
+    Vec::new()
 }
 
-/// The glyph renames between the document's font and its saved one, all of them while the undo or redo list still holds
-/// that.
-fn renames_to_saved(doc: &crate::DocState) -> Vec<glyphcraft_model::Renamed> {
-    let is_saved = |e: &crate::HistoryEntry| Arc::ptr_eq(&e.font, &doc.saved);
-    let (undo, redo) = (&doc.history.undo, &doc.history.redo);
-    let mut all = GlyphRenames::default();
-    if let Some(at) = undo.iter().rposition(is_saved) {
-        undo.iter().skip(at).for_each(|e| all.add(&e.renames));
-        return glyph_renames::reversed(&all.pairs());
-    }
-    if let Some(at) = redo.iter().rposition(is_saved) {
-        redo.iter().skip(at).rev().for_each(|e| all.add(&e.renames));
-        return all.pairs().to_vec();
-    }
-    renames_to(doc, &doc.saved)
+/// Whether the two have the same glyphs in the same order, drawn alike.
+fn same_drawings(a: &Font, b: &Font) -> bool {
+    let same = |(a, b): (&Arc<Glyph>, &Arc<Glyph>)| a.name == b.name && a.layers == b.layers && a.info.metrics_keys == b.info.metrics_keys;
+    a.glyphs.len() == b.glyphs.len() && a.glyphs.iter().zip(b.glyphs.iter()).all(same)
 }
 
 fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     let _ = Params::new("file.revertToSaved", v)?;
     let (doc, before, saved) = (s.doc()?.id, Arc::clone(&s.doc()?.font), Arc::clone(&s.doc()?.saved));
     let glyphs = saved.glyphs.len();
-    let renamed = renames_to_saved(s.doc()?);
+    let renamed = renames_to(s.doc()?, &saved);
     s.edit_with("Revert to Saved", Lock::MayOpen, |f, renames| {
         *f = glyphcraft_model::Font::clone(&saved);
         *renames = renamed;
