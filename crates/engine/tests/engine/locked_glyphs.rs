@@ -302,6 +302,38 @@ fn a_run_over_the_whole_font_skips_the_locked_glyphs() {
     }
 }
 
+/// A lock set since the save is no change to take back: it neither comes off nor keeps the other glyphs from going back.
+#[test]
+fn revert_glyph_leaves_a_lock_set_since_the_save() {
+    for names in [json!({}), json!({"glyphs": ["A", "B"]})] {
+        for recoded in [false, true] {
+            let font = session().0.font().unwrap().clone();
+            let mut s = Session::new();
+            s.add_document(font, None).unwrap();
+            let (a, b) = (glyph(&s, "A"), glyph(&s, "B"));
+            s.edit("a width and a code point", |font| {
+                let mut glyph = font.glyph_mut("A")?;
+                for layer in glyph.layers.iter_mut() {
+                    layer.width = 777.0;
+                }
+                drop(glyph);
+                if recoded {
+                    font.glyph_mut("B")?.unicodes = vec![0xE000];
+                }
+                Ok(())
+            })
+            .unwrap();
+            run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+            let r = run(&mut s, "file.revertGlyph", names.clone());
+            assert_eq!(r["reverted"], if recoded { json!(["A", "B"]) } else { json!(["A"]) }, "{r}");
+            assert_eq!(glyph(&s, "A"), a);
+            let mut locked = Glyph::clone(&b);
+            locked.info.locked = true;
+            assert_eq!(*glyph(&s, "B"), locked, "{names}");
+        }
+    }
+}
+
 /// What needs every glyph is refused for a locked one, by name.
 #[test]
 fn a_command_that_needs_every_glyph_is_refused_for_a_locked_one() {
@@ -359,7 +391,7 @@ fn every_command_that_redraws_a_glyph_heeds_its_lock() {
         let mut glyph = font.glyph_mut("B")?;
         for layer in glyph.layers.iter_mut() {
             layer.shapes.push(Shape::Component(Component::new("A", 40.0, 10.0)));
-            layer.guides.push(Guide { x: 10.0, y: 20.0, ..Guide::default() });
+            layer.info.guides.push(Guide { x: 10.0, y: 20.0, ..Guide::default() });
         }
         Ok(())
     })

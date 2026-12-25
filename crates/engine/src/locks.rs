@@ -7,7 +7,8 @@
 //! itself, and going back to a whole earlier font. Undo and redo put fonts back without an edit. What is taken from a
 //! file keeps the document's locks ([`keep`]).
 //!
-//! Alignment, first anchors and hint upkeep run after the check; they leave locked glyphs alone themselves.
+//! Alignment, first anchors and hint upkeep run after the check: the first two skip locked glyphs, and hint upkeep changes
+//! only layers whose nodes the edit changed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
