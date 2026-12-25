@@ -302,8 +302,8 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
             }
             // Before `write`, which may replace paths and so renumber the shapes.
             place(layer, &carried);
-            let master = masters.get(&layer.master).map_or(layer.master.as_str(), String::as_str);
-            write(p, (name, master), layer, &slots, &sources, &change, both)?;
+            let master = masters.get(&layer.master).unwrap_or(&layer.master).clone();
+            write(p, (name, &master), layer, &slots, &sources, &change, both)?;
             stems += change.stems;
             Ok(None)
         })
