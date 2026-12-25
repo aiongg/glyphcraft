@@ -18,6 +18,34 @@ Source: Glyphs 4 Handbook, chapter "Settings". Inventory: `spec/inventory/16-set
   whole screen: the sections in order, and each preference's label, help line, group and order. It marks the preference that
   takes a restart and the ones stored without effect.
 
+### Settings in the window with places
+
+The window with places has its own Settings window (`crates/ui/src/dialogs/prefs/`); it reads and writes the same
+settings. The window without places keeps the one above.
+
+- 760 × 620. A search field and the list of sections at the left, the section at the right, Cancel and OK below. Below
+  640 points wide the list is a field at the top.
+- Sections: General, Theme, Appearance, Canvas, Editing, Export, Keyboard Shortcuts; Sample Texts, Word Lists,
+  Languages; Device Preview, Extensions. `app.settings {section}` takes `theme` and `canvas` here too.
+- A change applies at once. OK keeps the changes; Cancel, Escape and the close box put everything back.
+- A row whose value differs from its default has Reset beside it, and the sign beside the section's title resets the
+  section. Keyboard Shortcuts is reset as a whole.
+- Search finds rows by title, group and keywords, in the window's language and in English. A section that holds a list
+  is found as one row that opens it.
+- Theme holds mode, contrast, which apps the choice is for, the themes as pictures (one for light, one for dark) and
+  import. Appearance holds text size, control spacing and motion.
+- Canvas holds node size, one opacity for guides and hints, marks at the selected anchor, Paper in dark mode and seven
+  colours: Canvas, Outline, Corner nodes, Smooth nodes, Height lines, Background, Other layers. A colour field shows
+  what Edit draws with; Reset takes the choice away for light and dark together.
+- Guides and hints writes `appearance.guideOpacity` and clears its values for local guides, global guides and hint
+  bands.
+- Paper in dark mode writes both `appearance.alwaysLightModeEditView` and `…FontView`; neither choice is marked while
+  they differ. It keeps the middle of Edit and of Glyphs light under a dark window.
+- General ends with New window design while the window without places exists. It takes effect with OK and has no Reset.
+- Not in this window: Display Unicode Value and Power Nudge (they stand in Glyphs' display options and the Path menu),
+  Text View Width, the opacity of each kind of line, the colours of alignment zones and of the old Kerning window, and
+  the settings stored without effect.
+
 ## Updates
 
 | Item | Id | Notes |
@@ -71,12 +99,12 @@ before the settings existed, the same for light and dark, except the dark canvas
 the dark foreground stroke (`#e6e6e6`). The canvas tokens (`crates/ui/src/canvas/tokens.rs`) read
 the set for the appearance content is drawn in, and scale node, handle, anchor and Extra Node
 sizes by the `appearance.handleSize` step (0.75, 1 and 1.5). `appearance.guideOpacity` (a number
-from 0 to 100) fades metric lines, zones, guides and hint bands. Each of those item types also has
-a setting of its own: `appearance.guideOpacity.metricLines`, `.zones`, `.localGuides`,
-`.globalGuides` and `.hintBands`. One that was never set reads as `appearance.guideOpacity`, so a
-settings file holding only the shared value gives five equal values; `null` returns it to the
-shared value. `view.getDisplayOptions` reports the five under `guideOpacity`. The canvas still
-paints by the shared value alone.
+from 0 to 100) fades zones, guides and hint bands. Those item types and the metric lines also have
+a setting of their own: `appearance.guideOpacity.metricLines`, `.zones`, `.localGuides`,
+`.globalGuides` and `.hintBands`. `.metricLines` is 100 until set, and the shared value does not
+fade the metric lines. One of the other four that was never set reads as `appearance.guideOpacity`;
+`null` returns it to the shared value. `view.getDisplayOptions` reports the five under
+`guideOpacity`. The canvas paints the metric lines by their own value and the rest by the shared one.
 
 `appearance.resolve {view, dark?, master?}` gives the colours, canvas, handle size and guide
 opacities a view is drawn with, by the rules below and the master's background parameters.

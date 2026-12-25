@@ -268,12 +268,16 @@ fn lines(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &
     }
 }
 
-/// The button that has every guide opacity follow the first one again.
+/// The button that gives every guide opacity the value of the first one.
 fn one_opacity(ui: &mut Ui, values: &Values, sent: &mut Vec<Msg>, words: &RowWords) {
     let all = values.get(GUIDE_OPACITY);
     let differs = GUIDE_OPACITY_KINDS.iter().any(|(_, id)| values.get(id) != all);
     if Button::new(words.one_opacity.clone()).enabled(differs).show(ui).clicked() && differs {
-        sent.extend(GUIDE_OPACITY_KINDS.iter().map(|(_, id)| set(id, Value::Null)));
+        // The metric lines never follow the first one by themselves, so they are given its number.
+        sent.extend(GUIDE_OPACITY_KINDS.iter().map(|(kind, id)| {
+            let own = if *kind == "metricLines" { all.cloned() } else { None };
+            set(id, own.unwrap_or(Value::Null))
+        }));
     }
 }
 
@@ -321,6 +325,8 @@ mod tests {
         let one = fixture.by_label("Use One Value for All").expect("the button");
         fixture.click(&one).settle();
         assert_eq!(posted.borrow().len(), GUIDE_OPACITY_KINDS.len());
+        let shared = values(&settings).get(GUIDE_OPACITY).cloned().unwrap();
+        assert!(posted.borrow().contains(&set("appearance.guideOpacity.metricLines", shared)), "the metric lines are given the number");
     }
 
     #[test]

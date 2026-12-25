@@ -82,8 +82,7 @@ pub struct Tokens {
     pub kerning_group_text: Color32,
     /// A glyph's name in the Kerning window (`appearance.color.kerningGlyphText`).
     pub kerning_glyph_text: Color32,
-    /// How opaque guides are drawn, from 0 to 1 (`appearance.guideOpacity`); the metric line and zone colours above
-    /// already carry it.
+    /// How opaque guides are drawn, from 0 to 1 (`appearance.guideOpacity`); the zone colour above already carries it.
     pub guide_opacity: f32,
     /// That of the lines of the heights and their names, which Guide Opacity does not fade.
     pub height_opacity: f32,
