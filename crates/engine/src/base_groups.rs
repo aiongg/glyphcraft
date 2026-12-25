@@ -1,0 +1,102 @@
+//! The kerning groups of a letter that Add Accent adds: those of the letter it is built of, so that it is kerned from the
+//! start. A letter that was there keeps what it has, also when that is no group. The other commands that build composites
+//! leave a new glyph without groups, as the reference app does.
+//!
+//! - The left group is that of the first letter it is built of, the right one that of the last part that is not a mark: a dž
+//!   in one glyph has the left side of d and the right side of z. The groups above and below come from a base that is the
+//!   only one.
+//! - On a side where a mark reaches past the advance width in any master, the letter gets none: ď and ľ do not end where d
+//!   and l do, and their pairs would push the next letter into the caron. What is drawn is measured, along the italic angle
+//!   in a slanted master, and [`MAX_OVERHANG`] does not count. A master in which the base has nothing drawn says nothing.
+//! - A side on which the base has no group gets none.
+
+use glyphcraft_components::compose::is_mark;
+use glyphcraft_geom::{Affine, Rect, Shape as _};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Component, Font, Glyph, KernGroups, Layer, Shape};
+use glyphcraft_spacing::measure::slant_at;
+
+/// How far a mark may reach past the advance width and the side still counts as the base's, in ems.
+const MAX_OVERHANG: f64 = 0.01;
+
+/// The groups of `letter`, a glyph of `font` as it is drawn there: none when it is not built of components alone, the first of
+/// them a letter.
+pub(crate) fn groups_of(font: &Font, data: &GlyphData, letter: &Glyph) -> KernGroups {
+    let parts = letter.layers.iter().find(|l| l.is_source_layer() && !l.shapes.is_empty()).and_then(components).unwrap_or_default();
+    if parts.first().is_none_or(|c| is_mark(font, data, &c.glyph)) {
+        return KernGroups::default();
+    }
+    let bases: Vec<&KernGroups> =
+        parts.iter().filter(|c| !is_mark(font, data, &c.glyph)).filter_map(|c| font.glyph(&c.glyph)).map(|g| &g.kern_groups).collect();
+    let (past_left, past_right) = marks_reach_past(font, data, letter);
+    let only = if let [only] = bases.as_slice() { Some(*only) } else { None };
+    KernGroups {
+        left: bases.first().filter(|_| !past_left).and_then(|g| g.left.clone()),
+        right: bases.last().filter(|_| !past_right).and_then(|g| g.right.clone()),
+        top: only.and_then(|g| g.top.clone()),
+        bottom: only.and_then(|g| g.bottom.clone()),
+    }
+}
+
+/// The shapes of `layer`, when all are components.
+fn components(layer: &Layer) -> Option<Vec<&Component>> {
+    layer.shapes.iter().map(|s| if let Shape::Component(c) = s { Some(c) } else { None }).collect()
+}
+
+/// Whether a mark of `glyph` reaches past its advance width on the left and on the right, in any master.
+fn marks_reach_past(font: &Font, data: &GlyphData, glyph: &Glyph) -> (bool, bool) {
+    let slack = MAX_OVERHANG * f64::from(font.units_per_em);
+    let (mut left, mut right) = (false, false);
+    for layer in glyph.layers.iter().filter(|l| l.is_source_layer()) {
+        // A point at height `y` is measured from where a line at the italic angle stands there.
+        let at_baseline = slant_at(font, glyph, layer, 0.0);
+        let slope = slant_at(font, glyph, layer, 1.0) - at_baseline;
+        let upright = Affine::new([1.0, 0.0, -slope, 1.0, -at_baseline, 0.0]);
+        let drawn = |c: &Component| -> Option<Rect> {
+            let mut outline = font.component_outline(c, &layer.master).ok().filter(|path| !path.elements().is_empty())?;
+            outline.apply_affine(upright);
+            Some(outline.bounding_box())
+        };
+        let parts = components(layer).unwrap_or_default();
+        let (marks, letters): (Vec<&Component>, Vec<&Component>) = parts.into_iter().partition(|c| is_mark(font, data, &c.glyph));
+        if !letters.into_iter().any(|c| drawn(c).is_some()) {
+            continue;
+        }
+        for mark in marks.into_iter().filter_map(drawn) {
+            left |= mark.x0 < -slack;
+            right |= mark.x1 > layer.width + slack;
+        }
+    }
+    (left, right)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Add Accent knows no letter of two; the rule holds for one all the same.
+    #[test]
+    fn a_letter_built_of_two_has_the_left_group_of_the_first_and_the_right_group_of_the_last() {
+        let data = GlyphData::new().unwrap();
+        let mut font = Font::new("Two");
+        for name in ["d", "z"] {
+            let side = |side: &str| Some(format!("{name}.{side}"));
+            font.glyph_mut(name).unwrap().kern_groups =
+                KernGroups { left: side("left"), right: side("right"), top: side("top"), bottom: side("bottom") };
+        }
+        font.add_glyph("caroncomb", vec![0x30C], 0.0).unwrap();
+        let of = |parts: &[&str]| {
+            let mut glyph = Glyph::new("letter");
+            let mut layer = Layer::new(font.masters.first().unwrap().id.as_str(), 1000.0);
+            layer.shapes = parts.iter().map(|part| Shape::Component(Component::new(*part, 0.0, 0.0))).collect();
+            glyph.layers.push(layer);
+            let groups = groups_of(&font, &data, &glyph);
+            [groups.left, groups.right, groups.top, groups.bottom].map(Option::unwrap_or_default)
+        };
+        assert_eq!(of(&["d", "z", "caroncomb"]), ["d.left", "z.right", "", ""]);
+        assert_eq!(of(&["z", "caroncomb"]), ["z.left", "z.right", "z.top", "z.bottom"]);
+        assert_eq!(of(&["caroncomb"]), [""; 4], "a mark alone is no letter");
+    }
+}
