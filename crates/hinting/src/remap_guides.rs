@@ -1,9 +1,9 @@
 //! Power-guide links kept on their nodes after an edit, in the same undo step.
 //!
 //! A local guide's links are followed on their own layer side, a global guide's in the named
-//! glyph's foreground layer for the guide's master. A node is found again by the steps of
-//! [`crate::remap`]; a link whose node is gone, or whose glyph is removed, is dropped and
-//! reported. A guide whose links the command itself set is left as it set them.
+//! glyph's foreground layer for the guide's master. A guide is compared with itself before the edit, and each of its links for
+//! itself: one it had follows its node ([`crate::remap`]), one the edit gave it stands. A link whose node is gone, or whose glyph is
+//! removed, is dropped and reported.
 //!
 //! The links of a master's metric lines and zones are followed as a global guide's are, and
 //! their metric indices follow the font's metric list.
@@ -13,28 +13,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use glyphcraft_model::guide_data::{self, Link, MetricLine};
-use glyphcraft_model::{Font, Glyph, Guide, LayerSide, Master, Shape};
+use glyphcraft_model::{Font, Guide, Kept, Layer, LayerSide, Master, guides_before, master_guides_before};
 
-use crate::remap::{RemapReport, Renumbered, ShapeNode, changed_from, node_moves};
+use crate::remap::{Compare, RemapReport, Renumbered, SIDES};
 
-type Moves = BTreeMap<ShapeNode, Option<ShapeNode>>;
-
-/// One side of a layer: its shapes and guides before the edit, then after it.
-type Side<'a> = (LayerSide, &'a [Shape], &'a [Shape], &'a [Guide], &'a [Guide]);
-
-/// New link lists of a layer side's guides, by guide index.
-struct SideEdit {
-    glyph: usize,
-    layer: usize,
-    side: LayerSide,
-    guides: Vec<(usize, Vec<Link>)>,
-}
-
-/// Follows the links of the guides of `new` from where their nodes are in `old`. `done` says which
-/// glyphs the edit renamed.
-pub(crate) fn remap_guide_links(old: &Font, new: &mut Font, done: &Renumbered, report: &mut RemapReport) {
-    remap_global(old, new, done, report);
-    remap_local(old, new, done, report);
+/// Where the node of a link is after an edit.
+enum Went {
+    /// Where it was, or the edit has nothing to do with it.
+    Nowhere,
+    To(usize, usize),
+    Away,
 }
 
 /// Gives `link` the name its glyph has after the edit; `names` holds the renamed glyphs' new names by
@@ -144,228 +132,174 @@ fn by_line(links: Vec<(MetricLine, Link)>) -> BTreeMap<MetricLine, Vec<Link>> {
     out
 }
 
-/// Whether the links of `guide`, at index `k` of its list, are the ones it had before the edit
-/// (`old` is that list then). A guide found whole is carried; one that is wholly equal to a
-/// guide of another list (`elsewhere`) came from there, as when layers trade places.
-fn carried(old: &[Guide], guide: &Guide, k: usize, elsewhere: impl FnOnce() -> bool) -> bool {
-    old.get(k) == Some(guide) || old.contains(guide) || (!elsewhere() && old.get(k).is_some_and(|o| guide_data::links(o) == guide_data::links(guide)))
-}
-
-/// `links` moved by `moves` (keyed by the nodes `mine` picks), repeats dropped; how many went.
-/// `None` when none moves.
-fn moved(links: &[Link], mine: impl Fn(&Link) -> bool, moves: &Moves) -> Option<(Vec<Link>, usize)> {
-    if !links.iter().any(|l| mine(l) && moves.contains_key(&(l.shape, l.node))) {
-        return None;
-    }
-    let mut gone = 0;
+/// The links of a guide or line after an edit, `had` those before it: each that was there goes where `went` says its node is. What
+/// is there twice then is there once. With them the links whose nodes went away; `None` when all stay as they are.
+fn follow(links: &[Link], had: &[Link], went: impl Fn(&Link) -> Went) -> Option<(Vec<Link>, Vec<Link>)> {
+    let all: BTreeSet<&Link> = had.iter().collect();
+    // In a list as long as it was, another link at a place is one the edit wrote there.
+    let was_there = |k: usize, link: &Link| if links.len() == had.len() { had.get(k) == Some(link) } else { all.contains(link) };
+    let (mut out, mut gone, mut changed) = (Vec::with_capacity(links.len()), Vec::new(), false);
     let mut seen = BTreeSet::new();
-    let mut out = Vec::with_capacity(links.len());
-    for link in links {
+    for (k, link) in links.iter().enumerate() {
+        let after = if was_there(k, link) { went(link) } else { Went::Nowhere };
         let mut link = link.clone();
-        if mine(&link)
-            && let Some(after) = moves.get(&(link.shape, link.node))
-        {
-            let Some((shape, node)) = *after else {
-                gone += 1;
+        match after {
+            Went::Nowhere => {}
+            Went::To(shape, node) => {
+                changed |= (link.shape, link.node) != (shape, node);
+                (link.shape, link.node) = (shape, node);
+            }
+            Went::Away => {
+                gone.push(link);
                 continue;
-            };
-            (link.shape, link.node) = (shape, node);
+            }
         }
         if seen.insert(link.clone()) {
             out.push(link);
         }
     }
-    Some((out, gone))
+    (changed || !gone.is_empty()).then_some((out, gone))
+}
+
+/// Where the node that `link` names on `from` is on `to`.
+fn went(kept: &Kept<'_>, link: &Link, from: LayerSide, to: LayerSide) -> Went {
+    match kept.node(from, link.shape, link.node) {
+        Some((side, shape, node)) if side == to => Went::To(shape, node),
+        // A link that named no node before the edit stands.
+        _ if kept.was_there(from, link.shape, link.node) => Went::Away,
+        _ => Went::Nowhere,
+    }
 }
 
 fn count(n: usize) -> String {
     if n == 1 { "1 link".to_string() } else { format!("{n} links") }
 }
 
-fn side_guides(glyph: &Glyph) -> impl Iterator<Item = &[Guide]> {
-    glyph.layers.iter().flat_map(|l| std::iter::once(l.info.guides.as_slice()).chain(l.info.background.as_ref().map(|b| b.guides.as_slice())))
+fn guides(layer: &Layer, side: LayerSide) -> &[Guide] {
+    layer.parts(side).guides
 }
 
-fn remap_local(old: &Font, new: &mut Font, done: &Renumbered, report: &mut RemapReport) {
-    let mut edits = Vec::new();
-    for (i, g) in new.glyphs.as_arcs().iter().enumerate() {
-        let Some(prev) = changed_from(old, i, g, done) else { continue };
-        for (li, layer) in g.layers.iter().enumerate() {
-            let Some(was) = prev.layers.iter().find(|l| l.id == layer.id) else { continue };
-            let back = layer.info.background.as_ref().zip(was.info.background.as_ref());
-            let sides: [Option<Side<'_>>; 2] = [
-                Some((
-                    LayerSide::Foreground,
-                    was.shapes.as_slice(),
-                    layer.shapes.as_slice(),
-                    was.info.guides.as_slice(),
-                    layer.info.guides.as_slice(),
-                )),
-                back.map(|(now, was)| {
-                    (LayerSide::Background, was.shapes.as_slice(), now.shapes.as_slice(), was.guides.as_slice(), now.guides.as_slice())
-                }),
-            ];
-            for (side, old_shapes, new_shapes, old_guides, new_guides) in sides.into_iter().flatten() {
-                let held: Vec<(usize, Vec<Link>)> = new_guides
-                    .iter()
-                    .enumerate()
-                    .map(|(k, guide)| (k, guide, guide_data::links(guide)))
-                    .filter(|(k, guide, links)| {
-                        !links.is_empty() && carried(old_guides, guide, *k, || side_guides(prev).any(|list| list.contains(guide)))
-                    })
-                    .map(|(k, _, links)| (k, links))
-                    .collect();
-                let wanted: BTreeSet<ShapeNode> =
-                    held.iter().flat_map(|(_, links)| links).filter(|l| l.glyph.is_none()).map(|l| (l.shape, l.node)).collect();
-                if wanted.is_empty() {
-                    continue;
-                }
-                let moves = node_moves(old_shapes, new_shapes, &wanted);
-                let mut guides = Vec::new();
-                for (k, links) in held {
-                    let Some((links, gone)) = moved(&links, |l| l.glyph.is_none(), &moves) else { continue };
-                    if gone > 0 {
-                        let place = if side == LayerSide::Background { "background of layer" } else { "layer" };
-                        report.removed.push(format!(
-                            "glyph `{}`, {place} `{}`: {} of power guide {k} removed: the node is gone",
-                            g.name,
-                            layer.id,
-                            count(gone)
-                        ));
-                    }
-                    guides.push((k, links));
-                }
-                if !guides.is_empty() {
-                    edits.push(SideEdit { glyph: i, layer: li, side, guides });
-                }
+/// Whether a guide of the layer or of its background is linked to a node.
+pub(crate) fn has_links(layer: &Layer) -> bool {
+    SIDES.into_iter().flat_map(|side| guides(layer, side)).any(guide_data::is_power_guide)
+}
+
+/// `now` with the links of its own guides on the nodes they were on in `was`, the layer of glyph `glyph` before the edit; `None`
+/// when all are.
+pub(crate) fn follow_in_layer(was: &Layer, now: &Layer, kept: &Kept<'_>, glyph: &str, report: &mut RemapReport) -> Option<Layer> {
+    let mut out: Option<Layer> = None;
+    for (to, before) in SIDES.into_iter().zip(guides_before(was, now)) {
+        for (k, (guide, there)) in guides(now, to).iter().zip(before).enumerate() {
+            let Some((from, at)) = there else { continue };
+            let links = guide_data::links(guide);
+            if links.is_empty() {
+                continue;
             }
-        }
-    }
-    for edit in edits {
-        let Some(mut glyph) = new.glyphs.get_mut_at(edit.glyph) else { continue };
-        let Some(layer) = glyph.layers.get_mut(edit.layer) else { continue };
-        let list = match edit.side {
-            LayerSide::Foreground => &mut layer.info.guides,
-            LayerSide::Background => match layer.info.background.as_mut() {
-                Some(b) => &mut b.guides,
-                None => continue,
-            },
-        };
-        for (k, links) in edit.guides {
-            if let Some(guide) = list.get_mut(k) {
+            let had = guides(was, from).get(at).map(guide_data::links).unwrap_or_default();
+            let local = |link: &Link| if link.glyph.is_none() { went(kept, link, from, to) } else { Went::Nowhere };
+            let Some((links, gone)) = follow(&links, &had, local) else { continue };
+            if !gone.is_empty() {
+                let place = if to == LayerSide::Background { "background of layer" } else { "layer" };
+                report.removed.push(format!(
+                    "glyph `{glyph}`, {place} `{}`: {} of power guide {k} removed: the node is gone",
+                    now.id,
+                    count(gone.len())
+                ));
+            }
+            let layer = out.get_or_insert_with(|| now.clone());
+            let list = match to {
+                LayerSide::Foreground => Some(&mut layer.info.guides),
+                LayerSide::Background => layer.info.background.as_mut().map(|b| &mut b.guides),
+            };
+            if let Some(guide) = list.and_then(|list| list.get_mut(k)) {
                 // No longer than the list just read, so storing it cannot fail.
                 let _ = guide_data::set_links(guide, &links);
             }
         }
     }
+    out
+}
+
+/// What an edit did to a glyph that global guides and metric lines are linked to.
+enum Change<'a> {
+    Removed,
+    Drawn(Kept<'a>),
 }
 
 /// What the guides and lines of one master (by index) are linked to.
 type MasterLinks = (usize, Vec<(Holder, Vec<Link>)>);
 
-fn remap_global(old: &Font, new: &mut Font, done: &Renumbered, report: &mut RemapReport) {
+/// Keeps the links of the global guides and of the metric lines of `new` on the nodes they were on in `old`. `done` says which glyphs
+/// the edit renamed.
+pub(crate) fn follow_in_masters(old: &Font, new: &mut Font, done: &Renumbered, compare: Compare, report: &mut RemapReport) {
     // What the edited links are compared with, under the names and metric places the edit gave them: a link that
     // only followed a rename still has the node indices from before the edit.
     let names = done.names_after();
-    let had_guides: Vec<Cow<'_, [Guide]>> = old.masters.iter().map(|m| guides_renamed(m, &names)).collect();
     // Per master: the new links of its guides and lines.
     let mut edits: Vec<MasterLinks> = Vec::new();
     for (mi, master) in new.masters.iter().enumerate() {
-        let Some((at, before)) = old.masters.iter().enumerate().find(|(_, m)| m.id == master.id) else { continue };
-        let Some(before_guides) = had_guides.get(at) else { continue };
-        let mut held: Vec<(Holder, Vec<Link>)> = master
-            .guides
-            .iter()
-            .enumerate()
-            .map(|(k, guide)| (k, guide, guide_data::links(guide)))
-            .filter(|(k, guide, links)| {
-                !links.is_empty()
-                    && carried(before_guides, guide, *k, || had_guides.iter().enumerate().any(|(i, list)| i != at && list.contains(guide)))
-            })
-            .map(|(k, _, links)| (Holder::Guide(k), links))
-            .collect();
+        let Some(before) = old.masters.iter().find(|m| m.id == master.id) else { continue };
+        // Each with its links and those it had.
+        let mut held: Vec<(Holder, Vec<Link>, Vec<Link>)> = Vec::new();
+        if master.guides.iter().any(guide_data::is_power_guide) {
+            let had = guides_renamed(before, &names);
+            for (k, (guide, at)) in master.guides.iter().zip(master_guides_before(&before.guides, &master.guides)).enumerate() {
+                let Some(was) = at.and_then(|at| had.get(at)) else { continue };
+                held.push((Holder::Guide(k), guide_data::links(guide), guide_data::links(was)));
+            }
+        }
         let lines = by_line(guide_data::line_links(master));
         if !lines.is_empty() {
             let placed = |(line, link): (MetricLine, Link)| {
                 let metric = if Arc::ptr_eq(&old.metrics, &new.metrics) { line.metric } else { metric_place(old, new, line.metric)? };
                 Some((MetricLine { metric, zone: line.zone }, link))
             };
-            let had = by_line(line_links_renamed(before, &names).into_iter().filter_map(placed).collect());
-            held.extend(lines.into_iter().filter(|(line, links)| had.get(line) == Some(links)).map(|(line, links)| (Holder::Line(line), links)));
+            let mut had = by_line(line_links_renamed(before, &names).into_iter().filter_map(placed).collect());
+            held.extend(lines.into_iter().filter_map(|(line, links)| Some((Holder::Line(line), links, had.remove(&line)?))));
         }
-        // The linked nodes of each named glyph.
-        let mut wanted: BTreeMap<&str, BTreeSet<ShapeNode>> = BTreeMap::new();
-        for link in held.iter().flat_map(|(_, links)| links) {
-            if let Some(name) = &link.glyph {
-                wanted.entry(name.as_str()).or_default().insert((link.shape, link.node));
-            }
-        }
-        // Per glyph that changed: where its linked nodes went; `None` for a removed glyph.
-        let mut changes: BTreeMap<&str, Option<Moves>> = BTreeMap::new();
-        for (&name, nodes) in &wanted {
+        let wanted: BTreeSet<&str> = held.iter().flat_map(|(_, links, _)| links).filter_map(|link| link.glyph.as_deref()).collect();
+        let mut changes: HashMap<&str, Change<'_>> = HashMap::new();
+        for name in wanted {
+            let Some(was) = done.glyph_before(old, name) else { continue };
             let Some(now) = new.glyph(name) else {
-                if done.glyph_before(old, name).is_some() {
-                    changes.insert(name, None);
-                }
+                changes.insert(name, Change::Removed);
                 continue;
             };
-            let Some(was) = done.glyph_before(old, name) else { continue };
             if Arc::ptr_eq(was, now) {
                 continue;
             }
-            let layer = |g: &Glyph| g.layers.iter().position(|l| l.id == master.id);
-            let Some(a) = layer(was).and_then(|i| was.layers.get(i)) else { continue };
-            let Some(b) = layer(now).and_then(|i| now.layers.get(i)) else { continue };
-            let moves = node_moves(&a.shapes, &b.shapes, nodes);
-            if !moves.is_empty() {
-                changes.insert(name, Some(moves));
+            let there = was.layers.iter().find(|layer| layer.id == master.id).zip(now.layers.iter().find(|layer| layer.id == master.id));
+            if let Some((was, now)) = there.filter(|(was, now)| !Kept::is_all(was, now)) {
+                changes.insert(name, Change::Drawn(compare(was, now)));
             }
         }
         if changes.is_empty() {
             continue;
         }
+        let change = |link: &Link| link.glyph.as_deref().and_then(|name| changes.get(name));
         let mut lists = Vec::new();
-        for (holder, links) in &held {
-            let mut out = Vec::with_capacity(links.len());
-            let mut seen = BTreeSet::new();
-            let mut gone: BTreeMap<&str, usize> = BTreeMap::new();
-            let mut changed = false;
-            // One pass over the links, however many glyphs changed.
-            for link in links {
-                let mut link = link.clone();
-                let change = link.glyph.as_deref().and_then(|name| changes.get_key_value(name));
-                let after = match change {
-                    None => None,
-                    Some((_, None)) => Some(None),
-                    Some((_, Some(moves))) => moves.get(&(link.shape, link.node)).copied(),
-                };
-                match (after, change) {
-                    (Some(None), Some((name, _))) => {
-                        *gone.entry(*name).or_default() += 1;
-                        continue;
-                    }
-                    (Some(Some((shape, node))), _) => {
-                        (link.shape, link.node) = (shape, node);
-                        changed = true;
-                    }
-                    _ => {}
-                }
-                if seen.insert(link.clone()) {
-                    out.push(link);
-                }
+        for (holder, links, had) in &held {
+            let found = follow(links, had, |link| match change(link) {
+                None => Went::Nowhere,
+                Some(Change::Removed) => Went::Away,
+                Some(Change::Drawn(kept)) => went(kept, link, LayerSide::Foreground, LayerSide::Foreground),
+            });
+            let Some((links, away)) = found else { continue };
+            let mut gone: BTreeMap<&str, (usize, bool)> = BTreeMap::new();
+            for link in &away {
+                let entry = gone.entry(link.glyph.as_deref().unwrap_or_default()).or_default();
+                *entry = (entry.0 + 1, matches!(change(link), Some(Change::Removed)));
             }
-            for (name, gone) in &gone {
-                let why = if changes.get(name).is_some_and(Option::is_some) { "the node is gone" } else { "the glyph is gone" };
+            for (name, (gone, removed)) in gone {
+                let why = if removed { "the glyph is gone" } else { "the node is gone" };
                 report.removed.push(format!(
                     "glyph `{name}`: {} of {} of master `{}` removed: {why}",
-                    count(*gone),
+                    count(gone),
                     holder.describe(new),
                     new.master_label(master)
                 ));
             }
-            if changed || !gone.is_empty() {
-                lists.push((*holder, out));
-            }
+            lists.push((*holder, links));
         }
         if !lists.is_empty() {
             edits.push((mi, lists));

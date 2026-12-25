@@ -283,11 +283,30 @@ pub fn set_ps_hints(layer: &mut Layer, hints: &[PsHint]) -> Result<(), HintingEr
 }
 
 /// Replaces the stored hints `mine` selects by `new`, at the place of the first of them (at the
-/// end when there is none); the others keep their order. Changes nothing on error.
-pub(crate) fn splice(info: &mut LayerInfo, mine: fn(&Hint) -> bool, new: Vec<Hint>) -> Result<(), HintingError> {
+/// end when there is none); the others keep their order. A hint of `new` that says what one of those did is
+/// that one, and where there are as many as before, so is one at its place: it was edited. Changes nothing on error.
+pub(crate) fn splice(info: &mut LayerInfo, mine: fn(&Hint) -> bool, mut new: Vec<Hint>) -> Result<(), HintingError> {
     let others = info.hints.iter().filter(|h| !mine(h)).count();
     if others + new.len() > MAX_LAYER_HINTS {
         return Err(HintingError::LimitExceeded { what: "hints on a layer", limit: MAX_LAYER_HINTS });
+    }
+    let mut old: Vec<Option<&Hint>> = info.hints.iter().filter(|h| mine(h)).map(Some).collect();
+    let as_many = old.len() == new.len();
+    // Those nothing was done to stand in their order, with some gone or added between them: the search goes on from the last found.
+    let mut from = 0;
+    for hint in &mut new {
+        let there = |(_, old): &(usize, &Option<&Hint>)| old.is_some_and(|old| old == &*hint);
+        let found = old.iter().enumerate().skip(from).find(there).map(|(at, _)| at);
+        let Some(at) = found else { continue };
+        if let Some(old) = old.get_mut(at).and_then(Option::take) {
+            hint.id = old.id;
+            from = at + 1;
+        }
+    }
+    if as_many {
+        for (hint, old) in new.iter_mut().zip(&old).filter(|(hint, _)| hint.id.is_none()) {
+            hint.id = old.map(|old| old.id).unwrap_or_default();
+        }
     }
     let mut out = Vec::with_capacity(others + new.len());
     let mut new = Some(new);

@@ -19,7 +19,7 @@ use crate::{Axis, Font, Instance, Renamed};
 
 mod shapes;
 
-pub use shapes::Kept;
+pub use shapes::{Before, Kept, guides_before, hints_before, master_guides_before};
 
 /// Which axis of its document one is. The default is that of an axis no document has yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

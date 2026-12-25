@@ -877,6 +877,11 @@ impl<'a> Kept<'a> {
         Some((side_of(spot.side), spot.shape, spot.nth))
     }
 
+    /// Whether `side` had a node `node` in its shape `shape`.
+    pub fn was_there(&self, side: LayerSide, shape: usize, node: usize) -> bool {
+        self.was.of_shape((nth(side), shape)).nth(node).is_some()
+    }
+
     /// Where the shape `shape` of `side` is, `None` when it is gone or never was.
     pub fn shape(&self, side: LayerSide, shape: usize) -> Option<(LayerSide, usize)> {
         let (side, shape) = self.shapes.get(nth(side))?.get(shape).copied().flatten()?;
@@ -900,6 +905,42 @@ impl<'a> Kept<'a> {
         let nodes = |a: &Path, b: &Path| a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(a, b)| same(a, b));
         shapes && paths(&was).zip(paths(&now)).all(|(a, b)| a.closed == b.closed && nodes(a, b))
     }
+}
+
+/// Where each hint of a layer's outline and of its background, and the same for guides, was before an edit; `None` for a new one.
+pub type Before = [Vec<Option<(LayerSide, usize)>>; 2];
+
+/// Which hint of `was` each hint of `now` is, by their ids. One without an id is the one at its index where nothing about the list
+/// has changed.
+pub fn hints_before(was: &Layer, now: &Layer) -> Before {
+    before(sides(was).map(|side| side.hints), sides(now).map(|side| side.hints))
+}
+
+/// [`hints_before`] for the guides of a layer.
+pub fn guides_before(was: &Layer, now: &Layer) -> Before {
+    before(sides(was).map(|side| side.guides), sides(now).map(|side| side.guides))
+}
+
+/// [`hints_before`] for the guides of a master.
+pub fn master_guides_before(was: &[Guide], now: &[Guide]) -> Vec<Option<usize>> {
+    let [found, _] = before([was, &[]], [now, &[]]);
+    found.into_iter().map(|there| there.map(|(_, at)| at)).collect()
+}
+
+fn before<T: Marked>(was: Both<&[T]>, now: Both<&[T]>) -> Before {
+    let mut found: Before =
+        stay(now, was, &known(was)).map(|list| list.into_iter().map(|there| there.map(|(side, at)| (side_of(side), at))).collect());
+    for (side, found) in found.iter_mut().enumerate() {
+        let (Some(now), Some(was)) = (now.get(side), was.get(side)) else { continue };
+        if now.iter().any(|one| one.mark().is_none()) && now == was {
+            for (at, (there, one)) in found.iter_mut().zip(*now).enumerate() {
+                if one.mark().is_none() {
+                    *there = Some((side_of(side), at));
+                }
+            }
+        }
+    }
+    found
 }
 
 fn nth(side: LayerSide) -> usize {
