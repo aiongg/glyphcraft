@@ -240,13 +240,50 @@ fn a_value_list_that_cannot_be_read_is_named_before_values_replace_it() {
 }
 
 #[test]
-fn a_value_kept_whole_is_named_before_a_save_in_a_version_without_its_key() {
-    let text = replaced(V3, "name = Regular;\n", "name = Regular;\nstemValues = (\n10,\nodd\n);\n");
-    let mut font = read(&text).unwrap();
-    let named = |font: &Font| info_losses(font).iter().any(|l| l.contains("`stemValues`") && l.contains("does not read"));
-    assert!(!named(&font), "{:?}", info_losses(&font));
-    font.source.glyphs_version = Some(2);
-    assert!(named(&font), "{:?}", info_losses(&font));
+fn a_change_of_version_names_every_value_left_unread() {
+    const LAYER3: &str = "layerId = m01;\nshapes";
+    const LAYER2: &str = "layerId = \"3FB85DAF-C7EF\";\npaths";
+    // (the file's version, text of its fixture, what stands there instead, the name the report gives)
+    let cases = [
+        (3, "metrics = (", "instances = (\n{\nexports = 2;\nname = Odd;\n}\n);\nmetrics = (", "instances"),
+        (3, "metrics = (", "kerningLTR = {\nm01 = {\nA = {\nV = odd;\n};\n};\n};\nmetrics = (", "kerningLTR"),
+        (3, "metrics = (", "kerningRTL = {\nm01 = {\nA = {\nV = odd;\n};\n};\n};\nmetrics = (", "kerningRTL"),
+        (3, "unitsPerEm", "stems = (\nOdd\n);\nunitsPerEm", "stems"),
+        (3, "name = Regular;\n", "name = Regular;\nstemValues = (\n10,\nodd\n);\n", "stemValues"),
+        (3, LAYER3, "attr = {\nsbixSize = odd;\n};\nlayerId = m01;\nshapes", "attr"),
+        (3, LAYER3, "background = odd;\nlayerId = m01;\nshapes", "background"),
+        (3, LAYER3, "backgroundImage = {\nimagePath = a.png;\npos = (10,odd);\n};\nlayerId = m01;\nshapes", "backgroundImage"),
+        (3, "unitsPerEm", "foo = 1;\nunitsPerEm", "foo"),
+        (3, "id = m01;\n", "id = m01;\nfoo = 1;\n", "foo"),
+        (3, "glyphname = A;\n", "glyphname = A;\nfoo = 1;\n", "foo"),
+        (3, "name = top;\n", "name = top;\nfoo = 1;\n", "foo"),
+        (3, "ref = B;\n", "ref = B;\nfoo = 1;\n", "foo"),
+        (2, LAYER2, "guideLines = (\n{\nposition = 5;\n}\n);\nlayerId = \"3FB85DAF-C7EF\";\npaths", "guideLines"),
+        (2, LAYER2, "background = odd;\nlayerId = \"3FB85DAF-C7EF\";\npaths", "background"),
+        (2, LAYER2, "backgroundImage = {\nimagePath = a.png;\ntransform = odd;\n};\nlayerId = \"3FB85DAF-C7EF\";\npaths", "backgroundImage"),
+        (2, "\"{810, 12}\",\n", "\"{810, 12}\",\nodd,\n", "alignmentZones"),
+        (2, "weightValue = 180;\n", "weightValue = odd;\n", "weightValue"),
+        (2, "familyName = Old;\n", "customParameters = (\n{\nname = Axes;\nvalue = odd;\n}\n);\nfamilyName = Old;\n", "Axes"),
+        (2, "glyphname = A;\n", "glyphname = A;\nfoo = 1;\n", "foo"),
+    ];
+    for (from, find, instead, name) in cases {
+        let text = replaced(if from == 2 { V2 } else { V3 }, find, instead);
+        for to in [2, 3] {
+            let mut font = read(&text).unwrap();
+            font.source.glyphs_version = Some(to);
+            let mut report = convert(&mut font, from);
+            report.extend(info_losses(&font));
+            let named = report.iter().filter(|l| l.contains(&format!("`{name}`"))).count();
+            assert_eq!(named, usize::from(from != to), "{instead} from {from} to {to}: {report:?}");
+        }
+    }
+    // A file the app read whole has nothing to name, however it spells its values.
+    for (from, to, text) in [(2, 3, V2), (3, 2, V3)] {
+        let mut font = read(text).unwrap();
+        font.source.glyphs_version = Some(to);
+        let report = convert(&mut font, from);
+        assert!(report.is_empty(), "from {from} to {to}: {report:?}");
+    }
 }
 
 #[test]

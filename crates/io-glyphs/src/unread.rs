@@ -14,8 +14,9 @@
 //! The format versions have some lists under different keys, and version 2 has no place for others
 //! ([`key_in`]): [`for_version`] moves the kept parts, or leaves them out.
 //!
-//! [`warn`] names on opening everything in this table that the reader kept, and [`losses`] before a
-//! save what that save leaves out or replaces. A list with an unread item also keeps its layout
+//! [`warn`] names on opening everything in this table that the reader kept, [`losses`] before a save
+//! what that save leaves out or replaces, and [`not_read`], when the format version changes, everything
+//! the file had that no field holds. A list with an unread item also keeps its layout
 //! ([`crate::LAYOUT_KEY`]), so a file saved without an edit of the list has it as it was.
 
 use std::borrow::Cow;
@@ -23,8 +24,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, Extra, Family, Font, Instance, Layer, Master, NumberDef, StemDef};
+use glyphcraft_model::{Axis, Extra, Family, Font, GlyphTable, Instance, Layer, Master, NumberDef, StemDef};
 use glyphcraft_plist::{Dict, Layout, Num, Str, Value};
+use serde_json::{Map, Value as Json};
 
 use crate::lenient::MAX_WARNINGS;
 use crate::{int, keep_layout, list, take};
@@ -163,20 +165,6 @@ fn key_in(key: &str, of_font: bool, version: u32) -> Option<&str> {
         "properties" if v2 && of_font => None,
         "guideLines" if !v2 => None,
         _ => Some(key),
-    }
-}
-
-/// Whether `version` reads a value kept whole under `key`, where another version reads that key.
-/// `of_font_or_master`: of the font or a master, which in version 2 have no `properties`.
-fn reads(key: &str, of_font_or_master: bool, version: u32) -> bool {
-    let v2 = version == 2;
-    match key {
-        "horizontalStems" | "verticalStems" | "guideLines" | "Name" | "Tag" | "Hidden" | "kerning" | "vertKerning" => v2,
-        "axes" | "stems" | "numbers" | "axesValues" | "metricValues" | "stemValues" | "numberValues" | "guides" | "attr" | "partSelection"
-        | "tags" | "name" | "tag" | "hidden" | "kerningLTR" | "kerningRTL" | "kerningVertical" => !v2,
-        "properties" => !(v2 && of_font_or_master),
-        KERNING_CONTEXT => version >= 4,
-        _ => true,
     }
 }
 
@@ -580,16 +568,6 @@ pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
     let mut more = 0usize;
     let mut add = |line: String| if out.len() < MAX_WARNINGS { out.push(line) } else { more = more.saturating_add(1) };
     let counts = definitions(font);
-    // What stays whole under a key the file's version reads and the written one does not.
-    let from = font.source.glyphs_version.unwrap_or(3);
-    each(font, from, &mut |place, extra, keys| {
-        let of_font_or_master = matches!(place, Place::Font | Place::Master(_));
-        for (key, _) in keys {
-            if !reads(key, of_font_or_master, version) && extra.get(Family::Glyphs, key).is_some_and(says_something) {
-                add(format!("{place}: `{key}` as the file had it, which could not be read and which format version {version} does not read"));
-            }
-        }
-    });
     each(font, version, &mut |place, extra, keys| {
         let of_font = matches!(place, Place::Font);
         for (key, _) in parts(extra).filter(|(key, _)| key_in(key, of_font, version).is_none()) {
@@ -634,4 +612,147 @@ pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
         out.push(format!("{more} more values the file had that could not be read"));
     }
     out
+}
+
+// ── a change of format version ─────────────────────────────────────────────────────────────────
+
+/// One line for each value the file had that no field holds, when a document of version `from` is
+/// written as version `to`: what could not be read, and keys this app does not know. Nothing says how
+/// `to` reads such a value, so each is named. Those `to` has no place for are [`losses`]'s.
+///
+/// The values are found in the document's saved form, where every object holds them the same way, so
+/// that no kind of object is left out.
+pub(crate) fn not_read(font: &Font, from: u32, to: u32) -> Vec<String> {
+    if from == to {
+        return Vec::new();
+    }
+    let mut found = NotRead { font, from, to, v2_keys: crate::taken_v2_keys(&font.extra), out: Vec::new(), more: 0 };
+    // The glyphs one at a time: the saved form of a large font is large.
+    let mut rest = font.clone();
+    rest.glyphs = GlyphTable::default();
+    rest.files = Default::default();
+    rest.bitmap_strikes = Default::default();
+    found.document("font", "the font", serde_json::to_value(&rest));
+    for g in font.glyphs.iter() {
+        found.document("glyph", &format!("glyph `{}`", g.name), serde_json::to_value(g));
+    }
+    for (list, i, kept) in stand_ins(font) {
+        if kept && (to != 2 || list == "axes") {
+            found.name("the font", &format!("number {} in the list `{list}`", i.saturating_add(1)));
+        }
+    }
+    if from == 2 && crate::v2::has_unread_axes(font) {
+        found.name("the font", "the custom parameter `Axes`");
+    }
+    if found.more > 0 {
+        found.out.push(format!("{} more values of the version {from} file, kept unread, which version {to} may not read", found.more));
+    }
+    found.out
+}
+
+/// The walk of [`not_read`]. An `owner` is the key an object stands under in the saved document.
+struct NotRead<'a> {
+    font: &'a Font,
+    from: u32,
+    to: u32,
+    /// The version 2 names a version 3 or 4 file holds, which the reader took.
+    v2_keys: Vec<String>,
+    out: Vec<String>,
+    more: usize,
+}
+
+impl NotRead<'_> {
+    fn name(&mut self, place: &str, what: &str) {
+        if self.out.len() < MAX_WARNINGS {
+            self.out.push(format!("{place}: {what} of the version {} file, kept unread, which version {} may not read", self.from, self.to));
+        } else {
+            self.more = self.more.saturating_add(1);
+        }
+    }
+
+    fn document(&mut self, owner: &str, place: &str, saved: serde_json::Result<Json>) {
+        match saved {
+            Ok(saved) => self.walk(owner, place, &saved),
+            Err(_) => self.out.push(format!("{place}: what was kept unread of it could not be listed for version {}", self.to)),
+        }
+    }
+
+    fn walk(&mut self, owner: &str, place: &str, saved: &Json) {
+        match saved {
+            Json::Array(items) => {
+                for item in items {
+                    let named = item_place(owner, place, item);
+                    self.walk(owner, named.as_deref().unwrap_or(place), item);
+                }
+            }
+            Json::Object(object) => {
+                for (key, child) in object {
+                    if key == "extra"
+                        && let Ok(extra) = serde_json::from_value::<Extra>(child.clone())
+                    {
+                        self.entries(owner, place, object, &extra);
+                    } else if key == "background" {
+                        self.walk(key, &format!("{place}, the background"), child);
+                    } else {
+                        self.walk(key, place, child);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn entries(&mut self, owner: &str, place: &str, object: &Map<String, Json>, extra: &Extra) {
+        for e in extra.of(Family::Glyphs) {
+            let key = e.key.as_str();
+            // Stand-ins are named by their place in their list.
+            if key == ITEM || !says_something(&e.value) {
+                continue;
+            }
+            if let Some(list) = key.strip_prefix(UNREAD_KEY) {
+                // A count of definitions is ours; a part without a place is [`losses`]'s.
+                if e.value.as_dict().is_some() && key_in(list, owner == "font", self.to).is_some() {
+                    self.name(place, &format!("items of `{list}`"));
+                }
+            } else if !self.spells(owner, key, &e.value, object) {
+                self.name(place, &format!("`{key}`"));
+            }
+        }
+    }
+
+    /// Whether an entry only spells a value a field holds, which a writer puts in its own form.
+    fn spells(&self, owner: &str, key: &str, value: &Value, object: &Map<String, Json>) -> bool {
+        let text = value.as_str().is_some();
+        let braced = |n| value.as_str().is_some_and(|s| crate::v2::braced_numbers(s, n).is_some());
+        let number = value.as_num().is_some();
+        match (owner, key) {
+            ("font", ".appVersion") => true,
+            ("font", "kerning") => self.font.source.glyphs_v2_kerning,
+            ("font", _) => self.v2_keys.iter().any(|k| k == key),
+            ("glyph", "unicode") => object.get("unicodes").and_then(Json::as_array).is_some_and(|u| !u.is_empty()),
+            ("component", "transform") => braced(6),
+            ("anchors", "position") => braced(2),
+            ("masters" | "instances", "name") => text,
+            ("masters", "visible") => crate::is_zero(value),
+            ("masters", _) => number && (crate::v2::MASTER_SLOTS.contains(&key) || crate::v2::metric_keys().any(|k| k == key)),
+            ("instances", "active" | "exports") => crate::is_one(value) || crate::is_zero(value),
+            ("instances", _) => number && crate::v2::INSTANCE_SLOTS.contains(&key),
+            ("params" | "properties" | "localized", "name" | "value" | "key" | "language") => text,
+            _ => false,
+        }
+    }
+}
+
+/// `place` with the item of the list `owner` named, for the lists whose items have names.
+fn item_place(owner: &str, place: &str, item: &Json) -> Option<String> {
+    let (what, field) = match owner {
+        "masters" => ("master", "name"),
+        "instances" => ("instance", "name"),
+        "layers" => ("layer", "id"),
+        "axes" => ("axis", "name"),
+        "anchors" => ("anchor", "name"),
+        _ => return None,
+    };
+    let name = item.get(field)?.as_str()?;
+    Some(format!("{place}, {what} `{name}`"))
 }
