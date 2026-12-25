@@ -260,7 +260,7 @@ impl FeaturesPlace {
         if let Some(index) = choose
             && let Some(row) = list.get(index)
         {
-            self.choose(&[key_of(row, index)], cx);
+            self.show_entries(&[key_of(row, index)], cx);
             // A feature without rules is there to get its first one.
             let bare = cx.view.doc.font.features.features.get(index).is_some_and(|e| !e.automatic && e.code.trim().is_empty());
             if added && bare && self.rules.draft.is_none() {
@@ -269,6 +269,7 @@ impl FeaturesPlace {
         }
         if first
             && list.is_empty()
+            && self.rules.draft.as_ref().is_none_or(|draft| draft.change.is_none())
             && self.files.known == Known::All
             && let Some(tag) = self.files.list.first().map(|filed| filed.tag.clone())
         {

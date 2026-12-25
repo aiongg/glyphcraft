@@ -150,8 +150,9 @@ impl Rules {
             self.next = None;
             self.refused = None;
             self.caret = None;
-            // A new rule goes with one to the next feature; one that is changed stays where it is.
-            self.draft.take_if(|d| d.change.is_some() || entry.kind != EntryKind::Feature);
+            // A new rule goes with one to the next feature. A change stays: a pick of another feature leaves it
+            // ([`Rules::leave_for`]), another font in front or an undo does not.
+            self.draft.take_if(|d| d.change.is_none() && entry.kind != EntryKind::Feature);
         }
         if let Some(draft) = self.draft.as_mut().filter(|d| d.change.is_none()) {
             draft.takes_over = automatic;
@@ -182,6 +183,13 @@ impl Rules {
         }
     }
 
+    /// Leaves a rule that is being changed, as one picks the entry `key`.
+    pub fn leave_for(&mut self, key: &EntryKey) {
+        if self.of.as_ref() != Some(key) && self.draft.as_ref().is_some_and(|draft| draft.change.is_some()) {
+            self.cancel();
+        }
+    }
+
     /// Brings a rule that is being changed to the rule as the font has it now. While the font in front has no rule at its
     /// id, or is another one, what was typed stays and is not to be kept.
     fn follow(&mut self, cx: &mut PlaceCx<'_>) {
@@ -192,8 +200,8 @@ impl Rules {
             return;
         }
         let id = change.id.clone();
-        let rule = self.book.find(cx, true, |r| r.id == id).and_then(|(_, rule)| book::whole(cx, &rule));
-        let now = rule.and_then(|rule| Draft::of(&cx.view.doc, &rule));
+        // Looked for in the whole font: the entry that shows can be another. A rule one changes is in no included file.
+        let now = book::by_id(cx, &id, false).and_then(|rule| Draft::of(&cx.view.doc, &rule));
         let Some(draft) = &mut self.draft else { return };
         match now {
             Some(now) => draft.follow(now),

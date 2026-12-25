@@ -292,6 +292,14 @@ impl FeaturesPlace {
 
     /// Chooses `keys` and scrolls to the last of them, which shows.
     pub(super) fn choose(&mut self, keys: &[EntryKey], cx: &mut PlaceCx<'_>) {
+        if let Some(key) = keys.last() {
+            self.rules.leave_for(key);
+        }
+        self.show_entries(keys, cx);
+    }
+
+    /// Shows the entries `keys`, with no pick of the person: a rule that is changed stays.
+    pub(super) fn show_entries(&mut self, keys: &[EntryKey], cx: &mut PlaceCx<'_>) {
         self.leave_file(cx);
         self.files.chosen = None;
         self.pane.reveal = keys.last().cloned();

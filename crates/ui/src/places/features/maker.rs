@@ -247,7 +247,9 @@ impl Rules {
 
     /// Keeps the rule, when nothing is missing; whether there was one to keep.
     pub fn keep(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        let Some(want) = self.draft.as_ref().and(self.want.as_ref()) else { return false };
+        // Only as it was tried with the font as it is: the rule's editor may not have shown since.
+        let now = (cx.view.doc.id, cx.view.doc.revision, cx.view.doc.includes);
+        let Some(want) = self.want.as_ref().filter(|want| self.draft.is_some() && want.doc == now) else { return false };
         cx.ask("rule kept", want.command, want.params.clone());
         true
     }

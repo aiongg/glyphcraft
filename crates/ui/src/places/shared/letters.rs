@@ -601,7 +601,7 @@ mod tests {
     /// The rows are made anew when a letter takes other room and for nothing else that changes a letter.
     #[test]
     fn other_room_is_seen_and_another_drawing_is_not() {
-        let mut font = Font::new("Widths");
+        let font = Font::new("Widths");
         let start = font.masters.first().map(|m| m.id.clone()).unwrap();
         let old = Arc::new(font);
         let (mut colored, mut wider, mut much_wider) = ((*old).clone(), (*old).clone(), (*old).clone());
