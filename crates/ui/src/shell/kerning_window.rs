@@ -25,7 +25,8 @@ use std::sync::Arc;
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_model::MAX_NAME_LEN;
-use glyphcraft_textlayout::{Direction, Item};
+use glyphcraft_textlayout::{Direction, Item, Text};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
@@ -426,7 +427,7 @@ fn batch(app: &mut GlyphCraftApp, kind: Batch, p: &Map<String, Value>) -> Result
 /// The master whose kerning the window lists, whether it shows or not.
 pub fn listed_master(app: &GlyphCraftApp) -> Option<String> {
     let font = app.session.font().ok()?;
-    crate::shell::masters::current_master(font, &app.view.layers).map(|m| m.id.clone())
+    crate::shell::masters::current_master(font, app.view.tab()).map(|m| m.id.clone())
 }
 
 /// Whether the Kerning window shows.
@@ -672,7 +673,7 @@ fn row_arg(app: &GlyphCraftApp, p: &Map<String, Value>) -> Result<(String, Strin
 fn make_exception(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
     let (left, right) = row_arg(app, p)?;
     let direction = crate::app::models::kerning_window::direction(&app.view);
-    let text = &app.view.text;
+    let text = &app.view.tab().text;
     let at_cursor = text.edited_index().and_then(|i| Some((text.item_glyph(i.checked_sub(1)?)?.to_string(), text.item_glyph(i)?.to_string())));
     let mut params = Map::new();
     params.insert("left".into(), json!(left));
@@ -714,20 +715,19 @@ fn show_all(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Strin
         }
         items.extend(line.iter().map(|name| crate::canvas::text::commands::glyph_item(font, name)));
     }
-    let mut next = app.view.text.clone();
+    let mut next = Text::clone(&app.view.tab().text);
     let range = match next.edited_index() {
-        _ if opened => 0..next.text.len(),
+        _ if opened => 0..next.len(),
         Some(i) if i > 0 && next.item_glyph(i - 1).is_some() => i - 1..i + 1,
         _ => {
-            let c = next.text.cursor();
+            let c = next.cursor();
             c..c
         }
     };
     let start = range.start;
-    next.text.replace(range, items).map_err(|e| e.to_string())?;
-    next.text.set_cursor(start + 1);
-    app.view.text = next;
-    crate::canvas::text::follow(app);
+    next.replace(range, items).map_err(|e| e.to_string())?;
+    next.set_cursor(start + 1);
+    app.tab(TabAct::Text { text: next, goes: true });
     Ok(())
 }
 

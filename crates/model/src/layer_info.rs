@@ -8,7 +8,7 @@
 
 use std::sync::LazyLock;
 
-use glyphcraft_plist::Value;
+use glyphcraft_plist::{Num, Value};
 use serde::{Deserialize, Serialize};
 
 use crate::rare::{Rare, RareDefault};
@@ -161,6 +161,15 @@ impl Hint {
     /// The hint's kind (`Stem`, `TTStem`, `Corner`…), when the stored value names one.
     pub fn kind(&self) -> Option<&str> {
         self.value.as_dict()?.get("type")?.as_str()
+    }
+
+    /// Whether it is a PostScript hint, by its type alone: a stem or a ghost, by its name in any case or by its number.
+    pub fn is_postscript(&self) -> bool {
+        match self.value.as_dict().and_then(|entries| entries.get("type")) {
+            Some(Value::String(name)) => ["Stem", "TopGhost", "BottomGhost"].iter().any(|one| name.as_str().eq_ignore_ascii_case(one)),
+            Some(Value::Number(number)) => matches!(number.value(), Num::Int(-1..=1)),
+            _ => false,
+        }
     }
 }
 

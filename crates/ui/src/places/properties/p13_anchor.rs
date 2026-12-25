@@ -118,7 +118,7 @@ impl Form {
         let Some(hand) = Hand::of(Some(canvas), cx) else { return };
         let there = |name: &str| hand.layer().is_some_and(|layer| layer.parts(hand.side).anchor(name).is_some());
         if let Some((_, name)) = self.renamed.take_if(|(_, name)| there(name)) {
-            cx.old_window().tools.selection = Selection::from_items([Item::Anchor(name)]);
+            cx.old_window().select(Selection::from_items([Item::Anchor(name)]));
             return;
         }
         // Something else is selected by now.

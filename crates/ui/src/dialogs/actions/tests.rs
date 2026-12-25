@@ -8,6 +8,7 @@ use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_model::Font;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::{GlyphScope, actions, matching, names_param};
@@ -54,7 +55,7 @@ fn app_with_outlines() -> GlyphCraftApp {
             }
         }
     }
-    app.view.font_view.selected = vec!["A".into(), "B".into()];
+    app.tab(TabAct::Cells { selected: vec!["A".into(), "B".into()], anchor: None });
     app
 }
 
@@ -218,7 +219,7 @@ fn dialog_actions_scopes_give_their_glyphs_and_layers() {
     let r = exec(&mut app, json!({"scope": "category", "category": "letter"}));
     let letters = r["glyphs"].as_u64().unwrap();
     assert!(letters >= 2 && letters < app.session.font().unwrap().glyphs.len() as u64, "{r}");
-    app.view.glyph = Some("B".into());
+    app.tab(TabAct::Glyph("B".into()));
     let r = exec(&mut app, json!({"scope": "glyph"}));
     assert_eq!(r["glyphs"], 1);
 
@@ -270,7 +271,7 @@ fn dialog_actions_window_draws_with_the_preview() {
     let mut t = crate::testing::TestApp::new();
     let master = t.app.session.font().unwrap().masters[0].id.clone();
     t.app.session.execute("path.addRectangle", &json!({"glyph": "A", "layer": master, "x": 100, "y": 100, "width": 200, "height": 200})).unwrap();
-    t.app.view.font_view.selected = vec!["A".into()];
+    t.app.tab(TabAct::Cells { selected: vec!["A".into()], anchor: None });
     t.ok(
         "engine.execute",
         json!({"command": "dialog.actions", "params": {"command": "filter.roundCorners", "set": {"radius": 30}, "preview": true}}),

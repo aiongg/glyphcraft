@@ -264,7 +264,7 @@ fn strike_band(strike: &BitmapStrike) -> (i32, i32) {
 
 pub fn project(model: &mut Tracked<FontViewModel>, cache: &mut OutlineCache, files: &mut color::ColorFiles, cx: &mut ProjectCx<'_>) {
     let state = &cx.view.font_view;
-    let shows = cx.view.tabs.font_view_shows();
+    let shows = cx.view.tabs().font_view_shows();
     let Ok(font) = cx.session.font().cloned() else {
         super::set(model, FontViewModel::default());
         return;
@@ -274,7 +274,7 @@ pub fn project(model: &mut Tracked<FontViewModel>, cache: &mut OutlineCache, fil
         return;
     }
     // Font View draws the current master (`fontView.cell.followsMaster`), not the layer the Layers panel picked.
-    let master = crate::shell::masters::current_master(&font, &cx.view.layers).map(|m| m.id.clone()).unwrap_or_default();
+    let master = crate::shell::masters::current_master(&font, cx.view.tab()).map(|m| m.id.clone()).unwrap_or_default();
     let display_value = cx.session.settings().get_bool("appearance.displayUnicodeValue").unwrap_or(false);
     let out_of_sync = if state.mode == ViewMode::Grid { cell_marks::out_of_sync(cx.session, &font) } else { HashSet::new() };
     let props = Props::of(cx);
@@ -360,7 +360,7 @@ pub fn project(model: &mut Tracked<FontViewModel>, cache: &mut OutlineCache, fil
         };
         sort_rows(&mut visible, sort, key);
     }
-    let selected: Vec<usize> = state.selected.iter().filter_map(|n| index.get(n.as_str()).copied()).collect();
+    let selected: Vec<usize> = cx.view.tabs().selected().iter().filter_map(|n| index.get(n.as_str()).copied()).collect();
     let hidden = if visible.len() == rows.len() || selected.is_empty() {
         0
     } else {

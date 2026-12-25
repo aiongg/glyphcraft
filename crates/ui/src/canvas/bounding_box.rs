@@ -69,11 +69,11 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     let key = MarksKey {
         doc: app.session.active().map(|d| (d.id, d.revision)),
         target,
-        selection: app.tools.selection.clone(),
-        focus: app.tools.focus.clone(),
+        selection: app.view.selected().selection.clone(),
+        focus: app.view.selected().focus.clone(),
         tool: app.tools.toolbox.base_id(),
         boxed: app.view.display.bounding_box,
-        image: app.tools.image,
+        image: app.view.selected().image,
         transform: app.view.palette.transform.clone(),
         interaction: app.session.interaction().is_some(),
     };
@@ -86,7 +86,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
 }
 
 fn marks(app: &mut GlyphCraftApp, key: &MarksKey) -> Marks {
-    crate::canvas::smart::update(&mut app.tools.smart, &app.session, &app.view, &app.tools.selection);
+    crate::canvas::smart::update(&mut app.tools.smart, &app.session, &app.view, &app.view.selected().selection);
     let mut out = Marks { handles: app.tools.smart.handles.iter().map(|h| h.at).collect(), ..Marks::default() };
     let freehand = matches!(key.tool, "rotate" | "scale");
     let boxed = key.boxed && key.tool == "select" && !key.image && (key.selection.len() > 1 || !key.selection.shapes.is_empty());
@@ -96,7 +96,7 @@ fn marks(app: &mut GlyphCraftApp, key: &MarksKey) -> Marks {
     let data = app.session.glyph_data().ok();
     if (boxed || marked)
         && let Ok(font) = app.session.font()
-        && let Some(scene) = scene(font, data.as_deref(), &app.view, app.tools.focus.as_ref())
+        && let Some(scene) = scene(font, data.as_deref(), &app.view, app.view.selected().focus.as_ref())
     {
         if boxed {
             out.frame = shown_box(&scene, &key.selection);

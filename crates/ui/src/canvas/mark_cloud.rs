@@ -130,7 +130,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
 
 /// What to show a cloud for; `None` for no cloud.
 fn key(app: &GlyphCraftApp) -> Option<Key> {
-    let anchors: Vec<String> = app.tools.selection.anchors.iter().filter(|a| !a.starts_with('_')).take(MAX_ANCHORS).cloned().collect();
+    let anchors: Vec<String> = app.view.selected().selection.anchors.iter().filter(|a| !a.starts_with('_')).take(MAX_ANCHORS).cloned().collect();
     let one = app.places.is_some() && !app.session.view_switches().mark_cloud;
     let off = match app.places {
         Some(_) => one && app.session.interaction().is_some(),
@@ -161,11 +161,11 @@ fn parts(app: &GlyphCraftApp, key: &Key, cache: &mut CloudCache) -> Option<Vec<C
     }
     let mut items: Vec<(Option<usize>, &str, &str)> = vec![(None, key.target.glyph.as_str(), key.target.layer.as_str())];
     if key.text.is_some() {
-        let text = &app.view.text;
+        let text = &app.view.tab().text;
         let edited = text.edited_index();
-        let others = (0..text.text.len()).filter(|i| Some(*i) != edited).filter_map(|i| {
+        let others = (0..text.len()).filter(|i| Some(*i) != edited).filter_map(|i| {
             let name = text.item_glyph(i)?;
-            Some((Some(i), name, text.text.layer_of(i, name).unwrap_or(master.as_str())))
+            Some((Some(i), name, text.layer_of(i, name).unwrap_or(master.as_str())))
         });
         items.extend(others.take(MAX_ITEMS));
     }

@@ -508,7 +508,7 @@ pub fn shown_master(font: &Font, view: &ViewState) -> Option<String> {
     {
         return Some(entry.master);
     }
-    super::masters::current_master(font, &view.layers).map(|m| m.id.clone())
+    super::masters::current_master(font, view.tab()).map(|m| m.id.clone())
 }
 
 /// After a command changed `old` into `new`: a chosen style whose name is gone goes on with the style that draws its

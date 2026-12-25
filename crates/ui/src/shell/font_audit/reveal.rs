@@ -89,7 +89,6 @@ fn reveal_glyph(app: &mut GlyphCraftApp, index: usize, item: &Item, glyph: &str)
         run(app, "document.activate", json!({"index": index}))?;
         // The tabs of that font show before anything is opened in them.
         crate::shell::tabs::follow_document(app);
-        crate::canvas::text::sync_layer(app);
     }
     let font = app.session.font().map_err(|e| e.to_string())?;
     let g = font.glyph(glyph).ok_or_else(|| format!("the font has no glyph `{}` any more", quoted(glyph)))?;

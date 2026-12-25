@@ -197,7 +197,7 @@ pub fn current(app: &GlyphCraftApp) -> Option<(Target, ImageGeom, bool)> {
 
 /// Whether the edited side's image is selected: shown, unlocked and chosen.
 pub fn is_selected(app: &GlyphCraftApp) -> bool {
-    app.tools.image && current(app).is_some_and(|(_, geom, on)| on && !geom.locked)
+    app.view.selected().image && current(app).is_some_and(|(_, geom, on)| on && !geom.locked)
 }
 
 /// The targets of the selected image's commands, while one is selected.
@@ -210,8 +210,10 @@ pub fn selected_targets(app: &GlyphCraftApp) -> Option<Map<String, Value>> {
 
 /// Selects the edited side's image and nothing else.
 pub fn select(app: &mut GlyphCraftApp) {
-    app.tools.image = true;
-    app.tools.selection = Selection::new();
+    app.edit_selected(|selected| {
+        selected.selection = Selection::new();
+        selected.image = true;
+    });
     app.tools.refresh();
 }
 
@@ -220,8 +222,8 @@ pub fn select(app: &mut GlyphCraftApp) {
 pub fn refresh(app: &mut GlyphCraftApp) {
     app.images.files.follow(app.session.active().map(|d| d.id));
     app.images.files.collect();
-    let keep = app.tools.image && app.tools.selection.is_empty() && current(app).is_some_and(|(_, geom, on)| on && !geom.locked);
-    if app.tools.image && !keep {
+    let keep = app.view.selected().image && app.view.selected().selection.is_empty() && current(app).is_some_and(|(_, geom, on)| on && !geom.locked);
+    if app.view.selected().image && !keep {
         app.tools.drop_image();
     }
     let painted = painted(app);
@@ -279,7 +281,7 @@ fn painted(app: &mut GlyphCraftApp) -> ImagePaint {
         let loaded = image.path.as_deref().map(|p| app.images.files.get(&assets, p, Some(&*app.host), app.window.as_ref()));
         placed.push(PlacedImage::new(image, loaded.as_ref()));
     }
-    let selected = app.tools.image.then(|| side_image(layer, target.side)).flatten().map(|image| {
+    let selected = app.view.selected().image.then(|| side_image(layer, target.side)).flatten().map(|image| {
         let size = image.path.as_deref().and_then(|p| app.images.files.peek(p)).and_then(Loaded::size).map(|[w, h]| (f64::from(w), f64::from(h)));
         ImageGeom::new(image, size)
     });
@@ -411,7 +413,7 @@ fn press(app: &mut GlyphCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
     }
     apply::sync(app);
     let Some((target, geom, on)) = current(app) else {
-        app.tools.image = false;
+        app.select_image(false);
         return None;
     };
     let view = apply::tools_view(&apply::camera(app));
@@ -431,19 +433,19 @@ fn press(app: &mut GlyphCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
             // The layer's own objects lie above the image.
             let object = {
                 let font = app.session.font().ok()?;
-                let mut scene = tools::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref())?;
+                let mut scene = tools::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.view.selected().focus.as_ref())?;
                 tools::hide_handles(&mut scene, app);
                 hit_test(&scene, &view, ev.pos, tolerance).is_some()
             };
             if object || !geom.contains(ev.pos) {
-                app.tools.image = false;
+                app.select_image(false);
                 return None;
             }
             select(app);
             start(app, DragKind::Move, ev.pos, geom, target);
             Some(Vec::new())
         }
-        "rotate" | "scale" if selected && app.tools.selection.is_empty() => {
+        "rotate" | "scale" if selected && app.view.selected().selection.is_empty() => {
             let kind = if tool == "rotate" { DragKind::Rotate } else { DragKind::Scale };
             start(app, kind, ev.pos, geom, target);
             Some(Vec::new())

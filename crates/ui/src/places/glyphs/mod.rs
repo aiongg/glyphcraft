@@ -43,6 +43,7 @@ use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Sense, Ui, pos2};
 use glyphcraft_engine::font_changes::FontChange;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use self::add::Source;
@@ -453,10 +454,8 @@ impl Glyphs {
         let font = Arc::clone(&cx.view.doc.font);
         let real: Vec<String> = self.picked.iter().filter(|n| font.glyph(n).is_some()).map(|n| n.to_string()).collect();
         let app = cx.old_window();
-        if app.view.font_view.selected != real {
-            app.view.font_view.anchor = real.last().cloned();
-            app.view.font_view.selected.clone_from(&real);
-            app.view_changed();
+        if app.view.tabs().selected() != real {
+            app.tab(TabAct::Cells { anchor: real.last().cloned(), selected: real.clone() });
         }
         self.told = real;
     }
@@ -667,8 +666,8 @@ impl Glyphs {
         }
         let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
         let app = cx.old_window();
-        if !app.view.tabs.font_view_shows() {
-            let opened = app.view.glyph.clone().filter(|_| self.showed);
+        if !app.view.tabs().font_view_shows() {
+            let opened = app.view.tab().glyph.clone().filter(|_| self.showed);
             self.showed = false;
             if let Some(glyph) = opened {
                 self.open_letters(&[glyph.into()], cx);
@@ -710,7 +709,7 @@ impl Glyphs {
         if self.doc.replace(id) == Some(id) {
             return;
         }
-        self.told.clone_from(&cx.old_window().view.font_view.selected);
+        self.told = cx.old_window().view.tabs().selected().to_vec();
         self.showed = false;
         self.held = "".into();
         self.lead = "".into();
@@ -828,7 +827,7 @@ impl Glyphs {
             // Other letters show, or stand in another order.
             self.lead_at = at;
         }
-        let selected = cx.old_window().view.font_view.selected.clone();
+        let selected = cx.old_window().view.tabs().selected().to_vec();
         if selected == self.told {
             return;
         }
@@ -1643,10 +1642,10 @@ impl Place for Glyphs {
 
 /// Puts Font View in front in the old window, at the master `master`: commands of the menus act on what is chosen there.
 pub(super) fn take_menus(app: &mut GlyphCraftApp, master: Option<&str>) {
-    if !app.view.tabs.font_view_shows() {
+    if !app.view.tabs().font_view_shows() {
         crate::shell::tabs::show(app, None);
     }
-    if master.is_some() && app.view.layers.master.as_deref() != master {
+    if master.is_some() && app.view.tab().master.as_deref() != master {
         if let Err(error) = crate::shell::masters::select_master(app, &json!({ "master": master })) {
             log::warn!("{error}");
         }

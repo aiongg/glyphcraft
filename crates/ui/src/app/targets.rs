@@ -55,24 +55,24 @@ pub(crate) enum Acting {
 /// What fired commands act on now.
 pub(crate) fn acting(app: &GlyphCraftApp) -> Acting {
     let view = &app.view;
-    if view.tabs.font_view_shows() {
-        return if view.font_view.selected.is_empty() { Acting::Nothing } else { Acting::FontView };
+    if view.tabs().font_view_shows() {
+        return if view.tabs().selected().is_empty() { Acting::Nothing } else { Acting::FontView };
     }
-    // `view.glyph` may name a glyph the font no longer has; the canvas then draws the font's first.
-    let shown = view.glyph.as_deref().zip(app.session.font().ok()).is_some_and(|(name, font)| font.glyph(name).is_some());
+    // The tab may name a glyph the font no longer has; the canvas then draws the font's first.
+    let shown = view.tab().glyph.as_deref().zip(app.session.font().ok()).is_some_and(|(name, font)| font.glyph(name).is_some());
     if shown { Acting::EditView } else { Acting::Nothing }
 }
 
 /// The glyphs fired commands act on when those are more than the edited glyph: Font View's selection, or the text
 /// selection. Empty otherwise.
 pub(crate) fn chosen_glyphs(font: &glyphcraft_engine::model::Font, view: &ViewState) -> Vec<GlyphLayers> {
-    if view.tabs.font_view_shows() { font_view_selection(font, view) } else { text_selection(font, view) }
+    if view.tabs().font_view_shows() { font_view_selection(font, view) } else { text_selection(font, view) }
 }
 
 /// Font View's selected glyphs, in the current master.
 fn font_view_selection(font: &glyphcraft_engine::model::Font, view: &ViewState) -> Vec<GlyphLayers> {
-    let Some(master) = masters::current_master(font, &view.layers) else { return Vec::new() };
-    let glyphs: Vec<String> = view.font_view.selected.iter().filter(|n| font.glyph(n).is_some()).take(MAX_BATCH_GLYPHS).cloned().collect();
+    let Some(master) = masters::current_master(font, view.tab()) else { return Vec::new() };
+    let glyphs: Vec<String> = view.tabs().selected().iter().filter(|n| font.glyph(n).is_some()).take(MAX_BATCH_GLYPHS).cloned().collect();
     if glyphs.is_empty() {
         return Vec::new();
     }
@@ -82,16 +82,17 @@ fn font_view_selection(font: &glyphcraft_engine::model::Font, view: &ViewState) 
 /// The glyphs of the text selection while text mode shows it, grouped by the layer their items show, both in text order.
 /// Empty with only a cursor, outside text mode, and while the canvas shows a glyph that is not the text's.
 pub(crate) fn text_selection(font: &glyphcraft_engine::model::Font, view: &ViewState) -> Vec<GlyphLayers> {
-    if !text::text_mode(view) || view.tabs.font_view_shows() || !text::shows_text(font, view) {
+    if !text::text_mode(view) || view.tabs().font_view_shows() || !text::shows_text(font, view) {
         return Vec::new();
     }
-    let Some(current) = masters::current_master(font, &view.layers).map(|m| m.id.as_str()) else { return Vec::new() };
+    let Some(current) = masters::current_master(font, view.tab()).map(|m| m.id.as_str()) else { return Vec::new() };
     let mut groups: Vec<GlyphLayers> = Vec::new();
     let mut at: HashMap<&str, usize> = HashMap::new();
     let mut seen: HashSet<(&str, &str)> = HashSet::new();
-    for index in view.text.text.selection().take(MAX_BATCH_GLYPHS) {
-        let Some(glyph) = view.text.item_glyph(index).and_then(|name| font.glyph(name)) else { continue };
-        let own = view.text.text.layer_of(index, &glyph.name);
+    let items = &view.tab().text;
+    for index in items.selection().take(MAX_BATCH_GLYPHS) {
+        let Some(glyph) = items.item_glyph(index).and_then(|name| font.glyph(name)) else { continue };
+        let own = items.layer_of(index, &glyph.name);
         let layer = crate::app::models::text::item_layer(font, view, glyph, own);
         let (id, master) = layer.map_or((current, current), |l| (l.id.as_str(), l.master.as_str()));
         if !seen.insert((glyph.name.as_str(), id)) {
@@ -112,7 +113,7 @@ pub(crate) fn text_selection(font: &glyphcraft_engine::model::Font, view: &ViewS
 /// `script.run`), and what a recording writes as chosen instead of by name (`ExtensionState::choice`).
 pub(crate) fn choice(app: &GlyphCraftApp) -> Value {
     let view = &app.view;
-    let font_view = view.tabs.font_view_shows();
+    let font_view = view.tabs().font_view_shows();
     let mut out = Map::new();
     let Ok(font) = app.session.font() else { return json!({ "front": "fontView" }) };
     let groups = chosen_glyphs(font, view);
@@ -126,19 +127,19 @@ pub(crate) fn choice(app: &GlyphCraftApp) -> Value {
         let named = |group: &GlyphLayers| group.glyphs.iter().map(|name| json!({ "glyph": name, "layer": group.layer })).collect::<Vec<Value>>();
         out.insert("glyphs".into(), Value::Array(groups.iter().flat_map(named).collect()));
     }
-    if let Some(master) = masters::current_master_id(font, &view.layers) {
+    if let Some(master) = masters::current_master_id(font, view.tab()) {
         out.insert("master".into(), json!(master));
     }
     // The glyph behind Font View is not a target.
-    let edited = view.glyph.as_deref().filter(|_| !font_view).and_then(|name| font.glyph(name));
+    let edited = view.tab().glyph.as_deref().filter(|_| !font_view).and_then(|name| font.glyph(name));
     if let Some(glyph) = edited {
         out.insert("editedGlyph".into(), json!(glyph.name));
-        if let Some(layer) = masters::shown_layer(font, &view.layers, glyph) {
+        if let Some(layer) = masters::shown_layer(font, view.tab(), glyph) {
             out.insert("layer".into(), json!(layer.id));
         }
-        out.insert("side".into(), json!(if view.edit_background { "background" } else { "foreground" }));
-        if !app.tools.selection.is_empty()
-            && let Ok(selection) = serde_json::to_value(&app.tools.selection)
+        out.insert("side".into(), json!(if view.edits_background() { "background" } else { "foreground" }));
+        if !app.view.selected().selection.is_empty()
+            && let Ok(selection) = serde_json::to_value(&app.view.selected().selection)
         {
             out.insert("selection".into(), selection);
         }
@@ -342,7 +343,7 @@ impl GlyphCraftApp {
     /// `command` with the targets it acts on filled in (module doc), when it takes targets and was given none. While
     /// Font View is in front with nothing selected, it stays as it is.
     pub(crate) fn with_targets(&mut self, command: CommandRef) -> CommandRef {
-        if self.view.tabs.font_view_shows() {
+        if self.view.tabs().font_view_shows() {
             return self.with_font_view_targets(command);
         }
         if glyphcraft_engine::find_command(&command.id).is_some_and(takes_glyphs)
@@ -358,7 +359,7 @@ impl GlyphCraftApp {
 
     /// `command` fired while Font View shows, with its targets filled from the Font View selection.
     pub fn with_font_view_targets(&self, command: CommandRef) -> CommandRef {
-        if !self.view.tabs.font_view_shows() {
+        if !self.view.tabs().font_view_shows() {
             return command;
         }
         let Ok(font) = self.session.font() else { return command };

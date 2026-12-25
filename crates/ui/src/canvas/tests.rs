@@ -61,7 +61,7 @@ fn painted(app: &GlyphCraftApp, layer: fn(&PaintCx<'_>) -> Vec<Shape>) -> Vec<Sh
         model: &app.models.canvas,
         tokens: &app.models.canvas_tokens,
         display: super::text::display(&app.view),
-        edit_background: app.view.edit_background,
+        edit_background: app.view.edits_background(),
         words: &words,
         tools: &app.tools.view,
         text: &app.models.text,
@@ -184,7 +184,7 @@ fn a_click_on_a_placeholder_selects_its_component() {
     let events = json!([{"kind": "down", "x": at[0], "y": at[1]}, {"kind": "up", "x": at[0], "y": at[1]}]);
     crate::control::dispatch(&mut app, "ui.pointer", &json!({ "events": events })).unwrap();
     app.drain();
-    assert!(app.tools.selection.shapes.contains(&3), "{:?}", app.tools.selection);
+    assert!(app.view.selected().selection.shapes.contains(&3), "{:?}", app.view.selected().selection);
     assert_eq!(app.models.palette.info_box.component.as_ref().and_then(|c| c.base.as_deref()), Some("empty"));
     let selection = super::tools::tokens::ToolTokens::standard().selection;
     assert_eq!(count(&painted(&app, paint::components::shapes), selection), 3, "its box and cross are in the selection colour");
@@ -674,10 +674,10 @@ fn the_mark_cloud_shows_what_the_built_font_places() {
 #[test]
 fn the_users_of_a_glyph_open_in_a_tab() {
     let mut app = components_app();
-    let tabs = app.view.tabs.tabs.len();
+    let tabs = app.view.tabs().tabs().len();
     shell(&mut app, "glyph.showGlyphsUsingAsComponent", json!({"glyph": "base"}));
-    assert_eq!(app.view.tabs.tabs.len(), tabs + 1);
-    let shown: Vec<&str> = (0..app.view.text.text.len()).filter_map(|i| app.view.text.item_glyph(i)).collect();
+    assert_eq!(app.view.tabs().tabs().len(), tabs + 1);
+    let shown: Vec<&str> = (0..app.view.tab().text.len()).filter_map(|i| app.view.tab().text.item_glyph(i)).collect();
     assert_eq!(shown, ["A", "comp"]);
     app.sent.push(Msg::Shell(CommandRef::with_params("glyph.showGlyphsUsingAsComponent", json!({"glyph": "comp"}))));
     app.drain();

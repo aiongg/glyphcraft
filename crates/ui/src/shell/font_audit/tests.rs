@@ -96,7 +96,7 @@ fn reveal_issue_shows_the_glyph_and_next_and_previous_issue_wrap() {
     call(&mut app, "audit.filterResults", json!({"minSeverity": "warn"}));
     let extreme = id_of(&app, "check.outlines.missingExtremes", "A");
     call(&mut app, "audit.revealIssue", json!({"result": extreme}));
-    assert_eq!(app.view.glyph.as_deref(), Some("A"), "the glyph shows");
+    assert_eq!(app.view.tab().glyph.as_deref(), Some("A"), "the glyph shows");
     assert_eq!(app.view.font_audit.current.as_deref(), Some(extreme.as_str()));
     assert_eq!(app.view.font_audit.selected, vec![extreme.clone()]);
 
@@ -116,7 +116,7 @@ fn reveal_issue_shows_the_glyph_and_next_and_previous_issue_wrap() {
     assert_eq!(app.view.font_audit.current.as_deref(), Some(extreme.as_str()), "Previous and Next undo each other");
 
     call(&mut app, "audit.nextIssue", json!({"scope": "glyph"}));
-    assert_eq!(app.view.glyph.as_deref(), Some("A"), "the glyph scope stays in the shown glyph");
+    assert_eq!(app.view.tab().glyph.as_deref(), Some("A"), "the glyph scope stays in the shown glyph");
     let run_id = app.view.font_audit.run.as_ref().and_then(|r| r.run_id.clone());
     call(&mut app, "audit.revealIssue", json!({"result": extreme, "runId": run_id}));
     assert!(refused(&mut app, "audit.revealIssue", json!({"result": extreme, "runId": "run0"})).contains("lists run"));

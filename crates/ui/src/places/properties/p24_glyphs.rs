@@ -181,6 +181,6 @@ mod tests {
         assert!(t.app.session.font().unwrap().glyph("eng").is_some());
         assert_eq!(steps(&t), before + 1);
         // What was added is chosen, and one stays in the grid.
-        assert_eq!((t.app.view.font_view.selected.join(" ").as_str(), t.app.places.as_ref().unwrap().first.place), ("eng", "glyphs"));
+        assert_eq!((t.app.view.tabs().selected().join(" ").as_str(), t.app.places.as_ref().unwrap().first.place), ("eng", "glyphs"));
     }
 }

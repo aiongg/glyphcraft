@@ -256,3 +256,27 @@ fn the_rows_of_layers_go_with_the_edited_item() {
     let tabs = window.state.doc(DOC).unwrap().tabs();
     assert_eq!((tabs.tabs().len(), tabs.active()), (2, Some(tabs.tabs()[0].id())), "a tab that is opened beside it");
 }
+
+/// The edited item's own layer counts only while the text shows: a glyph shown alone is in the layer picked for it, and the item keeps its
+/// own for later, whatever master is picked meanwhile.
+#[test]
+fn a_glyph_shown_alone_is_not_in_the_layer_of_an_item() {
+    let mut window = window(alone(Shown::Edit));
+    let mut text = Typed::new();
+    text.replace(0..0, letters("AB")).unwrap();
+    text.set_layer(0, Some("m1"));
+    text.set_cursor(0);
+    window.tab(TabAct::New { text, shows: true });
+    let shown = |window: &Window| {
+        let tab = window.state.doc(DOC).unwrap().tabs().live();
+        let layer = |name: &str| tab.shown_layer(&window.font, window.font.glyph(name).unwrap()).unwrap().id.clone();
+        (tab.shows_text(&window.font), layer("A"), layer("B"))
+    };
+    assert_eq!(shown(&window), (true, "m1".into(), "m0".into()));
+    window.tab(TabAct::Glyph("B".into()));
+    assert_eq!(shown(&window), (false, "m0".into(), "m0".into()));
+    window.tab(TabAct::Master("m1".into()));
+    window.tab(TabAct::Master("m0".into()));
+    window.tab(TabAct::Glyph("A".into()));
+    assert_eq!(shown(&window), (true, "m1".into(), "m0".into()));
+}

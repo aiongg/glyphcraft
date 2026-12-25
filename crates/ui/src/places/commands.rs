@@ -440,7 +440,7 @@ const TRANSFORMATIONS: &str = "path.transformations";
 fn transform(app: &mut GlyphCraftApp) -> Result<(), String> {
     // Who is drawing already keeps the view.
     let comes = app.font_view_shows();
-    let several = comes && app.view.font_view.selected.len() > 1;
+    let several = comes && app.view.tabs().selected().len() > 1;
     let (def, what) = if several { (super::edit::panels::batch::DEF, "batch") } else { (super::edit::panels::transform::DEF, "panel") };
     with(app, |places, app| {
         places.read(app);

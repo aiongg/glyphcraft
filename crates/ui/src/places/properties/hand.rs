@@ -34,10 +34,10 @@ impl Hand {
         }
         let doc = Rc::clone(&cx.view.doc);
         let app = cx.old_window();
-        let side = if app.view.edit_background { LayerSide::Background } else { LayerSide::Foreground };
-        let selection = app.tools.selection.clone();
+        let side = if app.view.edits_background() { LayerSide::Background } else { LayerSide::Foreground };
+        let selection = app.view.selected().selection.clone();
         let all_masters = every_weight::on(app);
-        let layer_id = masters::shown_layer(&doc.font, &app.view.layers, doc.font.glyph(&name)?)?.id.clone();
+        let layer_id = masters::shown_layer(&doc.font, app.view.tab(), doc.font.glyph(&name)?)?.id.clone();
         Some(Hand { doc, glyph: name, layer_id, side, selection, all_masters })
     }
 

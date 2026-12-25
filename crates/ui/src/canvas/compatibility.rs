@@ -451,12 +451,11 @@ mod tests {
         pointer(&mut app, PointerKind::Up, [from[0], from[1] + 300.0]);
         assert_eq!(lefts(&app, &m1), [400.0, 0.0]);
 
-        app.tools.selection = glyphcraft_tools::Selection::new();
-        app.tools.selection.points.insert((0, 0));
+        app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]));
         app.drain();
         let probe = app.models.compatibility.probe.clone();
         assert_eq!((probe.len(), probe[0].ends.len()), (1, 2), "the selected node's line");
-        app.tools.selection = glyphcraft_tools::Selection::new();
+        app.select(glyphcraft_tools::Selection::new());
         app.drain();
         assert!(app.models.compatibility.probe.is_empty());
     }

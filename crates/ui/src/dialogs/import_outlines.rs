@@ -158,7 +158,7 @@ fn shut_part(app: &GlyphCraftApp) -> Option<(String, String)> {
     if app.font_view_shows() || !crate::places::frame::letter_open(app) {
         return None;
     }
-    let glyph = app.session.font().ok()?.glyph(app.view.glyph.as_deref()?)?;
+    let glyph = app.session.font().ok()?.glyph(app.view.tab().glyph.as_deref()?)?;
     let why = match app.between() {
         Some(weight) => no_drawing(&weight),
         None if glyph.info.locked => "the glyph is locked: unlock it first".to_string(),
@@ -199,7 +199,7 @@ impl Stand {
         let doc = importing.doc;
         let font = Arc::clone(&app.session.active().filter(|front| front.id == doc)?.font);
         let data = app.session.glyph_data().ok()?;
-        let (metrics, step) = room_in(&font, crate::shell::masters::current_master(&font, &app.view.layers)?);
+        let (metrics, step) = room_in(&font, crate::shell::masters::current_master(&font, app.view.tab())?);
         let part = if importing.files.files.len() == 1 { open_part(app) } else { None };
         let shut = if importing.files.files.len() == 1 && part.is_none() { shut_part(app) } else { None };
         let lines = [false, true].map(|dark| metric_line(app.session.settings(), app.view.look(dark)));
@@ -745,7 +745,7 @@ mod tests {
         }
         assert!(font.glyph("n.1").is_none() && drawn(&t) == n);
         assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::glyphs::DEF.id);
-        assert_eq!(t.app.view.font_view.selected, ["home", "ring"]);
+        assert_eq!(t.app.view.tabs().selected(), ["home", "ring"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -858,7 +858,7 @@ mod tests {
         let (count, width) = before[0];
         assert_eq!((steps(&t), n(&t)), (done + 1, vec![(count + 1, width), before[1]]), "{}", t.app.status);
         assert_eq!(height(&t), 1000.0, "as high as the letters with ascender and descender");
-        assert_eq!(t.app.tools.selection.shapes.iter().copied().collect::<Vec<_>>(), [count]);
+        assert_eq!(t.app.view.selected().selection.shapes.iter().copied().collect::<Vec<_>>(), [count]);
         assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::edit::DEF.id);
 
         show(&mut t, "part", &["home.svg"]);

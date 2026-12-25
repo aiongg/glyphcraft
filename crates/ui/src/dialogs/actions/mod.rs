@@ -457,15 +457,15 @@ pub fn scope_glyphs(app: &mut GlyphCraftApp, scope: GlyphScope, category: &str) 
     let names: Vec<String> = match scope {
         GlyphScope::Glyph => {
             // The glyph behind Font View is not the shown one.
-            let shown = app.view.glyph.clone().filter(|_| !app.font_view_shows());
-            let current = shown.or_else(|| app.view.font_view.selected.first().cloned());
+            let shown = app.view.tab().glyph.clone().filter(|_| !app.font_view_shows());
+            let current = shown.or_else(|| app.view.tabs().selected().first().cloned());
             vec![current.ok_or("no glyph is shown or selected")?]
         }
         GlyphScope::Selected => {
-            if app.view.font_view.selected.is_empty() {
-                app.view.glyph.iter().filter(|_| !app.font_view_shows()).cloned().collect()
+            if app.view.tabs().selected().is_empty() {
+                app.view.tab().glyph.iter().filter(|_| !app.font_view_shows()).cloned().collect()
             } else {
-                app.view.font_view.selected.clone()
+                app.view.tabs().selected().to_vec()
             }
         }
         GlyphScope::Category => {
@@ -524,11 +524,11 @@ fn active_layer(app: &GlyphCraftApp, font: &Font, scope: GlyphScope, glyphs: &[S
     if scope == GlyphScope::Glyph
         && !app.font_view_shows()
         && let Some(glyph) = glyphs.first().and_then(|g| font.glyph(g))
-        && let Some(layer) = masters::shown_layer(font, &app.view.layers, glyph)
+        && let Some(layer) = masters::shown_layer(font, app.view.tab(), glyph)
     {
         return Some(layer.id.clone());
     }
-    masters::current_master(font, &app.view.layers).map(|m| m.id.clone())
+    masters::current_master(font, app.view.tab()).map(|m| m.id.clone())
 }
 
 /// The steps that run `spec` with `params` on `glyphs` and `layers` (values or placeholders). A command that takes
@@ -743,7 +743,7 @@ fn preview_key(app: &GlyphCraftApp) -> u64 {
     (&st.command, &st.json, st.scope, &st.category, st.layers, &st.preview_glyph, st.preview).hash(&mut h);
     app.tongue.generation().hash(&mut h);
     st.form.as_ref().map(|f| Value::Object(f.values.clone()).to_string()).hash(&mut h);
-    (&app.view.font_view.selected, &app.view.glyph, &app.view.layers.master, &app.view.layers.layers).hash(&mut h);
+    (app.view.tabs().selected(), &app.view.tab().glyph, &app.view.tab().master, &app.view.tab().layers).hash(&mut h);
     h.finish()
 }
 

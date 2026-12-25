@@ -117,7 +117,7 @@ fn hold(t: &mut TestApp, all: bool) {
         Shape::Path(path) if all => path.nodes.len(),
         _ => 1,
     };
-    t.app.tools.selection = Selection::from_items((0..count).map(|node| Item::Point(0, node)));
+    t.app.select(Selection::from_items((0..count).map(|node| Item::Point(0, node))));
     t.frames(4);
 }
 
@@ -397,12 +397,12 @@ fn delete_takes_the_very_thing_that_was_picked_or_nothing() {
             if !bites {
                 wrong.push(format!("{}, {what}: it did not happen", row.name));
             }
-            let (before, selected) = (font(&t), t.app.tools.selection.clone());
+            let (before, selected) = (font(&t), t.app.view.selected().selection.clone());
             key(&mut t, "Delete", json!({}));
             key(&mut t, "Backspace", json!({}));
             t.frames(2);
-            if *before != *font(&t) || t.app.tools.selection != selected || t.app.dialogs.open.is_some() {
-                let counts = ((row.count)(&t), t.app.tools.selection.len());
+            if *before != *font(&t) || t.app.view.selected().selection != selected || t.app.dialogs.open.is_some() {
+                let counts = ((row.count)(&t), t.app.view.selected().selection.len());
                 wrong.push(format!("{}, {what}: Delete did something, {counts:?} are left", row.name));
             }
         }
@@ -442,7 +442,7 @@ fn delete_never_asks_for_the_group_of_a_glyph_that_was_picked() {
 fn undo_after_a_press_in_a_panel_leaves_the_canvas_alone() {
     let mut t = colored();
     run(&mut t, "path.addRectangle", json!({"glyph": "n", "x": 500, "y": 0, "width": 40, "height": 40}));
-    t.app.tools.selection = Selection::from_items((0..2).flat_map(|shape| (0..4).map(move |node| Item::Point(shape, node))));
+    t.app.select(Selection::from_items((0..2).flat_map(|shape| (0..4).map(move |node| Item::Point(shape, node)))));
     t.frames(2);
     let id = color(&mut t);
     t.ok("ui.click", json!({"element": id}));
@@ -810,7 +810,7 @@ fn keys_in_the_window_of_a_panel_reach_the_canvas_that_was_used_last() {
         t.frames(2);
         t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "glyph": "n"}}));
         let window = own_window(&mut t);
-        t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(0, node)));
+        t.app.select(Selection::from_items((0..4).map(|node| Item::Point(0, node))));
         t.frames(4);
         if used {
             press_in(&mut t, window);
@@ -836,7 +836,7 @@ fn a_control_one_went_to_in_the_window_of_a_panel_has_its_keys_alone() {
         t.ok("engine.execute", json!({"command": "bitmap.setStrikes", "params": {"add": [{"ppem": 12, "depth": 4}]}}));
         t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "glyph": "n"}}));
         let window = own_window_of(&mut t, "edit.bitmaps");
-        t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(0, node)));
+        t.app.select(Selection::from_items((0..4).map(|node| Item::Point(0, node))));
         t.frames(4);
         let focused = |t: &NativeApp| t.window(window, |w| w.tree.as_ref().and_then(|tree| tree.name_of(tree.focused_key()).map(str::to_string)));
         for _ in 0..12 {
@@ -991,7 +991,7 @@ fn delete_on_the_canvas_beside_a_panel_that_came_out_of_its_icon() {
     // A press on the empty canvas selects nothing, so what goes is selected after it.
     click(&mut t, pos2(600.0, 500.0), &[]);
     chord(&mut t, "a");
-    assert_eq!(t.app.tools.selection.len(), 4, "every node of n");
+    assert_eq!(t.app.view.selected().selection.len(), 4, "every node of n");
     key(&mut t, "Delete", json!({}));
     t.frames(2);
     assert!(popups(&t) > 0, "Palettes stays open");
@@ -1017,7 +1017,7 @@ fn a_panel_that_comes_out_of_its_icon_leaves_the_keys_to_the_canvas() {
                     chord(&mut t, "a");
                 }
                 assert!(popups(&t) > 0, "Palettes comes out of its icon by {by}");
-                assert_eq!(t.app.tools.selection.len(), 4, "every node of n");
+                assert_eq!(t.app.view.selected().selection.len(), 4, "every node of n");
                 let before = corner(&t.app);
                 key(&mut t, name, json!({}));
                 t.frames(2);
@@ -1073,7 +1073,7 @@ fn enter_in_properties_gives_the_keys_back_to_the_canvas() {
         type_into(&mut t, &field, &to);
         t.frames(3);
         assert_eq!(steps(&t), before + 1, "the number, and nothing by Enter");
-        assert_eq!(t.app.tools.selection.len(), 4, "what is selected stays selected");
+        assert_eq!(t.app.view.selected().selection.len(), 4, "what is selected stays selected");
         let now = corner(&t.app).unwrap();
         assert_ne!(now, was, "the number is entered");
         key(&mut t, name, json!({}));
@@ -1102,7 +1102,7 @@ fn delete_on_a_control_reached_with_keys_leaves_the_drawing() {
     for name in ["Delete", "Backspace"] {
         let mut t = drawing();
         chord(&mut t, "a");
-        assert_eq!(t.app.tools.selection.len(), 4, "every node of n");
+        assert_eq!(t.app.view.selected().selection.len(), 4, "every node of n");
         // Where the panel Layers begins: its trash can stands at the end of the column.
         let corner = pos2(rect(&mut t, "Delete Layer").right() - 220.0, rect(&mut t, "Layers").top());
         let ctx = t.app.window.clone().unwrap();
@@ -1122,7 +1122,7 @@ fn delete_on_a_control_reached_with_keys_leaves_the_drawing() {
         key(&mut t, name, json!({}));
         t.frames(2);
         assert_eq!(shapes(&t), [1, 1], "{name}");
-        assert_eq!(t.app.tools.selection.len(), 4, "{name}");
+        assert_eq!(t.app.view.selected().selection.len(), 4, "{name}");
     }
 }
 
@@ -1133,7 +1133,7 @@ fn delete_is_for_the_place_one_works_in() {
     t.beside(Some(("proof", crate::places::frame::arrange::Beside::Right)));
     t.frames(4);
     chord(&mut t, "a");
-    assert_eq!(t.app.tools.selection.len(), 4, "every node of n");
+    assert_eq!(t.app.view.selected().selection.len(), 4, "every node of n");
     // As a press beside the paper of the second place does.
     t.app.places.as_mut().unwrap().on_second = true;
     key(&mut t, "Delete", json!({}));

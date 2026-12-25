@@ -270,12 +270,12 @@ fn a_selection_made_for_a_command_that_does_nothing_is_taken_back() {
         [json!({"glyph": "A", "points": [[9, 9]], "dx": 5, "dy": 0}), json!({"glyph": "B", "side": "background", "points": [], "dx": 0, "dy": 0})]
     {
         shell(&mut app, "selection.set", json!({"points": [[0, 2]]}));
-        app.tools.select_for_next(&app.session, app.view.tabs.live(), ahead());
+        app.tools.select_for_next(&app.session, app.view.tabs().live_id(), ahead());
         let _ = app.apply_msg(Msg::run("selection.move", params));
         assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
         app.status.clear();
     }
-    app.tools.select_for_next(&app.session, app.view.tabs.live(), ahead());
+    app.tools.select_for_next(&app.session, app.view.tabs().live_id(), ahead());
     run(&mut app, "glyph.addComponent", json!({"glyph": "A", "component": "B"}));
     assert_eq!(selection(&app), json!({"points": [[1, 1]]}));
     run(&mut app, "edit.undo", json!({}));

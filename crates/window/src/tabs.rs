@@ -73,19 +73,36 @@ impl Tab {
         self.glyph.as_deref().and_then(|name| font.glyph(name)).or_else(|| font.glyphs.first()).map(|glyph| &**glyph)
     }
 
-    /// The layer `glyph` is shown in: that of the edited item of the text, else the one picked for it, else that of the master.
-    pub fn shown_layer<'f>(&self, font: &'f Font, glyph: &'f Glyph) -> Option<&'f Layer> {
-        let has = |id: &str| glyph.layers.iter().find(|layer| layer.id == id);
-        let own = self.text.edited_index().and_then(|item| self.text.layer_of(item, &glyph.name));
-        let picked = || self.layers.get(&glyph.name).and_then(|id| has(id));
-        own.and_then(has).or_else(picked).or_else(|| glyph.layer(&self.current_master(font)?.id))
+    /// Whether the text shows, around the shown glyph, and not that glyph alone.
+    pub fn shows_text(&self, font: &Font) -> bool {
+        let shown = self.shown_glyph(font).map(|glyph| glyph.name.as_str());
+        shown.is_some() && self.text.current_glyph() == shown && self.text.edited_index().is_some()
     }
 
-    /// The glyph of the edited item and the layer that has of its own.
+    /// The layer `glyph` is shown in: that of the edited item while the text shows, else [`Tab::base_layer`].
+    pub fn shown_layer<'f>(&self, font: &'f Font, glyph: &'f Glyph) -> Option<&'f Layer> {
+        let own = self.edited_layer(font).filter(|(name, _)| *name == glyph.name);
+        own.and_then(|(_, id)| glyph.layers.iter().find(|layer| layer.id == id)).or_else(|| self.base_layer(font, glyph))
+    }
+
+    /// The layer `glyph` is shown in where no item of the text has its own: the one picked for it, else that of the master.
+    pub fn base_layer<'f>(&self, font: &'f Font, glyph: &'f Glyph) -> Option<&'f Layer> {
+        let picked = self.layers.get(&glyph.name).and_then(|id| glyph.layers.iter().find(|layer| layer.id == *id));
+        picked.or_else(|| glyph.layer(&self.current_master(font)?.id))
+    }
+
+    /// The glyph of the edited item and the layer that has of its own, while the text shows.
     fn edited_layer<'t>(&'t self, font: &Font) -> Option<(&'t str, &'t str)> {
-        let item = self.text.edited_index()?;
-        let (name, id) = (self.text.item_glyph(item)?, self.text.layer(item)?);
-        font.glyph(name)?.layers.iter().any(|layer| layer.id == id).then_some((name, id))
+        let name = self.text.current_glyph()?;
+        let glyph = self.shown_glyph(font).filter(|glyph| glyph.name == name)?;
+        let id = self.text.layer(self.text.edited_index()?)?;
+        glyph.layers.iter().any(|layer| layer.id == id).then_some((name, id))
+    }
+
+    /// The glyph of the edited item and its place in the text, while the text shows and the item has a layer of its own.
+    pub fn item_with_layer(&self, font: &Font) -> Option<(&str, usize)> {
+        let (name, _) = self.edited_layer(font)?;
+        Some((name, self.text.edited_index()?))
     }
 
     /// What the tools change.
@@ -155,7 +172,7 @@ pub struct Tabs {
     blank: Tab,
     /// Closed tabs and the place each had, the last closed at the end.
     closed: Vec<(usize, Tab)>,
-    selected: Vec<String>,
+    selected: Shared<Vec<String>>,
     anchor: Option<String>,
 }
 
@@ -277,10 +294,7 @@ impl Tabs {
                 tab.layers.clear();
                 tab.rows.clear();
                 // The edited item keeps a layer of its own while the glyph has one in the master.
-                if !font_view
-                    && let Some(item) = tab.text.edited_index()
-                    && tab.text.layer(item).is_some()
-                {
+                if !font_view && let Some((_, item)) = tab.item_with_layer(font) {
                     let glyph = tab.text.item_glyph(item).and_then(|name| font.glyph(name));
                     let own = glyph.is_some_and(|glyph| glyph.layer(id).is_some()).then_some(id.as_str());
                     Shared::make_mut(&mut tab.text).set_layer(item, own);
@@ -321,7 +335,7 @@ impl Tabs {
                 }
             }
             TabAct::Cells { selected, anchor } => {
-                self.selected = selected.iter().filter(|name| font.glyph(name).is_some()).cloned().collect();
+                self.select(selected.iter().filter(|name| font.glyph(name).is_some()).cloned().collect());
                 self.anchor = anchor.clone().filter(|name| font.glyph(name).is_some());
             }
         }
@@ -332,6 +346,12 @@ impl Tabs {
             tab.rows.clear();
         }
         tab.retarget(font);
+    }
+
+    fn select(&mut self, selected: Vec<String>) {
+        if *self.selected != selected {
+            self.selected = Shared::new(selected);
+        }
     }
 
     fn show(&mut self, id: Option<u64>) {
@@ -380,6 +400,7 @@ impl Tabs {
         };
         // Whether the tab is left without glyphs.
         let follow = |tab: &mut Tab| -> bool {
+            let shows_text = tab.shows_text(before);
             let mut text = Text::clone(&tab.text);
             let own = |text: &Text| {
                 let item = text.edited_index()?;
@@ -400,7 +421,7 @@ impl Tabs {
                     text.set_layer(item, home.as_deref());
                 }
             }
-            if own(&text) != edited {
+            if shows_text && own(&text) != edited {
                 tab.rows.clear();
             }
             if *tab.text != text {
@@ -443,7 +464,7 @@ impl Tabs {
         }
         self.blank.retarget(after);
         let now = |name: &String| Some(names.now(name).to_string()).filter(|name| after.glyph(name).is_some());
-        self.selected = self.selected.iter().filter_map(now).collect();
+        self.select(self.selected.iter().filter_map(now).collect());
         self.anchor = self.anchor.as_ref().and_then(now);
     }
 }

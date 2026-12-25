@@ -6,6 +6,7 @@
 //! | What | Where |
 //! |---|---|
 //! | What each action does | `glyphcraft_window` |
+//! | What a person or a command does with the tabs that show | [`GlyphCraftApp::tab`] |
 //! | A changed font, whoever changed it, in front or not | [`changed`], from [`super::carry::follow`] |
 //! | A font that was opened or closed | [`meet`], from there as well |
 //!
@@ -15,9 +16,11 @@ use std::sync::Arc;
 
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
+use glyphcraft_window::tabs::TabAct;
 use glyphcraft_window::{Action, Change, DocId, Facts, reduce};
 
 use super::{GlyphCraftApp, carry};
+use crate::shell::tabs;
 
 impl GlyphCraftApp {
     /// Does `action`. Whether anything is another now.
@@ -29,11 +32,26 @@ impl GlyphCraftApp {
         {
             carry::follow(self);
         }
+        let text = self.view.tab().text.clone();
         let doc = of.and_then(|doc| self.document(doc));
         let facts = Facts { layout: self.view.layout, font: doc.map(|doc| &*doc.font), font_step: doc.map_or(0, |doc| self.font_step(doc)) };
         let Some(state) = reduce(&self.view.state, action, &facts) else { return false };
         self.view.state = state;
+        match action {
+            Action::Tabs { doc, .. } | Action::Changed { doc, .. } if self.view.tab_views.document() == Some(*doc) => tabs::changed(self, &text),
+            Action::Closed { .. } => tabs::forget_gone(&mut self.view),
+            _ => {}
+        }
         true
+    }
+
+    /// Does `act` with the tabs that show. Whether anything is another now.
+    pub(crate) fn tab(&mut self, act: TabAct) -> bool {
+        // The session can be another one than the window began with.
+        if self.view.tab_views.document().is_none_or(|doc| self.document(doc).is_none()) {
+            tabs::follow_document(self);
+        }
+        self.view.tab_views.document().is_some_and(|doc| self.act(&Action::Tabs { doc, act }))
     }
 
     fn document(&self, id: DocId) -> Option<&DocState> {

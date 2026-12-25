@@ -188,7 +188,7 @@ pub(crate) fn take_up(app: &mut GlyphCraftApp) {
     }
     if target != app.tools.target {
         app.tools.remember();
-        app.tools.past.leave(&app.session, app.view.tabs.live());
+        app.tools.past.leave(&app.session, app.view.tabs().live_id());
         let old = app.tools.target.take();
         app.tools.selection = crate::shell::compatibility::carried(app, old.as_ref(), target.as_ref()).unwrap_or_default();
         app.tools.focus = None;
@@ -261,7 +261,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
 /// Brings the selection in line with the font without checking it: before a command runs and after it. Where another
 /// target is edited now than [`sync`] last found, that has to come first.
 pub fn follow(app: &mut GlyphCraftApp) {
-    let tab = app.view.tabs.live();
+    let tab = app.view.tabs().live_id();
     if super::target(&app.session, &app.view) == app.tools.target {
         app.tools.follow(&app.session, tab);
     } else {

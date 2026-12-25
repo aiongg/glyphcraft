@@ -312,7 +312,7 @@ pub fn in_use(app: &GlyphCraftApp) -> Option<(String, String)> {
 /// [`in_use`] for a place or a panel of the window with places, which draws itself while the app has no hold of them.
 pub fn at_hand(app: &GlyphCraftApp) -> Option<(String, String)> {
     let font = app.session.font().ok()?;
-    if font.masters.len() < 2 || (app.view.edit_background && !app.font_view_shows()) {
+    if font.masters.len() < 2 || (app.view.edits_background() && !app.font_view_shows()) {
         return None;
     }
     // In Glyphs with nothing selected no layer shows.
@@ -320,7 +320,7 @@ pub fn at_hand(app: &GlyphCraftApp) -> Option<(String, String)> {
     let master = match layer {
         Some(layer) if !layer.is_master_layer() => return None,
         Some(layer) => font.masters.iter().find(|m| m.id == layer.id)?,
-        None => super::masters::current_master(font, &app.view.layers)?,
+        None => super::masters::current_master(font, app.view.tab())?,
     };
     Some((master.id.clone(), font.master_label(master).to_string()))
 }

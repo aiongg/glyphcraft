@@ -25,6 +25,7 @@
 //! | [`draw`], [`pencil`], [`primitives`], [`rapid`], [`spiro`], [`pixel`] | the drawing tools |
 //! | [`convert`], [`node_facts`] | the Convert Node tool, and what a node is to the segments beside it |
 //! | [`options`] | what the options bar sets for a tool |
+//! | [`held`] | a selection by ids, to be kept while the font changes |
 //! | [`cycling`] | tool letters, and the tools that share a toolbar button |
 //! | [`keymap`] | the Edit View keys these tools answer |
 //! | [`toolbox`] | the active tool, temporary tools (Space, Cmd+Space, the modifier-held tools) and key routing |
@@ -56,6 +57,7 @@ pub mod geometry;
 pub mod guide_drag;
 pub mod hand;
 pub mod handles;
+pub mod held;
 pub mod hint;
 pub mod hint_drag;
 pub mod hit;
@@ -95,6 +97,7 @@ pub mod zoom;
 
 pub use event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 pub use glyphcraft_components::describe::{SmartAxis, SmartHandle, SmartSize};
+pub use held::Held;
 pub use hit::{Hit, HitResult, hit_test, hit_test_with_corners, pick_test};
 pub use options::ToolOptions;
 pub use output::{Action, Invocation, Output, Overlay, OverlayKind, Sign, ViewChange};

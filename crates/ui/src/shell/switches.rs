@@ -39,7 +39,9 @@ pub fn mirror(app: &mut GlyphCraftApp) {
     };
     if app.view.display != display {
         if app.view.display.hints && !display.hints {
-            app.tools.selection.hints.clear();
+            app.edit_selected(|selected| {
+                selected.selection.hints.clear();
+            });
         }
         app.view.display = display;
         app.view_changed();

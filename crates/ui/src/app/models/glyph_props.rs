@@ -213,7 +213,7 @@ impl GlyphPropsModel {
 pub fn project_inspector(model: &mut Tracked<GlyphPropsModel>, cx: &mut ProjectCx<'_>) {
     let shows = cx.view.panel_shows(PanelId::Sidebar);
     let glyphs =
-        if cx.view.tabs.font_view_shows() { cx.view.font_view.selected.clone() } else { super::glyph::shown_glyph(cx).into_iter().collect() };
+        if cx.view.tabs().font_view_shows() { cx.view.tabs().selected().to_vec() } else { super::glyph::shown_glyph(cx).into_iter().collect() };
     project(model, cx, shows, &glyphs);
 }
 
@@ -221,12 +221,12 @@ pub fn project_inspector(model: &mut Tracked<GlyphPropsModel>, cx: &mut ProjectC
 /// the glyph panels show.
 pub fn project_selection_info(model: &mut Tracked<GlyphPropsModel>, cx: &mut ProjectCx<'_>) {
     let shows = cx.view.panel_shows(PanelId::SelectionInfo);
-    let font_view = cx.view.tabs.font_view_shows();
+    let font_view = cx.view.tabs().font_view_shows();
     let glyphs = if font_view {
-        cx.view.font_view.selected.clone()
+        cx.view.tabs().selected().to_vec()
     } else {
         let first = || cx.session.font().ok().and_then(|f| f.glyphs.iter().next().map(|g| g.name.clone()));
-        cx.view.glyph.clone().or_else(first).into_iter().collect()
+        cx.view.tab().glyph.clone().or_else(first).into_iter().collect()
     };
     project(model, cx, shows, &glyphs);
 }
@@ -248,7 +248,7 @@ fn project(model: &mut Tracked<GlyphPropsModel>, cx: &mut ProjectCx<'_>, shows: 
         super::set(model, base);
         return;
     }
-    let master = crate::shell::masters::current_master(&font, &cx.view.layers).map(|m| m.id.clone()).unwrap_or_default();
+    let master = crate::shell::masters::current_master(&font, cx.view.tab()).map(|m| m.id.clone()).unwrap_or_default();
     let glyphs: Vec<&String> = names.iter().filter(|n| font.glyph(n).is_some()).take(MAX_SUMMARY_GLYPHS).collect();
     let params = if master.is_empty() { json!({"glyphs": glyphs}) } else { json!({"glyphs": glyphs, "master": master}) };
     let reply = if glyphs.is_empty() { None } else { cx.session.query("glyph.properties", &params).ok() };

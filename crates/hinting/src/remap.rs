@@ -321,9 +321,6 @@ fn layers(old: &Font, new: &mut Font, done: &Renumbered, compare: Compare, upkee
     }
 }
 
-/// A node as a guide link names it: the index of its shape and of the node in it.
-pub type ShapeNode = (usize, usize);
-
 /// `new` with its hints on the nodes they were on in `old`, the same layer of glyph `glyph` halfway through an edit, on both its
 /// sides; `None` when nothing needs to change. Which node is which is worked out: a node keeps its id through every change of its
 /// path, and one that was made anew is found by its place.

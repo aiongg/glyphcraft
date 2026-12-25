@@ -251,16 +251,16 @@ mod tests {
     fn an_override_reaches_the_keys_and_the_menu() {
         let mut t = TestApp::new();
         assert_eq!(menu_shortcut(&mut t, "view.newTab"), "Cmd+T");
-        let tabs = t.app.view.tabs.tabs.len();
+        let tabs = t.app.view.tabs().tabs().len();
         let reply =
             t.ok("engine.execute", json!({"command": "settings.setShortcut", "params": {"command": "view.newTab", "shortcut": "Cmd+Alt+Shift+E"}}));
         assert_eq!(reply["set"], true, "{reply}");
         t.frame();
         assert_eq!(menu_shortcut(&mut t, "view.newTab"), "Cmd+Alt+Shift+E");
         press(&mut t, Key::T, Modifiers::COMMAND);
-        assert_eq!(t.app.view.tabs.tabs.len(), tabs, "the built-in key no longer runs it");
+        assert_eq!(t.app.view.tabs().tabs().len(), tabs, "the built-in key no longer runs it");
         press(&mut t, Key::E, Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT);
-        assert_eq!(t.app.view.tabs.tabs.len(), tabs + 1, "the new key does");
+        assert_eq!(t.app.view.tabs().tabs().len(), tabs + 1, "the new key does");
         let reply = t.ok("ui.key", json!({"key": "E", "cmd": true, "alt": true, "shift": true}));
         assert_eq!(reply["command"], "view.newTab");
         t.ok("engine.execute", json!({"command": "settings.resetShortcut", "params": {"command": "view.newTab"}}));
@@ -306,11 +306,11 @@ mod tests {
             made
         };
 
-        let tabs = t.app.view.tabs.tabs.len();
+        let tabs = t.app.view.tabs().tabs().len();
         assign(&mut t, "Cmd+T");
         press(&mut t, Key::T, Modifiers::COMMAND);
         assert!(ran(&mut t), "{}", t.app.status);
-        assert_eq!(t.app.view.tabs.tabs.len(), tabs, "the key was taken from View › New Tab");
+        assert_eq!(t.app.view.tabs().tabs().len(), tabs, "the key was taken from View › New Tab");
         let reply = t.ok("ui.key", json!({"key": "T", "cmd": true}));
         assert_eq!((&reply["handled"], &reply["command"]), (&json!(true), &json!("script.run")), "{reply}");
         assert!(ran(&mut t), "{reply}");
@@ -329,7 +329,7 @@ mod tests {
         t.ok("engine.execute", json!({"command": "settings.resetShortcut", "params": {}}));
         t.frame();
         press(&mut t, Key::T, Modifiers::COMMAND);
-        assert_eq!(t.app.view.tabs.tabs.len(), tabs + 1, "the built-in key is back");
+        assert_eq!(t.app.view.tabs().tabs().len(), tabs + 1, "the built-in key is back");
         assert!(!ran(&mut t));
     }
 

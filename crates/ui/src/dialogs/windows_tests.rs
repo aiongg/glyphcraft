@@ -3,6 +3,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::overlay;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::onto;
@@ -307,7 +308,7 @@ fn cut_and_delete_in_a_window_reach_its_rows() {
     let panel = opened(&mut t, "font.info", json!({"tab": "exports"}));
     run(&mut t, "font.info.exports.select", json!({"instances": [at]}));
     for (nth, key) in keys.into_iter().enumerate() {
-        t.app.view.font_view.selected = vec!["A.alt".into()];
+        t.app.tab(TabAct::Cells { selected: vec!["A.alt".into()], anchor: None });
         run(&mut t, "font.info.rows.select", json!({"scope": "instance", "rows": [{"kind": "param", "key": key}]}));
         t.focus(panel);
         if nth == 0 {
@@ -709,8 +710,7 @@ fn smart_glyph_settings_open_at_the_layer_that_shows() {
     let mut t = NativeApp::places();
     t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": {"glyphs": ["A"]}}));
     let layer = t.app.session.font().unwrap().glyph("A").unwrap().layers.last().unwrap().id.clone();
-    t.app.view.layers.layers.insert("A".into(), layer.clone());
-    t.app.view.layers.item = None;
+    t.app.tab(TabAct::Layers(vec![("A".into(), layer.clone())]));
     let open = CommandRef::with_params("smartGlyph.showSettings", json!({"glyph": "A"}));
     crate::shell::commands::run(&mut t.app, &open).unwrap();
     assert_eq!(t.app.view.components.smart_glyph.as_ref().and_then(|view| view.layer.clone()), Some(layer));

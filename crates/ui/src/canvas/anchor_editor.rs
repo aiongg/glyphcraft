@@ -90,7 +90,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             let name = match string(&command.params, "anchor")? {
                 Some(name) => name.to_string(),
                 None => {
-                    let mut anchors = app.tools.selection.anchors.iter();
+                    let mut anchors = app.view.selected().selection.anchors.iter();
                     match (anchors.next(), anchors.next()) {
                         (Some(only), None) => only.clone(),
                         _ => return Err("select exactly one anchor, or give `anchor`".into()),
@@ -332,7 +332,7 @@ mod tests {
         type_name(&mut app, " top ", true);
         assert!(app.overlays.anchor.is_none(), "{:?}", app.overlays.anchor);
         assert_eq!((names(&app), undo_steps(&app)), (vec!["top".to_string()], steps + 1));
-        assert!(app.tools.selection.anchors.contains("top"), "the anchor is selected under its name");
+        assert!(app.view.selected().selection.anchors.contains("top"), "the anchor is selected under its name");
 
         add_at(&mut app, 300.0, 0.0);
         for (text, problem) in [("top", Problem::Taken), ("  ", Problem::Empty)] {
@@ -428,8 +428,7 @@ mod tests {
 
         app.sent.push(Msg::run("path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200})));
         app.drain();
-        app.tools.selection =
-            glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0), glyphcraft_tools::Item::Anchor("exit".into())]);
+        app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0), glyphcraft_tools::Item::Anchor("exit".into())]));
         call(&mut app, "ui.key", json!({"key": "Return"}));
         assert!(app.overlays.anchor.is_none(), "with a node selected Return toggles its type");
     }

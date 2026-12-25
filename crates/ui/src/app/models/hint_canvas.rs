@@ -123,7 +123,7 @@ pub fn project(model: &mut Tracked<HintCanvas>, cache: &mut HintCache, cx: &mut 
 }
 
 fn tt_canvas(cache: &mut HintCache, cx: &mut ProjectCx<'_>) -> Option<TtCanvas> {
-    if cx.view.edit_background {
+    if cx.view.edits_background() {
         return None;
     }
     let instructor = cx.view.tool == INSTRUCTOR;

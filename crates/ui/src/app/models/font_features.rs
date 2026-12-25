@@ -311,7 +311,7 @@ pub fn project(cx: &mut ProjectCx<'_>, before: Option<&PreviewModel>) -> Feature
         })
         .collect();
     let selected = selection(f, &cx.view.font_info.features.selected);
-    let master = crate::shell::masters::current_master(font, &cx.view.layers).map(|m| m.id.clone());
+    let master = crate::shell::masters::current_master(font, cx.view.tab()).map(|m| m.id.clone());
     let document = cx.session.active().map(|doc| doc.id).unwrap_or_default();
     let thrown = cx.view.font_info.features.thrown;
     let entry = selected.last().and_then(|key| pane(font, key, &diagnostics)).map(|e| EntryPane { document, thrown, ..e });
@@ -645,7 +645,7 @@ fn expanded(cx: &mut ProjectCx<'_>) -> Option<ExpandedModel> {
     let state = view.expanded.clone()?;
     let doc = cx.session.active()?;
     let font = &doc.font;
-    let target = expand_target(font, &cx.view.layers, state.target.as_ref())?;
+    let target = expand_target(font, cx.view.tab(), state.target.as_ref())?;
     let masters = font.masters.iter().map(|m| {
         let name = if m.name.is_empty() { &m.id } else { &m.name };
         (ExpandTarget::Master(m.id.clone()), name.clone())

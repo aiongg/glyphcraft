@@ -88,7 +88,7 @@ fn pointer(app: &mut GlyphCraftApp, ev: PointerEvent) -> Result<(), String> {
         return result;
     }
     let index = layout.hit(x, y);
-    let text = &app.view.text.text;
+    let text = &app.view.tab().text;
     match ev.kind {
         PointerKind::DoubleClick => {
             app.view.text.drag = None;
@@ -255,7 +255,7 @@ fn delete(app: &mut GlyphCraftApp, forward: bool) -> Result<(), String> {
 }
 
 fn select_all(app: &mut GlyphCraftApp) -> Result<(), String> {
-    let len = app.view.text.text.len();
+    let len = app.view.tab().text.len();
     engine(app, "editView.setCursor", json!({"index": len, "anchor": 0}))
 }
 
@@ -289,8 +289,8 @@ fn move_cursor(app: &mut GlyphCraftApp, key: Key, extend: bool) -> Result<(), St
     if let Some(forward) = along_line(app.view.text.direction, key) {
         return engine(app, "editView.moveCursor", json!({"by": "item", "forward": forward, "extend": extend}));
     }
-    let state = &app.view.text;
-    let (cursor, len, selection) = (state.text.cursor(), state.text.len(), state.text.selection());
+    let text = &app.view.tab().text;
+    let (cursor, len, selection) = (text.cursor(), text.len(), text.selection());
     let anchor = if cursor == selection.start { selection.end } else { selection.start };
     let Some(target) = across_lines(app, key).map(|at| at.min(len)) else { return Ok(()) };
     let anchor = if extend { anchor } else { target };
@@ -306,17 +306,17 @@ fn next_line(key: Key) -> bool {
 /// to the cursor along the line. Past the last line: the end of the text; before the first: its start.
 fn across_lines(app: &mut GlyphCraftApp, key: Key) -> Option<usize> {
     let layout = layout(app)?;
-    let state = &app.view.text;
-    let cursor = state.text.cursor();
+    let text = &app.view.tab().text;
+    let cursor = text.cursor();
     let line = match layout.placed.get(cursor) {
         Some(p) => p.line,
         None => layout.lines.len().checked_sub(1)?,
     };
     let next = next_line(key);
     let target = if next { line.checked_add(1).filter(|l| *l < layout.lines.len()) } else { line.checked_sub(1) };
-    let Some(to) = target.and_then(|l| layout.lines.get(l)) else { return Some(if next { state.text.len() } else { 0 }) };
+    let Some(to) = target.and_then(|l| layout.lines.get(l)) else { return Some(if next { text.len() } else { 0 }) };
     let (x, y) = layout.caret(cursor);
-    Some(match state.direction {
+    Some(match app.view.text.direction {
         WritingDirection::Ttb => layout.hit(to.baseline, y),
         // Half a line above the line's lower edge, where `hit` finds that line.
         WritingDirection::Ltr | WritingDirection::Rtl => layout.hit(x, to.baseline + layout.ascender - 0.5 * layout.line_height),
@@ -327,9 +327,9 @@ fn across_lines(app: &mut GlyphCraftApp, key: Key) -> Option<usize> {
 /// in locked kerning mode. A kerning key acts on the pair on the current glyph's left (`…Left`) or right (`…Right`)
 /// as the text shows it, so in right-to-left text the left pair is the current glyph and the one after it, and in
 /// top-to-bottom text the glyph above and the current one; it is off in no-kerning mode. The pair is kerned in the
-/// master the line kerns it in ([`super::EditText::pair_master`]).
+/// master the line kerns it in ([`super::pair_master`]).
 pub fn shortcut(app: &mut GlyphCraftApp, id: &'static str) -> Result<(), String> {
-    let state = &app.view.text;
+    let (state, tab) = (&app.view.text, app.view.tab());
     let font = app.session.font().map_err(|e| e.to_string())?;
     let kerning = id.starts_with("kerning.");
     match (kerning, state.kerning) {
@@ -338,20 +338,20 @@ pub fn shortcut(app: &mut GlyphCraftApp, id: &'static str) -> Result<(), String>
         _ => {}
     }
     let params = if kerning {
-        let current = state.edited_index().ok_or("the edit view has no current glyph")?;
+        let current = tab.text.edited_index().ok_or("the edit view has no current glyph")?;
         let rtl = state.direction == WritingDirection::Rtl;
         let first = if id.contains("Left") != rtl { current.checked_sub(1) } else { Some(current) };
         let pair = first.and_then(|first| Some((first, first.checked_add(1)?)));
-        let glyphs = pair.and_then(|(first, second)| state.item_glyph(first).zip(state.item_glyph(second)));
+        let glyphs = pair.and_then(|(first, second)| tab.text.item_glyph(first).zip(tab.text.item_glyph(second)));
         let (Some((first, second)), Some((left, right))) = (pair, glyphs) else {
             return Err("A kerning key needs a glyph on each side of the pair".into());
         };
-        let master = state.pair_master(font, &app.view.layers, first, second).ok_or("the font has no master")?;
+        let master = super::pair_master(font, tab, first, second).ok_or("the font has no master")?;
         json!({"left": left, "right": right, "master": master.id, "direction": state.direction.layout().name()})
     } else {
-        let name = state.current().ok_or("the edit view has no current glyph")?;
+        let name = tab.text.current_glyph().ok_or("the edit view has no current glyph")?;
         let glyph = font.glyph(name).ok_or_else(|| format!("there is no glyph `{name}`"))?;
-        let layer = crate::shell::masters::shown_layer(font, &app.view.layers, glyph)
+        let layer = crate::shell::masters::shown_layer(font, tab, glyph)
             .map(|l| l.id.clone())
             .or_else(|| crate::canvas::tools::active_master(font, &app.view).map(|m| m.id.clone()))
             .ok_or("the font has no master")?;

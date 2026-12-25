@@ -614,7 +614,7 @@ fn window_contents(app: &GlyphCraftApp) -> Map<String, Value> {
     let Ok(font) = app.session.font() else { return out };
     let Some(glyph) = crate::shell::masters::shown_glyph(font, &app.view) else { return out };
     out.insert("text".into(), json!(format!("/{}", glyph.name)));
-    if let Some(master) = crate::shell::masters::current_master(font, &app.view.layers) {
+    if let Some(master) = crate::shell::masters::current_master(font, app.view.tab()) {
         out.insert("master".into(), json!(master.id));
         if let Some(layer) = crate::shell::masters::panel_layer(font, &app.view).filter(|l| l.id != master.id) {
             let mut picks = Map::new();

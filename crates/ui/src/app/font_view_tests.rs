@@ -85,7 +85,7 @@ fn shell_commands_change_what_the_model_shows() {
     assert_eq!(selected(&app), ["A", "C"]);
 
     shell(&mut app, "view.editSelectedGlyphs", json!({}));
-    assert_eq!(app.view.glyph.as_deref(), Some("A"), "the selection opens in Edit View");
+    assert_eq!(app.view.tab().glyph.as_deref(), Some("A"), "the selection opens in Edit View");
 }
 
 /// The search narrows the shown glyphs through the engine's query, and clearing it shows them all again.
@@ -167,7 +167,7 @@ fn a_new_glyph_is_selected_and_a_removed_one_deselected() {
     assert_eq!(selected(&app), ["newGlyph"], "{}", app.status);
     app.sent.push(Msg::run("glyph.removeGlyph", json!({"glyphs": ["newGlyph"], "confirm": true})));
     app.drain();
-    assert!(app.view.font_view.selected.is_empty(), "{}", app.status);
+    assert!(app.view.tabs().selected().is_empty(), "{}", app.status);
 }
 
 /// Tidy up and Round Coordinates name the glyphs they left incompatible; other commands and empty lists say nothing.
@@ -353,7 +353,7 @@ fn select_all_deselect_and_invert_work_on_the_visible_glyphs() {
     app.drain();
     shell(&mut app, "view.editSelectedGlyphs", json!({"glyphs": ["A"]}));
     shell(&mut app, "edit.selectAll", json!({}));
-    let nodes = app.tools.selection.clone();
+    let nodes = app.view.selected().selection.clone();
     assert!(!nodes.is_empty(), "the edit view's own selection");
 
     shell(&mut app, "fontView.show", json!({}));
@@ -375,7 +375,7 @@ fn select_all_deselect_and_invert_work_on_the_visible_glyphs() {
         shell(&mut app, id, json!({}));
         assert!(app.status.contains("open a glyph first"), "{id}: {}", app.status);
     }
-    assert_eq!(app.tools.selection, nodes, "the hidden tab's selection stays");
+    assert_eq!(app.view.selected().selection, nodes, "the hidden tab's selection stays");
 }
 
 /// What a command adds becomes the selection and is scrolled to; the status counts it, and glyphs the search hides are

@@ -617,7 +617,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         app.printing.again = false;
         return Ok(());
     }
-    let selected: Vec<String> = app.view.font_view.selected.iter().take(MAX_GLYPHS).cloned().collect();
+    let selected: Vec<String> = app.view.tabs().selected().iter().take(MAX_GLYPHS).cloned().collect();
     let mut setup = app.printing.setup.clone();
     if !app.printing.open {
         // A new dialog shows the glyphs its layout prefers, of the document now active, in its default style and in color.
