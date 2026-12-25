@@ -131,6 +131,13 @@ impl ClosePrompt {
         Some((first, title(session, first).unwrap_or_default(), asking.queue.len().saturating_sub(1)))
     }
 
+    /// `ui.inspect`'s `closing`: whether the question shows, what it is about, how many come after it, and whether it waits
+    /// for a save or the app quits.
+    pub fn inspect(&self, session: &Session) -> Value {
+        let (title, left) = self.current(session).map_or((None, 0), |(_, title, left)| (Some(title), left));
+        json!({"open": self.is_open(), "document": title, "remaining": left, "saving": self.saving(), "quitting": self.quitting()})
+    }
+
     /// Whether `item` was left unsaved on purpose as it is now.
     fn is_discarded(&self, session: &Session, item: Item) -> bool {
         revision(session, item).is_some_and(|now| self.discarded.contains(&(item, now)))

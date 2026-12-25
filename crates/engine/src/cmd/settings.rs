@@ -68,8 +68,35 @@ pub fn specs() -> Vec<CommandSpec> {
 fn get(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("settings.get", v)?;
     match p.opt_str("id")? {
-        Some(id) => Ok(json!({ "id": id, "value": s.settings().get(id).map_err(|e| p.bad(e.to_string()))? })),
-        None => Ok(json!({ "settings": s.settings().all() })),
+        Some(id) => Ok(json!({ "id": id, "value": told(id, s.settings().get(id).map_err(|e| p.bad(e.to_string()))?) })),
+        None => {
+            let mut all = s.settings().all();
+            for (id, value) in &mut all {
+                *value = told(id, value.take());
+            }
+            Ok(json!({ "settings": all }))
+        }
+    }
+}
+
+/// The `value` of setting `id` without its entries that name a file or folder outside the automation roots: the recent
+/// documents, the documents export settings are kept for, and the lines of the extension sources.
+fn told(id: &str, value: Value) -> Value {
+    use crate::file_access::{current, may_tell, told_error};
+    use crate::settings::Reserved;
+    if current().is_none() {
+        return value;
+    }
+    let inside = |path: Option<&Value>| path.and_then(Value::as_str).is_some_and(|path| may_tell(std::path::Path::new(path)));
+    match value {
+        Value::Array(items) if id == Reserved::RecentDocuments.id() => Value::Array(items.into_iter().filter(|path| inside(Some(path))).collect()),
+        Value::Array(items) if id == Reserved::ExportSettings.id() => {
+            Value::Array(items.into_iter().filter(|item| inside(item.get("path"))).collect())
+        }
+        Value::String(text) if id == crate::extension_index::SOURCES_SETTING => {
+            json!(text.lines().filter(|line| told_error(line.to_string()) == *line).collect::<Vec<_>>().join("\n"))
+        }
+        other => other,
     }
 }
 

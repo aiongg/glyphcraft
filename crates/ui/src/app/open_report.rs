@@ -8,6 +8,7 @@
 //! waits for an answer.
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::file_access::{Reader, as_told};
 use serde_json::{Map, Value, json};
 
 use super::GlyphCraftApp;
@@ -33,6 +34,8 @@ const MAX_WARNING: usize = 2_000;
 struct Report {
     doc: u64,
     warnings: Vec<String>,
+    /// Who opened the document: the warnings name the files it reads.
+    reader: Reader,
 }
 
 /// The reports of the open documents.
@@ -50,6 +53,14 @@ impl OpenReports {
     pub fn list(&self) -> Option<(u64, &[String])> {
         let doc = self.showing?;
         Some((doc, self.warnings(doc)))
+    }
+
+    /// The warnings of `doc` as this thread may know them: one sentence in place of somebody else's.
+    fn told(&self, doc: u64) -> Vec<&str> {
+        let report = self.reports.iter().find(|r| r.doc == doc);
+        let mut told: Vec<&str> = report.map(|r| r.warnings.iter().map(|w| as_told(w, &r.reader)).collect()).unwrap_or_default();
+        told.dedup();
+        told
     }
 
     fn warnings(&self, doc: u64) -> &[String] {
@@ -104,7 +115,7 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
             let open: Vec<u64> = app.session.documents().iter().map(|d| d.id).collect();
             reports.reports.retain(|r| r.doc != doc && open.contains(&r.doc));
             reports.dismissed.retain(|d| *d != doc && open.contains(d));
-            reports.reports.push(Report { doc, warnings });
+            reports.reports.push(Report { doc, warnings, reader: Reader::here() });
         }
         "file.save" | "file.saveAs" => reports.dismiss(doc),
         _ => {}
@@ -133,7 +144,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 /// `ui.inspect`'s `openReport`.
 pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let doc = app.session.active();
-    let warnings = doc.map(|d| app.view.open_report.warnings(d.id)).unwrap_or_default();
+    let warnings = doc.map(|d| app.view.open_report.told(d.id)).unwrap_or_default();
     let state = json!({
         "viewOnly": doc.is_some_and(|d| d.view_only()),
         "warnings": warnings,

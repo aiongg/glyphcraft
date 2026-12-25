@@ -11,6 +11,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::file_access::{self, Reader};
 use crate::params::Params;
 
 /// Most warnings a document keeps.
@@ -26,6 +27,8 @@ const ASKED: [&str; 4] = ["file.open", "file.save", "file.saveAs", "file.exportU
 /// What a document opened with, kept with it.
 struct OpenWarnings {
     warnings: Arc<Vec<String>>,
+    /// Who opened it: the warnings name the files the document reads and say what became of them.
+    reader: Reader,
     /// The document was saved since: the next open reads the new file.
     saved: bool,
 }
@@ -33,13 +36,13 @@ struct OpenWarnings {
 /// Keeps the warnings `doc` opened with.
 pub(super) fn keep_warnings(doc: &mut crate::DocState, warnings: &[String]) {
     let warnings = warnings.iter().take(MAX_WARNINGS).map(|w| w.chars().take(MAX_WARNING).collect()).collect();
-    doc.set_ext(OpenWarnings { warnings: Arc::new(warnings), saved: false });
+    doc.set_ext(OpenWarnings { warnings: Arc::new(warnings), reader: Reader::here(), saved: false });
 }
 
 /// Records that `doc` was saved.
 pub(super) fn report_saved(doc: &mut crate::DocState) {
-    if let Some(warnings) = doc.ext::<OpenWarnings>().map(|w| w.warnings.clone()) {
-        doc.set_ext(OpenWarnings { warnings, saved: true });
+    if let Some((warnings, reader)) = doc.ext::<OpenWarnings>().map(|w| (w.warnings.clone(), w.reader.clone())) {
+        doc.set_ext(OpenWarnings { warnings, reader, saved: true });
     }
 }
 
@@ -86,10 +89,13 @@ fn open_report(s: &mut Session, p: &Value) -> Result<Value> {
             .ok_or_else(|| p.bad(format!("`document`: no open document has the id {id}")))?,
     };
     let kept = doc.ext::<OpenWarnings>();
+    let mut warnings: Vec<&str> = kept.map(|k| k.warnings.iter().map(|w| file_access::as_told(w, &k.reader)).collect()).unwrap_or_default();
+    // One sentence, however many there are of the person's.
+    warnings.dedup();
     Ok(json!({
         "document": doc.id,
         "title": doc.title,
-        "warnings": kept.map(|k| k.warnings.as_slice()).unwrap_or_default(),
+        "warnings": warnings,
         "viewOnly": doc.view_only(),
         "obsolete": kept.is_some_and(|k| k.saved),
     }))
@@ -99,6 +105,8 @@ fn changed(s: &mut Session, p: &Value) -> Result<Value> {
     Params::new("file.changedOnDisk", p)?;
     let documents: Vec<Value> = super::external_changes::changed_on_disk(s)
         .into_iter()
+        // That a file outside the roots changed is not told.
+        .filter(|c| s.documents().get(c.index).and_then(|d| d.path.as_deref()).is_none_or(file_access::may_tell))
         .map(|c| {
             let path = s.documents().get(c.index).and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
             json!({ "document": c.doc, "index": c.index, "title": c.title, "path": path, "modified": c.modified })

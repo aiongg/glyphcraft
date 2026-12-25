@@ -9,7 +9,8 @@
 use std::path::PathBuf;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::{DocState, EngineError, file_access};
+use glyphcraft_engine::file_access::Reader;
+use glyphcraft_engine::{DocState, EngineError};
 use serde_json::{Map, Value, json};
 
 use super::notices::{Told, counted, of_command};
@@ -121,8 +122,8 @@ pub struct ExportResults {
     pub open: bool,
     /// Tells one export's rows from the next one's.
     pub serial: u64,
-    /// The person's export, not one a request pressed the buttons of: its texts are not for requests confined to folders.
-    persons: bool,
+    /// Whose export it was: its texts are not for requests confined to other folders.
+    reader: Reader,
 }
 
 impl ExportResults {
@@ -302,7 +303,7 @@ fn keep(app: &mut GlyphCraftApp, id: &str, rows: Vec<Row>) {
     let results = &mut app.view.export_results;
     results.serial = results.serial.saturating_add(1);
     results.title = label(id).to_string();
-    results.persons = file_access::current().is_none();
+    results.reader = Reader::here();
     results.open = rows.iter().any(|r| r.group != Group::File);
     results.rows = rows;
     app.view_changed();
@@ -389,7 +390,7 @@ fn character(code: &str, line: usize, column: usize) -> usize {
 /// Shows what row `at` is about.
 fn reveal(app: &mut GlyphCraftApp, at: usize) -> Result<(), String> {
     // What becomes of it would tell a request what the row hides from it ([`inspect`]).
-    if app.view.export_results.persons && file_access::current().is_some() {
+    if !app.view.export_results.reader.tells_here() {
         return Err("these are the results of an export of the person's: a request confined to folders cannot reveal them".into());
     }
     let row = app.view.export_results.rows.get(at).ok_or_else(|| format!("the export results have no row {at}"))?;
@@ -453,7 +454,7 @@ pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
         .rows
         .iter()
         .map(|r| {
-            let (subject, text) = (as_told(&r.subject, results.persons), as_told(&r.text, results.persons));
+            let (subject, text) = (as_told(&r.subject, &results.reader), as_told(&r.text, &results.reader));
             json!({ "group": r.group.id(), "subject": subject, "text": text, "reveals": r.target.as_ref().map(Target::id) })
         })
         .collect();

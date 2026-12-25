@@ -659,6 +659,11 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
             let Some(recording) = s.extensions().recording.clone() else {
                 return Err(p.bad("no macro is being recorded"));
             };
+            if !recording.reader.tells_here() {
+                return Err(
+                    p.bad("the macro being recorded holds steps of the person at the computer: they stop it, or `action` \"cancel\" drops it")
+                );
+            }
             let name = p.opt_str("name")?;
             let (full, left_out) = (recording.full, recording.left_out);
             let mut m = recording.finish(p.opt_str("title")?.or(name).unwrap_or("Recorded Macro"));

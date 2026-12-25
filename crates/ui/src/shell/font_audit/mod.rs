@@ -34,6 +34,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::audit_services::outline_run_params;
+use glyphcraft_engine::file_access::{self, Reader, Scope, as_told};
 use serde_json::{Map, Value, json};
 
 use self::run::{BUILT_IN, CheckInfo, Filter, GROUP_BY, GROUPS, Item, MAX_CHECKS, MAX_FONTS, MAX_ITEMS, Run, SEVERITIES, TARGETS};
@@ -191,6 +192,8 @@ pub struct Progress {
     pub profile: Option<String>,
     /// The `audit.start` parameters, kept with the run's results for a run again.
     pub params: Value,
+    /// For whom it runs, whoever acts while it goes on: it reads the files the feature code includes.
+    pub scope: Scope,
 }
 
 /// What `audit.fix` would do for some results (a dry run).
@@ -261,6 +264,13 @@ impl Default for FontAuditView {
             draft: None,
         }
     }
+}
+
+const NOTHING_RAN: &str = "nothing has run in the Font Audit panel yet";
+
+/// The panel's run, for the one it ran for and for the person. Its results tell of the files the feature code includes.
+fn told_run(st: &FontAuditView) -> Option<&Arc<Run>> {
+    st.run.as_ref().filter(|run| run.reader.tells_here())
 }
 
 /// Whether the Font Audit panel shows.
@@ -490,7 +500,7 @@ fn panel_run(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Stri
     let in_steps = flag(p, "inSteps")?.unwrap_or(false);
     let st = &app.view.font_audit;
     let (profile, target, params) = if again {
-        let run = st.run.as_ref().ok_or("nothing has run in the Font Audit panel yet")?;
+        let run = told_run(st).ok_or(NOTHING_RAN)?;
         (st.profile.clone(), run.target.clone(), run.params.clone())
     } else {
         let profile = profile_param(p)?.unwrap_or_else(|| st.profile.clone());
@@ -513,6 +523,7 @@ fn panel_run(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Stri
             target: target.clone(),
             profile: profile.clone(),
             params,
+            scope: file_access::scope(),
         });
         st.profile = profile;
         st.target = target;
@@ -591,16 +602,17 @@ fn panel_continue(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(),
     if let Some(b) = budget {
         step.insert("budget".into(), json!(b));
     }
-    let out = match app.session.execute("audit.step", &Value::Object(step)) {
+    let scope = pr.scope.clone();
+    let out = match scope.run(|| app.session.execute("audit.step", &Value::Object(step))) {
         Ok(out) => out,
         Err(e) => {
             app.view.font_audit.progress = None;
-            return Err(e.to_string());
+            return Err(as_told(&e.to_string(), &Reader::of(&scope)).to_string());
         }
     };
     if out.get("finished").and_then(Value::as_bool) == Some(true) {
         let report = out.get("report").cloned().unwrap_or(Value::Null);
-        list_report(app, report, (pr.doc, pr.includes), pr.target, pr.params, pr.profile);
+        scope.run(|| list_report(app, report, (pr.doc, pr.includes), pr.target, pr.params, pr.profile));
     } else if let Some(p) = app.view.font_audit.progress.as_mut() {
         p.done = out.get("done").and_then(Value::as_u64).unwrap_or(p.done);
         p.total = out.get("total").and_then(Value::as_u64).unwrap_or(p.total);
@@ -612,13 +624,15 @@ fn panel_continue(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(),
 fn panel_cancel(app: &mut GlyphCraftApp) -> Result<(), String> {
     let pr = progress_of(app)?;
     app.view.font_audit.progress = None;
-    let out = app.session.execute("audit.cancel", &json!({"runId": pr.run_id})).map_err(|e| e.to_string())?;
+    let scope = pr.scope.clone();
+    let out = scope.run(|| app.session.execute("audit.cancel", &json!({"runId": pr.run_id})));
+    let out = out.map_err(|e| as_told(&e.to_string(), &Reader::of(&scope)).to_string())?;
     let mut partial = out.get("partial").cloned().unwrap_or(Value::Null);
     if let Some(o) = partial.as_object_mut() {
         let (done, total) = (out.get("done").cloned().unwrap_or(Value::Null), out.get("total").cloned().unwrap_or(Value::Null));
         o.insert("progress".into(), json!({"done": done, "total": total}));
     }
-    list_report(app, partial, (pr.doc, pr.includes), pr.target, pr.params, pr.profile);
+    scope.run(|| list_report(app, partial, (pr.doc, pr.includes), pr.target, pr.params, pr.profile));
     Ok(())
 }
 
@@ -638,7 +652,7 @@ fn step_text(v: &Value) -> String {
 
 /// The panel's run, for a command that fixes or ignores its results: refused unless the engine keeps it.
 fn kept_run(app: &GlyphCraftApp) -> Result<Arc<Run>, String> {
-    let run = app.view.font_audit.run.clone().ok_or("nothing has run in the Font Audit panel yet")?;
+    let run = told_run(&app.view.font_audit).cloned().ok_or(NOTHING_RAN)?;
     if !run.kept || run.partial {
         return Err("only results the engine keeps can be fixed or ignored: run the audit on this font".into());
     }
@@ -691,7 +705,7 @@ fn export_report(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), 
     if path.len() > MAX_PATH {
         return Err(format!("`path` may be at most {MAX_PATH} bytes long"));
     }
-    let run = app.view.font_audit.run.clone().ok_or("nothing has run in the Font Audit panel yet")?;
+    let run = told_run(&app.view.font_audit).cloned().ok_or(NOTHING_RAN)?;
     let mut e = Map::new();
     e.insert("path".into(), json!(path.trim()));
     if let Some(f) = string(p, "format")? {
@@ -851,7 +865,7 @@ fn unignore_params(it: &Item) -> Value {
 }
 
 fn unignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
-    let run = app.view.font_audit.run.clone().ok_or("nothing has run in the Font Audit panel yet")?;
+    let run = told_run(&app.view.font_audit).cloned().ok_or(NOTHING_RAN)?;
     if !run.kept {
         return Err("results of font files are ignored in the files themselves".into());
     }
@@ -938,7 +952,9 @@ fn item_json(item: &Item) -> Value {
 pub fn panel_json(app: &GlyphCraftApp) -> Value {
     let st = &app.view.font_audit;
     let glyph = current_glyph(app);
-    let (run, listed, groups, rows) = match &st.run {
+    let told = told_run(st);
+    let hidden = st.run.is_some() && told.is_none();
+    let (run, listed, groups, rows) = match told {
         Some(run) => {
             let l = run::listing(run, &st.filter, glyph.as_deref());
             let rows: Vec<Value> = l.order().take(MAX_RETURNED).filter_map(|i| run.items.get(i)).map(item_json).collect();
@@ -963,13 +979,13 @@ pub fn panel_json(app: &GlyphCraftApp) -> Value {
         "filter": st.filter.to_json(),
         "run": run,
         "progress": st.progress.as_ref().map(|p| json!({"runId": p.run_id, "stage": p.stage, "done": p.done, "total": p.total})),
-        "preview": st.preview.as_ref().map(|p| json!({"results": p.ids, "safeOnly": p.safe_only, "planned": p.planned, "skipped": p.skipped})),
+        "preview": st.preview.as_ref().filter(|_| !hidden).map(|p| json!({"results": p.ids, "safeOnly": p.safe_only, "planned": p.planned, "skipped": p.skipped})),
         "listed": listed,
         "groups": groups,
         "more": listed > rows.len(),
         "rows": rows,
-        "selected": st.selected,
-        "current": st.current,
+        "selected": if hidden { Vec::new() } else { st.selected.clone() },
+        "current": st.current.as_ref().filter(|_| !hidden),
     })
 }
 

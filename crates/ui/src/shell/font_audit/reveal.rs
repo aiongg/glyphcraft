@@ -7,7 +7,7 @@ use glyphcraft_model::{Layer, Shape};
 use serde_json::{Map, Value, json};
 
 use super::run::{Item, Run};
-use super::{check_catalogue, current_glyph, quoted, string};
+use super::{check_catalogue, current_glyph, quoted, string, told_run};
 use crate::app::GlyphCraftApp;
 
 /// Smallest side of the area a reveal zooms to, in font units.
@@ -22,7 +22,7 @@ fn run(app: &mut GlyphCraftApp, id: &str, params: Value) -> Result<(), String> {
 
 /// The panel's run: its own, else the document's last `audit.run`, which becomes the panel's.
 fn ensure_run(app: &mut GlyphCraftApp) -> Result<Arc<Run>, String> {
-    if let Some(run) = &app.view.font_audit.run {
+    if let Some(run) = told_run(&app.view.font_audit) {
         return Ok(Arc::clone(run));
     }
     let doc = app.session.active().map(|d| (d.id, d.revision, app.session.includes_seen(d).key)).ok_or("no font is open")?;

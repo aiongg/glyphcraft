@@ -41,7 +41,7 @@ use egui::{Align, Color32, ColorImage, Layout, Pos2, Rect, Sense, TextureOptions
 use glyphcraft_engine::cmd::proof::{self, KeptBuild};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::color_drawing::master_color;
-use glyphcraft_engine::file_access::{self, Scope};
+use glyphcraft_engine::file_access::{self, Reader, Scope};
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -480,8 +480,8 @@ pub struct PrintState {
     pub pages: Option<Pages>,
     /// Why there are no pages.
     pub error: Option<String>,
-    /// `error` is about pages made for the person.
-    error_persons: bool,
+    /// For whom the pages of `error` were made.
+    error_reader: Reader,
     /// Moves whenever the pages are made again.
     generation: u64,
     /// The job that makes the pages.
@@ -570,7 +570,7 @@ fn land(app: &mut GlyphCraftApp) {
 fn show(app: &mut GlyphCraftApp, made: Result<Pages, String>) {
     let st = &mut app.printing;
     st.generation = st.generation.wrapping_add(1);
-    st.error_persons = st.scope.run(|| file_access::current().is_none());
+    st.error_reader = Reader::of(&st.scope);
     (st.pages, st.error) = match made {
         Ok(pages) => (Some(pages), None),
         Err(e) => (None, Some(e)),
@@ -667,7 +667,7 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
         "making": st.making.is_some(),
         "pages": pages.map_or(0, |p| p.count),
         "font": pages.map(|p| p.font.as_str()),
-        "error": st.error.as_deref().map(|error| crate::control::as_told(error, st.error_persons)),
+        "error": st.error.as_deref().map(|error| crate::control::as_told(error, &st.error_reader)),
     });
     state.insert("print".into(), value);
 }

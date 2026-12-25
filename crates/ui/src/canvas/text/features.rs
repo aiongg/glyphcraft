@@ -13,6 +13,7 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::fea::LayoutTable;
 use glyphcraft_engine::feature_state::FeatureState;
+use glyphcraft_engine::file_access::Reader;
 use glyphcraft_engine::prelude::*;
 use glyphcraft_textlayout::shaping::Tag;
 pub use glyphcraft_textlayout::tag;
@@ -201,9 +202,15 @@ pub fn menu(session: &Session, features: &Features, shaping_error: Option<String
     }
 }
 
+/// The features as the one this thread works for may know them. The window's are the person's: their compile reads files a
+/// confined request may not, which gets what its own compile found.
+pub fn told(app: &GlyphCraftApp) -> Value {
+    if Reader::PERSON.tells_here() { reply(&app.models.features) } else { reply(&menu(&app.session, &app.view.text.features, None)) }
+}
+
 /// `ui.inspect`'s `editText.features`: `{compiled, current, features: [{tag, table, active}], active, localizedForms,
 /// script, language, languageSystems, shapingError?}`.
-pub fn reply(model: &FeaturesModel) -> Value {
+fn reply(model: &FeaturesModel) -> Value {
     let features: Vec<Value> =
         model.features.iter().map(|(t, table)| json!({"tag": t, "table": table, "active": model.active.contains(t)})).collect();
     let pairs: Vec<Value> = model.language_systems.iter().map(|(s, l)| json!([s, l])).collect();

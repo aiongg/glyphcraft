@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use craft::ui::contract::PlainData;
+use glyphcraft_engine::file_access::Reader;
 use serde_json::{Map, Value, json};
 
 /// The run targets: the `target` of `audit.showPanel` and `audit.panel.run`.
@@ -256,6 +257,8 @@ pub struct Run {
     pub fonts: Vec<(String, Option<String>)>,
     pub warnings: Vec<String>,
     pub run_id: Option<String>,
+    /// For whom it ran.
+    pub reader: Reader,
     /// The results of a cancelled run: what it had examined.
     pub partial: bool,
     /// The result document without its results, for Export Report.
@@ -303,6 +306,7 @@ impl Run {
             fonts,
             warnings,
             run_id: report.get("runId").and_then(Value::as_str).map(str::to_string),
+            reader: Reader::here(),
             partial,
             head: report,
         }

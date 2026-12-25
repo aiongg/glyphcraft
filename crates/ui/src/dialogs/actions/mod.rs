@@ -29,6 +29,7 @@ use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
 use glyphcraft_engine::cmd::stroke::shown_outline;
+use glyphcraft_engine::file_access::{Reader, as_told};
 use glyphcraft_engine::macros::{self, MAX_MACRO_STEPS, MAX_MACRO_TEXT, Macro, Scope, Step};
 use glyphcraft_engine::params::TargetKind;
 use glyphcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
@@ -201,6 +202,8 @@ pub struct Shown {
     pub layer_ids: Vec<String>,
     pub steps: usize,
     pub plan_error: Option<String>,
+    /// For whom it was computed.
+    reader: Reader,
 }
 
 impl PartialEq for Shown {
@@ -788,6 +791,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         }
     }
     shown.key = Some(key);
+    shown.reader = Reader::here();
     app.view.actions.shown = shown;
     app.view.actions.generation += 1;
 }
@@ -903,10 +907,10 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
                 (Some(b), Some(a)) => Some(!Arc::ptr_eq(a, b) && !a.same_as(b)),
                 _ => None,
             },
-            "error": st.shown.error,
+            "error": st.shown.error.as_deref().map(|error| as_told(error, &st.shown.reader)),
         },
         "set": {"title": st.set_title(), "steps": st.set},
-        "summary": st.shown.summary,
+        "summary": as_told(&st.shown.summary, &st.shown.reader),
         "status": st.status,
     });
     if let Value::Object(m) = &mut out {

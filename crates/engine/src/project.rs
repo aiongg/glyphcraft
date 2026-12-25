@@ -72,6 +72,12 @@ impl ProjectDoc {
         !Arc::ptr_eq(&self.data, &self.saved) && *self.data != *self.saved
     }
 
+    /// Whether the linked font was read, as this thread may know it: one outside the automation roots counts as unread,
+    /// whatever is there.
+    pub(crate) fn font_read(&self) -> bool {
+        self.font.is_some() && self.data.font.as_deref().is_none_or(|font| crate::file_access::check_read(font).is_ok())
+    }
+
     /// What the project commands return about a project.
     pub fn summary(&self) -> Value {
         let instances: Vec<Value> = self
@@ -93,7 +99,7 @@ impl ProjectDoc {
             "title": self.title,
             "path": self.path.as_ref().map(|p| p.to_string_lossy()),
             "font": self.data.font.as_ref().map(|p| p.to_string_lossy()),
-            "fontRead": self.font.is_some(),
+            "fontRead": self.font_read(),
             "destination": self.data.destination.as_ref().map(|p| p.to_string_lossy()),
             "instances": instances,
             "modified": self.modified(),

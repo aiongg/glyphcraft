@@ -190,6 +190,18 @@ fn path_key(doc: &DocState) -> Option<String> {
 
 /// The settings kept for `doc`: by its path, else for its session.
 fn kept_for(s: &Session, doc: &DocState) -> Kept {
+    let mut kept = kept_as_is(s, doc);
+    for tab in Tab::ALL {
+        let Some(set) = kept.tab_mut(tab) else { continue };
+        // Where the person exports to is neither told to a confined request nor what it exports to.
+        if set.get("destination").and_then(Value::as_str).is_some_and(|folder| !crate::file_access::may_tell(std::path::Path::new(folder))) {
+            set.remove("destination");
+        }
+    }
+    kept
+}
+
+fn kept_as_is(s: &Session, doc: &DocState) -> Kept {
     if let Some(path) = path_key(doc)
         && let Some((_, kept)) = stored(s).0.into_iter().find(|(p, _)| *p == path)
     {
@@ -252,7 +264,8 @@ pub(super) fn ran_with(
 pub(super) fn remember(s: &mut Session, tab: Tab, mut set: Map<String, Value>) -> Option<String> {
     let doc = s.doc().ok()?;
     let (id, path) = (doc.id, path_key(doc));
-    let before = kept_for(s, doc);
+    // What is kept goes on being kept, also what a confined request is not told.
+    let before = kept_as_is(s, doc);
     if !set.contains_key("destination")
         && let Some(folder) = before.tab(tab).and_then(|b| b.get("destination"))
     {

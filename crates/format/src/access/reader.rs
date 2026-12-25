@@ -31,6 +31,9 @@ impl PartialEq for Reader {
 impl Eq for Reader {}
 
 impl Reader {
+    /// The person at the computer.
+    pub const PERSON: Reader = Reader(None);
+
     /// The one this thread works for.
     pub fn here() -> Reader {
         Reader(current())

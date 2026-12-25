@@ -14,6 +14,7 @@
 use craft::host::{PickId, PickRequest, Picked};
 use glyphcraft_engine::cmd::every_master::Open;
 use glyphcraft_engine::doc_ref;
+use glyphcraft_engine::file_access::Reader;
 use serde_json::{Map, Value, json};
 
 use std::collections::{HashMap, HashSet};
@@ -90,8 +91,8 @@ pub struct OpenDialog {
     /// Why the last preview failed (OK waits until a preview succeeds), or, in [`Mode::RunOnOk`], why OK's run failed
     /// (until a field changes). Set with [`Self::fail`].
     pub error: Option<String>,
-    /// It failed for the person.
-    error_persons: bool,
+    /// For whom it failed.
+    error_reader: Reader,
     pub actions: &'static [Action],
     /// How the field values become the command's parameters, for a [`Fields::Shaped`] dialog.
     pub shaped: Option<Shaped>,
@@ -171,12 +172,12 @@ impl DialogKey {
 impl OpenDialog {
     pub(super) fn fail(&mut self, error: Option<String>) {
         self.error = error;
-        self.error_persons = glyphcraft_engine::file_access::current().is_none();
+        self.error_reader = Reader::here();
     }
 
     /// [`Self::error`] as whoever asks may know it.
     fn error_told(&self) -> Option<&str> {
-        self.error.as_deref().map(|error| crate::control::as_told(error, self.error_persons))
+        self.error.as_deref().map(|error| crate::control::as_told(error, &self.error_reader))
     }
 
     /// The command's parameters: the targets and every field's value (shaped, for a [`Fields::Shaped`] dialog). An
@@ -524,7 +525,7 @@ fn open_one(
         also,
         editing: None,
         error: None,
-        error_persons: false,
+        error_reader: Reader::PERSON,
         actions: spec.actions,
         shaped,
         tabs,

@@ -14,7 +14,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Context, Event, Id, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
-use glyphcraft_engine::file_access;
+use glyphcraft_engine::file_access::Reader;
 use serde_json::json;
 
 use super::{FrameWords, Places};
@@ -54,8 +54,8 @@ pub struct Said {
     of: Option<u64>,
     /// The language the name of its button is in (`Tongue::generation`).
     language: Option<u64>,
-    /// Said to the person: a request the automation roots confine does not get the words.
-    persons: bool,
+    /// To whom it was said: a request the automation roots confine gets only the words that were said to it.
+    reader: Reader,
 }
 
 /// A button that runs a command, which was made for the font at this step ([`step_of`]).
@@ -92,8 +92,8 @@ enum Stands {
 impl Places {
     /// Says `said` about the font that shows.
     pub(super) fn tell(&mut self, app: &GlyphCraftApp, said: Said) {
-        let persons = if said.status.is_some() { control::said_to_person(app) } else { file_access::current().is_none() };
-        self.said = Some(Said { of: step_of(app).map(|(font, _)| font), language: app.tongue.generation(), persons, ..said });
+        let reader = if said.status.is_some() { control::said_to(app).clone() } else { Reader::here() };
+        self.said = Some(Said { of: step_of(app).map(|(font, _)| font), language: app.tongue.generation(), reader, ..said });
     }
 
     /// Says nothing any more. The same words said again are news again.
@@ -109,8 +109,8 @@ impl Places {
     /// request may know them.
     pub(super) fn said_words(&self, app: &GlyphCraftApp) -> Option<String> {
         let said = self.said.as_ref().filter(|said| stands(said, app) == Stands::Here)?;
-        if said.persons && file_access::current().is_some() {
-            return Some(control::TO_THE_PERSON.into());
+        if !said.reader.tells_here() {
+            return Some(control::as_told(&said.words, &said.reader).into());
         }
         let english = if said.status.is_none() { app.tongue.english_of(&said.words).into_iter().next() } else { None };
         Some(notices::plain(english.unwrap_or_else(|| said.words.clone())))
@@ -134,7 +134,7 @@ impl Said {
             runs: None,
             of: None,
             language: None,
-            persons: false,
+            reader: Reader::PERSON,
         }
     }
 

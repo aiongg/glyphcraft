@@ -62,7 +62,10 @@ use craft::ui::runtime::commands::{CommandRef, FirePhase, FireSource, Fired};
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::keys::gate;
-use glyphcraft_engine::file_access::{self, AutomationRoots, Scope};
+#[cfg(test)]
+pub(crate) use glyphcraft_engine::file_access::TO_THE_PERSON;
+pub(crate) use glyphcraft_engine::file_access::as_told;
+use glyphcraft_engine::file_access::{self, AutomationRoots, Reader, Scope};
 use glyphcraft_engine::format::written;
 use glyphcraft_engine::guard;
 use glyphcraft_tools::Modifiers;
@@ -119,10 +122,6 @@ const READS: &[&str] = &[
     "ui.times",
     "ui.wait",
 ];
-
-/// What a request the automation roots confine gets in place of a message to the person, which may name files outside them
-/// and say what became of them.
-pub(crate) const TO_THE_PERSON: &str = "a message for the person at the computer: it is not told to requests confined to folders";
 
 /// The scope of what the window works out by itself to show it, such as previews, checks and pictures: the person's, who
 /// looks at it, whoever acted last. It must write no file and take nothing from what was pressed but what to show. What is
@@ -209,8 +208,8 @@ pub struct Control {
     pub work: Option<Work>,
     /// What happened, for `events.list`.
     pub events: events::Events,
-    /// The status line as last seen, and whether it was said to the person ([`status`]).
-    said: (String, bool),
+    /// The status line as last seen, and to whom it was said ([`status`]).
+    said: (String, Reader),
     /// [`written::mark`] at the end of the last pass.
     written: u64,
     #[cfg(not(target_arch = "wasm32"))]
@@ -331,7 +330,7 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
         app.session.look_again();
     }
     let scope = Scope::request(app.control.roots.clone());
-    within(app, &scope, |app| {
+    let answer = |app: &mut GlyphCraftApp| {
         #[cfg(not(target_arch = "wasm32"))]
         if method == "ui.screenshot" {
             return match screenshot::path(params).and_then(|path| Ok((path, window_input::named(app, params)?))) {
@@ -355,6 +354,10 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
             return Answer::Elements;
         }
         Answer::Reply(run_method(app, method, params))
+    };
+    within(app, &scope, |app| match answer(app) {
+        Answer::Reply(result) => Answer::Reply(told(method, params, result)),
+        later => later,
     })
 }
 
@@ -398,7 +401,10 @@ fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, S
     note_status(app);
     request_acts(app, method, params);
     let scope = Scope::request(app.control.roots.clone());
-    within(app, &scope, |app| run_method(app, method, params))
+    within(app, &scope, |app| {
+        let result = run_method(app, method, params);
+        told(method, params, result)
+    })
 }
 
 fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
@@ -671,28 +677,29 @@ pub(crate) fn within<T>(app: &mut GlyphCraftApp, scope: &Scope, f: impl FnOnce(&
     })
 }
 
-/// Notes for whom a new text of the status line is: for the person, unless the automation roots confine this thread.
+/// Notes for whom a new text of the status line is: for the one this thread works for.
 pub(crate) fn note_status(app: &mut GlyphCraftApp) {
     if app.status != app.control.said.0 {
-        app.control.said = (app.status.clone(), file_access::current().is_none());
+        app.control.said = (app.status.clone(), Reader::here());
     }
 }
 
-/// Whether the status line was said to the person, as of [`note_status`].
-pub(crate) fn said_to_person(app: &GlyphCraftApp) -> bool {
-    app.control.said.1
+/// To whom the status line was said, as of [`note_status`].
+pub(crate) fn said_to(app: &GlyphCraftApp) -> &Reader {
+    &app.control.said.1
 }
 
 /// The status line for a request.
 fn status(app: &mut GlyphCraftApp) -> String {
     note_status(app);
-    as_told(&app.status, said_to_person(app)).to_string()
+    as_told(&app.status, said_to(app)).to_string()
 }
 
-/// `text` as this thread may know it: [`TO_THE_PERSON`] in place of what was said to the person (`persons`), when the
-/// automation roots confine the thread. Whatever keeps such a text for a later look keeps whose it is with it.
-pub(crate) fn as_told(text: &str, persons: bool) -> &str {
-    if persons && !text.is_empty() && file_access::current().is_some() { TO_THE_PERSON } else { text }
+/// The answer to a request for `method`, as the one this thread works for may know it. Every answer [`answer`] and [`run`]
+/// give passes through here.
+fn told(method: &str, params: &Value, answer: Result<Value, String>) -> Result<Value, String> {
+    let command = if method == "engine.execute" { engine::command_id(method, params).unwrap_or(method) } else { method };
+    file_access::tell(command, answer)
 }
 
 /// Sets `key` on a JSON object (and does nothing to anything else).
