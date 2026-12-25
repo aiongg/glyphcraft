@@ -438,6 +438,7 @@ pub(crate) mod tests {
         assert!(warnings.iter().any(|w| w.contains("no strikes")), "{warnings:#?}");
         assert_eq!(Sbix::read(FontData::new(&bytes), 2).unwrap().num_strikes(), 0);
     }
+
     /// A store in which each master has files of its own.
     struct ByMaster(MemoryAssets);
 
@@ -462,7 +463,7 @@ pub(crate) mod tests {
         let assets = ByMaster(files);
         let glyphs: Vec<ResolvedGlyph> = [".notdef", "a"].into_iter().map(|n| ResolvedGlyph::new(n, 600.0)).collect();
         let order = GlyphOrder::new(&glyphs, &[]).unwrap();
-        let warnings = |master: &str| {
+        let built = |master: &str| {
             let a = StrikeGlyph {
                 glyph: "a".into(),
                 layer: "l".into(),
@@ -473,10 +474,12 @@ pub(crate) mod tests {
             };
             let plan = SbixPlan { strikes: vec![glyphcraft_color::Strike { ppem: 4, glyphs: vec![a] }] };
             let mut warnings = Vec::new();
-            build(&plan, &order, &assets, 1000, &mut warnings).unwrap();
-            warnings
+            let bytes = build(&plan, &order, &assets, 1000, &mut warnings).unwrap();
+            (Sbix::read(FontData::new(&bytes), 2).unwrap().num_strikes(), warnings)
         };
-        assert!(!warnings("m1").iter().any(|w| w.contains("cannot be used")), "{:?}", warnings("m1"));
-        assert!(warnings("m2").iter().any(|w| w.contains("cannot be used")));
+        let missing = |(_, warnings): &(u32, Vec<String>)| warnings.iter().any(|w| w.contains("cannot be read"));
+        let (own, other) = (built("m1"), built("m2"));
+        assert!(own.0 == 1 && !missing(&own), "{own:?}");
+        assert!(other.0 == 0 && missing(&other), "{other:?}");
     }
 }

@@ -86,8 +86,8 @@ impl Letters {
             Place::Instance(_) | Place::Location(_) => {
                 let names = std::slice::from_ref(own);
                 let view = match &self.place {
-                    Place::Location(location) => self.blends.location_color_view(&self.font, self.revision, location, names),
-                    Place::Instance(index) => self.blends.instance_color_view(&self.font, self.revision, *index, names),
+                    Place::Location(location) => self.blends.location_color_view(&self.font, self.revision, location, names, self.assets.as_ref()),
+                    Place::Instance(index) => self.blends.instance_color_view(&self.font, self.revision, *index, names, self.assets.as_ref()),
                     Place::Master(_) => return None,
                 };
                 let view = view.ok()?;
