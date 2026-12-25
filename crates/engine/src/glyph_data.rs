@@ -434,7 +434,10 @@ impl Session {
             let mut shared = system.map(|d| named_files(d, prefix, suffix, limit, false, problems)).unwrap_or_default();
             let room = MAX_FILES.saturating_sub(user.len());
             if shared.len() > room {
-                problems.push(format!("only {room} system-wide {prefix} files are read, {MAX_FILES} files in all"));
+                problems.push(format!(
+                    "only {room} system-wide {prefix} {files} read, {MAX_FILES} files in all",
+                    files = glyphcraft_model::noun(room, "file is", "files are")
+                ));
                 shared.truncate(room);
             }
             (shared, user)

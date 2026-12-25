@@ -15,6 +15,7 @@ use glyphcraft_model::plist::{Dict, Str, Value as PlistValue};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Font, Localized, Param, Params as ParamList, Properties, Property, PropertyValue, StyleClass};
 use serde_json::{Value, json};
 
+use super::custom_params::hidden_records;
 use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
 use crate::params::{Params, kind};
@@ -353,11 +354,11 @@ pub(super) fn localized_value(key: &str, entries: &[Value]) -> std::result::Resu
     rows::property_from_value(key, &PlistValue::Dict(dict), true).map_err(|e| e.to_string())
 }
 
-/// Whether the field `key` holds the name of a style or a family: an edit of it takes the style-linked families along,
-/// all its targets at once ([`StyleLinks::follow`]).
+/// Whether the field `key` holds the name of a master, a style or a family: an edit of it takes the style-linked families
+/// and the names made from it along, all its targets at once ([`StyleLinks::follow`]).
 pub(super) fn names_styles(scope: Scope, key: &str) -> bool {
     let key = fields::field(scope, key).map_or(key, |f| f.key);
-    is_name(key) || (scope == Scope::Instance && key == "name")
+    is_name(key) || (matches!(scope, Scope::Master | Scope::Instance) && key == "name")
 }
 
 /// Replaces the property `key` of one target in place, or appends it.
@@ -488,7 +489,8 @@ fn add_field(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let language = language.unwrap_or_else(|| DEFAULT_LANGUAGE.to_string());
     let count = targets.len();
-    let warnings = s.edit("Add Field", |font| {
+    let before = s.font()?.clone();
+    let mut warnings = s.edit("Add Field", |font| {
         let links = is_name(spec.key).then(|| StyleLinks::of(font));
         for &i in &targets {
             let start = given.clone().unwrap_or_else(|| match fields::overrides(spec.key) {
@@ -516,6 +518,7 @@ fn add_field(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
     })?;
+    warnings.extend(hidden_records(&before, s.font()?, scope));
     Ok(with_warnings(json!({ "key": spec.key, "targets": count }), warnings))
 }
 
@@ -646,13 +649,15 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
         }));
     };
     let changed: Vec<usize> = plan.iter().map(|(i, ..)| *i).collect();
-    let warnings = s.edit("Set Localized Value", |font| {
+    let before = s.font()?.clone();
+    let mut warnings = s.edit("Set Localized Value", |font| {
         let links = is_name(&stored).then(|| StyleLinks::of(font));
         for (i, stored, entries) in plan {
             write_property(font, scope, i, &stored, PropertyValue::Localized(entries)).map_err(|m| p.bad(m))?;
         }
         Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
     })?;
+    warnings.extend(hidden_records(&before, s.font()?, scope));
     Ok(with_warnings(json!({ "key": stored, "language": language, "targets": changed }), warnings))
 }
 
@@ -932,7 +937,8 @@ fn paste_rows(s: &mut Session, p: &Value) -> Result<Value> {
         RowKind::Field => names_styles(scope, &row.key),
         RowKind::Param => is_name(catalog::lookup(&row.key).map_or(row.key.as_str(), |spec| spec.name)),
     });
-    let report = s.edit("Paste Rows", |font| {
+    let before = s.font()?.clone();
+    let mut report = s.edit("Paste Rows", |font| {
         let mut report = PasteReport::default();
         let links = names.then(|| StyleLinks::of(font));
         for &i in &targets {
@@ -945,6 +951,7 @@ fn paste_rows(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(report)
     })?;
+    report.warnings.extend(hidden_records(&before, s.font()?, scope));
     Ok(with_warnings(json!({ "added": report.added, "replaced": report.replaced, "skipped": report.skipped }), report.warnings))
 }
 

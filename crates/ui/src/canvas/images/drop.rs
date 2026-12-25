@@ -67,9 +67,9 @@ pub fn take(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     place(app, &paths);
 }
 
-/// Places the image files `paths`, dropped on the canvas; says why not at a weight where no drawing is open.
+/// Places the image files `paths`, dropped on the canvas; says why not at a weight where no drawing is open, and under a view.
 pub fn place(app: &mut GlyphCraftApp, paths: &[PathBuf]) {
-    if image_paths(paths.iter().map(PathBuf::as_path)).is_empty() {
+    if image_paths(paths.iter().map(PathBuf::as_path)).is_empty() || crate::places::frame::covered::keeps_files(app) {
         return;
     }
     if let Some(why) = between_masters(app, &CommandRef::new(ADD_IMAGE)) {

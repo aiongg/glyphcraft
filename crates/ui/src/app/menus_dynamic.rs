@@ -56,7 +56,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     session.active().is_some().hash(&mut h);
     reporters.hash(&mut h);
     let strike = view.font_view.strike;
-    strike.map(|s| (s.ppem, s.depth)).hash(&mut h);
+    strike.map(|s| (s.ppem, s.depth, s.magnification)).hash(&mut h);
     if let Ok(font) = session.font() {
         for s in font.bitmap_strikes.iter() {
             (s.ppem, s.depth).hash(&mut h);

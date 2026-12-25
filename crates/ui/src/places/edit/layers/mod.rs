@@ -35,6 +35,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Shape, Stroke, Ui};
 use glyphcraft_engine::cmd::is_drawing_layer;
+use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use glyphcraft_model::{Font, Glyph, Layer};
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
@@ -78,7 +79,7 @@ craft::ui::words! {
         to: "glyphcraftCanvasLayers.to" = "To";
         from_on: template "glyphcraftCanvasLayers.fromOn" = "From: {axis}";
         to_on: template "glyphcraftCanvasLayers.toOn" = "To: {axis}";
-        place_on: template "glyphcraftCanvasLayers.placeOn" = "Place: {axis}";
+        place_on: template "glyphcraftCanvasLayers.placeOn" = "Position: {axis}";
         to_version: "glyphcraftCanvasLayers.toVersion" = "Turn into Version";
         use_letter: "glyphcraftCanvasLayers.useLetter" = "Move to Top";
         use_points: count "glyphcraftCanvasLayers.usePoints" = "Use {n} Node" | "Use {n} Nodes";
@@ -92,8 +93,8 @@ craft::ui::words! {
         unreadable: template "glyphcraftCanvasLayers.unreadable" = "{file} cannot be read";
         same_as_saved: "glyphcraftCanvasLayers.sameAsSaved" = "Same as saved";
         no_related: "glyphcraftCanvasLayers.noRelated" = "No related glyph";
-        no_styles: "glyphcraftCanvasLayers.noStyles" = "No other style";
-        no_style_behind: "glyphcraftCanvasLayers.noStyleBehind" = "No style in Background";
+        no_styles: "glyphcraftCanvasLayers.noStyles" = "No other instance";
+        no_style_behind: "glyphcraftCanvasLayers.noStyleBehind" = "No instance in Background";
         /// Copy to Other Masters while the canvas shows a version, a range or a layer to draw on.
         only_drawing: "glyphcraftCanvasLayers.onlyDrawing" = "Select the glyph in Layers: only its drawing is copied to other masters";
         copy_to_background: "glyphcraftCanvasLayers.copyToBackground" = "Copy to Background";
@@ -126,7 +127,7 @@ craft::ui::words! {
         /// The sign of the drawing that goes into the font file.
         exported: "glyphcraftCanvasLayers.exported" = "Exported";
         add_glyph: "glyphcraftCanvasLayers.addGlyph" = "Add Glyph to Background";
-        add_style: "glyphcraftCanvasLayers.addStyle" = "Add Style to Background";
+        add_style: "glyphcraftCanvasLayers.addStyle" = "Add Instance to Background";
         add_picture: "glyphcraftCanvasLayers.addPicture" = "Add Picture to Background";
         add_color: "glyphcraftCanvasLayers.addColor" = "Add Color Layer";
         add_full_color: "glyphcraftCanvasLayers.addFullColor" = "Add Full-Color Layer";
@@ -149,7 +150,7 @@ craft::ui::words! {
         rename_version: "glyphcraftLayerSteps.renameVersion" = "Rename Version";
         rename_layer: "glyphcraftLayerSteps.renameLayer" = "Rename Layer";
         change_range: "glyphcraftLayerSteps.changeRange" = "Change Range";
-        change_place: "glyphcraftLayerSteps.changePlace" = "Change Place";
+        change_place: "glyphcraftLayerSteps.changePlace" = "Change Position";
         move_picture: "glyphcraftLayerSteps.movePicture" = "Move Picture";
         rotate_picture: "glyphcraftLayerSteps.rotatePicture" = "Rotate Picture";
         scale_picture: "glyphcraftLayerSteps.scalePicture" = "Scale Picture";
@@ -280,6 +281,24 @@ impl Default for Layers {
 }
 
 impl Layers {
+    /// What is kept about a layer of the held glyph is not about one an edit adds, though that can have the id of one that Undo
+    /// took back: a new id is made of the glyph and of how many layers it has. Undo and Redo bring back the layer it was.
+    pub(super) fn carry(&mut self, change: &FontChange) {
+        if !matches!(change.kind, ChangeKind::Edit | ChangeKind::Commit) {
+            return;
+        }
+        let name = change.renames.iter().find(|r| *r.from == *self.held).map_or(&*self.held, |r| &*r.to);
+        let Some((old, new)) = change.before.glyph(&self.held).zip(change.after.glyph(name)) else { return };
+        if Arc::ptr_eq(old, new) {
+            return;
+        }
+        let had: HashSet<&str> = old.layers.iter().map(|layer| layer.id.as_str()).collect();
+        let new: HashSet<&str> = new.layers.iter().map(|layer| layer.id.as_str()).filter(|id| !had.contains(id)).collect();
+        self.behind.forget(&new);
+        self.color.forget(&new);
+        self.hidden.retain(|layer| !new.contains(layer.as_str()));
+    }
+
     /// What belongs to the glyph or the font one left goes.
     fn follow(&mut self, cx: &mut PlaceCx<'_>) {
         let id = cx.view.doc.id;
@@ -306,6 +325,7 @@ impl Layers {
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
         self.show_wanted(ui, cx);
+        self.behind.look(cx.app.session.files_seen());
         self.put_chosen(ui, cx);
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
             self.behind.reread();

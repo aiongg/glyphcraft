@@ -1,6 +1,7 @@
 //! Export, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -257,7 +258,7 @@ fn letters_in_another_order_are_repaired_by_one_button() {
     let mut t = turned();
     let drawn = t.app.session.font().unwrap().glyph("o").unwrap().layers.clone();
     export(&mut t, &dir);
-    wait(&mut t, "Masters don't match: Regular, Bold");
+    wait(&mut t, "Masters don’t match: Regular, Bold");
     let before = steps(&t);
     click(&mut t, "Fix 1 Glyph");
     wait(&mut t, "Export 3 Files");
@@ -314,7 +315,7 @@ fn an_open_path_is_another_finding_and_leads_to_the_checks() {
     wait(&mut t, "Show Checks");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!there(&mut t, "Stops the Export"));
-    assert!(t.frames.texts().iter().any(|run| run.text.contains("other finding")));
+    assert!(t.frames.texts().iter().any(|run| run.text.contains("other problem")));
     click(&mut t, "Show Checks");
     let places = t.app.places.as_ref().unwrap();
     assert_eq!(places.first.place, "edit");
@@ -346,7 +347,7 @@ fn a_file_that_is_not_written_stays_with_the_reason() {
     wait(&mut t, "Harbor-Medium.ttf");
     assert!(there(&mut t, "Harbor-Medium.woff2") && there(&mut t, "HarborVF.ttf"));
     // Of two masters nobody can say which one is at fault.
-    let why = "Unavailable: o doesn't match";
+    let why = "Unavailable: o doesn’t match";
     assert_eq!(t.frames.texts().iter().filter(|run| run.text.starts_with(why)).count(), 3, "one for each file");
     let button = element(&mut t, "Export Files");
     let all = t.ok("ui.elements", json!({"prefix": "Export Files"}));
@@ -385,7 +386,7 @@ fn letters_that_do_not_match_lead_to_their_drawing_and_to_masters() {
     let dir = folder("stops");
     let mut t = unmatched();
     export(&mut t, &dir);
-    let cause = "Masters don't match: Regular, Bold";
+    let cause = "Masters don’t match: Regular, Bold";
     wait(&mut t, cause);
     assert!(!there(&mut t, "Fix"), "no order makes them match");
     click(&mut t, "o");
@@ -451,7 +452,7 @@ fn a_file_that_can_be_made_is_made_beside_one_that_can_not() {
             let mut black = font.masters[1].clone();
             black.id = "m03".into();
             black.name = "Black".into();
-            black.location = vec![1000.0];
+            black.location = PerAxis::as_read(vec![1000.0]);
             Arc::make_mut(&mut font.masters).push(black);
             let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
             for name in names {
@@ -464,13 +465,13 @@ fn a_file_that_can_be_made_is_made_beside_one_that_can_not() {
             let mut regular = font.instances[0].clone();
             regular.name = "Text".into();
             regular.id = None;
-            regular.location = vec![100.0];
+            regular.location = PerAxis::as_read(vec![100.0]);
             Arc::make_mut(&mut font.instances).push(regular);
             Ok(())
         })
         .unwrap();
     go(&mut t, json!({"place": "release"}));
-    wait(&mut t, "Masters don't match: Bold");
+    wait(&mut t, "Masters don’t match: Bold");
     // Text and Medium, each as TTF and for the web, and the variable font.
     wait(&mut t, "Export 2 of 5 Files");
 }
@@ -592,13 +593,14 @@ fn empty_letters_are_asked_about_and_can_be_left_out() {
 fn an_axis_that_turns_back_stops_the_variable_font_and_a_style_there_is_warned_of() {
     let dir = folder("turns-back");
     let mut t = harbor();
-    let end = t.app.session.font().unwrap().masters.iter().map(|m| m.location[0]).fold(f64::MIN, f64::max);
+    let end =
+        t.app.session.font().unwrap().masters.iter().map(|m| m.location.in_order(&t.app.session.font().unwrap().axes)[0]).fold(f64::MIN, f64::max);
     t.app.session.execute("axisMappings.addPoint", &json!({"axis": "wght", "internal": end + 100.0, "external": end + 100.0})).unwrap();
     t.app
         .session
         .edit("a style there", |font| {
             let mut far = font.instances[0].clone();
-            (far.name, far.id, far.location) = ("Far".into(), None, vec![end + 50.0]);
+            (far.name, far.id, far.location) = ("Far".into(), None, PerAxis::as_read(vec![end + 50.0]));
             Arc::make_mut(&mut font.instances).push(far);
             Ok(())
         })
@@ -641,5 +643,23 @@ fn a_code_on_two_letters_leads_to_each_of_them() {
         key(&mut t, "Escape", json!({}));
         wait(&mut t, cause);
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_old_result_says_it_is_checked_again_and_a_press_waits_for_the_new_one() {
+    let dir = folder("stale");
+    let mut t = harbor();
+    export(&mut t, &dir);
+    wait(&mut t, "Export 3 Files");
+    t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": 600}}));
+    t.frames(1);
+    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Checking again")));
+    click(&mut t, "Export After Checking");
+    assert!(files(&dir).is_empty() && !there(&mut t, "Export Anyway"), "nothing is asked or written before the check is through");
+    // The new result asks about the letters without a drawing, then the files are written.
+    wait(&mut t, "Export Anyway");
+    click(&mut t, "Export Anyway");
+    wait(&mut t, "Files exported: 3");
     let _ = std::fs::remove_dir_all(&dir);
 }

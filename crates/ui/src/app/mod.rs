@@ -7,6 +7,7 @@
 
 pub mod about;
 pub mod appearance;
+pub(crate) mod carry;
 pub mod catalog;
 pub mod clipboard;
 pub mod clock;
@@ -20,6 +21,7 @@ pub mod file_questions;
 pub mod files;
 pub mod first_name;
 pub mod font_view;
+pub(crate) mod front;
 pub(crate) mod item_targets;
 pub mod kept_texts;
 pub mod menu_alternates;
@@ -60,7 +62,7 @@ use std::sync::Arc;
 
 use craft::behavior::CanvasView;
 use craft::behavior::dock::Workspace;
-use craft::behavior::kurbo::Point;
+use craft::behavior::kurbo::{Affine, Point};
 use craft::host::{AppInfo, Host};
 use craft::ui::contract::Tracked;
 use craft::ui::rails::{LastUsed, RailTool, ToolSlot};
@@ -70,6 +72,7 @@ use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::ShellApp;
 use craft::ui::shell::embed::CloseDecision;
 use glyphcraft_engine::cmd::every_master::Open;
+use glyphcraft_engine::components::placed::has_inverse;
 use glyphcraft_engine::{Session, file_access};
 use serde_json::{Map, Value, json};
 
@@ -78,6 +81,7 @@ use self::files::Picks;
 use self::models::{Models, ProjectCx, Stamp};
 pub use self::msg::{Msg, Preview, ViewMsg};
 use self::notices::Told;
+use crate::canvas::camera::{Camera, Placed};
 use crate::shell::dock::{self, PanelId};
 use crate::shell::every_weight;
 
@@ -115,6 +119,9 @@ pub struct ViewState {
     pub lent: crate::places::frame::panels::Lent,
     /// The document canvas's view.
     pub canvas: CanvasView,
+    /// Where in the letter of the line the glyph is edited, while it is open there and not as a letter of its own. Read it
+    /// with [`ViewState::stands`]: it may still be about the glyph from before.
+    pub placed: Option<Placed>,
     /// The canvas's display toggles (View menu).
     pub display: crate::canvas::Display,
     /// The canvas edits the background of the layer (`path.editBackground`).
@@ -215,6 +222,21 @@ impl ViewState {
         let [light, dark_look] = &self.looks;
         if dark { dark_look } else { light }
     }
+
+    /// Where the edited glyph stands in the letter of the line, while it is open there.
+    pub fn stands(&self) -> Option<&Placed> {
+        self.placed.as_ref().filter(|placed| self.glyph.as_ref() == Some(&placed.glyph) && has_inverse(placed.by))
+    }
+
+    /// The edited glyph's units to those of the letter in the line, while it is open there.
+    pub fn place(&self) -> Option<Affine> {
+        self.stands().map(|placed| placed.by)
+    }
+
+    /// Screen points per unit of the edited glyph.
+    pub fn scale(&self) -> f64 {
+        Camera::new(self.canvas, 0.0).placed(self.place()).scale()
+    }
 }
 
 impl Default for ViewState {
@@ -228,6 +250,7 @@ impl Default for ViewState {
             workspace: dock::default_workspace(),
             lent: Default::default(),
             canvas: CanvasView::new(egui::Rect::NOTHING, Point::ZERO, 1.0),
+            placed: None,
             display: crate::canvas::Display::default(),
             edit_background: false,
             unchecked_masters: Default::default(),
@@ -322,6 +345,10 @@ pub struct GlyphCraftApp {
     pub models: Models,
     /// What views posted this frame.
     pub sent: Vec<Msg>,
+    /// What waits with the font it was posted for ([`front`]); it runs before [`Self::sent`].
+    pub(crate) posted: Vec<front::Posted>,
+    /// The font the window shows, as [`front`] saw it last.
+    pub(crate) shown: Option<Arc<about::About>>,
     /// A save that waits until the window says so, and what was posted after it.
     pub held: saving::Held,
     /// The status line: the last error or notice.
@@ -330,8 +357,12 @@ pub struct GlyphCraftApp {
     pub closing: close::ClosePrompt,
     /// The hinting dialogs' state (`dialogs::tt`).
     pub tt: crate::dialogs::tt::TtState,
+    /// The fonts of the open dialogs that stay with theirs.
+    pub(crate) dialog_fonts: crate::dialogs::fonts::Fonts,
     /// The open form dialog (`dialogs::form`).
     pub dialogs: crate::dialogs::form::DialogState,
+    /// What the drawing that is selected would become as a shared part.
+    pub makes: crate::places::make::Makes,
     /// The open canvas and glyph context menus.
     pub context_menus: context_menu::ContextMenus,
     /// Text for the system clipboard and a paste waiting for its text.
@@ -398,6 +429,10 @@ pub struct GlyphCraftApp {
     pub(crate) faces_for: Option<String>,
     /// The window with places, while it shows in place of the one with panels (`crate::places`).
     pub places: Option<crate::places::frame::Places>,
+    /// The changes of the fonts that [`Self::places`] was not told of yet, because it was lent out ([`carry::follow`]).
+    pub(crate) for_places: Vec<glyphcraft_engine::font_changes::FontChange>,
+    /// The instances of each open project as the window knew them last ([`crate::shell::project::follow`]).
+    pub(crate) project_lists: std::collections::BTreeMap<u64, (u64, Arc<Vec<glyphcraft_engine::model::Instance>>)>,
     /// What the old window showed before the message that runs now.
     pub(crate) watched: Option<crate::places::frame::old_window::Shown>,
     /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).
@@ -436,6 +471,8 @@ impl GlyphCraftApp {
         crate::icons::register();
         session.set_export_outside(true);
         session.set_window_commands(shortcuts::window_commands());
+        session.report_font_changes();
+        session.set_host_steps(crate::shell::commands::runs_itself);
         let root = appearance::root();
         let mut app = GlyphCraftApp {
             session,
@@ -461,11 +498,15 @@ impl GlyphCraftApp {
             enabled_at: None,
             models: Models::default(),
             sent: Vec::new(),
+            posted: Vec::new(),
+            shown: None,
             held: saving::Held::default(),
             status: String::new(),
             closing: close::ClosePrompt::default(),
             tt: Default::default(),
+            dialog_fonts: Default::default(),
             dialogs: crate::dialogs::form::DialogState::default(),
+            makes: crate::places::make::Makes::default(),
             context_menus: context_menu::ContextMenus::default(),
             clipboard: clipboard::Clipboard::default(),
             overlays: Default::default(),
@@ -497,6 +538,8 @@ impl GlyphCraftApp {
             told: None,
             faces_for: None,
             places: None,
+            for_places: Vec::new(),
+            project_lists: Default::default(),
             watched: None,
             native_menu: None,
             status_failed: false,
@@ -546,7 +589,7 @@ impl GlyphCraftApp {
     /// Runs the answer of a file window, as the person's, while a request acted last. Answers whether one came.
     pub(crate) fn take_file_answer(&mut self) -> bool {
         // What was posted before it runs first, as the request's.
-        if !self.picks.waiting() || self.held.waits() || !self.sent.is_empty() {
+        if !self.picks.waiting() || self.held.waits() || !front::is_idle(self) {
             return false;
         }
         let before = self.picks.done();
@@ -556,8 +599,10 @@ impl GlyphCraftApp {
 
     fn drain_with(&mut self, saves: fn(&mut GlyphCraftApp)) {
         crate::control::note_status(self);
+        carry::follow(self);
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
+        crate::canvas::annotation_editor::finish_first(self);
         let mut failed = typed::follow(self);
         // No other font can come to the front during a drag or over a dialog with a preview: answers wait for its end.
         // A change a place has open ends with the message.
@@ -573,16 +618,21 @@ impl GlyphCraftApp {
             ctx.request_repaint();
         }
         self.sent.extend(came);
+        front::claim(self);
         saves(self);
         for error in &failed {
             self.control.events.error(error);
         }
         let taken = crate::places::frame::take_old_window(self);
         timing::time("messages", || {
-            for msg in std::mem::take(&mut self.sent) {
-                if let Err(error) = self.apply_msg(msg) {
+            let mut loan = front::Loan::default();
+            for posted in std::mem::take(&mut self.posted) {
+                if let Err(error) = loan.apply(self, posted) {
                     failed.push(error);
                 }
+            }
+            if let Err(error) = loan.give_back(self) {
+                failed.push(error);
             }
         });
         crate::places::frame::give_back(self, taken);
@@ -592,21 +642,31 @@ impl GlyphCraftApp {
         }
         // A save that waited runs in the scope it was asked for in, inside another one.
         crate::control::note_status(self);
-        crate::canvas::anchor_editor::drop_stale(self);
         // A shell command may have switched or closed the active document: its tab set shows before anything reads
         // the tabs, and again after a close the drain answered.
         timing::time("sync", || {
             crate::shell::tabs::follow_document(self);
+            carry::follow(self);
             crate::canvas::text::sync_layer(self);
             crate::canvas::tools::apply::sync(self);
             crate::canvas::text::sync(self);
             self.tools.refresh();
+            let spacing = crate::shell::space_center::shows(self);
+            self.space_preview.end_if_hidden(spacing);
         });
+        // After the tabs, which enter a name typed in the font of before.
+        crate::canvas::anchor_editor::drop_stale(self);
         close::after_drain(self);
         crate::shell::tabs::follow_document(self);
         crate::canvas::text::sync_layer(self);
         timing::time("models", || self.project());
         crate::canvas::text::after_project(self);
+        // What was left open in the font of before runs in the next drain.
+        if !front::is_idle(self)
+            && let Some(ctx) = &self.window
+        {
+            ctx.request_repaint();
+        }
         timing::time("events", || crate::control::events::observe(self));
     }
 
@@ -674,9 +734,17 @@ impl GlyphCraftApp {
                 result
             });
         }
-        let command = msg.command_id().map(str::to_owned);
+        // A command that waits for a name has not run yet.
+        let waits = matches!(&msg, Msg::Ask(question) if crate::places::weights::names::open_in(&question.command).is_some());
+        let command = msg.command_id().filter(|_| !waits).map(str::to_owned);
         let watches = crate::places::frame::old_window::watch(self);
+        let selects = matches!(msg, Msg::View(ViewMsg::SelectForNext(_)));
         let result = self.apply_now(msg, ask_files, origin);
+        carry::follow(self);
+        if !selects {
+            // A selection made for this message's command goes when the command changed nothing, failed or did not run.
+            self.tools.settle();
+        }
         crate::places::frame::old_window::go_along(self, watches);
         match command {
             Some(id) => {
@@ -706,6 +774,14 @@ impl GlyphCraftApp {
         result
     }
 
+    /// Has the window hand `out`, the reply of the command that just ran for `question`, to the place that asked.
+    pub(crate) fn reply_to(&mut self, question: crate::places::Question, out: Result<Value, String>) {
+        let ran = self.session.active().map(|doc| (doc.id, Arc::clone(&doc.font)));
+        if let Some(places) = &mut self.places {
+            places.answers.push(crate::places::follow::Answer { question, out, ran });
+        }
+    }
+
     fn apply_now(&mut self, msg: Msg, ask_files: bool, origin: Origin) -> Result<Value, String> {
         if self.change_open && ends_change(&msg) {
             self.end_change()?;
@@ -715,11 +791,26 @@ impl GlyphCraftApp {
         }
         match msg {
             Msg::Change(step) => self.change(step).map(|()| Value::Null),
+            // It comes back with the name.
+            Msg::Ask(question) if crate::places::weights::names::open_in(&question.command).is_some() => {
+                self.dialogs.naming = Some(question);
+                Ok(Value::Null)
+            }
             Msg::Ask(question) => {
                 let out = self.apply_now(GlyphCraftApp::route(question.command.clone()), ask_files, origin);
-                if let Some(places) = &mut self.places {
-                    places.answers.push((question, out.clone()));
+                // The reply that counts is that of the command OK runs.
+                if out.is_ok()
+                    && question.command.id == crate::dialogs::form::OPEN
+                    && let Some(dialog) = &mut self.dialogs.open
+                {
+                    dialog.asked = Some(question);
+                    return out;
                 }
+                if out.is_ok() && question.command.id == crate::shell::font_info::OPEN_DIALOG {
+                    self.dialogs.picking = Some(question);
+                    return out;
+                }
+                self.reply_to(question, out.clone());
                 out
             }
             Msg::Show(about) => about.show(self).map(|()| Value::Null),
@@ -743,6 +834,7 @@ impl GlyphCraftApp {
             // The window runs these on its own tabs, whoever asks.
             Msg::Run(command) if crate::shell::commands::own(&command.id).is_some() => self.apply_now(Msg::Shell(command), ask_files, origin),
             Msg::Run(command) => {
+                crate::canvas::text::commands::check_tab(self, &command.id, &command.params)?;
                 // File › Open… of a module or macro installs it, as dropping it on the window does. A request that
                 // names `file.open` gets the engine's answer.
                 if origin == Origin::Person
@@ -791,12 +883,11 @@ impl GlyphCraftApp {
                 let first_name = if in_places { first_name::take(&mut self.session, &command.id, &params) } else { None };
                 let began = self.session.active().map(|d| d.revision);
                 let window_text = crate::canvas::text::commands::before_engine(self, &command.id, &mut params);
-                let before = self.session.active().map(|d| (d.id, Arc::clone(&d.font)));
                 // While a path is being drawn nothing is said of the masters: one draws them one after the other. The
                 // Backspace that takes its last node ends it.
                 let drew = self.tools.by_key;
-                let font_before = of_masters.as_ref().and(before.as_ref()).map(|(_, font)| Arc::clone(font));
-                let was = crate::canvas::tools::undone::Was::before(self, &command.id);
+                let font_before = of_masters.as_ref().and(self.session.active()).map(|doc| Arc::clone(&doc.font));
+                crate::canvas::tools::apply::follow(self);
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
                 let result = match work {
                     Some(work) => glyphcraft_engine::work::with(work.token, work.report, || self.session.execute(&command.id, &params)),
@@ -809,9 +900,6 @@ impl GlyphCraftApp {
                     }
                     other => other,
                 };
-                if let Some(was) = was {
-                    was.find_again(self);
-                }
                 if let Some(tab) = window_text {
                     crate::canvas::text::commands::after_engine(self, &command.id, &tab, result.is_ok());
                 }
@@ -844,13 +932,12 @@ impl GlyphCraftApp {
                 if command.id == "font.features.setCode" {
                     typed::settled(self);
                 }
-                let reply = match command.id.as_str() {
-                    "view.getDisplayOptions" => crate::shell::getters::display_options(self, reply),
-                    "tabs.list" => crate::shell::getters::tabs(self),
-                    _ => reply,
+                let reply = match crate::shell::getters::completed(&command.id) {
+                    Some(complete) => complete(self, reply),
+                    None => reply,
                 };
-                let switched = crate::shell::tabs::follow_document(self);
-                crate::shell::tabs::upkeep::after_command(self, &command.id, &params, &reply, before, switched);
+                crate::shell::tabs::follow_document(self);
+                carry::follow(self);
                 // A file opened anew brings back its tabs from its display strings.
                 let mut opened = if command.id == "file.open" && reply.get("alreadyOpen").is_none() {
                     crate::shell::tabs::upkeep::open_display_strings(self)
@@ -904,7 +991,11 @@ impl GlyphCraftApp {
                     let warns = own
                         .as_ref()
                         .filter(|(one, own)| one.id == "edit.paste" || own.get("matched").is_none())
-                        .and_then(|(one, own)| self.notice(&one.id, own));
+                        .and_then(|(one, own)| self.notice(&one.id, own))
+                        .or_else(|| {
+                            let (id, reply) = own.as_ref().map_or((&command.id, &reply), |(one, own)| (&one.id, *own));
+                            notices::of_bends(&self.tongue, id, reply)
+                        });
                     if let Some(warns) = warns {
                         told.words = format!("{}. {}", told.words.trim_end_matches('.'), warns.english);
                         told.shown = if self.tongue.is_english() {
@@ -937,7 +1028,7 @@ impl GlyphCraftApp {
                 if let Some(get) = crate::shell::getters::find(&command.id) {
                     return Ok(get(self));
                 }
-                if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
+                if crate::canvas::text::commands::on_live_tab(&command.id).is_some() {
                     return self.apply_now(Msg::Run(command), ask_files, origin);
                 }
                 if crate::shell::switches::is_engines(&command.id) {
@@ -990,6 +1081,7 @@ impl GlyphCraftApp {
         match step {
             Preview::Begin(label) => {
                 self.end_change()?;
+                crate::canvas::tools::apply::follow(self);
                 if let Err(error) = self.session.begin(&label) {
                     crate::places::frame::change_ended(self);
                     return Err(error.to_string());
@@ -1006,7 +1098,9 @@ impl GlyphCraftApp {
             Preview::Commit => self.end_change(),
             Preview::Cancel => {
                 self.change_open = false;
-                self.session.cancel().map(drop).map_err(|e| e.to_string())
+                let cancelled = self.session.cancel();
+                crate::canvas::tools::apply::follow(self);
+                cancelled.map_err(|e| e.to_string())
             }
         }
     }
@@ -1021,7 +1115,10 @@ impl GlyphCraftApp {
         if self.session.interaction().is_none() {
             return Ok(());
         }
-        self.session.commit().map(drop).map_err(|e| e.to_string())
+        let committed = self.session.commit();
+        // The step belongs to the tab that shows now, whatever the message that ended the change shows next.
+        crate::canvas::tools::apply::follow(self);
+        committed.map(drop).map_err(|e| e.to_string())
     }
 
     /// Copies what each panel shows into its view model when the engine or the view state moved.
@@ -1175,6 +1272,7 @@ impl GlyphCraftApp {
                     *self.view.tools_last_used = last_used;
                 }
             }
+            ViewMsg::SelectForNext(selection) => self.tools.select_for_next(&self.session, self.view.tabs.live(), *selection),
             ViewMsg::SelectGlyph(glyph) => self.view.glyph = Some(glyph),
             ViewMsg::TogglePanel(panel) => dock::toggle(&mut self.view.workspace, panel),
             ViewMsg::LayerMenu(row) => self.view.layers.menu_row = row,
@@ -1375,6 +1473,7 @@ impl GlyphCraftApp {
             // A spacing or kerning key pressed while a button has the keyboard acts on the text as it does on the canvas.
             if by_key && let Some(id) = crate::canvas::text::input::side_shortcut(&command.id) {
                 if fired.phase != FirePhase::Release
+                    && !crate::places::frame::covered::keeps_from(self, &command, fired.source)
                     && let Err(error) = crate::canvas::text::input::shortcut(self, id)
                 {
                     self.status = error;
@@ -1391,6 +1490,7 @@ impl GlyphCraftApp {
                 && !crate::places::frame::close_page::closes_page(self, &command, fired.source)
                 && !crate::places::frame::own_print::prints_page(self, &command, fired.source)
                 && !clipboard::to_focused_list(self, &command, by_key)
+                && !crate::places::frame::covered::keeps_from(self, &command, fired.source)
                 && !(by_key && crate::places::commands::deletes_aside(self, &command))
             {
                 self.fire(command);

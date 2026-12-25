@@ -364,7 +364,8 @@ fn commands(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
 }
 
 /// Commands Search leaves out: itself, the row of the other window, and what the panels below stand for.
-const SKIPPED: &[&str] = &["app.commandPalette", crate::places::commands::PANELS_ROW, "window.togglePanel", "window.palette"];
+const SKIPPED: &[&str] =
+    &["app.commandPalette", crate::places::commands::PANELS_ROW, crate::places::make::COMPONENT, "window.togglePanel", "window.palette"];
 
 fn no_parameters(command: &CommandRef) -> bool {
     command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty)

@@ -143,7 +143,7 @@ impl Wanted {
                 b"GDEF" => w.gdef = true,
                 other => {
                     return Err(TablesError::BadOptions(format!(
-                        "the layout normaliser prints GPOS, GSUB and GDEF; '{}' is none of them",
+                        "the layout normalizer prints GPOS, GSUB and GDEF; '{}' is none of them",
                         crate::sfnt::tag_str(*other)
                     )));
                 }
@@ -204,9 +204,9 @@ pub(crate) struct Out {
 
 impl Out {
     pub(crate) fn put(&mut self, args: fmt::Arguments<'_>) -> Result<()> {
-        fmt::Write::write_fmt(&mut self.text, args).map_err(|_| TablesError::invalid("the normalised text could not be written"))?;
+        fmt::Write::write_fmt(&mut self.text, args).map_err(|_| TablesError::invalid("the normalized text could not be written"))?;
         if self.text.len() > MAX_OUTPUT {
-            return Err(TablesError::TooLarge { what: "the normalised text", limit: MAX_OUTPUT });
+            return Err(TablesError::TooLarge { what: "the normalized text", limit: MAX_OUTPUT });
         }
         Ok(())
     }
@@ -249,7 +249,7 @@ impl Budget {
                 self.left = left;
                 Ok(())
             }
-            None => Err(TablesError::TooLarge { what: "the layout normalisation work", limit: MAX_WORK }),
+            None => Err(TablesError::TooLarge { what: "the layout normalization work", limit: MAX_WORK }),
         }
     }
 }

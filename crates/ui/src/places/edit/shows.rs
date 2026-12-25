@@ -34,6 +34,7 @@ craft::ui::words! {
         fill: "glyphcraftEditShows.fill" = "Fill";
         notes: "glyphcraftEditShows.notes" = "Notes";
         heights: "glyphcraftEditShows.heights" = "Height lines";
+        alignment_zones: "glyphcraftEditShows.alignmentZones" = "Alignment zones";
         /// The command that fits the held letter, and after that all texts, into the canvas.
         zoom_letter: "glyphcraftEditShows.zoomLetter" = "Zoom to glyph";
         /// The sides and the width under the letter.
@@ -62,6 +63,7 @@ const GROUPS: [&[Named]; 3] = [
         named(|w| &w.guides, "view.showGuides"),
         named(|w| &w.rulers, "view.showRulers"),
         named(|w| &w.heights, "view.showMetrics"),
+        named(|w| &w.alignment_zones, "view.showAlignmentZones"),
         named(|w| &w.hints, "view.showHints"),
         named(|w| &w.notes, "view.showAnnotations"),
     ],

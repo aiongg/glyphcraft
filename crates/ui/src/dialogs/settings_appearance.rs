@@ -46,7 +46,7 @@ craft::ui::words! {
         kerning_group_text: "glyphcraftAppearance.kerningGroupText" = "Kerning: Groups";
         kerning_glyph_text: "glyphcraftAppearance.kerningGlyphText" = "Kerning: Glyphs";
         standard: "glyphcraftAppearance.standard" = "Standard";
-        standard_note: "glyphcraftAppearance.standardNote" = "Standard returns every color, light and dark, to its default.";
+        standard_note: "glyphcraftAppearance.standardNote" = "Press Standard to reset every color, light and dark.";
     }
 }
 

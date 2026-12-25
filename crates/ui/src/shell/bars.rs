@@ -99,7 +99,7 @@ pub fn notice(ui: &mut Ui, notice: &crate::app::open_report::DocumentNotice, sen
 craft::ui::words! {
     /// The words of the bar over a view-only document or one whose open gave warnings.
     pub struct NoticeBarWords {
-        view_only: "glyphcraftNoticeBar.viewOnly" = "View only: this file's format is read but not written. Save As writes the font to a source format.";
+        view_only: "glyphcraftNoticeBar.viewOnly" = "View only: this file’s format is read but not written. Use Save As to save the font in a source format.";
         one_warning: "glyphcraftNoticeBar.oneWarning" = "Opening it gave one warning.";
         warnings: count "glyphcraftNoticeBar.warnings" = "{n} warning came from opening it." | "{n} warnings came from opening it.";
         save_as: "glyphcraftNoticeBar.saveAs" = "Save As…";

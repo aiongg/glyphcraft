@@ -256,6 +256,16 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 fn start_window(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
+    // A refused call changes nothing, whichever of its parts is refused.
+    let before = app.view.start.clone();
+    let done = change_start_window(app, p);
+    if done.is_err() {
+        app.view.start = before;
+    }
+    done
+}
+
+fn change_start_window(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let open = params::flag(p, "open")?.unwrap_or(true);
     let chooser = params::flag(p, "chooser")?;
     let script = params::string(p, "script")?;
@@ -371,5 +381,13 @@ mod tests {
 
         let err = app.run_now(Msg::Shell(CommandRef::with_params("window.startWindow", json!({"script": "no such script"}))), false).unwrap_err();
         assert!(err.contains("not a script"), "{err}");
+        assert!(!app.view.start.open, "a refused call does not open the window");
+
+        app.run_now(Msg::Shell(CommandRef::with_params("window.startWindow", json!({}))), false).unwrap();
+        let included = |app: &GlyphCraftApp| app.view.start.picks.iter().map(|p| p.included).collect::<Vec<_>>();
+        let before = included(&app);
+        let half = json!({"include": false, "glyphSet": "none"});
+        assert!(app.run_now(Msg::Shell(CommandRef::with_params("window.startWindow", half)), false).is_err());
+        assert_eq!(included(&app), before);
     }
 }

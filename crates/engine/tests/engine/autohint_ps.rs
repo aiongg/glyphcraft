@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -25,7 +26,7 @@ fn session() -> Session {
         font.glyph_mut("l")?.layer_mut("m01").unwrap().shapes = vec![stem];
         let master = &mut Arc::make_mut(&mut font.masters)[0];
         // A new master has overshoots at its metrics, which are zones of their own.
-        master.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        master.metric_values.values_mut().for_each(|v| v.over = 0.0);
         master.zones = vec![AlignmentZone { pos: 0.0, size: -10.0 }, AlignmentZone { pos: 700.0, size: 10.0 }];
         for key in ["postscriptStemSnapH", "postscriptStemSnapV"] {
             master.params.0.push(Param::new(key, parse_value("(80)").unwrap()));
@@ -129,13 +130,13 @@ fn autohint_ps_run_leaves_hinted_layers_unless_hint_all() {
 fn special_session() -> Session {
     let mut s = session();
     s.edit("special layers", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![900.0];
+        bold.location = PerAxis::as_read(vec![900.0]);
         bold.zones[1].pos = 800.0;
         masters.push(bold);
         let mut g = font.glyph_mut("l")?;
@@ -146,9 +147,9 @@ fn special_session() -> Session {
             l
         };
         let mut brace = layer("m01", "brace", 750.0);
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         let mut bracket = layer("m01", "bracket", 750.0);
-        bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(0.0), max: Some(300.0) }];
+        bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(0.0), max: Some(300.0) }]);
         g.layers.push(layer("m02", "m02", 800.0));
         g.layers.push(brace);
         g.layers.push(bracket);

@@ -93,6 +93,18 @@ fn a_rule_knows_its_language_lookup_flags_condition_and_build() {
     assert_eq!((place(4).condition.clone(), place(4).build), (None, Build::Every));
 }
 
+/// Equal statements under other lookup flags or in another build are other rules: a twin put in or taken out above
+/// one leaves its id alone.
+#[test]
+fn equal_rules_under_other_flags_or_builds_have_their_own_ids() {
+    for around in ["lookupflag IgnoreMarks;\nsub a by b;\n", "#ifdef VARIABLE\nsub a by b;\n#endif\n", "#ifndef VARIABLE\nsub a by b;\n#endif\n"] {
+        let alone = rules_of(around).rules;
+        let beside = rules_of(&format!("sub a by b;\n{around}")).rules;
+        assert_eq!(alone[0].id, beside[1].id, "{around}");
+        assert_ne!(beside[0].id, alone[0].id, "{around}");
+    }
+}
+
 #[test]
 fn an_id_stays_when_other_code_changes_and_equal_rules_differ() {
     let before = rules_of("sub a by b;\nsub c by d;\nsub c by d;\n").rules;

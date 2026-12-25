@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use craft::theme::{Mode, ModeChoice, ThemeDef};
+use craft::ui::list::CommandHighlight;
 use craft::ui::runtime::env::{Env, RootEnv, ThemeScope};
 use egui::{Id, Ui, UiBuilder};
 use glyphcraft_engine::settings::UserSettings;
@@ -24,7 +25,10 @@ pub const EDIT_VIEW_LIGHT: &str = "appearance.alwaysLightModeEditView";
 
 /// The root of a window until its first frame: GlyphCraft's own look, light or dark as the system is.
 pub fn root() -> RootEnv {
-    let root = RootEnv::new().mode(ModeChoice::System);
+    let mut root = RootEnv::new().mode(ModeChoice::System);
+    // The row of a menu under the pointer has a pale ground, as rows have elsewhere. On craft's accent the shortcut keeps
+    // the ink it has at rest and can't be read.
+    root.values.set(CommandHighlight::Hover);
     match theme::own() {
         Some(own) => root.library_theme(Arc::clone(&own.def)),
         None => root,
@@ -114,6 +118,7 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
+    use craft::theme::{contrast_ratio, over};
     use craft::ui::contract::ShowContainer as _;
     use craft::ui::layout_components::Stack;
     use craft::ui::testing::Frames;
@@ -126,6 +131,22 @@ mod tests {
     use crate::canvas::tokens::Tokens;
     use crate::places::kit::panel;
     use crate::places::tokens::{DARK, LIGHT, Look};
+
+    /// The shortcut of the marked row of a menu reads on the ground of the row, light and dark.
+    #[test]
+    fn the_shortcut_of_the_marked_row_of_a_menu_can_be_read() {
+        for mode in [ModeChoice::Light, ModeChoice::Dark] {
+            let mut frames = Frames::new();
+            frames.root(root().mode(mode));
+            let mut contrast = 0.0;
+            frames.frame(Vec::new(), |ui| {
+                assert_eq!(Env::of(ui).get::<CommandHighlight>(), CommandHighlight::Hover);
+                let colors = &Env::of(ui).tokens.color;
+                contrast = contrast_ratio(colors.text.muted, over(colors.state.hover, colors.surface.panel));
+            });
+            assert!(contrast >= 4.5, "{mode:?}: {contrast}");
+        }
+    }
 
     /// Only the paper of a view kept light is light, and what is drawn on it: a popover and a dialog opened from it are as
     /// dark as the window, and so is what they open in turn.

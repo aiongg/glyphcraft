@@ -92,6 +92,8 @@ pub struct GlyphArt {
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct SpaceCenterModel {
     pub has_font: bool,
+    /// The document the text is set in.
+    pub document: Option<u64>,
     /// The fields and options, as the view state holds them.
     pub state: SpaceCenterState,
     pub master: Option<String>,
@@ -119,7 +121,7 @@ pub fn project(model: &mut Tracked<SpaceCenterModel>, files: &mut ColorFiles, cx
     }
     let state = cx.view.space_center.clone();
     files.follow(cx.session.active().map(|d| d.id));
-    let assets = cx.session.assets();
+    let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.session.files_seen();
     let mut src = color::Sources { assets: assets.as_ref(), files, text: color::TEXT, palette: 0 };
     let Ok(font) = cx.session.font() else {
         super::set(model, SpaceCenterModel { state, ..Default::default() });
@@ -129,7 +131,16 @@ pub fn project(model: &mut Tracked<SpaceCenterModel>, files: &mut ColorFiles, cx
         super::set(model, SpaceCenterModel { has_font: true, state, ..Default::default() });
         return;
     };
-    super::set(model, build(font, &master, &resolved, state, &mut src));
+    let document = cx.session.active().map(|doc| doc.id);
+    super::set(model, SpaceCenterModel { document, ..build(font, &master, &resolved, state, &mut src) });
+}
+
+impl SpaceCenterModel {
+    /// What each column of the matrix is about, for a drag that goes on while the text changes.
+    pub fn keys(&self) -> Vec<u64> {
+        let key = |column: &MatrixColumn| super::designspace::key(self.document.unwrap_or_default(), (&column.glyph, &column.layer));
+        self.columns.iter().map(key).collect()
+    }
 }
 
 fn build(font: &Font, master: &str, resolved: &Resolved, state: SpaceCenterState, src: &mut color::Sources<'_>) -> SpaceCenterModel {

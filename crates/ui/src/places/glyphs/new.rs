@@ -4,11 +4,13 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Key, Rect, Ui, vec2};
+use glyphcraft_engine::Session;
 use glyphcraft_model::Font;
 use glyphcraft_model::glyphdata::GlyphData;
 use serde_json::{Value, json};
 
 use super::dialog;
+use crate::app::about::About;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::places::frame::Places;
 use crate::places::kit::panel::{self, Button, DialogPress, Text};
@@ -27,14 +29,14 @@ const MAX_NAME: usize = 255;
 craft::ui::words! {
     pub struct NewWords {
         title: "glyphcraftNewGlyph.title" = "New Glyph";
-        field: "glyphcraftNewGlyph.field" = "Name, character or code";
+        field: "glyphcraftNewGlyph.field" = "Name, character or Unicode";
         add: "glyphcraftNewGlyph.add" = "Add Glyph";
         edit: "glyphcraftNewGlyph.edit" = "Edit Glyph";
         cancel: "glyphcraftNewGlyph.cancel" = "Cancel";
-        digit: "glyphcraftNewGlyph.digit" = "Name can't begin with a digit";
-        sign: template "glyphcraftNewGlyph.sign" = "Name can't contain “{sign}”";
-        long: "glyphcraftNewGlyph.long" = "Name is too long";
-        no_code: "glyphcraftNewGlyph.noCode" = "No character has this code";
+        digit: "glyphcraftNewGlyph.digit" = "Name can’t begin with a digit";
+        sign: template "glyphcraftNewGlyph.sign" = "Name can’t contain “{sign}”";
+        long: "glyphcraftNewGlyph.long" = "Name too long";
+        no_code: "glyphcraftNewGlyph.noCode" = "Unknown Unicode value";
     }
 }
 
@@ -44,6 +46,15 @@ pub struct NewGlyph {
     text: String,
     begun: bool,
     refused: Option<String>,
+    /// The font in front when it opened, which gets the glyph also with another one in front.
+    about: Option<About>,
+}
+
+impl NewGlyph {
+    /// The window for the font in front.
+    pub(crate) fn open(session: &Session) -> NewGlyph {
+        NewGlyph { about: About::active(session), ..NewGlyph::default() }
+    }
 }
 
 /// What the typed text stands for.
@@ -109,9 +120,15 @@ fn read(text: &str, font: &Font, data: &GlyphData) -> Result<What, Unfit> {
 pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let Some(mut window) = places.new_glyph.take() else { return };
     let words = Env::of(ui).words::<NewWords>();
-    let Ok(data) = app.session.glyph_data() else { return };
-    let Ok(open) = app.session.font() else { return };
-    let what = read(&window.text, open, &data);
+    let Some(about) = window.about.clone() else { return };
+    let own = about.font();
+    let Some(doc) = app.session.documents().iter().find(|doc| Some(doc.id) == own) else {
+        app.status = about.closed();
+        return;
+    };
+    let Ok(data) = app.session.glyph_data_of(doc) else { return };
+    let open = Arc::clone(&doc.font);
+    let what = read(&window.text, &open, &data);
     let reason = match &what {
         Err(Unfit::Digit) => Some(words.digit.as_str().to_string()),
         Err(Unfit::Sign(sign)) => Some(words.sign.fill(&[("sign", sign.to_string().as_str())])),
@@ -121,7 +138,8 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     };
     let main = if matches!(what, Ok(What::There { .. })) { words.edit.as_str() } else { words.add.as_str() };
     let off = what.is_err();
-    let view = places.view_of(places.active_side());
+    // The window has the drawings of the font in front only.
+    let view = places.view_of(places.active_side()).filter(|view| Some(view.doc.id) == own);
     let ink = &places.ink;
     let (done, closed) = dialog::show(ui, "glyphs.new", words.title.as_str(), WIDE, |ui| {
         // The field takes Enter for itself, so it is read before.
@@ -168,11 +186,16 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         return;
     }
     // What was typed in this pass is what is added.
-    let Some(Ok(what)) = app.session.font().ok().map(|open| read(&window.text, open, &data)) else {
+    let Ok(what) = read(&window.text, &open, &data) else {
         places.new_glyph = Some(window);
         return;
     };
     if !(enter || press == Some(DialogPress::Main)) {
+        places.new_glyph = Some(window);
+        return;
+    }
+    if let Err(why) = about.show(app) {
+        window.refused = Some(why);
         places.new_glyph = Some(window);
         return;
     }

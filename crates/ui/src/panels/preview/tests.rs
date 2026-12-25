@@ -13,7 +13,7 @@ use craft::ui::testing::Fixture;
 use egui::Vec2;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::prelude::SessionInterpExt as _;
-use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, Shape};
+use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -43,19 +43,19 @@ fn instance_app() -> GlyphCraftApp {
     let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     app.session
         .edit("setup", |font| {
-            font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+            font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
             let mut thin = font.default_master()?.clone();
             thin.id = "thin".into();
             thin.name = "Thin".into();
-            thin.location = vec![100.0];
+            thin.location = PerAxis::as_read(vec![100.0]);
             let mut black = thin.clone();
             black.id = "black".into();
             black.name = "Black".into();
-            black.location = vec![900.0];
+            black.location = PerAxis::as_read(vec![900.0]);
             font.masters = Arc::new(vec![thin, black]);
             font.instances = Arc::new(vec![
-                Instance { name: "Light".into(), location: vec![300.0], ..Instance::default() },
-                Instance { name: "Regular".into(), location: vec![500.0], ..Instance::default() },
+                Instance { name: "Light".into(), location: PerAxis::as_read(vec![300.0]), ..Instance::default() },
+                Instance { name: "Regular".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() },
                 Instance { name: "Variable".into(), kind: Some("variable".into()), ..Instance::default() },
             ]);
             let glyph = |name: &str, unicode: u32, thin: f64, black: f64| {
@@ -137,6 +137,19 @@ fn the_location_choice_follows_the_sliders() {
     assert!(app.view.preview.sweep.is_none());
     run(&mut app, shell("preview.setInstance", json!({"instance": "master"}))).unwrap();
     assert!(app.models.preview_area.master_chosen);
+}
+
+/// Each preview keeps the location set for it.
+#[test]
+fn a_location_set_for_one_preview_leaves_the_other() {
+    let mut app = instance_app();
+    run(&mut app, shell("window.previewPanel", json!({"on": true}))).unwrap();
+    let external = app.session.designspace().unwrap().axes()[0].external;
+    let at = |part: f64| external.minimum + (external.maximum - external.minimum) * part;
+    run(&mut app, shell("view.setLocation", json!({"location": {"wght": at(1.0)}, "target": "panel"}))).unwrap();
+    run(&mut app, shell("view.setLocation", json!({"location": {"wght": at(0.5)}, "target": "area"}))).unwrap();
+    assert_eq!(advances(&app.models.preview_area), [300.0, 500.0]);
+    assert_eq!(advances(&app.models.preview_panel), [400.0, 700.0]);
 }
 
 #[test]

@@ -216,6 +216,40 @@ fn file_import_metrics_switches_alignment_off_where_values_differ_unless_keep_al
     assert_eq!(aacute(&s), (600.0, 0.0, 300.0));
 }
 
+/// Opening takes the alignment of both letters off, the forced one's too, and a save states what the file had stated.
+#[test]
+fn a_forced_letter_of_an_opened_ufo_is_saved_as_forced() {
+    let dir = temp("forced");
+    let mut s = session();
+    s.edit("pair", |f| {
+        let mut g = f.glyph_mut("Aacute")?;
+        let l = &mut g.layers[0];
+        let mut first = Component::new("A", 0.0, 0.0);
+        first.info.alignment = Alignment::Forced;
+        l.shapes = vec![Shape::Component(first), Shape::Component(Component::new("A", 580.0, 0.0))];
+        l.width = 1180.0;
+        Ok(())
+    })
+    .unwrap();
+    let stated = |path: &std::path::Path| {
+        let files = std::fs::read_dir(path.join("glyphs")).unwrap().map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap());
+        let glif = files.into_iter().find(|text| text.contains("<glyph name=\"Aacute\"")).unwrap();
+        (glif.matches("<key>alignment</key>").count(), glif.contains("placedByFile"))
+    };
+    let (first, again) = (dir.join("Pair.ufo"), dir.join("Again.ufo"));
+    run(&mut s, "file.saveAs", json!({ "path": first }));
+    assert_eq!(stated(&first), (1, false), "only the forced letter has an entry");
+
+    for path in [&first, &again] {
+        let mut opened = Session::new();
+        run(&mut opened, "file.open", json!({ "path": path }));
+        assert_eq!(aacute(&opened), (1180.0, 0.0, 580.0));
+        assert_eq!(alignments(&opened), [Alignment::Disabled, Alignment::Disabled]);
+        run(&mut opened, "file.saveAs", json!({ "path": again }));
+        assert_eq!(stated(&again), (1, false), "the file states the forced letter alone");
+    }
+}
+
 #[test]
 fn file_open_leaves_the_composites_of_an_imported_font_where_the_file_puts_them() {
     let dir = temp("open");

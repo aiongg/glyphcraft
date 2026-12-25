@@ -43,10 +43,13 @@ use std::sync::Arc;
 
 use glyphcraft_geom::expr::Expr;
 use glyphcraft_geom::{grid_step, round_to_grid};
+use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::fc_keys::ANCHOR_EXPRESSIONS;
 use glyphcraft_model::guide_follow::{Holder, placed};
 use glyphcraft_model::plist::{Dict, Str, Value};
-use glyphcraft_model::{Anchor, Font, Glyph, GlyphTable, Guide, Layer, MAX_COORDINATE, Master, MetricValue, Metrics, metric};
+use glyphcraft_model::{
+    Anchor, Font, Glyph, GlyphTable, Guide, Keyed, Layer, MAX_COORDINATE, Master, MetricId, MetricValue, Metrics, NumberId, metric,
+};
 
 use crate::ComponentsError;
 
@@ -136,16 +139,16 @@ pub fn lookup(font: &Font, layer: &Layer, anchors: &[Anchor], name: &str) -> Opt
     }
     if let Some(rest) = name.strip_prefix("zone:") {
         let master = master?;
-        let i = font
+        let def = font
             .metrics
             .iter()
-            .position(|d| d.name.as_deref() == Some(rest))
-            .or_else(|| font.metrics.iter().position(|d| d.kind == rest && d.name.is_none()))?;
-        return Some(master.metric_values.get(i).map_or(0.0, |v| v.pos));
+            .find(|d| d.name.as_deref() == Some(rest))
+            .or_else(|| font.metrics.iter().find(|d| d.kind == rest && d.name.is_none()))?;
+        return Some(master.metric_values.on(def.id).map_or(0.0, |v| v.pos));
     }
     if let Some(rest) = name.strip_prefix("param:") {
-        if let (Some(master), Some(i)) = (master, font.numbers.iter().position(|n| n.name == rest)) {
-            return Some(master.number_values.get(i).copied().unwrap_or(0.0));
+        if let (Some(master), Some(def)) = (master, font.numbers.iter().find(|n| n.name == rest)) {
+            return Some(master.number_values.on(def.id).copied().unwrap_or(0.0));
         }
         return match font.info.params.get(rest)? {
             Value::Number(n) => Some(n.value().as_f64()),
@@ -274,14 +277,14 @@ fn evaluate_names(mut font: Font, glyphs: &[String]) -> (Font, Vec<ExprFailure>,
 /// Whether something every expression may read ([`lookup`]) changed between `a` and `b`: of a master its metrics, numbers
 /// and guides, of the font info the grid and the parameters.
 fn inputs_changed(a: &Font, b: &Font) -> bool {
-    type Named<'a> = (&'a [MetricValue], &'a [f64], &'a [Guide]);
+    type Named<'a> = (&'a Keyed<MetricId, MetricValue>, &'a Keyed<NumberId, f64>, &'a [Guide]);
     fn read(f: &Font) -> BTreeMap<&str, Named<'_>> {
-        f.masters.iter().map(|m| (m.id.as_str(), (m.metric_values.as_slice(), m.number_values.as_slice(), m.guides.as_slice()))).collect()
+        f.masters.iter().map(|m| (m.id.as_str(), (&m.metric_values, &m.number_values, m.guides.as_slice()))).collect()
     }
     let grid = |f: &Font| (f.info.settings.grid_length, f.info.settings.grid_sub_division);
     (!Arc::ptr_eq(&a.masters, &b.masters) && read(a) != read(b))
-        || (!Arc::ptr_eq(&a.metrics, &b.metrics) && a.metrics != b.metrics)
-        || (!Arc::ptr_eq(&a.numbers, &b.numbers) && a.numbers != b.numbers)
+        || a.metrics != b.metrics
+        || a.numbers != b.numbers
         || (!Arc::ptr_eq(&a.info, &b.info) && (grid(a) != grid(b) || a.info.params != b.info.params))
         || a.units_per_em != b.units_per_em
 }
@@ -356,19 +359,19 @@ fn same_glyph(a: &Font, b: &Font, name: &str) -> bool {
 
 /// The engine hook; see the module doc. Returns `new` (pointer-equal glyphs) when nothing
 /// follows; fails only as [`crate::metrics::realign`] fails.
-pub fn follow_changes(old: &Font, new: Font) -> Result<Font, ComponentsError> {
+pub fn follow_changes(old: &Font, new: Font, data: &GlyphData) -> Result<Font, ComponentsError> {
     let changed = crate::metrics::changed_glyphs(old, &new);
     // A glyph has followers in `new` only if it had them in `old` or changed: the flag can
     // stay set after the last one goes, never unset while one is there.
     let followers = font_has_followers(old) || changed.iter().any(|n| new.glyph(n).is_some_and(|g| has_followers(g)));
-    let out = if followers { follow(old, new, changed)? } else { crate::metrics::realign_known(old, new, &changed)? };
+    let out = if followers { follow(old, new, data, changed)? } else { crate::metrics::realign_known(old, new, data, &changed)? };
     remember_followers(&out, followers);
     Ok(out)
 }
 
 /// [`follow_changes`] for a font with followers: automatic layers, expressions, alignment, then
 /// the expressions and alignment that follow from alignment.
-fn follow(old: &Font, new: Font, mut changed: Vec<String>) -> Result<Font, ComponentsError> {
+fn follow(old: &Font, new: Font, data: &GlyphData, mut changed: Vec<String>) -> Result<Font, ComponentsError> {
     let (built, rebuilt) = crate::auto_layer::rebuild_auto_layers_for(old, new, &changed);
     let mut seen: HashSet<String> = changed.iter().cloned().collect();
     let extra: Vec<String> = rebuilt.into_iter().filter(|n| seen.insert(n.clone())).collect();
@@ -380,13 +383,13 @@ fn follow(old: &Font, new: Font, mut changed: Vec<String>) -> Result<Font, Compo
     // expects them.
     changed.retain(|n| !same_glyph(old, &evaluated, n));
     changed.sort_by_key(|n| evaluated.glyphs.position(n).unwrap_or(usize::MAX));
-    let aligned = crate::metrics::realign_known(old, evaluated.clone(), &changed)?;
+    let aligned = crate::metrics::realign_known(old, evaluated.clone(), data, &changed)?;
     let realigned = crate::metrics::changed_glyphs(&evaluated, &aligned);
     let (again, moved) = evaluate_changed(&evaluated, aligned.clone(), &realigned);
     if moved.is_empty() {
         return Ok(again);
     }
-    crate::metrics::realign(&aligned, again)
+    crate::metrics::realign(&aligned, again, data)
 }
 
 #[cfg(test)]
@@ -409,16 +412,17 @@ mod tests {
 
     #[test]
     fn a_large_font_without_expressions_takes_no_expression_pass() {
+        let data = GlyphData::new().unwrap();
         let old = font_of(50_000);
         let mut new = old.clone();
         new.glyph_mut("g7").unwrap().layers[0].width = 600.0;
         let passes = EXPRESSION_PASSES.with(std::cell::Cell::get);
-        let out = follow_changes(&old, new).unwrap();
+        let out = follow_changes(&old, new, &data).unwrap();
         assert_eq!(EXPRESSION_PASSES.with(std::cell::Cell::get), passes);
         // The next edit starts from the remembered font.
         let mut next = out.clone();
         next.glyph_mut("g8").unwrap().layers[0].width = 600.0;
-        let out = follow_changes(&out, next).unwrap();
+        let out = follow_changes(&out, next, &data).unwrap();
         assert_eq!(EXPRESSION_PASSES.with(std::cell::Cell::get), passes);
         // An expression added to a changed glyph is worked out at once.
         let mut with = out.clone();
@@ -427,7 +431,7 @@ mod tests {
             let a = &mut g.layers[0].anchors[0];
             set_anchor_expressions(a, &AnchorExpressions { x: Some("width / 2".into()), y: None });
         }
-        let out = follow_changes(&out, with).unwrap();
+        let out = follow_changes(&out, with, &data).unwrap();
         assert!(EXPRESSION_PASSES.with(std::cell::Cell::get) > passes);
         assert_eq!(out.glyph("g9").unwrap().layers[0].anchors[0].x, 250.0);
     }

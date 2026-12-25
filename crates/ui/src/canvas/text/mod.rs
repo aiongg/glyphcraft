@@ -259,22 +259,25 @@ pub(crate) fn set_direction(app: &mut GlyphCraftApp, direction: Direction) {
     }
 }
 
-/// Makes the text show the shown glyph: an empty text, or one whose current glyph is another, becomes that glyph
-/// alone, the cursor before it. Entering text mode does this.
-pub fn hold_shown_glyph(app: &mut GlyphCraftApp) {
-    let Ok(font) = app.session.font() else { return };
-    let Some(shown) = crate::canvas::tools::edited_glyph(font, &app.view).map(str::to_string) else { return };
+/// The shown glyph as a text of its own, the cursor before it, while the edit view shows it alone: the text is empty, or its
+/// current glyph is another.
+pub(crate) fn shown_alone(app: &GlyphCraftApp) -> Option<Text> {
+    let font = app.session.font().ok()?;
+    let shown = crate::canvas::tools::edited_glyph(font, &app.view)?;
     if shows_text(font, &app.view) {
-        return;
+        return None;
     }
-    let typed = font.glyph(&shown).and_then(|g| g.unicodes.first().copied()).and_then(char::from_u32);
-    let text = &mut app.view.text;
-    let mut next = Text::new();
-    if next.replace(0..0, vec![Item::Glyph { name: shown.as_str().into(), typed }]).is_ok() {
-        next.set_cursor(0);
-        text.text = next;
-        text.touch();
-    }
+    let mut alone = Text::new();
+    alone.replace(0..0, vec![commands::glyph_item(font, shown)]).ok()?;
+    alone.set_cursor(0);
+    Some(alone)
+}
+
+/// Makes the text show the shown glyph ([`shown_alone`]). Entering text mode does this.
+pub fn hold_shown_glyph(app: &mut GlyphCraftApp) {
+    let Some(alone) = shown_alone(app) else { return };
+    app.view.text.text = alone;
+    app.view.text.touch();
 }
 
 /// After `drain`: puts the Text tool in the active-tool slot while text mode is on and the tool bridge back when it
@@ -482,3 +485,6 @@ mod tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
 mod feature_tests;
+
+#[cfg(test)]
+mod showing_tab_tests;

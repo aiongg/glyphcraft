@@ -613,7 +613,7 @@ fn the_controls_of_transform_answer_the_pointer() {
     let side = |i: usize| field["elements"][0]["rect"][i].as_f64().unwrap() as f32;
     let field = egui::pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0);
     assert_eq!(hover(&mut t, field), egui::CursorIcon::ResizeHorizontal);
-    for name in ["Rotate Clockwise", "Slant Left", "Keep proportions", "Reference point 1"] {
+    for name in ["Rotate Clockwise", "Slant Left", "Keep proportions", "Center for Rotate, Scale, Slant and Reflect 1"] {
         assert!(answers(&mut t, name), "{name}");
     }
 }

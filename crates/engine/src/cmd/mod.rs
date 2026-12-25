@@ -66,6 +66,8 @@ mod decompose;
 mod designspace_layout;
 pub(crate) mod dialog;
 mod dimensions;
+#[cfg(test)]
+mod drawing_fields_tests;
 mod drawing_layers;
 mod edit;
 mod edit_view_input;
@@ -126,6 +128,7 @@ mod hoi_describe;
 mod hold_parts;
 mod holds;
 mod holes;
+pub(crate) mod host_steps;
 mod image;
 pub mod import_drawings;
 mod import_naming;
@@ -137,6 +140,7 @@ mod instance_preview;
 mod instances;
 mod interpolation;
 mod joined_forms;
+pub(crate) mod keep_marks;
 mod kern_carry;
 mod kerning;
 mod kerning_batch_plan;
@@ -154,9 +158,11 @@ pub mod layers_menu;
 pub mod layers_rows;
 mod licences;
 mod loss_report;
+mod made_names;
 mod mark_decision;
 mod mark_giving;
 mod mark_places;
+mod mark_replace;
 mod master_refs;
 mod master_set;
 pub mod masters;
@@ -188,8 +194,10 @@ mod recent;
 mod recovery;
 mod reference_font;
 mod rename_code;
+mod replace_drawing;
 mod replace_part;
 mod result_notice;
+mod same_look;
 mod sample_strings;
 mod scale_upm;
 mod selection_describe;
@@ -302,6 +310,7 @@ mod detect;
 mod display_aids;
 mod display_strings;
 mod drag_aids;
+mod drawn_shape;
 pub mod encodings;
 pub mod every_master;
 mod export_check;
@@ -321,6 +330,8 @@ mod hint_view;
 mod kerning_audit;
 pub mod layer_display;
 pub(crate) mod macro_chosen;
+pub mod make_component;
+pub mod make_shape;
 pub mod math_base;
 pub mod measurements;
 pub(crate) mod metrics_files;
@@ -339,7 +350,7 @@ mod rules_schema;
 mod script;
 mod script_module;
 mod segment_reshape;
-mod selections;
+pub(crate) mod selections;
 mod shape_places;
 mod stat_labels;
 pub mod status;
@@ -360,7 +371,7 @@ mod view_switches;
 use serde::Serialize;
 use serde_json::Value;
 
-pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE, default_round as autokern_default_round};
+pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE, copy_of, default_round as autokern_default_round};
 pub(crate) use self::clipboard_masters::SessionMark;
 pub use self::clipboard_route::over_another;
 pub(crate) use self::edit::in_document;
@@ -408,6 +419,10 @@ pub struct CommandSpec {
     /// Writes to disk: through a write parameter in [`CommandSpec::files`], `inPlace`, or a
     /// place the parameters do not name (the document's own file, a stored destination).
     pub writes_files: bool,
+    /// For a command that works on the Edit View tab that shows, or on the tabs beside it, when its parameters name none:
+    /// whether these leave it to them. A command without this gets no tab from the engine (`Session::shown_tab`). A window
+    /// goes by it to hand its own tab over, or to refuse.
+    pub showing_tab: Option<fn(&Value) -> bool>,
 }
 
 /// An on/off switch of the session, as `commands.list` names it.
@@ -490,6 +505,12 @@ impl CommandSpec {
         self
     }
 
+    /// Sets [`CommandSpec::showing_tab`].
+    pub const fn on_showing_tab(mut self, leaves: fn(&Value) -> bool) -> Self {
+        self.showing_tab = Some(leaves);
+        self
+    }
+
     pub fn info(&self, s: &Session) -> CommandInfo {
         let e = (self.enabled)(s);
         CommandInfo {
@@ -556,10 +577,10 @@ pub fn can_redo(s: &Session) -> std::result::Result<(), String> {
 /// only read.
 macro_rules! cmd {
     ($id:literal, $label:literal, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
-        $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: true, targets: &[], when: None, context: &[], files: &[], writes_files: false }
+        $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: true, targets: &[], when: None, context: &[], files: &[], writes_files: false, showing_tab: None }
     };
     (query $id:literal, $label:literal, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
-        $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: false, targets: &[], when: None, context: &[], files: &[], writes_files: false }
+        $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: false, targets: &[], when: None, context: &[], files: &[], writes_files: false, showing_tab: None }
     };
 }
 pub(crate) use cmd;
@@ -797,6 +818,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     detect::specs,
     shape_places::specs,
     add_shape::specs,
+    make_shape::specs,
     expressions::specs,
     construction::specs,
     related::specs,

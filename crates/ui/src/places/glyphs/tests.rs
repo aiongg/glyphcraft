@@ -427,7 +427,7 @@ fn enter_says_that_it_adds_a_letter_before_and_after() {
     let mut t = glyphs();
     t.frame_with(typed_sign('&'));
     t.frames(3);
-    assert!(reads(&t, "& is not in the font. Enter adds it."));
+    assert!(reads(&t, "Add &"));
     let before = steps(&t);
     key(&mut t, "Enter", json!({}));
     t.frames(3);
@@ -438,10 +438,66 @@ fn enter_says_that_it_adds_a_letter_before_and_after() {
     assert_eq!((has(&t, "ampersand"), steps(&t), said(&mut t)), (false, before, Value::Null));
 }
 
+/// The button that names what Enter adds does the same, also while the search field has the keyboard.
+#[test]
+fn a_click_on_add_adds_the_letter_as_enter_does() {
+    for in_search in [false, true] {
+        let mut t = glyphs();
+        if in_search {
+            let field = element(&mut t, "Find glyph");
+            click(&mut t, &field);
+            t.ok("ui.text", json!({"text": "&"}));
+        } else {
+            t.frame_with(typed_sign('&'));
+        }
+        t.frames(3);
+        let button = element(&mut t, "Add &");
+        click(&mut t, &button);
+        t.frames(3);
+        assert_eq!((has(&t, "ampersand"), first(&mut t)["place"].clone()), (true, json!("edit")), "in the search: {in_search}");
+    }
+}
+
+/// The letters behind the button take no press on it: held too long for a click it adds nothing and chooses nothing else.
+#[test]
+fn a_press_held_on_add_leaves_the_chosen_letters() {
+    let mut t = glyphs();
+    go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
+    let cell = called(&mut t, "ccaron").remove(0);
+    click(&mut t, &cell);
+    for _ in 0..2 {
+        key(&mut t, "ArrowRight", json!({"shift": true}));
+    }
+    let button = element(&mut t, "Add 3 Glyphs");
+    let (at, before) = (rect_of(&mut t, &button).center(), steps(&t));
+    let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(at)]);
+    t.frame_with(vec![press(true)]);
+    t.frames.advance(1.0);
+    t.frames(3);
+    t.frame_with(vec![press(false)]);
+    t.frames(3);
+    assert_eq!(steps(&t), before);
+    let button = element(&mut t, "Add 3 Glyphs");
+    click(&mut t, &button);
+    assert_eq!((has(&t, "ccaron"), steps(&t)), (true, before + 1));
+}
+
+/// A mark stands on the ring in the name of the button, as it does in Edit.
+#[test]
+fn add_names_a_mark_on_its_ring() {
+    let mut t = glyphs();
+    let field = element(&mut t, "Find glyph");
+    click(&mut t, &field);
+    t.ok("ui.text", json!({"text": "\u{301}"}));
+    t.frames(3);
+    element(&mut t, "Add \u{25CC}\u{301}");
+}
+
 /// With the keyboard in the search the line says what the first Enter does there, whatever was chosen before.
 #[test]
 fn enter_in_the_search_does_what_the_line_says() {
-    let line = "& is not in the font. Enter adds it.";
+    let line = "Add &";
     // What is typed, one part after another; whether the line shows then; what one Enter leads to, and whether it adds.
     for (parts, says, place, glyph, adds) in [
         (&["&"][..], true, "edit", "ampersand", true),
@@ -481,7 +537,7 @@ fn letters_typed_in_the_dialog_are_added_and_chosen() {
     t.frames(3);
     t.ok("ui.text", json!({"text": "é n"}));
     t.frames(3);
-    press(&mut t, "Add 1 Glyphs");
+    press(&mut t, "Add 1 Glyph");
     assert!(has(&t, "eacute"), "n was there already");
     assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("eacute"), vec!["eacute".to_string()]));
 }
@@ -494,6 +550,69 @@ fn a_letter_that_is_taken_out_leaves_the_next_one_chosen() {
     assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("o"), vec!["o".to_string()]));
 }
 
+/// Also after other letters came to show before it.
+#[test]
+fn the_next_letter_is_told_by_the_letters_that_show_now() {
+    let mut t = glyphs();
+    let held = |t: &mut TestApp| first(t)["glyph"].as_str().unwrap().to_string();
+    go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
+    display(&mut t, &["Show missing glyphs"]);
+    key(&mut t, "ArrowRight", json!({}));
+    let next = held(&mut t);
+    // What the font lacks stands before the letters it has, and goes again while one of them is chosen.
+    display(&mut t, &["Show missing glyphs"]);
+    assert!(missing(&t) > 0);
+    key(&mut t, "ArrowLeft", json!({}));
+    let taken = held(&mut t);
+    assert_ne!(taken, next);
+    display(&mut t, &["Show missing glyphs"]);
+    let params = json!({"glyphs": [taken], "components": "remove", "metricsKeys": "dissolve"});
+    t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": params}));
+    t.frames(3);
+    assert_eq!(held(&mut t), next);
+}
+
+/// What is chosen stays chosen under another name, by a script and by Undo.
+#[test]
+fn renamed_letters_stay_chosen() {
+    let mut t = table();
+    press(&mut t, "o Left: 40");
+    let now = |t: &mut TestApp| (first(t)["glyph"].as_str().unwrap().to_string(), chosen(t));
+    let run = |t: &mut TestApp, command: &str, params: Value| {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+        t.frames(3);
+    };
+    run(&mut t, "glyph.rename", json!({"glyph": "o", "newName": "o.new"}));
+    assert_eq!(now(&mut t), ("o.new".to_string(), vec!["o.new".to_string()]));
+    assert_eq!(rows(&mut t, "Width").len(), 4, "the list another place sent has it under its new name");
+    run(&mut t, "edit.undo", json!({}));
+    assert_eq!(now(&mut t), ("o".to_string(), vec!["o".to_string()]));
+    assert_eq!(rows(&mut t, "Width").len(), 4);
+    // Text that is being typed for it goes to it as well.
+    press(&mut t, "o Left: 40");
+    t.ok("ui.text", json!({"text": "45"}));
+    run(&mut t, "glyph.rename", json!({"glyph": "o", "newName": "o.new"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    assert_eq!(sides(&t, "o.new", 0).0, 45.0);
+}
+
+/// Not what was chosen before it: the letter is still there, only its name is another.
+#[test]
+fn undo_and_redo_of_a_rename_keep_the_letter_chosen() {
+    let mut t = glyphs();
+    key(&mut t, "ArrowRight", json!({}));
+    t.frames(3);
+    assert_eq!(chosen(&t), ["o"]);
+    t.ok("engine.execute", json!({"command": "glyph.rename", "params": {"glyph": "o", "newName": "o.new"}}));
+    t.frames(3);
+    for (step, name) in [("edit.undo", "o"), ("edit.redo", "o.new"), ("edit.undo", "o")] {
+        t.ok("ui.menu.invoke", json!({"command": step}));
+        t.frames(3);
+        assert_eq!(chosen(&t), [name], "{step}");
+    }
+}
+
 #[test]
 fn undo_of_an_added_letter_chooses_what_was_chosen_before_it() {
     let mut t = glyphs();
@@ -502,7 +621,7 @@ fn undo_of_an_added_letter_chooses_what_was_chosen_before_it() {
     t.frames(3);
     t.ok("ui.text", json!({"text": "é"}));
     t.frames(3);
-    press(&mut t, "Add 1 Glyphs");
+    press(&mut t, "Add 1 Glyph");
     assert_eq!(chosen(&t), ["eacute"]);
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
@@ -644,7 +763,7 @@ fn a_language_found_by_its_own_name_is_added_and_what_it_lacks_is_missing() {
     t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
     go(&mut t, json!({"place": "glyphs"}));
     press_row(&mut t, "Missing");
-    assert!(reads(&t, "Nothing is missing"));
+    assert!(reads(&t, "No missing glyphs"));
     enter(&mut t, "Find glyph", "Čeština");
     row_menu(&mut t, "Czech", "Add Language");
     press_row(&mut t, "Missing");
@@ -672,7 +791,7 @@ fn an_own_set_moves_between_the_font_and_the_computer_and_undo_loses_nothing() {
     let in_font = json!([{"kind": "list", "name": "Rounds", "glyphs": ["o"]}]);
     assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t).len(), steps(&t)), (in_font.clone(), 0, before + 1));
     press_row(&mut t, "Rounds");
-    row_menu(&mut t, "Rounds", "Take out of this font");
+    row_menu(&mut t, "Rounds", "Remove from Font");
     assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t), steps(&t)), (Value::Null, vec!["Rounds".to_string()], before + 2));
     assert_eq!(called(&mut t, "Remove Filter: Rounds").len(), 1, "it is still the one that shows");
     // Undo brings the font's back; the computer has the same one already.
@@ -680,10 +799,26 @@ fn an_own_set_moves_between_the_font_and_the_computer_and_undo_loses_nothing() {
     t.frames(3);
     assert_eq!(kept(&t, "glyphs.sets"), in_font);
     press_row(&mut t, "Rounds");
-    row_menu(&mut t, "Rounds", "Take out of this font");
+    row_menu(&mut t, "Rounds", "Remove from Font");
     assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (Value::Null, vec!["Rounds".to_string()]));
-    row_menu(&mut t, "Rounds", "Keep in this font");
+    row_menu(&mut t, "Rounds", "Save in Font");
     assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (in_font, vec!["Rounds".to_string()]), "the computer keeps its own");
+}
+
+/// A script can take the computer's copy away while the window still has it as one that stands back.
+#[test]
+fn a_set_taken_out_of_the_font_is_on_the_computer_also_when_its_copy_there_went() {
+    let mut t = glyphs();
+    let set = |folder: Value| json!({"name": "Rounds", "glyphs": ["o"], "folder": folder});
+    t.ok("engine.execute", json!({"command": "fontView.addListFilter", "params": {"name": "Rounds", "glyphs": ["o"]}}));
+    t.ok("engine.execute", json!({"command": "fontView.addListFilter", "params": set(json!("fontFilters"))}));
+    t.frames(3);
+    t.ok("engine.execute", json!({"command": "fontView.removeFilter", "params": {"filter": ["filters", "Rounds"]}}));
+    t.frames(3);
+    assert!(on_computer(&t).is_empty());
+    press_row(&mut t, "Rounds");
+    row_menu(&mut t, "Rounds", "Remove from Font");
+    assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (Value::Null, vec!["Rounds".to_string()]));
 }
 
 /// Every letter with whether something is in it, by its name.
@@ -704,7 +839,7 @@ fn one_press_adds_what_a_ready_made_set_lacks_and_the_group_says_how_much() {
         assert!(lacks > 0);
         assert_eq!((new.len(), steps(&t)), (lacks, count + 1), "{set}");
         let font = t.app.session.font().unwrap();
-        assert!(font.glyphs.iter().all(|g| font.masters.iter().all(|m| g.layer(&m.id).is_some())), "{set}: every weight has it");
+        assert!(font.glyphs.iter().all(|g| font.masters.iter().all(|m| g.layer(&m.id).is_some())), "{set}: every master has it");
         assert_eq!(missing(&t), 0, "{set}: all of it is there");
         t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
         t.frames(3);
@@ -810,7 +945,8 @@ fn a_new_letter_brings_the_forms_its_joining_type_asks_for() {
         let (before, count) = (letters(&t), steps(&t));
         wanted(&mut t, typed);
         assert!(reads(&t, &format!("Empty: {}", forms.len() + 1)), "{typed}");
-        press(&mut t, &format!("Add {} Glyphs", forms.len() + 1));
+        let of_it = if forms.is_empty() { "Add 1 Glyph".to_string() } else { format!("Add {} Glyphs", forms.len() + 1) };
+        press(&mut t, &of_it);
         let new = new_since(&t, &before);
         let base = new.first().unwrap().clone();
         let all: Vec<String> = std::iter::once(base.clone()).chain(forms.iter().map(|f| format!("{base}.{f}"))).collect();
@@ -879,7 +1015,7 @@ fn a_letter_the_fonts_rules_put_together_comes_alone_under_the_name_of_the_rule(
     let before = letters(&t);
     wanted(&mut t, "پ");
     assert!(reads(&t, "From components: 1"));
-    press(&mut t, "Add 1 Glyphs");
+    press(&mut t, "Add 1 Glyph");
     assert_eq!(new_since(&t, &before), ["uni067E"]);
     let font = t.app.session.font().unwrap();
     let made = font.glyph("uni067E").unwrap();
@@ -893,7 +1029,7 @@ fn a_letter_that_is_left_out_leaves_its_forms_out() {
     let mut t = glyphs();
     wanted(&mut t, "پ ж");
     press_over(&mut t, "peh-ar");
-    assert_eq!(called(&mut t, "Add 1 Glyphs").len(), 1);
+    assert_eq!(called(&mut t, "Add 1 Glyph").len(), 1);
 }
 
 #[test]
@@ -919,14 +1055,14 @@ fn a_joined_name_of_a_standard_ligature_proposes_the_letter_first() {
     for (typed, letter, code) in [("f_i", "fi", 0xFB01), ("f_l", "fl", 0xFB02)] {
         let mut t = glyphs();
         wanted(&mut t, typed);
-        press(&mut t, "Add 1 Glyphs");
+        press(&mut t, "Add 1 Glyph");
         let font = t.app.session.font().unwrap();
         let made = font.glyph(letter).unwrap();
         assert_eq!((made.unicodes.as_slice(), made.layers[0].shapes.len()), ([code].as_slice(), 2), "{letter} is built from two glyphs");
         assert!(font.glyph(typed).is_none());
         // Once it is there, the joined name means itself.
         wanted(&mut t, typed);
-        press(&mut t, "Add 1 Glyphs");
+        press(&mut t, "Add 1 Glyph");
         assert!(has(&t, typed), "{typed}");
     }
     let mut t = glyphs();
@@ -1087,7 +1223,7 @@ fn a_width_follows_that_of_a_letter() {
     type_width(&mut t, "o", "530");
     assert_eq!((widths(&t, "n"), widths(&t, "o")[0]), (widths(&t, "o"), 530.0));
     type_width(&mut t, "o", "=(n + 470) / 2");
-    assert_eq!((widths(&t, "o")[0], said(&mut t)), (500.0, json!("Kept as a number: 500")));
+    assert_eq!((widths(&t, "o")[0], said(&mut t)), (500.0, json!("Not linked, set to 500")));
 }
 
 #[test]
@@ -1099,24 +1235,24 @@ fn a_letter_out_of_step_with_what_it_follows_is_listed_and_set_right() {
     t.frames(4);
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (10.0, 50.0));
     let before = steps(&t);
-    press_row(&mut t, "Out of step");
+    press_row(&mut t, "Sidebearings out of date");
     assert_eq!(first(&mut t)["glyph"], json!("h"));
-    row_menu(&mut t, "Out of step", "Update 1 Glyphs");
+    row_menu(&mut t, "Sidebearings out of date", "Update 1 Glyph");
     assert_eq!((sides(&t, "h", 0).0, steps(&t)), (10.0, before + 1));
     t.frames(3);
-    assert!(called(&mut t, "Update 1 Glyphs").is_empty());
+    assert!(called(&mut t, "Update 1 Glyph").is_empty());
 }
 
 /// A letter whose masters don't match has a set, and says at the pointer which styles can't be used.
 #[test]
 fn a_letter_with_unavailable_styles_is_listed_and_says_which() {
     let mut t = glyphs();
-    assert!(called(&mut t, "Styles unavailable").is_empty(), "there is none");
+    assert!(called(&mut t, "Instances unavailable").is_empty(), "there is none");
     let bold = crate::places::testing::masters(&t.app.session)[1].clone();
     let more = json!({"glyph": "o", "layer": bold, "x": 0, "y": 0, "width": 20, "height": 20});
     t.ok("engine.execute", json!({"command": "path.addRectangle", "params": more}));
     t.frames(4);
-    press_row(&mut t, "Styles unavailable");
+    press_row(&mut t, "Instances unavailable");
     assert_eq!(first(&mut t)["glyph"], json!("o"));
     let at = place(&mut t, "o");
     hover(&mut t, at.center());
@@ -1127,7 +1263,7 @@ fn a_letter_with_unavailable_styles_is_listed_and_says_which() {
     assert!(told);
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(4);
-    assert_eq!(called(&mut t, "Styles unavailable").len(), 1, "the set one looks at stays, empty");
+    assert_eq!(called(&mut t, "Instances unavailable").len(), 1, "the set one looks at stays, empty");
 }
 
 /// m follows h, and h follows n: m is in step until h is set right.
@@ -1142,12 +1278,12 @@ fn setting_the_letters_out_of_step_right_leaves_none_that_follow_them_behind() {
     run(&mut t, "path.addRectangle", json!({"glyph": "n", "x": 10, "y": 0, "width": 20, "height": 100}));
     t.frames(4);
     let before = steps(&t);
-    press_row(&mut t, "Out of step");
-    row_menu(&mut t, "Out of step", "Update 1 Glyphs");
+    press_row(&mut t, "Sidebearings out of date");
+    row_menu(&mut t, "Sidebearings out of date", "Update 1 Glyph");
     t.frames(3);
     assert_eq!(["n", "h", "m"].map(|name| sides(&t, name, 0).0), [10.0, 10.0, 10.0]);
     assert_eq!(steps(&t), before + 1);
-    assert!(called(&mut t, "Update 1 Glyphs").is_empty());
+    assert!(called(&mut t, "Update 1 Glyph").is_empty());
 }
 
 /// The dialog that asks for the name of a set is called what the button was.

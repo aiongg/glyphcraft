@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -19,9 +20,9 @@ fn session() -> Session {
         let mut m = font.masters[0].clone();
         m.id = "m02".into();
         m.name = "Black".into();
-        m.location = vec![900.0];
+        m.location = PerAxis::as_read(vec![900.0]);
         Arc::make_mut(&mut font.masters).push(m);
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Bold".into(), location: vec![700.0], ..Instance::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Instance::default() });
         let mut g = font.glyph_mut("I")?;
         let layer = g.layer_mut("m01").unwrap();
         layer.shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 200.0, 700.0)), Shape::Path(Path::rect(300.0, 0.0, 400.0, 700.0))];
@@ -129,15 +130,11 @@ fn a_delta_is_taken_on_the_hint_master_of_a_discrete_axis_value() {
     let mut s = session();
     s.edit("italic", |font| {
         // The second master is the italic of the first.
-        font.axes = Arc::new(vec![glyphcraft_engine::model::Axis {
-            name: "Italic".into(),
-            tag: "ital".into(),
-            values: vec![0.0, 1.0],
-            ..Default::default()
-        }]);
+        font.axes =
+            vec![glyphcraft_engine::model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![0.0];
-        masters[1].location = vec![1.0];
+        masters[0].location = PerAxis::as_read(vec![0.0]);
+        masters[1].location = PerAxis::as_read(vec![1.0]);
         Ok(())
     })
     .unwrap();

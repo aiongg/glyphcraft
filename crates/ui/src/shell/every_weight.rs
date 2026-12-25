@@ -29,6 +29,7 @@ use glyphcraft_engine::find_command;
 use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_engine::model::{Font, LayerSide};
 use glyphcraft_engine::selection_targets::takes_param;
+use glyphcraft_engine::step_names;
 use serde_json::{Map, Value, json};
 
 use crate::app::models::component_state::component_state;
@@ -44,7 +45,7 @@ const LOCKED_PART: &str = "the component is locked";
 craft::ui::words! {
     /// What a dialog says that the switch does not reach.
     pub struct EveryWeightWords {
-        alone: "glyphcraftEveryWeight.alone" = "Changes this weight only";
+        alone: "glyphcraftEveryWeight.alone" = "Changes this master only";
         /// The weights that did not take a change, each with the reason.
         left_out: template "glyphcraftEveryWeight.leftOut" = "Not changed: {list}";
     }
@@ -118,6 +119,7 @@ const REPEATED: &[&str] = &[
     "path.tidyUpPaths",
     "path.toggleNodeType",
     "path.toggleNodeTypeKeepingOutline",
+    "path.toggleSuperSmooth",
     "smartComponent.setValue",
     "transform.booleanExclude",
     "transform.booleanIntersect",
@@ -310,7 +312,7 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
         let mut left_out = Vec::new();
         let mut steps = spread(app, &command.id, command.params.as_object()?, &mut left_out)?;
         if steps.len() != 1 {
-            return Some(Everywhere { command: batch(find_command(&command.id)?.label, &steps), left_out });
+            return Some(Everywhere { command: batch(step_names::label(&command.id, &command.params)?, &steps), left_out });
         }
         let (id, params) = steps.pop()?;
         return Some(Everywhere { command: CommandRef::with_params(id, Value::Object(params)), left_out });
@@ -391,7 +393,7 @@ pub fn adding(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
         return (!left_out.is_empty()).then(|| Everywhere { command: command.clone(), left_out });
     }
     let own = || command.params.get("label").and_then(Value::as_str);
-    let label = if command.id == BATCH { own().unwrap_or_default() } else { find_command(&command.id)?.label };
+    let label = if command.id == BATCH { own().unwrap_or_default() } else { step_names::label(&command.id, &command.params)? };
     let params = json!({ "label": label, "steps": steps, "matchAdded": { "glyphs": glyphs, "layer": layer } });
     Some(Everywhere { command: CommandRef::with_params(BATCH, params), left_out })
 }
@@ -510,6 +512,7 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
 /// already, horizontally only perhaps, stays as it is. A locked one that is off is not taken, and its weight is named.
 fn still_off(app: &GlyphCraftApp, steps: Vec<Step>, left_out: &mut Vec<LeftOut>) -> Vec<Step> {
     let Some(font) = app.session.interaction_start().or_else(|| app.session.font().ok()) else { return steps };
+    let data = app.session.glyph_data().ok();
     let off = |(id, mut params): Step| {
         let glyph = font.glyph(params.get("glyph")?.as_str()?)?;
         let on = params.get("layer")?.as_str()?;
@@ -518,7 +521,7 @@ fn still_off(app: &GlyphCraftApp, steps: Vec<Step>, left_out: &mut Vec<LeftOut>)
             Some(list) => list.iter().filter_map(|i| usize::try_from(i.as_u64()?).ok()).collect(),
             None => (0..layer.shapes.len()).collect(),
         };
-        let state = component_state(font, layer, &listed);
+        let state = component_state(font, data.as_deref(), &glyph.name, layer, &listed);
         if state.locked.iter().any(|i| !state.aligned.contains(i)) {
             let left = (layer_title(font, layer), LOCKED_PART.to_string());
             if !left_out.contains(&left) {

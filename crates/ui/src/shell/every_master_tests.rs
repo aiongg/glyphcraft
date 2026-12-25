@@ -1,6 +1,7 @@
 //! What changes how a glyph is built goes to all its masters, as the window sends it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
@@ -22,7 +23,7 @@ fn three() -> Session {
     let mut s = font();
     s.edit("a third master", |font| {
         let mut black = font.masters[1].clone();
-        (black.id, black.name, black.location) = ("m03".into(), "Black".into(), vec![1200.0]);
+        (black.id, black.name, black.location) = ("m03".into(), "Black".into(), PerAxis::as_read(vec![1200.0]));
         Arc::make_mut(&mut font.masters).push(black);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for name in names {
@@ -1115,7 +1116,7 @@ fn the_menus_offer_the_second_way_for_the_master_in_use() {
     for (id, out) in [("path.openCornerInAllMasters", true), ("glyph.setAnchorsForAllMasters", true), ("edit.showAllMasters", false)] {
         assert_eq!(left_out(id), out, "{id}");
     }
-    let layer = t.app.session.execute("layers.addBackupLayer", &json!({"glyphs": ["n"], "master": "m01", "name": "Kept"})).is_ok();
+    let layer = t.app.session.execute("layers.addBackupLayer", &json!({"glyphs": ["n"], "master": "m01", "name": "Saved in"})).is_ok();
     assert!(layer);
     assert_eq!(super::in_use(&t.app).map(|(_, name)| name).as_deref(), Some("Regular"));
 }

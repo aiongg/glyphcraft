@@ -34,7 +34,7 @@ craft::ui::words! {
         changed_one: template "glyphcraftExternalChanges.changedOne" = "{font} was changed on disk by another program.";
         /// `{fonts}`: their names, with commas between them.
         changed_many: count "glyphcraftExternalChanges.changedMany" =
-            "{n} open fonts were changed on disk by another program: {fonts}" | "{n} open fonts were changed on disk by another program: {fonts}";
+            "{n} open font was changed on disk by another program: {fonts}" | "{n} open fonts were changed on disk by another program: {fonts}";
         unsaved: "glyphcraftExternalChanges.unsaved" = "Unsaved edits are kept; only the changes made on disk are offered.";
         review: "glyphcraftExternalChanges.review" = "Review…";
         reject_all: "glyphcraftExternalChanges.rejectAll" = "Reject All";
@@ -44,7 +44,7 @@ craft::ui::words! {
         items: "glyphcraftExternalChanges.items" = "Changed items";
         section: "glyphcraftExternalChanges.section" = "Part";
         item: "glyphcraftExternalChanges.item" = "Item";
-        none: "glyphcraftExternalChanges.none" = "Nothing to accept.";
+        none: "glyphcraftExternalChanges.none" = "No changes to accept";
         text: template "glyphcraftExternalChanges.text" = "{glyph}: the file's lines (+) and the document's (−)";
         text_list: "glyphcraftExternalChanges.textList" = "Stored text";
         op: "glyphcraftExternalChanges.op" = "Change";
@@ -212,7 +212,10 @@ impl ExternalDialog {
                     ColumnSpec::new(ITEM, words.item.clone(), ColumnWidth::Content),
                 ];
                 let positions: Vec<usize> = (0..list.len()).collect();
-                let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |(_, i)| i.drawn(&t))));
+                // What a press on a box flips: without it every box reads as off, and a press can only tick.
+                let source = keyed(&positions, |at| *at)
+                    .with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |(_, i)| i.drawn(&t))))
+                    .with_toggled(|at, _| before.contains(at));
                 let out = Table::<usize>::new(words.items.clone(), columns).max_rows(rows).empty(words.none.clone()).show_items(
                     ui,
                     &source,

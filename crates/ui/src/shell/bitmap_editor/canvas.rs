@@ -55,6 +55,9 @@ impl PixelFrame {
     }
 }
 
+/// The document, glyph and strike (size and depth) shown, and the size of the box of pixels.
+pub type Centred = ((u64, Option<String>, (u16, u8)), (u32, u32));
+
 /// The pixel canvas's view and tool.
 #[derive(Clone, Debug)]
 pub struct BitmapCanvas {
@@ -63,8 +66,8 @@ pub struct BitmapCanvas {
     pub view: CanvasView,
     pub tool: PixelTool,
     pub hand: HandTool,
-    /// The document size the view was last centred on; a new size centres it again.
-    pub centred: Option<(u32, u32)>,
+    /// What the view was last centred on; another one centres it again.
+    pub centred: Option<Centred>,
     /// The pixel position the next pixel size puts in the middle of the view.
     pub focus: Option<[f64; 2]>,
     /// Where the context menu hangs while it is open.

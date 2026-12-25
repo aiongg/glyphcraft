@@ -99,7 +99,7 @@ pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) -> LayerGlyphs {
 fn read_palettes(sfnt: &FontRef, d: &mut Decompiled) -> usize {
     if sfnt.cpal().is_err() {
         if sfnt.table_data(Tag::new(b"CPAL")).is_some() {
-            d.warnings.push("the `CPAL` table could not be read: the colour palettes are lost".into());
+            d.warnings.push("the `CPAL` table could not be read: the color palettes are lost".into());
         }
         return 0;
     }
@@ -116,7 +116,7 @@ fn read_palettes(sfnt: &FontRef, d: &mut Decompiled) -> usize {
         if palettes.is_empty() {
             rows = colors.len().min(MAX_PALETTE_ROWS);
             if colors.len() > MAX_PALETTE_ROWS {
-                d.warnings.push(format!("the palettes have {} colours; only the first {MAX_PALETTE_ROWS} were read", colors.len()));
+                d.warnings.push(format!("the palettes have {} colors; only the first {MAX_PALETTE_ROWS} were read", colors.len()));
             }
         }
         if palettes.len() >= MAX_PALETTES || (palettes.len() + 1).saturating_mul(rows) > MAX_PALETTE_COLORS {
@@ -554,13 +554,13 @@ fn read_colr(sfnt: &FontRef, d: &mut Decompiled, rows: usize) -> LayerGlyphs {
         Ok(c) => c,
         Err(e) => {
             if sfnt.table_data(Tag::new(b"COLR")).is_some() {
-                d.warnings.push(format!("the `COLR` table could not be read ({e}): the colour layers are lost"));
+                d.warnings.push(format!("the `COLR` table could not be read ({e}): the color layers are lost"));
             }
             return LayerGlyphs::new();
         }
     };
     if colr.item_variation_store().is_some() {
-        d.warnings.push("the `COLR` paints vary along the axes, which colour layers do not: they were read at the default location".into());
+        d.warnings.push("the `COLR` paints vary along the axes, which color layers do not: they were read at the default location".into());
     }
     let glyphs = sfnt.color_glyphs();
     let mut calls = 0usize;
@@ -613,21 +613,23 @@ fn read_colr(sfnt: &FontRef, d: &mut Decompiled, rows: usize) -> LayerGlyphs {
     }
     if over_budget {
         d.warnings.push(format!(
-            "the `COLR` table is too large to read whole (more than {MAX_PAINT_CALLS} paints or {MAX_COPIED_NODES} nodes): the later colour glyphs open with their outlines only"
+            "the `COLR` table is too large to read whole (more than {MAX_PAINT_CALLS} paints or {MAX_COPIED_NODES} nodes): the later color glyphs open with their outlines only"
         ));
     }
     if !lost.is_empty() {
         let shown: Vec<String> = lost.iter().take(5).map(|(g, why)| format!("`{g}` ({why})")).collect();
         let more = lost.len().saturating_sub(5);
         d.warnings.push(format!(
-            "the colour of {} glyphs was not read, because their paints have no layer form: {}{}",
+            "the color of {} {glyphs} no layer form: {}{}",
             lost.len(),
             shown.join(", "),
-            if more > 0 { format!(" and {more} more") } else { String::new() }
+            if more > 0 { format!(" and {more} more") } else { String::new() },
+            glyphs =
+                glyphcraft_model::noun(lost.len(), "glyph was not read, because its paints have", "glyphs was not read, because their paints have")
         ));
     }
     if out_of_range {
-        d.warnings.push("some colour layers use a palette colour the palettes do not have".into());
+        d.warnings.push("some color layers use a palette color the palettes do not have".into());
     }
     for (name, layers) in colored {
         if let Some(mut g) = d.font.glyphs.get_mut(&name) {
@@ -1133,7 +1135,7 @@ mod tests {
         let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
         assert_eq!(FontRef::new(&bytes).unwrap().cpal().unwrap().version(), 1);
         let d = crate::decompile(&bytes, None).unwrap();
-        assert_eq!(d.font.info.params.get(COLOR_PALETTES), Some(&dict), "names, styles and colours come back");
+        assert_eq!(d.font.info.params.get(COLOR_PALETTES), Some(&dict), "names, styles and colors come back");
         assert!(!d.warnings.iter().any(|w| w.contains("CPAL")), "{:?}", d.warnings);
         d.font.check().unwrap();
         // Compiled again, the table says the same.
@@ -1535,7 +1537,7 @@ mod tests {
         let radii = |bytes: &[u8]| {
             let d = crate::decompile(bytes, None).unwrap();
             let glyph = d.font.glyph("A").unwrap();
-            let layer = glyph.layers.iter().find(|l| l.info.attrs.full_color).unwrap_or_else(|| panic!("no colour layer: {:?}", d.warnings));
+            let layer = glyph.layers.iter().find(|l| l.info.attrs.full_color).unwrap_or_else(|| panic!("no color layer: {:?}", d.warnings));
             let Shape::Path(p) = &layer.shapes[0] else { panic!("a path") };
             let Some(GradientKind::Radial { start_radius, end_radius, circle, .. }) = p.info.attrs.gradient.as_ref().map(|g| g.kind) else {
                 panic!("{:?}", p.info.attrs)
@@ -1597,7 +1599,7 @@ mod tests {
         let d = crate::decompile(&bytes, None).unwrap();
         let back = d.font.glyph("A").unwrap();
         let colour: Vec<&Layer> = back.layers.iter().filter(|l| !l.is_master_layer()).collect();
-        assert_eq!(colour.len(), 1, "one full-colour layer: {:?}", d.warnings);
+        assert_eq!(colour.len(), 1, "one full-color layer: {:?}", d.warnings);
         let Shape::Path(p) = &colour[0].shapes[0] else { panic!("a path") };
         let Some(GradientKind::Radial { start, end, start_radius, end_radius, angle, circle }) = p.info.attrs.gradient.as_ref().map(|g| g.kind)
         else {
@@ -1677,7 +1679,7 @@ mod tests {
         let d = crate::decompile(&bytes, None).unwrap();
         let back = d.font.glyph("A").unwrap();
         let colour: Vec<&Layer> = back.layers.iter().filter(|l| !l.is_master_layer()).collect();
-        assert_eq!(colour.len(), 1, "one full-colour layer");
+        assert_eq!(colour.len(), 1, "one full-color layer");
         assert!(colour[0].info.attrs.full_color);
         let paths: Vec<(&ShapeAttrs, [f64; 4])> = colour[0]
             .shapes

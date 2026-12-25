@@ -25,7 +25,9 @@
 //! [`PlaceCx::picks_in`](super::PlaceCx::picks_in) which row a key went to. The key deletes only what the part still shows as
 //! selected and that is the same thing. The pick is gone after the next press anywhere, once something is typed, once the
 //! font changes in any way, and once one looks at another glyph or weight, but for the one the press itself leads to
-//! ([`goes`]). A pick that is lost costs a press; one that stands for something else would delete that.
+//! ([`goes`]). A pick that is lost costs a press; one that stands for something else would delete that. The menu bar is no
+//! part of the window one goes on to: its commands are for what was picked before, so what is pressed and typed in it
+//! leaves the pick ([`menu_bar`]).
 //!
 //! In the middle, Delete is a key like any other ([`Place::key`](super::Place::key)). In every other part it presses the
 //! trash can of what was picked there: [`IconButton::deletes`](super::kit::panel::IconButton::deletes) and
@@ -35,6 +37,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
+use craft::ui::menu::bar;
 use craft::ui::runtime::focus::focus_in_run;
 use craft::ui::runtime::keys;
 use craft::ui::runtime::overlay;
@@ -156,6 +159,10 @@ struct Used {
     pressed: bool,
     /// The press of this pass is on no part.
     passed: bool,
+    /// Where the menu bar of the window has its titles, as the last pass drew them.
+    titles: Option<Rect>,
+    /// The press of this pass is on the menu bar or in a menu of it.
+    on_menus: bool,
     /// What was used last before the button went down that is down now.
     before: Option<Option<Part>>,
     given: Option<Given>,
@@ -286,7 +293,10 @@ pub struct Begin {
 pub fn begin(ctx: &Context, now: Begin) -> bool {
     let (pressed, down) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.any_down()));
     let typed = ctx.input(|i| i.raw.events.iter().any(|event| matches!(event, Event::Text(_))));
-    let typed = typed || WindowHost::of(ctx).typing();
+    // The bar and its menus take the letters of their rows, and Help has a field.
+    let typed = (typed || WindowHost::of(ctx).typing()) && !bar::is_open(ctx) && !bar::is_focused(ctx);
+    let titles = with(ctx, |used| used.titles.take());
+    let on_menus = pressed && on_menu_bar(ctx, titles);
     let (focused, steps) = (ctx.memory(|m| m.focused()), Steps::of(ctx));
     let (tells, goes_on) = with(ctx, |used| {
         let same = used.font.map(|(doc, _)| doc) == now.font.map(|(doc, _)| doc);
@@ -295,7 +305,8 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
         }
         used.font = now.font;
         let stays = |pick: &Pick| pick.font == now.font && pick.looks.as_ref().is_none_or(|looks| *looks == now.looks);
-        if pressed || typed || !used.pick.as_ref().is_some_and(stays) {
+        used.on_menus = on_menus;
+        if (pressed && !on_menus) || typed || !used.pick.as_ref().is_some_and(stays) {
             used.pick = None;
         }
         if let Some(pick) = &mut used.pick {
@@ -333,6 +344,22 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
     tells
 }
 
+/// Whether the pointer is on one of the `titles` of the menu bar, not on something over them, or in a menu that is open under
+/// one.
+fn on_menu_bar(ctx: &Context, titles: Option<Rect>) -> bool {
+    let Some(at) = ctx.input(|i| i.pointer.interact_pos()) else { return false };
+    let ground = || ctx.layer_id_at(at).is_none_or(|layer| layer.order == Order::Background);
+    if titles.is_some_and(|titles| titles.contains(at)) && ground() {
+        return true;
+    }
+    overlay::open_popups(ctx).iter().any(|(id, _, shown)| shown.contains(at) && bar::owns_popup(ctx, *id))
+}
+
+/// The window drew its menu bar, with the titles in `titles`. Call it in each pass.
+pub fn menu_bar(ctx: &Context, titles: Rect) {
+    with(ctx, |used| used.titles = Some(titles));
+}
+
 /// Whether a button of the pointer went down in this pass in `rect` of the layer of `ui`, not on something over it.
 pub fn pressed(ui: &Ui, rect: Rect) -> bool {
     let at = ui.input(|i| if i.pointer.any_pressed() { i.pointer.interact_pos() } else { None });
@@ -359,7 +386,7 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, part: Part, add: impl FnOnce(&mut Ui) ->
         if beside && !used.shown.contains(&part) {
             used.shown.push(part);
         }
-        if anywhere && used.pick.as_ref().is_some_and(|pick| !pick.new) {
+        if anywhere && !(main && used.on_menus) && used.pick.as_ref().is_some_and(|pick| !pick.new) {
             used.pick = None;
         }
         if here && beside && main {

@@ -236,7 +236,7 @@ fn v4_dropped(v: &Value) -> Vec<&'static str> {
         out.push("background styles");
     }
     if top.get("names").and_then(Value::as_dict).is_some_and(|d| !d.entries.is_empty()) {
-        out.push("colour names");
+        out.push("color names");
     }
     let other_palette_keys = palettes.iter().any(|d| d.entries.iter().any(|(k, _)| !matches!(k.as_str(), "name" | "backgroundStyle" | "colors")));
     if other_palette_keys || top.entries.iter().any(|(k, _)| !matches!(k.as_str(), "names" | "palettes")) {
@@ -444,7 +444,7 @@ impl Ctx<'_> {
             if let Some((_, key, conv)) = OWN_KEYS.iter().find(|(n, ..)| *n == name) {
                 let dropped = if *conv == Conv::Palettes { v4_dropped(&p.value) } else { Vec::new() };
                 if !dropped.is_empty() {
-                    out.lost.push(format!("{what}: {} (`{key}` holds only the colours)", dropped.join(", ")));
+                    out.lost.push(format!("{what}: {} (`{key}` holds only the colors)", dropped.join(", ")));
                 }
                 match to_ufo(*conv, &p.value) {
                     Some(v) if font_level => self.font_key(out, key, Some(v), None, false, &what),
@@ -504,7 +504,7 @@ pub(crate) fn entries(c: &Ctx<'_>) -> Entries {
     c.key(&mut out, WIDTH, part(&m.name_parts.width), Some(string(REGULAR)), true, "the master's width name");
     c.key(&mut out, CUSTOM, m.name_parts.custom.as_deref().filter(|s| !s.is_empty()).map(string), None, false, "the master's custom name");
     for (i, name) in AXIS_VALUES.iter().enumerate() {
-        let v = axes::design_value(&m.location, i);
+        let v = m.location.design(&font.axes, i);
         c.key(&mut out, &format!("{MASTER_PARAM}{name}"), None, Some(fontinfo::number(v)), true, "a design coordinate");
         // glyphsLib writes the weight always, the others when not zero.
         c.key(&mut out, &format!("{PLAIN}{name}"), None, (i == 0 || v != 0.0).then(|| fontinfo::number(v)), true, "a design coordinate");
@@ -799,6 +799,11 @@ pub(crate) fn losses(font: &Font, designspace: bool, whole: Carried) -> Vec<Stri
     if !gone.is_empty() && !whole.settings {
         out.push(format!("the font's settings: {}", gone.join(", ")));
     }
+    if designspace && !whole.settings {
+        for a in font.axes.iter().filter(|a| a.extra.iter().any(|e| matches!(e.family, Family::Glyphs | Family::Native))) {
+            out.push(format!("axis `{}`: what its file has beyond the name, the tag and whether it is hidden", a.name));
+        }
+    }
     // The designspace states the default source, not this older name for it; our own key holds it.
     if designspace && !whole.info && font.info.params.get(ORIGIN_BY_NAME).is_some() {
         out.push(format!("parameter `{ORIGIN_BY_NAME}`"));
@@ -866,6 +871,7 @@ pub(crate) fn losses(font: &Font, designspace: bool, whole: Carried) -> Vec<Stri
 mod tests {
     use super::*;
     use crate::{designspace, ufo};
+    use glyphcraft_model::PerAxis;
 
     fn text(files: &crate::Files, path: &str) -> String {
         String::from_utf8(files[path].clone()).unwrap()
@@ -1034,14 +1040,14 @@ mod tests {
     #[test]
     fn a_designspace_keeps_font_data_once_and_master_data_per_source() {
         let mut font = glyphs_font();
-        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![700.0];
+        bold.location = PerAxis::as_read(vec![700.0]);
         bold.icon = None;
         bold.params.0.push(Param::new("Color Palettes", array(vec![array(vec![array(vec![int(0), int(255)])])])));
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {
@@ -1106,7 +1112,7 @@ mod tests {
         // not be written back the same stays in the master's user data.
         let back = ufo::read_plain(&files).unwrap().0;
         let want = glyphcraft_plist::openstep::parse("(((255,0,0,255),(51,255)),((0,153,0,255),(255,102)))").unwrap().root;
-        assert_eq!(back.info.params.get("Color Palettes"), Some(&want), "the colours come back as 8-bit lists, greys as two components");
+        assert_eq!(back.info.params.get("Color Palettes"), Some(&want), "the colors come back as 8-bit lists, greys as two components");
         assert!(!ufo::info_losses(&font).iter().any(|l| l.contains("Color Palettes")), "{:?}", ufo::info_losses(&font));
         // Our own key holds the names and styles.
         let whole = ufo::read(&files).unwrap();

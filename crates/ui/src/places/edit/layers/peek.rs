@@ -42,7 +42,7 @@ impl Peek {
     pub const fn label(self) -> &'static str {
         match self {
             Peek::Similar => "Show Similar Glyph",
-            Peek::Styles => "Show Styles in Background",
+            Peek::Styles => "Show Instances in Background",
             Peek::Saved => "Show Last Saved",
         }
     }

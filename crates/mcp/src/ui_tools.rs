@@ -225,7 +225,7 @@ fn definition(name: &str) -> Value {
             &[],
         ),
         "render" => (
-            "Draw glyphs as a PNG image, without the window: filled black on white, shaped with features, at a master, an instance or a location, in colour, with their nodes, or compared with an earlier revision. Name the glyphs, or give text whose characters map to glyphs; with neither, the app draws the shown glyph and a comparison what changed. The text part gives the size, the glyphs drawn and warnings. The same request gives the same image.",
+            "Draw glyphs as a PNG image, without the window: filled black on white, shaped with features, at a master, an instance or a location, in color, with their nodes, or compared with an earlier revision. Name the glyphs, or give text whose characters map to glyphs; with neither, the app draws the shown glyph and a comparison what changed. The text part gives the size, the glyphs drawn and warnings. The same request gives the same image.",
             json!({
                 "glyphs": {"type": "array", "items": {"type": "string"}, "description": "Glyph names, drawn in a line (at most 1,000)."},
                 "text": {"type": "string", "description": "Characters to draw; each maps to its glyph."},
@@ -238,19 +238,19 @@ fn definition(name: &str) -> Value {
                 "script": {"type": "string", "description": "OpenType script tag for localized forms."},
                 "language": {"type": "string", "description": "OpenType language tag for localized forms."},
                 "direction": {"type": "string", "enum": ["ltr", "rtl"], "description": "Default: the direction of the first letter."},
-                "color": {"type": "boolean", "description": "Draw colour layers, or a layered font's masters in their Master Colors."},
-                "palette": {"type": "integer", "description": "The palette colour layers take their colours from (with color; default 0)."},
+                "color": {"type": "boolean", "description": "Draw color layers, or a layered font's masters in their Master Colors."},
+                "palette": {"type": "integer", "description": "The palette color layers take their colors from (with color; default 0)."},
                 "showNodes": {"type": "boolean", "description": "Mark nodes and handles."},
                 "reporters": {"type": "array", "items": {"type": "string"}, "description": "Ids of installed reporter modules to draw over the line (at most 8)."},
                 "invert": {"type": "boolean", "description": "Light on dark."},
-                "compare": {"type": "object", "properties": {"revision": {"type": "integer"}, "steps": {"type": "integer"}}, "description": "Draw each glyph as it was at a revision the document had (or that many undo steps back, default 1) in red under as it is in blue; unchanged drawings in grey. The text part lists the changed glyphs."},
+                "compare": {"type": "object", "properties": {"revision": {"type": "integer"}, "steps": {"type": "integer"}}, "description": "Draw each glyph as it was at a revision the document had (or that many undo steps back, default 1) in red under as it is in blue; unchanged drawings in gray. The text part lists the changed glyphs."},
                 "size": {"type": "number", "description": "Pixels per em (default 256)."},
                 "scale": {"type": "number", "description": "Pixels per font unit, instead of size."}
             }),
             &[],
         ),
         "elements" => (
-            "List what the app's windows show, panel fields included: each element's id, window, role, label, value, the labelled element around it (in), its rectangle in window points, whether it shows and is enabled, its states, and what set takes for it (bool, text, choice or number). Click one with click, change one with set.",
+            "List what the app's windows show, panel fields included: each element's id, window, role, label, value, the labeled element around it (in), its rectangle in window points, whether it shows and is enabled, its states, and what set takes for it (bool, text, choice or number). Click one with click, change one with set.",
             json!({
                 "prefix": {"type": "string", "description": "Only elements whose label starts with this, in any case."},
                 "role": {"type": "string", "description": "Only elements of this role, such as button, textInput, spinButton, checkBox, comboBox, slider or tab."},

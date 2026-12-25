@@ -225,11 +225,15 @@ const HIGH: f32 = 24.0;
 /// which nothing is drawn, and under them the rooms at the line that measures. Below stand the signs at sides that no longer
 /// follow.
 pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-    let Some(one) = held(canvas) else { return };
-    if !one.stands || one.missing {
+    // What is typed into is a number that shows: with its number gone, the typing has ended.
+    let Some(one) = held(canvas).filter(|one| one.stands && !one.missing) else {
+        tool.typing = None;
         return;
-    }
-    let Some((line, letter)) = canvas.held() else { return };
+    };
+    let Some((line, letter)) = canvas.held() else {
+        tool.typing = None;
+        return;
+    };
     let stage = canvas.eye.stage(line, 0.0);
     let bottom = canvas.eye.to_screen(Point::new(line.left, line.bottom)).y;
     let at = canvas.held_spot().and_then(|spot| canvas.laid.find(spot)).map(|(_, i)| i);
@@ -288,6 +292,9 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
 
     // The field that is typed into is larger than its number and covers those beside it.
     let open = tool.typing.and_then(|(typing, _)| stand.iter().find(|(what, ..)| *what == typing)).map(|(what, _, rect)| (*what, rect.min));
+    if open.is_none() {
+        tool.typing = None;
+    }
     let field = open.map(|(what, at)| (what, Rect::from_min_size(at, vec2(84.0, 26.0))));
     let foot = field.map_or(0.0, |(_, field)| field.bottom()).max(first - ROW / 2.0) + 2.0;
     let mut tabbed = None;

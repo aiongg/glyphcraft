@@ -85,7 +85,7 @@ pub(super) fn drawing(s: &Session, id: &str, subject: &Subject<'_>, scale: f64, 
     let drawing = ext
         .reporter_cache
         .get_or_run(key, || {
-            let input = LayerInput::from_layer(font, glyph, layer)?.with_view(scale, true).to_json()?;
+            let input = LayerInput::of_outline(font, glyph, layer)?.with_view(scale, true).to_json()?;
             let params = serde_json::to_vec(&params).map_err(|e| glyphcraft_plugins::Error::Output(e.to_string()))?;
             let out = plugin.call_limited(&input, &params, &Limits::for_kind(Kind::Reporter))?;
             Drawing::parse(&out)
@@ -270,7 +270,15 @@ fn marks(primitives: &[Primitive], at: (f64, f64), font: &Font, scale: f64, elem
         }
     }
     if text.missing > 0 {
-        warnings.push(format!("{} text character(s) of a reporter have no glyph in the font and are left out", text.missing));
+        warnings.push(format!(
+            "{} {text} left out",
+            text.missing,
+            text = glyphcraft_model::noun(
+                text.missing,
+                "text character of a reporter has no glyph in the font and is",
+                "text characters of a reporter have no glyph in the font and are"
+            )
+        ));
     }
     if text.capped {
         warnings.push(format!(

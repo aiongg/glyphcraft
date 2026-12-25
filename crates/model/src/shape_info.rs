@@ -30,7 +30,7 @@ impl Orientation {
     }
 }
 
-/// A node's name, identifier and user data, and what the model has no field for.
+/// A node's name, identifier, user data and super-smooth mark, and what the model has no field for.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NodeInfo {
     /// The node's name (a UFO point's `name`; hint sets refer to it).
@@ -41,10 +41,14 @@ pub struct NodeInfo {
     pub identifier: Option<String>,
     #[serde(default, skip_serializing_if = "UserData::is_empty")]
     pub user_data: UserData,
-    /// Higher-order interpolation curves, per axis ([`crate::hoi`]). Edits treat them as they
-    /// treat the name and user data: they stay with the node.
+    /// Higher-order interpolation curves, per axis ([`crate::hoi`]). They stay with the node, as
+    /// the name and user data do, and the points they are drawn by move with it.
     #[serde(default, skip_serializing_if = "Hoi::is_empty")]
     pub hoi: Hoi,
+    /// The outline passes the node where both of its curves have the same curvature
+    /// ([`crate::super_smooth`]). The node's coordinates stay the drawn ones.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub super_smooth: bool,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Extra,
 }
@@ -66,6 +70,30 @@ pub type NodeInfoBox = Rare<NodeInfo>;
 pub enum Dimension {
     Number(f64),
     Expression(String),
+}
+
+impl Dimension {
+    /// The size as a number, whether the file writes it as one or as text. `None` for an
+    /// expression that has to be resolved, and for a value that is not finite.
+    pub fn number(&self) -> Option<f64> {
+        match self {
+            Dimension::Number(n) => Some(*n),
+            Dimension::Expression(text) => text.trim().parse::<f64>().ok(),
+        }
+        .filter(|n| n.is_finite())
+    }
+
+    /// Puts `n` in the place of [`Dimension::number`], as text where it was text. An expression
+    /// stays.
+    pub fn set_number(&mut self, n: f64) {
+        if self.number().is_none() {
+            return;
+        }
+        match self {
+            Dimension::Number(v) => *v = n,
+            Dimension::Expression(text) => *text = format!("{n}"),
+        }
+    }
 }
 
 /// How a path or component is drawn in the editor and in colour fonts. `mask` is as the source's
@@ -274,7 +302,7 @@ pub(crate) fn check_attrs(a: &ShapeAttrs) -> Result<(), String> {
     let colors = a.fill_color.iter().chain(&a.stroke_color).chain(a.shadow.iter().chain(&a.shadow_in).map(|s| &s.color));
     let stops = a.gradient.iter().flat_map(|g| g.stops.iter().map(|s| &s.color));
     if colors.chain(stops).any(|c| !c.is_valid()) || a.color.is_some_and(|c| !c.is_valid()) {
-        return Err("a colour component is not a number from 0 to 1".into());
+        return Err("a color component is not a number from 0 to 1".into());
     }
     if a.gradient.as_ref().is_some_and(|g| g.stops.len() > MAX_GRADIENT_STOPS) {
         return Err(format!("a gradient has more than {MAX_GRADIENT_STOPS} stops"));

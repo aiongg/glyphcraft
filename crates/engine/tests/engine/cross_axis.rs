@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::cross_axis::{CrossAxisMapping, CrossAxisMappings, avar_mappings, mappings};
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Kerning, Layer, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Kerning, Layer, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -28,16 +28,17 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 /// Two masters on a weight and a width axis: Regular at (400, 100), Bold Condensed at (700, 75).
 fn variable_font() -> Font {
     let mut f = Font::new("Cross Sans");
-    f.axes = Arc::new(vec![
+    f.axes = vec![
         Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() },
         Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() },
-    ]);
+    ]
+    .into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![400.0, 100.0];
+    masters[0].location = PerAxis::as_read(vec![400.0, 100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold Condensed".into();
-    bold.location = vec![700.0, 75.0];
+    bold.location = PerAxis::as_read(vec![700.0, 75.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     let glyphs = f
@@ -162,7 +163,7 @@ fn simple_font(family: &str, scale: f64, ascender: f64, kern: f64) -> Font {
         let mut b = f.glyph_mut("B").unwrap();
         b.layers[0].shapes.push(Shape::Component(Component::new("A", 10.0 * scale, 0.0)));
     }
-    Arc::make_mut(&mut f.masters)[0].metric_values[0].pos = ascender;
+    Arc::make_mut(&mut f.masters)[0].metric_values.on_mut(f.metrics[0].id).unwrap().pos = ascender;
     Arc::make_mut(&mut f.kerning).ltr.set("m01", "A", "V", kern);
     f
 }
@@ -196,7 +197,7 @@ fn font_interpolate_fonts_at_50_and_150_percent() {
         assert_eq!((layer.anchors[0].x, layer.anchors[0].y), (at(300.0, 375.0), 700.0));
         let Shape::Component(c) = &font.glyph("B").unwrap().layers[0].shapes[0] else { panic!("B keeps its component") };
         assert_eq!(c.affine().as_coeffs()[4], at(10.0, 12.5));
-        assert_eq!(font.masters[0].metric_values[0].pos, at(800.0, 900.0));
+        assert_eq!(font.masters[0].metric_values.on(font.metrics[0].id).unwrap().pos, at(800.0, 900.0));
         assert_eq!(font.kerning.ltr.get("m01", "A", "V"), Some(at(-50.0, -100.0)));
     }
     assert_eq!(s.documents().len(), 4, "each call opens a new document");
@@ -209,6 +210,31 @@ fn font_interpolate_fonts_at_50_and_150_percent() {
     assert_eq!(s.font().unwrap().glyph("A").unwrap().layers[0].width, 750.0);
     run(&mut s, "font.interpolateFonts", json!({"a": a, "b": b, "amount": 0}));
     assert_eq!(s.font().unwrap().glyph("A").unwrap().layers[0].width, 600.0);
+}
+
+/// The new font has only what lies between two masters, so the reply names the layers that are not in it.
+#[test]
+fn font_interpolate_fonts_names_the_layers_it_leaves_out() {
+    let mut narrow = simple_font("Narrow", 1.0, 800.0, 0.0);
+    for (glyph, id, name) in [("A", "backup", Some("Before the crossbar")), ("A", "sketch", Some("Sketch")), ("B", "other", None)] {
+        let mut layer = Layer::new("m01", 600.0);
+        layer.id = id.into();
+        layer.info.name = name.map(str::to_string);
+        narrow.glyph_mut(glyph).unwrap().layers.push(layer);
+    }
+    let (mut s, a, b) = two_fonts(narrow, simple_font("Wide", 1.25, 800.0, 0.0));
+    let r = run(&mut s, "font.interpolateFonts", json!({"a": a, "b": b, "amount": 50}));
+    assert_eq!(s.font().unwrap().glyph("A").unwrap().layers.len(), 1);
+    let warnings = r["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{r}");
+    let text = warnings[0].as_str().unwrap();
+    assert!(text.contains("3 layers") && text.contains("A (Before the crossbar, Sketch), B ("), "{text}");
+
+    // The second font's layers are not in it either.
+    let r = run(&mut s, "font.interpolateFonts", json!({"a": b, "b": a, "amount": 50}));
+    assert!(r["warnings"][0].as_str().unwrap().contains("3 layers of the second font left out: A ("), "{r}");
+    let r = run(&mut s, "font.interpolateFonts", json!({"a": a, "b": a, "amount": 50}));
+    assert_eq!(r["warnings"].as_array().unwrap().len(), 1, "a font with itself is named once: {r}");
 }
 
 /// A and B share their right side in both fonts. Where only one font has an exception, the other counts with the value of
@@ -285,11 +311,11 @@ fn exportable_font() -> Font {
     let mut f = variable_font();
     let mut masters = (*f.masters).clone();
     masters[1].name = "Bold".into();
-    masters[1].location = vec![700.0, 100.0];
+    masters[1].location = PerAxis::as_read(vec![700.0, 100.0]);
     let mut condensed = masters[0].clone();
     condensed.id = "m03".into();
     condensed.name = "Condensed".into();
-    condensed.location = vec![400.0, 75.0];
+    condensed.location = PerAxis::as_read(vec![400.0, 75.0]);
     masters.push(condensed);
     f.masters = Arc::new(masters);
     let glyphs = f

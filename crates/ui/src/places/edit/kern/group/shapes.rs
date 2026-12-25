@@ -1,5 +1,5 @@
 //! Groups from Shapes (card K7): the groups the engine finds by the shapes of the sides, of which one takes what one likes.
-//! Nothing changes before they are made.
+//! It makes those of both sides at once, and shows one side at a time. Nothing changes before they are made.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -21,6 +21,7 @@ use crate::places::kit::{self, Way, say};
 use crate::places::properties::p28_groups::{ALIKE, Both, Group, group_side, picture};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
+use crate::places::shared::order::Entry;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, part};
 
@@ -62,8 +63,8 @@ craft::ui::words! {
     }
 }
 
-/// What the engine was asked for: the side, the allowed difference, and whether only for glyphs without a group.
-type Wanted = (Side, f64, bool);
+/// What the engine was asked for: the allowed difference, and whether only for glyphs without a group.
+type Wanted = (f64, bool);
 
 /// A group that is offered: the glyph it goes by, and all of its glyphs, that one first.
 struct Offered {
@@ -71,9 +72,26 @@ struct Offered {
     glyphs: Vec<Arc<str>>,
 }
 
+/// What is offered for one side of the glyphs.
+#[derive(Default)]
+struct Half {
+    /// The letters that were compared, and those that are alike.
+    compared: Vec<Arc<str>>,
+    alike: Vec<Vec<Arc<str>>>,
+    offered: Vec<Offered>,
+    /// The groups, by the glyph they go by, and the glyphs that are left out.
+    off: HashSet<Arc<str>>,
+    out: HashSet<Arc<str>>,
+    /// How high each group was drawn, for the width of the list.
+    heights: (f32, Vec<f32>),
+}
+
 /// The state of the dialog.
 pub(super) struct Shaping {
+    /// The side that shows.
     side: Side,
+    left: Half,
+    right: Half,
     /// The allowed difference in units, as the slider shows it now, and before it was dragged.
     most: f64,
     slides: f64,
@@ -84,15 +102,6 @@ pub(super) struct Shaping {
     /// What the last answer is for, or the one that is still to come.
     asked: Option<Wanted>,
     waits: bool,
-    /// The letters that were compared, and those that are alike.
-    compared: Vec<Arc<str>>,
-    alike: Vec<Vec<Arc<str>>>,
-    offered: Vec<Offered>,
-    /// The groups, by the glyph they go by, and the glyphs that are left out.
-    off: HashSet<Arc<str>>,
-    out: HashSet<Arc<str>>,
-    /// How high each group was drawn, for the width of the list.
-    heights: (f32, Vec<f32>),
     refused: Option<String>,
 }
 
@@ -102,6 +111,8 @@ pub(in super::super) fn ask(kern: &mut Kern, cx: &mut PlaceCx<'_>) {
     let most = usual(&cx.view);
     let mut shaping = Box::new(Shaping {
         side: kern.group.side,
+        left: Half::default(),
+        right: Half::default(),
         most,
         slides: most,
         slid: most,
@@ -110,12 +121,6 @@ pub(in super::super) fn ask(kern: &mut Kern, cx: &mut PlaceCx<'_>) {
         families: Families::read(&cx.view.doc),
         asked: None,
         waits: false,
-        compared: Vec::new(),
-        alike: Vec::new(),
-        offered: Vec::new(),
-        off: HashSet::new(),
-        out: HashSet::new(),
-        heights: (0.0, Vec::new()),
         refused: None,
     });
     shaping.look_up(cx);
@@ -140,24 +145,27 @@ fn is_free(view: &View, side: Side, name: &str) -> bool {
 impl Shaping {
     /// Asks the engine which sides are alike, once for every change of what is wanted. While it works the last one counts.
     fn look_up(&mut self, cx: &mut PlaceCx<'_>) {
-        let wanted = (self.side, self.most, self.only);
+        let wanted = (self.most, self.only);
         if self.waits || self.asked == Some(wanted) {
             return;
         }
         self.asked = Some(wanted);
-        let view = cx.view.clone();
-        let free = |name: &str| !self.only || is_free(&view, self.side, name);
-        let letters = view.doc.order.entries.iter().filter(|entry| has_own_shape(entry) && free(&entry.name));
-        self.compared = letters.map(|entry| Arc::clone(&entry.name)).take(MEASURED).collect();
-        if self.compared.is_empty() {
-            self.alike.clear();
+        let (view, only) = (cx.view.clone(), self.only);
+        let free = |side: Side, name: &str| !only || is_free(&view, side, name);
+        let takes_part = |entry: &&Entry| has_own_shape(&view.doc, entry) && (free(Side::Left, &entry.name) || free(Side::Right, &entry.name));
+        let letters: Vec<Arc<str>> = view.doc.order.entries.iter().filter(takes_part).map(|entry| Arc::clone(&entry.name)).take(MEASURED).collect();
+        for (side, half) in [(Side::Left, &mut self.left), (Side::Right, &mut self.right)] {
+            half.compared = letters.iter().filter(|name| free(side, name)).cloned().collect();
+        }
+        if letters.is_empty() {
+            self.left.alike.clear();
+            self.right.alike.clear();
             self.offer(&view);
             return;
         }
-        let glyphs: Vec<&str> = self.compared.iter().map(|name| &**name).collect();
+        let glyphs: Vec<&str> = letters.iter().map(|name| &**name).collect();
         let params = json!({
-            "side": group_side(self.side).name(), "maxDifference": self.most, "glyphs": glyphs,
-            "replaceExisting": !self.only, "apply": false,
+            "side": "both", "maxDifference": self.most, "glyphs": glyphs, "replaceExisting": !only, "apply": false,
         });
         cx.ask(TAG, "kerning.buildGroups", params);
         self.waits = true;
@@ -165,25 +173,47 @@ impl Shaping {
 
     pub(super) fn answered(&mut self, out: &Result<Value, String>, view: &View) {
         self.waits = false;
-        if self.asked.is_some_and(|(side, ..)| side != self.side) {
-            // The other side was chosen meanwhile, which is asked for next.
-            return;
-        }
         self.refused = out.as_ref().err().cloned();
-        let list = out.as_ref().ok().and_then(|reply| reply.get("groups")?.get(group_side(self.side).name())?.as_array());
         let glyphs = |group: &Value| -> Vec<Arc<str>> {
             let names = group.get("glyphs").and_then(Value::as_array).into_iter().flatten();
             names.filter_map(Value::as_str).map(Arc::from).collect()
         };
-        self.alike = list.into_iter().flatten().map(glyphs).collect();
+        for (side, half) in [(Side::Left, &mut self.left), (Side::Right, &mut self.right)] {
+            let list = out.as_ref().ok().and_then(|reply| reply.get("groups")?.get(group_side(side).name())?.as_array());
+            half.alike = list.into_iter().flatten().map(glyphs).collect();
+        }
         self.offer(view);
     }
 
-    /// Works out the groups that are offered: the letters that are alike, and a letter that is like no other one for its
-    /// accented forms.
     fn offer(&mut self, view: &View) {
+        let along = self.accents.then_some(&self.families);
+        self.left.offer(view, Side::Left, along, self.only);
+        self.right.offer(view, Side::Right, along, self.only);
+    }
+
+    /// What is offered for the side that shows.
+    fn shown(&self) -> &Half {
+        match self.side {
+            Side::Left => &self.left,
+            Side::Right => &self.right,
+        }
+    }
+
+    fn shown_mut(&mut self) -> &mut Half {
+        match self.side {
+            Side::Left => &mut self.left,
+            Side::Right => &mut self.right,
+        }
+    }
+}
+
+impl Half {
+    /// Works out the groups that are offered: the letters that are alike, and a letter that is like no other one for its
+    /// accented forms. Those are in `families`, `None` when they do not go along. With `only` they are the ones without a
+    /// group.
+    fn offer(&mut self, view: &View, side: Side, families: Option<&Families>, only: bool) {
         let order = &view.doc.order;
-        let of = group_side(self.side);
+        let of = group_side(side);
         let place = |name: &Arc<str>| {
             let c = order.entry(name).and_then(|entry| entry.code).and_then(char::from_u32);
             let leads = c.and_then(|c| LEADS.chars().position(|lead| lead == c)).unwrap_or(usize::MAX);
@@ -197,9 +227,9 @@ impl Shaping {
         for letters in self.alike.iter().cloned().chain(alone) {
             let Some(lead) = letters.iter().min_by_key(|name| place(name)).cloned() else { continue };
             let mut glyphs = letters;
-            if self.accents {
-                let forms = along(view, &self.families, of, &glyphs);
-                glyphs.extend(forms.into_iter().filter(|form| (!self.only || is_free(view, self.side, form)) && seen.insert(Arc::clone(form))));
+            if let Some(families) = families {
+                let forms = along(view, families, of, &glyphs);
+                glyphs.extend(forms.into_iter().filter(|form| (!only || is_free(view, side, form)) && seen.insert(Arc::clone(form))));
             }
             if glyphs.len() < 2 {
                 continue;
@@ -245,15 +275,17 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
     state.look_up(cx);
     let own = Env::of(ui).words::<ShapeGroupsWords>();
     let (view, ink, all) = (cx.view.clone(), cx.ink, page.groups.all(cx));
-    let chosen = state.chosen();
-    let glyphs: usize = chosen.iter().map(Vec::len).sum();
+    let chosen = [(Side::Left, state.left.chosen()), (Side::Right, state.right.chosen())];
+    let groups: usize = chosen.iter().map(|(_, sets)| sets.len()).sum();
+    // A glyph that goes into a group on both sides counts once.
+    let glyphs = chosen.iter().flat_map(|(_, sets)| sets).flatten().collect::<HashSet<_>>().len();
     let t = &cx.app.tongue;
-    let main = own.create_all.text(chosen.len() as u64, &t.count(chosen.len()));
+    let main = own.create_all.text(groups as u64, &t.count(groups));
     let beside = match state.refused.as_deref() {
         Some(why) => plain_text::refusal(t, why, Some(&view.doc.font)),
         None => count(t, words, glyphs),
     };
-    let off = chosen.is_empty() || state.waits;
+    let off = groups == 0 || state.waits;
     let window = ui.ctx().content_rect().size() - vec2(AROUND[0], AROUND[1]);
     let (wide, most_high) = (WIDE.min(window.x).max(part::LEAST), HIGH.min(window.y).max(HIGH / 2.0));
     let (done, closed) = dialog::show(ui, "kern.groups.shapes", words.shaped.as_str(), wide, |ui| {
@@ -283,10 +315,12 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
     }
     if done.press == Some(DialogPress::Main) && !off {
         page.side = state.side;
-        if let Some(first) = chosen.first().and_then(|glyphs| glyphs.first()) {
+        let shown = chosen.iter().find(|(side, _)| *side == state.side);
+        if let Some(first) = shown.and_then(|(_, sets)| sets.first()?.first()) {
             page.want_after(first, cx);
         }
-        if let Some(change) = from_shapes(&view, group_side(state.side), &chosen, GroupWords::english().shaped.as_str()) {
+        let sides = chosen.each_ref().map(|(side, sets)| (group_side(*side), sets.as_slice()));
+        if let Some(change) = from_shapes(&view, &sides, GroupWords::english().shaped.as_str()) {
             change.make(cx);
         }
         return None;
@@ -298,8 +332,16 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
 impl Shaping {
     /// Changes what the hand changed.
     fn take(&mut self, done: Done, view: &View) {
-        let before = (self.side, self.most);
+        let half = self.shown_mut();
+        half.heights = done.heights;
+        if let Some(lead) = done.group {
+            toggle(&mut half.off, lead);
+        }
+        if let Some(glyph) = done.glyph {
+            toggle(&mut half.out, glyph);
+        }
         self.side = done.side.unwrap_or(self.side);
+        let before = self.most;
         match done.most {
             Some(Turn::Begin) => self.slid = self.slides,
             Some(Turn::Back) => self.slides = self.slid,
@@ -307,18 +349,13 @@ impl Shaping {
             Some(Turn::Done(most) | Turn::Put(most)) => (self.slides, self.most) = (most, most),
             None => {}
         }
-        if before != (self.side, self.most) {
-            self.off.clear();
-            self.out.clear();
-        }
-        if let Some(lead) = done.group {
-            toggle(&mut self.off, lead);
-        }
-        if let Some(glyph) = done.glyph {
-            toggle(&mut self.out, glyph);
+        if before != self.most {
+            for half in [&mut self.left, &mut self.right] {
+                half.off.clear();
+                half.out.clear();
+            }
         }
         self.only = done.only.unwrap_or(self.only);
-        self.heights = done.heights;
         if let Some(accents) = done.accents {
             self.accents = accents;
             self.offer(view);
@@ -343,8 +380,8 @@ impl Shaping {
 
     /// The groups that are offered.
     fn list(&self, ui: &mut Ui, (view, ink): (&View, &Ink), all: &Both, (words, own): (&GroupWords, &ShapeGroupsWords), done: &mut Done) {
-        let look = Look::of(ui);
-        if self.offered.is_empty() {
+        let (look, half) = (Look::of(ui), self.shown());
+        if half.offered.is_empty() {
             if !self.waits {
                 let at = ui.max_rect().min + vec2(part::DIALOG_SIDE, part::DIALOG_SIDE);
                 let way = Way::of(ui.max_rect());
@@ -357,16 +394,16 @@ impl Shaping {
             Some(group) => format!("{name}, {}", super::super::fill(words.in_group.as_str(), "group", &group.name)),
             None => name.to_string(),
         };
-        let out = |name: &str| self.out.contains(name);
+        let out = |name: &str| half.out.contains(name);
         kit::bare_scroll(ui);
         let scroll = ScrollArea::vertical().id_salt(("shapes", self.side == Side::Left)).auto_shrink([false, false]);
         done.heights = scroll
             .show_viewport(ui, |ui, seen| {
                 let room = ui.max_rect();
-                let known = if (self.heights.0 - room.width()).abs() < 0.5 { self.heights.1.as_slice() } else { &[] };
-                let mut heights = Vec::with_capacity(self.offered.len());
+                let known = if (half.heights.0 - room.width()).abs() < 0.5 { half.heights.1.as_slice() } else { &[] };
+                let mut heights = Vec::with_capacity(half.offered.len());
                 let mut top = 0.0;
-                for (nth, one) in self.offered.iter().enumerate() {
+                for (nth, one) in half.offered.iter().enumerate() {
                     let known = known.get(nth).copied();
                     if let Some(high) = known.filter(|high| top + high < seen.top() || top > seen.bottom()) {
                         heights.push(high);
@@ -374,7 +411,7 @@ impl Shaping {
                         continue;
                     }
                     let row = Rect::from_min_size(room.min + vec2(0.0, top), vec2(room.width(), known.unwrap_or(ROW)));
-                    let on = !self.off.contains(&one.lead);
+                    let on = !half.off.contains(&one.lead);
                     let (way, left) = (Way::of(row), row.left() + part::DIALOG_SIDE);
                     let check = Rect::from_min_size(pos2(left, row.center().y - part::check() / 2.0), vec2(part::check(), part::check()));
                     let check = way.rect(check);
@@ -399,7 +436,7 @@ impl Shaping {
                     }
                     let high = (child.min_rect().height() + 2.0 * part::S).max(ROW);
                     let end = way.pos(pos2(row.right() - part::L, row.center().y));
-                    say(ui, end, way.anchor(egui::Align2::RIGHT_CENTER), &self.taken(&one.glyphs).to_string(), font(part::TEXT), look.quiet);
+                    say(ui, end, way.anchor(egui::Align2::RIGHT_CENTER), &half.taken(&one.glyphs).to_string(), font(part::TEXT), look.quiet);
                     ui.painter().hline(room.x_range(), room.top() + top + high - 0.5, look.rule());
                     if known.is_none_or(|known| (known - high).abs() > 0.5) {
                         ui.ctx().request_repaint();

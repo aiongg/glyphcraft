@@ -28,7 +28,8 @@ const MAX_MASTERS: usize = 8;
 /// What is tried, on which font, at which weight.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Want {
-    pub doc: (u64, u64),
+    /// The document, its revision and the files its feature code includes.
+    pub doc: (u64, u64, u64),
     pub weight: WeightKey,
     pub command: &'static str,
     pub params: Value,

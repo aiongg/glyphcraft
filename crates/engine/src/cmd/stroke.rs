@@ -12,7 +12,6 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::cu2qu_multi::curves_to_quadratic;
 use glyphcraft_geom::{BezPath, CubicBez, PathEl, Point, Vec2, round_point};
-use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::plist::{Str, Value as Plist};
 use glyphcraft_model::{Dimension, Family, Font, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs, node_width};
 use glyphcraft_pathops::{
@@ -22,7 +21,6 @@ use glyphcraft_pathops::{
 use serde_json::{Value, json};
 
 use super::common::{Scope, each_layer, grid, scope};
-use super::shared::renumber_hints;
 use super::*;
 use crate::EngineError;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets};
@@ -386,11 +384,16 @@ fn shape_order(s: &mut Session, value: &Value) -> Result<Value> {
         match seen.get_mut(i) {
             Some(slot) if !*slot => *slot = true,
             Some(_) => return Err(p.bad(format!("`order` names shape {i} twice"))),
-            None => return Err(p.bad(format!("`order`: shape {i} does not resolve: the layer has {count} shapes"))),
+            None => {
+                return Err(p.bad(format!(
+                    "`order`: shape {i} does not resolve: the layer has {count} {shapes}",
+                    shapes = glyphcraft_model::noun(count, "shape", "shapes")
+                )));
+            }
         }
     }
     if order.len() != count {
-        return Err(p.bad(format!("`order` must name all {count} shapes of the layer, got {}", order.len())));
+        return Err(p.bad(format!("`order` needs one entry for each shape of the layer: it has {} for {count}", order.len())));
     }
     s.edit("Shape Order", |font| {
         t.edit_layer(font, |layer| {
@@ -410,15 +413,6 @@ fn shape_order(s: &mut Session, value: &Value) -> Result<Value> {
 
 // ── Expand Outline ──────────────────────────────────────────────────────────────────────────────
 
-/// What Expand Outline did to one side of a layer.
-#[derive(Default)]
-struct Expansion {
-    /// The shape indices of the new paths.
-    new: Vec<usize>,
-    /// The new shape index of every old shape; `None` for an expanded path.
-    shapes: Vec<Option<usize>>,
-}
-
 /// The paths that replace each stroked path, by shape index.
 type Outlines = HashMap<usize, Vec<Path>>;
 
@@ -432,7 +426,13 @@ fn united_outlines(shapes: &[Shape], only: Option<&[usize]>, grid: f64, font_qua
             match shapes.get(i) {
                 Some(Shape::Path(path)) if is_stroked(path) => {}
                 Some(_) => return Err(format!("shape {i} is not a stroked path")),
-                None => return Err(format!("shape {i} does not resolve: the layer has {} shapes", shapes.len())),
+                None => {
+                    return Err(format!(
+                        "shape {i} does not resolve: the layer has {} {shapes}",
+                        shapes.len(),
+                        shapes = glyphcraft_model::noun(shapes.len(), "shape", "shapes")
+                    ));
+                }
             }
         }
     }
@@ -462,40 +462,33 @@ fn expand_shapes(
     grid: f64,
     font_quadratic: bool,
     ready: Option<&Outlines>,
-) -> std::result::Result<Expansion, String> {
+) -> std::result::Result<Vec<usize>, String> {
     let mut expanded = match ready {
         Some(ready) => ready.clone(),
         None => united_outlines(shapes, only, grid, font_quadratic, true)?,
     };
     if expanded.is_empty() {
-        return Ok(Expansion::default());
+        return Ok(Vec::new());
     }
     let old = std::mem::take(shapes);
-    let mut out = Expansion { new: Vec::new(), shapes: Vec::with_capacity(old.len()) };
+    let mut new = Vec::new();
     for (i, shape) in old.into_iter().enumerate() {
         match expanded.remove(&i) {
             Some(paths) => {
-                out.shapes.push(None);
                 for path in paths {
-                    out.new.push(shapes.len());
-                    shapes.push(Shape::Path(path));
+                    new.push(shapes.len());
+                    shapes.push(Shape::Path(path).anew());
                 }
             }
-            None => {
-                out.shapes.push(Some(shapes.len()));
-                shapes.push(shape);
-            }
+            None => shapes.push(shape),
         }
     }
-    Ok(out)
+    Ok(new)
 }
 
-/// Expand Outline on one side of `layer` (of glyph `glyph`), with the side's hints kept on their
-/// nodes ([`renumber_hints`]): on an expanded path a PostScript end becomes a number at its node's
-/// place, and a TrueType instruction or corner component is removed and reported in `done`. A side
-/// with hints that changed shapes is added to `done`, so the session's hint upkeep leaves it
-/// alone. Returns the indices of the new paths.
-#[allow(clippy::too_many_arguments)]
+/// Expand Outline on one side of `layer`. The new paths are none of those they take the place of, so the end of the edit has
+/// a PostScript end on an expanded path become a number at its node's place, and removes a TrueType instruction or corner
+/// component on one. Returns the indices of the new paths.
 fn expand_side(
     layer: &mut Layer,
     side: LayerSide,
@@ -503,26 +496,8 @@ fn expand_side(
     grid: f64,
     font_quadratic: bool,
     ready: Option<&Outlines>,
-    glyph: &str,
-    done: &mut Renumbered,
 ) -> std::result::Result<Vec<usize>, String> {
-    let has_hints = match side {
-        LayerSide::Foreground => !layer.info.hints.is_empty(),
-        LayerSide::Background => layer.info.background.as_ref().is_some_and(|b| !b.hints.is_empty()),
-    };
-    let stroked = layer.parts(side).shapes.iter().any(|sh| matches!(sh, Shape::Path(p) if is_stroked(p)));
-    let before = (has_hints && stroked).then(|| layer.clone());
-    let e = expand_shapes(layer.parts_mut(side).shapes, only, grid, font_quadratic, ready)?;
-    if e.new.is_empty() {
-        return Ok(e.new);
-    }
-    if let Some(before) = before {
-        // A reference past the old shapes pointed at nothing before and is left as it is.
-        let map = |i: usize| e.shapes.get(i).map_or(Some(i), |m| *m);
-        renumber_hints(&before, layer, side, glyph, &map, &mut done.report);
-        done.insert(glyph, &layer.id, side);
-    }
-    Ok(e.new)
+    expand_shapes(layer.parts_mut(side).shapes, only, grid, font_quadratic, ready)
 }
 
 fn node_kind(k: glyphcraft_pathops::NodeKind) -> NodeKind {
@@ -644,7 +619,7 @@ fn compatible_outlines(
         let paths: Vec<&Path> = shapes.iter().filter_map(|(_, list)| list.get(slot).map(|(_, p)| *p)).collect();
         // Each piece of a mask would act on its own.
         if paths.iter().any(|p| p.info.attrs.mask.is_some_and(|m| m != 0)) {
-            return Err(format!("shape {i} is a mask: its stroke cannot be expanded keeping the masters compatible"));
+            return Err(format!("shape {i} is a mask: its stroke cannot be expanded so that the masters still match"));
         }
         let mut beziers = Vec::with_capacity(paths.len());
         let mut styles = Vec::with_capacity(paths.len());
@@ -823,23 +798,20 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
                 plans.insert(name.clone(), kept_compatible(font, name, &sc.layers, LayerSide::Foreground, None, step, font_quadratic));
             }
         }
-        let (out, done) = s.edit("Expand Outline", |font| {
-            let mut done = Renumbered::default();
-            let out = each_layer(font, &sc, ID, |name, layer| {
+        let out = s.edit("Expand Outline", |font| {
+            each_layer(font, &sc, ID, |name, layer| {
                 let ready = match plans.get(name) {
                     Some(Err(e)) => return Ok(Some(e.clone())),
                     Some(Ok(plan)) => plan.get(&layer.id),
                     None => None,
                 };
-                Ok(match expand_side(layer, LayerSide::Foreground, None, step, font_quadratic, ready, name, &mut done) {
+                Ok(match expand_side(layer, LayerSide::Foreground, None, step, font_quadratic, ready) {
                     Ok(v) if v.is_empty() => Some("the layer has no stroked path".into()),
                     Ok(_) => None,
                     Err(e) => Some(e),
                 })
-            })?;
-            Ok((out, done))
+            })
         })?;
-        s.hints_renumbered(done);
         return Ok(out.to_json());
     }
     if p.get("layers").is_some() {
@@ -862,19 +834,16 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
     } else {
         None
     };
-    let (new, done) = s.edit("Expand Outline", |font| {
-        let mut done = Renumbered::default();
-        let new = t.edit_layer(font, |layer| {
+    let new = s.edit("Expand Outline", |font| {
+        t.edit_layer(font, |layer| {
             let ready = plan.as_ref().and_then(|p| p.get(&layer.id));
-            let new = expand_side(layer, t.side, only.as_deref(), step, font_quadratic, ready, &t.glyph, &mut done).map_err(&bad)?;
+            let new = expand_side(layer, t.side, only.as_deref(), step, font_quadratic, ready).map_err(&bad)?;
             if new.is_empty() {
                 return Err(bad("the layer has no stroked path".into()));
             }
             Ok(new)
-        })?;
-        Ok((new, done))
+        })
     })?;
-    s.hints_renumbered(done);
     t.layer = Some(t.layer_id(s.font()?)?);
     let count = new.len();
     t.shapes = new;
@@ -902,13 +871,12 @@ fn expand_outline_all_masters(s: &mut Session, value: &Value) -> Result<Value> {
         crate::work::check()?;
         plans.insert(name.clone(), all_masters_outlines(font, name, &sc.layers, only.as_deref(), step, font_quadratic));
     }
-    let (out, compatible, done) = s.edit("Expand Outline for All Masters", |font| {
-        let mut done = Renumbered::default();
+    let (out, compatible) = s.edit("Expand Outline for All Masters", |font| {
         let mut compatible = Vec::new();
         let out = each_layer(font, &sc, ID, |name, layer| {
             let plan = plans.get(name);
             let ready = plan.and_then(|(p, _)| p.get(&layer.id));
-            let expanded = expand_side(layer, LayerSide::Foreground, only.as_deref(), step, font_quadratic, ready, name, &mut done);
+            let expanded = expand_side(layer, LayerSide::Foreground, only.as_deref(), step, font_quadratic, ready);
             Ok(match expanded {
                 Ok(v) if v.is_empty() => Some("the layer has no stroked path".into()),
                 Ok(_) => {
@@ -920,9 +888,8 @@ fn expand_outline_all_masters(s: &mut Session, value: &Value) -> Result<Value> {
                 Err(e) => Some(e),
             })
         })?;
-        Ok((out, compatible, done))
+        Ok((out, compatible))
     })?;
-    s.hints_renumbered(done);
     if sc.single && out.glyphs.is_empty() {
         let reasons: Vec<String> = out.skipped.iter().filter_map(|v| v.get("reason").and_then(Value::as_str)).map(str::to_string).collect();
         return Err(p.bad(format!("no master layer has a stroked path to expand ({})", reasons.join("; "))));

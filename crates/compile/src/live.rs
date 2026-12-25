@@ -107,8 +107,9 @@ fn target_at(font: &mut Font, place: &LivePlace) -> Target {
     match place {
         LivePlace::Target(target) => target.clone(),
         LivePlace::Location(location) => {
+            let location = font.axes.at(location.iter().copied());
             let instances = Arc::make_mut(&mut font.instances);
-            instances.push(Instance { name: "Preview Location".into(), location: location.clone(), exports: false, ..Instance::default() });
+            instances.push(Instance { name: "Preview Location".into(), location, exports: false, ..Instance::default() });
             Target::Instance(instances.len() - 1)
         }
     }
@@ -204,10 +205,10 @@ impl LiveBase {
     fn swaps(&self, font: &Font, place: &LivePlace) -> Vec<(String, String)> {
         let location = match place {
             LivePlace::Target(Target::Master(_)) => None,
-            LivePlace::Target(Target::Instance(i)) => font.instances.get(*i).map(|inst| &inst.location),
-            LivePlace::Location(location) => Some(location),
+            LivePlace::Target(Target::Instance(i)) => font.instances.get(*i).map(|inst| inst.location.in_order(&font.axes)),
+            LivePlace::Location(location) => Some(Cow::Borrowed(location.as_slice())),
         };
-        self.rules.as_ref().zip(location).map(|(rules, at)| swaps_at(rules, at, |n| font.glyphs.get(n).is_some())).unwrap_or_default()
+        self.rules.as_ref().zip(location).map(|(rules, at)| swaps_at(rules, &at, |n| font.glyphs.get(n).is_some())).unwrap_or_default()
     }
 
     /// The preview font of `font`, which [`LiveBase::accepts`], for lines that show no other glyphs than `gids`:
@@ -573,10 +574,10 @@ fn same_settings(a: &Font, b: &Font) -> bool {
     a.units_per_em == b.units_per_em
         && a.family_name == b.family_name
         && a.source == b.source
-        && same(&a.axes, &b.axes)
-        && same(&a.metrics, &b.metrics)
-        && same(&a.stems, &b.stems)
-        && same(&a.numbers, &b.numbers)
+        && a.axes == b.axes
+        && a.metrics == b.metrics
+        && a.stems == b.stems
+        && a.numbers == b.numbers
         && same(&a.masters, &b.masters)
         && same(&a.instances, &b.instances)
         && same(&a.info, &b.info)

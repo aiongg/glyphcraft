@@ -110,7 +110,7 @@ guesses = [
 
 [[command]]
 id = "font.info.exports.select"
-label = "Select Exports"
+label = "Select Instances"
 menu = []
 shortcut = ""
 kind = "ui"
@@ -187,9 +187,11 @@ summary = "Writes one or more built-in or added fields in a single undoable step
 ref = "Font Info"
 status = "inferred"
 own = true
-notes = "Extends the M2 `font.info.set` (four font keys) to every built-in and added field of the three scopes; unitsPerEm keeps its rule of changing the number only. M7 plan § 4: M7.3."
+notes = "Extends the M2 `font.info.set` (four font keys) to every built-in and added field of the three scopes; unitsPerEm keeps its rule of changing the number only. M7 plan § 4: M7.3. A variable font takes the names its default master states, as the reference compiler does, so an edit of the family name renames them (crates/fontinfo/src/family_names.rs)."
 guesses = [
   "Setting a field the scope offers but the target lacks adds it, and a text sets a localizable field's default language; typing into an empty field row in the reference app settles it.",
+  "A new family name also goes into the names that are made from the old one, in every language, in the font, its masters and its exports, in the same step, where they have the text they had before: the family alone or with a space after it in names for people, and its PostScript form in PostScript names. Every other name stays, and the reply lists those that do not go with the new family name.",
+  "When a family name is too long for a PostScript name, the family part of that name is shortened and the style part stays.",
 ]
 
 [[command]]
@@ -532,7 +534,7 @@ milestone = "M7"
 summary = "Family Name field. Names the exported fonts and groups them into one family in font menus; should use only ASCII letters, digits and spaces. Drives the export file name, name IDs 1, 3, 4 and 6, and in CFF fonts the FontName and FullName. Glyphs source key: familyName."
 ref = "Font Info › Font › Family Name; GlyphsSDK GlyphsFileFormatv3.md"
 status = "handbook"
-notes = "Stored by the model and kept by every source format since M1. Edited with font.info.set (M7.3); compiled into the names since M2."
+notes = "Stored by the model and kept by every source format since M1. Edited with font.info.set (M7.3); compiled into the names since M2. A version 4 `.glyphs` file holds it as the text of familyNames for all languages, so an edit of that text there names the family too. An export takes the family name stated nearest to it: a familyName parameter or a familyNames property of the entry, then of the master, then the font's, in every version."
 
 [[parameter]]
 name = "font.unitsPerEm"
@@ -673,9 +675,10 @@ ref = "Font Info › Font › Units per Em"
 status = "handbook"
 notes = "Documented, not yet observed. The same scaling serves the Scale to UPM parameter at export (M7 plan § 4: M7.4)."
 guesses = [
-  "Scaling by new/old covers every layer of every glyph (paths, component offsets but not component scales, anchors, guides with their thickness and markers, hints, backgrounds, special layers), the advance widths and vertical metrics, master metric positions and zone sizes, stems, kerning, global guides, and the custom parameters whose catalogue entry is measured in units (typoAscender, hheaAscender, winAscent, underlinePosition and the like; a value for one script such as `greek: 705` keeps its script), the UFO lengths that have no catalogue entry (caret offsets, blue and stem lists, default and nominal widths) and Family Alignment Zones; metrics keys, italic angles and percentages are kept; the reference app on a font holding all of these settles the list.",
+  "Scaling by new/old covers every layer of every glyph (paths, component offsets but not component scales, anchors, guides with their thickness and markers, hints, backgrounds, special layers), the advance widths and vertical metrics, master metric positions and zone sizes, stems, kerning, global guides, and the custom parameters whose catalogue entry is measured in units (typoAscender, hheaAscender, winAscent, underlinePosition and the like; a value for one script such as `greek: 705` keeps its script), the UFO lengths that have no catalogue entry (caret offsets, blue and stem lists, default and nominal widths), the zones of Family Alignment Zones and TTFZones, the widths of TTFStems, the control values of cvt Table, the hinting values of a CID font's sub-fonts, and the constants and assembly connectors of the MATH table; metrics keys, italic angles, percentages, the pixel deltas of zones and stems, blueScale, TrueType Curve Error, Point To Unit Ratio and the grid and keyboard steps are kept; the reference app on a font holding all of these settles the list.",
+  "Numbers inside texts are kept: positions in feature code, and distances in Filter and PreFilter strings and in the TrueType autohinter's options and control instructions, each reported in the warnings; the reference app on a font with a `pos` rule and a Filter parameter settles it.",
   "Scaled coordinates are rounded to the font's grid (none when the grid spacing is 0), and a scale that would put a coordinate beyond ±32768 is refused; the reference app settles the rounding.",
-  "A placed image keeps its place over the scaled outline (its position is scaled and its own scale multiplied by the factor), stroke widths (one that would round to 0 keeps its unrounded value), shadow offsets and blurs, the intermediate points and centres of higher-order interpolation, and the positions and widths of hints not attached to nodes are scaled, and named number values are kept; the reference app on a font holding these settles it.",
+  "A placed image keeps its place over the scaled outline (its position is scaled and its own scale multiplied by the factor), stroke widths (also one written as text and a node's own; one that would round to 0 keeps its unrounded value), shadow offsets and blurs, the intermediate points and centres of higher-order interpolation, and the positions and widths of hints not attached to nodes are scaled, and named number values are kept; the reference app on a font holding these settles it.",
   "Shapes the model keeps as stored (shape groups, quartic, Hobby and spiral paths) are scaled in their stored form: the first two numbers of each node, `pos`, the offset of `transform`, numeric stroke widths and the same keys in nested shapes; one whose data does not read keeps its size and is named in the warnings. The reference app on a font with a quartic path and a shape group settles it.",
   "A font with a locked glyph is refused naming the glyph, as every other edit of a locked glyph is; the reference app settles whether it scales locked glyphs.",
 ]
@@ -846,7 +849,7 @@ guesses = [
 
 [[command]]
 id = "font.axes.remove"
-label = "Remove Axis"
+label = "Delete Axis"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -1152,7 +1155,12 @@ milestone = "M7"
 summary = "When one parameter exists at several levels the most specific wins: an export's value overrides the master's and the font's, and a master's value overrides the font's."
 ref = "Font Info › Masters › Custom Parameters; Font Info › Exports › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test). font.customParameters.effective shows which level's value one export takes and what it replaces."
+notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test). font.customParameters.effective shows which level's value one export takes and what it replaces. Lists made of several parameters (`crates/model/src/master_lists.rs`): a master's codePageRanges takes the place of the whole list, codePageRangesUnsupportedBits included, in every format (glyphsLib OS2CodePageRangesParamHandler). In a `.glyphs` font the fsSelection flags, Name Table Entry and Prevent Name ID rows of the levels add up, and a flag that is off clears none (glyphsLib OS2SelectionParamHandler, NameRecordParamHandler). In a UFO or designspace each fontinfo.plist stands by itself, so the selection bits and the name records a master states take the place of the font's, and one its file leaves out is the font's; an instance has those lists from the default source (ufo2ft instantiator UFO_INFO_ATTRIBUTES_TO_COPY). The other languages of a name are name records too: where a master states any record, the font's give way in every language, while a name whose default text it does not state keeps the font's. A master that differs holds every part of its list, a flag that is off and an empty list included; a native file saved before that holds only the parts that differ, and an export names a part of the font's list that gives way."
+guesses = [
+  "A master's codePageRangesUnsupportedBits without codePageRanges takes the place of the font's other bits alone.",
+  "A selection flag added to a master of a UFO or designspace leaves the font's other flags as they are; turning one off there turns it off for that master.",
+  "In a UFO or designspace the first Name Table Entry added to a master, or the first other language of one of its names, hides all of the font's name records, with a warning; the first Prevent Name ID row hides the font's rows of that name.",
+]
 
 [[behavior]]
 id = "fontInfo.customParameters.masterInterpolation"
@@ -1165,8 +1173,8 @@ notes = "Built in the instance font (`crates/interp/src/instance.rs`). font.cust
 
 # ───────────────────────────── Masters tab ─────────────────────────────
 guesses = [
-  "A parameter interpolates when its value is a number, or a list of numbers of the same length, on every master; other values are taken from the origin master. Settle with a parameter that is text on one master in the reference app.",
-  "A parameter that is a whole number on every weighted master stays whole, rounded half up as fontmake rounds font info; the origin master's parameters are the ones the instance has, so one missing from the origin is left out. Settle with a parameter set only on the second master in the reference app.",
+  "A parameter interpolates when its value is a number, or a list of numbers of the same length, on every master; other values are taken from the master the instance sits at, interpolated or not and whatever weights of its own it has, and away from the masters from the origin master. Settle with a parameter that is text on one master in the reference app.",
+  "A parameter that is a whole number on every weighted master stays whole, rounded half up as fontmake rounds font info; away from the masters the origin master's parameters are the ones the instance has, so one missing from the origin is left out, and an instance at a master has that master's. An interpolated instance of a UFO or designspace takes only numbers from masters other than the origin, as fontmake's do. Settle with a parameter set only on the second master in the reference app.",
 ]
 observe = [
   "In F1 (two masters), set a custom parameter to a number on Thin and to text on Black, export Regular and read the value written: note whether it was interpolated, taken from one master, or dropped.",
@@ -1248,6 +1256,7 @@ status = "handbook"
 notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` sets values of the font's number definitions by name; a name the font has no number for is refused. M7 plan § 4: M7.5. A new name, here or in Font Info's name field, is followed by the parameters that name the master: Disable Masters, Variable Font Origin and Variation Font Origin, Link Metrics With Master, Get Hints From Master. Metric and stem values have the limits of font.master.setMetric and font.master.setStem."
 guesses = [
   "Parameters that name a master by its name follow a new name. When two masters share the name, one that takes ids gets the master's id, and Disable Masters keeps the shared name and adds the new one; a warning says when names alone can no longer tell masters apart. Settle by renaming a master a Disable Masters parameter names in the reference app and saving.",
+  "A new master name also goes into the names the master states, by the rule of a new style name in font.instance.set. The names the font states are judged as those of the default master; where they change, another master that had them from the font and for which they were right keeps them as its own.",
 ]
 
 [[command]]
@@ -1279,14 +1288,15 @@ label = "Add Other Font"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{sources: [{font: index|title|path, master: id|name|index}]}"
+params = "{sources: [{font: index|title|path|reference, master: id|name|index}]}"
 area = "interpolation"
 milestone = "M9"
 summary = "Imports one or more masters from other open fonts. The UI lists every master of every open document and imports the chosen ones on OK; Cancel imports nothing. How glyphs missing on either side are handled is not described."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. The font is one of the open documents, named by its position, title or path. Placed images in the copied layers keep naming the same files, rewritten relative to the active document. The image files of a UFO go into the active font's UFO, or are named where they lie in the other UFO when the active font is not one. The glyphs keep the active font's kerning groups; the kerning of a group that holds other glyphs in the other font becomes pairs of its glyphs with the same values, with a warning."
+notes = "Documented, not yet observed. The font is one of the open documents, named by its position, title, path or reference. Placed images in the copied layers keep naming the same files, rewritten relative to the active document. The image files of a UFO go into the active font's UFO, or are named where they lie in the other UFO when the active font is not one. The glyphs keep the active font's kerning groups; the kerning of a group that holds other glyphs in the other font becomes pairs of its glyphs with the same values, with a warning."
 guesses = [
+  "A master stands where the active font shows the weight and width its own font shows for it, by the axis maps of both, not at the same internal number. An Axis Mappings parameter that ends before it is taken as far. Settle with two fonts whose axis mappings differ.",
   "Metrics are matched by kind and name, stems and numbers by name; a value the other font lacks takes the active font's first master's value. Settle with two fonts whose metrics differ in the reference app.",
   "Only each glyph's master layer comes along, not the other font's special layers of that master; settle with F7 in the reference app.",
   "An intermediate layer that is where the added master stands is left out of interpolation, with a warning, since a glyph interpolates from one source at a place. Settle by adding a master at the place of an intermediate layer in the reference app.",
@@ -1322,7 +1332,7 @@ kind = "engine"
 params = "{masters: [id|name|index], axes?: {tag: number}}"
 area = "interpolation"
 milestone = "M7"
-summary = "Copies each given master including its name, all glyph layers and its metrics. The copies keep the original names, so callers should rename them afterwards."
+summary = "Copies each given master including its name, all glyph layers and its metrics. The copies keep the original names, so callers should rename them afterwards; the names made from the style name then go with the new one."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.5. A component that stands elsewhere than alignment would put it keeps its place in the copy, with the alignment open.alignsCompositeMetrics gives one read from a file; the others go on following their bases."
@@ -1338,7 +1348,7 @@ observe = [
 
 [[command]]
 id = "font.master.remove"
-label = "Remove Master"
+label = "Delete Master"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -1842,7 +1852,7 @@ guesses = [
 
 [[command]]
 id = "font.stems.remove"
-label = "Remove Stem"
+label = "Delete Stem"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2006,7 +2016,7 @@ observe = [
 
 [[command]]
 id = "font.instance.list"
-label = "List Exports"
+label = "List Instances"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2023,7 +2033,7 @@ guesses = [
 
 [[command]]
 id = "font.instance.get"
-label = "Get Export"
+label = "Get Instance"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2040,7 +2050,7 @@ guesses = [
 
 [[command]]
 id = "font.instance.set"
-label = "Edit Export"
+label = "Edit Instance"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2050,11 +2060,13 @@ milestone = "M7"
 summary = "Writes built-in properties of one or several export entries in one step."
 ref = "Font Info › Exports"
 status = "inferred"
-notes = "`axes` writes the stored coordinates; the M9 command font.instance.setAxisLocation adds the axis rules. M7 plan § 4: M7.7."
+notes = "`axes` writes the stored coordinates; the M9 command font.instance.setAxisLocation adds the axis rules. M7 plan § 4: M7.7. Stated names that follow a new style name: crates/fontinfo/src/made_names.rs."
 guesses = [
   "Several entries change in one undo step, and a value one of them cannot take refuses the whole call; editing several exports at once in the running app would settle it.",
   "The styles that an export puts into one style-linked family stay in one when a style gets another name, here and in font.info.set: the bold and the italics of a renamed regular are linked to its new name, unless another regular keeps the old one, and a renamed bold or italic is linked to the regular it had by its name. Renaming the base of a linked style, and a bold that only its name links, in the running app would settle it.",
   "Where Link Style cannot name the regular (the export reads Regular there as no link, so a style called Heavy cannot be the bold of Regular by it), the style gets a styleMapFamilyNames field beside Link Style Regular, or in a designspace an empty Link Style. A font without a family name of its own gets no such field: the style keeps Link Style alone and a warning says that it left the family. The field follows a new family name, in whatever way the font gets it, and goes when Link Style is given another value; one that a source states for what the name or Link Style says follows too. A merge that takes everything leaves the styles as the other font has them. Linking Heavy to Regular in the running app and reading name ID 1 of its export would settle whether the reference needs it.",
+  "A new style name also goes into the names an export would build itself but the font states: full, PostScript, unique, typographic and style-linked names and entries of the name table, in every language, of the renamed export entry or master, in the same step. A stated name that is the one the export built before becomes the one it builds after; every other name stays, and the reply names those that a new style name would have changed, but for unique identifiers, names with text tokens and switched-off parameters. An entry that had such a name from the font or its master states the right one itself from then on. Where no such name can be made from the new style name, the entry keeps it and the reply says so; a name chosen for the whole font or a master is not listed for its entries. Renaming an export entry that states a PostScript name in the running app would settle it.",
+  "Beside the names an export writes, a stated name also counts as built when it is the family and the style without Regular, or a full name in the form of the PostScript name. A PostScript name that gets too long has its family part shortened.",
 ]
 
 [[command]]
@@ -2081,7 +2093,7 @@ observe = [
 
 [[command]]
 id = "font.instance.duplicate"
-label = "Duplicate Export"
+label = "Duplicate Instance"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2093,8 +2105,8 @@ ref = "Import & Export › Projects › Setting up a Project (the project's copi
 status = "inferred"
 own = true
 guesses = [
-  "A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed and other languages stay.",
-  "A copy keeps its original's PostScript name and file name, with a warning.",
+  "A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed, and another language that says the same goes along.",
+  "A stated name of the copy that an export would build itself becomes the one it builds for the copy's name; every other name and the file name stay, with a warning that names them.",
   "A copy of a style with a Link Style or a styleMapFamilyNames field comes without them, and is bold only when its own name says Bold: with them its family would have two bolds. Duplicating a linked bold in the running app would settle it.",
 ]
 
@@ -2163,7 +2175,7 @@ guesses = [
 
 [[command]]
 id = "font.instance.remove"
-label = "Remove Export"
+label = "Delete Instance"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2180,7 +2192,7 @@ guesses = [
 
 [[command]]
 id = "font.instance.reorder"
-label = "Reorder Exports"
+label = "Reorder Instances"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2197,7 +2209,7 @@ guesses = [
 
 [[command]]
 id = "font.instance.setActive"
-label = "Set Export Active"
+label = "Set Instance Active"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -3108,7 +3120,7 @@ ref = "Font Info › Features › Manual Feature Code"
 status = "handbook"
 notes = "Documented, not yet observed. An engine query returning the glyph, or the member glyphs of a class with nested classes and tokens resolved (M8.17). Classes are class entries, `@Name = …;` definitions in the code of prefix and feature entries, and `markClass` classes, whose reply adds each statement's glyphs and anchor; a lookup name returns its first 50 rules and whether it has more (M8.30). Alt-click in the code editor opens the popover (M8.30b), which draws the glyph or the members (M8.52)."
 guesses = [
-  "A class entry wins over a class of the same name defined in code, and the first definition in code wins over later ones.",
+  "An enabled class entry wins over a class of the same name defined in code, and the first definition in code wins over later ones.",
   "Alt-clicking a lookup name shows its first 50 rules, whitespace collapsed and each cut at 300 characters.",
 ]
 observe = [
@@ -3666,7 +3678,7 @@ kind = "ui"
 params = "{}"
 area = "font-info"
 milestone = "M7"
-summary = "Copies the selected rows of the shown tab and removes them from every master or export it shows, as one undo step; nothing is removed when they cannot be copied."
+summary = "Copies the selected rows of the shown tab and removes them from every master or instance it shows, as one undo step; nothing is removed when they cannot be copied."
 ref = "Font Info"
 status = "inferred"
 notes = "Our own command, so a script or agent can do what clicks and the Edit commands do on rows (`fontInfo.rows.selection`). M7.31."
@@ -3683,7 +3695,7 @@ kind = "ui"
 params = "{}"
 area = "font-info"
 milestone = "M7"
-summary = "Pastes the rows on the clipboard into the font, masters or exports the shown tab shows, as one undo step."
+summary = "Pastes the rows on the clipboard into the font, masters or instances the shown tab shows, as one undo step."
 ref = "Font Info"
 status = "inferred"
 notes = "Our own command, so a script or agent can do what clicks and the Edit commands do on rows (`fontInfo.rows.selection`). M7.31."
@@ -3700,7 +3712,7 @@ kind = "ui"
 params = "{}"
 area = "font-info"
 milestone = "M7"
-summary = "Removes the selected rows of the shown tab from every master or export it shows, as one undo step."
+summary = "Removes the selected rows of the shown tab from every master or instance it shows, as one undo step."
 ref = "Font Info"
 status = "inferred"
 notes = "Our own command, so a script or agent can do what clicks and the Edit commands do on rows (`fontInfo.rows.selection`). M7.31."

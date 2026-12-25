@@ -3,7 +3,7 @@
 
 use glyphcraft_hinting::settings::family_tt_zones;
 use glyphcraft_hinting::{Direction, HintSettings, NodeRef, TtInstruction, TtKind, TtPoint, ZoneRef, control_values, set_tt_instructions};
-use glyphcraft_model::{Axis, Font, Path, Shape};
+use glyphcraft_model::{Axis, Font, Path, PerAxis, Shape};
 use read_fonts::tables::cvar::Cvar;
 use read_fonts::tables::variations::Tuple;
 use read_fonts::types::F2Dot14;
@@ -128,14 +128,14 @@ fn snap() -> TtInstruction {
 /// cap-height zone.
 fn two_masters(bold_cap_height: f64) -> Font {
     let mut f = Font::new("Cvar Sans");
-    f.axes = std::sync::Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = std::sync::Arc::make_mut(&mut f.masters);
-    masters[0].location = vec![100.0];
+    masters[0].location = PerAxis::as_read(vec![100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![200.0];
-    bold.metric_values[1].pos = bold_cap_height;
+    bold.location = PerAxis::as_read(vec![200.0]);
+    bold.metric_values.on_mut(f.metrics[1].id).unwrap().pos = bold_cap_height;
     masters.push(bold);
     {
         let mut h = f.glyph_mut("H").unwrap();
@@ -165,8 +165,8 @@ fn three_masters(medium_options: Option<&str>) -> Font {
     let mut medium = masters[0].clone();
     medium.id = "m03".into();
     medium.name = "Medium".into();
-    medium.location = vec![150.0];
-    medium.metric_values[1].pos = 705.0;
+    medium.location = PerAxis::as_read(vec![150.0]);
+    medium.metric_values.on_mut(f.metrics[1].id).unwrap().pos = 705.0;
     if let Some(text) = medium_options {
         medium.params.0.push(Param::new(glyphcraft_hinting::settings::TTF_AUTOHINT_OPTIONS, Value::String(Str::new(text))));
     }
@@ -287,7 +287,7 @@ fn an_alternate_layer_of_the_main_master_brings_its_own_instructions() {
             alt.master = master.into();
             alt.shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 250.0, 700.0))];
             alt.info.hints.clear();
-            alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(150.0), max: None }];
+            alt.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(150.0), max: None }]);
             if master == "m01" {
                 set_tt_instructions(&mut alt, &[snap()]).unwrap();
             }

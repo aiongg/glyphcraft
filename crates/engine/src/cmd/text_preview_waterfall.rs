@@ -7,6 +7,7 @@
 //! axis. There the outlines and widths are interpolated, while the substitutions, the kerning and the mark positions
 //! are the shown style's, whose font is compiled once and not once per size.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -39,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Text Preview Waterfall",
         [],
         None,
-        "{text?: string | glyphs?: [names] (one of them; line breaks and other control characters are left out, and after 500 characters or glyphs the rest), sizes?: [points] (at most 32, each 4 to 1000; default 72, 64, 48, 36, 30, 24, 18, 14, 12, 10, 9, 8, 6, 5, 4), useOpticalSize?: bool (default true), master?: id or name | instance?: name or index (default: the first master), direction?: \"ltr\" | \"rtl\" (default: the first letter's)} one line of text at each size, shaped through the master's or instance's preview font. With an optical-size axis (`opsz`) and useOpticalSize each line stands at the shown style's location with its size on that axis, within the axis range: outlines and widths are interpolated there, substitutions, kerning and marks are the shown style's. Glyphs are listed as `textPreview.layout` lists them, in font units; draw them from `font.glyphOutlines` at the line's location and times its scale → {unitsPerEm, direction, master, instance, opticalSize: bool (the lines follow the axis), cut: bool (the text was longer), message (why the text is not shaped), warnings, lines: [{size, opticalSize: axis value | null, location: {axis tag: internal value}, scale, length, lineHeight, ascender, shaped, glyphs: [{name | char, source, item, x, y, advance, center?}]}]}",
+        "{text?: string | glyphs?: [names] (one of them; line breaks and other control characters are left out, and after 500 characters or glyphs the rest), sizes?: [points] (at most 32, each 4 to 1000; default 72, 64, 48, 36, 30, 24, 18, 14, 12, 10, 9, 8, 6, 5, 4), useOpticalSize?: bool (default true), master?: id or name | instance?: name or index (default: the first master), direction?: \"ltr\" | \"rtl\" (default: the first letter's)} one line of text at each size, shaped through the master's or instance's preview font. With an optical-size axis (`opsz`) and useOpticalSize each line stands at the location of the master or instance shown with its size on that axis, within the axis range: outlines and widths are interpolated there, substitutions, kerning and marks are those of the master or instance shown. Glyphs are listed as `textPreview.layout` lists them, in font units; draw them from `font.glyphOutlines` at the line's location and times its scale → {unitsPerEm, direction, master, instance, opticalSize: bool (the lines follow the axis), cut: bool (the text was longer), message (why the text is not shaped), warnings, lines: [{size, opticalSize: axis value | null, location: {axis tag: internal value}, scale, length, lineHeight, ascender, shaped, glyphs: [{name | char, source, item, x, y, advance, center?}]}]}",
         has_doc,
         waterfall
     )]
@@ -154,12 +155,12 @@ fn waterfall(s: &mut Session, v: &Value) -> Result<Value> {
     let (items, cut) = items(&p, &font)?;
     let direction = direction(&p, &font, &items)?;
     let shown = place(&p, &font)?;
-    let values: &[f64] = match &shown {
-        Place::Master(id) => font.masters.iter().find(|m| m.id == *id).map(|m| m.location.as_slice()).unwrap_or_default(),
-        Place::Instance(i) => font.instances.get(*i).map(|i| i.location.as_slice()).unwrap_or_default(),
-        Place::Location(values) => values,
+    let values: Cow<'_, [f64]> = match &shown {
+        Place::Master(id) => font.masters.iter().find(|m| m.id == *id).map(|m| m.location.in_order(&font.axes)).unwrap_or_default(),
+        Place::Instance(i) => font.instances.get(*i).map(|i| i.location.in_order(&font.axes)).unwrap_or_default(),
+        Place::Location(values) => Cow::Borrowed(values),
     };
-    let home: Vec<f64> = (0..font.axes.len()).map(|i| axes::design_value(values, i)).collect();
+    let home: Vec<f64> = (0..font.axes.len()).map(|i| axes::design_value(&values, i)).collect();
     let text = text_of(&p, items.clone())?;
 
     // The shown style's line. Its glyphs, the ones shaping made included, are what the other lines' views hold.
@@ -195,7 +196,7 @@ fn waterfall(s: &mut Session, v: &Value) -> Result<Value> {
             warnings.push(format!("left out {place}, where they have no outline: {}", glyphs.join(", ")));
         }
     };
-    warn(&style, "in the style shown");
+    warn(&style, "in the master or instance shown");
     let mut message = style.message.clone().or_else(|| line.error.clone());
 
     let mut lines = Vec::with_capacity(sizes.len());

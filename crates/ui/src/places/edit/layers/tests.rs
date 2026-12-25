@@ -7,6 +7,7 @@ use std::sync::Arc;
 use craft::host::{Host, Picked, ScriptedFiles};
 use egui::epaint::ColorMode;
 use egui::{Color32, PointerButton, Rect, pos2, vec2};
+use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_engine::color::layers::{ColorLayerKind, kind};
 use glyphcraft_engine::imagery::{self, Rgba8};
@@ -17,7 +18,7 @@ use super::special::version_name;
 use super::tree::locked;
 use super::{Layers, is_version, name_of, own_color};
 use crate::app::APP;
-use crate::places::testing::{chord, drag, every_row_works, found, go, key, press, said, started, steps, two_axes};
+use crate::places::testing::{chord, drag, every_row_works, font, found, go, key, press, said, started, steps, two_axes};
 use crate::places::tokens::LIGHT as LOOK;
 use crate::testing::TestApp;
 
@@ -51,7 +52,7 @@ fn layers(t: &TestApp) -> Vec<Layer> {
 
 /// From and to of each range drawing of n on the first axis, in design units.
 fn ranges(t: &TestApp) -> Vec<(Option<f64>, Option<f64>)> {
-    layers(t).iter().filter_map(|l| l.info.attrs.axis_rules.first()).map(|r| (r.min, r.max)).collect()
+    layers(t).iter().filter_map(|l| l.info.attrs.axis_rules.values().next()).map(|r| (r.min, r.max)).collect()
 }
 
 /// The highest element called `name` in the panels at the right; `field` asks for a number.
@@ -140,6 +141,37 @@ fn a_new_version_is_kept_in_every_master_and_new_layer_adds_one_to_draw_on() {
     chord(&mut t, "z");
     chord(&mut t, "z");
     assert_eq!(drawings(&t), before);
+}
+
+/// A new version can get the id of one that Undo took back, and is not shown for that. What Undo or Redo brings back is as it was.
+#[test]
+fn what_is_kept_about_a_layer_is_not_about_the_next_one_with_its_id() {
+    let add = ("layers.addBackupLayer", json!({"glyphs": ["n"], "name": "old"}));
+    let ids = |s: &Session| s.font().unwrap().glyph("n").unwrap().layers.iter().map(|l| l.id.clone()).collect::<Vec<_>>();
+    let nothing = json!({});
+    for (then, stays) in [(["undo", "add"], false), (["undo", "redo"], true), (["delete", "undo"], true)] {
+        let mut s = font();
+        let before = ids(&s);
+        s.execute(add.0, &add.1).unwrap();
+        let id = ids(&s).into_iter().find(|id| !before.contains(id)).unwrap();
+        let mut layers = Layers { held: "n".into(), ..Layers::default() };
+        layers.behind.compare(&id, true);
+        layers.color.hide(id.clone(), true);
+        layers.hidden.insert(id.clone());
+        s.report_font_changes();
+        for step in then {
+            match step {
+                "undo" => s.execute("edit.undo", &nothing),
+                "redo" => s.execute("edit.redo", &nothing),
+                "delete" => s.execute("layers.delete", &json!({"glyphs": ["n"], "layers": [id]})),
+                _ => s.execute(add.0, &add.1),
+            }
+            .unwrap();
+        }
+        s.take_font_changes().iter().for_each(|change| layers.carry(change));
+        assert!(ids(&s).contains(&id), "{then:?}: the id is there again");
+        assert_eq!([layers.behind.compares(&id), layers.color.hides(&id), layers.hidden.contains(&id)], [stays; 3], "{then:?}");
+    }
 }
 
 #[test]
@@ -248,7 +280,7 @@ fn without_a_drawing_every_button_of_the_bottom_row_is_off() {
     choose(&mut t, "Layer 1");
     let names = [
         "Add Glyph to Background",
-        "Add Style to Background",
+        "Add Instance to Background",
         "Add Picture to Background",
         "Add Color Layer",
         "New Version",
@@ -319,9 +351,9 @@ fn an_intermediate_drawing_made_between_two_masters_has_its_place_in_properties(
     let mut t = at(MEDIUM);
     press(&mut t, "Add Intermediate Layer");
     t.frames(8);
-    let place = |t: &TestApp| layers(t).iter().find_map(|l| l.info.attrs.coordinates.first().copied().flatten());
+    let place = |t: &TestApp| layers(t).iter().find_map(|l| l.info.attrs.coordinates.values().next().copied().flatten());
     assert_eq!(place(&t), Some(500.0));
-    set(&mut t, "Place: Weight", "400");
+    set(&mut t, "Position: Weight", "400");
     assert_eq!(place(&t), Some(400.0));
 }
 
@@ -331,12 +363,12 @@ fn properties_leave_an_intermediate_drawing_with_the_canvas() {
     let mut t = at(MEDIUM);
     press(&mut t, "Add Intermediate Layer");
     t.frames(8);
-    assert!(found(&mut t, "Place: Weight").is_some());
+    assert!(found(&mut t, "Position: Weight").is_some());
     let on = t.app.view.layers.layers.get("n").cloned();
     let master = layers(&t).into_iter().find(|l| Some(&l.id) == on.as_ref()).unwrap().master;
     t.ok("engine.execute", json!({"command": "layers.select", "params": {"glyphs": ["n"], "layer": master}}));
     t.frames(4);
-    assert!(found(&mut t, "Place: Weight").is_none());
+    assert!(found(&mut t, "Position: Weight").is_none());
 }
 
 /// Where an intermediate drawing stands, Layers has it by its name and shows it, and offers no second one.
@@ -386,7 +418,8 @@ fn a_range_on_one_axis_keeps_that_on_the_other() {
     tall(&mut t);
     tap(&mut t, "Range");
     set(&mut t, "To: Breadth", "80");
-    let rules: Vec<_> = layers(&t).iter().map(|l| l.info.attrs.axis_rules.clone()).filter(|rules| !rules.is_empty()).collect();
+    let rules: Vec<_> =
+        layers(&t).iter().map(|l| l.info.attrs.axis_rules.values().copied().collect::<Vec<_>>()).filter(|rules| !rules.is_empty()).collect();
     assert_eq!(rules.len(), 4, "in every master");
     for rules in rules {
         assert_eq!([(rules[0].min, rules[0].max), (rules[1].min, rules[1].max)], [(Some(600.0), None), (None, Some(80.0))]);
@@ -597,7 +630,12 @@ fn a_group_of_layers_hides_and_locks_takes_a_row_in_and_is_taken_apart() {
     assert_eq!(hidden(&mut t), 0);
 
     sign(&mut t, "Stems", "Lock Layer");
-    assert_eq!((locks(&t), steps(&t)), (vec![Some(true); 2], done + 4));
+    let last = |t: &TestApp| t.app.session.active().unwrap().history.undo.last().unwrap().label.to_string();
+    assert_eq!((locks(&t), steps(&t), last(&t)), (vec![Some(true); 2], done + 4, "Lock Layer".to_string()));
+    sign(&mut t, "Stems", "Unlock Layer");
+    assert_eq!((locks(&t), last(&t)), (vec![Some(false); 2], "Unlock Layer".to_string()));
+    chord(&mut t, "z");
+    assert_eq!(locks(&t), [Some(true); 2]);
     chord(&mut t, "z");
     assert_eq!(locks(&t), [Some(false); 2]);
 
@@ -677,19 +715,44 @@ fn a_range_turns_into_a_version_that_is_renamed_and_deleted_in_every_master() {
     assert_eq!(layers(&t).len(), before);
 }
 
+/// The row of a component names it, whatever is selected on the canvas.
+#[test]
+fn the_row_of_a_component_replaces_it() {
+    let mut t = at(LIGHT);
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o", "allMasters": true}}));
+    t.frames(6);
+    pick_in(&mut t, "o", "Replace Component\u{2026}");
+    let picker = t.app.view.components.picker.clone().unwrap();
+    assert_eq!((picker.from.as_deref(), picker.targets.get("components")), (Some("o"), Some(&json!([1]))));
+}
+
+/// The base glyph of a row opens as from the canvas: an accent over the letter, and the letter stays the one in the line.
+#[test]
+fn the_row_of_an_accent_opens_it_over_the_letter() {
+    let mut t = at(LIGHT);
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "acutecomb", "unicodes": ["0301"]}}));
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": {"glyph": "acutecomb", "x": 0, "y": 0, "width": 200, "height": 100}}));
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "acutecomb", "allMasters": true}}));
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.frames(6);
+    pick_in(&mut t, "acutecomb", "Edit Base Glyph");
+    let line = t.app.places.as_ref().unwrap().in_use(false).unwrap();
+    assert_eq!((line.letter.as_deref(), line.glyph.as_deref()), (Some("n"), Some("acutecomb")));
+}
+
 #[test]
 fn every_row_of_the_menus_of_layers_does_something() {
     let version = || {
         let mut t = at(BOLD);
         press(&mut t, "New Version");
         for layer in layers(&t).iter().filter(|l| is_version(l)) {
-            let params = json!({"glyph": "n", "layer": layer.id, "name": "Kept"});
+            let params = json!({"glyph": "n", "layer": layer.id, "name": "Saved in"});
             t.ok("engine.execute", json!({"command": "layers.rename", "params": params}));
         }
         t.frames(4);
         t
     };
-    every_row_works(version, |t| menu_of(t, "Kept"));
+    every_row_works(version, |t| menu_of(t, "Saved in"));
     every_row_works(version, |t| {
         menu_with(t, "Compare Versions\u{2026}");
     });
@@ -787,7 +850,7 @@ fn w_opens_the_list_of_styles_and_later_hides_and_shows_the_ones_one_added() {
     assert_eq!(styles(&t), bold(true));
     key(&mut t, "w", json!({}));
     assert_eq!(styles(&t), bold(false));
-    pick(&mut t, "Show Styles in Background");
+    pick(&mut t, "Show Instances in Background");
     assert_eq!(styles(&t), bold(true));
     t.ok("engine.execute", json!({"command": "places.showStyles", "params": {}}));
     t.frames(4);
@@ -803,7 +866,7 @@ fn the_menu_and_search_have_what_stands_behind_with_its_state() {
     let all = elements(&mut t);
     let row = |name: &str| all.iter().find(|e| e["label"] == name && e["role"].as_str().is_some_and(|r| r.starts_with("menuItem"))).unwrap();
     let state = |name: &str| (row(name)["toggled"] == true, row(name)["enabled"] == true);
-    let states = ["Show Similar Glyph", "Show Styles in Background", "Show Last Saved"].map(state);
+    let states = ["Show Similar Glyph", "Show Instances in Background", "Show Last Saved"].map(state);
     assert_eq!(states, [(true, true), (false, true), (false, false)]);
     key(&mut t, "Escape", json!({}));
     t.frames(2);
@@ -820,7 +883,7 @@ fn the_menu_and_search_have_what_stands_behind_with_its_state() {
     assert_eq!(found(&mut t, "Show Similar Glyph"), "Show Similar Glyph");
     assert_eq!(found(&mut t, "Show Last Saved"), "Show Last Saved: Save the font first");
     go(&mut t, json!({"place": "weights"}));
-    assert_eq!(found(&mut t, "Show Styles in Background"), "Show Styles in Background: Go to Edit first");
+    assert_eq!(found(&mut t, "Show Instances in Background"), "Show Instances in Background: Go to Edit first");
     assert!(t.error("engine.execute", json!({"command": "places.showStyles", "params": {}})).contains("Edit does not show"));
 }
 
@@ -935,6 +998,32 @@ fn a_font_file_behind_is_read_once_until_the_window_comes_back() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn a_font_file_behind_is_read_anew_once_it_changed_on_disk() {
+    let mut t = at_n();
+    let path = std::env::temp_dir().join(format!("glyphcraft-ui-layers-changed-{}.glyphcraft", std::process::id()));
+    let file: Arc<str> = path.to_string_lossy().into_owned().into();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path}}));
+    let mut kept = super::behind::Behind::default();
+    let read = |kept: &mut super::behind::Behind, t: &TestApp| {
+        kept.look(t.app.session.files_seen());
+        kept.file(&file).unwrap()
+    };
+    let first = read(&mut kept, &t);
+    assert!(Arc::ptr_eq(&first, &read(&mut kept, &t)));
+    t.app
+        .session
+        .edit("another family", |font| {
+            font.family_name = "Another family name".into();
+            Ok(())
+        })
+        .unwrap();
+    t.ok("engine.execute", json!({"command": "file.save", "params": {}}));
+    t.app.session.look_again();
+    assert_eq!(read(&mut kept, &t).family_name, "Another family name");
+    let _ = std::fs::remove_file(path);
+}
+
 /// A PNG file as the picture of n.
 fn picture_in_n(t: &mut TestApp, name: &str) -> PathBuf {
     let file = std::env::temp_dir().join(format!("glyphcraft-ui-layers-{name}-{}.png", std::process::id()));
@@ -962,6 +1051,22 @@ fn a_style_behind_gets_its_look_in_properties_without_a_step_of_the_font() {
     let look = ["offset", "edge", "fill", "tint", "opacity"].map(|name| bold[name].clone());
     assert_eq!(look, [json!(30.0), json!("right"), json!(true), json!(3), json!(40.0)]);
     assert_eq!(steps(&t), done);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Properties stays with the style that is selected when one before it in the list goes.
+#[test]
+fn a_selected_style_behind_stays_selected_when_one_before_it_goes() {
+    let mut t = at(LIGHT);
+    let dir = filed(&mut t, "before");
+    put_style_behind(&mut t, "Medium");
+    put_style_behind(&mut t, "Bold");
+    choose(&mut t, "Bold");
+    put_style_behind(&mut t, "Medium");
+    set(&mut t, "Offset", "30");
+    let all = behind(&t);
+    assert_eq!(all.len(), 1, "a second press takes it away: {all:?}");
+    assert_eq!((&all[0]["from"]["style"], &all[0]["offset"]), (&json!("Bold"), &json!(30.0)));
     let _ = std::fs::remove_dir_all(dir);
 }
 

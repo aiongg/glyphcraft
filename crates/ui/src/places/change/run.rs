@@ -6,13 +6,15 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, PathEl, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::every_master::goes;
-use glyphcraft_engine::components::align::is_aligned;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Shape};
+use glyphcraft_spacing::derives_metrics_with;
 use serde_json::{Value, json};
 
-use super::recipe::{Make, Pair, Recipe};
+use super::plan::Take;
+use super::recipe::{Make, Pair, Recipe, turned_on};
 use super::skipped::{Made, Notes, Why, on_outlines};
-use super::steps::{Command, Stems, commands};
+use super::steps::{Command, Kind, Stems, Step, commands, giving};
 use crate::app::targets::BATCH;
 use crate::places::release::work::Desk;
 use crate::places::shared::store::Drawn;
@@ -35,6 +37,24 @@ pub struct Order {
     pub masters: Vec<String>,
     /// The glyphs whose stems are measured.
     pub sample: Vec<Arc<str>>,
+    /// The glyphs for each step that finds them, by its place in the recipe. A step that is not here gets every glyph, as when
+    /// copies are made.
+    pub takes: Arc<BTreeMap<usize, Take>>,
+}
+
+impl Order {
+    /// The command of the step at `nth`, which finds its glyphs, in `font`; `to` are the glyphs the recipe is for.
+    fn given(&self, nth: usize, step: &Step, font: &Font, to: &[String]) -> Option<Command> {
+        // A command that names no master goes to all of them.
+        let layer = self.masters.first().filter(|_| self.masters.len() < font.masters.len()).map(String::as_str);
+        let take = self.takes.get(&nth);
+        let glyphs: Vec<&str> = match take {
+            Some(take) => take.glyphs.iter().map(|name| &**name).collect(),
+            None => to.iter().map(String::as_str).collect(),
+        };
+        let other: Vec<&str> = take.into_iter().flat_map(|take| &take.other).map(|name| &**name).collect();
+        giving(step, font, &glyphs, &other, layer)
+    }
 }
 
 /// Some letters of `pairs`, spread over all of them.
@@ -70,7 +90,8 @@ impl Runner<'_> {
         for reply in out.pointer("/results/0").into_iter().chain([&out]) {
             if reply.get("skipped").and_then(Value::as_array).is_some_and(|list| !list.is_empty()) {
                 let font = self.font()?;
-                self.notes.take(id, reply, &font, self.masters, made);
+                let data = self.data();
+                self.notes.take(id, reply, (&font, data.as_deref()), self.masters, made);
             }
         }
         self.notes.take_twisted(&out);
@@ -80,6 +101,11 @@ impl Runner<'_> {
 
     fn font(&self) -> Result<Arc<Font>, String> {
         self.session.doc().map(|d| Arc::clone(&d.font)).map_err(|e| e.to_string())
+    }
+
+    /// The document's glyph data.
+    fn data(&self) -> Option<Arc<GlyphData>> {
+        self.session.glyph_data().ok()
     }
 }
 
@@ -92,7 +118,7 @@ fn stems_of(font: &Font, masters: &[String], sample: &[Arc<str>]) -> Stems {
         found.sort_by(f64::total_cmp);
         let stated = || {
             let master = font.masters.iter().find(|m| m.id == *id)?;
-            font.stem_widths(master, false).into_iter().find(|v| v.is_finite() && *v > 0.0)
+            font.first_stem(master, false)
         };
         found.get(found.len() / 2).copied().or_else(stated)
     };
@@ -222,16 +248,19 @@ fn make(runner: &mut Runner<'_>, order: &Order, pairs: &[Pair]) -> Result<(), St
         }
         Make::Small { size, stems, sets } => {
             let em = f64::from(runner.font()?.units_per_em);
-            for set in sets.iter().filter(|s| s.on) {
+            for set in turned_on(sets) {
                 let own: Vec<&Pair> = pairs.iter().filter(|p| p.to.strip_prefix(&*p.from) == Some(set.ending.as_str())).collect();
                 let from = sources(own.iter().copied());
                 if from.is_empty() {
                     continue;
                 }
-                let params = json!({
+                let mut params = json!({
                     "glyphs": from, "suffix": set.ending, "feature": set.feature,
-                    "scale": size / 100.0, "stemScale": stems / 100.0, "shiftY": (set.up * em / 1000.0).round(),
+                    "scale": size / 100.0, "stemScale": stems / 100.0,
                 });
+                if let (Some(up), Some(map)) = (set.up, params.as_object_mut()) {
+                    map.insert("shiftY".into(), json!((up * em / 1000.0).round()));
+                }
                 runner.make("glyph.addSubSuperscripts", params, Some(&made(own.iter().copied())))?;
             }
         }
@@ -256,34 +285,39 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
             stems = stems_of(&font, &order.masters, &made);
         }
     }
-    // What could not be made has no steps.
-    let there = runner.font()?;
-    let to: Vec<String> = pairs.iter().filter(|p| there.glyph(&p.to).is_some()).map(|p| p.to.to_string()).collect();
-    if to.is_empty() {
+    if there(&*runner.font()?, pairs).is_empty() && !steps.iter().any(|step| step.kind == Kind::Accent) {
         return Ok((runner.ran, runner.notes));
     }
-    if steps.iter().any(super::steps::Step::needs_outlines) {
-        // Built from letters that stay as they are: it becomes a drawing of its own, or the filters pass it by.
-        let changing: HashSet<&str> = to.iter().map(String::as_str).collect();
-        let font = runner.font()?;
-        let alone = |name: &&String| font.glyph(name).is_some_and(|g| stands_alone(g, &changing));
-        let alone: Vec<&String> = to.iter().filter(alone).collect();
-        if !alone.is_empty() {
-            runner.run("glyph.decomposeGlyph", json!({ "glyphs": alone, "layers": order.masters }))?;
-        }
-    }
+    let data = runner.data();
+    let drawn_at = drawn_before(steps);
     for (i, step) in steps.iter().enumerate() {
         desk.begin(i + 1, count);
+        // What could not be made has no steps; an accent makes letters the font lacked.
+        let to = there(&*runner.font()?, pairs);
+        if drawn_at == Some(i) {
+            decompose(&mut runner, order, &to)?;
+        }
         let font = runner.font()?;
+        if step.kind.finds() {
+            if let Some((id, params)) = order.given(i, step, &font, &to) {
+                runner.run(id, params)?;
+            }
+            if step.kind == Kind::Accent && stems.iter().any(|(_, stem)| stem.is_none()) {
+                // Letters it made may be the first of the sample that are there.
+                let now = stems_of(&*runner.font()?, &order.masters, &order.sample);
+                stems.iter_mut().zip(now).for_each(|((_, stem), (_, made))| *stem = stem.or(made));
+            }
+            continue;
+        }
         for (master, stem) in &stems {
             for name in &to {
                 let Some(glyph) = font.glyph(name).filter(|g| !g.info.locked) else { continue };
-                if let Some(why) = glyph.layer(master).and_then(|layer| step.leaves(&font, layer, *stem)) {
+                if let Some(why) = glyph.layer(master).and_then(|layer| step.leaves(&font, data.as_deref(), glyph, layer, *stem)) {
                     runner.notes.add(name, master, why);
                 }
             }
         }
-        for (id, params) in commands(step, &font, &to, &mut stems).into_iter().flat_map(|command| drawn(&font, command)) {
+        for (id, params) in commands(step, &font, data.as_deref(), &to, &mut stems).into_iter().flat_map(|command| drawn(&font, command)) {
             // A letter made of parts is moved together with its parts, so only what works on outlines goes piece by piece.
             let glyphs = if on_outlines(id) { strings(&params, "glyphs") } else { Vec::new() };
             if glyphs.len() <= AT_ONCE {
@@ -299,21 +333,47 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
             }
         }
     }
-    if steps.iter().any(super::steps::Step::scales_widths) {
+    if steps.iter().any(Step::scales_widths) {
+        let to = there(&*runner.font()?, pairs);
         whole_numbers(&mut runner, order, &to)?;
     }
     Ok((runner.ran, runner.notes))
 }
 
+/// The letters `pairs` make that `font` has.
+fn there(font: &Font, pairs: &[Pair]) -> Vec<String> {
+    pairs.iter().filter(|p| font.glyph(&p.to).is_some()).map(|p| p.to.to_string()).collect()
+}
+
+/// Before which step letters become drawings of their own; `None` when no step works on outlines. That is the first one, so
+/// that each step meets the same drawing. A step that finds its glyphs has to meet the parts: it goes first where it stands
+/// before those that work on outlines.
+fn drawn_before(steps: &[Step]) -> Option<usize> {
+    let first = steps.iter().position(Step::needs_outlines)?;
+    Some(if steps.iter().take(first).any(|step| step.kind.finds()) { first } else { 0 })
+}
+
+/// Makes drawings of the letters `to` that are built from letters which stay as they are, or the filters pass them by.
+fn decompose(runner: &mut Runner<'_>, order: &Order, to: &[String]) -> Result<(), String> {
+    let changing: HashSet<&str> = to.iter().map(String::as_str).collect();
+    let font = runner.font()?;
+    let alone: Vec<&String> = to.iter().filter(|name| font.glyph(name).is_some_and(|g| stands_alone(g, &changing))).collect();
+    if alone.is_empty() {
+        return Ok(());
+    }
+    runner.run("glyph.decomposeGlyph", json!({ "glyphs": alone, "layers": order.masters }))
+}
+
 /// Puts points and widths on whole numbers after a scaling.
 fn whole_numbers(runner: &mut Runner<'_>, order: &Order, to: &[String]) -> Result<(), String> {
     runner.run("path.roundCoordinates", json!({ "glyphs": to, "layers": order.masters }))?;
-    let font = runner.font()?;
+    let (font, data) = (runner.font()?, runner.data());
     for master in &order.masters {
         let mut by: BTreeMap<i64, Vec<&String>> = BTreeMap::new();
         for name in to {
-            let Some(layer) = font.glyph(name).and_then(|g| g.layer(master)) else { continue };
-            if layer.width.is_finite() && layer.width.fract() != 0.0 && !is_aligned(&font, layer) {
+            let Some(glyph) = font.glyph(name) else { continue };
+            let Some(layer) = glyph.layer(master) else { continue };
+            if layer.width.is_finite() && layer.width.fract() != 0.0 && !derives_metrics_with(&font, data.as_deref(), glyph, layer) {
                 by.entry(layer.width.round() as i64).or_default().push(name);
             }
         }
@@ -410,7 +470,6 @@ mod tests {
     use glyphcraft_model::{Node, NodeKind, Path};
 
     use super::super::recipe::pairs;
-    use super::super::steps::{Kind, Step};
     use super::*;
     use crate::places::testing;
 
@@ -462,7 +521,7 @@ mod tests {
         session.edit("lock", lock).unwrap();
         let recipe = Recipe { steps: vec![Step::new(Kind::Corners, 20.0)], ..Recipe::default() };
         let list = pairs(session.font().unwrap(), None, &recipe, &[Arc::from("nn")]).list;
-        let order = Order { recipe, masters: testing::masters(&session), sample: Vec::new() };
+        let order = Order { recipe, masters: testing::masters(&session), sample: Vec::new(), takes: Arc::default() };
         carry_out(&mut session, &Desk::alone(), &order, &list).unwrap();
         let glyph = session.font().unwrap().glyph("nn").unwrap();
         assert_eq!(glyph.layers.len(), 2);
@@ -484,7 +543,7 @@ mod tests {
             session.edit("bars", bars).unwrap();
             let recipe = Recipe { steps: vec![Step { b: 60.0, ..Step::new(Kind::Roughen, 5.0) }], ..Recipe::default() };
             let list = pairs(session.font().unwrap(), None, &recipe, &[Arc::from("n")]).list;
-            let order = Order { recipe, masters: testing::masters(&session), sample: Vec::new() };
+            let order = Order { recipe, masters: testing::masters(&session), sample: Vec::new(), takes: Arc::default() };
             let out = super::super::work(&mut session, &Desk::alone(), &order, &list).unwrap();
             assert_eq!(out.wrong.contains("n"), wrong, "{width} {height}");
         }

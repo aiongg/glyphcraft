@@ -223,6 +223,8 @@ fn every_preference_has_a_place_or_is_left_out_by_name() {
         // In the Path menu and in the display options of Glyphs.
         "editing.powerNudge",
         "appearance.displayUnicodeValue",
+        // In the menu of a panel with chips of features, and in the right click of a chip.
+        "appearance.featureCodes",
         // Left out: the old window's, one slider for all guides, and colours the window with places does not draw.
         "appearance.textViewWidth",
     ];
@@ -277,9 +279,9 @@ fn search_finds_rows_and_sections_and_says_when_there_is_nothing() {
     find(&mut t, "general");
     assert!(painted(&t, "Start screen at launch") && !painted(&t, "Slow drag"), "every row of the section");
     find(&mut t, "no such setting");
-    assert!(painted(&t, "No setting found."));
+    assert!(painted(&t, "No matching settings"));
     find(&mut t, "pangram");
-    assert!(!painted(&t, "No setting found."));
+    assert!(!painted(&t, "No matching settings"));
     let area = page_area(&mut t);
     let found = controls(&mut t, "Sample Texts", area);
     assert_eq!(found.len(), 1, "beside the one in the list of sections");

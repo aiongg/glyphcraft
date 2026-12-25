@@ -11,7 +11,7 @@ use craft::ui::popover::Popover;
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
 use egui::{Id, Pos2, Ui};
-use glyphcraft_engine::model::LayerSide;
+use glyphcraft_engine::model::{Annotation, LayerSide};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::PointerKind;
 use glyphcraft_tools::annotate::{Kind, hits};
@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use super::overlays::OverlayWords;
 use crate::app::appearance::in_window;
+use crate::app::notices::Told;
 use crate::app::{GlyphCraftApp, Msg};
 
 /// Most lines the field shows at once.
@@ -29,6 +30,10 @@ const MAX_TEXT: usize = 65_536;
 /// The note being typed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NoteEdit {
+    /// The document the note is in.
+    pub doc: Option<u64>,
+    /// The notes its layer has.
+    pub count: usize,
     pub glyph: String,
     pub layer: String,
     pub side: LayerSide,
@@ -64,6 +69,8 @@ pub fn after_tool_run(app: &mut GlyphCraftApp, id: &str, params: &Value) {
     };
     let Some(a) = annotations.get(index) else { return };
     app.overlays.note = Some(NoteEdit {
+        doc: app.session.active().map(|d| d.id),
+        count: annotations.len(),
         glyph: target.glyph.clone(),
         layer: target.layer.clone(),
         side: target.side,
@@ -93,7 +100,10 @@ pub fn double_click(app: &mut GlyphCraftApp, pos: Point) {
     let hit = annotations.iter().enumerate().rev().find(|(_, a)| Kind::of(a) == Kind::Text && hits(a, &view, pos, tol));
     let Some((index, a)) = hit else { return };
     let text = a.text.clone().unwrap_or_default();
+    let count = annotations.len();
     app.overlays.note = Some(NoteEdit {
+        doc: app.session.active().map(|d| d.id),
+        count,
         glyph: target.glyph,
         layer: target.layer,
         side: target.side,
@@ -148,8 +158,53 @@ pub fn takes(app: &mut GlyphCraftApp, kind: PointerKind) -> bool {
     app.overlays.ends_note
 }
 
-/// Finishes the note whose field closed. Runs in `drain`'s pass, after the messages.
+/// The note's index and position in its layer now: where it was, where the removal of other notes moved it, or where
+/// it was moved to. With it the number of notes of the layer. `None` when it is gone.
+fn place(app: &GlyphCraftApp, note: &NoteEdit) -> Option<(usize, [f64; 2], usize)> {
+    let glyph = app.session.font().ok()?.glyph(&note.glyph)?;
+    let annotations = glyph.layers.iter().find(|l| l.id == note.layer)?.parts(note.side).annotations;
+    let [x, y] = note.position;
+    let there = |a: &Annotation| a.x == x && a.y == y;
+    let same = |a: &Annotation| a.text.as_deref().unwrap_or_default() == note.original;
+    let index = if annotations.get(note.index).is_some_and(there) {
+        note.index
+    } else if let Some(index) = annotations.iter().position(|a| there(a) && same(a)) {
+        index
+    } else {
+        // Moved, not removed: the layer has as many notes as before.
+        let moved = annotations.len() == note.count
+            && annotations.get(note.index).is_some_and(|a| same(a) && glyphcraft_tools::annotate::text_width(a) == note.width);
+        moved.then_some(note.index)?
+    };
+    annotations.get(index).map(|a| (index, [a.x, a.y], annotations.len()))
+}
+
+/// Says that what was typed into `note`, which is gone, is not kept.
+fn lost(app: &mut GlyphCraftApp, note: &NoteEdit) {
+    if note.text == note.original || note.text.trim().is_empty() {
+        return;
+    }
+    if let Some(told) = Told::of(&app.tongue, |t| Some(t.words::<OverlayWords>().note_gone.as_str().to_owned())) {
+        app.notify(told);
+    }
+}
+
+/// Keeps the field on its note, then finishes the note whose field closed. It ends when the note is gone. A note of a font
+/// that is no longer in front is left to the tabs, which enter it there. Runs in `drain`'s pass, after the messages.
 pub fn finish(app: &mut GlyphCraftApp) {
+    let front = app.session.active().map(|d| d.id);
+    if app.overlays.note.as_ref().is_some_and(|note| note.doc != front) {
+        return;
+    }
+    if let Some(mut note) = app.overlays.note.take() {
+        match place(app, &note) {
+            Some((index, position, count)) => {
+                (note.index, note.position, note.count) = (index, position, count);
+                app.overlays.note = Some(note);
+            }
+            None => lost(app, &note),
+        }
+    }
     let Some(note) = app.overlays.note.take_if(|note| note.done) else { return };
     let revision = app.session.active().map(|d| (d.id, d.revision));
     for msg in plan(&note, revision) {
@@ -157,6 +212,14 @@ pub fn finish(app: &mut GlyphCraftApp) {
             app.status = error;
             break;
         }
+    }
+}
+
+/// Finishes a closed note before the messages, which may put another font in front. A press on the canvas is left to
+/// [`finish`]: it ends the note and does nothing else.
+pub fn finish_first(app: &mut GlyphCraftApp) {
+    if app.overlays.note.as_ref().is_some_and(|note| note.done) && !app.sent.iter().any(|msg| matches!(msg, Msg::Tool(_))) {
+        finish(app);
     }
 }
 

@@ -24,7 +24,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glyphcraft_model::{Axis, Font, Master};
+use glyphcraft_model::{Axes, Font, Master};
 use glyphcraft_textlayout::{Item, PLACEHOLDER, PreviewShaper, Text as Items};
 use serde_json::{Map, Value, json};
 
@@ -183,6 +183,11 @@ impl Text {
         };
         let _ = text.replace(0..0, items);
         text
+    }
+
+    /// The same text with room between its lines for the numbers under the letters.
+    pub fn with_numbers(self) -> Text {
+        Text { lead: (1.0 + super::NUMBERS / self.size).min(*LEADS.end()), ..self }
     }
 
     /// The same text whose lines have `own` of their own, from top to bottom. For a text that is made to be shown.
@@ -608,10 +613,10 @@ pub fn follow(known: &mut Vec<Known>, mine: &Value, before: &Value, now: &Value)
     }
 }
 
-/// The person's texts before a step, and how many undo steps the font had then.
+/// The person's texts before a step, and the number of the font's newest undo step then.
 struct Step {
     texts: Vec<Rc<Text>>,
-    depth: usize,
+    font_step: u64,
     /// The text whose size or line spacing the step changed. Other steps leave both as they are.
     measured: Option<TextId>,
 }
@@ -627,20 +632,39 @@ struct Places {
 type Noted = HashMap<(TextId, u64), Places>;
 
 /// The masters and axes of a font, and the places while it had them.
+#[derive(Clone)]
 struct Left {
     masters: Arc<Vec<Master>>,
-    axes: Arc<Vec<Axis>>,
+    axes: Axes,
     places: Noted,
 }
 
 impl Left {
     fn is_of(&self, font: &Font) -> bool {
-        Arc::ptr_eq(&self.masters, &font.masters) && Arc::ptr_eq(&self.axes, &font.axes)
+        Arc::ptr_eq(&self.masters, &font.masters) && self.axes.shares(&font.axes)
+    }
+}
+
+/// The places of texts from before each change of the masters or axes, for the stack that is read from [`Stack::saved`]: it
+/// has the same texts in the same order, under other ids.
+pub struct Past {
+    /// Each text by its id, how often it was moved, and its lines.
+    texts: Vec<(TextId, u64, Vec<RowId>)>,
+    left: Vec<Left>,
+}
+
+impl Past {
+    /// The places of the text `nth` in `places`, under the ids of `text`.
+    fn of(&self, nth: usize, places: &Noted, text: &Text) -> Option<((TextId, u64), Places)> {
+        let (id, moves, rows) = self.texts.get(nth)?;
+        let there = places.get(&(*id, *moves))?;
+        let row = |(row, at): (&RowId, &Stand)| Some((text.row_id(rows.iter().position(|id| id == row)?)?, at.clone()));
+        Some(((text.id, text.moves), Places { at: there.at.clone(), rows: there.rows.iter().filter_map(row).collect() }))
     }
 }
 
 fn same_masters(a: &Font, b: &Font) -> bool {
-    Arc::ptr_eq(&a.masters, &b.masters) && Arc::ptr_eq(&a.axes, &b.axes)
+    Arc::ptr_eq(&a.masters, &b.masters) && a.axes.shares(&b.axes)
 }
 
 /// A value of a line that is being dragged. The line shows it, and is still at the place it had: a save writes that one.
@@ -658,6 +682,8 @@ struct Drag {
 pub struct Stack {
     mine: Vec<Rc<Text>>,
     strip: Option<Offer>,
+    /// Offers that became texts of the person's, for a step back to offer them again.
+    taken: Vec<Offer>,
     done: Vec<Step>,
     undone: Vec<Step>,
     /// The text one types in: what is typed there goes on with the last step.
@@ -707,11 +733,11 @@ impl Stack {
         self.mine.iter().map(|text| text.items.len()).sum()
     }
 
-    /// Begins a step; `depth` is the number of undo steps the font has.
-    fn step(&mut self, depth: usize) {
+    /// Begins a step; `font_step` is the number of the font's newest undo step.
+    fn step(&mut self, font_step: u64) {
         self.end_drag();
         self.undone.clear();
-        self.done.push(Step { texts: self.mine.clone(), depth, measured: None });
+        self.done.push(Step { texts: self.mine.clone(), font_step, measured: None });
         if self.done.len() > MAX_STEPS {
             self.done.remove(0);
         }
@@ -896,7 +922,7 @@ impl Stack {
         if self.left.len() >= MAX_STEPS {
             self.left.remove(0);
         }
-        self.left.push(Left { masters: Arc::clone(&font.masters), axes: Arc::clone(&font.axes), places });
+        self.left.push(Left { masters: Arc::clone(&font.masters), axes: font.axes.clone(), places });
     }
 
     /// Takes all places to the font `now`: from those `known` in another font, else from where they are, in the font `before`.
@@ -944,13 +970,13 @@ impl Stack {
 
     /// Gives a text another size or line spacing. Changes that follow each other in one text are one step until
     /// [`Stack::measured`].
-    pub fn measure(&mut self, id: TextId, depth: usize, size: f32, lead: f32) {
+    pub fn measure(&mut self, id: TextId, font_step: u64, size: f32, lead: f32) {
         self.end_drag();
         let (size, lead) = (size.clamp(*SIZES.start(), *SIZES.end()), lead.clamp(*LEADS.start(), *LEADS.end()));
         let Some(now) = self.get(id).filter(|text| (text.size, text.lead) != (size, lead)) else { return };
         let mine = self.mine.iter().any(|text| text.id == now.id);
-        if mine && (self.measuring != Some(id) || self.done.last().is_none_or(|step| step.depth != depth)) {
-            self.step(depth);
+        if mine && (self.measuring != Some(id) || self.done.last().is_none_or(|step| step.font_step != font_step)) {
+            self.step(font_step);
             if let Some(step) = self.done.last_mut() {
                 step.measured = Some(id);
             }
@@ -979,29 +1005,45 @@ impl Stack {
     }
 
     /// Changes the words of a text with [`Text::replace`]. Changes that follow each other in one text are one step until
-    /// [`Stack::rest`]. The offered text becomes the person's last one.
-    pub fn write(&mut self, id: TextId, depth: usize, change: impl FnOnce(&mut Text)) {
+    /// [`Stack::rest`]. The offered text becomes the person's last one. `false` where the canvas is too full for the change:
+    /// then nothing happens.
+    pub fn write(&mut self, id: TextId, font_step: u64, change: impl FnOnce(&mut Text)) -> bool {
         self.end_drag();
         let offered = self.strip.as_ref().is_some_and(|offer| offer.text.id == id);
-        if self.typing != Some(id) || self.done.last().is_none_or(|step| step.depth != depth) {
-            self.step(depth);
+        let Some(old) = self.get(id) else { return false };
+        let was = old.items.len();
+        let mut new = Text::clone(old);
+        change(&mut new);
+        // A full canvas takes no more letters; taking some out always works. An offered text counts from then on.
+        let more = if offered { new.items.len() } else { new.items.len().saturating_sub(was) };
+        if new.items.len() > was && self.letters().saturating_add(more) > MAX_LETTERS {
+            return false;
         }
-        if offered && let Some(offer) = self.strip.take() {
-            self.trial = None;
-            self.mine.push(Rc::new(offer.text));
+        if self.typing != Some(id) || self.done.last().is_none_or(|step| step.font_step != font_step) {
+            self.step(font_step);
         }
-        let room = MAX_LETTERS.saturating_sub(self.letters());
+        if offered {
+            self.adopt();
+        }
         if let Some(text) = self.mine.iter_mut().find(|text| text.id == id) {
-            let mut new = Text::clone(text);
-            change(&mut new);
-            // A full canvas takes no more letters; taking some out always works.
-            if new.items.len().saturating_sub(text.items.len()) <= room {
-                new.given = false;
-                *text = Rc::new(new);
-            }
+            new.given = false;
+            *text = Rc::new(new);
         }
         self.typing = Some(id);
         self.revision += 1;
+        true
+    }
+
+    /// The offered text becomes the person's last one, in the step under way.
+    fn adopt(&mut self) {
+        let Some(offer) = self.strip.take() else { return };
+        self.trial = None;
+        self.mine.push(Rc::new(offer.text.clone()));
+        self.taken.retain(|old| old.text.id != offer.text.id);
+        self.taken.push(offer);
+        if self.taken.len() > MAX_STEPS {
+            self.taken.remove(0);
+        }
     }
 
     /// Typing stopped: what comes next is a step of its own.
@@ -1010,11 +1052,11 @@ impl Stack {
     }
 
     /// Adds a text of the person's at `at` from the top, the last one without it. `None` when the canvas is full.
-    pub fn add(&mut self, depth: usize, mut text: Text, at: Option<usize>) -> Option<TextId> {
+    pub fn add(&mut self, font_step: u64, mut text: Text, at: Option<usize>) -> Option<TextId> {
         if self.mine.len() >= MAX_TEXTS || self.letters() + text.items.len() > MAX_LETTERS {
             return None;
         }
-        self.step(depth);
+        self.step(font_step);
         text = Text { id: new_id(), moves: 0, ..self.fitted(text.renamed()) };
         let id = text.id;
         self.mine.insert(at.unwrap_or(usize::MAX).min(self.mine.len()), Rc::new(text));
@@ -1022,19 +1064,19 @@ impl Stack {
     }
 
     /// The same text once more under the one it is a copy of.
-    pub fn twice(&mut self, depth: usize, id: TextId) -> Option<TextId> {
+    pub fn twice(&mut self, font_step: u64, id: TextId) -> Option<TextId> {
         self.end_drag();
         let at = self.mine.iter().position(|text| text.id == id)?;
         let text = Text::clone(self.mine.get(at)?);
-        self.add(depth, text, Some(at + 1))
+        self.add(font_step, text, Some(at + 1))
     }
 
     /// Takes a text out. The last one leaves an empty one in its place: there is always one to write in. Returns the text
     /// that stands where it stood, or over it.
-    pub fn remove(&mut self, depth: usize, id: TextId) -> Option<TextId> {
+    pub fn remove(&mut self, font_step: u64, id: TextId) -> Option<TextId> {
         self.end_drag();
         let at = self.mine.iter().position(|text| text.id == id)?;
-        self.step(depth);
+        self.step(font_step);
         let gone = self.mine.remove(at);
         if self.mine.is_empty() && self.strip.is_none() {
             self.mine.push(Rc::new(gone.emptied()));
@@ -1069,11 +1111,8 @@ impl Stack {
 
     /// The place of a text among the person's. The offered one becomes the last of them.
     fn place(&mut self, id: TextId) -> Option<usize> {
-        if self.strip.as_ref().is_some_and(|offer| offer.text.id == id)
-            && let Some(offer) = self.strip.take()
-        {
-            self.trial = None;
-            self.mine.push(Rc::new(offer.text));
+        if self.strip.as_ref().is_some_and(|offer| offer.text.id == id) {
+            self.adopt();
         }
         self.mine.iter().position(|text| text.id == id)
     }
@@ -1087,7 +1126,7 @@ impl Stack {
     /// Breaks a text in two at its caret, in the place of what is selected. What stands behind the caret is a text of its own
     /// under it that looks the same. Returns the one to go on in: the lower one, or, where nothing stands before the caret, an
     /// empty one over the text. `None` when the canvas is full.
-    pub fn split(&mut self, depth: usize, id: TextId) -> Option<TextId> {
+    pub fn split(&mut self, font_step: u64, id: TextId) -> Option<TextId> {
         self.end_drag();
         let text = self.get(id)?.clone();
         // An offered text becomes the person's with it.
@@ -1096,7 +1135,7 @@ impl Stack {
             return None;
         }
         let (chosen, len) = (text.items.selection(), text.items.len());
-        self.step(depth);
+        self.step(font_step);
         let at = self.place(id)?;
         let new = new_id();
         if chosen.end == 0 && len > 0 {
@@ -1156,7 +1195,7 @@ impl Stack {
 
     /// Puts what stands in a text behind the one over it, which keeps its look. Returns that one, with the caret where the two
     /// meet. `None` for the first one.
-    pub fn join(&mut self, depth: usize, id: TextId) -> Option<(TextId, usize)> {
+    pub fn join(&mut self, font_step: u64, id: TextId) -> Option<(TextId, usize)> {
         self.end_drag();
         let mut whole = self.beside(id, -1)?.clone();
         let (under, rows) = self.get(id).map(|text| (text.items.items().to_vec(), text.ids.clone()))?;
@@ -1169,7 +1208,7 @@ impl Stack {
         super::typing::wrap(&mut whole);
         whole.items.set_cursor(caret);
         whole.given = false;
-        self.step(depth);
+        self.step(font_step);
         let at = self.place(id)?;
         self.mine.remove(at);
         let over = whole.id;
@@ -1185,12 +1224,27 @@ impl Stack {
         self.mine.iter().flat_map(of).collect()
     }
 
+    /// The first letter that is another one than in `before` ([`Stack::letters_in_order`]); the one before it in a text that is
+    /// shorter now.
+    pub fn changed_since(&self, before: &[(TextId, usize, Item)]) -> Option<Spot> {
+        self.mine.iter().find_map(|text| {
+            let (old, now) = (before.iter().filter(|(id, ..)| *id == text.id).map(|(.., item)| item), text.items.items());
+            let same = old.clone().zip(now).take_while(|(a, b)| a == b).count();
+            let had = old.count();
+            if same == had && same == now.len() {
+                return None;
+            }
+            let item = if now.len() < had { same.saturating_sub(1) } else { same };
+            (item < now.len()).then_some(Spot { text: text.id, item, nth: 0 })
+        })
+    }
+
     /// Moves a text `by` places down.
-    pub fn shift(&mut self, depth: usize, id: TextId, by: isize) {
+    pub fn shift(&mut self, font_step: u64, id: TextId, by: isize) {
         let Some(at) = self.mine.iter().position(|text| text.id == id) else { return };
         let to = at.saturating_add_signed(by).min(self.mine.len().saturating_sub(1));
         if to != at {
-            self.step(depth);
+            self.step(font_step);
             let text = self.mine.remove(at);
             self.mine.insert(to, text);
         }
@@ -1226,17 +1280,15 @@ impl Stack {
     }
 
     /// The offered text becomes the person's last one, and keeps its id. `None` when there is none, or no room.
-    pub fn keep(&mut self, depth: usize) -> Option<TextId> {
+    pub fn keep(&mut self, font_step: u64) -> Option<TextId> {
         self.end_drag();
         let more = self.strip.as_ref()?.text.items.len();
         if self.mine.len() >= MAX_TEXTS || self.letters() + more > MAX_LETTERS {
             return None;
         }
-        self.step(depth);
-        let text = self.strip.take()?.text;
-        self.trial = None;
-        let id = text.id;
-        self.mine.push(Rc::new(text));
+        let id = self.strip.as_ref()?.text.id;
+        self.step(font_step);
+        self.adopt();
         Some(id)
     }
 
@@ -1252,27 +1304,27 @@ impl Stack {
         Some(offer)
     }
 
-    /// Takes the last step back when it came after the font's last one; `false` when the font's undo is next. `depth` is
-    /// the number of undo steps the font has now.
-    pub fn undo(&mut self, depth: usize) -> bool {
+    /// Takes the last step back when it came after the font's last one; `false` when the font's undo is next. `font_step`
+    /// is the number of the font's newest one.
+    pub fn undo(&mut self, font_step: u64) -> bool {
         self.end_drag();
-        if self.done.last().is_none_or(|step| step.depth < depth) {
+        if self.done.last().is_none_or(|step| step.font_step < font_step) {
             return false;
         }
         let Some(step) = self.done.pop() else { return false };
-        let now = self.put(step.texts, step.measured);
+        let now = self.put(step.texts, step.measured, true);
         self.undone.push(Step { texts: now, ..step });
         true
     }
 
     /// Does the step again that was taken back last; `false` when the font's redo is next.
-    pub fn redo(&mut self, depth: usize) -> bool {
+    pub fn redo(&mut self, font_step: u64) -> bool {
         self.end_drag();
-        if self.undone.last().is_none_or(|step| step.depth > depth) {
+        if self.undone.last().is_none_or(|step| step.font_step > font_step) {
             return false;
         }
         let Some(step) = self.undone.pop() else { return false };
-        let now = self.put(step.texts, step.measured);
+        let now = self.put(step.texts, step.measured, false);
         self.done.push(Step { texts: now, ..step });
         true
     }
@@ -1284,8 +1336,8 @@ impl Stack {
     }
 
     /// Shows the words of `texts`; one that is still there keeps how it looks and where it stands now, but for the size and the line spacing of
-    /// `measured`. Returns what showed before.
-    fn put(&mut self, texts: Vec<Rc<Text>>, measured: Option<TextId>) -> Vec<Rc<Text>> {
+    /// `measured`. A step `back` can offer a text again. Returns what showed before.
+    fn put(&mut self, texts: Vec<Rc<Text>>, measured: Option<TextId>, back: bool) -> Vec<Rc<Text>> {
         let old = std::mem::take(&mut self.mine);
         let font = self.font.clone();
         let dress = |text: Rc<Text>| match old.iter().find(|now| now.id == text.id) {
@@ -1296,6 +1348,16 @@ impl Stack {
             _ => text,
         };
         self.mine = texts.into_iter().map(dress).collect();
+        // A text that came of an offer is offered again once a step back takes it away, and no longer once it is there.
+        let holds = |texts: &[Rc<Text>], id: TextId| texts.iter().any(|text| text.id == id);
+        if self.strip.as_ref().is_some_and(|offer| holds(&self.mine, offer.text.id)) {
+            self.strip = None;
+        }
+        if back && self.strip.is_none() {
+            let gone = |offer: &&Offer| holds(&old, offer.text.id) && !holds(&self.mine, offer.text.id);
+            let again = self.taken.iter().find(gone).cloned();
+            self.strip = again.map(|offer| Offer { text: self.fitted(offer.text.clone()), ..offer });
+        }
         (self.typing, self.measuring) = (None, None);
         self.changed = true;
         self.revision += 1;
@@ -1310,6 +1372,22 @@ impl Stack {
     pub fn saved(&self) -> Value {
         let offered = self.strip.iter().map(|offer| self.text_saved(&Text { given: true, ..self.at_rest(&offer.text).clone() }));
         json!({ "texts": self.mine.iter().map(|text| self.text_saved(text)).chain(offered).collect::<Vec<_>>() })
+    }
+
+    /// What [`Stack::saved`] has no room for.
+    pub fn past(&self) -> Past {
+        Past { texts: self.texts().map(|text| (text.id, text.moves, text.ids.clone())).collect(), left: self.left.clone() }
+    }
+
+    /// Takes the past of the stack whose texts were read here.
+    pub fn take_past(&mut self, past: &Past) {
+        if past.texts.len() != self.mine.len() {
+            // Not all of them could be read.
+            return;
+        }
+        let of = |places: &Noted| self.mine.iter().enumerate().filter_map(|(nth, text)| past.of(nth, places, text)).collect();
+        let left = past.left.iter().map(|left| Left { masters: Arc::clone(&left.masters), axes: left.axes.clone(), places: of(&left.places) });
+        self.left = left.collect();
     }
 
     /// The person's texts as a font or a window keeps them: words nobody wrote are left out beside a text somebody did, and

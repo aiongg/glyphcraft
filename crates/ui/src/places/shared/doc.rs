@@ -8,7 +8,8 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::spacing_state::SessionSpacingExt as _;
-use glyphcraft_model::{Axis, Font, Instance, Master, axes};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Axes, Font, Instance, Master, axes};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::text::{Charmap, Item, parse_prefix};
 
@@ -30,7 +31,13 @@ pub struct Facts {
 pub struct Doc {
     pub id: u64,
     pub revision: u64,
+    /// Stands for the files its feature code includes, and [`Doc::files`] for its image and SVG files: another number, and
+    /// one of them changed on disk (`glyphcraft_engine::kept_files`).
+    pub includes: u64,
+    pub files: u64,
     pub font: Arc<Font>,
+    /// The document's glyph data; `None` when it cannot be read.
+    pub data: Option<Arc<GlyphData>>,
     pub title: String,
     pub modified: bool,
     pub can_undo: bool,
@@ -86,7 +93,7 @@ impl Shared {
 pub struct Made {
     document: u64,
     masters: Arc<Vec<Master>>,
-    axes: Arc<Vec<Axis>>,
+    axes: Axes,
     instances: Arc<Vec<Instance>>,
     beside: Beside,
     held: Option<Held>,
@@ -100,7 +107,7 @@ impl Made {
         Made {
             document: doc.id,
             masters: Arc::clone(&font.masters),
-            axes: Arc::clone(&font.axes),
+            axes: font.axes.clone(),
             instances: Arc::clone(&font.instances),
             beside: beside.clone(),
             held: held.cloned(),
@@ -120,7 +127,7 @@ impl Made {
             && self.beside == *beside
             && self.held.as_ref() == held
             && Arc::ptr_eq(&self.masters, &font.masters)
-            && Arc::ptr_eq(&self.axes, &font.axes)
+            && self.axes.shares(&font.axes)
             && Arc::ptr_eq(&self.instances, &font.instances)
     }
 }
@@ -136,27 +143,31 @@ impl Doc {
     pub fn read_at(session: &mut Session, old: Option<&Rc<Doc>>, beside: &Beside) -> Option<Rc<Doc>> {
         let doc = session.active()?;
         let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
+        let data = session.glyph_data_of(doc).ok();
         let (title, modified) = (doc.title.clone(), doc.modified());
+        let (includes, files) = (session.includes_seen(doc).key, session.files_seen().number());
         let (can_undo, can_redo) = (!doc.history.undo.is_empty(), !doc.history.redo.is_empty());
         let old = old.filter(|o| o.id == id);
+        let same_data = |o: &Rc<Doc>| o.data.as_ref().map(Arc::as_ptr) == data.as_ref().map(Arc::as_ptr);
         if let Some(o) = old
-            && o.revision == revision
+            && (o.revision, o.includes, o.files) == (revision, includes, files)
             && Arc::ptr_eq(&o.font, &font)
+            && same_data(o)
             && (o.modified, o.can_undo, o.can_redo) == (modified, can_undo, can_redo)
             && o.title == title
             && o.is_row(beside, None)
         {
             return Some(Rc::clone(o));
         }
-        let kept = old.filter(|o| {
+        // The family name can say which script the font is made for, which what is kept by the order was made with.
+        let kept = old.filter(|o| o.font.family_name == font.family_name).filter(|o| {
             let (a, b) = (o.font.glyphs.as_arcs(), font.glyphs.as_arcs());
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || Order::same(a, b))
+            same_data(o) && a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || Order::same(a, b))
         });
         let (order, map) = match kept {
             Some(o) => (Rc::clone(&o.order), Rc::clone(&o.map)),
             None => {
                 let props = session.effective_props().ok()?;
-                let data = session.glyph_data().ok();
                 (Rc::new(Order::of(&font, &props, data.as_deref())), Rc::new(Charmap::new(&font)))
             }
         };
@@ -174,7 +185,10 @@ impl Doc {
         Some(Rc::new(Doc {
             id,
             revision,
+            includes,
+            files,
             font,
+            data,
             title,
             modified,
             can_undo,
@@ -198,9 +212,7 @@ impl Doc {
 
     /// Whether the row of weights comes from the same masters, axes and styles as one of `font`.
     fn has_row_of(&self, font: &Font) -> bool {
-        Arc::ptr_eq(&self.font.masters, &font.masters)
-            && Arc::ptr_eq(&self.font.axes, &font.axes)
-            && Arc::ptr_eq(&self.font.instances, &font.instances)
+        Arc::ptr_eq(&self.font.masters, &font.masters) && self.font.axes.shares(&font.axes) && Arc::ptr_eq(&self.font.instances, &font.instances)
     }
 
     /// The same font with its row of weights at `beside`: what a line reads that stands at another place on the axes than
@@ -229,7 +241,10 @@ impl Doc {
         Doc {
             id: self.id,
             revision: self.revision,
+            includes: self.includes,
+            files: self.files,
             font: Arc::clone(&self.font),
+            data: self.data.clone(),
             title: self.title.clone(),
             modified: self.modified,
             can_undo: self.can_undo,
@@ -263,7 +278,7 @@ impl Doc {
 
     /// Whether it is the font as `other` has it, whatever row of weights each has.
     pub fn is_state_of(&self, other: &Doc) -> bool {
-        let state = |doc: &Doc| (doc.id, doc.revision, doc.modified, doc.can_undo, doc.can_redo);
+        let state = |doc: &Doc| (doc.id, doc.revision, doc.includes, doc.files, doc.modified, doc.can_undo, doc.can_redo);
         state(self) == state(other) && Arc::ptr_eq(&self.font, &other.font) && self.title == other.title
     }
 
@@ -287,8 +302,11 @@ impl Doc {
         Doc {
             id: 0,
             revision: 0,
+            includes: 0,
+            files: 0,
             map: Rc::new(Charmap::new(&font)),
             font: Arc::new(font),
+            data: None,
             title: String::new(),
             modified: false,
             can_undo: false,

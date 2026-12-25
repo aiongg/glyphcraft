@@ -187,8 +187,13 @@ pub(crate) fn stem_width(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
         let ascender = ctx.font.hhea().map(|t| f64::from(t.ascender().to_i16())).ok().filter(|a| *a > 0.0).ok_or("hhea has no ascender")?;
         let ratio = width / ascender;
         if !(0.10..=0.20).contains(&ratio) {
-            let message =
-                format!("The stem of \"l\" ({} units) is {} times hhea.ascender ({}); 0.1 to 0.2 is wanted.", num(width), num(ratio), num(ascender));
+            let message = format!(
+                "The stem of \"l\" ({} {units}) is {} times hhea.ascender ({}); 0.1 to 0.2 is wanted.",
+                num(width),
+                num(ratio),
+                num(ascender),
+                units = glyphcraft_model::noun(num(width), "unit", "units")
+            );
             sink.push(Hit::new("stem-to-ascender", message).data("actual", ratio).data("stem", width).place(place("hhea")));
         }
         Ok(())
@@ -210,20 +215,33 @@ pub(crate) fn pair_spacing(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink)
             |code: &'static str, message: String, gap: f64| Hit::new(code, message).data("actual", gap).data("stem", width).place(place("hmtx"));
         if !(1.5..=2.4).contains(&(straight / width)) {
             let message = format!(
-                "The space between the stems of \"ll\" is {} units; {} to {} is wanted (1.5 to 2.4 stems).",
+                "The space between the stems of \"ll\" is {} {units}; {} to {} is wanted (1.5 to 2.4 stems).",
                 num(straight),
                 num(1.5 * width),
-                num(2.4 * width)
+                num(2.4 * width),
+                units = glyphcraft_model::noun(num(straight), "unit", "units")
             );
             sink.push(hit("stem-stem-spacing", message, straight));
         }
         if mixed / width <= 0.85 {
-            let message =
-                format!("The space between \"l\" and \"v\" is {} units; more than {} is wanted (0.85 stems).", num(mixed), num(0.85 * width));
+            let message = format!(
+                "The space between \"l\" and \"v\" is {} {units}; more than {} is wanted (0.85 stems).",
+                num(mixed),
+                num(0.85 * width),
+                units = glyphcraft_model::noun(num(mixed), "unit", "units")
+            );
             sink.push(hit("stem-diagonal-spacing", message, mixed));
         }
         if diagonal <= 0.0 {
-            sink.push(hit("diagonals-touch", format!("The diagonals of \"vv\" touch: the space between them is {} units.", num(diagonal)), diagonal));
+            sink.push(hit(
+                "diagonals-touch",
+                format!(
+                    "The diagonals of \"vv\" touch: the space between them is {} {units}.",
+                    num(diagonal),
+                    units = glyphcraft_model::noun(num(diagonal), "unit", "units")
+                ),
+                diagonal,
+            ));
         }
         Ok(())
     });
@@ -244,10 +262,11 @@ pub(crate) fn space_width(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
         let words = advance(ctx, ' ')? + m.right() + n.left();
         if !(2.5..=3.0).contains(&(words / letters)) {
             let message = format!(
-                "The space between words is {} units; {} to {} is wanted (2.5 to 3 times the space between \"l\" and \"m\").",
+                "The space between words is {} {units}; {} to {} is wanted (2.5 to 3 times the space between \"l\" and \"m\").",
                 num(words),
                 num(2.5 * letters),
-                num(3.0 * letters)
+                num(3.0 * letters),
+                units = glyphcraft_model::noun(num(words), "unit", "units")
             );
             sink.push(Hit::new("word-spacing", message).data("actual", words).data("letterSpace", letters).place(place("hmtx")));
         }
@@ -265,9 +284,10 @@ pub(crate) fn line_spacing(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink)
         let gap = g.y0 - f64::from(os2.s_typo_descender()) + f64::from(os2.s_typo_line_gap()) + f64::from(os2.s_typo_ascender()) - h.y1;
         if gap < width {
             let message = format!(
-                "Lines of \"g\" over \"h\" are {} units apart with the typographic metrics; at least one stem ({}) is wanted.",
+                "Lines of \"g\" over \"h\" are {} {units} apart with the typographic metrics; at least one stem ({}) is wanted.",
                 num(gap),
-                num(width)
+                num(width),
+                units = glyphcraft_model::noun(num(gap), "unit", "units")
             );
             sink.push(Hit::new("line-spacing", message).data("actual", gap).data("stem", width).place(place("OS/2")));
         }

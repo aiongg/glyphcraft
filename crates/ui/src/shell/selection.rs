@@ -249,13 +249,13 @@ fn change(id: &str, params: &Value, scene: &Scene, current: &Selection) -> Resul
             free.retain_free(scene);
             if free != given {
                 let locked: Vec<String> = given.items().into_iter().filter(|i| !free.contains(i)).take(10).map(|i| format!("{i:?}")).collect();
-                return Err(format!("these are locked, so they cannot be selected; unlock them first: {}", locked.join(", ")));
+                return Err(format!("locked objects cannot be selected; unlock them first: {}", locked.join(", ")));
             }
             let mut shown = given.clone();
             shown.retain_shown(scene);
             if shown != given {
                 let hidden: Vec<String> = given.items().into_iter().filter(|i| !shown.contains(i)).take(10).map(|i| format!("{i:?}")).collect();
-                return Err(format!("these are hidden on the canvas; show them first: {}", hidden.join(", ")));
+                return Err(format!("objects hidden on the canvas cannot be selected; show them first: {}", hidden.join(", ")));
             }
             applied(given)
         }

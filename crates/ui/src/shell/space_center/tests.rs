@@ -213,3 +213,23 @@ fn the_display_options_reach_the_model() {
     assert_eq!(names, ["n", "a.sc"], "right to left, the first glyph is drawn rightmost");
     assert!(model.lines[0].glyphs[0].offset >= 0.0);
 }
+
+/// A character whose glyph is removed has no column, and the ones after it move up. The selection stays on its glyph.
+#[test]
+fn the_selected_column_stays_on_its_glyph() {
+    let removed = |name: &str| ("glyph.removeGlyph", json!({"glyphs": [name]}));
+    for (at, steps, want) in [
+        (2, vec![removed("o")], Some(1)),
+        (2, vec![removed("o"), ("edit.undo", json!({}))], Some(2)),
+        (2, vec![removed("e")], None),
+        (1, vec![removed("o")], None),
+        (0, vec![removed("o")], Some(0)),
+    ] {
+        let mut app = app();
+        ok(&mut app, "window.spaceCenter", json!({"text": "noe", "select": at}));
+        for (id, params) in &steps {
+            app.run_now(Msg::run(*id, params.clone()), false).unwrap();
+        }
+        assert_eq!(app.view.space_center.selected, want, "{at}: {steps:?}");
+    }
+}

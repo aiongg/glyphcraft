@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_model::{Annotation, ColorLabel, Component, Extra, Font, Layer, Path, Shape};
+use glyphcraft_model::{Annotation, ColorLabel, Component, Extra, Font, Layer, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use crate::*;
@@ -46,6 +46,7 @@ fn font() -> Font {
     {
         let mut c = font.glyph_mut("C").unwrap();
         c.layers[1].info.annotations.push(Annotation {
+            id: Default::default(),
             kind: "Text".into(),
             x: 0.0,
             y: 0.0,
@@ -521,6 +522,56 @@ languages = ( { name = Cyr; script = cyrillic; } );
 }
 
 #[test]
+fn every_groups_row_is_selected_by_its_own_path() {
+    let (font, data) = (font(), data());
+    let long = "n".repeat(MAX_FILTER_NAME_BYTES);
+    let text = format!(
+        r#"{{
+categories = (
+{{ name = Twin; list = (A); }},
+{{ name = Twin; list = (B); subGroup = ( {{ name = In; list = (a); }}, {{ name = In; list = (x); }} ); }},
+{{ name = "Twin 2"; list = (C); }},
+{{ name = Letter; list = (D); }},
+{{ name = {long}; list = (E); }},
+{{ name = {long}; list = (F); }}
+);
+languages = ( {{ name = latin; list = (G); }} );
+}}"#
+    );
+    let (groups, problems) = parse_groups(&text, &data).unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
+    let catalog = Catalog::new(Env::new(&font, &data, None).unwrap()).with_groups(&groups);
+    fn rows(items: &[SidebarItem], out: &mut Vec<Vec<String>>) {
+        for item in items {
+            if item.kind == "group" {
+                out.push(item.path.clone());
+            }
+            rows(&item.children, out);
+        }
+    }
+    let mut paths = Vec::new();
+    rows(&catalog.sidebar(), &mut paths);
+    let cut = format!("categories/{} 2", "n".repeat(MAX_FILTER_NAME_BYTES - 2));
+    let long_path = format!("categories/{long}");
+    let cases = [
+        ("categories/Twin", "A"),
+        ("categories/Twin 3", "B"),
+        ("categories/Twin 3/In", "a"),
+        ("categories/Twin 3/In 2", "x"),
+        ("categories/Twin 2", "C"),
+        ("categories/Letter 2", "D"),
+        (long_path.as_str(), "E"),
+        (cut.as_str(), "F"),
+        ("languages/latin 2", "G"),
+    ];
+    assert_eq!(paths, cases.iter().map(|(p, _)| path(p)).collect::<Vec<_>>());
+    for (p, glyph) in cases {
+        assert_eq!(catalog.members(&catalog.resolve(&path(p)).unwrap()), vec![glyph], "{p}");
+    }
+    assert!(catalog.members(&catalog.resolve(&path("languages/latin")).unwrap()).len() > 1, "the script keeps its path");
+}
+
+#[test]
 fn the_filter_tree_is_edited_by_path() {
     let mut items = filters();
     assert!(add_filter(&mut items, &[], Filter::Folder { name: "List".into(), children: vec![] }).is_err(), "names are unique");
@@ -626,7 +677,7 @@ fn component_rules_read_the_shown_masters_layer() {
         let mut d = font.glyph_mut("D").unwrap();
         let mut dict = glyphcraft_plist::Dict::new();
         dict.insert("type", glyphcraft_plist::Value::String("Corner".into()));
-        d.layers[0].info.hints.push(glyphcraft_model::Hint { family: glyphcraft_model::Family::Glyphs, value: glyphcraft_plist::Value::Dict(dict) });
+        d.layers[0].info.hints.push(glyphcraft_model::Hint::new(glyphcraft_model::Family::Glyphs, glyphcraft_plist::Value::Dict(dict)));
     }
     {
         let mut e = font.glyph_mut("E").unwrap();
@@ -668,7 +719,7 @@ fn hint_rules_read_the_shown_masters_layer() {
         for (k, v) in pairs {
             d.insert(*k, v.clone());
         }
-        glyphcraft_model::Hint { family: glyphcraft_model::Family::Glyphs, value: P::Dict(d) }
+        glyphcraft_model::Hint::new(glyphcraft_model::Family::Glyphs, P::Dict(d))
     };
     let s = |t: &str| P::String(t.into());
     let node = s("{0, 0}");
@@ -708,7 +759,7 @@ fn master_compatible_and_special_layer_rules_and_the_incompatible_masters_filter
         let mut e = font.glyph_mut("E").unwrap();
         let mut brace = Layer::new("m01", 600.0);
         brace.id = "brace".into();
-        brace.info.attrs.coordinates.push(Some(400.0));
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(400.0)]);
         e.layers.push(brace);
     }
     let special = with_rules(&font, &data, None, one("hasSpecialLayers", "is", json!(true)));

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use glyphcraft_model::corner::{CornerHint, CornerTarget, corner_hint};
-use glyphcraft_model::{Alignment, Anchor, Axis, Component, Glyph, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Axis, Component, Glyph, Layer, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::unlike;
@@ -16,12 +16,12 @@ fn font(count: usize) -> Session {
     let mut s = Session::with_document();
     s.execute("path.addRectangle", &json!({"glyph": "n", "x": 50, "y": 0, "width": 100, "height": 500})).unwrap();
     s.edit("masters", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let first = font.default_master()?.clone();
         let masters = Arc::make_mut(&mut font.masters);
         for nth in 1..=count {
             let mut master = first.clone();
-            (master.id, master.name, master.location) = (format!("m{nth:02}"), format!("Master {nth}"), vec![100.0 * nth as f64]);
+            (master.id, master.name, master.location) = (format!("m{nth:02}"), format!("Master {nth}"), PerAxis::as_read(vec![100.0 * nth as f64]));
             if nth == 1 { masters[0] = master } else { masters.push(master) }
         }
         let mut glyph = font.glyph_mut("n")?;
@@ -748,6 +748,53 @@ fn only_what_the_step_did_is_put_back() {
     assert_eq!((&reply["skipped"][0]["layer"], &reply["skipped"][0]["why"]), (&json!("m02"), &json!("unsure")), "{reply}");
     assert_eq!(reply["matched"], json!([{"glyph": "n", "layer": "m02"}]), "{reply}");
     assert!(now.layers[1].shapes.len() == 4 && now.layers[1].shapes != bold, "{:?}", now.layers[1].shapes);
+}
+
+/// A master that is put back keeps a stem hint and a link on the nodes they are on, though the step had taken those away.
+#[test]
+fn a_master_that_is_put_back_keeps_what_names_its_nodes() {
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_model::guide_data::{Link, links, set_links};
+    let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
+        let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
+    };
+    let mut s = font(2);
+    let regular = bars(&[[60.0, 620.0, 480.0, 80.0], [60.0, 0.0, 480.0, 80.0], [460.0, 0.0, 80.0, 700.0], [60.0, 0.0, 80.0, 700.0]]);
+    let bold = bars(&[[130.0, 530.0, 1060.0, 170.0], [130.0, 0.0, 1060.0, 170.0], [910.0, 0.0, 370.0, 700.0], [30.0, 0.0, 370.0, 700.0]]);
+    // The inner corners of the first bar, which lie within the others.
+    let ends = [NodeRef::new(0, 0), NodeRef::new(0, 1)];
+    each(&mut s, |nth, layer| {
+        layer.shapes = [&regular, &bold][nth].clone();
+        set_ps_hints(layer, &[PsHint::stem(true, Edge::Node(ends[0]), Edge::Node(ends[1]))]).unwrap();
+    });
+    s.edit("guide", |font| {
+        let mut guide = glyphcraft_model::Guide { x: 130.0, y: 530.0, ..Default::default() };
+        set_links(&mut guide, &[Link::global("n", 0, 0)]).unwrap();
+        Arc::make_mut(&mut font.masters)[1].guides.push(guide);
+        Ok(())
+    })
+    .unwrap();
+    let on = |s: &Session| -> Vec<(f64, f64)> {
+        let (glyph, font) = (n(s), s.font().unwrap());
+        let at = |shape: usize, node: usize| match &glyph.layers[1].shapes[shape] {
+            Shape::Path(path) => (path.nodes[node].x, path.nodes[node].y),
+            other => panic!("{other:?}"),
+        };
+        let hints = ps_hints(&glyph.layers[1]).unwrap();
+        let edges = hints.iter().flat_map(|(_, hint)| [Some(hint.origin), hint.other]).flatten();
+        let mut out: Vec<(f64, f64)> = edges.map(|edge| if let Edge::Node(r) = edge { at(r.path, r.node) } else { panic!("{edge:?}") }).collect();
+        out.extend(font.masters[1].guides.iter().flat_map(links).map(|link| at(link.shape, link.node)));
+        out
+    };
+    let before = on(&s);
+    assert_eq!(before, [(130.0, 530.0), (1190.0, 530.0), (130.0, 530.0)]);
+    let own = json!({"glyph": "n", "layer": "m01"});
+    let steps = json!([{"command": "path.reverseContours", "params": own}, {"command": "path.removeOverlap", "params": own}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
+    assert_eq!(reply["skipped"][0]["why"], "unsure", "{reply}");
+    assert_eq!(n(&s).layers[1].shapes.len(), 4);
+    assert_eq!(on(&s), before);
 }
 
 /// Nodes that no longer pair up are not spoken of when a later step of the same batch took the paths away.

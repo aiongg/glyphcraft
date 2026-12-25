@@ -2,6 +2,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -24,14 +25,14 @@ fn glyph(name: &str, thin: Vec<Shape>, black: Vec<Shape>) -> Glyph {
 
 fn font(glyphs: Vec<Glyph>) -> Font {
     let mut f = Font::new("Marks");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(
         [("thin", 100.0), ("black", 900.0)]
             .iter()
-            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: vec![*w], ..Master::default() })
+            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![*w]), ..Master::default() })
             .collect(),
     );
-    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() }]);
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
     f
 }
@@ -65,8 +66,16 @@ fn badges_colours_the_unicode_mark_and_the_note_of_each_cell() {
     let mut kanji = glyph("uni5B57", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]);
     kanji.unicodes = vec![0x5B57];
     let mut noted = glyph("c", vec![rect(40.0, 100.0)], vec![rect(40.0, 300.0)]);
-    noted.layers[0].info.annotations =
-        vec![Annotation { kind: "Text".into(), x: 0.0, y: 0.0, angle: 0.0, text: Some("x".into()), width: 0.0, extra: Default::default() }];
+    noted.layers[0].info.annotations = vec![Annotation {
+        id: Default::default(),
+        kind: "Text".into(),
+        x: 0.0,
+        y: 0.0,
+        angle: 0.0,
+        text: Some("x".into()),
+        width: 0.0,
+        extra: Default::default(),
+    }];
     noted.layers[0].info.color = Some(ColorLabel::Rgba([1.0, 0.0, 0.5, 1.0]));
     let mut lonely = glyph("d", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]);
     lonely.layers.truncate(1);

@@ -5,12 +5,21 @@
 //! | `dialog.interpolateFonts` | `font.interpolateFonts`: two open fonts of one master and the percentage between them |
 //! | `dialog.generateInstances` | `file.generateInstances`: the static instances, whether their documents open, and a folder to save them in |
 
+use std::sync::Arc;
+
 use glyphcraft_engine::Session;
+use glyphcraft_engine::font_changes::FontChange;
+use glyphcraft_engine::fontinfo::Scope;
+use glyphcraft_engine::model::Font;
 use serde_json::{Map, Value, json};
 
 use super::super::fields::{Field, Kind, MAX_CHOICES, Names};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::{OpenFonts, no_link};
+use crate::app::GlyphCraftApp;
+use crate::app::about::About;
+use crate::app::carry::moves_rows;
+use crate::shell::font_info_rows::place_after;
 
 /// The percentage the command takes, either side of 0.
 const MAX_AMOUNT: f64 = 100_000.0;
@@ -38,14 +47,13 @@ fn single_master_fonts(session: &Session) -> OpenFonts {
 }
 
 fn blend_fields(session: &Session) -> Vec<Field> {
-    let fonts = single_master_fonts(session);
-    let (choices, labels) = (&fonts.choices, &fonts.labels);
+    let OpenFonts { choices, labels } = &single_master_fonts(session);
     let font = |key: &str, label: &str, at: usize, doc: &str| Field {
         key: key.into(),
         label: label.into(),
         default: choices.get(at).or(choices.first()).map_or(Value::Null, |c| json!(c)),
         kind: Kind::Choice { choices: choices.clone(), labels: labels.clone() },
-        doc: format!("{doc}{}", fonts.note()),
+        doc: doc.into(),
         group: None,
         blocks_ok: false,
         same_as: None,
@@ -66,9 +74,8 @@ fn blend_fields(session: &Session) -> Vec<Field> {
 }
 
 fn blend_given(session: &Session, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
-    let fonts = single_master_fonts(session);
-    if fonts.choices.len() < 2 {
-        return Err(format!("Interpolate Fonts: open two fonts with one master each{}", fonts.note()));
+    if single_master_fonts(session).choices.len() < 2 {
+        return Err("Interpolate Fonts: open two fonts with one master each".into());
     }
     Ok(given.clone())
 }
@@ -78,8 +85,7 @@ fn blend_params(values: &Map<String, Value>) -> Map<String, Value> {
 }
 
 /// The static instances as (index, label).
-fn statics(session: &Session) -> Vec<(String, String, bool)> {
-    let Ok(font) = session.font() else { return Vec::new() };
+fn statics(font: &Font) -> Vec<(String, String, bool)> {
     font.instances
         .iter()
         .enumerate()
@@ -89,32 +95,62 @@ fn statics(session: &Session) -> Vec<(String, String, bool)> {
         .collect()
 }
 
-fn generate_fields(session: &Session) -> Vec<Field> {
-    let list = statics(session);
+/// The field with the instances of a font.
+const INSTANCES: &str = "instances";
+
+fn instances_field(font: &Font) -> Field {
+    let list = statics(font);
     let active: Vec<&String> = list.iter().filter(|(_, _, active)| *active).map(|(at, _, _)| at).collect();
-    vec![
-        Field {
-            key: "instances".into(),
-            label: "Instances".into(),
-            default: json!(active),
-            kind: Kind::Multi {
-                choices: list.iter().map(|(at, _, _)| at.clone()).collect(),
-                labels: list.iter().map(|(_, name, _)| name.clone()).collect(),
-            },
-            doc: "The static instances to make documents of".into(),
-            group: None,
-            blocks_ok: false,
-            same_as: None,
-            names: Names::CHOICES,
+    Field {
+        key: INSTANCES.into(),
+        label: "Instances".into(),
+        default: json!(active),
+        kind: Kind::Multi {
+            choices: list.iter().map(|(at, _, _)| at.clone()).collect(),
+            labels: list.iter().map(|(_, name, _)| name.clone()).collect(),
         },
+        doc: "The static instances to make documents of".into(),
+        group: None,
+        blocks_ok: false,
+        same_as: None,
+        names: Names::CHOICES,
+    }
+}
+
+/// Generate Instances names the instances by their places in the list of the font it is about, so its list and what is ticked
+/// in it go along when that font changes. An instance that is new is not ticked.
+pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
+    if !moves_rows(change) || Arc::ptr_eq(&change.before.instances, &change.after.instances) {
+        return;
+    }
+    let Some(dialog) = app.dialogs.open.as_mut().filter(|dialog| dialog.command == GENERATE_INSTANCES.command) else { return };
+    if dialog.about.as_ref().and_then(About::font) != Some(change.document) {
+        return;
+    }
+    let ticked = dialog.values.get(INSTANCES).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    let places: Vec<usize> = ticked.filter_map(|at| at.parse().ok()).filter_map(|at| place_after(change, Scope::Instance, at)).collect();
+    let field = instances_field(&change.after);
+    if let Kind::Multi { choices, .. } = &field.kind {
+        let ticked: Vec<&String> = choices.iter().filter(|at| at.parse::<usize>().is_ok_and(|at| places.contains(&at))).collect();
+        dialog.values.insert(INSTANCES.into(), json!(ticked));
+    }
+    if let Some(shown) = dialog.fields.iter_mut().find(|shown| shown.key == INSTANCES) {
+        *shown = field;
+    }
+    dialog.revision += 1;
+}
+
+fn generate_fields(session: &Session) -> Vec<Field> {
+    let instances = session.font().map(instances_field);
+    let more = [
         Field::bool("open", "Open the Documents", true, "Open each new document; the last one becomes active"),
         Field::folder("destination", "Save In", "Also save each document into this folder; empty saves nothing"),
-    ]
+    ];
+    instances.into_iter().chain(more).collect()
 }
 
 fn generate_given(session: &Session, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
-    session.font().map_err(|e| e.to_string())?;
-    if statics(session).is_empty() {
+    if statics(session.font().map_err(|e| e.to_string())?).is_empty() {
         return Err("Generate Instances: the font has no static instance".into());
     }
     Ok(given.clone())
@@ -122,12 +158,12 @@ fn generate_given(session: &Session, given: &Map<String, Value>) -> Result<Map<S
 
 fn generate_params(values: &Map<String, Value>) -> Map<String, Value> {
     let picked: Vec<u64> = values
-        .get("instances")
+        .get(INSTANCES)
         .and_then(Value::as_array)
         .map(|list| list.iter().filter_map(Value::as_str).filter_map(|s| s.parse().ok()).collect())
         .unwrap_or_default();
     let mut m = Map::new();
-    m.insert("instances".into(), json!(picked));
+    m.insert(INSTANCES.into(), json!(picked));
     m.insert("open".into(), json!(values.get("open").and_then(Value::as_bool).unwrap_or(true)));
     if let Some(folder) = values.get("destination").and_then(Value::as_str).map(str::trim).filter(|f| !f.is_empty()) {
         m.insert("destination".into(), json!(folder));
@@ -143,10 +179,10 @@ mod tests {
         fields.into_iter().map(|f| (f.key, f.default)).collect()
     }
 
-    /// A font the command would take for another, of the same title, is no choice; saved ones are told apart by path.
+    /// Fonts of one title are all offered, with labels that differ, and each choice is the font it says, also when one was
+    /// never saved or has the title of another.
     #[test]
     fn fonts_of_one_title_are_not_confused() {
-        use glyphcraft_engine::model::Font;
         let mut s = Session::new();
         s.add_document(Font::new("One"), Some("/fonts/a/Sans.glyphs".into())).unwrap();
         s.add_document(Font::new("Two"), Some("/fonts/b/Sans.glyphs".into())).unwrap();
@@ -154,17 +190,11 @@ mod tests {
         let untitled = s.doc().unwrap().title.clone();
         s.add_document(Font::new("Four"), Some(format!("/fonts/{untitled}.glyphs").into())).unwrap();
         let fonts = single_master_fonts(&s);
-        assert_eq!(fonts.choices.len(), 4, "{fonts:?}");
-        assert_eq!(fonts.labels[..2], fonts.choices[..2], "told apart by path");
-        assert!(!fonts.left_out);
-
-        let mut s = Session::new();
-        s.add_document(Font::new("Five"), Some(format!("/fonts/{untitled}.glyphs").into())).unwrap();
-        s.add_document(Font::new("Six"), None).unwrap();
-        assert_eq!(s.doc().unwrap().title, untitled);
-        let fonts = single_master_fonts(&s);
-        assert_eq!((fonts.choices.len(), fonts.left_out), (1, true), "the title names the first font: {fonts:?}");
-        assert!(blend_given(&s, &Map::new()).is_err_and(|e| e.contains("save it")));
+        assert_eq!(fonts.labels.iter().collect::<std::collections::HashSet<_>>().len(), 4, "{fonts:?}");
+        assert_eq!(fonts.labels[..2], ["/fonts/a/Sans.glyphs", "/fonts/b/Sans.glyphs"]);
+        for (choice, doc) in fonts.choices.iter().zip(s.documents()) {
+            assert_eq!(glyphcraft_engine::doc_ref::find(&s, &json!(choice)), Ok(doc.id), "{fonts:?}");
+        }
     }
 
     /// Each dialog opens on parameters its command takes.
@@ -172,7 +202,7 @@ mod tests {
     fn the_defaults_run_the_command() {
         let mut s = Session::with_document();
         assert!(blend_given(&s, &Map::new()).is_err(), "one font is not enough");
-        assert!(generate_given(&s, &Map::new()).is_ok() != statics(&s).is_empty());
+        assert!(generate_given(&s, &Map::new()).is_ok() != statics(s.font().unwrap()).is_empty());
         s.execute("font.instance.add", &json!({"styleName": "One"})).unwrap();
         s.execute("font.instance.add", &json!({"styleName": "Two"})).unwrap();
         s.execute("font.instance.setActive", &json!({"instances": ["Two"], "active": false})).unwrap();

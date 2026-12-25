@@ -21,7 +21,7 @@ use glyphcraft_model::smart::{component_anchors, pole_layers};
 use glyphcraft_model::{Component, Font, Glyph, Hint, Layer, LayerSide, MAX_PART_PROPERTIES, PartProperty, Path, Shape, SmartValue, Transform};
 use serde::Serialize;
 
-use crate::align::{AlignMode, aligned_components, placed_anchor_name};
+use crate::align::{AlignMode, aligned_components_with, placed_anchor_name};
 use crate::propagate::{base_layer, effective_anchors_with};
 
 /// Most components before the described one whose anchors the anchor menu reads.
@@ -357,7 +357,7 @@ pub fn component_box(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: 
     if picked.is_empty() {
         return None;
     }
-    let aligned: HashMap<usize, AlignMode> = aligned_components(font, layer).into_iter().collect();
+    let aligned: HashMap<usize, AlignMode> = aligned_components_with(font, data, glyph, layer).into_iter().collect();
     let free = |i: usize, c: &Component| match (c.info.locked, aligned.get(&i)) {
         (true, _) | (false, Some(AlignMode::Full)) => (false, false),
         (false, Some(AlignMode::Horizontal)) => (false, true),

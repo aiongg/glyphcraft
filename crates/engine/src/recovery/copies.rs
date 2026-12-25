@@ -494,7 +494,8 @@ impl RecoveryHost for Copies {
 
     fn adopt(&mut self, document: u64, key: &str) {
         if let Some(entry) = self.entry(key) {
-            self.store.adopt(document, &entry);
+            // Where another run has it, the document gets a copy of its own.
+            let _ = self.store.adopt(document, &entry);
         }
     }
 

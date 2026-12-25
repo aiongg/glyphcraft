@@ -123,6 +123,8 @@ pub struct AttachmentMark {
 /// longer a crossing) has no mark. A corner on an extra node is marked on the outline of the two
 /// paths with their overlap removed, where it is drawn; its host is the first of the two.
 pub fn marks(font: &Font, layer: &Layer, wanted: impl Fn(AttachmentKind) -> bool) -> Vec<AttachmentMark> {
+    // Fitting gives the paths as the outline has them, so they are compared with those.
+    let layer = &*layer.resolved();
     let mut out = Vec::new();
     let extra = if wanted(AttachmentKind::Corner) { extra_corners(font, layer) } else { Vec::new() };
     for (i, hint) in layer.info.hints.iter().enumerate() {

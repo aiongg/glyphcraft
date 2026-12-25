@@ -438,13 +438,21 @@ fn write_rules(
     let kerns = kern::finalize_kerning(pairs, vertical, &code, &char_map, marks, req.tags, &req.limits, budget, &mut skipped, &axes)?;
     if skipped.ambiguous_direction > 0 {
         warnings.push(format!(
-            "{} kerning rules were left out: their glyphs mix left-to-right and right-to-left characters",
-            skipped.ambiguous_direction
+            "{} kerning {rules} mix left-to-right and right-to-left characters",
+            skipped.ambiguous_direction,
+            rules = glyphcraft_model::noun(skipped.ambiguous_direction, "rule was left out: its glyphs", "rules were left out: their glyphs")
         ));
     }
     if skipped.mixed_direction > 0 {
-        warnings
-            .push(format!("{} parts of kerning rules were left out: their sides belong to scripts of opposite directions", skipped.mixed_direction));
+        warnings.push(format!(
+            "{} {parts} belong to scripts of opposite directions",
+            skipped.mixed_direction,
+            parts = glyphcraft_model::noun(
+                skipped.mixed_direction,
+                "part of a kerning rule was left out: its sides",
+                "parts of kerning rules were left out: their sides"
+            )
+        ));
     }
     Ok(kerns)
 }

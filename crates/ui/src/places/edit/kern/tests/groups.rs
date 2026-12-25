@@ -2,10 +2,11 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use egui::{PointerButton, Rect, pos2};
+use glyphcraft_model::{Component, Shape};
 use serde_json::json;
 
 use super::{group_of, kern, run, started, turned};
-use crate::places::testing::{drag, enter, font, found, hover, key, press, steps, type_into, written};
+use crate::places::testing::{drag, enter, font, found, hover, key, press, said, steps, type_into, written};
 use crate::testing::TestApp;
 
 /// n and h share their right side, and H has a group of its own; both groups are kerned with o. The tab shows the right
@@ -97,6 +98,27 @@ fn a_search_finds_a_group_by_any_of_its_glyphs() {
     enter(&mut t, "Find group or glyph", "n");
     assert!(left_of(&mut t, edge, "No Group").is_empty());
     assert_eq!(left_of(&mut t, edge, "h").len(), 1, "the row of the group n names its other glyph");
+}
+
+/// The group n goes by its glyph n. Under a name that no glyph of it has it goes by the first, h, and the row shows that
+/// name, cut to a third of the row, and the search finds it.
+#[test]
+fn a_row_shows_the_name_of_a_group_only_where_it_is_not_that_of_the_glyph_it_goes_by() {
+    let mut t = grouped();
+    let edge = edge(&mut t);
+    let row = left_of(&mut t, edge, "h")[0];
+    assert_eq!(written(&t, row), ["2"]);
+    let name = "round_lc.with_a_name_that_no_row_has_room_for";
+    for to in ["n.2", name] {
+        let from = group_of(&t, "n").unwrap();
+        run(&mut t, "kerning.renameGroup", json!({"side": "left", "from": from, "to": to, "scope": "font"}));
+        let row = left_of(&mut t, edge, &format!("{to}  n"))[0];
+        let said = t.frames.texts().iter().find(|run| row.contains(run.rect.center()) && run.text == to).unwrap();
+        assert!(said.rect.width() <= row.width() / 3.0 + 0.5, "{to}: {:?} in {row:?}", said.rect);
+        assert!(written(&t, row).contains(&"2".to_string()), "{to}");
+    }
+    enter(&mut t, "Find group or glyph", "round");
+    assert_eq!((left_of(&mut t, edge, &format!("{name}  n")).len(), left_of(&mut t, edge, "H").len()), (1, 1), "H stands under the list only");
 }
 
 /// Esc closes the view, and the canvas is there again.
@@ -196,7 +218,8 @@ fn two_groups_are_joined_with_the_value_that_was_chosen() {
     assert_eq!(steps(&t), before + 1);
 }
 
-/// All four glyphs are rectangles, so the lower case ones have the same left side. o is left out of the group.
+/// All four glyphs are rectangles, so the lower case ones are alike on both sides. o is left out of the group on the left,
+/// and none is made on the right. What is left out of one side stays so while the other one shows.
 #[test]
 fn of_the_groups_from_shapes_one_takes_a_part() {
     let mut t = started(font(), "n", "o");
@@ -206,6 +229,8 @@ fn of_the_groups_from_shapes_one_takes_a_part() {
     assert!(reads(&t, "3 glyphs"));
     let before = steps(&t);
     answer(&mut t, "o");
+    answer(&mut t, "Right side");
+    answer(&mut t, "Create Group");
     assert!(reads(&t, "2 glyphs"));
     answer(&mut t, "Create 1 Group");
     let left = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.left.clone();
@@ -213,16 +238,75 @@ fn of_the_groups_from_shapes_one_takes_a_part() {
     assert_eq!((left(&t, "n"), steps(&t)), (left(&t, "h"), before + 1));
 }
 
+/// The Cyrillic о is the Latin one as a component. The groups of both sides are made at once, as one undo step.
+#[test]
+fn groups_from_shapes_take_a_copy_along_with_its_letter_on_both_sides() {
+    let mut s = font();
+    s.edit("a copy", |font| {
+        font.add_glyph("o-cy", vec![0x43E], 490.0)?;
+        for layer in &mut font.glyph_mut("o-cy")?.layers {
+            layer.shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut t = started(s, "n", "o");
+    let before = steps(&t);
+    key(&mut t, "G", json!({}));
+    press(&mut t, "Groups from Shapes…");
+    t.frames(4);
+    assert!(reads(&t, "4 glyphs"));
+    answer(&mut t, "Create 2 Groups");
+    let groups = |name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.clone();
+    let [letter, copy] = ["o", "o-cy"].map(groups);
+    assert!(letter.left.is_some() && letter.right.is_some());
+    assert_eq!((copy.left, copy.right), (letter.left, letter.right));
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// ø is made of o and a stroke. It is no accented form of o that goes along with it, and is compared as other letters are.
+#[test]
+fn groups_from_shapes_compare_a_letter_made_of_another_one_and_a_stroke() {
+    let mut s = font();
+    s.edit("a letter", |font| {
+        font.add_glyph("oslash", vec![0xF8], 490.0)?;
+        Ok(())
+    })
+    .unwrap();
+    s.execute("path.addRectangle", &json!({"glyph": "oslash", "x": 30, "y": 225, "width": 440, "height": 50})).unwrap();
+    s.edit("its o", |font| {
+        let mut glyph = font.glyph_mut("oslash")?;
+        let mut shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
+        shapes.extend(glyph.layers.iter().flat_map(|layer| layer.shapes.clone()));
+        for layer in &mut glyph.layers {
+            layer.shapes = shapes.clone();
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut t = started(s, "n", "o");
+    key(&mut t, "G", json!({}));
+    press(&mut t, "Groups from Shapes…");
+    t.frames(4);
+    assert!(reads(&t, "4 glyphs"));
+    answer(&mut t, "Create 2 Groups");
+    let groups = |name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.clone();
+    let [letter, struck] = ["o", "oslash"].map(groups);
+    assert!(letter.left.is_some() && letter.right.is_some());
+    assert_eq!((struck.left, struck.right), (letter.left, letter.right));
+}
+
 /// All glyphs are boxes that begin at the same place, so each script has one group on the left. beh joins the next letter
-/// there at the beginning of a word, so that form is in none; the forms that end a word are free there.
+/// there at the beginning of a word, so that form is in none; the forms that end a word are free there. On the right those
+/// are joined, and have a group beside the one of the free letters.
 #[test]
 fn groups_from_shapes_offer_hebrew_and_arabic_with_the_forms_that_are_free_there() {
     let mut t = turned("n", "o");
     key(&mut t, "G", json!({}));
     press(&mut t, "Groups from Shapes…");
     t.frames(4);
-    assert!(reads(&t, "11 glyphs"));
-    answer(&mut t, "Create 3 Groups");
+    assert!(reads(&t, "12 glyphs"));
+    answer(&mut t, "Create 7 Groups");
     let left = |name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.left.clone();
     let scripts =
         [vec!["n", "o"], vec!["alef-hb", "dalet-hb", "resh-hb"], vec!["alef-ar", "beh-ar", "reh-ar", "reh-ar.fina", "waw-ar", "waw-ar.fina"]];
@@ -233,6 +317,16 @@ fn groups_from_shapes_offer_hebrew_and_arabic_with_the_forms_that_are_free_there
     });
     assert!(groups[0] != groups[1] && groups[1] != groups[2] && groups[0] != groups[2], "{groups:?}");
     assert_eq!((left("beh-ar.init"), left("one")), (None, None));
+}
+
+/// The large view covers the canvas: a view of a glyph is refused with that reason, and Zoom In is for the large view.
+#[test]
+fn a_view_of_a_glyph_is_refused_under_the_large_view() {
+    let mut t = grouped();
+    large(&mut t, "Pairs");
+    let why = t.error("engine.execute", json!({"command": "view.setZoom", "params": {"size": 500}}));
+    assert!(why.contains("large view"), "{why}");
+    run(&mut t, "view.zoomIn", json!({}));
 }
 
 /// h gets a foot at its right side, by which it differs from n. A press on it selects it for the bottom row.
@@ -269,6 +363,57 @@ fn delete_takes_the_selected_glyph_out_of_the_group_and_leaves_the_pair_on_the_c
     key(&mut t, "Delete", json!({}));
     assert_eq!((group_of(&t, "h"), group_of(&t, "n")), (None, Some("n".to_string())));
     assert_eq!(kern(&t, "n", "o", 0), Some(-30.0));
+}
+
+/// n shares its group with h. The popover names that group, which shows in the list, and takes another glyph.
+#[test]
+fn new_group_opens_the_group_of_a_glyph_that_has_one_and_changes_nothing() {
+    let mut t = grouped();
+    let before = steps(&t);
+    press(&mut t, "New Group");
+    let mut take = |name: &str| {
+        t.ok("ui.text", json!({ "text": name }));
+        t.frames(2);
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+        (["n", "h", "o"].map(|name| group_of(&t, name)), steps(&t) - before, reads(&t, "n, Group n"))
+    };
+    let n = Some("n".to_string());
+    assert_eq!(take("n"), ([n.clone(), n.clone(), None], 0, true));
+    assert_eq!(take("o"), ([n.clone(), n, Some("o".to_string())], 1, false));
+}
+
+/// Of the accented forms of o one is in no group and one in the group of H. A new group with o takes the first along, and the
+/// window names the other one. It names none that is in the group o goes to.
+#[test]
+fn an_accented_form_in_another_group_stays_there_and_the_window_names_it() {
+    for (to, form, message) in [("New Group", "o", Some("Still in other groups: odieresis")), ("Add Glyph to Group", "H", None)] {
+        let mut s = font();
+        s.edit("accented forms", |font| {
+            for (name, code) in [("oacute", 0xF3), ("odieresis", 0xF6)] {
+                font.add_glyph(name, vec![code], 490.0)?;
+                for layer in &mut font.glyph_mut(name)?.layers {
+                    layer.shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        let mut t = started(s, "n", "o");
+        run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["H", "odieresis"], "group": "H"}));
+        key(&mut t, "G", json!({}));
+        press(&mut t, "Right side");
+        let before = steps(&t);
+        press(&mut t, to);
+        t.ok("ui.text", json!({ "text": "o" }));
+        t.frames(2);
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+        let groups = ["o", "oacute", "odieresis"].map(|name| group_of(&t, name).unwrap_or_default());
+        assert_eq!((groups, steps(&t)), ([form.to_string(), form.to_string(), "H".to_string()], before + 1), "{to}");
+        let told = said(&mut t);
+        assert_eq!(told.as_str().filter(|told| told.starts_with("Still in")), message, "{to}: {told}");
+    }
 }
 
 #[test]

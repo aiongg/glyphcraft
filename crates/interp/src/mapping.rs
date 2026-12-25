@@ -113,7 +113,7 @@ pub fn convert(designspace: &Designspace, axis: usize, value: f64, from: Space) 
         return Err(InterpError::BadNumber { what: format!("the value {value}") });
     }
     Ok(match from {
-        Space::Internal => info.map.to_user(value),
+        Space::Internal => info.to_external(value),
         Space::External => info.map.to_design(value),
     })
 }

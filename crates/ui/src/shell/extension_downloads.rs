@@ -73,7 +73,7 @@ struct Inbox {
     done: Vec<Done>,
     /// HTTPS indexes downloaded this session, by location.
     fetched: BTreeMap<String, Vec<u8>>,
-    /// HTTPS indexes whose download failed since the last Reload; not tried again until then.
+    /// HTTPS indexes whose download failed; not tried again until Reload or a change of the index list.
     failed: BTreeSet<String>,
 }
 
@@ -131,7 +131,16 @@ fn problem(app: &mut GlyphCraftApp, text: String) {
     app.status = text.clone();
     let view = &mut app.view.extensions.manager;
     view.problem = Some(text);
+    view.reading_failed = false;
     view.touch();
+}
+
+/// Takes the last problem away: what it was about is being tried again, or is no longer asked for.
+fn clear_problem(app: &mut GlyphCraftApp) {
+    let view = &mut app.view.extensions.manager;
+    if view.problem.take().is_some() {
+        view.touch();
+    }
 }
 
 /// The parameters of `pluginManager.reloadIndexes` with the HTTPS indexes downloaded so far, by position in the
@@ -146,6 +155,11 @@ pub fn reload_params(app: &mut GlyphCraftApp) -> Value {
             .map(|s| i.fetched.get(&s.location).map_or(Value::Null, |b| json!(base64::engine::general_purpose::STANDARD.encode(b))))
             .collect()
     });
+    if app.view.extensions.manager.seen_sources.as_ref().is_some_and(|seen| *seen != text) {
+        // Another list: what failed is tried again with it.
+        clear_problem(app);
+        app.view.extensions.downloads.with(|i| i.failed.clear());
+    }
     app.view.extensions.manager.seen_sources = Some(text);
     json!({ "fetched": fetched })
 }
@@ -184,11 +198,17 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, params: &Value, reply: &Valu
             (source, entries, error)
         })
         .collect();
+    // Reload, and not the reading that follows a download: the person asks for everything to be tried again.
+    if params.get("fetched").is_none() || view.reading_failed {
+        view.problem = None;
+        view.reading_failed = false;
+    }
     view.invalidate();
     view.touch();
     if let Some(f) = reply.get("failed").and_then(Value::as_array).and_then(|f| f.first()) {
         let text = |key: &str| f.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         problem(app, format!("{}: {}", text("id"), text("error")));
+        app.view.extensions.manager.reading_failed = true;
     }
     // A list given in the parameters is not the user's: its indexes are not downloaded.
     if params.get("indexes").is_some() {
@@ -219,13 +239,19 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, params: &Value, reply: &Valu
         .take(MAX_UPDATES)
         .collect();
     for (id, version) in network {
-        install_entry(app, &id, Some(&version));
+        start_install(app, &id, Some(&version));
     }
 }
 
 /// Installs the entry `id` (in `version`, else the first listed): at once when its file is local, else after
 /// downloading it. A module that is off stays off.
 pub fn install_entry(app: &mut GlyphCraftApp, id: &str, version: Option<&str>) {
+    clear_problem(app);
+    start_install(app, id, version);
+}
+
+/// [`install_entry`] as an automatic update does it, which leaves the last problem to be read.
+fn start_install(app: &mut GlyphCraftApp, id: &str, version: Option<&str>) {
     let found = app.session.extensions().indexes.iter().find_map(|l| l.index.find(id, version).map(|e| (e.clone(), l.source.clone())));
     let Some((entry, index)) = found else {
         problem(app, format!("no extension index offers {id:?}"));
@@ -475,6 +501,13 @@ mod tests {
         install_entry(&mut app, "tighten", None);
         assert!(app.view.extensions.manager.problem.as_deref().unwrap_or_default().contains("cannot download"));
         assert!(!app.view.extensions.manager.problem.as_deref().unwrap_or_default().contains("secret"));
+        // A problem stays until what it was about is tried again.
+        app.view.extensions.downloads.fetch = Some(fake_fetch);
+        install_entry(&mut app, "tighten", None);
+        assert_eq!(app.view.extensions.manager.problem, None, "installing again");
+        app.view.extensions.manager.problem = Some("cannot reach an index".into());
+        app.run_now(Msg::run("pluginManager.reloadIndexes", json!({})), false).unwrap();
+        assert_eq!(app.view.extensions.manager.problem, None, "Reload");
         let _ = std::fs::remove_dir_all(&data);
     }
 }

@@ -82,7 +82,7 @@ craft::ui::words! {
         other: "glyphcraftFontInfo.other" = "Other Settings";
         notes: "glyphcraftFontInfo.notes" = "Notes";
         /// Shown without an open font.
-        no_font: "glyphcraftFontInfo.noFont" = "No font is open.";
+        no_font: "glyphcraftFontInfo.noFont" = "No font is open";
         /// Shown on a tab whose editor is not built yet.
         not_yet: "glyphcraftFontInfo.notYet" = "This tab is not available yet.";
         /// A parameter's check box.

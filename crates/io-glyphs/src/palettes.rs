@@ -81,12 +81,12 @@ pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
     });
     for (at, p) in font_level.chain(masters).filter(|(_, p)| p.name == PARAM && p.value.as_dict().is_some()) {
         if to_lists(&p.value).is_none() {
-            out.push(format!("{at}parameter `{PARAM}`: a dictionary whose colours format version {version} cannot list, written as read"));
+            out.push(format!("{at}parameter `{PARAM}`: a dictionary whose colors format version {version} cannot list, written as read"));
             continue;
         }
         let parts = dropped(&p.value);
         if !parts.is_empty() {
-            out.push(format!("{at}parameter `{PARAM}`: {} (format version {version} stores only the colours)", parts.join(", ")));
+            out.push(format!("{at}parameter `{PARAM}`: {} (format version {version} stores only the colors)", parts.join(", ")));
         }
     }
     out
@@ -121,7 +121,7 @@ fn dropped(v: &Value) -> Vec<String> {
     }
     let colour_names = top.get("names").and_then(Value::as_dict).map_or(0, |d| d.entries.len());
     if colour_names > 0 {
-        out.push(format!("colour names ({colour_names})"));
+        out.push(format!("color names ({colour_names})"));
     }
     let known = |k: &str| matches!(k, "name" | "backgroundStyle" | COLORS);
     let other_palette_keys = palettes.iter().filter_map(Value::as_dict).any(|d| d.entries.iter().any(|(k, _)| !known(k.as_str())));

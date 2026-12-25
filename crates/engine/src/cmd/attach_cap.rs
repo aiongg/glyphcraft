@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Cap Component",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node], [shape, node]], cap: name, matchLayers?: bool} attaches the cap glyph `cap` (its name starts with _cap.) to two neighbouring on-curve nodes of one path, given in either order: the stroke end between them is replaced by the cap's open path. It is stored on the first of the two in path order, unscaled, aligned left, Fit off. Two nodes on different paths, nodes that are not neighbours and an off-curve node are refused. A pair that already holds a cap gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the cap also goes onto the same two nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types; the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, caps: [hint index], replaced: bool, warning?: why the layer's caps cannot be fitted, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node], [shape, node]], cap: name, matchLayers?: bool} attaches the cap glyph `cap` (its name starts with _cap.) to two neighboring on-curve nodes of one path, given in either order: the stroke end between them is replaced by the cap's open path. It is stored on the first of the two in path order, unscaled, aligned left, Fit off. Two nodes on different paths, nodes that are not neighbors and an off-curve node are refused. A pair that already holds a cap gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the cap also goes onto the same two nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types; the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, caps: [hint index], replaced: bool, warning?: why the layer's caps cannot be fitted, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             add
         )
@@ -148,12 +148,23 @@ fn cap_target(p: &Params, layer: &glyphcraft_model::Layer, (sa, a): (usize, usiz
     let path = match layer.shapes.get(sa) {
         Some(Shape::Path(path)) => path,
         Some(_) => return Err(p.bad(format!("`points`: shape {sa} is not a path"))),
-        None => return Err(p.bad(format!("`points`: shape {sa} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+        None => {
+            return Err(p.bad(format!(
+                "`points`: shape {sa} does not resolve: the layer has {} {shapes}",
+                layer.shapes.len(),
+                shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+            )));
+        }
     };
     let len = path.nodes.len();
     for n in [a, b] {
         match path.nodes.get(n) {
-            None => return Err(p.bad(format!("`points`: [{sa}, {n}] does not resolve: path {sa} has {len} nodes"))),
+            None => {
+                return Err(p.bad(format!(
+                    "`points`: [{sa}, {n}] does not resolve: path {sa} has {len} {nodes}",
+                    nodes = glyphcraft_model::noun(len, "node", "nodes")
+                )));
+            }
             Some(node) if !node.on_curve() => return Err(p.bad(format!("`points`: [{sa}, {n}] is an off-curve node; a cap sits on on-curve nodes"))),
             Some(_) => {}
         }
@@ -164,9 +175,7 @@ fn cap_target(p: &Params, layer: &glyphcraft_model::Layer, (sa, a): (usize, usiz
     } else if next(b) == Some(a) {
         b
     } else {
-        return Err(
-            p.bad(format!("`points`: nodes {a} and {b} of path {sa} are not neighbours; a cap sits on the two nodes of one straight segment"))
-        );
+        return Err(p.bad(format!("`points`: nodes {a} and {b} of path {sa} are not neighbors; a cap sits on the two nodes of one straight segment")));
     };
     Ok((sa, file_index(path.closed, len, first)))
 }
@@ -238,7 +247,7 @@ fn add_cap(p: &Params, l: &mut glyphcraft_model::Layer, name: &str, one: (usize,
     if let Some(i) = cap_targets(&l.info.hints).iter().position(|c| *c == Some((shape, node)))
         && let Some(slot) = l.info.hints.get_mut(i)
     {
-        *slot = hint;
+        slot.say(hint);
         return Ok((i, true));
     }
     if l.info.hints.len() >= MAX_LAYER_HINTS {
@@ -264,7 +273,13 @@ fn decompose(s: &mut Session, v: &Value) -> Result<Value> {
                 Some(list) => {
                     // The model's decompose takes segment components and brushes too.
                     for &i in list {
-                        let hint = hints.get(i).ok_or_else(|| p.bad(format!("`caps`: {i} does not resolve: the layer has {} hints", hints.len())))?;
+                        let hint = hints.get(i).ok_or_else(|| {
+                            p.bad(format!(
+                                "`caps`: {i} does not resolve: the layer has {} {hints}",
+                                hints.len(),
+                                hints = glyphcraft_model::noun(hints.len(), "hint", "hints")
+                            ))
+                        })?;
                         if !attach::is_cap(hint) {
                             return Err(p.bad(format!("`caps`: hint {i} is not a cap component")));
                         }
@@ -293,7 +308,9 @@ fn decompose(s: &mut Session, v: &Value) -> Result<Value> {
 fn change_caps(p: &Params, l: &mut glyphcraft_model::Layer, caps: &[usize], f: impl Fn(&CapHint, &mut Dict) -> Result<()>) -> Result<()> {
     let count = l.info.hints.len();
     for &i in caps {
-        let hint = l.info.hints.get_mut(i).ok_or_else(|| p.bad(format!("`caps`: {i} does not resolve: the layer has {count} hints")))?;
+        let hint = l.info.hints.get_mut(i).ok_or_else(|| {
+            p.bad(format!("`caps`: {i} does not resolve: the layer has {count} {hints}", hints = glyphcraft_model::noun(count, "hint", "hints")))
+        })?;
         let cap = attach::cap_hint(hint)
             .map_err(|m| p.bad(format!("`caps`: hint {i}: {m}")))?
             .ok_or_else(|| p.bad(format!("`caps`: hint {i} is not a cap component")))?;

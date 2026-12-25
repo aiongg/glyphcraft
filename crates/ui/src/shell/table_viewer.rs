@@ -6,15 +6,20 @@
 //!
 //! Every view is what an engine query returns: the table list and the tree are `tables.show`, the TTX and hex texts
 //! `font.dumpTables`, the marks and the Differences view `font.diff`. They are read when the command changes a
-//! parameter, which also shows the panel, and kept until the next change, so editing the file on disk shows only
-//! after Reload. A tree is read two levels at a time and at most [`MAX_HELD_NODES`] records are held; texts are held
-//! up to [`MAX_HELD_TEXT`] bytes.
+//! parameter, which also shows the panel, and kept until the next change. An edit of a file on disk shows with the next
+//! command or Reload, and then everything held is read again, so two versions of a file never show side by side. Where
+//! a font the command names cannot be read, or Reload cannot read the font, the command is refused. Otherwise a file
+//! refuses nothing: what was held from one that cannot be read any more goes, the status says why, and the rest of the
+//! command is done where what is left allows it. A tree is read two levels at a time and at most [`MAX_HELD_NODES`]
+//! records are held; texts are held up to [`MAX_HELD_TEXT`] bytes.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::io::{Stamp, source_stamp};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
@@ -65,7 +70,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Table Viewer",
         menu: &["Window"],
         shortcut: None,
-        params: "{font?: path, face?: number, compareWith?: path|null, table?: tag, view?: \"fields\"|\"ttx\"|\"differences\", path?: string, record?: [index], expand?: bool, search?: string, reload?: bool} show the Table Viewer. font reads the font's table list (tables.show) and keeps the selected table when the font has it; reload reads the font and the compared font again; compareWith compares the font with a second one table by table (font.diff) and marks the tables that differ, null stops comparing; table selects a table and reads it for the view: fields is the tree of tables.show with the hex pane (font.dumpTables hex), ttx the TTX text (font.dumpTables), differences the decoded comparison of that table (font.diff); path (as tables.show writes it, GPOS.lookupList.lookups[3]) or record (child positions from the table's root, [2, 0]) selects a record, reading deeper levels when needed; expand true also reads and opens its children, false closes it; search keeps the records or lines whose name or value contains the text, ignoring case. A refused change leaves the viewer as it was. ui.inspect reports it under tableViewer",
+        params: "{font?: path, face?: number, compareWith?: path|null, table?: tag, view?: \"fields\"|\"ttx\"|\"differences\", path?: string, record?: [index], expand?: bool, search?: string, reload?: bool} show the Table Viewer. font reads the font's table list (tables.show) and keeps the selected table when the font has it; reload reads the font and the compared font again; compareWith compares the font with a second one table by table (font.diff) and marks the tables that differ, null stops comparing; once a file changed on disk, the next call reads everything again, as reload does; table selects a table and reads it for the view: fields is the tree of tables.show with the hex pane (font.dumpTables hex), ttx the TTX text (font.dumpTables), differences the decoded comparison of that table (font.diff); path (as tables.show writes it, GPOS.lookupList.lookups[3]) or record (child positions from the table's root, [2, 0]) selects a record, reading deeper levels when needed; expand true also reads and opens its children, false closes it; search keeps the records or lines whose name or value contains the text, ignoring case. A refused change leaves the viewer as it was. ui.inspect reports it under tableViewer",
     },
 ];
 
@@ -132,6 +137,9 @@ pub struct Compare {
 /// What the window read for its font and table.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
+    /// The font file and the compared file as they were just before they were read.
+    pub font_seen: Option<Stamp>,
+    pub compare_seen: Option<Stamp>,
     pub tables: Vec<TableRow>,
     pub compare: Option<Compare>,
     pub tree: Option<Pane<Tree>>,
@@ -270,18 +278,34 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     } else if let Some(face) = face {
         st.face = face;
     }
-    let reload = reload || font.is_some() || face.is_some();
+    let changed = st.data.as_ref().is_some_and(|held| {
+        let shown = &app.view.table_viewer;
+        seen(&shown.font) != held.0.font_seen || seen(&shown.compare_with) != held.0.compare_seen
+    });
+    let asked = reload || font.is_some() || face.is_some();
+    let reload = asked || changed;
+    // Something held was let go because its file cannot be read.
+    let mut lost = false;
     if reload {
         if st.font.is_empty() {
             return Err("open a font first: give `font`".into());
         }
-        let tables = load_tables(app, &st.font, st.face)?;
-        data = Data { tables, ..Data::default() };
+        let font_seen = seen(&st.font);
+        data = match load_tables(app, &st.font, st.face) {
+            Ok(tables) => Data { font_seen, tables, ..Data::default() },
+            Err(e) if !asked => {
+                app.status = e;
+                lost = true;
+                Data::default()
+            }
+            Err(e) => return Err(e),
+        };
         clear_table(&mut st, &mut data);
     }
 
     let stop = |st: &mut TableViewerState, data: &mut Data| {
         st.compare_with.clear();
+        data.compare_seen = None;
         data.compare = None;
         data.diff = None;
         if st.view == "differences" {
@@ -305,9 +329,22 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         if st.font.is_empty() {
             return Err("open a font before comparing it".into());
         }
-        let (compare, statuses) = load_compare(app, &st.font, st.face, &st.compare_with)?;
-        apply_compare(&mut data.tables, &statuses);
-        data.compare = Some(compare);
+        let compare_seen = seen(&st.compare_with);
+        match load_compare(app, &st.font, st.face, &st.compare_with) {
+            Ok((compare, statuses)) => {
+                apply_compare(&mut data.tables, &statuses);
+                data.compare = Some(compare);
+                data.compare_seen = compare_seen;
+            }
+            // A comparison held from before ends where it cannot be made again, so that it holds up nothing else.
+            Err(e) if given(p, "compareWith").is_none() => {
+                app.status = e;
+                lost = true;
+                stop(&mut st, &mut data);
+                apply_compare(&mut data.tables, &[]);
+            }
+            Err(e) => return Err(e),
+        }
     } else if st.compare_with.is_empty() {
         apply_compare(&mut data.tables, &[]);
     }
@@ -316,6 +353,28 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         st.table = data.tables.iter().find(|t| t.in_font).map(|t| t.tag.clone()).unwrap_or_default();
         clear_table(&mut st, &mut data);
     }
+    if lost && !st.table.is_empty() {
+        load_view(app, &st, &mut data);
+    }
+    let left = lost.then(|| (st.clone(), data.clone()));
+    let (mut st, mut data) = match (select_asked(app, p, st, data), left) {
+        (Ok(done), _) => done,
+        // The command asks for something of what is gone: the viewer shows what is left, and the status says why.
+        (Err(_), Some(left)) => left,
+        (Err(e), None) => return Err(e),
+    };
+
+    refresh_search(&mut data, &st.search);
+
+    st.data = Some(Held(Arc::new(data)));
+    st.generation = st.generation.wrapping_add(1);
+    app.view.table_viewer = st;
+    crate::shell::dock::show_window(&mut app.view.workspace, PanelId::TableViewer, true, app.view.canvas.rect);
+    Ok(())
+}
+
+/// Selects the table, view and record `p` asks for and sets the search, reading what they need.
+fn select_asked(app: &mut GlyphCraftApp, p: &Value, mut st: TableViewerState, mut data: Data) -> Result<(TableViewerState, Data), String> {
     if let Some(table) = text_param(p, "table")? {
         let tag = table.trim_end();
         if !data.tables.iter().any(|t| t.tag == tag) {
@@ -414,13 +473,7 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
             _ => return Err("`search` must be a string".into()),
         }
     }
-    refresh_search(&mut data, &st.search);
-
-    st.data = Some(Held(Arc::new(data)));
-    st.generation = st.generation.wrapping_add(1);
-    app.view.table_viewer = st;
-    crate::shell::dock::show_window(&mut app.view.workspace, PanelId::TableViewer, true, app.view.canvas.rect);
-    Ok(())
+    Ok((st, data))
 }
 
 fn record_param(v: &Value) -> Result<Vec<u32>, String> {
@@ -430,6 +483,11 @@ fn record_param(v: &Value) -> Result<Vec<u32>, String> {
         return Err(format!("`record` holds at most {MAX_RECORD_DEPTH} positions"));
     }
     list.iter().map(|i| i.as_u64().and_then(|i| u32::try_from(i).ok()).ok_or_else(bad)).collect()
+}
+
+/// The file at `path` as it is now; `None` for no path.
+fn seen(path: &str) -> Option<Stamp> {
+    if path.is_empty() { None } else { source_stamp(Path::new(path)) }
 }
 
 /// Forgets what was read for the selected table.
@@ -1235,6 +1293,20 @@ mod tests {
         let out = viewer(&mut app, json!({"compareWith": null})).unwrap();
         assert_eq!(out["view"], "fields");
         assert_eq!(out["differing"], json!([]));
+
+        // A file changed on disk is read again with the next command, and so is all that was held beside it.
+        let out = viewer(&mut app, json!({"compareWith": b})).unwrap();
+        assert_eq!(out["identical"], false);
+        std::fs::copy(&second, &first).unwrap();
+        let out = viewer(&mut app, json!({"view": "ttx"})).unwrap();
+        assert_eq!(out["identical"], true, "the font as it is now");
+        std::fs::remove_file(&second).unwrap();
+        let out = viewer(&mut app, json!({"view": "fields"})).unwrap();
+        assert_eq!(out["differing"], json!([]), "the comparison with a file that is gone ends");
+        std::fs::remove_file(&first).unwrap();
+        let out = viewer(&mut app, json!({"table": "hmtx"})).unwrap();
+        assert_eq!(out["tables"], json!([]), "nothing is held of a file that is gone, and the panel still opens");
+        viewer(&mut app, json!({"compareWith": null})).unwrap();
         let _ = std::fs::remove_dir_all(first.parent().unwrap());
     }
 }

@@ -2,8 +2,8 @@
 //!
 //! | Gesture | Result |
 //! |---|---|
-//! | click | places the reference point (`transform.setOrigin` with `point`) |
-//! | drag | `transform.scale` of the selection about the reference point, or about the centre of the selection's box while none is placed |
+//! | click | places the reference point and makes it the transformation origin (`transform.setOrigin`) |
+//! | drag | `transform.scale` of the selection about that origin: the placed point, a point of the selection's box (its center at first), a metric or the center of the layer |
 //! | `Shift` while dragging | the same factor on both axes |
 //! | `Escape` during a drag | cancel it |
 //!

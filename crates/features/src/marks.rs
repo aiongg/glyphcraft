@@ -275,7 +275,7 @@ const DEFAULT_MODULE: &str = "ufo2ft.featureWriters";
 const GLYPHSLIB_MARK_MODULE: &str = "glyphsLib.featureWriters.markFeatureWriter";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum WriterKind {
+pub(crate) enum WriterKind {
     Curs,
     Mark,
     Gdef,
@@ -311,7 +311,7 @@ pub fn mark_tags(setting: Option<&Value>, warnings: &mut Vec<String>) -> MarkTag
 
 /// One entry of the setting, when it is a valid entry of one of the three writers: the writer and
 /// the tags its `features` option keeps, its `quantization` and its `groupMarkClasses`.
-fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind, Option<Vec<String>>, u32, bool)> {
+pub(crate) fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind, Option<Vec<String>>, u32, bool)> {
     let dict = entry.as_dict()?;
     let class = dict.get("class")?.as_str()?;
     let module = match dict.get("module") {
@@ -580,14 +580,24 @@ fn read_anchors(req: &MarkRequest, budget: &mut Budget, warnings: &mut Vec<Strin
     let LeftOut { refused, refused_count, unplaced, unplaced_count } = left_out;
     if refused_count > 0 {
         warnings.push(format!(
-            "{refused_count} anchors were left out of mark attachment, their names are not valid: {}",
-            listed(&refused, refused_count)
+            "{refused_count} {anchors} not valid: {}",
+            listed(&refused, refused_count),
+            anchors = glyphcraft_model::noun(
+                refused_count,
+                "anchor was left out of mark attachment, its name is",
+                "anchors were left out of mark attachment, their names are"
+            )
         ));
     }
     if unplaced_count > 0 {
         warnings.push(format!(
-            "{unplaced_count} anchors were left out of mark attachment, their positions do not fit the font: {}",
-            listed(&unplaced, unplaced_count)
+            "{unplaced_count} {anchors} fit the font: {}",
+            listed(&unplaced, unplaced_count),
+            anchors = glyphcraft_model::noun(
+                unplaced_count,
+                "anchor was left out of mark attachment, its position does not",
+                "anchors were left out of mark attachment, their positions do not"
+            )
         ));
     }
     Ok(out)
@@ -1228,8 +1238,9 @@ fn warn_two_attachments(writer: &MarkWriter, names: &[MarkGlyph], budget: &mut B
     }
     if count > 0 {
         warnings.push(format!(
-            "{count} glyphs offer a mark two anchors to attach by, so the later lookup decides where it goes: {}",
-            listed(&named, count)
+            "{count} {glyphs} a mark two anchors to attach by, so the later lookup decides where it goes: {}",
+            listed(&named, count),
+            glyphs = glyphcraft_model::noun(count, "glyph offers", "glyphs offer")
         ));
     }
     Ok(())

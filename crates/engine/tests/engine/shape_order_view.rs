@@ -2,6 +2,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -25,11 +26,11 @@ fn layer(master: &str, shapes: Vec<Shape>) -> Layer {
 
 fn session() -> Session {
     let mut f = Font::new("Order");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(
         [("thin", 100.0), ("black", 900.0)]
             .iter()
-            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: vec![*w], ..Master::default() })
+            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![*w]), ..Master::default() })
             .collect(),
     );
     let mut e = Glyph::new("e");
@@ -90,7 +91,7 @@ fn a_masters_layer_comes_before_its_intermediate_layers() {
     s.edit("brace", |f| {
         let mut brace = layer("thin", vec![rect(0.0, 200.0)]);
         brace.id = "brace".into();
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         f.glyph_mut("e")?.layers.insert(0, brace);
         Ok(())
     })

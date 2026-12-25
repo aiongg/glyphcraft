@@ -8,6 +8,7 @@ use skrifa::raw::TableProvider;
 use skrifa::raw::tables::glyf::Glyph as GlyfGlyph;
 
 use crate::driver::ToolSession;
+use crate::marks::ImageSizes;
 
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
     s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"))
@@ -84,6 +85,65 @@ fn an_agent_draws_h_o_n_with_the_tools_and_exports_them() {
     assert_eq!(contours("O"), 2, "the O has a counter");
     assert_eq!(contours("n"), 1, "the n is one outline");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_contour_left_open_is_added_to_the_glyph_it_was_drawn_in() {
+    for tool in ["rapid", "spiro"] {
+        let (mut s, mut tools) = session();
+        call(&mut tools, &mut s, "edit.tool.select", json!({"tool": tool}));
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+        for (x, y) in [(80.0, 0.0), (300.0, 500.0), (500.0, 100.0)] {
+            call(&mut tools, &mut s, "edit.pointer", events(&[("down", x, y), ("up", x, y)]));
+        }
+        assert_eq!(shapes(&s, "H"), 0, "{tool}");
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "O"}));
+        assert_eq!((shapes(&s, "H"), shapes(&s, "O")), (1, 0), "{tool}");
+    }
+}
+
+#[test]
+fn a_contour_left_open_is_not_added_to_another_font() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "H O n"}));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rapid"}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    for (x, y) in [(80.0, 0.0), (300.0, 500.0), (500.0, 100.0)] {
+        call(&mut tools, &mut s, "edit.pointer", events(&[("down", x, y), ("up", x, y)]));
+    }
+    // The other font shows the same glyph and layer, so only the document tells the two apart.
+    run(&mut s, "document.activate", json!({"index": 1}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "O"}));
+    assert_eq!((shapes(&s, "H"), shapes(&s, "O")), (0, 0));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    assert_eq!(shapes(&s, "H"), 0);
+}
+
+#[test]
+fn the_selection_is_emptied_when_another_font_shows() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "H O n"}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    let layer = |s: &Session| s.font().unwrap().glyph("H").unwrap().layers[0].id.clone();
+    // Both fonts get a path in H, so that the numbers of a node in one name a node in the other too.
+    let mut layers = Vec::new();
+    for index in [1, 0] {
+        run(&mut s, "document.activate", json!({"index": index}));
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+        drag(&mut tools, &mut s, (80.0, 0.0), (180.0, 700.0));
+        assert_eq!(shapes(&s, "H"), 1);
+        layers.push(layer(&s));
+    }
+    assert_eq!(layers[0], layers[1], "only the document tells the two apart");
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"selection": {"points": [[0, 0]]}}));
+    assert_eq!(reply["selection"]["points"].as_array().map(Vec::len), Some(1), "{reply}");
+    run(&mut s, "document.activate", json!({"index": 1}));
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({}));
+    assert_eq!(reply["selection"], json!({}), "{reply}");
 }
 
 #[test]
@@ -395,11 +455,10 @@ fn stem_session() -> (Session, ToolSession) {
     let mut s = Session::with_document();
     run(&mut s, "glyph.addGlyphs", json!({"text": "A"}));
     s.edit("stem", |font| {
-        std::sync::Arc::make_mut(&mut font.stems).push(StemDef { name: "lc".into(), ..Default::default() });
-        let count = font.stems.len();
+        font.stems.edit().push(StemDef { name: "lc".into(), ..Default::default() });
+        let id = font.stems.last().unwrap().id;
         let master = std::sync::Arc::make_mut(&mut font.masters).first_mut().unwrap();
-        master.stem_values.resize(count, 0.0);
-        *master.stem_values.last_mut().unwrap() = 80.0;
+        master.stem_values.set(id, 80.0);
         Ok(())
     })
     .unwrap();
@@ -556,10 +615,22 @@ fn a_scale_tool_click_places_the_reference_point_the_drag_scales_about() {
     let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", 0.0, 0.0), ("up", 0.0, 0.0)]));
     assert_eq!(reply["errors"], json!([]), "{reply}");
     assert_eq!(reply["options"]["reference"], json!([0.0, 0.0]), "{reply}");
+    let origin = s.query("transform.getSettings", &json!({})).unwrap()["origin"].clone();
+    assert_eq!((&origin["mode"], &origin["point"]), (&json!("reference"), &json!([0.0, 0.0])));
     // Twice as wide about x = 0: the left edge moves from 100 to 200 (about the box's centre it would go to -200).
     let reply = drag(&mut tools, &mut s, (300.0, 300.0), (600.0, 300.0));
     assert_eq!(reply["errors"], json!([]), "{reply}");
     assert!((min_x(&s) - 200.0).abs() < 1e-6, "{}", min_x(&s));
+
+    // A point of the box puts the placed one aside; the same point given to the tools again is the origin once more.
+    run(&mut s, "transform.setOrigin", json!({"mode": "box", "boxPoint": "left"}));
+    let reply = drag(&mut tools, &mut s, (300.0, 300.0), (400.0, 300.0));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert!((min_x(&s) - 200.0).abs() < 1e-6, "the left side stays: {}", min_x(&s));
+    call(&mut tools, &mut s, "edit.selection", json!({"options": {"reference": [0, 0]}}));
+    let reply = drag(&mut tools, &mut s, (300.0, 300.0), (600.0, 300.0));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert!((min_x(&s) - 400.0).abs() < 1e-6, "{}", min_x(&s));
 }
 
 #[test]
@@ -611,6 +682,24 @@ fn png_header(width: u32, height: u32) -> Vec<u8> {
     chunk(b"IHDR", &ihdr);
     chunk(b"IEND", &[]);
     b
+}
+
+/// A size read for the tools is asked again once the session has looked and found the file changed.
+#[test]
+fn a_placed_images_pixel_size_follows_its_file() {
+    let s = Session::with_document();
+    let dir = std::env::temp_dir().join(format!("glyphcraft-editing-size-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("scan.png");
+    let path = file.to_string_lossy().into_owned();
+    let mut sizes = ImageSizes::default();
+    std::fs::write(&file, png_header(200, 100)).unwrap();
+    assert_eq!(sizes.get(&s, Some(&path)), Some((200.0, 100.0)));
+    // Another length too: a time stamp alone may not tell two writes apart.
+    std::fs::write(&file, [png_header(300, 100), vec![0]].concat()).unwrap();
+    s.look_again();
+    assert_eq!(sizes.get(&s, Some(&path)), Some((300.0, 100.0)));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

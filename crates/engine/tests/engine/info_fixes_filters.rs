@@ -5,6 +5,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -141,13 +142,13 @@ fn sort_zones_orders_every_list_in_one_step_and_leaves_odd_lists_alone() {
 fn weight_font() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         let list = Arc::make_mut(&mut font.instances);
         for (name, w, exports) in
             [("Bold", 700.0, true), ("Regular", 400.0, true), ("Regular", 400.0, false), ("Light", 300.0, true), ("Regular", 400.0, true)]
         {
-            list.push(Instance { location: vec![w], exports, ..instance(name) });
+            list.push(Instance { location: PerAxis::as_read(vec![w]), exports, ..instance(name) });
         }
         Ok(())
     })
@@ -311,9 +312,9 @@ fn stem_session(tt: &[TtInstruction]) -> (Session, String) {
     let second = out["masters"][0]["id"].as_str().unwrap().to_string();
     s.edit("setup", |font| {
         let def = |name: &str, horizontal: bool| StemDef { name: name.into(), horizontal, ..StemDef::default() };
-        font.stems = Arc::new(vec![def("lc bar", true), def("lc stem", false)]);
+        font.stems = vec![def("lc bar", true), def("lc stem", false)].into();
         for m in Arc::make_mut(&mut font.masters).iter_mut() {
-            m.stem_values = vec![60.0, 80.0];
+            m.stem_values = glyphcraft_model::Keyed::as_read(vec![60.0, 80.0]);
         }
         let mut g = font.glyph_mut("I")?;
         let layer = g.layer_mut("m01").unwrap();

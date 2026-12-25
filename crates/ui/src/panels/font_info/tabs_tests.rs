@@ -129,7 +129,7 @@ fn feature_code_is_coloured_and_its_errors_underlined() {
     assert_eq!(underlined, vec![(4, 5)]);
     let mut colors: Vec<egui::Color32> = sections.iter().map(|s| s.format.color).collect();
     colors.dedup();
-    assert!(colors.len() > 1, "the keyword and the glyph names differ in colour: {colors:?}");
+    assert!(colors.len() > 1, "the keyword and the glyph names differ in color: {colors:?}");
 }
 
 /// Typing a bad statement shows the underline of its check without a commit: the code as typed goes to the app, and the
@@ -199,6 +199,18 @@ fn a_draft_is_checked_after_the_pause_and_stored_code_compiles_in_the_background
     assert!(Arc::ptr_eq(&font, &app.session.doc().expect("a document").font), "the check changes nothing");
     assert!(app.session.feature_state().is_some_and(|state| Arc::ptr_eq(&state, &compiled)), "nor compiles");
 
+    // The draft stands, and the font changes under it: the glyph it misses is added, and it is checked again.
+    app.sent.push(Msg::run("glyph.newGlyph", json!({ "name": "qq" })));
+    app.drain();
+    for now in [12.0, 12.6, 12.7] {
+        step(&mut app, now);
+    }
+    app.drain();
+    let entry = app.models.font_info.features.entry.clone().expect("the shown entry");
+    assert!(entry.check.expect("the check landed").1.iter().all(|d| !d.error), "checked on the font as it is");
+    app.sent.push(Msg::run("edit.undo", json!({})));
+    app.drain();
+
     app.sent.push(Msg::run("font.features.setCode", json!({ "kind": "feature", "name": "liga", "code": draft.code })));
     app.drain();
     step(&mut app, 20.0);
@@ -252,11 +264,12 @@ fn an_edit_stops_the_background_compile() {
     app.drain();
     let doc = app.session.doc().expect("a document");
     let (id, revision, master) = (doc.id, doc.revision, doc.font.masters.first().expect("a master").id.clone());
+    let includes = app.session.includes_seen(doc).key;
     app.sent.push(Msg::run("font.features.setCode", json!({ "kind": "feature", "name": "liga", "code": "sub b by a;" })));
     app.drain();
     step(&mut app, 10.0);
     jobs.run_all();
-    assert!(app.session.preview_builds().get(id, revision, &master).is_none(), "the stopped build is not kept");
+    assert!(app.session.preview_builds().get(id, revision, &master, includes).is_none(), "the stopped build is not kept");
     step(&mut app, 10.1);
     assert!(app.session.feature_state().is_none(), "nothing has landed");
     step(&mut app, 10.7);
@@ -266,6 +279,119 @@ fn an_edit_stops_the_background_compile() {
     assert!(state.is_current(&app.session, app.session.doc().expect("a document")));
     assert!(app.session.target_check().is_some());
     assert!(!app.view.font_info.features.compiling);
+}
+
+/// An app whose document, saved in a new folder, has a feature that includes `rules.fea`, compiled in the background with
+/// `rules` in that file; and the file.
+fn compiled_with_include(tag: &str, rules: &str) -> (GlyphCraftApp, std::path::PathBuf) {
+    use crate::shell::feature_work::step;
+    let dir = std::env::temp_dir().join(format!("glyphcraft-tabs-include-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let file = dir.join("rules.fea");
+    std::fs::write(&file, rules).expect("written");
+    let font = Session::with_document().font().expect("a font").clone();
+    let mut session = Session::new();
+    session.add_document(font, Some(dir.join("Font.glyphcraft"))).expect("added");
+    let host = Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build();
+    let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(host));
+    app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false, "code": "include(rules.fea);" })));
+    app.sent.push(shell("font.info", json!({ "tab": "features" })));
+    app.drain();
+    for now in [1.0, 1.6, 1.7] {
+        step(&mut app, now);
+    }
+    (app, file)
+}
+
+/// An included file that another program changed is compiled in the background once the window looked at the disk again.
+#[test]
+fn a_changed_included_file_is_compiled_in_the_background_after_a_look() {
+    use crate::shell::feature_work::step;
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
+    let (mut app, file) = compiled_with_include("changed", "sub a by b;\n");
+    let first = app.session.feature_state().expect("compiled");
+    assert!(!first.has_errors(), "{:?}", first.diagnostics);
+    std::fs::write(&file, "sub a by b;\nsub c by qq;\n").expect("written");
+    for now in [10.0, 10.6, 10.7] {
+        step(&mut app, now);
+    }
+    assert!(app.session.feature_state().is_some_and(|state| Arc::ptr_eq(&state, &first)), "no look yet");
+    app.session.look_again();
+    for now in [20.0, 20.6, 20.7] {
+        step(&mut app, now);
+    }
+    let state = app.session.feature_state().expect("compiled");
+    assert!(state.has_errors(), "the file as it is now names a glyph the font does not have");
+    assert!(state.is_current(&app.session, app.session.doc().expect("a document")));
+    let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
+}
+
+/// A compile lands as it was made, although the included file changed under way: the next look at the disk finds that, and
+/// only then the code is compiled again.
+#[test]
+fn a_file_that_changed_under_way_is_compiled_after_the_next_look() {
+    use crate::shell::feature_work::{ask, step};
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
+    let (app, file) = compiled_with_include("under-way", "sub a by b;\n");
+    let jobs = Arc::new(craft::host::ManualJobs::new());
+    let host = Host::builder(APP).jobs(Arc::<craft::host::ManualJobs>::clone(&jobs)).build();
+    let mut app = GlyphCraftApp::with_edit_tab(app.session, Arc::new(host));
+    ask(&mut app).expect("started");
+    jobs.run_all();
+    std::fs::write(&file, "sub a by b;\nsub c by qq;\n").expect("written");
+    step(&mut app, 10.0);
+    let landed = app.session.feature_state().expect("compiled");
+    assert!(!landed.has_errors() && !app.view.font_info.features.compiling, "the compile made of the file as it was is taken");
+    app.session.look_again();
+    for now in [20.0, 20.6] {
+        step(&mut app, now);
+    }
+    jobs.run_all();
+    step(&mut app, 20.7);
+    assert!(app.session.feature_state().is_some_and(|state| state.has_errors()));
+    let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
+}
+
+/// The compile of a document whose included files are too large to follow stands at the same revision, whatever the disk is
+/// looked at for; nothing would tell when to stop compiling it again.
+#[test]
+fn included_files_too_large_to_follow_start_no_background_compile() {
+    use crate::shell::feature_work::step;
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
+    let (mut app, file) = compiled_with_include("large", &format!("{}sub a by b;\n", "# filler\n".repeat(600_000)));
+    let first = app.session.feature_state().expect("compiled");
+    app.session.look_again();
+    for now in [10.0, 10.6, 10.7] {
+        step(&mut app, now);
+    }
+    let state = app.session.feature_state().expect("compiled");
+    assert!(Arc::ptr_eq(&state, &first) && state.is_current(&app.session, app.session.doc().expect("a document")));
+    let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
+}
+
+/// Compile, pressed while a compile is under way, gives one of the files as they are then, also when they are too large to
+/// follow.
+#[test]
+fn a_compile_asked_for_under_way_is_made_of_files_too_large_to_follow_as_they_are() {
+    use crate::shell::feature_work::{ask, step};
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
+    let large = |rule: &str| format!("{}{rule}\n", "# filler\n".repeat(600_000));
+    let (app, file) = compiled_with_include("large-under-way", &large("sub a by b;"));
+    let jobs = Arc::new(craft::host::ManualJobs::new());
+    let host = Host::builder(APP).jobs(Arc::<craft::host::ManualJobs>::clone(&jobs)).build();
+    let mut app = GlyphCraftApp::with_edit_tab(app.session, Arc::new(host));
+    ask(&mut app).expect("started");
+    jobs.run_all();
+    std::fs::write(&file, large("sub a by qq;")).expect("written");
+    ask(&mut app).expect("asked again");
+    for now in [10.0, 10.6, 10.7] {
+        step(&mut app, now);
+        jobs.run_all();
+    }
+    let state = app.session.feature_state().expect("compiled");
+    assert!(state.has_errors(), "the file as it is now names a glyph the font does not have");
+    assert!(!app.view.font_info.features.compiling);
+    let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
 }
 
 /// The Exports tab compiles the shown instance's feature parameters as a job: the problem shows once it landed, goes
@@ -313,7 +439,7 @@ fn the_exports_tab_shows_a_parameters_problem_once_its_compile_lands() {
     app.drain();
     assert_eq!(problem(&app), None);
     let known = app.view.font_info.exports.problems.clone().expect("the last compile landed");
-    assert_eq!(known.revision, app.session.doc().expect("a document").revision);
+    assert_eq!(known.reads, crate::shell::feature_work::reads(&app.session, app.session.doc().expect("a document")));
 }
 
 /// Typing a name in the code asks for the names that fit at the caret.
@@ -632,6 +758,49 @@ fn added_and_moved_entries_are_selected() {
     assert_eq!(app.models.font_info.exports.selected, added);
     run(&mut app, "font.instance.addVariableFontSetting", json!({}));
     assert_eq!(app.models.font_info.exports.selected, vec![had + added.len()]);
+}
+
+/// What is selected is a master or an export and not its place in the list, so the next edit goes to it also after Undo, and to
+/// none of another font.
+#[test]
+fn a_selection_stays_with_its_masters_and_exports() {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let run = |app: &mut GlyphCraftApp, id: &str, params: Value| {
+        app.sent.push(Msg::run(id, params));
+        app.drain();
+        assert!(app.status.is_empty(), "{id}: {}", app.status);
+    };
+    app.sent.push(shell("font.info", json!({ "tab": "masters" })));
+    run(&mut app, "font.master.add", json!({ "name": "Bold" }));
+    run(&mut app, "font.master.add", json!({ "name": "Black" }));
+    let last = app.session.font().expect("a font").masters.len() - 1;
+    // It is moved to the front, and undone.
+    run(&mut app, "font.master.reorder", json!({ "masters": [last], "toIndex": 0 }));
+    assert_eq!(app.models.font_info.masters_tab.selected, vec![0]);
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(app.models.font_info.masters_tab.selected, vec![last], "after undo");
+    run(&mut app, "edit.redo", json!({}));
+    assert_eq!(app.models.font_info.masters_tab.selected, vec![0], "after redo");
+
+    app.sent.push(shell("font.info.selectTab", json!({ "tab": "exports" })));
+    while app.session.font().expect("a font").instances.len() < 3 {
+        run(&mut app, "font.instance.add", json!({}));
+    }
+    app.sent.push(shell("font.info.exports.select", json!({ "instances": [2, 1] })));
+    app.drain();
+    run(&mut app, "font.instance.reorder", json!({ "instances": [2], "toIndex": 0 }));
+    assert_eq!(app.models.font_info.exports.selected, vec![0]);
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(app.models.font_info.exports.selected, vec![2], "after undo");
+    // One before it goes, from elsewhere.
+    app.session.execute("font.instance.remove", &json!({ "instances": [0] })).expect("one goes");
+    app.drain();
+    assert_eq!(app.models.font_info.exports.selected, vec![1], "after one before it went");
+
+    let font = app.session.font().expect("a font").clone();
+    app.session.add_document(font, None).expect("a second font");
+    app.drain();
+    assert_eq!(app.models.font_info.exports.selected, vec![0], "another font shows its first export");
 }
 
 /// Three parameters of one export are copied and pasted on five others as one undo step, through the same commands the
@@ -1055,7 +1224,7 @@ fn a_preview_lists_class_members_anchors_and_lookup_rules() {
         anchors: vec![("<anchor 0 500>".into(), "acutecomb".into())],
         ..PreviewModel::default()
     };
-    assert_eq!(preview_lines(&marks, &words, &Tongue::default()), ["Class @MARKS: 1 glyphs", "Anchor <anchor 0 500>: acutecomb"]);
+    assert_eq!(preview_lines(&marks, &words, &Tongue::default()), ["Class @MARKS: 1 glyph", "Anchor <anchor 0 500>: acutecomb"]);
     let lookup =
         PreviewModel { name: "Smallcaps".into(), kind: "lookup".into(), rules: vec!["sub a by a.sc;".into()], more: true, ..PreviewModel::default() };
     assert_eq!(preview_lines(&lookup, &words, &Tongue::default()), ["Lookup Smallcaps", "sub a by a.sc;", "More rules follow"]);

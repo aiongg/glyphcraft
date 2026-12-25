@@ -27,6 +27,7 @@ use super::windows;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
+use crate::shell::font_info_rows::{answered, opened};
 
 craft::ui::words! {
     /// The words of the OS/2 bit dialog.
@@ -359,10 +360,13 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         app.view.font_info.request = None;
         if let Some(set) = BitSet::of(&name) {
             let stored = stored_value(app, &target, &name, index).map(|v| numbers(&v)).unwrap_or_default();
+            opened::<Os2BitsDialog>(app, &target, Some((name.as_str(), index)));
             host.open(Os2BitsDialog::new(target, name, index, set, &stored));
         }
     }
-    if let Some(DialogResult::Ok((target, name, index, values))) = host.take::<Os2BitsDialog>() {
+    if let Some(DialogResult::Ok((_, name, _, values))) = host.take::<Os2BitsDialog>()
+        && let Some((target, index)) = answered::<Os2BitsDialog>(app)
+    {
         let mut p = target.params();
         p.insert("name".into(), json!(name));
         p.insert("index".into(), json!(index));

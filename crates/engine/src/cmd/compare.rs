@@ -14,19 +14,21 @@
 //! | `glyph` | the glyph name; compares the master layer's width, shapes and anchors, the glyph's code points, category and subcategory, export flag and metrics keys, the master layer's metrics keys and guides, and which special layers (intermediate, alternate, colour, smart) the master has |
 //! | `kerning` | `<first> <second>` (a tab between them when `<first>` has a space), the left-to-right pairs of the master; each row also has `first` and `second` |
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_interp::places::Places;
-use glyphcraft_model::{Font, Glyph, Image, Layer, MAX_GLYPHS, MetricDef, MetricValue, Param, Shape};
+use glyphcraft_model::{Font, Glyph, Image, Layer, MAX_GLYPHS, MetricDef, MetricId, NumberDef, NumberId, Param, Shape, StemDef, StemId};
 use serde_json::json;
 
 use super::merged_layers::{leave_out_crowded, left_out};
+use super::shared::document_index;
 use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
-use crate::EngineError;
 use crate::params::Params;
+use crate::{EngineError, Told};
 
 /// Most rows `compareFonts.diff` returns; past it the result says `truncated`.
 pub const MAX_DIFF_ROWS: usize = 100_000;
@@ -42,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use Left",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the left master to the right one, as one undo step in the right document; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category, key, warnings?: [string]}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the left master to the right one, as one undo step in the right document; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category, key, warnings?: [string]}",
             has_doc,
             use_left
         ),
@@ -51,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use Right",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category, key, warnings?: [string]}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category, key, warnings?: [string]}",
             has_doc,
             use_right
         ),
@@ -60,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Diff Two Masters",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, categories?: [fontInfo|masterMetrics|glyph|kerning]} the rows whose values differ between two masters of one or two open documents, grouped by category in that order; a value the side lacks is null. Glyph rows summarise each glyph and master layer and list `differences` (width, shapes, anchors, unicodes, category, export, metricsKeys, guides, specialLayers) → {left: {document, title, master}, right: {…}, rows: [{category, key, label, left, right, differences?, first?, second?}], truncated}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, categories?: [fontInfo|masterMetrics|glyph|kerning]} the rows whose values differ between two masters of one or two open documents, grouped by category in that order; a value the side lacks is null. Glyph rows summarize each glyph and master layer and list `differences` (width, shapes, anchors, unicodes, category, export, metricsKeys, guides, specialLayers) → {left: {document, title, master}, right: {…}, rows: [{category, key, label, left, right, differences?, first?, second?}], truncated}",
             has_doc,
             diff
         ),
@@ -69,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Family Comparison Report",
             [],
             None,
-            "{documents?: [index|title|path], attribute: componentNames|anchors|leftKerningGroup|rightKerningGroup|glyphs, filter?: all|missingInOne|ignoreIfMissingInOne, offset?: number, limit?: number} one glyph attribute across open documents (default: all, in the order they were opened), read from each document's first master. A cell is null when the value is empty and {missing: true} when the document has no such glyph. all: glyphs with a value in some document; missingInOne: glyphs absent from at least one document; ignoreIfMissingInOne: glyphs with a value that every document has → {columns: [{document, title, master}], total, rows: [{glyph, cells, same}]}",
+            "{documents?: [index|title|path|reference], attribute: componentNames|anchors|leftKerningGroup|rightKerningGroup|glyphs, filter?: all|missingInOne|ignoreIfMissingInOne, offset?: number, limit?: number} one glyph attribute across open documents (default: all, in the order they were opened), read from each document's first master. A cell is null when the value is empty and {missing: true} when the document has no such glyph. all: glyphs with a value in some document; missingInOne: glyphs absent from at least one document; ignoreIfMissingInOne: glyphs with a value that every document has → {columns: [{document, title, master}], total, rows: [{glyph, cells, same}]}",
             has_doc,
             report
         ),
@@ -87,24 +89,6 @@ struct Side {
 fn active_index(s: &Session) -> Result<usize> {
     let id = s.doc()?.id;
     s.position_of(id).ok_or(EngineError::NoDocument)
-}
-
-/// An open document named by its position, its title or the path it was opened from.
-pub(super) fn document_index(s: &Session, p: &Params, what: &str, v: &Value) -> Result<usize> {
-    let docs = s.documents();
-    match v {
-        Value::Number(n) => n
-            .as_u64()
-            .and_then(|i| usize::try_from(i).ok())
-            .filter(|i| *i < docs.len())
-            .ok_or_else(|| p.bad(format!("`{what}`: there is no open document {n}"))),
-        Value::String(name) => docs
-            .iter()
-            .position(|d| d.title == *name || d.path.as_deref().is_some_and(|path| path == Path::new(name)))
-            .or_else(|| super::shared::find_open(s, Path::new(name)))
-            .ok_or_else(|| p.bad(format!("`{what}`: no open document is called or saved as `{name}`"))),
-        _ => Err(p.bad(format!("`{what}` must be an open document's position, title or path"))),
-    }
 }
 
 fn side(s: &Session, p: &Params, key: &str) -> Result<Side> {
@@ -143,10 +127,10 @@ fn font_at(s: &Session, index: usize) -> Result<Arc<Font>> {
 
 /// [`Session::edit`] on the document at `index`, whichever is active; the active document stays
 /// the same.
-fn edit_document<T>(s: &mut Session, index: usize, label: &str, f: impl FnOnce(&mut Font) -> Result<T>) -> Result<T> {
+fn edit_document<T>(s: &mut Session, index: usize, label: &str, f: impl FnOnce(&mut Font, &mut Told) -> Result<T>) -> Result<T> {
     let active = active_index(s)?;
     s.set_active(index)?;
-    let out = s.edit(label, f);
+    let out = s.edit_told(label, f);
     let restored = s.set_active(active);
     let out = out?;
     restored?;
@@ -242,16 +226,16 @@ fn stem_key(name: &str, i: usize) -> String {
 fn master_metric_entries(font: &Font, master: &str) -> Result<Vec<Entry>> {
     let m = font.master(master)?;
     let mut out = Vec::new();
-    for (i, d) in font.metrics.iter().enumerate() {
-        let v = m.metric_values.get(i).copied().unwrap_or_default();
+    for d in font.metrics.iter() {
+        let v = m.metric_values.on(d.id).copied().unwrap_or_default();
         out.push((metric_key(d), metric_label(d), json!({ "pos": v.pos, "over": v.over })));
     }
     for (i, d) in font.stems.iter().enumerate() {
         let label = if d.name.is_empty() { format!("Stem {}", i + 1) } else { d.name.clone() };
-        out.push((stem_key(&d.name, i), label, json!(m.stem_values.get(i).copied().unwrap_or(0.0))));
+        out.push((stem_key(&d.name, i), label, json!(m.stem_values.on(d.id).copied().unwrap_or(0.0))));
     }
-    for (i, d) in font.numbers.iter().enumerate() {
-        out.push((format!("number:{}", d.name), d.name.clone(), json!(m.number_values.get(i).copied().unwrap_or(0.0))));
+    for d in font.numbers.iter() {
+        out.push((format!("number:{}", d.name), d.name.clone(), json!(m.number_values.on(d.id).copied().unwrap_or(0.0))));
     }
     Ok(out)
 }
@@ -512,6 +496,8 @@ fn diff(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let (mut lf, mut rf) = (font_at(s, left.index)?, font_at(s, right.index)?);
     super::paste_scale::comparable_masks(&mut lf, &mut rf);
+    // The places of layers are compared as lists, in the order of the axes of each.
+    let (lf, rf) = (lf.as_file(), rf.as_file());
     let mut rows = Rows::default();
     for c in categories {
         if rows.truncated {
@@ -572,6 +558,10 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
         if super::paste_scale::mask_version(&source) != super::paste_scale::mask_version(&receiving) {
             super::paste_scale::keep_masks(Arc::make_mut(&mut source), &receiving);
         }
+        let numbered = source.with_ids_of(&[&receiving]);
+        if let Cow::Owned(numbered) = numbered {
+            source = Arc::new(numbered);
+        }
     }
     let (giving_folder, folder) = (image_folder(s, from.index), image_folder(s, to.index));
     if category == Category::Glyph
@@ -586,7 +576,7 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
     let before = s.documents().get(to.index).map(|d| d.revision);
     let label = if from_left { "Use Left" } else { "Use Right" };
     let names = if from_left { ("left", "right") } else { ("right", "left") };
-    let warnings: Vec<String> = edit_document(s, to.index, label, |font| {
+    let warnings: Vec<String> = edit_document(s, to.index, label, |font, told| {
         let copy = Transfer { p: &p, source: &source, from: &from.master, to: &to.master, names };
         match category {
             Category::FontInfo => {
@@ -596,7 +586,14 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
                 Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
             }
             Category::MasterMetrics => copy.master_metric(font, key).map(|()| Vec::new()),
-            Category::Glyph => copy.glyph(font, key).map(|warning| warning.into_iter().collect()),
+            Category::Glyph => {
+                let warning = copy.glyph(font, key)?;
+                // The special layers come whole. A copy of one can have the id of the copy it replaces.
+                if let Some(glyph) = font.glyph(key) {
+                    special_layers(glyph, &to.master).for_each(|layer| told.done.put_back(key, &layer.id));
+                }
+                Ok(warning.into_iter().collect())
+            }
             Category::Kerning => copy.kerning(font, key, sides.clone()).map(|()| Vec::new()),
         }
     })?;
@@ -657,60 +654,36 @@ impl Transfer<'_> {
         let (giver, _) = self.names;
         let missing = || self.p.bad(format!("the {giver} font has no `{key}`; there is no value to copy"));
         if key.starts_with("metric:") {
-            let si = src.metrics.iter().position(|d| metric_key(d) == key).ok_or_else(missing)?;
-            let def = src.metrics.get(si).cloned().ok_or_else(missing)?;
-            let value = sm.metric_values.get(si).copied().unwrap_or_default();
-            let ti = match font.metrics.iter().position(|d| metric_key(d) == key) {
-                Some(i) => i,
-                None => {
-                    Arc::make_mut(&mut font.metrics).push(def);
-                    font.metrics.len().saturating_sub(1)
-                }
-            };
-            let m = self.receiving_master(font)?;
-            if m.metric_values.len() <= ti {
-                m.metric_values.resize(ti + 1, MetricValue::default());
+            let def = src.metrics.iter().find(|d| metric_key(d) == key).ok_or_else(missing)?;
+            let value = sm.metric_values.on(def.id).copied().unwrap_or_default();
+            if !font.metrics.iter().any(|d| metric_key(d) == key) {
+                font.metrics.edit().push(MetricDef { id: MetricId::default(), ..def.clone() });
             }
-            if let Some(slot) = m.metric_values.get_mut(ti) {
-                *slot = value;
-            }
+            let defs = font.metrics.clone();
+            let id = defs.iter().find(|d| metric_key(d) == key).ok_or_else(missing)?.id;
+            self.receiving_master(font)?.metric_values.put(&defs, id, value);
         } else if key.starts_with("stem:") {
-            let si = src.stems.iter().enumerate().position(|(i, d)| stem_key(&d.name, i) == key).ok_or_else(missing)?;
-            let def = src.stems.get(si).cloned().ok_or_else(missing)?;
-            let value = sm.stem_values.get(si).copied().unwrap_or(0.0);
-            let ti = match font.stems.iter().enumerate().position(|(i, d)| stem_key(&d.name, i) == key) {
-                Some(i) => i,
-                None if !def.name.is_empty() => {
-                    Arc::make_mut(&mut font.stems).push(def);
-                    font.stems.len().saturating_sub(1)
+            let named = |font: &Font| font.stems.iter().enumerate().find(|(i, d)| stem_key(&d.name, *i) == key).map(|(_, d)| d.clone());
+            let def = named(src).ok_or_else(missing)?;
+            let value = sm.stem_values.on(def.id).copied().unwrap_or(0.0);
+            if named(font).is_none() {
+                if def.name.is_empty() {
+                    return Err(self.p.bad(format!("the receiving font has no `{key}`; an unnamed stem is not added")));
                 }
-                None => return Err(self.p.bad(format!("the receiving font has no `{key}`; an unnamed stem is not added"))),
-            };
-            let m = self.receiving_master(font)?;
-            if m.stem_values.len() <= ti {
-                m.stem_values.resize(ti + 1, 0.0);
+                font.stems.edit().push(StemDef { id: StemId::default(), ..def });
             }
-            if let Some(slot) = m.stem_values.get_mut(ti) {
-                *slot = value;
-            }
+            let id = named(font).ok_or_else(missing)?.id;
+            let defs = font.stems.clone();
+            self.receiving_master(font)?.stem_values.put(&defs, id, value);
         } else if let Some(name) = key.strip_prefix("number:") {
-            let si = src.numbers.iter().position(|d| d.name == name).ok_or_else(missing)?;
-            let def = src.numbers.get(si).cloned().ok_or_else(missing)?;
-            let value = sm.number_values.get(si).copied().unwrap_or(0.0);
-            let ti = match font.numbers.iter().position(|d| d.name == name) {
-                Some(i) => i,
-                None => {
-                    Arc::make_mut(&mut font.numbers).push(def);
-                    font.numbers.len().saturating_sub(1)
-                }
-            };
-            let m = self.receiving_master(font)?;
-            if m.number_values.len() <= ti {
-                m.number_values.resize(ti + 1, 0.0);
+            let def = src.numbers.iter().find(|d| d.name == name).ok_or_else(missing)?;
+            let value = sm.number_values.on(def.id).copied().unwrap_or(0.0);
+            if !font.numbers.iter().any(|d| d.name == name) {
+                font.numbers.edit().push(NumberDef { id: NumberId::default(), ..def.clone() });
             }
-            if let Some(slot) = m.number_values.get_mut(ti) {
-                *slot = value;
-            }
+            let defs = font.numbers.clone();
+            let id = defs.iter().find(|d| d.name == name).ok_or_else(missing)?.id;
+            self.receiving_master(font)?.number_values.put(&defs, id, value);
         } else {
             return Err(self.p.bad(format!("`{key}` is not a master metrics row")));
         }
@@ -745,7 +718,8 @@ impl Transfer<'_> {
         if target.info.metrics_keys != layer.info.metrics_keys {
             target.info.metrics_keys.clone_from(&layer.info.metrics_keys);
         }
-        if target.info.guides != layer.info.guides {
+        // Also where they are the same: the links of the others name nodes of the drawing that comes with them.
+        if !(target.info.guides.is_empty() && layer.info.guides.is_empty()) {
             target.info.guides.clone_from(&layer.info.guides);
         }
         if g.export != src_glyph.export {
@@ -807,6 +781,7 @@ impl Transfer<'_> {
             let id = super::layers::new_layer_id(&format!("{name}|{to}|{}", src.id), taken)
                 .ok_or_else(|| self.p.bad(format!("could not find a free layer id in glyph `{name}`")))?;
             let mut copy = src.clone();
+            copy.forget_ids();
             copy.id = id;
             copy.master = to.to_string();
             next.layers.push(copy);
@@ -927,7 +902,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let offset = p.opt_int("offset", 0, i64::from(u32::MAX))?.and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
     let max_limit = i64::try_from(MAX_GLYPHS).unwrap_or(i64::MAX);
     let limit = p.opt_int("limit", 0, max_limit)?.and_then(|n| usize::try_from(n).ok()).unwrap_or(MAX_GLYPHS);
-    let indices: Vec<usize> = match p.opt_array("documents")? {
+    let indices: Vec<usize> = match super::shared::font_list(&p, "documents")? {
         None => (0..s.documents().len()).collect(),
         Some(list) => {
             if list.len() > MAX_REPORT_DOCUMENTS {

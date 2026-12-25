@@ -21,7 +21,7 @@ label = "Go to Place"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{place: string, glyph?: name, master?: id (its weight is held), fit?: bool, line?: new, side?: left|right, axes?: {tag: number} (where the row of weights stands, design units), weight?: int (index in that row), tool?: id of a tool (edit), layer?: id (edit), pair?: [name, name] (edit, with the tool kern), view?: masters|styles|axes|letter|word (weights), spot?: anchor name (marks), color?: shape|layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: rows lit in the panel Layers), checks?: font|files (edit: what the panel Checks is about), page?: combinations|places|marks (marks), letters|checks|lines|names|credits|files (release), folder?: path, write?: bool (release), with?: saved|version id or path?: path (edit: opens the panel Compare against it), set?: set id, language?: script/id or own?: [filter path] (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool}"
+params = "{place: string, glyph?: name, master?: id (its weight is held), fit?: bool, line?: new, side?: left|right, axes?: {tag: number} (where the row of weights stands, design units), weight?: int (index in that row), tool?: id of a tool (edit), layer?: id (edit), pair?: [name, name] (edit, with the tool kern), view?: masters|styles|axes|letter|word (weights), spot?: anchor name (marks), color?: shape|layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: rows lit in the panel Layers), checks?: font|files (edit: what the panel Checks is about), transform?: panel|batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), step?: {kind: shape|accent|replace, part: name (open with replace), from?: name (replace), height?: baseline|xHeight|capHeight|ascender|descender, side?: left|right|both, source?: name} (place change, in the first place: Batch Edit shows this step alone, for all glyphs and every master; one's own recipe comes back when the panel closes), page?: combinations|places|marks (marks), letters|checks|lines|names|credits|files (release), folder?: path, write?: bool (release), with?: saved|version id or path?: path (edit: opens the panel Compare against it), set?: set id, language?: script/id or own?: [filter path] (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool}"
 area = "ui-chrome"
 milestone = "M5"
 summary = "Shows a place of the new window, at a letter, a side, a place on the axes and a weight, Edit with a tool, at a drawing and at a pair, Export with a folder to write to, where write writes the files at once (its other pages lead to Font Info, the panel Checks and Glyphs), the panel Compare of Edit with an older version or another font, Glyphs with the letters of a ready-made set, a language or an own set. The older names change and compare open Edit with the panel Batch Edit or Compare. With second it shows in the place beside the first, which opens when there is none. Refused while the window with panels shows."
@@ -81,6 +81,76 @@ params = "{on?: bool}"
 area = "ui-chrome"
 milestone = "M5"
 summary = "Shows or hides the pane at the right of the place that has the keys, as Left Pane does for the left one."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.featureCodes"
+label = "Show Feature Codes"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{on?: bool (default: the other one)}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows every chip that switches a feature of a text with the feature's code of four letters instead of its short name, in Properties and in Proof at once, and keeps the choice in the setting appearance.featureCodes. A chip's element id and accessible name stay the same. The menu of either panel and the right click of a chip call it Show Codes."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.splitWindow"
+label = "Split Window"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{on?: bool, place?: string}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows a second place beside the one that shows, or takes it away, with a check mark while it shows. It starts with Glyphs, or with Edit beside Glyphs; the list in its head changes it. A place other than Edit follows the glyph and the weight of the first until its chain is opened. While all panes are hidden it comes back without them, but with the panels of Edit where Edit stands first. Greyed out while no font is open. The window with panels has no such row."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.oneGlyph"
+label = "One Glyph"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{on?: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows the held glyph of a line alone in Edit, or the lines again, with a check mark while it does. The other glyphs, the lines and their labels are hidden; height lines and alignment zones go over the whole width, and a row at the top has the glyphs of the line. A double click on a glyph does it too, and one beside the glyph, or Escape, leads back to the lines at the zoom and place they had. With nothing held it is the first glyph of the line in use. Text, Spacing and Kerning lead back to the lines. Greyed out outside Edit."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.previousGlyphInLine"
+label = "Previous Glyph in Line"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Goes to the glyph before the held one in its line in Edit, spaces left out, among the lines and with one glyph alone. Option with the arrow that points there does the same, except with Text; with one glyph alone and nothing selected in it the arrow does it by itself. It stops at the start of the line."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.nextGlyphInLine"
+label = "Next Glyph in Line"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Goes to the glyph after the held one in its line in Edit, as Previous Glyph in Line does to the one before. It stops at the end of the line."
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true

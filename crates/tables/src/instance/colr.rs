@@ -131,7 +131,7 @@ fn check_paint_trees(data: &[u8]) -> Result<()> {
                 if let Some(line) = target(1)? {
                     stops += u16_at(data, line + 1)?;
                     if stops > MAX_STOPS {
-                        return Err(TablesError::TooLarge { what: "the colour stops of a COLR table", limit: MAX_STOPS });
+                        return Err(TablesError::TooLarge { what: "the color stops of a COLR table", limit: MAX_STOPS });
                     }
                 }
             }

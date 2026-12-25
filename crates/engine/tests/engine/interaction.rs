@@ -34,6 +34,7 @@ fn session() -> Session {
         l.anchors.push(Anchor::new("top", 50.0, 700.0));
         l.info.guides.push(Guide { x: 20.0, angle: 90.0, ..Guide::default() });
         l.info.annotations.push(Annotation {
+            id: Default::default(),
             kind: "Text".into(),
             x: 1.0,
             y: 2.0,
@@ -84,7 +85,7 @@ fn every_target_kind_resolves() {
     let mut s = s;
     let v = run(&mut s, "layer.inspect", json!({"glyph": "A"}));
     assert_eq!(v["layer"], "m01");
-    assert_eq!(v["shapes"][0]["nodes"][3], json!({"index": 3, "x": 0.0, "y": 100.0, "type": "line", "smooth": false}));
+    assert_eq!(v["shapes"][0]["nodes"][3], json!({"index": 3, "x": 0.0, "y": 100.0, "type": "line", "smooth": false, "superSmooth": false}));
     assert_eq!(v["shapes"][1]["kind"], "component");
     assert_eq!(v["shapes"][1]["transform"], json!([1.0, 0.0, 0.0, 1.0, 10.0, 0.0]));
     assert_eq!(v["shapes"][2]["closed"], false);
@@ -253,14 +254,16 @@ fn a_locked_glyph_refuses_edits() {
     s.begin("Drag").unwrap();
     assert!(matches!(s.preview("path.addPath", &json!({"glyph": "A", "nodes": rect(0.0, 0.0, 1.0, 1.0)})), Err(EngineError::Locked(_))));
     s.cancel().unwrap();
-    // Other glyphs, and unlocking, are fine; after unlocking the glyph can be edited.
-    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(0.0, 0.0, 1.0, 1.0)}));
-    run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["A"], "unicodes": ["0041"]}));
-    s.edit("Unlock", |font| {
+    // An edit does not take the lock off on the way either.
+    let e = s.edit("Unlock", |font| {
         font.glyph_mut("A")?.info.locked = false;
         Ok(())
-    })
-    .unwrap();
+    });
+    assert!(matches!(e, Err(EngineError::Locked(ref g)) if g == "A"), "{e:?}");
+    // Other glyphs, and what is no drawing, are fine; after Unlock Glyph the glyph can be edited.
+    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(0.0, 0.0, 1.0, 1.0)}));
+    run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["A"], "unicodes": ["0041"]}));
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A"], "locked": false}));
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 1.0, 1.0)}));
 }
 

@@ -87,7 +87,7 @@ impl What {
 }
 
 /// The rule by which the panel Checks counts a fault or keeps it as a detail, for what stands between two drawings.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rule(HashMap<String, Severity>);
 
 impl Rule {
@@ -234,7 +234,8 @@ pub struct Faults {
     font: Option<Arc<Font>>,
     known: HashMap<Arc<str>, Seen>,
     waiting: VecDeque<Arc<str>>,
-    rule: Option<Rule>,
+    /// With the font and the settings it was read for, either of which holds severities of its own.
+    rule: Option<((u64, u64, u64), Rule)>,
     bad: Rc<Vec<Arc<str>>>,
     look: Rc<Vec<Arc<str>>>,
     /// The letter whose kink was last tried, the point, and how far the drawings would move.
@@ -255,7 +256,7 @@ impl Faults {
 
     /// Whether the letter blends all the same, for a fault [`Faults::of`] gave.
     pub fn blends(&self, fault: &Fault) -> bool {
-        self.rule.as_ref().is_some_and(|rule| rule.blend(fault))
+        self.rule.as_ref().is_some_and(|(_, rule)| rule.blend(fault))
     }
 
     pub fn of(&self, name: &str) -> Option<Rc<Fault>> {
@@ -298,6 +299,15 @@ impl Faults {
         let doc = Rc::clone(&cx.view.doc);
         let font = Arc::clone(&doc.font);
         self.sync(&font);
+        let of = (doc.id, doc.revision, cx.app.session.settings().revision());
+        if self.rule.as_ref().is_none_or(|(at, _)| *at != of) {
+            let rule = Rule::read(cx);
+            let other = self.rule.as_ref().is_some_and(|(_, old)| *old != rule);
+            self.rule = Some((of, rule));
+            if other {
+                self.count(&font);
+            }
+        }
         if self.waiting.is_empty() {
             return false;
         }
@@ -312,9 +322,6 @@ impl Faults {
             let Some(name) = self.waiting.pop_front() else { break };
             work += font.glyph(&name).map_or(1, |g| weight_of(g));
             names.push(name);
-        }
-        if self.rule.is_none() {
-            self.rule = Some(Rule::read(cx));
         }
         let asked: Vec<&str> = names.iter().map(|n| &**n).collect();
         let Ok(reply) = cx.query("interpolation.checkCompatibility", &json!({ "glyphs": asked, "startPoints": true })) else {
@@ -352,8 +359,7 @@ impl Faults {
         if self.font.as_ref().is_some_and(|f| Arc::ptr_eq(f, font)) {
             return;
         }
-        let same =
-            |f: &Arc<Font>| Arc::ptr_eq(&f.masters, &font.masters) && Arc::ptr_eq(&f.axes, &font.axes) && Arc::ptr_eq(&f.instances, &font.instances);
+        let same = |f: &Arc<Font>| Arc::ptr_eq(&f.masters, &font.masters) && f.axes.shares(&font.axes) && Arc::ptr_eq(&f.instances, &font.instances);
         if !self.font.as_ref().is_some_and(same) {
             self.known.clear();
             self.tried = None;

@@ -224,7 +224,7 @@ fn selected_hints(selection: &Selection) -> Vec<usize> {
 pub fn component_box(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: &Layer, selection: &Selection) -> Option<ComponentBox> {
     let shapes: Vec<usize> = selection.shapes.iter().copied().collect();
     let mut b: ComponentBox = describe::component_box(font, data, glyph, layer, &shapes)?.into();
-    b.state = component_state(font, layer, &b.components);
+    b.state = component_state(font, data, glyph, layer, &b.components);
     Some(b)
 }
 

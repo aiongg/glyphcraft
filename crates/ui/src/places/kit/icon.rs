@@ -122,6 +122,8 @@ icons! {
     NodeCorner = "node-corner",
     /// A point the outline runs through smoothly.
     NodeSmooth = "node-smooth",
+    /// A smooth node at which both curves bend alike.
+    NodeStar = "node-star",
     /// A smooth node whose curve may change its bend faster.
     NodeLoose = "node-loose",
     /// A smooth node where a curve goes over into a line, and one where a line goes over into a curve.
@@ -337,6 +339,8 @@ icons! {
     /// Lines.
     ViewLines = "view-lines",
     ViewList = "view-list",
+    /// One Glyph.
+    ViewOne = "view-one",
     /// Table.
     ViewTable = "view-table",
     ZoomOut = "zoom-out",

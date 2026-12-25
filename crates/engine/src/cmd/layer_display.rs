@@ -5,7 +5,7 @@
 //! canvas model calls
 //! [`display`] and the other functions here; the query returns the same data.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::{BezPath, NodeType};
 use glyphcraft_model::attach::fit_layer;
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::stroke::{CornerCache, OpenCorners, drawn_outline, drawn_shapes, format_version, mask_mode, stroke_style};
 use super::*;
-use crate::components::align::{AlignMode, component_alignment};
+use crate::components::align::{AlignMode, aligned_components_with};
 use crate::interp_cache::SessionInterpExt as _;
 use crate::params::{Params, TargetKind, Targets};
 
@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Layer Display",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates], nodeMarks?: bool (default: whether Show Nodes is on, on the background In Background; false in text mode), extraNodes?: bool (default: whether Extra Nodes is on), metrics?: bool (default: whether Show Metrics is on), textMode?: bool (default false), tool?: tool id (the active tool), fillPreview?: bool (Fill Preview is filling the outline; default: it is on and `tool` is the Text, Hand or Zoom tool)} what the canvas draws of the layer, in font units; outlines are SVG path data → {glyph, layer, master, side, width, descender, ascender, lines: [{name, y}] (the metric lines the glyph shows), zones: [[bottom, top]] (both empty without `metrics`), outline (strokes expanded, masks applied, components resolved; the plain outline on the background), fill (the outline as Fill Preview fills it when open corners differ, else null), source (the paths as drawn when strokes or masks make the composite differ, else null), components: [{shape, base, state: \"aligned\" | \"horizontal\" | \"manual\" | \"placeholder\", placeholder: null | \"empty\" | \"missing\" | \"circular\", outline, box: null | [[x, y] × 4] (a placeholder's corners), filled: bool (drawn over a light fill)}], fillComponents: bool (components get a light fill: not on the background, in text mode or under Fill Preview; components fill in order while they fit in 1,500 outline elements), extraNodes: [[x, y]] (empty without `extraNodes`), atLocation: null | outline of the glyph interpolated at `location`, nodeMarks: null | {startNodes: [{node: [shape, node], dir: [dx, dy] | null}] (first on-curve node of each closed path, with the unit direction the path runs), openEnds: [{node: [shape, node], dir: [dx, dy], start: bool}] (both ends of each open path, dir along the path), duplicates: [[shape, node]] (an on-curve node at the same place as the next one), onMetric: [{node: [shape, node], kind: \"line\" | \"zone\"}], handleLines: [[shape, from, to]] (the lines drawn from handles: a cubic handle to its own node, a quadratic segment's control polygon), impliedNodes: [[x, y]]}, unfitted: [{hint: index | null, kind, glyph, message}] (the corners, caps, segment components and brushes the outline is drawn without; a null hint is a layer past a work or node limit, drawn with none; empty on the background)}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates], nodeMarks?: bool (default: whether Show Nodes is on, on the background In Background; false in text mode), extraNodes?: bool (default: whether Extra Nodes is on), metrics?: bool (default: whether Show Metrics is on), textMode?: bool (default false), tool?: tool id (the active tool), fillPreview?: bool (Fill Preview is filling the outline; default: it is on and `tool` is the Text, Hand or Zoom tool)} what the canvas draws of the layer, in font units; outlines are SVG path data → {glyph, layer, master, side, width, descender, ascender, lines: [{name, y}] (the metric lines the glyph shows), zones: [[bottom, top]] (both empty without `metrics`), outline (strokes expanded, masks applied, components resolved; the plain outline on the background), fill (the outline as Fill Preview fills it when open corners differ, else null), source (the paths as drawn when strokes or masks make the composite differ, else null), components: [{shape, base, state: \"aligned\" | \"horizontal\" | \"manual\" | \"placeholder\", placeholder: null | \"empty\" | \"missing\" | \"circular\", outline, box: null | [[x, y] × 4] (a placeholder's corners), filled: bool (drawn over a light fill)}], fillComponents: bool (components get a light fill: not on the background, in text mode or under Fill Preview; components fill in order while they fit in 1,500 outline elements), extraNodes: [[x, y]] (empty without `extraNodes`), atLocation: null | outline of the glyph interpolated at `location`, nodeMarks: null | {startNodes: [{node: [shape, node], dir: [dx, dy] | null}] (first on-curve node of each closed path, with the unit direction the path runs), openEnds: [{node: [shape, node], dir: [dx, dy], start: bool}] (both ends of each open path, dir along the path), duplicates: [[shape, node]] (an on-curve node at the same place as the next one), onMetric: [{node: [shape, node], kind: \"line\" | \"zone\"}], handleLines: [[shape, from, to]] (the lines drawn from handles: a cubic handle to its own node, a quadratic segment's control polygon), impliedNodes: [[x, y]], superSmooth: [{node: [shape, node], place: [x, y]}] (super-smooth nodes, which get a mark of their own where they are drawn, with the place where the outline passes them; one without such a place is an ordinary node and not listed)}, unfitted: [{hint: index | null, kind, glyph, message}] (the corners, caps, segment components and brushes the outline is drawn without; a null hint is a layer past a work or node limit, drawn with none; empty on the background)}",
             has_doc,
             layer_display
         )
@@ -125,13 +125,14 @@ pub fn display(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: &Laye
         Ok(fill) => (fill != outline).then_some(fill),
         Err(_) => corners.filled(&layer.master, &glyph.name, &outline),
     };
+    let modes: HashMap<usize, AlignMode> = aligned_components_with(font, data, &glyph.name, &layer).into_iter().collect();
     let components = layer
         .shapes
         .iter()
         .enumerate()
         .filter(|(_, s)| matches!(s, Shape::Component(_)))
         .take(MAX_COMPONENTS)
-        .filter_map(|(i, _)| component_mark(font, &glyph.name, &layer, i))
+        .filter_map(|(i, _)| component_mark(font, &glyph.name, &layer, i, &modes))
         .collect();
     let extra_nodes = extra_nodes(&layer);
     (layer, Display { descender, ascender, lines, zones, outline, fill, source, components, extra_nodes })
@@ -233,7 +234,12 @@ fn scope(def: &MetricDef) -> Option<&str> {
 
 /// The state of the component at shape index `shape` of `glyph`'s `layer`; `None` when that shape is not a
 /// component.
-pub fn state(font: &Font, glyph: &str, layer: &Layer, shape: usize) -> Option<State> {
+pub fn state(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: &Layer, shape: usize) -> Option<State> {
+    state_among(font, glyph, layer, shape, &aligned_components_with(font, data, glyph, layer).into_iter().collect())
+}
+
+/// [`state`] with the aligned components of the layer, which one lookup gives for all its shapes.
+fn state_among(font: &Font, glyph: &str, layer: &Layer, shape: usize, modes: &HashMap<usize, AlignMode>) -> Option<State> {
     let Some(Shape::Component(c)) = layer.shapes.get(shape) else { return None };
     if font.glyph(&c.glyph).is_none() {
         return Some(State::Placeholder(Placeholder::Missing));
@@ -247,7 +253,7 @@ pub fn state(font: &Font, glyph: &str, layer: &Layer, shape: usize) -> Option<St
         // Any other failure (a cycle further down, an outline past the limits) is a bad reference.
         Err(_) => return Some(State::Placeholder(Placeholder::Circular)),
     }
-    Some(match component_alignment(font, layer, shape) {
+    Some(match modes.get(&shape) {
         Some(AlignMode::Full) => State::Aligned,
         Some(AlignMode::Horizontal) => State::Shiftable,
         None => State::Manual,
@@ -275,9 +281,9 @@ fn reaches(font: &Font, from: &str, target: &str, master: &str) -> bool {
     false
 }
 
-fn component_mark(font: &Font, glyph: &str, layer: &Layer, shape: usize) -> Option<ComponentMark> {
+fn component_mark(font: &Font, glyph: &str, layer: &Layer, shape: usize, modes: &HashMap<usize, AlignMode>) -> Option<ComponentMark> {
     let Some(Shape::Component(component)) = layer.shapes.get(shape) else { return None };
-    let state = state(font, glyph, layer, shape)?;
+    let state = state_among(font, glyph, layer, shape, modes)?;
     let base = component.glyph.clone();
     if let State::Placeholder(_) = state {
         let placeholder = Some(glyphcraft_tools::placeholder_box(font, component, &layer.master).map(|p| [p.x, p.y]));
@@ -432,6 +438,9 @@ pub struct NodeMarks {
     /// control polygon in order.
     pub handle_lines: Vec<(usize, usize, usize)>,
     pub implied: Vec<[f64; 2]>,
+    /// The super-smooth nodes, which have a mark of their own where they are drawn, with the place where the outline passes them.
+    /// One that has no such place ([`glyphcraft_model::super_smooth`]) is marked as the ordinary node it is drawn as.
+    pub super_smooth: Vec<(NodeRef, [f64; 2])>,
 }
 
 /// The node marks of `layer`'s paths against the metric `lines` (heights) and `zones` (bottom, top).
@@ -469,6 +478,8 @@ pub fn node_marks(layer: &Layer, lines: &[f64], zones: &[(f64, f64)]) -> NodeMar
                 out.open_ends.push(OpenEnd { node: (shape, i), dir: [-x + 0.0, -y + 0.0], start: false });
             }
         }
+        let marked = path.nodes.iter().enumerate().filter(|(_, n)| n.is_super_smooth()).map(|(i, _)| i);
+        out.super_smooth.extend(marked.filter_map(|i| path.effective_place(i).ok().map(|p| ((shape, i), [p.x, p.y]))));
         handle_lines(shape, path, &mut out.handle_lines);
         out.implied.extend(path.implied_nodes().into_iter().map(|(_, p)| [p.x, p.y]).filter(|p| p.iter().all(|v| v.is_finite())));
         out.duplicates.extend(duplicates(path, &on_curve).into_iter().map(|i| (shape, i)));
@@ -582,5 +593,6 @@ fn node_marks_json(m: &NodeMarks) -> Value {
         "onMetric": m.on_metric.iter().map(|(n, kind)| json!({"node": node(n), "kind": match kind { OnMetric::Line => "line", OnMetric::Zone => "zone" }})).collect::<Vec<_>>(),
         "handleLines": m.handle_lines.iter().map(|(s, a, b)| json!([s, a, b])).collect::<Vec<_>>(),
         "impliedNodes": m.implied,
+        "superSmooth": m.super_smooth.iter().map(|(n, place)| json!({"node": node(n), "place": place})).collect::<Vec<_>>(),
     })
 }

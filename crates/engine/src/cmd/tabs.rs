@@ -303,7 +303,13 @@ fn select_master(s: &mut Session, v: &Value) -> Result<Value> {
     let master = match given {
         Value::Number(n) => {
             let at = n.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad("`master` must be an index of 0 or more"))?;
-            font.masters.get(at).ok_or_else(|| p.bad(format!("the font has {} masters; there is no master {at}", font.masters.len())))?
+            font.masters.get(at).ok_or_else(|| {
+                p.bad(format!(
+                    "the font has {} {masters}; there is no master {at}",
+                    font.masters.len(),
+                    masters = glyphcraft_model::noun(font.masters.len(), "master", "masters")
+                ))
+            })?
         }
         Value::String(name) => font
             .masters

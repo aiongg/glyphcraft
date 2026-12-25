@@ -7,6 +7,7 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::other_font::{OtherFont, at_units_per_em};
 use glyphcraft_model::Font;
+use glyphcraft_model::glyphdata::GlyphData;
 
 use super::found::{Found, compare};
 use crate::places::release::work::Desk;
@@ -61,7 +62,7 @@ fn load(with: &With, path: &Path, em: u16) -> Result<Read, String> {
 }
 
 /// Reads the other font, unless `read` is it, and compares. The error is empty when it was stopped.
-pub fn work(now: &Font, with: &With, saved: &Arc<Font>, read: Option<Read>, desk: &Desk) -> Result<Compared, String> {
+pub fn work(now: &Font, data: &GlyphData, with: &With, saved: &Arc<Font>, read: Option<Read>, desk: &Desk) -> Result<Compared, String> {
     desk.begin(0, 1);
     let read = match (read, with) {
         (Some(read), _) => read,
@@ -77,7 +78,7 @@ pub fn work(now: &Font, with: &With, saved: &Arc<Font>, read: Option<Read>, desk
         }
         !desk.stopped()
     };
-    let found = compare(now, &read.font, &goes).ok_or_else(String::new)?;
+    let found = compare(now, &read.font, data, &goes).ok_or_else(String::new)?;
     Ok(Compared { read, found })
 }
 
@@ -109,7 +110,13 @@ impl Other {
             let id = there(id)?;
             let master = self.doc.font.masters.iter().find(|m| m.id == id)?;
             let name = self.doc.font.master_name(master).to_string();
-            return Some(Weight { name, location: master.location.clone(), drawn: Some(id.clone()), along: 0.0, blend: vec![(id, 1.0)] });
+            return Some(Weight {
+                name,
+                location: master.location.in_order(&self.doc.font.axes).into_owned(),
+                drawn: Some(id.clone()),
+                along: 0.0,
+                blend: vec![(id, 1.0)],
+            });
         }
         if at.location.is_empty() || at.location.len() != self.doc.font.axes.len() {
             return None;

@@ -61,7 +61,7 @@ craft::ui::words! {
         value: template "glyphcraftStrikeProperties.value" = "Value {n}";
         remove: "glyphcraftStrikeProperties.remove" = "Remove";
         add: "glyphcraftStrikeProperties.add" = "Add Property";
-        none: "glyphcraftStrikeProperties.none" = "The strike has no properties";
+        none: "glyphcraftStrikeProperties.none" = "No properties";
         more: template "glyphcraftStrikeProperties.more" = "{n} more";
     }
 }
@@ -255,7 +255,7 @@ fn row(ui: &mut Ui, rows: &mut DialogFields, _: &mut CustomContext, field: &Fiel
         }
         for (i, p) in list.iter().take(MAX_SHOWN_PROPERTIES).enumerate() {
             let _ = Row::new().show(ui, |ui, _| {
-                let name = TextField::new(numbered(&words.name, i), Bind::given(p.name.clone())).show(ui);
+                let name = TextField::new(numbered(&words.name, i), Bind::given(p.name.clone())).select_on_focus().show(ui);
                 if let Some(text) = name.events.committed()
                     && text.trim() != p.name
                 {

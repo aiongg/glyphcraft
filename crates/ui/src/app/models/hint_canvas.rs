@@ -170,9 +170,11 @@ fn tt_canvas(cache: &mut HintCache, cx: &mut ProjectCx<'_>) -> Option<TtCanvas> 
         }
     }
     if let Ok(list) = tt_instructions(layer) {
+        // An instruction moves a point of the outline. The nodes above are where the tool finds them, as drawn.
+        let outline = layer.resolved();
         for (index, (_, ins)) in list.iter().enumerate() {
-            let Some(at) = point_at(layer, &ins.target) else { continue };
-            let references = [ins.origin, ins.other].iter().flatten().filter_map(|p| point_at(layer, p)).map(|p| [p.x, p.y]).collect();
+            let Some(at) = point_at(&outline, &ins.target) else { continue };
+            let references = [ins.origin, ins.other].iter().flatten().filter_map(|p| point_at(&outline, p)).map(|p| [p.x, p.y]).collect();
             let target_node = match ins.target {
                 TtPoint::Node(r) => Some((r.path, r.node)),
                 _ => None,
@@ -209,7 +211,9 @@ fn point_numbers(cache: &mut HintCache, font: &Font, doc: (u64, u64), glyph: &st
             numbers
         }
     };
-    let paths = layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
+    // Beside the point that has the number.
+    let outline = layer.resolved();
+    let paths = outline.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
     let mut out = Vec::new();
     for (path, row) in paths.zip(&numbers) {
         for (node, number) in path.nodes.iter().zip(row) {
@@ -223,7 +227,7 @@ fn point_numbers(cache: &mut HintCache, font: &Font, doc: (u64, u64), glyph: &st
     out
 }
 
-/// Where an instruction's point is on `layer`, in font units.
+/// Where an instruction's point is on `layer`, the resolved one, in font units.
 fn point_at(layer: &Layer, p: &TtPoint) -> Option<Point> {
     let at = match p {
         TtPoint::Node(r) => r.resolve(layer).map(|n| Point::new(n.x, n.y))?,
@@ -369,12 +373,12 @@ pub struct TtBox {
 /// The names of the TT stems that apply to `glyph` and suit Stem instructions of `direction`: a vertical Stem
 /// instruction measures a horizontal stem, and the other way round.
 pub fn stem_names_for(font: &Font, settings: &HintSettings, glyph: &str, direction: Direction) -> Vec<String> {
+    let names = settings.stem_references();
     settings
         .tt_stems_for(font, glyph)
         .into_iter()
-        .filter_map(|i| settings.tt_stems.get(i))
-        .filter(|st| st.horizontal == (direction == Direction::Vertical))
-        .map(|st| st.name.clone())
+        .filter(|&i| settings.tt_stems.get(i).is_some_and(|st| st.horizontal == (direction == Direction::Vertical)))
+        .filter_map(|i| names.get(i).cloned())
         .collect()
 }
 
@@ -389,7 +393,7 @@ pub fn stem_choices(font: &Font, glyph: &str, layer: &str, chosen: &std::collect
         return Vec::new();
     }
     let settings = HintSettings::for_master(font, &main_master(font)).ok();
-    let stem_name = |i: usize| settings.as_ref().and_then(|s| s.tt_stems.get(i)).map(|z| z.name.clone());
+    let stem_name = |i: usize| settings.as_ref().and_then(|s| s.stem_reference(i));
     let current = shared(selected.iter().filter_map(|t| match &t.kind {
         TtKind::Stem { stem: StemRef::Auto, .. } => Some(Choice::Auto),
         TtKind::Stem { stem: StemRef::NoStem, .. } => Some(Choice::None),
@@ -435,8 +439,8 @@ pub fn tt_box(cx: &mut ProjectCx<'_>) -> Option<TtBox> {
     let deltas = of(|k| matches!(k, TtKind::Delta { .. }));
     let rounded = of(|k| !matches!(k, TtKind::Delta { .. }));
     let settings = HintSettings::for_master(font, &main_master(font)).ok();
-    let zone_name = |i: usize| settings.as_ref().and_then(|s| s.tt_zones.get(i)).map_or_else(|| format!("{}", i + 1), |z| z.name.clone());
-    let stem_name = |i: usize| settings.as_ref().and_then(|s| s.tt_stems.get(i)).map_or_else(|| format!("{}", i + 1), |z| z.name.clone());
+    let zone_name = |i: usize| settings.as_ref().and_then(|s| s.zone_reference(i)).unwrap_or_else(|| format!("{}", i + 1));
+    let stem_name = |i: usize| settings.as_ref().and_then(|s| s.stem_reference(i)).unwrap_or_else(|| format!("{}", i + 1));
     let zone = shared(selected.iter().filter_map(|(_, t)| match &t.kind {
         TtKind::Snap { zone } => Some(match zone {
             ZoneRef::Auto => Choice::Auto,
@@ -458,7 +462,8 @@ pub fn tt_box(cx: &mut ProjectCx<'_>) -> Option<TtBox> {
     let direction_of = |pick: fn(&TtKind) -> bool| shared(selected.iter().filter(|(_, t)| pick(&t.kind)).map(|(_, t)| t.direction));
     let zones = match (&settings, direction_of(|k| matches!(k, TtKind::Snap { .. }))) {
         (Some(s), Some(Direction::Vertical)) => {
-            s.tt_zones_for(font, &target.glyph).into_iter().filter_map(|i| s.tt_zones.get(i)).map(|z| z.name.clone()).collect()
+            let names = s.zone_references();
+            s.tt_zones_for(font, &target.glyph).into_iter().filter_map(|i| names.get(i).cloned()).collect()
         }
         _ => Vec::new(),
     };
@@ -500,11 +505,11 @@ fn delta_table(font: &Font, selected: &[(usize, &TtInstruction)]) -> DeltaTable 
     let statics: Vec<_> = font.instances.iter().filter(|i| i.kind.as_deref() != Some("variable")).collect();
     if statics.is_empty() {
         for m in font.masters.iter() {
-            add(delta_column_key(&m.location), &m.name, &mut columns);
+            add(delta_column_key(&m.location.in_order(&font.axes)), &m.name, &mut columns);
         }
     } else {
         for i in statics {
-            add(delta_column_key(&i.location), &i.name, &mut columns);
+            add(delta_column_key(&i.location.in_order(&font.axes)), &i.name, &mut columns);
         }
     }
     let cells_of: Vec<_> = selected

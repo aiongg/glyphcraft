@@ -72,6 +72,7 @@ mod things_tests;
 use std::sync::Arc;
 
 use egui::Ui;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Glyph, Shape};
 
 use super::PlaceCx;
@@ -196,6 +197,8 @@ macro_rules! forms {
         #[derive(Default)]
         pub struct Properties {
             $($file: $file::Form,)*
+            /// The rows of the drawing and the parts that are selected, in the form of nodes or paths.
+            dots: shapes::Dots,
         }
 
         impl Properties {
@@ -204,6 +207,7 @@ macro_rules! forms {
                 match thing {
                     $(Thing::$thing { .. } => self.$file.show(ui, of, cx),)*
                 }
+                self.dots = shapes::rows(of, cx, ui);
                 after(ui, of, cx);
             }
         }
@@ -259,6 +263,11 @@ forms! {
 }
 
 impl Properties {
+    /// The font changed: what a form keeps by a number goes along.
+    pub fn carry(&mut self, change: &FontChange) {
+        self.p01_master.carry(change);
+    }
+
     /// The button that renames several glyphs was pressed: the place opens its dialog.
     pub fn wants_rename(&mut self) -> bool {
         std::mem::take(&mut self.p24_glyphs.renames)
@@ -287,14 +296,15 @@ impl Properties {
         match thing {
             Thing::Component => self.p11_component.menu.rows(ui),
             Thing::Smart => self.p12_smart.menu.rows(ui),
-            _ => Vec::new(),
+            _ => self.dots.rows.clone(),
         }
     }
 
     /// One of the rows of [`Properties::menu`] was picked.
     pub fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
-        if matches!(of.thing, Thing::Component | Thing::Smart) {
-            p11_component::picked(id, of, cx);
+        match of.thing {
+            Thing::Component | Thing::Smart => p11_component::picked(id, of, cx),
+            _ => shapes::picked(id, of, cx),
         }
     }
 

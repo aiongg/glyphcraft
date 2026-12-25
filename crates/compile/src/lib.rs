@@ -72,6 +72,7 @@ pub mod math;
 pub mod names;
 pub mod order;
 pub mod outline;
+pub mod overlapping;
 pub mod parallel;
 pub mod plan;
 pub mod points;
@@ -94,6 +95,8 @@ use std::time::Duration;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, ModelError, Resolved, ResolvedGlyph, Target};
 use write_fonts::types::Tag;
+
+use crate::overlapping::OverlappingComponents;
 
 pub use glyphcraft_geom::stop;
 pub use marks::{PassedAnchors, token_values};
@@ -158,7 +161,7 @@ pub enum CompileError {
     #[error("U+{codepoint:04X} is mapped to both `{first}` and `{second}`")]
     DuplicateCodepoint { codepoint: u32, first: String, second: String },
     #[error(
-        "the font would have {0} glyphs, `.notdef` included; a font holds at most 65,535: leave some out with the Remove Glyphs parameter, or divide them over two exports"
+        "the font would have {0} glyphs, `.notdef` included; a font holds at most 65,535: leave some out with the Remove Glyphs parameter, or divide them over two instances"
     )]
     TooManyGlyphs(usize),
     #[error("cannot build the `{table}` table: {message}")]
@@ -179,7 +182,7 @@ pub enum CompileError {
     ColorRefused(String),
     /// Glyphs whose layers are not compatible, so no variable font can be made
     /// (`compatibility.exportBlocked`); the text names them.
-    #[error("the layers of these glyphs are not compatible, so the variable font cannot be made: {0}")]
+    #[error("the layers of these glyphs do not match, so the variable font cannot be made: {0}")]
     Incompatible(String),
     /// Axes that turn back ([`glyphcraft_interp::Designspace::axis_faults`]), so that the variable font would show wrong
     /// drawings; never empty.
@@ -594,23 +597,24 @@ pub(crate) fn sources_with<'a>(
 pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
     let Target::Instance(index) = *target else { return None };
     let inst = font.instances.get(index).filter(|i| i.kind.is_none())?;
-    if font.master_at(&inst.location).is_none()
+    let place = inst.location.in_order(&font.axes);
+    if font.master_at(&place).is_none()
         || glyphcraft_interp::instance::adjusts_interpolation(font, index)
         || glyphcraft_interp::sources::has_inactive(font)
         || glyphcraft_io_ufo::public_info::stated(font, index)
-        || glyphcraft_interp::instance::source_categories(font, &inst.location).is_some()
+        || glyphcraft_interp::instance::source_categories(font, &place).is_some()
     {
         return Some(index);
     }
     // A designspace rule that holds at the instance swaps glyphs, which the instance font does.
     if glyphcraft_model::is_ufo_family(font.source.format)
         && glyphcraft_interp::doc_rules::document_rules(font)
-            .is_some_and(|r| !glyphcraft_interp::doc_rules::swaps_at(&r, &inst.location, |n| font.glyph(n).is_some()).is_empty())
+            .is_some_and(|r| !glyphcraft_interp::doc_rules::swaps_at(&r, &place, |n| font.glyph(n).is_some()).is_empty())
     {
         return Some(index);
     }
     let has_alternates =
-        font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())));
+        font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.attrs.axis_rules.values().any(|r| r.min.is_some() || r.max.is_some())));
     if !has_alternates {
         return None;
     }
@@ -626,7 +630,7 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
         .any(|g| {
             g.layers.iter().any(|l| {
                 !l.info.attrs.axis_rules.is_empty()
-                    && glyphcraft_interp::RangeSet::from_rules(&designspace, &l.info.attrs.axis_rules)
+                    && glyphcraft_interp::RangeSet::from_rules(&designspace, &l.info.attrs.axis_rules.in_order(&font.axes))
                         .is_ok_and(|r| r.axes.iter().any(|a| a.min.is_some() || a.max.is_some()) && r.contains(&location))
             })
         })
@@ -638,7 +642,7 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
 pub fn instance_feature_axes(font: &Font, target: &Target) -> Option<(glyphcraft_features::fea_variable::FeatureAxes, Vec<f64>)> {
     let index = needs_instance_font(font, target)?;
     let inst = font.instances.get(index)?;
-    let location = (0..font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&inst.location, i)).collect();
+    let location = (0..font.axes.len()).map(|i| inst.location.design(&font.axes, i)).collect();
     Some((glyphcraft_features::fea_variable::FeatureAxes::from_font(font), location))
 }
 
@@ -721,6 +725,9 @@ pub fn compile_resolved_from(font: &Font, resolved: Resolved, flavour: Flavour, 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Extra {
     pub tables: Vec<(Tag, Vec<u8>)>,
+    /// The outlines keep their overlaps, as a variable font's do: every composite says so with `OVERLAP_COMPOUND`
+    /// (`compile.overlapFlags`).
+    pub overlap_compound: bool,
     /// `post.italicAngle` in place of the origin's: a variable font's slant axis default.
     pub post_italic_angle: Option<f64>,
     pub names: Vec<(u16, String)>,
@@ -846,6 +853,7 @@ pub(crate) fn compile_stages_with(
         drop_implied: options.drop_implied_on_curves,
         max_expanded: expansion.left,
         remove_overlap: options.remove_overlap,
+        overlapping: if var.is_some() { OverlappingComponents::Leave } else { OverlappingComponents::of(&resolved, flavour, options) },
         overlap_time_limit: options.overlap_time_limit,
         single_precision: flavour == Flavour::Cff && options.project.as_ref().is_some_and(|p| p.two_decimals),
     };
@@ -856,7 +864,8 @@ pub(crate) fn compile_stages_with(
         }
         None => {
             let filters = source_filters::OutlineFilters::of(font, &resolved.master, false);
-            let outlines = outline::prepare_filtered(&glyphs, &settings, &filters, &mut warnings)?;
+            let held = font.map(|f| overlapping::held(f, &resolved, &glyphs, options)).unwrap_or_default();
+            let outlines = outline::prepare_filtered(&glyphs, &settings, &filters, &held, &mut warnings)?;
             let kern_table = font.and_then(|font| kern_table::build(font, &resolved, &glyphs, flavour, &edits, &mut warnings));
             (outlines, Extra::default(), kern_table)
         }
@@ -890,7 +899,7 @@ pub(crate) fn compile_stages_with(
     } else if let Some(font) = font {
         cid::uvs::finish_source(&mut compiled, font)?;
     }
-    extras::finish(font, &mut compiled, options)?;
+    extras::finish(font, &resolved.master, &mut compiled, options)?;
     Ok(compiled)
 }
 
@@ -912,6 +921,14 @@ pub(crate) fn layout_tables(
     variable: Option<&layout::VariableLayout<'_>>,
     warnings: &mut Vec<String>,
 ) -> Result<layout::LayoutTables, CompileError> {
+    // Said even without layout tables: a `kern` table can still carry the other kerning.
+    if let Some(font) = font {
+        let masters: Vec<&str> = match variable {
+            Some(v) => v.layout.masters().iter().map(|m| m.id.as_str()).collect(),
+            None => vec![resolved.master.as_str()],
+        };
+        kern::warn_contextual(font, &masters, warnings);
+    }
     if options.skip_features {
         return Ok(layout::LayoutTables::default());
     }
