@@ -549,11 +549,14 @@ pub(crate) fn prepare(
         g.name.hash(&mut hasher);
         g.unicodes.hash(&mut hasher);
     }
-    // Code may name glyphs by production name or CID, and the tables lose the rules of those that do not export.
+    // Code may name glyphs by production name or CID, and the tables lose the rules of those that do not export. A
+    // production name that the glyph does not state comes from its name and code points, but in a UFO.
+    is_ufo_family(font.source.format).hash(&mut hasher);
     for g in font.glyphs.as_arcs().iter() {
         g.info.production.hash(&mut hasher);
         if !g.export {
             g.name.hash(&mut hasher);
+            g.unicodes.hash(&mut hasher);
         }
     }
     if let Ok(Some(cid)) = CidFont::read(font) {

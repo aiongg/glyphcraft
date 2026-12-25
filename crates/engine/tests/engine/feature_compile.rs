@@ -1073,6 +1073,30 @@ fn a_token_or_parameter_that_fails_at_an_instance_names_it() {
     assert!(d["message"].as_str().unwrap().starts_with("liga: "), "{d}");
 }
 
+/// A glyph that does not export gets its production name from its code point: with one it did not have, the same code is
+/// compiled anew.
+#[test]
+fn a_code_point_of_a_glyph_that_does_not_export_makes_the_last_compile_out_of_date() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "strange"}));
+    s.edit("no export", |font| {
+        font.glyph_mut("strange")?.export = false;
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub uni0431 by b;\nsub a by b;"}));
+    let before = run(&mut s, "font.features.compile", json!({}));
+    assert_eq!(before["ok"], json!(false), "no glyph has that name yet: {before}");
+    s.edit("code point", |font| {
+        font.glyph_mut("strange")?.unicodes = vec![0x0431];
+        Ok(())
+    })
+    .unwrap();
+    assert!(!s.feature_state().unwrap().is_current(&s, s.doc().unwrap()));
+    let after = run(&mut s, "font.features.compile", json!({}));
+    assert_eq!((&after["ok"], &after["cached"]), (&json!(true), &json!(false)), "{after}");
+}
+
 #[test]
 fn feature_code_may_name_a_glyph_by_its_production_name() {
     let mut s = Session::with_document();
