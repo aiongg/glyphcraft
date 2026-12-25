@@ -228,13 +228,12 @@ impl Failed {
     }
 }
 
-/// Keeps the first failure, and every document without its copy, until they are read.
+/// Keeps every document without its copy, with its last failure, until they are read.
 fn report(shared: &Shared, document: u64, failed: Failed) {
     let mut kept = shared.problem.lock().unwrap_or_else(PoisonError::into_inner);
-    let kept = kept.get_or_insert_with(|| Problem { text: failed.why, documents: Vec::new(), lasting: Vec::new() });
-    if !kept.documents.contains(&document) {
-        kept.documents.push(document);
-    }
+    let kept = kept.get_or_insert_with(|| Problem { documents: Vec::new(), lasting: Vec::new() });
+    kept.documents.retain(|(id, _)| *id != document);
+    kept.documents.push((document, failed.why));
     kept.lasting.retain(|id| *id != document);
     if failed.lasting {
         kept.lasting.push(document);

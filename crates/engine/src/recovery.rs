@@ -149,9 +149,8 @@ pub struct Leftover {
 /// Copies that were not written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Problem {
-    /// Why the first of them was not.
-    pub text: String,
-    pub documents: Vec<u64>,
+    /// The documents, and why the copy of each was not.
+    pub documents: Vec<(u64, String)>,
     /// Those of `documents` no copy can be made of until they change.
     pub lasting: Vec<u64>,
 }
@@ -223,7 +222,7 @@ pub struct State {
     copied: BTreeMap<u64, Copied>,
     /// When each changed document without a copy was first seen changed, in seconds.
     changed: BTreeMap<u64, f64>,
-    /// The documents that had changes without a copy as the window lost the focus, until a copy is asked for.
+    /// The documents that had changes without a copy as the window lost the focus, until a copy is asked for or none is needed.
     hurried: BTreeSet<u64>,
     /// The copies still to ask about.
     pending: Vec<Leftover>,
@@ -289,16 +288,16 @@ impl Session {
         }
         let mut failure = None;
         if let Some(problem) = host.problem() {
-            let mut untold = false;
             // A document saved or closed while its copy was written needs none.
-            for id in problem.documents.into_iter().filter(|id| unsaved(*id)) {
+            for (id, why) in problem.documents.into_iter().filter(|(id, _)| unsaved(*id)) {
                 if let Some(copied) = state.copied.get_mut(&id) {
-                    untold |= copied.failures == 0;
+                    if copied.failures == 0 {
+                        failure.get_or_insert(why);
+                    }
                     let revision = if problem.lasting.contains(&id) { copied.revision } else { NONE };
                     *copied = Copied { revision, at: now, failures: copied.failures.saturating_add(1), ..*copied };
                 }
             }
-            failure = untold.then_some(problem.text);
         }
         let trouble = host.trouble();
         let mut asked = false;

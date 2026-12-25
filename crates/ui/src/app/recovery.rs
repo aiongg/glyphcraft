@@ -29,7 +29,7 @@ pub struct Recovery {
     focused: bool,
     /// The copy the open dialog asks about: its answer is for that one, whatever was answered meanwhile.
     asked: Option<String>,
-    /// That the folder of copies is in disorder was shown once; the log has every case.
+    /// That the folder of copies is in disorder was shown once; the log has the first case of each tick.
     trouble_shown: bool,
 }
 
@@ -189,7 +189,7 @@ mod tests {
         let id = t.app.session.active().unwrap().id;
         tick_at(&mut t.app, 1000.0, true);
         tick_at(&mut t.app, 1001.0, false);
-        log.lock().unwrap().problem = Some(Problem { text: "the disk is full".into(), documents: vec![id], lasting: vec![] });
+        log.lock().unwrap().problem = Some(Problem { documents: vec![(id, "the disk is full".into())], lasting: vec![] });
         tick_at(&mut t.app, 1002.0, false);
         assert!(t.app.status.starts_with(NOT_COPIED) && t.app.status.ends_with("the disk is full") && t.app.status_failed);
         tick_at(&mut t.app, 1100.0, false);
