@@ -448,7 +448,8 @@ while no letter is open, for one that is not drawn, and in another line. In the 
 lets go of the points; beside all lines a click deselects everything.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
-field, a click selects a letter and a drag moves nothing. A press of a tool that draws zooms in to it.
+field, a click selects a letter and a drag moves nothing. A double click, a press of a tool that draws, and a part of it
+chosen in Properties or Layers zoom in to it: only an open letter shows the part and moves it with the arrows.
 
 **Drawing in the background** (a layer of the group Background, or its outline) leaves the letter where it is, filled
 pale under the strokes one draws, which have the color the row has behind the letter (`layers::draws_behind`).
