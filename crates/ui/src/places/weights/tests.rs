@@ -4,7 +4,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use egui::{CursorIcon, PointerButton, Rect, ViewportId, pos2, vec2};
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
-use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Component, Font, Instance, Node, NodeKind, Path, Shape};
 use serde_json::json;
 
 use super::pick::tests::{pass, put};
@@ -1177,6 +1177,59 @@ fn styles_stand_in_order_of_weight_however_they_are_added() {
         let places: Vec<f64> = t.app.session.font().unwrap().instances.iter().map(|i| i.location[0]).collect();
         assert!(places.len() == 2 && places[0] < places[1], "{way}: {places:?}");
     }
+}
+
+/// Light is a style at 700, so the one at 300 has no name until the person types it. The field has the keyboard, and Return does
+/// nothing while it is empty or says a name of the font.
+#[test]
+fn a_style_whose_usual_name_is_taken_waits_for_its_name() {
+    let light = |font: &Font| font.instances.iter().filter(|i| i.location[0] == 300.0).map(|i| i.name.clone()).collect::<Vec<_>>();
+    let from_list = |t: &mut TestApp| pick(t, "Add Style", "In between: Light\u{2026}");
+    let any_place = |t: &mut TestApp| {
+        go(t, json!({"place": "weights", "glyph": "n", "view": "between"}));
+        enter(t, "Weight of this place", "300");
+        click(t, "Make it a style");
+    };
+    let in_strip = |t: &mut TestApp| {
+        go(t, json!({"place": "weights", "glyph": "n", "view": "masters", "axes": {"wght": 300}}));
+        click(t, "Add Style");
+    };
+    for (way, ask) in [("in the list", &from_list as &dyn Fn(&mut TestApp)), ("at any place", &any_place), ("in the strip", &in_strip)] {
+        let mut t = started();
+        t.app.session.execute("font.instance.add", &json!({"styleName": "Light", "axes": {"wght": 700}})).unwrap();
+        go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "styles"}));
+        let before = steps(&t);
+        ask(&mut t);
+        assert!(shows(&mut t, "Name of the New Style"), "{way}");
+        key(&mut t, "Return", json!({}));
+        t.ok("ui.text", json!({"text": "light"}));
+        key(&mut t, "Return", json!({}));
+        assert!(shows(&mut t, "Name of the New Style"), "{way}: a name of the font is refused");
+        assert_eq!(steps(&t), before, "{way}");
+        key(&mut t, "Escape", json!({}));
+        assert_eq!((shows(&mut t, "Name of the New Style"), steps(&t)), (false, before), "{way}: Cancel adds nothing");
+        ask(&mut t);
+        t.ok("ui.text", json!({"text": "Book"}));
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+        assert!(!shows(&mut t, "Name of the New Style"), "{way}");
+        assert_eq!((light(t.app.session.font().unwrap()), steps(&t)), (vec!["Book".to_string()], before + 1), "{way}");
+        let class = t.app.session.execute("font.instance.list", &json!({})).unwrap();
+        let class = class["instances"].as_array().unwrap().iter().find(|i| i["name"] == "Book").unwrap()["weightClass"].clone();
+        assert_eq!(class.as_f64(), Some(300.0), "{way}");
+    }
+}
+
+/// Light is a style at 700, and Regular, Medium and Bold are there: the other usual weights between the masters get a style.
+#[test]
+fn styles_from_the_axes_never_share_a_name() {
+    let mut t = started();
+    t.app.session.execute("font.instance.add", &json!({"styleName": "Light", "axes": {"wght": 700}})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "styles"}));
+    pick(&mut t, "Panel Menu", "Create Styles from Axes");
+    let mut names: Vec<String> = t.app.session.font().unwrap().instances.iter().map(|i| i.name.clone()).collect();
+    names.sort();
+    assert_eq!(names, ["Bold", "ExtraBold", "ExtraLight", "Light", "Medium", "Regular", "SemiBold"]);
 }
 
 /// Until its first style a font writes every drawing, and after it only styles.

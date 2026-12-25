@@ -588,7 +588,8 @@ impl Weights {
                 rows.extend(calculated(cx, listing).map(|row| MenuRow::new("here", fill(words.here.as_str(), "name", &row.weight.name))));
                 let family = self.family(cx);
                 let bare = bare_place(cx, &family);
-                rows.extend(bare.map(|(name, _)| MenuRow::new("here.master", fill(words.here.as_str(), "name", &name))));
+                let here = |name: &str| names::row(name, |name| fill(words.here.as_str(), "name", name));
+                rows.extend(bare.map(|(name, _)| MenuRow::new("here.master", here(&name))));
                 rows.extend([MenuRow::Line, MenuRow::new("font", words.from_font.as_str())]);
                 let left = vec![
                     HeadIcon::new("add", Icon::Plus, words.add_master.as_str()).rows(rows),
@@ -601,7 +602,7 @@ impl Weights {
                 let mut rows: Vec<MenuRow> = choices(true).collect();
                 let family = self.family(cx);
                 if let Some((name, _)) = add::here(&cx.view.doc, &family, held) {
-                    rows.push(MenuRow::new("style", fill(words.here.as_str(), "name", &name)));
+                    rows.push(MenuRow::new("style", names::row(&name, |name| fill(words.here.as_str(), "name", name))));
                 }
                 let none = rows.is_empty();
                 let left = vec![
@@ -791,7 +792,7 @@ fn spreads(doc: &Doc, listing: &Listing) -> bool {
 }
 
 /// The steps that add a style at every usual weight between the masters of the font's own line that has none, and one for
-/// every master there without a style.
+/// every master there without a style. A usual name that the font has elsewhere is not given twice, and its place stays free.
 fn from_axes(doc: &Doc) -> Vec<Value> {
     let font = &doc.font;
     let Some(row) = Axis::of(doc).filter(|a| font.axes.get(a.index).is_some_and(|axis| axis.tag == "wght")) else { return Vec::new() };
@@ -802,10 +803,11 @@ fn from_axes(doc: &Doc) -> Vec<Value> {
             places.push((*v, row.shown(*v), font.master_name(master).to_string()));
         }
     }
-    for (class, _) in names::USUAL {
+    for (class, name) in names::USUAL {
         let v = row.design(class);
-        if v > row.low + APART && v < row.high - APART && places.iter().all(|(at, ..)| (at - v).abs() >= APART) {
-            places.push((v, class, names::suggest(font, class)));
+        let free = !names::taken(font, name) && places.iter().all(|(at, ..)| (at - v).abs() >= APART);
+        if free && v > row.low + APART && v < row.high - APART {
+            places.push((v, class, name.to_string()));
         }
     }
     let mut steps = add::of_drawings(font);

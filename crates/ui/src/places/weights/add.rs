@@ -194,11 +194,14 @@ pub fn choices(doc: &Doc, held: usize, words: &WeightsWords) -> Vec<((Which, Sid
     let mut out = Vec::new();
     for (which, text) in kinds {
         let Some(plan) = plan(doc, which, held) else { continue };
-        let text = fill(text.as_str(), "name", &plan.name);
+        let text = |name: &str| fill(text.as_str(), "name", name);
         let second = matches!(plan.how, How::Second { .. });
-        let give = second.then(|| ((which, Sides::Give), fill(words.with_widths.as_str(), "weight", &text)));
+        let give = second.then(|| {
+            let row = names::row(&plan.name, |name| fill(words.with_widths.as_str(), "weight", &text(name)));
+            ((which, Sides::Give), row)
+        });
         if !second || !monospaced(&doc.font) {
-            out.push(((which, Sides::Stay), text));
+            out.push(((which, Sides::Stay), names::row(&plan.name, text)));
         }
         out.extend(give);
     }

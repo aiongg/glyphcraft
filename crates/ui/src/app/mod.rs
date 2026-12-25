@@ -723,6 +723,11 @@ impl GlyphCraftApp {
         }
         match msg {
             Msg::Change(step) => self.change(step).map(|()| Value::Null),
+            // It comes back with the name.
+            Msg::Ask(question) if crate::places::weights::names::open_in(&question.command).is_some() => {
+                self.dialogs.naming = Some(question);
+                Ok(Value::Null)
+            }
             Msg::Ask(question) => {
                 let out = self.apply_now(GlyphCraftApp::route(question.command.clone()), ask_files, origin);
                 // The reply that counts is that of the command OK runs.

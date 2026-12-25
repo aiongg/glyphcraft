@@ -104,6 +104,7 @@ pub mod start_window;
 pub mod status_definitions;
 mod stem_width;
 pub mod strike_properties;
+pub mod style_name;
 pub mod tt;
 pub mod typed_question;
 pub mod unsaved;
@@ -126,6 +127,7 @@ pub const MODULES: &[Module] = &[
     field_picker::run,
     custom_parameter_picker::run,
     feature_picker::run,
+    style_name::run,
     os2_bits::run,
     panose::run,
     tt::run,

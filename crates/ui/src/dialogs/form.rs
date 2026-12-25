@@ -34,6 +34,8 @@ pub struct DialogState {
     opened: u64,
     /// The place that asked for a picker of Font Info, until the picker opens in the same pass and keeps it.
     pub picking: Option<crate::places::Question>,
+    /// The command that adds a style without a name yet, until the question for it opens in the same pass and keeps it.
+    pub naming: Option<crate::places::Question>,
     /// The folder chooser asked for a field: its pick, the dialog's serial, the field, and whether OK follows the
     /// answer.
     choosing: Option<(PickId, u64, String, bool)>,

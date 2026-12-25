@@ -13,7 +13,7 @@ use craft::ui::runtime::env::WindowKey;
 use craft::ui::shell::WindowDialogs;
 use craft::ui::testing::Frames;
 use craft::ui::testing::input::key_press;
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2};
+use egui::{Event, Id, Key, Modifiers, PointerButton, Pos2, Rect, pos2};
 use glyphcraft_engine::Session;
 use glyphcraft_model::{AlignmentZone, Axis, Component, Font, Instance, Master, Node, NodeKind, Path as Outline, Shape};
 use serde_json::{Value, json};
@@ -22,6 +22,7 @@ use super::whole_tests::{WINDOWS, as_before, cut_off, resize};
 use super::{SPECS, filters_with_params, form, generated_id};
 use crate::app::recovery::{Leftover, Problem, RecoveryHost, Snapshot};
 use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
+use crate::places::Question;
 use crate::shell::components::{SmartGlyphView, SmartTargets};
 use crate::testing::TestApp;
 
@@ -261,6 +262,14 @@ fn modules(dir: &Path) -> Vec<Row> {
         row("PreviewAddressDialog", |t| t.app.tt.preview_address.open = true),
         shell("AboutDialog", "app.about", json!({})),
         shell("RenameGroup", "dialog.renameKerningGroup", json!({"side": "left", "from": "A", "pair": {"left": "@A", "right": "V"}})),
+        row("StyleName", |t| {
+            // Regular is a style of this font, so the new one has no name yet.
+            let doc = t.app.session.active().unwrap();
+            let name = crate::places::weights::names::suggest(&doc.font, 400.0);
+            let command = CommandRef::with_params("font.instance.add", json!({"styleName": name}));
+            let doc = doc.id;
+            send(t, Msg::Ask(Question { slot: Id::NULL, place: "weights", doc, tag: "", command, then: None, gone: None }));
+        }),
         row("PasteConflict", |t| {
             t.app.view.kerning.question =
                 Some(crate::shell::kerning_window::Question::Paste { params: serde_json::Map::new(), conflicts: Vec::new(), count: 1 });

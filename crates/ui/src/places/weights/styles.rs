@@ -6,7 +6,7 @@ use egui::Ui;
 
 use super::add::{self, Sides, Which};
 use super::family::Family;
-use super::{Weights, WeightsWords, fill};
+use super::{Weights, WeightsWords, fill, names};
 use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Entered};
 use crate::places::follow::Then;
@@ -37,7 +37,7 @@ impl Weights {
         }
         let family = self.family(cx);
         let Some((name, adding)) = add::here(&cx.view.doc, &family, held) else { return };
-        let tip = fill(words.add_step.as_str(), "name", &name);
+        let tip = names::row(&name, |name| fill(words.add_step.as_str(), "name", name));
         if kit::button(ui, words.make_style.as_str(), false, true).on_hover_text(tip).clicked() {
             self.finish(cx);
             cx.edit(adding.command);
