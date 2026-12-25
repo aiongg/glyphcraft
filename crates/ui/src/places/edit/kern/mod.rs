@@ -78,7 +78,7 @@ use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Flow;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::Look;
 use crate::places::{PlaceCx, Press};
 
@@ -357,7 +357,7 @@ struct Asked {
 /// A change under way: shown on the canvas, not yet an undo step.
 struct Change {
     pair: Pair,
-    weight: usize,
+    weight: WeightKey,
     /// What it writes, with the values from before it.
     held: Vec<Held>,
     /// Units added so far.
@@ -616,7 +616,7 @@ impl Kern {
             }
             cx.begin(&label);
             tell_between(&target.view, cx, words);
-            let (pair, weight) = (target.pair.clone(), target.view.weight);
+            let (pair, weight) = (target.pair.clone(), target.view.key());
             self.change = Some(Change { pair, weight, held, delta: 0.0, how });
         }
         if let Some(change) = &mut self.change {
@@ -644,7 +644,7 @@ impl Kern {
     }
 
     fn goes_on(&self, target: &Target, drag: bool) -> bool {
-        let same = |c: &Change| c.pair == target.pair && c.weight == target.view.weight && matches!(c.how, How::Drag) == drag;
+        let same = |c: &Change| c.pair == target.pair && matches!(c.how, How::Drag) == drag && c.weight == target.view.key();
         self.change.as_ref().is_some_and(same)
     }
 

@@ -18,9 +18,9 @@ use crate::testing::TestApp;
 /// The place of Medium in the row of weights.
 const MEDIUM: usize = 1;
 
-/// The fields for a kerning value: the id, where it stands and its number.
-fn fields(t: &mut TestApp) -> Vec<(String, Rect, f64)> {
-    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Kerning"}));
+/// The number fields called `name`, from the top down: the id, where it stands and its number.
+pub(super) fn fields(t: &mut TestApp, name: &str) -> Vec<(String, Rect, f64)> {
+    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": name}));
     let at = |rect: &Value, i: usize| rect[i].as_f64().unwrap() as f32;
     let number = |v: &Value| v.as_f64().or_else(|| v.as_str()?.replace('\u{2212}', "-").parse().ok()).unwrap_or(f64::NAN);
     let one = |e: &Value| {
@@ -28,15 +28,15 @@ fn fields(t: &mut TestApp) -> Vec<(String, Rect, f64)> {
         let rect = Rect::from_min_max(pos2(at(r, 0), at(r, 1)), pos2(at(r, 2), at(r, 3)));
         (e["id"].as_str().unwrap().to_string(), rect, number(&e["value"]))
     };
-    let shown = |e: &&Value| e["label"] == "Kerning" && e["rect"].is_array();
+    let shown = |e: &&Value| e["label"] == name && e["rect"].is_array();
     let mut all: Vec<_> = all["elements"].as_array().unwrap().iter().filter(shown).map(one).collect();
     all.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
     all
 }
 
-/// The field at `place`; `room` is that of the large view.
-fn field(t: &mut TestApp, place: &str, room: Rect) -> (String, Rect, f64) {
-    let all = fields(t);
+/// The field for a kerning value at `place`; `room` is that of the large view.
+pub(super) fn field(t: &mut TestApp, place: &str, room: Rect) -> (String, Rect, f64) {
+    let all = fields(t, "Kerning");
     let found = match place {
         "options bar" => all.into_iter().next(),
         // The panel is at the right end of the window.

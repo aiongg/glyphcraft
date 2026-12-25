@@ -29,7 +29,7 @@ use super::{Kern, KernToolWords, has_value, locked, show, signed, value};
 use crate::places::kit::panel::{self, Button, Choice, IconButton, List as Picker, MenuRow, Number, Section, Turn};
 use crate::places::kit::{self, Icon, press_on};
 use crate::places::shared::line::Side;
-use crate::places::shared::store::View;
+use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::{Look, part};
 use crate::places::used::{self, Thing};
 use crate::places::{PlaceCx, put};
@@ -45,7 +45,7 @@ const PICKED: usize = 5_000;
 pub(super) const COMING: f64 = 0.5;
 
 /// What a list in an order of the panel's own was made from.
-type MadeFrom = (Rc<Vec<Pair>>, Arc<Font>, usize);
+type MadeFrom = (Rc<Vec<Pair>>, Arc<Font>, WeightKey);
 
 /// A count of checked rows and what it was made for: the list, a number of its state, the font and the count.
 type Counted = (Rc<Vec<Pair>>, u64, Arc<Font>, usize);
@@ -72,7 +72,7 @@ pub struct List {
     /// What is typed under Add Pair, and whether its field had the keyboard.
     adding: (String, bool),
     pub(super) part: Option<Part>,
-    weight: usize,
+    weight: WeightKey,
     pub(super) idle: Chosen<IdlePair>,
     pub(super) idle_found: Option<Found>,
 }
@@ -122,7 +122,7 @@ impl Kern {
         let font = &cx.view.doc.font;
         if let Some(((from, was, weight), ordered)) = &self.list.ordered
             && Rc::ptr_eq(from, &list)
-            && *weight == cx.view.weight
+            && *weight == cx.view.key()
             && (Arc::ptr_eq(was, font) || self.changing())
         {
             return Rc::clone(ordered);
@@ -130,7 +130,7 @@ impl Kern {
         let mut valued: Vec<(f64, &Pair)> = list.iter().map(|p| (cx.view.kern(&p.0, &p.1), p)).collect();
         valued.sort_by(|a, b| a.0.total_cmp(&b.0));
         let ordered = Rc::new(valued.into_iter().map(|(_, p)| p.clone()).collect::<Vec<_>>());
-        self.list.ordered = Some(((list, Arc::clone(font), cx.view.weight), Rc::clone(&ordered)));
+        self.list.ordered = Some(((list, Arc::clone(font), cx.view.key()), Rc::clone(&ordered)));
         ordered
     }
 
@@ -231,8 +231,9 @@ impl Kern {
     /// The list as one widget with the keyboard, the Edit commands it was given, and Delete with Alt.
     fn keyboard(&mut self, ui: &Ui, cx: &PlaceCx<'_>, words: &KernToolWords) -> (Vec<EditCommand>, Option<Act>) {
         // A press on another weight took the keyboard; the chosen pairs are for that weight too.
-        if self.list.weight != cx.view.weight {
-            self.list.weight = cx.view.weight;
+        let weight = cx.view.key();
+        if self.list.weight != weight {
+            self.list.weight = weight;
             if self.list.chosen.several() {
                 self.list.keys.take();
             }

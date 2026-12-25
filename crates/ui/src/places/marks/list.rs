@@ -15,6 +15,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, HeadIcon, MenuRow, Row, Section, Segment};
 use crate::places::kit::{self, Icon, say};
 use crate::places::shared::cell;
+use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, gap, part, size};
 use crate::places::used::{self, Thing};
@@ -258,16 +259,19 @@ impl Marks {
         }
     }
 
-    /// The letters with marks the font could have, at the weight it starts from; worked out once per change of the font.
+    /// The letters with marks the font could have, at the weight it starts from where the row stands; worked out once per change of
+    /// the font and of that weight.
     fn unbuilt(&mut self, known: &std::rc::Rc<Known>, cx: &PlaceCx<'_>) -> std::rc::Rc<Vec<ready::Unbuilt>> {
-        if let Some((seen, list)) = &self.unbuilt
+        let doc = &cx.view.doc;
+        let start = cx.view.at(doc.start).key();
+        if let Some((seen, at, list)) = &self.unbuilt
             && std::rc::Rc::ptr_eq(seen, known)
+            && *at == start
         {
             return std::rc::Rc::clone(list);
         }
-        let doc = &cx.view.doc;
         let list = std::rc::Rc::new(doc.weights.get(doc.start).map(|w| ready::unbuilt(known, doc, w)).unwrap_or_default());
-        self.unbuilt = Some((std::rc::Rc::clone(known), std::rc::Rc::clone(&list)));
+        self.unbuilt = Some((std::rc::Rc::clone(known), start, std::rc::Rc::clone(&list)));
         list
     }
 
@@ -286,15 +290,16 @@ impl Marks {
 
     /// How many cells of `mark` lack the anchor at this weight.
     fn lack(&mut self, known: &Known, weight: &Weight, mark: &Arc<str>) -> usize {
+        let key = WeightKey::of(weight);
         if let Some((at, counts)) = &self.counts
-            && *at == weight.location
+            && *at == key
             && let Some(count) = counts.get(mark)
         {
             return *count;
         }
         let count = cells::missing(known, weight, &mut self.lacking, mark);
-        let counts = self.counts.take().filter(|(at, _)| *at == weight.location);
-        let (at, mut counts) = counts.unwrap_or_else(|| (weight.location.clone(), Default::default()));
+        let counts = self.counts.take().filter(|(at, _)| *at == key);
+        let (at, mut counts) = counts.unwrap_or_else(|| (key, Default::default()));
         counts.insert(Arc::clone(mark), count);
         self.counts = Some((at, counts));
         count
