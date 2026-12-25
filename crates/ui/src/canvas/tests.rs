@@ -689,6 +689,7 @@ fn hollow(app: &mut GlyphCraftApp) -> super::tokens::Hollow {
     let mark = super::tokens::Hollow {
         inside: Color32::WHITE,
         node: Color32::BLUE,
+        smooth: Color32::BLUE,
         handle: Color32::GRAY,
         node_width: 1.2,
         handle_width: 1.1,
