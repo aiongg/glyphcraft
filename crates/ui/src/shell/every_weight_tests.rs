@@ -271,3 +271,112 @@ fn a_component_is_drawn_from_its_own_layer_in_every_master() {
         assert!(named.is_empty(), "{key} {chosen}: {named:?}");
     }
 }
+
+/// What only moves, turns or sizes something. All else that follows the switch adds or takes away something, or says what a
+/// part is.
+const MOVED: &[&str] = &[
+    "capComponent.setScale",
+    "component.disableAutomaticAlignment",
+    "component.enableAutomaticAlignment",
+    "component.setInstanceLocation",
+    "component.setTransform",
+    "cornerComponent.setScale",
+    "filter.adjustStems",
+    "filter.changeXHeight",
+    "filter.condenseExtend",
+    "fitCurve.applyStep",
+    "fitCurve.balanceHandles",
+    "fitCurve.decrease",
+    "fitCurve.increase",
+    "fitCurve.setHandleLength",
+    "glyph.transformMetrics",
+    "path.alignNodesToExtremes",
+    "path.harmonizeHandles",
+    "path.harmonizeNodes",
+    "path.makeParallel",
+    "path.reshapeSegment",
+    "path.roundCoordinates",
+    "path.scaleToSameSize",
+    "path.setCurveTension",
+    "path.slideNode",
+    "path.spacePoints",
+    "path.toggleNodeType",
+    "path.toggleNodeTypeInAllMasters",
+    "path.toggleNodeTypeKeepingOutline",
+    "path.toggleSuperSmooth",
+    "path.transformations",
+    "selection.move",
+    "selection.setBoxSize",
+    "selection.setHandleVector",
+    "selection.setPosition",
+    "smartComponent.setValue",
+    "spacing.centerInWidth",
+    "transform.again",
+    "transform.alignBottom",
+    "transform.alignCenterHorizontal",
+    "transform.alignCenterVertical",
+    "transform.alignLeft",
+    "transform.alignRight",
+    "transform.alignTop",
+    "transform.distribute",
+    "transform.each",
+    "transform.reverseScale",
+    "transform.rotateClockwise",
+    "transform.rotateCounterclockwise",
+    "transform.scale",
+    "transform.slantDown",
+    "transform.slantLeft",
+    "transform.slantRight",
+    "transform.slantUp",
+];
+
+/// A drawing that is left out between the masters takes what adds or takes away something, so that it still matches, and
+/// nothing that only moves something. A flip, a quarter turn and a copy are none of the latter.
+#[test]
+fn a_drawing_that_is_left_out_takes_only_what_keeps_it_matching() {
+    let mut t = started();
+    let ids = masters(&t.app.session);
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    let leave = json!({"glyph": "n", "source": ids[1], "active": false});
+    t.ok("engine.execute", json!({"command": "glyph.setSourceActive", "params": leave}));
+    t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": true}}));
+    let reaches = |id: &str, given: &Value| {
+        let mut params = json!({"glyph": "n", "layer": ids[0]});
+        params.as_object_mut().unwrap().extend(given.as_object().unwrap().clone());
+        let command = craft::ui::runtime::commands::CommandRef::with_params(id, params);
+        let command = super::everywhere(&t.app, &command).map_or(command, |every| every.command);
+        let alone = [json!({"command": command.id, "params": command.params})];
+        let steps: &[Value] = if command.id == BATCH { command.params["steps"].as_array().unwrap().as_slice() } else { &alone };
+        let there = json!(ids[1]);
+        let takes = |step: &Value| {
+            let params = &step["params"];
+            let names = |key: &str| params[key].as_array().is_some_and(|list| list.contains(&there));
+            let all =
+                params["matchLayers"] == true || step["command"].as_str().unwrap().ends_with("InAllMasters") && !params["matchLayers"].is_array();
+            all || params["layer"] == there || names("layers") || names("matchLayers")
+        };
+        command.params["everyMaster"] == true || steps.iter().any(takes)
+    };
+    let follow = |id: &str| matches!(follows(id), Some(Follows::Matches | Follows::Repeats | Follows::Lists));
+    let ids = glyphcraft_engine::command_specs().iter().map(|spec| spec.id).filter(|id| *id != BATCH && follow(id));
+    let kept: BTreeSet<&str> = ids.filter(|id| !reaches(id, &json!({}))).collect();
+    assert_eq!(kept, MOVED.iter().copied().collect());
+    for (id, given, goes) in [
+        ("selection.move", json!({"points": [[0, 0]], "dx": 5, "duplicate": true}), true),
+        ("transform.scale", json!({"x": 120}), false),
+        ("transform.scale", json!({"x": -100}), true),
+        ("transform.rotateClockwise", json!({"angle": 10}), false),
+        ("transform.rotateClockwise", json!({"angle": 90}), true),
+        ("transform.each", json!({"scaleX": 120}), false),
+        ("transform.each", json!({"scaleY": -100}), true),
+        ("transform.each", json!({"rotate": 90}), true),
+    ] {
+        assert_eq!(reaches(id, &given), goes, "{id} {given}");
+    }
+
+    let space = craft::ui::runtime::commands::CommandRef::with_params(super::AUTO_SPACE, json!({"glyphs": ["n", "o"]}));
+    let every = super::everywhere(&t.app, &space).unwrap();
+    let steps = every.command.params["steps"].as_array().unwrap();
+    let of = |step: &Value| (step["params"]["glyphs"].clone(), step["params"]["masters"].as_array().unwrap().len());
+    assert_eq!(steps.iter().map(of).collect::<Vec<_>>(), [(json!(["n"]), 1), (json!(["o"]), 2)]);
+}

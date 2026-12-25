@@ -14,20 +14,28 @@
 //! A paste of what was copied from every master gives each its own ([`super::every_master::pastes_own`]), so `Adds` is for any
 //! other.
 //!
-//! The canvas tools ask for `matchLayers` themselves where they need it (`glyphcraft_tools::all_layers`). Space, Marks and
-//! Weights have choices of their own for how many weights they change, so the switch counts in Edit, and in the
-//! window without places.
+//! A drawing that is left out between the masters takes nothing that only moves what there is, on whatever way it comes: what
+//! that is says `only_moves` of the engine, and which drawings take it [`movers`]. What adds or takes away something goes there
+//! too, so that it can be used again.
+//!
+//! The canvas tools ask for `matchLayers` themselves where they need it (`glyphcraft_tools::all_layers`), and [`on_used`] looks
+//! through what they ask for. Space, Marks and Weights have choices of their own for how many weights they change, so the
+//! switch counts in Edit, and in the window without places.
 //!
 //! What is changed in Properties or Transform on a drawing that is no master's, or on a background, goes to that drawing
 //! alone, whatever the switch says: [`on_its_own`] writes `matchLayers: false` into all that these panels send for one.
 //! No command that carries it goes anywhere else, here and in [`super::every_master`]. The same holds for
 //! a dialog that was opened for such a drawing, from whatever panel or menu ([`for_dialog`]).
 
+use std::collections::HashMap;
+
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::all_layers::{LayerMatch, Takers, layer_match, takers};
+use glyphcraft_engine::cmd::every_master::only_moves;
 use glyphcraft_engine::find_command;
 use glyphcraft_engine::interp::labels::layer_title;
-use glyphcraft_engine::model::{Font, LayerSide};
+use glyphcraft_engine::interp::sources::used_with;
+use glyphcraft_engine::model::{Font, Glyph, LayerSide};
 use glyphcraft_engine::selection_targets::takes_param;
 use glyphcraft_engine::step_names;
 use serde_json::{Map, Value, json};
@@ -128,9 +136,6 @@ const REPEATED: &[&str] = &[
     "transform.booleanSubtract",
     "transform.booleanUnion",
 ];
-
-/// Those of [`REPEATED`] that only move what there is.
-const MOVES: &[&str] = &["path.setCurveTension", "path.slideNode"];
 
 /// The filters that make no change a weight could share.
 const NOT_REPEATED: &[&str] = &["filter.glyphAsImage", "filter.repeatLastFilter"];
@@ -284,8 +289,8 @@ fn stay(font: &Font, command: &str, params: &mut Value, built: bool) {
 }
 
 /// `command` for every weight while the switch is on; `None` leaves it as it is. A batch of steps on one layer goes to the
-/// others step by step; one that names several layers has chosen its weights. While a change is shown before it is kept, the
-/// weights are compared as they were before it.
+/// others step by step; one that names several layers has chosen its weights, less those that [`on_used`] takes out. While a
+/// change is shown before it is kept, the weights are compared as they were before it.
 pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
     if super::every_master::has_chosen(command) {
         return None;
@@ -296,7 +301,7 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
         return Some(every);
     }
     if command.id == AUTO_SPACE {
-        return space_one(app, command);
+        return space(app, command);
     }
     let mut left = Vec::new();
     let other = |id: &str, params: &Map<String, Value>| if on(app) { spread(app, id, params, &mut left) } else { None };
@@ -323,7 +328,7 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
     let mut layers = steps.iter().map(|step| step.pointer("/params/layer").and_then(Value::as_str));
     let first = layers.next()??;
     if layers.any(|layer| layer != Some(first)) {
-        return None;
+        return on_used(app, command);
     }
     let (mut all, mut left_out, mut changed) = (Vec::new(), Vec::new(), false);
     for step in steps {
@@ -342,6 +347,53 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
     }
     let label = command.params.get("label").and_then(Value::as_str).unwrap_or_default();
     Some(Everywhere { command: batch(label, &all), left_out })
+}
+
+/// The step `step` of a batch: its command and what that is given.
+fn read(step: &Value) -> Option<(&str, &Map<String, Value>)> {
+    Some((step.get("command")?.as_str()?, step.get("params")?.as_object()?))
+}
+
+/// `command` with only the drawings that are used between the masters, where it is a batch in which a step asks for all that
+/// match, as a tool with Edit All Masters does: steps that only move something name the drawings that take it, and those that
+/// make another drawing ready for that, such as freeing a component there, are left out. `None` leaves it as it is.
+pub fn on_used(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
+    if !on(app) || command.id != BATCH || super::every_master::has_chosen(command) {
+        return None;
+    }
+    let steps = command.params.get("steps")?.as_array()?;
+    let asks = |id: &str, params: &Map<String, Value>| params.get("matchLayers") == Some(&Value::Bool(true)) || id.ends_with("InAllMasters");
+    // For each letter the drawing in hand, and those that take a move of it.
+    let mut taken: HashMap<&str, (&str, Vec<String>)> = HashMap::new();
+    for (id, params) in steps.iter().filter_map(read).filter(|(id, params)| asks(id, params)) {
+        if let (Some(glyph), Some(own)) = (glyphs_in(params).next(), params.get("layer").and_then(Value::as_str))
+            && let Some(movers) = checked(app, id, params)
+        {
+            taken.insert(glyph, (own, movers));
+        }
+    }
+    if taken.is_empty() {
+        return None;
+    }
+    let kept = |step: &Value| {
+        let mut step = step.clone();
+        let Some((id, params)) = read(&step).filter(|(id, params)| !stays(params) && only_moves(&app.session, id, params)) else {
+            return Some(step);
+        };
+        let Some((own, movers)) = glyphs_in(params).next().and_then(|glyph| taken.get(glyph)) else { return Some(step) };
+        if !asks(id, params) {
+            let layer = params.get("layer").and_then(Value::as_str);
+            return layer.is_none_or(|layer| layer == *own || movers.iter().any(|id| id == layer)).then_some(step);
+        }
+        if let Some(params) = step.get_mut("params").and_then(Value::as_object_mut) {
+            params.insert("matchLayers".into(), json!(movers));
+        }
+        Some(step)
+    };
+    let steps: Vec<Value> = steps.iter().filter_map(kept).collect();
+    let mut command = command.clone();
+    command.params.as_object_mut()?.insert("steps".into(), Value::Array(steps));
+    Some(Everywhere { command, left_out: Vec::new() })
 }
 
 /// `command` for every weight when it adds shapes to a letter, or when it is a batch of steps on one layer of which one
@@ -430,16 +482,48 @@ fn added_to(font: &Font, id: &str, params: &Map<String, Value>) -> Vec<String> {
     names
 }
 
-/// Auto Space for the master in use, in Edit with the switch off. `None` leaves it to every master, as elsewhere.
-fn space_one(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
+/// Auto Space in Edit: with the switch off for the master in use, and with it on for those whose drawing of the letter is used
+/// between the masters. `None` leaves it to every master, as elsewhere.
+fn space(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
     let in_edit = app.places.as_ref().is_some_and(|places| places.active().place == crate::places::edit::DEF.id);
-    if !in_edit || on(app) || command.params.get("masters").is_some() {
+    if !in_edit || command.params.get("masters").is_some() {
         return None;
     }
     let (master, _) = super::every_master::in_use(app)?;
     let mut params = command.params.as_object().cloned().unwrap_or_default();
-    params.insert("masters".into(), json!([master]));
-    Some(Everywhere { command: CommandRef::with_params(command.id.clone(), Value::Object(params)), left_out: Vec::new() })
+    if !on(app) {
+        params.insert("masters".into(), json!([master]));
+        return Some(Everywhere { command: CommandRef::with_params(command.id.clone(), Value::Object(params)), left_out: Vec::new() });
+    }
+    let font = app.session.font().ok()?;
+    let groups = groups(app, font, &params, &master);
+    if groups.iter().all(|(masters, _)| masters.len() == font.masters.len()) {
+        return None;
+    }
+    let step = |(masters, glyphs): &(Vec<String>, Vec<&str>)| {
+        let mut params = params.clone();
+        params.insert("glyphs".into(), json!(glyphs));
+        params.insert("masters".into(), json!(masters));
+        (command.id.to_string(), params)
+    };
+    let steps: Vec<Step> = groups.iter().filter(|(masters, _)| !masters.is_empty()).map(step).collect();
+    Some(Everywhere { command: batch(step_names::label(&command.id, &command.params)?, &steps), left_out: Vec::new() })
+}
+
+/// The glyphs that `params` name, those together for which the same masters take what only moves something on the layer `own`,
+/// with these masters.
+fn groups<'p>(app: &GlyphCraftApp, font: &Font, params: &'p Map<String, Value>, own: &str) -> Vec<(Vec<String>, Vec<&'p str>)> {
+    let mut out: Vec<(Vec<String>, Vec<&'p str>)> = Vec::new();
+    for name in glyphs_in(params) {
+        let movers = font.glyph(name).and_then(|glyph| movers(app, font, glyph, own));
+        let ids = font.masters.iter().map(|master| master.id.clone());
+        let masters: Vec<String> = ids.filter(|id| movers.as_ref().is_none_or(|movers| movers.contains(id))).collect();
+        match out.iter_mut().find(|(known, _)| *known == masters) {
+            Some((_, glyphs)) => glyphs.push(name),
+            None => out.push((masters, vec![name])),
+        }
+    }
+    out
 }
 
 fn batch(label: &str, steps: &[(String, Map<String, Value>)]) -> CommandRef {
@@ -459,8 +543,8 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
         // Its weights are chosen, as in a form that lists them, or it is for one drawing.
         Follows::Repeats if stays(params) => None,
         Follows::Matches => {
-            let chosen = checked(app, params).map(|ids| json!(ids));
-            if chosen.is_none() && params.contains_key("matchLayers") {
+            let chosen = checked(app, id, params).map(|ids| json!(ids));
+            if chosen.is_none() && (params.contains_key("matchLayers") || id.ends_with("InAllMasters")) {
                 return None;
             }
             let mut params = params.clone();
@@ -468,12 +552,7 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
             Some(vec![(id.to_string(), params)])
         }
         Follows::Repeats => {
-            let (mut layers, others) = others(app, params)?;
-            if MOVES.contains(&id)
-                && let Some(chosen) = checked(app, params)
-            {
-                layers.retain(|layer| chosen.contains(layer));
-            }
+            let (layers, others) = others(app, params, checked(app, id, params).as_deref())?;
             for other in others {
                 if !left_out.contains(&other) {
                     left_out.push(other);
@@ -501,13 +580,23 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
             if !font.masters.iter().any(|master| master.id == own) {
                 return None;
             }
-            let glyphs: Vec<_> = glyphs_in(params).filter_map(|name| font.glyph(name)).collect();
-            let drawn = |id: &str| glyphs.iter().any(|glyph| glyph.layers.iter().any(|layer| layer.id == id));
-            let masters: Vec<&str> = font.masters.iter().map(|master| master.id.as_str()).filter(|id| drawn(id)).collect();
-            let mut params = params.clone();
-            params.remove("layer");
-            params.insert("layers".into(), json!(masters));
-            Some(vec![(id.to_string(), params)])
+            let groups = groups(app, font, params, own);
+            let several = groups.len() > 1;
+            let step = |(masters, names): (Vec<String>, Vec<&str>)| {
+                let glyphs: Vec<_> = names.iter().filter_map(|name| font.glyph(name)).collect();
+                let drawn = |id: &String| glyphs.iter().any(|glyph| glyph.layers.iter().any(|layer| layer.id == *id));
+                let masters: Vec<String> = masters.into_iter().filter(drawn).collect();
+                let mut params = params.clone();
+                params.remove("layer");
+                if several {
+                    params.remove("glyph");
+                    params.insert("glyphs".into(), json!(names));
+                }
+                params.insert("layers".into(), json!(masters));
+                (!(several && masters.is_empty())).then(|| (id.to_string(), params))
+            };
+            let steps: Vec<Step> = groups.into_iter().filter_map(step).collect();
+            (!steps.is_empty()).then_some(steps)
         }
         // A step that adds takes its whole batch along ([`adding`]).
         Follows::Adds | Follows::Itself | Follows::Alone => None,
@@ -613,27 +702,43 @@ pub fn on_this_layer(app: &GlyphCraftApp, command: &mut CommandRef) {
     }
 }
 
-/// The masters that are checked, for a change to the one node that is selected; `None` for all that match. The checks
-/// stand in Properties while one node is selected (card P21), and hold only then.
-fn checked(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<Vec<String>> {
-    let (name, unchecked) = &app.view.unchecked_masters;
-    if unchecked.is_empty() || app.view.edits_background() || params.get("glyph").and_then(Value::as_str) != Some(name.as_str()) {
+/// The drawings that take the command `id`, where it only moves what there is and not all that match take it ([`movers`]);
+/// `None` for all of them.
+fn checked(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>) -> Option<Vec<String>> {
+    if app.view.edits_background() || !only_moves(&app.session, id, params) {
         return None;
     }
     let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
-    let id = params.get("layer")?.as_str()?;
-    let layer = font.glyph(name)?.layers.iter().find(|l| l.id == id)?;
-    let selection = &app.view.selected().selection;
-    let (1, Some((shape, node))) = (selection.len(), selection.points.first()) else { return None };
-    if !layer.parts(LayerSide::Foreground).path(*shape)?.nodes.get(*node)?.on_curve() {
-        return None;
-    }
-    Some(font.masters.iter().map(|m| m.id.clone()).filter(|id| !unchecked.contains(id)).collect())
+    let mut names = glyphs_in(params);
+    let (Some(name), None) = (names.next(), names.next()) else { return None };
+    movers(app, font, font.glyph(name)?, params.get("layer")?.as_str()?)
 }
 
-/// The ids of the layers that match the one `params` name, and the names of the weights that do not, with the reason.
-/// `None` when they name no one layer of a letter, or its background.
-fn others(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<(Vec<String>, Vec<LeftOut>)> {
+/// The drawings of `glyph` that take what only moves something on its layer `own`, that one too; `None` for all that match. It
+/// is those that are used between the masters with it, and of these the masters that are checked in Properties. The checks
+/// stand there while one node is selected (card P21), and hold only then.
+fn movers(app: &GlyphCraftApp, font: &Font, glyph: &Glyph, own: &str) -> Option<Vec<String>> {
+    let used = used_with(font, glyph, own);
+    let (name, unchecked) = &app.view.unchecked_masters;
+    if unchecked.is_empty() || glyph.name.as_str() != name.as_str() || !holds_one_node(app, glyph, own) {
+        return used;
+    }
+    let masters = font.masters.iter().map(|m| m.id.clone()).filter(|id| !unchecked.contains(id));
+    Some(masters.filter(|id| used.as_ref().is_none_or(|used| used.contains(id))).collect())
+}
+
+/// Whether one node of the layer `id` of `glyph` is all that is selected.
+fn holds_one_node(app: &GlyphCraftApp, glyph: &Glyph, id: &str) -> bool {
+    let selection = &app.view.selected().selection;
+    let (1, Some((shape, node))) = (selection.len(), selection.points.first()) else { return false };
+    let layer = glyph.layers.iter().find(|l| l.id == id);
+    let path = layer.and_then(|layer| layer.path(*shape));
+    path.and_then(|path| path.nodes.get(*node)).is_some_and(|node| node.on_curve())
+}
+
+/// The ids of the layers that match the one `params` name, and the names of the weights that do not, with the reason. With
+/// `only`, of these layers and no other. `None` when they name no one layer of a letter, or its background.
+fn others(app: &GlyphCraftApp, params: &Map<String, Value>, only: Option<&[String]>) -> Option<(Vec<String>, Vec<LeftOut>)> {
     if params.get("side").and_then(Value::as_str) == Some("background") {
         return None;
     }
@@ -642,7 +747,7 @@ fn others(app: &GlyphCraftApp, params: &Map<String, Value>) -> Option<(Vec<Strin
     let id = params.get("layer")?.as_str()?;
     let edited = glyph.layers.iter().find(|l| l.id == id)?;
     let (mut layers, mut left) = (Vec::new(), Vec::new());
-    for layer in &glyph.layers {
+    for layer in glyph.layers.iter().filter(|layer| only.is_none_or(|only| only.contains(&layer.id))) {
         match layer_match(layer, edited, LayerSide::Foreground) {
             LayerMatch::Matched => layers.push(layer.id.clone()),
             LayerMatch::LeftAlone { reason, named: true } => left.push((layer_title(font, layer), reason.to_string())),

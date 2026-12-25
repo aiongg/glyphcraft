@@ -3293,6 +3293,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-cff",
  "glyphcraft-geom",
+ "glyphcraft-interp",
  "glyphcraft-model",
  "glyphcraft-spacing",
  "icu_properties",

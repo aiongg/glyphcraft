@@ -366,6 +366,34 @@ fn an_unchecked_master_keeps_its_nodes_in_a_drag_on_the_canvas() {
     assert_eq!((&drawn(&t, 1), steps(&t)), (&was, before + 1));
 }
 
+/// A master whose drawing is left out between masters has no row, and keeps its nodes, also where several move.
+#[test]
+fn edit_all_masters_leaves_alone_a_drawing_that_is_not_used_between_them() {
+    let mut t = edit();
+    let leave = json!({"glyph": "n", "source": "m02", "active": false});
+    t.ok("engine.execute", json!({"command": "glyph.setSourceActive", "params": leave}));
+    every_master(&mut t, true);
+    hold_at(&mut t, 450.0, 0.0);
+    let was = drawn(&t, 1);
+    assert!(t.frames.texts().iter().any(|run| run.text == "1 of 2 masters"));
+    enter(&mut t, "Horizontal position", "430");
+    assert!(drawn(&t, 0).contains(&(430.0, 0.0)), "{:?}", drawn(&t, 0));
+    hold(&mut t, [Item::Point(0, 0), Item::Point(0, 1)]);
+    let first = drawn(&t, 0);
+    t.ok("ui.key", json!({"key": "ArrowRight"}));
+    t.frames(4);
+    assert_ne!(drawn(&t, 0), first);
+    assert_eq!(drawn(&t, 1), was);
+
+    // Corners are cut there too, so that it still matches, but keep their size.
+    tap(&mut t, "Round corner");
+    assert_eq!(counts(&t)[0], counts(&t)[1]);
+    let (first, was) = (drawn(&t, 0), drawn(&t, 1));
+    enter(&mut t, "Corner size", "25");
+    assert_ne!(drawn(&t, 0), first);
+    assert_eq!(drawn(&t, 1), was);
+}
+
 /// n with the same drawing on a layer between the masters, on a version and on a color layer.
 fn with_other_drawings() -> TestApp {
     let mut t = edit();

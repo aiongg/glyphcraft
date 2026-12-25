@@ -17,6 +17,7 @@ use serde_json::{Map, Value, json};
 
 use super::Of;
 use super::hand::{Hand, batch, step};
+use super::nodes::used_drawings;
 use crate::app::models::component_state::{ComponentState, component_state};
 use crate::app::models::components::{ComponentBox, component_box};
 use crate::app::tongue::Tongue;
@@ -112,10 +113,13 @@ impl Placing {
     }
 }
 
-/// The drawings a change of alignment reaches: the held one, and with Edit All Masters the masters built as it is.
+/// The drawings a change of alignment reaches: the held one, and with Edit All Masters the masters built as it is, less those
+/// that are left out between the masters.
 fn reached(hand: &Hand) -> Vec<&Layer> {
     let Some(held) = hand.layer() else { return Vec::new() };
-    hand.drawings(|layer| layer_match(layer, held, LayerSide::Foreground) == LayerMatch::Matched)
+    let used = used_drawings(hand);
+    let takes = |layer: &Layer| used.as_ref().is_none_or(|used| used.contains(&layer.id));
+    hand.drawings(|layer| takes(layer) && layer_match(layer, held, LayerSide::Foreground) == LayerMatch::Matched)
 }
 
 /// The names of the masters in which one of `list` is off, among those that have the same glyphs at these places; none

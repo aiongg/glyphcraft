@@ -1767,7 +1767,7 @@ label = "Toggle Node Type in All Masters"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id (whose addresses are given), side?, points: [[shape, node]], to?: smooth | corner, keepOutline?: bool} → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}"
+params = "{glyph: name, layer?: id (whose addresses are given), side?, points: [[shape, node]], to?: smooth | corner, keepOutline?: bool, matchLayers?: [layer ids]} → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}"
 context = ["canvas.node"]
 area = "drawing"
 milestone = "M3"
@@ -1775,7 +1775,7 @@ summary = "Switches the selected nodes between smooth and corner on every compat
 ref = "Edit View › Converting Nodes and Segments"
 status = "inferred"
 own = true
-notes = "Built in M3.52 on the model of the all-masters forms the release notes name. The same edit by the same addresses on every other master, intermediate and alternate layer with the edited layer's shapes and node types, in one undo step (`crates/engine/src/cmd/node/matching.rs`, shared with `matchLayers`); an edit that one layer cannot take, or that would leave one incompatible, is refused whole. It is the Alt alternate of `path.toggleNodeType` in the menus."
+notes = "Built in M3.52 on the model of the all-masters forms the release notes name. The same edit by the same addresses on every other master, intermediate and alternate layer with the edited layer's shapes and node types, in one undo step (`crates/engine/src/cmd/node/matching.rs`, shared with `matchLayers`); an edit that one layer cannot take, or that would leave one incompatible, is refused whole. With a list in `matchLayers` only these of the other layers take it: with Edit All Masters on, those that are used between the masters. It is the Alt alternate of `path.toggleNodeType` in the menus."
 guesses = [
   "An Alt form of Toggle Node Type; no public source has one, and its key with Alt (Alt+Return) keeps the outline instead.",
 ]

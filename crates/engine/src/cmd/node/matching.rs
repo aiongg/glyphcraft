@@ -4,7 +4,7 @@
 //! "in All Masters" commands (M3.52, [`super::masters`]). The Select All Layers tool sends both
 //! forms (`glyphcraft_tools::all_layers`).
 //!
-//! - `matchLayers` is `true`, or a list of master ids: then a move (`selection.`, `transform.`, Reshape Segment)
+//! - `matchLayers` is `true`, or a list of layer ids: then a command that only moves something ([`moves`])
 //!   reaches only those of the matching layers, and a command that adds or takes away nodes reaches them all, so that
 //!   the layers stay compatible. `"together"` leaves out the alternates of another range than the edited layer's
 //!   (`everyMaster` of `command.batch`, [`crate::cmd::every_master`]).
@@ -97,9 +97,49 @@ pub(in crate::cmd) fn differs_from(edited: &Layer, by_place: bool) -> impl Fn(&L
     }
 }
 
-/// Whether the command `id` moves what there is, and adds or takes away nothing.
-fn moves(id: &str) -> bool {
-    id.starts_with("selection.") || id.starts_with("transform.") || id == "path.reshapeSegment"
+/// The commands beside `selection.` and `transform.` that only move, turn or size what there is ([`moves`]). They keep every
+/// path, node and component and its kind, which is all that [`difference`] looks at. Corner or smooth is none of that, and
+/// moves handles; so does alignment with components.
+const MOVES: &[&str] = &[
+    "capComponent.setScale",
+    "component.disableAutomaticAlignment",
+    "component.enableAutomaticAlignment",
+    "component.setInstanceLocation",
+    "component.setTransform",
+    "cornerComponent.setScale",
+    "filter.adjustStems",
+    "filter.changeXHeight",
+    "filter.condenseExtend",
+    "fitCurve.applyStep",
+    "fitCurve.balanceHandles",
+    "fitCurve.decrease",
+    "fitCurve.increase",
+    "fitCurve.setHandleLength",
+    "glyph.transformMetrics",
+    "path.alignNodesToExtremes",
+    "path.harmonizeHandles",
+    "path.harmonizeNodes",
+    "path.makeParallel",
+    "path.reshapeSegment",
+    "path.roundCoordinates",
+    "path.scaleToSameSize",
+    "path.setCurveTension",
+    "path.slideNode",
+    "path.spacePoints",
+    "path.toggleNodeType",
+    "path.toggleNodeTypeInAllMasters",
+    "path.toggleNodeTypeKeepingOutline",
+    "path.toggleSuperSmooth",
+    "path.transformations",
+    "smartComponent.setValue",
+    "spacing.autoSpace",
+    "spacing.centerInWidth",
+];
+
+/// Whether the command `id` moves what there is, and adds or takes away nothing. What it is given can say otherwise:
+/// [`crate::cmd::every_master::only_moves`].
+pub fn moves(id: &str) -> bool {
+    id.starts_with("selection.") || id.starts_with("transform.") || MOVES.contains(&id)
 }
 
 /// Whether `p` belongs to an "in All Masters" command.

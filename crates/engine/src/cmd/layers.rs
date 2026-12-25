@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 
+use glyphcraft_interp::sources::{is_inactive, set_inactive};
 use glyphcraft_model::{Font, Glyph, Layer, LayerAttrs};
 use serde_json::{Value, json};
 
@@ -315,6 +316,7 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
             layer.id = id.clone();
             layer.info.name = Some(name.clone());
             layer.info.attrs = LayerAttrs::default();
+            set_inactive(&mut layer, false);
             layer.info.visible = false;
             let at = g.layers.iter().rposition(|l| l.master == layer.master).map_or(g.layers.len(), |i| i + 1);
             g.layers.insert(at, layer);
@@ -463,15 +465,17 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
             match mi.and_then(|mi| g.layers.get(mi).cloned()) {
                 Some(old) => {
                     restored.info.name = old.info.name.clone();
-                    // The layer's role (a smart glyph's poles, colour settings) belongs to the master layer; a backup
-                    // has none.
+                    // The layer's role (a smart glyph's poles, colour settings, whether it is left out of interpolation)
+                    // belongs to the master layer; a backup has none.
                     restored.info.attrs = old.info.attrs.clone();
+                    set_inactive(&mut restored, is_inactive(&old));
                     restored.info.visible = old.info.visible;
                     let mut kept = old.clone();
                     copies.place(glyph, [&old], &mut kept);
                     kept.id = backup.clone();
                     kept.info.name = Some(name.clone());
                     kept.info.attrs = LayerAttrs::default();
+                    set_inactive(&mut kept, false);
                     kept.info.visible = false;
                     if let Some(mi) = mi
                         && let Some(slot) = g.layers.get_mut(mi)
@@ -486,6 +490,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
                 None => {
                     // The glyph has no master layer for this master: the backup becomes it.
                     restored.info.name = None;
+                    set_inactive(&mut restored, false);
                     if let Some(slot) = g.layers.get_mut(li) {
                         *slot = restored;
                     }
