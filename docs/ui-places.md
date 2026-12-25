@@ -152,10 +152,12 @@ one comes back to the window.
   reset, the held letter at every stop, a track. As many axes as fit stand open, the rest with head and track only; a press
   on a head opens its axis and closes the one unused longest. Animate Axes leads the axis used last to both ends and back,
   and every text and place that follows the held weight goes along. The stops of the row's own axis are the weights in
-  `doc.weights`; those of a further axis are the places where something is drawn. A further axis moves the row for the
-  whole window: `doc.weights`, `doc.start` and every text go along, and the held weight stays as heavy. Don't make such a
+  `doc.weights`; those of a further axis are the places where something is drawn. A further axis moves the row of
+  this side of the window, and of the other one while the two are linked: `doc.weights` and `doc.start` go along, and the held weight stays as heavy. In Edit
+  the line in use goes along and no other ([`ui-canvas.md`](ui-canvas.md)). Don't make such a
   control in a place. A place on the axes that is no weight of the row is held with `cx.hold_at(location)`, a drawing with
-  `cx.hold_drawing(master)`; both move the row there after the pass. `doc.scales` says where the row stands, `doc.names`
+  `cx.hold_drawing(master)`; both move the row there after the pass. `cx.hold_view(view)` does it at once, for a
+  weight of a row that stands elsewhere: what is read from `cx.view` in the rest of the pass is of that weight. `doc.scales` says where the row stands, `doc.names`
   what it calls each weight. Between the drawings of a further axis everything is calculated and cannot be drawn on.
   "Every weight" means those of the row. While one looks at a place between two weights, the row has one more, named by its
   number, at `doc.passing`; it goes once nobody holds it. Keep no place of a weight in the row over a pass: keep its

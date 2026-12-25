@@ -10,17 +10,28 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout, also
   when its character goes to another glyph or to none. It is the letter open for drawing, the one Space moves, and Kern's
   gap is the one before it as one reads (`Line::gap_of`).
-  `cx.focus` follows: its name, and the weight of its line. After Escape no letter is held (`Canvas::let_go`) until one is
+  `cx.focus` follows: its name, and the place of its line on the axes. After Escape no letter is held (`Canvas::let_go`) until one is
   pressed or asked for.
 - **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
   pressed weight is held instead; without such a line, the held line goes there.
-- **The further axes of the strip** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
+- **Every line has a place of its own on every axis** (`texts::At`), and so a master or a style. A line at another optical size,
+  width or slant than the window has a weight that the row of the window lacks. So each line reads the font with the row at its
+  own place (`stands::Rows::view`): `Line::view` is what is right for a line, for its letters, sides, kerning and heights. A new
+  line, a copy, an offered text and the parts of a line that is broken in two stand where the line does that they come from; a line that is joined goes where the
+  one over it stands. A drawing that moves on the axes takes the lines along that stand at it (`stands::carried`).
+- **The window stands where the line in use does** (`Canvas::place`), in the same pass in which the line comes into use, and after
+  Undo. The panels, Proof and Compare read `cx.view` and so the drawing of that line. The strip moves the line in use and
+  no other (`Canvas::weigh`), and so does a number at a label or in Properties (`Canvas::set_axis`). There is no way to lead all lines at once. An index into
+  `doc.weights` is one of that row alone: compare weights by `View::key`.
 - **One line is in use** (`Canvas::in_use`): that of the held letter, or with the caret. A band, an edge at the left and its
   label in the accent show it. (On the screen a text is called a line; Enter breaks it in two and Backspace at its beginning joins it to the one
   over it, `Stack::split` and `Stack::join`; each row of a pasted text becomes a line too, `Stack::part`, as
   far as the canvas has room.) A click beside its letters or on its
   label selects it as a whole (`Canvas::whole_line`): Backspace deletes it, Ctrl D copies it, Enter puts the caret at its end.
-  A click beside all lines deselects (`Canvas::deselect`): then none is in use.
+  A click beside all lines deselects (`Canvas::deselect`): then none is in use. The one that was last is remembered, or the
+  one that stands in its place now (`Canvas::text`): the strip shows where it stands, a change there or a key of a master leads it and takes it into
+  use without a letter (`Canvas::take_up`), and a new line takes its size, line spacing and place on every axis. A master pressed in another place moves
+  no line then.
 - **A press in Glyphs follows one rule** with every tool, the same as typing (`Canvas::pick`): the caret takes the letter; else
   it takes the place of the held one and the view stays; with nothing selected it begins a new line.
 - **An offered text** (`Canvas::offer`) is what a tool, a panel or another place puts on the canvas: a line like the others,
@@ -32,8 +43,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   the list and the arrow keys change them there. A drag changes no number: one that begins on the label is that of the canvas
   under it, and draws the selection box. At its left the grip moves the line, at its right it is copied and deleted; the short
   handle in the middle of the lower edge of the line in use is dragged for its line spacing, and Add Line stands under the last
-  one. The place on the other axes is that of the row at the bottom, so it is the same for all lines; of more than three axes
-  the label has those that stand away from where the font starts from. On a view that is zoomed in, the label stands as near to
+  one. Every number is that of its own line. Of more than three axes the label has those on which the line stands away from where the
+  font starts from. On a view that is zoomed in, the label stands as near to
   the first row as without a zoom, over the letters, on the ground of the line. A press on a field brings its line into use; on
   another line the arrows of the choices show while the pointer is over it.
 - **The zoom** stands at the lower left in percent, with Fit Glyph, Fit Line and Fit All Lines beside it and at the end of its

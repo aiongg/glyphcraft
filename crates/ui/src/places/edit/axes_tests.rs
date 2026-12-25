@@ -1,0 +1,520 @@
+//! Every line has its own place on every axis, and all that is read and changed is of the line in use: on the canvas by itself,
+//! where one pass is one call, and in the window.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use egui::{Rect, pos2};
+use glyphcraft_engine::Session;
+use serde_json::{Value, json};
+
+use super::stands::carried;
+use super::texts::{At, RECORD, Spot, TextId};
+use super::{Canvas, PlaceCx};
+use crate::places::testing::{OPTICAL, chord, found, go, key, masters, optical, press, sides, two_axes};
+use crate::testing::TestApp;
+
+/// Where the three lines of [`three`] stand, by weight and optical size, and the masters there.
+const PLACES: [[f64; 2]; 3] = [[100.0, 18.0], [900.0, 6.0], [100.0, 72.0]];
+const DRAWN: [usize; 3] = [0, 3, 4];
+
+/// A letter each, so that a letter says which line it is in. The last one is read from right to left.
+fn three() -> Value {
+    let line = |text: &str, at: [f64; 2], rtl: Value| json!({"text": text, "size": 30.0, "rtl": rtl, "weight": {"name": "", "at": at, "axes": true}});
+    json!({"texts": [line("no", PLACES[0], Value::Null), line("h", PLACES[1], Value::Null), line("H", PLACES[2], json!(true))]})
+}
+
+/// The window over `s`, in Edit at `at`, with the lines `texts` in the font.
+fn opened(mut s: Session, texts: &Value, mut at: Value) -> TestApp {
+    s.execute("font.record.note", &json!({"name": RECORD, "value": texts})).unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = s;
+    t.frames(2);
+    (at["place"], at["fit"]) = (json!("edit"), json!(false));
+    go(&mut t, at);
+    t.frames(4);
+    t
+}
+
+/// Where the weights of the lines are, as a save writes it.
+fn lines(t: &TestApp) -> Vec<Vec<f64>> {
+    let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+    let place = |text: &Value| text["weight"]["at"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    state["texts"]["texts"].as_array().unwrap().iter().map(place).collect()
+}
+
+/// Where the window stands: what every panel, Proof and Compare read.
+fn window(t: &TestApp) -> Vec<f64> {
+    let places = t.app.places.as_ref().unwrap();
+    places.doc.as_ref().unwrap().weights[places.first.focus.weight].location.clone()
+}
+
+/// The number fields `name`: the id, the place and the number of each, from the top. The last one is that of the strip.
+fn fields(t: &mut TestApp, name: &str) -> Vec<(String, Rect, f64)> {
+    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": name, "limit": 2000}));
+    let number = |v: &Value| v.as_f64().or_else(|| v.as_str()?.replace('\u{2212}', "-").parse().ok()).unwrap_or(f64::NAN);
+    let one = |e: &Value| {
+        let at = |i: usize| e["rect"][i].as_f64().unwrap() as f32;
+        (e["id"].as_str().unwrap().to_string(), Rect::from_min_max(pos2(at(0), at(1)), pos2(at(2), at(3))), number(&e["value"]))
+    };
+    let mut all: Vec<_> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name && e["rect"].is_array()).map(one).collect();
+    all.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    all
+}
+
+/// Those of [`fields`] that stand at the labels of the lines.
+fn at_labels(t: &mut TestApp, name: &str) -> Vec<(String, Rect, f64)> {
+    let paper = t.app.view.canvas.rect;
+    fields(t, name).into_iter().filter(|field| paper.contains(field.1.center())).collect()
+}
+
+/// Types `text` into the field `id`, and with `enters` ends it with Enter.
+fn type_at(t: &mut TestApp, id: &str, text: &str, enters: bool) {
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+    chord(t, "a");
+    t.ok("ui.text", json!({"text": text}));
+    if enters {
+        key(t, "Return", json!({}));
+        t.frames(4);
+    }
+}
+
+/// A click on the empty paper under all lines.
+fn click_empty(t: &mut TestApp) {
+    let paper = t.app.view.canvas.rect;
+    t.ok("ui.click", json!({"x": paper.right() - 40.0, "y": paper.bottom() - 40.0}));
+    t.frames(4);
+}
+
+/// What a place does in one pass, without the place that shows.
+fn pass<R>(t: &mut TestApp, f: impl FnOnce(&mut PlaceCx<'_>) -> R) -> R {
+    let mut places = t.app.places.take().unwrap();
+    places.read(&mut t.app);
+    let out = places.with(&mut t.app, false, |_, cx| f(cx)).unwrap();
+    t.app.places = Some(places);
+    out
+}
+
+/// A canvas with `texts` over [`optical`], and the names of its lines.
+fn canvas(texts: &Value) -> (TestApp, Canvas, Vec<TextId>) {
+    let mut t = crate::places::testing::started();
+    t.app.session = optical();
+    t.frames(2);
+    let mut canvas = Canvas::default();
+    pass(&mut t, |cx| {
+        let doc = Rc::clone(&cx.view.doc);
+        canvas.stack.read(texts, &doc);
+        canvas.lay(cx);
+    });
+    let ids = canvas.stack.mine().iter().map(|text| text.id).collect();
+    (t, canvas, ids)
+}
+
+fn of(canvas: &Canvas) -> Vec<Vec<f64>> {
+    canvas.stack.texts().map(|text| text.at.location.clone()).collect()
+}
+
+fn first(text: TextId) -> Spot {
+    Spot { text, item: 0, nth: 0 }
+}
+
+/// The place, the master and the width of n that everything reads now.
+fn here(cx: &PlaceCx<'_>) -> (Vec<f64>, Option<String>, f64) {
+    let weight = cx.view.weight().unwrap();
+    (weight.location.clone(), weight.drawn.clone(), cx.view.get("n").width)
+}
+
+fn expected(nth: usize, t: &TestApp) -> (Vec<f64>, Option<String>, f64) {
+    let master = DRAWN[nth];
+    (PLACES[nth].to_vec(), Some(masters(&t.app.session)[master].clone()), OPTICAL[master].1)
+}
+
+/// The strip leads the window to `at`, as [`crate::places::Place::led`] and the window do it.
+fn strip(canvas: &mut Canvas, at: [f64; 2], cx: &mut PlaceCx<'_>) {
+    canvas.take_up();
+    elsewhere(canvas, at, cx);
+}
+
+/// The window goes to `at` for another reason, such as a master pressed in Glyphs.
+fn elsewhere(canvas: &mut Canvas, at: [f64; 2], cx: &mut PlaceCx<'_>) {
+    let view = canvas.stands.view(&At { name: String::new(), location: at.to_vec() }, cx);
+    cx.hold_view(&view);
+}
+
+/// A line that comes into use has the window at its place in the same pass, whatever brings it: its letter, the line as a whole, a
+/// line that takes the place of a deleted one, and Undo.
+#[test]
+fn the_window_is_at_once_where_the_line_in_use_stands() {
+    let (mut t, mut canvas, ids) = canvas(&three());
+    let expected = [0, 1, 2].map(|nth| expected(nth, &t));
+    pass(&mut t, |cx| {
+        for nth in [1, 0, 2, 1, 2, 0] {
+            canvas.hold(first(ids[nth]), cx);
+            assert_eq!(here(cx), expected[nth], "a letter of line {nth}");
+            let other = (nth + 1) % 3;
+            canvas.choose_line(ids[other], cx);
+            assert_eq!(here(cx), expected[other], "line {other} as a whole");
+        }
+        canvas.adopt(ids[0], cx);
+        canvas.remove_text(ids[0], cx);
+        assert_eq!((canvas.in_use(), here(cx)), (Some(ids[1]), expected[1].clone()), "the one in the place of a deleted one");
+        assert!(canvas.undo(false, cx));
+        assert_eq!((of(&canvas)[0].as_slice(), here(cx)), (PLACES[0].as_slice(), expected[1].clone()));
+        let copy = canvas.double_text(ids[2], cx).unwrap();
+        canvas.set_axis(copy, 1, 6.0, cx);
+        assert_eq!(here(cx).0, [100.0, 6.0]);
+        assert!(canvas.undo(false, cx));
+        assert_eq!((canvas.in_use(), here(cx)), (Some(ids[2]), expected[2].clone()), "after Undo took the copy away");
+    });
+    assert_eq!(of(&canvas), PLACES);
+}
+
+/// Another place at the label of a line that isn't in use is that of this line alone, and it keeps its own weight. The number is
+/// given before a press brings another line into use, which stays where it is.
+#[test]
+fn an_axis_moves_one_line_and_leaves_its_weight() {
+    let (mut t, mut canvas, ids) = canvas(&three());
+    pass(&mut t, |cx| {
+        canvas.hold(first(ids[0]), cx);
+        canvas.set_axis(ids[1], 1, 72.0, cx);
+        assert_eq!(here(cx).0, [900.0, 72.0]);
+        canvas.adopt(ids[2], cx);
+    });
+    for _ in 0..2 {
+        pass(&mut t, |cx| canvas.follow(false, cx));
+        assert_eq!(of(&canvas), [[100.0, 18.0], [900.0, 72.0], [100.0, 72.0]]);
+        assert_eq!(canvas.in_use(), Some(ids[2]));
+    }
+    // Between the drawings, on either axis.
+    pass(&mut t, |cx| {
+        canvas.set_axis(ids[0], 1, 40.0, cx);
+        canvas.set_axis(ids[0], 0, 450.0, cx);
+        canvas.adopt(ids[1], cx);
+    });
+    pass(&mut t, |cx| canvas.follow(false, cx));
+    assert_eq!(of(&canvas), [[450.0, 40.0], [900.0, 72.0], [100.0, 72.0]]);
+    pass(&mut t, |cx| {
+        canvas.adopt(ids[0], cx);
+        let (place, drawn, _) = here(cx);
+        assert_eq!((place, drawn), (vec![450.0, 40.0], None), "a weight in passing is kept while another line is in use");
+        let line = canvas.laid.lines.iter().find(|line| line.text == ids[0]).unwrap();
+        assert_eq!(line.view.key(), cx.view.key());
+    });
+}
+
+/// With no line in use the strip acts on the one that was last, which comes into use and has no letter held. What happens to
+/// the weight elsewhere moves no line.
+#[test]
+fn with_no_line_in_use_the_strip_moves_the_last_one() {
+    let (mut t, mut canvas, ids) = canvas(&three());
+    pass(&mut t, |cx| canvas.hold(first(ids[1]), cx));
+    pass(&mut t, |cx| canvas.follow(false, cx));
+    pass(&mut t, |cx| canvas.deselect(cx));
+    pass(&mut t, |cx| {
+        canvas.follow(false, cx);
+        assert_eq!(here(cx).0, PLACES[1], "the strip goes on showing it");
+        elsewhere(&mut canvas, [100.0, 18.0], cx);
+    });
+    pass(&mut t, |cx| canvas.follow(false, cx));
+    assert_eq!((of(&canvas), canvas.in_use()), (PLACES.map(|at| at.to_vec()).to_vec(), None), "a master pressed in Glyphs");
+    pass(&mut t, |cx| strip(&mut canvas, [100.0, 72.0], cx));
+    pass(&mut t, |cx| canvas.follow(false, cx));
+    assert_eq!(of(&canvas), [[100.0, 18.0], [100.0, 72.0], [100.0, 72.0]]);
+    assert_eq!((canvas.in_use(), canvas.held_spot().is_none()), (Some(ids[1]), true));
+
+    // The last one is gone: the line that stands in its place is meant from then on.
+    pass(&mut t, |cx| {
+        canvas.set_axis(ids[1], 1, 6.0, cx);
+        canvas.deselect(cx);
+        canvas.stack.remove(0, ids[1]);
+    });
+    pass(&mut t, |cx| {
+        canvas.follow(false, cx);
+        assert_eq!((canvas.in_use(), here(cx).0), (None, PLACES[2].to_vec()));
+        strip(&mut canvas, [100.0, 6.0], cx);
+    });
+    pass(&mut t, |cx| canvas.follow(false, cx));
+    assert_eq!((of(&canvas), canvas.in_use()), (vec![vec![100.0, 18.0], vec![100.0, 6.0]], Some(ids[2])));
+}
+
+/// A new line is like the one in use, or the one that was last, on every axis and in size and line spacing. The halves of a line
+/// that is broken in two, a copy and an offered text stand where that line does, and a line that is joined stands where the
+/// upper one does.
+#[test]
+fn a_new_line_stands_where_the_one_it_comes_from_does() {
+    let (mut t, mut canvas, ids) = canvas(&three());
+    pass(&mut t, |cx| {
+        canvas.measure(ids[1], 90.0, 1.5, cx);
+        canvas.deselect(cx);
+        let new = canvas.new_text(cx).unwrap();
+        let text = canvas.stack.get(new).unwrap();
+        assert_eq!((text.at.location.as_slice(), text.size, text.lead), (PLACES[1].as_slice(), 90.0, 1.5));
+        canvas.adopt(new, cx);
+        assert_eq!(here(cx).0, PLACES[1]);
+        canvas.remove_text(new, cx);
+
+        canvas.hold(first(ids[2]), cx);
+        canvas.offer_letter(&Arc::from("n"), cx);
+        assert_eq!(canvas.stack.strip().unwrap().text.at.location, PLACES[2]);
+        assert_eq!(here(cx).0, PLACES[2]);
+        canvas.close(cx);
+
+        canvas.set_axis(ids[0], 1, 6.0, cx);
+        canvas.stack.caret(ids[0], 1, 1);
+        let under = canvas.split_text(ids[0], cx).unwrap();
+        assert_eq!(of(&canvas)[..2], [[100.0, 6.0], [100.0, 6.0]]);
+        canvas.set_axis(under, 1, 72.0, cx);
+        let (over, _) = canvas.join_text(under, cx).unwrap();
+        canvas.adopt(over, cx);
+        assert_eq!((of(&canvas)[0].as_slice(), here(cx).0.as_slice()), ([100.0, 6.0].as_slice(), [100.0, 6.0].as_slice()));
+    });
+}
+
+/// A line whose rows have weights of their own: another place on a further axis is that of all its rows, and another weight holds
+/// the row of that weight.
+#[test]
+fn the_rows_of_a_line_go_along_on_the_further_axes_and_keep_their_weights() {
+    let weight = |v: f64| json!({"weight": {"name": "", "at": [v, 18.0], "axes": true}});
+    let mut texts = three();
+    texts["texts"][0]["text"] = json!("n\nn");
+    texts["texts"][0]["lines"] = json!({"0": weight(100.0), "1": weight(900.0)});
+    let (mut t, mut canvas, ids) = canvas(&texts);
+    let rows = |canvas: &Canvas| [0, 1].map(|row| canvas.stack.get(ids[0]).unwrap().at_of(row).location.clone());
+    pass(&mut t, |cx| canvas.hold(first(ids[0]), cx));
+    pass(&mut t, |cx| strip(&mut canvas, [100.0, 72.0], cx));
+    pass(&mut t, |cx| canvas.follow(false, cx));
+    assert_eq!(rows(&canvas), [[100.0, 72.0], [900.0, 72.0]]);
+    pass(&mut t, |cx| strip(&mut canvas, [900.0, 72.0], cx));
+    pass(&mut t, |cx| canvas.follow(false, cx));
+    assert_eq!(rows(&canvas), [[100.0, 72.0], [900.0, 72.0]], "no row goes to the weight of another");
+    assert_eq!(canvas.held_spot().map(|spot| spot.item), Some(2), "the n of the second row");
+    assert_eq!(of(&canvas)[1..], PLACES[1..]);
+    // Also from the label, with another line in use.
+    pass(&mut t, |cx| {
+        canvas.hold(first(ids[1]), cx);
+        canvas.set_axis(ids[0], 1, 6.0, cx);
+    });
+    pass(&mut t, |cx| canvas.follow(false, cx));
+    assert_eq!(rows(&canvas), [[100.0, 6.0], [900.0, 6.0]]);
+}
+
+/// Every weight of a letter: its rows are those of the place where the line in use stands.
+#[test]
+fn every_weight_is_offered_at_the_place_of_the_line_in_use() {
+    let (mut t, mut canvas, ids) = canvas(&three());
+    pass(&mut t, |cx| {
+        canvas.hold(first(ids[1]), cx);
+        canvas.offer_weights(&Arc::from("n"), cx);
+        let text = &canvas.stack.strip().unwrap().text;
+        let rows: Vec<_> = text.own.values().map(|own| own.at.clone().unwrap().location).collect();
+        assert_eq!(rows, [[100.0, 6.0], [900.0, 6.0]]);
+        assert_eq!((text.at.location.as_slice(), here(cx).0.as_slice()), (PLACES[1].as_slice(), PLACES[1].as_slice()));
+    });
+}
+
+/// A drawing that goes to another optical size takes the lines along that stand at it, and no others.
+#[test]
+fn a_line_goes_along_with_its_master() {
+    let (mut t, mut canvas, ids) = canvas(&three());
+    for nth in [2, 0] {
+        pass(&mut t, |cx| canvas.hold(first(ids[nth]), cx));
+        let to = [60.0, 0.0, 66.0][nth];
+        t.app.session.execute("font.master.set", &json!({"masters": [{"id": "m05"}], "axes": {"opsz": to}})).unwrap();
+        pass(&mut t, |cx| canvas.follow(false, cx));
+        assert_eq!(of(&canvas), [vec![100.0, 18.0], vec![900.0, 6.0], vec![100.0, to]], "with line {nth} in use");
+    }
+}
+
+/// Without the axis a line keeps its weight, and on a new one it is where the font starts from.
+#[test]
+fn a_line_keeps_its_place_on_the_axes_there_still_are() {
+    let two = optical().font().unwrap().clone();
+    let one = crate::places::testing::font().font().unwrap().clone();
+    let at = |location: &[f64]| At { name: String::new(), location: location.to_vec() };
+    assert_eq!(carried(&at(&[450.0, 40.0]), &two, &one), Some(at(&[450.0])));
+    assert_eq!(carried(&at(&[450.0]), &one, &two), Some(at(&[450.0, 18.0])));
+    assert_eq!(carried(&at(&[450.0, 40.0]), &two, &two), None);
+}
+
+/// The place on every axis is kept with the line. In a font of an older build only the weight counted, and all lines stood at
+/// one place.
+#[test]
+fn the_place_is_saved_with_the_line_and_older_fonts_open_as_before() {
+    let t = opened(optical(), &three(), json!({"glyph": "h"}));
+    assert_eq!(lines(&t), PLACES);
+    let mut old = three();
+    for text in old["texts"].as_array_mut().unwrap() {
+        text["weight"].as_object_mut().unwrap().remove("axes");
+    }
+    let t = opened(optical(), &old, json!({"glyph": "h"}));
+    assert_eq!(lines(&t), [[100.0, 18.0], [900.0, 18.0], [100.0, 18.0]]);
+}
+
+/// The strip shows the line in use and moves it alone; with none in use it is the last one, which Add Line takes after too.
+#[test]
+fn the_strip_shows_and_moves_the_line_in_use() {
+    let mut t = opened(optical(), &three(), json!({"glyph": "n"}));
+    let strip = |t: &mut TestApp| fields(t, "Optical size").last().unwrap().2;
+    for (nth, letter) in [(1, "h"), (2, "H"), (0, "n"), (1, "h")] {
+        go(&mut t, json!({"place": "edit", "glyph": letter, "fit": false}));
+        t.frames(4);
+        assert_eq!((window(&t), strip(&mut t)), (PLACES[nth].to_vec(), PLACES[nth][1]), "{letter}");
+        assert_eq!(lines(&t), PLACES);
+    }
+    click_empty(&mut t);
+    assert!(found(&mut t, "Delete Line").is_none(), "none is in use");
+    assert_eq!(strip(&mut t), 6.0);
+    let field = fields(&mut t, "Optical size").pop().unwrap().0;
+    type_at(&mut t, &field, "72", true);
+    assert_eq!(lines(&t), [[100.0, 18.0], [900.0, 72.0], [100.0, 72.0]]);
+    assert!(found(&mut t, "Delete Line").is_some(), "it is in use");
+    click_empty(&mut t);
+    press(&mut t, "Add Line");
+    t.ok("ui.text", json!({"text": "n"}));
+    t.frames(4);
+    assert_eq!(lines(&t)[3], [900.0, 72.0]);
+    // The key of a master does what the strip does.
+    click_empty(&mut t);
+    chord(&mut t, "1");
+    t.frames(4);
+    assert_eq!(lines(&t), [[100.0, 18.0], [900.0, 72.0], [100.0, 72.0], [100.0, 18.0]]);
+}
+
+/// Each label shows where its own line stands. A number typed at one and ended by a press on another line is that of the first.
+#[test]
+fn a_number_typed_at_a_label_is_that_of_its_line() {
+    let mut t = opened(optical(), &three(), json!({"glyph": "n"}));
+    let shown = |t: &mut TestApp| at_labels(t, "Optical size").iter().map(|field| field.2).collect::<Vec<_>>();
+    let field = |t: &mut TestApp, nth: usize| at_labels(t, "Optical size")[nth].0.clone();
+    assert_eq!(shown(&mut t), [18.0, 6.0, 72.0]);
+    let second = field(&mut t, 1);
+    type_at(&mut t, &second, "72", true);
+    assert_eq!((shown(&mut t), lines(&t)), (vec![18.0, 72.0, 72.0], vec![vec![100.0, 18.0], vec![900.0, 72.0], vec![100.0, 72.0]]));
+    let first = field(&mut t, 0);
+    type_at(&mut t, &first, "6", false);
+    let other = at_labels(&mut t, "Optical size")[2].1.center().y;
+    // Between the fields and the buttons of the label.
+    let x = t.app.view.canvas.rect.right() - 120.0;
+    t.ok("ui.click", json!({"x": x, "y": other}));
+    t.frames(6);
+    assert_eq!(lines(&t), [[100.0, 6.0], [900.0, 72.0], [100.0, 72.0]]);
+    assert_eq!(window(&t), [100.0, 72.0], "the line that was pressed is in use");
+}
+
+/// What Properties writes goes to the drawing of the line in use, and Undo and another line show their own numbers.
+#[test]
+fn properties_reads_and_writes_the_drawing_of_the_line_in_use() {
+    let texts = |at: [f64; 2]| json!({"text": "n", "size": 60.0, "weight": {"name": "", "at": at, "axes": true}});
+    let mut t = opened(optical(), &json!({"texts": [texts(PLACES[0]), texts(PLACES[1]), texts(PLACES[2])]}), json!({"glyph": "n"}));
+    let number = |t: &mut TestApp| fields(t, "Left sidebearing").last().unwrap().2;
+    let kept = |t: &TestApp| (0..6).map(|master| sides(t, "n", master).0).collect::<Vec<_>>();
+    let mut left: Vec<f64> = OPTICAL.iter().map(|numbers| numbers.0).collect();
+    // The letters stand under each other. The label is a fixed way over its letter, and the room before both is the same.
+    let into = |t: &mut TestApp, nth: usize| {
+        let (y, x) = (at_labels(t, "Optical size")[nth].1.center().y, crate::places::testing::rect(t, "Move Line").left());
+        t.ok("ui.click", json!({"x": x + 56.0, "y": y + 50.0}));
+        t.frames(6);
+    };
+    for (step, nth) in [1, 2, 0, 1].into_iter().enumerate() {
+        into(&mut t, nth);
+        assert_eq!(window(&t), PLACES[nth], "line {nth}");
+        assert_eq!(number(&mut t), left[DRAWN[nth]], "line {nth}");
+        let id = fields(&mut t, "Left sidebearing").last().unwrap().0.clone();
+        let new = 60.0 + step as f64;
+        crate::places::testing::type_into(&mut t, &id, &new.to_string());
+        left[DRAWN[nth]] = new;
+        assert_eq!((number(&mut t), kept(&t)), (new, left.clone()), "line {nth}");
+    }
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(4);
+    left[DRAWN[1]] = 60.0;
+    assert_eq!((number(&mut t), kept(&t)), (60.0, left));
+}
+
+/// Between two optical sizes no drawing is there to change: an arrow key leaves every master as it is.
+#[test]
+fn between_two_optical_sizes_no_master_changes() {
+    let mut texts = three();
+    texts["texts"][0]["weight"]["at"] = json!([100.0, 40.0]);
+    let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
+    assert_eq!(window(&t), [100.0, 40.0]);
+    let before = t.app.session.font().unwrap().glyph("n").unwrap().clone();
+    chord(&mut t, "a");
+    key(&mut t, "ArrowRight", json!({}));
+    key(&mut t, "ArrowUp", json!({"shift": true}));
+    t.frames(3);
+    let after = t.app.session.font().unwrap().glyph("n").unwrap().clone();
+    let shapes = |glyph: &glyphcraft_engine::model::Glyph| glyph.layers.iter().map(|layer| layer.shapes.clone()).collect::<Vec<_>>();
+    assert_eq!(shapes(&before), shapes(&after));
+}
+
+/// The other places read the font where the line in use stands.
+#[test]
+fn proof_and_masters_go_where_the_line_in_use_stands() {
+    for place in ["proof", "glyphs", "weights"] {
+        let mut t = opened(optical(), &three(), json!({"glyph": "n"}));
+        go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false}));
+        t.frames(3);
+        go(&mut t, json!({"place": place}));
+        assert_eq!(window(&t), PLACES[1], "{place}");
+    }
+}
+
+/// A second side that isn't linked has a row of its own: the line in use there moves nothing on the first side.
+#[test]
+fn an_unlinked_side_stands_by_itself() {
+    let mut t = opened(optical(), &three(), json!({"glyph": "n"}));
+    go(&mut t, json!({"place": "glyphs", "second": true}));
+    t.app.places.as_mut().unwrap().window.second.as_mut().unwrap().linked = false;
+    t.frames(3);
+    go(&mut t, json!({"place": "glyphs", "second": true, "axes": {"opsz": 72}}));
+    t.frames(4);
+    let second = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        places.doc_of(true).unwrap().weights[places.second.as_ref().unwrap().focus.weight].location.clone()
+    };
+    assert_eq!((window(&t), second(&t)), (PLACES[0].to_vec(), vec![100.0, 72.0]));
+    go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false}));
+    t.frames(4);
+    assert_eq!((window(&t), second(&t)), (PLACES[1].to_vec(), vec![100.0, 72.0]));
+    assert_eq!(lines(&t), PLACES);
+}
+
+/// Of many axes a label shows those on which its own line stands away from where the font starts from.
+#[test]
+fn a_label_shows_the_axes_its_own_line_stands_away_on() {
+    let mut s = two_axes();
+    s.edit("two axes more", |font| {
+        for (n, name) in ["Lean", "Grade"].into_iter().enumerate() {
+            Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: name.into(), tag: name.to_uppercase(), ..Default::default() });
+            Arc::make_mut(&mut font.instances).iter_mut().for_each(|instance| instance.location.push(0.0));
+            let masters = Arc::make_mut(&mut font.masters);
+            masters.iter_mut().for_each(|master| master.location.push(0.0));
+            let mut far = masters[0].clone();
+            (far.id, far.name, far.location[n + 2]) = (format!("far{n}"), format!("Far {name}"), 50.0);
+            masters.push(far);
+            let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+            for name in names {
+                let mut g = font.glyph_mut(&name)?;
+                let mut layer = g.layers[0].clone();
+                (layer.id, layer.master) = (format!("far{n}"), format!("far{n}"));
+                g.layers.push(layer);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let line = |text: &str, at: [f64; 4]| json!({"text": text, "size": 60.0, "weight": {"name": "", "at": at, "axes": true}});
+    let texts = json!({"texts": [line("n", [100.0, 100.0, 0.0, 0.0]), line("h", [100.0, 75.0, 0.0, 50.0])]});
+    let mut t = opened(s, &texts, json!({"glyph": "n"}));
+    let rows: Vec<f32> = at_labels(&mut t, "Line spacing").iter().map(|field| field.1.center().y).collect();
+    let mut shows = |name: &str| {
+        let all = at_labels(&mut t, name);
+        [0, 1].map(|row| all.iter().filter(|field| (field.1.center().y - rows[row]).abs() < 4.0).map(|field| field.2).collect::<Vec<_>>())
+    };
+    assert_eq!(shows("Width"), [vec![], vec![75.0]]);
+    assert_eq!(shows("Grade"), [vec![], vec![50.0]]);
+    assert_eq!(shows("Lean"), [Vec::<f64>::new(), vec![]]);
+}

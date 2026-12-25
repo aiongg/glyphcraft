@@ -101,6 +101,12 @@ impl At {
         there.or_else(as_heavy).or_else(|| self.named(row)).or_else(|| nearest_along(row, v?, along?))
     }
 
+    /// Whether `other` is at the same place on the further axes.
+    pub fn stands_beside(&self, other: &At, along: Option<usize>) -> bool {
+        let pairs = self.location.iter().zip(&other.location).enumerate();
+        self.location.len() == other.location.len() && pairs.filter(|(i, _)| Some(*i) != along).all(|(_, (a, b))| (a - b).abs() < APART)
+    }
+
     /// The same weight at the place `location` has on the further axes.
     pub fn beside(&self, location: &[f64], along: Option<usize>) -> At {
         let own = along.and_then(|along| self.location.get(along)).copied();

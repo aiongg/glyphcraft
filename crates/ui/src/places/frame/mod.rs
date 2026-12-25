@@ -892,6 +892,16 @@ impl Places {
                     if beside {
                         self.on_second = !second;
                     }
+                    // The place of a weight in this row says nothing in the row of the other side.
+                    let asked = at.get("weight").and_then(Value::as_u64).and_then(|weight| usize::try_from(weight).ok());
+                    if beside
+                        && !self.linked()
+                        && at.get(super::STAND).is_none()
+                        && let Some(weight) = asked.and_then(|asked| self.doc_of(second)?.weights.get(asked)).filter(|w| !w.location.is_empty())
+                    {
+                        let stand = json!(weight.location);
+                        super::put(&mut at, super::STAND, stand);
+                    }
                     if let Some(stand) = at.as_object_mut().and_then(|at| at.remove(super::STAND)) {
                         self.stand_for(app, second != beside, &stand, &mut at);
                     }

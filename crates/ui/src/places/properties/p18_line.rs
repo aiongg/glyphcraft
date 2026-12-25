@@ -232,8 +232,8 @@ fn measures(ui: &mut Ui, text: &Text, canvas: &mut Canvas, cx: &mut PlaceCx<'_>,
     }
 }
 
-/// The axes in the order of the font: that of the weights, which each line has for itself, and the others, which the lines
-/// share. A font without axes has the list of its styles.
+/// The axes in the order of the font, that of the weights among them: the place of this line, which no other line shares. A font
+/// without axes has the list of its styles.
 fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &LineWords) {
     let doc = Rc::clone(&cx.view.doc);
     let held = cx.view.weight;
@@ -286,15 +286,7 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
         }
     });
     if let Some((axis, place)) = to {
-        canvas.adopt(id, cx);
-        let location = cx.view.weight().map(|weight| weight.location.clone());
-        if let Some(mut location) = location
-            && let Some(slot) = location.get_mut(axis)
-            && *slot != place
-        {
-            *slot = place;
-            cx.hold_at(&location);
-        }
+        canvas.set_axis(id, axis, place, cx);
     }
     if let Some(style) = style.filter(|_| pressed.is_some()) {
         cx.edit(style);

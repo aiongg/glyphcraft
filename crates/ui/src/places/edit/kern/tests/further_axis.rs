@@ -3,12 +3,14 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use egui::Rect;
+use glyphcraft_engine::Session;
 use serde_json::json;
 
 use super::between::{field, fields};
 use super::groups::large;
 use super::kern;
 use super::list::list;
+use crate::places::edit::texts::RECORD;
 use crate::places::testing::{go, key, masters, press, rect, sides, two_axes};
 use crate::testing::TestApp;
 
@@ -17,8 +19,12 @@ const LIGHT: [usize; 2] = [0, 2];
 
 /// Edit at Light and 100, opened at `at`. The group of n and h is kerned with o by 30 units, at 75 by 70, and H by 50 at
 /// both.
-fn opened(mut at: serde_json::Value) -> TestApp {
-    let mut s = two_axes();
+fn opened(at: serde_json::Value) -> TestApp {
+    opened_in(two_axes(), at)
+}
+
+/// [`opened`] over `s`, a [`two_axes`] with lines of its own.
+fn opened_in(mut s: Session, mut at: serde_json::Value) -> TestApp {
     s.execute("kerning.setRightGroup", &json!({"glyphs": ["n", "h"], "group": "n"})).unwrap();
     for (nth, master) in masters(&s).into_iter().enumerate() {
         let value = [-30, -10, -70, -20][nth];
@@ -91,6 +97,63 @@ fn every_field_has_the_number_of_the_held_stop_and_changes_that_one() {
         assert_eq!((shown(&mut t).1, kept(&t)), (narrow + 1.0, [wide, narrow + 1.0]), "{place}: Arrow Up at 75");
         stand(&mut t, "Width 100");
         assert_eq!((shown(&mut t).1, kept(&t)), (wide, [wide, narrow + 1.0]), "{place}: at 100 again");
+    }
+}
+
+/// The same where one goes to the other stop by pressing a line that stands there. Another press leads back, and Undo changes
+/// what the line in use shows as well.
+#[test]
+fn every_field_has_the_number_of_the_line_that_was_pressed() {
+    let line = |width: f64| json!({"text": "no", "size": 60.0, "weight": {"name": "", "at": [100.0, width], "axes": true}});
+    for (place, wide, narrow) in [
+        ("Advance width", 480.0, 400.0),
+        ("Right sidebearing", 30.0, -50.0),
+        ("options bar", -30.0, -70.0),
+        ("Properties", -30.0, -70.0),
+        ("list of pairs", -30.0, -70.0),
+    ] {
+        let of_letter = ["Advance width", "Right sidebearing"].contains(&place);
+        let mut s = two_axes();
+        s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [line(100.0), line(75.0)]}})).unwrap();
+        let at = if of_letter { json!({"tool": "select", "glyph": "n", "fit": false}) } else { json!({"tool": "kern", "pair": ["n", "o"]}) };
+        let mut t = opened_in(s, at);
+        if place == "list of pairs" {
+            list(&mut t, "All pairs");
+        }
+        // The n of a line, or the end of it for the pair, by the grip at the label over it.
+        let into = |t: &mut TestApp, nth: usize| {
+            let all = t.ok("ui.elements", json!({"prefix": "Move Line"}));
+            let mut grips: Vec<[f64; 4]> =
+                all["elements"].as_array().unwrap().iter().map(|e| [0, 1, 2, 3].map(|i| e["rect"][i].as_f64().unwrap())).collect();
+            grips.sort_by(|a, b| a[1].total_cmp(&b[1]));
+            let [left, top, _, bottom] = grips[nth];
+            let x = left + if of_letter { 56.0 } else { 64.0 };
+            t.ok("ui.click", json!({"x": x, "y": (top + bottom) / 2.0 + 50.0}));
+            t.frames(6);
+        };
+        let shown = |t: &mut TestApp| {
+            let (id, _, number) = if of_letter { fields(t, place).remove(0) } else { field(t, place, Rect::NOTHING) };
+            (id, number)
+        };
+        for (nth, number) in [(1, narrow), (0, wide), (1, narrow)] {
+            into(&mut t, nth);
+            assert_eq!(shown(&mut t).1, number, "{place}: line {nth}");
+        }
+        let id = shown(&mut t).0;
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(3);
+        key(&mut t, "ArrowUp", json!({}));
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+        into(&mut t, 0);
+        assert_eq!(shown(&mut t).1, wide, "{place}: the drawing of the other line is as it was");
+        into(&mut t, 1);
+        assert_eq!(shown(&mut t).1, narrow + 1.0, "{place}: Arrow Up");
+        t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+        t.frames(4);
+        into(&mut t, 0);
+        into(&mut t, 1);
+        assert_eq!(shown(&mut t).1, narrow, "{place}: after Undo");
     }
 }
 

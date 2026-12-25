@@ -1168,10 +1168,10 @@ fn type_number(t: &mut TestApp, name: &str, text: &str) {
     t.frames(4);
 }
 
-/// Another place on an axis, given at one label, is that of every line and shows at every label. An axis no one knows is
-/// called what the font calls it.
+/// Another place on an axis, given at a label, is that of this line and of the strip while the line is in use, and of no other
+/// line. An axis no one knows is called what the font calls it.
 #[test]
-fn an_axis_changed_at_one_label_changes_at_all() {
+fn an_axis_changed_at_one_label_changes_at_no_other() {
     let mut s = crate::places::testing::two_axes();
     s.edit("an axis of its own", |font| {
         std::sync::Arc::make_mut(&mut font.axes)[1].tag = "BRED".into();
@@ -1181,15 +1181,20 @@ fn an_axis_changed_at_one_label_changes_at_all() {
     let texts = json!({"texts": [{"text": "n", "size": 60.0}, {"text": "nn", "size": 60.0}]});
     s.execute("font.record.note", &json!({"name": RECORD, "value": texts})).unwrap();
     let mut t = opened(s, json!({"place": "edit", "glyph": "n", "fit": false}));
+    // From the top: the labels, then the strip.
     let numbers = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Breadth"}));
-        all["elements"].as_array().unwrap().iter().map(|e| e["value"].to_string()).collect::<Vec<_>>()
+        let top = |e: &&Value| e["rect"][1].as_f64().unwrap() as i64;
+        let mut all: Vec<&Value> = all["elements"].as_array().unwrap().iter().collect();
+        all.sort_by_key(top);
+        all.iter().map(|e| e["value"].to_string()).collect::<Vec<_>>()
     };
     let before = numbers(&mut t);
-    assert!(before.len() >= 3, "two labels and the strip: {before:?}");
+    assert!(before.len() >= 3 && before.iter().all(|n| *n == before[0]), "two labels and the strip: {before:?}");
     type_number(&mut t, "Breadth", "90");
     let after = numbers(&mut t);
-    assert!(after.len() == before.len() && after.iter().all(|n| *n == after[0] && *n != before[0]), "{before:?} {after:?}");
+    assert!(after[0] != before[0] && after.last() == after.first(), "{before:?} {after:?}");
+    assert_eq!(after.iter().filter(|n| **n == before[0]).count(), 1, "the other line: {after:?}");
 }
 
 /// The zoom is typed at the lower left, and Fit Glyph brings the held letter to the size of the paper.

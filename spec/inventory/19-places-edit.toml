@@ -227,10 +227,10 @@ status = "inferred"
 id = "places.weights.scales"
 area = "interpolation"
 milestone = "M5"
-summary = "A font with drawings along further axes (width, slant, size) has a short scale for each at the left of the row of weights. Its dots are where something is drawn; a press or a drag goes to a dot or to a place between, a double click back to where the font starts from, the arrow keys from dot to dot. The row then shows the weights at that place, calculated ones where fewer than two exist there, and the letter, the texts and every place follow in the same weight."
+summary = "A font with drawings along further axes (width, slant, size) has a short scale for each at the left of the row of weights. Its dots are where something is drawn; a press or a drag goes to a dot or to a place between, a double click back to where the font starts from, the arrow keys from dot to dot. The row then shows the weights at that place, calculated ones where fewer than two exist there, and the letter and every place follow in the same weight. In Edit only the line in use follows: each line has a place of its own on every axis, at its label, in Properties and in the file, and the axes show that of the line one takes into use. Two places beside each other that are not linked stand where each of them was led."
 ref = "docs/ui-places.md"
 status = "inferred"
-guesses = ["All texts and both places beside each other stand at the same place on the further axes."]
+guesses = ["While no line is in use, the axes under Edit lead the line that was in use last."]
 
 [[behavior]]
 id = "places.weights.sign"

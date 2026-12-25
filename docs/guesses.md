@@ -3192,7 +3192,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
 | `places.edit.eye` (behavior) | M5 | inferred | – | A tooth of the curvature comb is at most 12 percent of the height from the descender to the ascender long. |
-| `places.weights.scales` (behavior) | M5 | inferred | – | All texts and both places beside each other stand at the same place on the further axes. |
+| `places.weights.scales` (behavior) | M5 | inferred | – | While no line is in use, the axes under Edit lead the line that was in use last. |
 | `places.weights.toLook` (behavior) | M5 | inferred | – | A letter to look at is shown halfway between the two drawings that differ, one with a kink where the kink is worst. |
 | `places.edit.stylesHeights` (behavior) | M5 | inferred | – | An overshoot is at most a tenth of the em; the dialog of a height takes more. |
 | `places.edit.sideOff` (behavior) | M5 | inferred | – | The sign brings only the held weight in line, not every weight at once. |

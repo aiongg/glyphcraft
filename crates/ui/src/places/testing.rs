@@ -90,6 +90,57 @@ pub fn two_axes() -> Session {
     s
 }
 
+/// [`font`] with the optical size beside the weight: Light and Bold are drawn at 18 (`m01`, `m02`), 6 (`m03`, `m04`) and 72
+/// (`m05`, `m06`). It starts from Light at 18. The left side and the width of n and the kerning of n and o are others in every
+/// drawing ([`OPTICAL`]).
+pub fn optical() -> Session {
+    let mut s = font();
+    s.edit("optical sizes", |font| {
+        Arc::make_mut(&mut font.axes).push(Axis { name: "Optical".into(), tag: "opsz".into(), ..Axis::default() });
+        for instance in Arc::make_mut(&mut font.instances) {
+            instance.location.push(18.0);
+        }
+        let masters = Arc::make_mut(&mut font.masters);
+        let usual = masters.clone();
+        for master in masters.iter_mut() {
+            master.location.push(18.0);
+        }
+        let mut made = Vec::new();
+        for (size, called, ids) in [(6.0, "Caption", ["m03", "m04"]), (72.0, "Display", ["m05", "m06"])] {
+            for (from, id) in usual.iter().zip(ids) {
+                let mut master = from.clone();
+                master.id = id.into();
+                master.name = format!("{called} {}", from.name);
+                master.location.push(size);
+                masters.push(master);
+                made.push((from.id.clone(), id));
+            }
+        }
+        let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+        for name in names {
+            let mut g = font.glyph_mut(&name)?;
+            for (from, id) in &made {
+                let Some(mut layer) = g.layer(from).cloned() else { continue };
+                layer.id = (*id).into();
+                layer.master = (*id).into();
+                g.layers.push(layer);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (master, (left, width, kern)) in masters(&s).into_iter().zip(OPTICAL) {
+        s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["n"], "layer": master, "value": left})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["n"], "layer": master, "value": width})).unwrap();
+        s.execute("kerning.setPair", &json!({"left": "n", "right": "o", "value": kern, "master": master})).unwrap();
+    }
+    s
+}
+
+/// The left side and the width of n and the kerning of n and o at each master of [`optical`].
+pub const OPTICAL: [(f64, f64, f64); 6] =
+    [(50.0, 480.0, -10.0), (51.0, 540.0, -20.0), (56.0, 520.0, -30.0), (57.0, 580.0, -40.0), (42.0, 440.0, -50.0), (43.0, 500.0, -60.0)];
+
 /// A font whose letters are the characters `drawn`, each a box, and `empty`, each with nothing in it.
 pub fn font_of(drawn: &[u32], empty: &[u32]) -> Session {
     let shapes = font().font().unwrap().glyph("n").unwrap().layers[0].shapes.clone();

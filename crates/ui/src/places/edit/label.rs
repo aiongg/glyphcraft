@@ -1,5 +1,5 @@
 //! The label over each line of the canvas. Its parts are fields that change where they stand: size, weight, the place on
-//! every other axis, line spacing. At its left is the grip that moves the line, at its right what copies and deletes it. The
+//! every other axis, line spacing. All of them are the line's own. At its left is the grip that moves the line, at its right what copies and deletes it. The
 //! handle at the lower edge of the line in use is dragged for its line spacing, and under the last line stands Add Line.
 //!
 //! What one changes about a line brings it into use. A click on its label beside the fields selects the line as a whole; a drag there is
@@ -16,11 +16,12 @@ use egui::{Align, Align2, Color32, CursorIcon, Id, Layout, Pos2, Rect, Response,
 use glyphcraft_model::axes;
 
 use super::lay::Block;
-use super::texts::{At, LEADS, SIZES, TextId};
+use super::texts::{LEADS, SIZES, TextId};
 use super::{EDGE, Edit, EditWords, Waits, typing};
 use crate::places::kit::panel::Number;
 use crate::places::kit::text::{beside, lay_in};
 use crate::places::kit::{self, Icon, icon, number};
+use crate::places::shared::store::View;
 use crate::places::shared::weights::APART;
 use crate::places::shared::{axis_names, turned};
 use crate::places::tokens::{Look, font, gap, part, size};
@@ -52,7 +53,7 @@ const LEAD_STEP: f64 = 5.0;
 enum Part {
     Size,
     Lead,
-    /// The place on an axis, by its place among the scales.
+    /// The place on an axis, by the place of the axis in the font.
     Axis(usize),
 }
 
@@ -60,8 +61,10 @@ enum Part {
 enum Act {
     /// Brings a line into use.
     Use(TextId),
+    /// A number as it shows, but on an axis the place in design units.
     Number(TextId, Part, f64),
-    Weight(TextId, usize),
+    /// The font at a weight of the row where the line stands.
+    Weight(TextId, View),
     Double(TextId),
     Delete(TextId),
     /// Moves a line this many places down.
@@ -175,15 +178,17 @@ impl Edit {
         let color = if used { look.hold } else { look.quiet };
         let arrow = used || pointed;
 
-        let doc = Rc::clone(&cx.view.doc);
         let text = self.canvas.stack.get(id)?;
         let own = text.own.values().any(|own| own.at.is_some());
-        let weight = text.at.find(&doc.weights).filter(|_| !own);
+        // The font where this line stands: the window may stand elsewhere on every axis.
+        let view = self.canvas.stands.view(&text.at, cx);
+        let doc = Rc::clone(&view.doc);
+        let weight = Some(view.weight).filter(|_| !own);
         // While a drawing between the weights is open in this line, its name says so.
         let holds = self.canvas.held_spot().is_some_and(|spot| spot.text == id);
         let between = if holds { self.drawn_at(cx) } else { None };
         let between = between.and_then(|at| {
-            let (weight, name) = (doc.weights.get(cx.focus.weight)?, doc.names.get(cx.focus.weight)?);
+            let (weight, name) = (cx.view.weight()?, cx.view.doc.names.get(cx.view.weight)?);
             let away = at.iter().zip(&weight.location).enumerate().filter(|(_, (a, b))| (*a - *b).abs() >= APART);
             let place: Vec<String> = away.map(|(axis, (v, _))| number(axes::mapping(&doc.font, axis).to_user(*v))).collect();
             Some(words.layer_at.fill(&[("weight", name.as_str()), ("place", place.join(" \u{00B7} ").as_str())]))
@@ -196,10 +201,9 @@ impl Edit {
         let names: Vec<String> = doc.scales.iter().map(|scale| axis_names::called(ui, &scale.tag, &scale.name)).collect();
         // Of many axes those show that stand away from where the font starts from. The weight is an axis too.
         let many = doc.scales.len() + 1 > MOST_AXES;
-        for (i, ((scale, stops), name)) in doc.scales.iter().zip(&stops).zip(&names).enumerate().filter(|(_, ((scale, _), _))| !many || scale.away())
-        {
+        for ((scale, stops), name) in doc.scales.iter().zip(&stops).zip(&names).filter(|((scale, _), _)| !many || scale.away()) {
             let value = scale.shown(scale.at);
-            numbers.push((Part::Axis(i), value, scale.field(name, ALONG).common(stops)));
+            numbers.push((Part::Axis(scale.axis), value, scale.field(name, ALONG).common(stops)));
         }
         let leads = f64::from(*LEADS.start()) * 100.0..=f64::from(*LEADS.end()) * 100.0;
         let spacing = Number::new(words.line_spacing.as_str(), Some(lead)).icon(Icon::LineSpacing).unit("%").decimals(0);
@@ -221,7 +225,8 @@ impl Edit {
             let show = |ui: &mut Ui| number.show_text(ui, rect);
             let (turn, other) = kit::part(ui, rect, ("line number", id, part), Layout::left_to_right(Align::Center), show);
             if let Some(value) = turn.and_then(|turn| turned::value(ui, slot.with(part), now, turn)) {
-                *typed = Some(Act::Number(id, part, value));
+                let scale = doc.scales.iter().find(|scale| part == Part::Axis(scale.axis));
+                *typed = Some(Act::Number(id, part, scale.map_or(value, |scale| scale.placed(value))));
             }
             if other.is_some() {
                 cx.say(words.no_number.as_str());
@@ -230,7 +235,7 @@ impl Edit {
             if at == 0 && doc.weights.len() > 1 && x + TYPING <= end {
                 let stand = Stand { at: pos2(x, y), id: slot.with("weight"), color, arrow };
                 let (right, new) = weight_field(ui, words.weight.as_str(), (weight, between.as_deref()), &doc.names, &stand);
-                act = new.map(|weight| Act::Weight(id, weight)).or(act);
+                act = new.map(|weight| Act::Weight(id, view.at(weight))).or(act);
                 x = right + gap::S;
             }
         }
@@ -364,28 +369,8 @@ impl Edit {
                 let Some(size) = self.canvas.stack.get(id).map(|text| text.size) else { return };
                 self.canvas.measure(id, size, value as f32 / 100.0, cx);
             }
-            Act::Number(id, Part::Axis(scale), value) => {
-                self.canvas.adopt(id, cx);
-                let Some(mut location) = cx.view.weight().map(|weight| weight.location.clone()) else { return };
-                let place = cx.view.doc.scales.get(scale).map(|scale| (scale.axis, scale.placed(value)));
-                if let Some((axis, to)) = place
-                    && let Some(slot) = location.get_mut(axis)
-                    && *slot != to
-                {
-                    *slot = to;
-                    cx.hold_at(&location);
-                }
-            }
-            Act::Weight(id, weight) => {
-                let Some(at) = cx.view.doc.weights.get(weight).map(At::of) else { return };
-                self.canvas.adopt(id, cx);
-                self.canvas.look(id, |text| {
-                    text.at = at;
-                    text.own.values_mut().for_each(|own| own.at = None);
-                });
-                cx.choose_weight(weight);
-                self.canvas.tell(cx);
-            }
+            Act::Number(id, Part::Axis(axis), to) => self.canvas.set_axis(id, axis, to, cx),
+            Act::Weight(id, view) => self.canvas.set_weight(id, &view, cx),
             Act::Double(id) => {
                 if self.canvas.double_text(id, cx).is_none() {
                     cx.say(words.full.as_str());
