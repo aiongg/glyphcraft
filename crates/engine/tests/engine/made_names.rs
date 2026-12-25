@@ -1,5 +1,6 @@
 //! The stated names of a font, its masters and its export entries after a new style name: one that an export would have
-//! built itself is the one it builds now, every other name stays and is named in the reply. So it is with a copy.
+//! built itself is the one it builds now, every other name stays and is named in the reply. A copy gets full names, PostScript
+//! names and file names of its own instead.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -468,7 +469,7 @@ fn a_copy_of_an_export_entry_gets_the_names_an_export_builds() {
 }
 
 /// A chosen name that has to tell one font from another gets the ending of the copy's name. A chosen style name stays and is
-/// named, and so does one with text tokens, of which both may give the same file.
+/// named. A name with text tokens stays. Where both then export one PostScript name, the reply says so.
 #[test]
 fn a_copy_of_an_export_entry_gets_chosen_names_of_its_own() {
     let (field, param) = (false, true);
@@ -480,10 +481,12 @@ fn a_copy_of_an_export_entry_gets_chosen_names_of_its_own() {
         (param, "postscriptFontName", "TestSans-Light", "TestSans-Lightcopy", false, false),
         (param, "postscriptFontName", "Chosen-Light", "Chosen-Lightcopy", false, false),
         (param, "fileName", "Chosen", "Chosencopy", false, false),
-        (param, "fileName", "{{{familyName}}}", "{{{familyName}}}", false, true),
+        (param, "fileName", "{{{familyName}}}", "{{{familyName}}}copy", false, false),
+        (field, "postscriptFontName", "{{{familyName}}}PS-{{{name}}}", "{{{familyName}}}PS-{{{name}}}", false, false),
+        (field, "postscriptFontName", "{{{familyName}}}", "{{{familyName}}}", false, true),
         (field, "postscriptFullNames", "Fat One", "Fat One copy", false, false),
         (field, "uniqueID", "Mine;1", "Mine;1 copy", false, false),
-        (field, "preferredSubfamilyNames", "Fat", "Fat", true, false),
+        (field, "preferredSubfamilyNames", "Fat", "Fat", true, true),
         (param, ENTRY, "6; TestSans-Light", "6; TestSans-Lightcopy", false, false),
         (param, ENTRY, "6; Chosen-Light", "6; Chosen-Lightcopy", false, false),
         (param, ENTRY, "4; Fat One", "4; Fat One copy", false, false),
@@ -503,6 +506,20 @@ fn a_copy_of_an_export_entry_gets_chosen_names_of_its_own() {
         assert_eq!(now, Some(expected), "{what}");
         assert_eq!(said.iter().any(|w| w.contains(STAYS) && w.contains("of the instance `Light copy`")), stays, "{what}: {said:?}");
         assert_eq!(said.iter().any(|w| w.contains("`Light copy` and `Light` have the same PostScript name")), shared, "{what}: {said:?}");
+    }
+}
+
+/// A PostScript name or a file name that the master or the font gives an entry is its copy's too, and the reply says so.
+#[test]
+fn a_copy_that_shares_a_name_from_above_is_announced() {
+    for key in ["postscriptFontName", "fileName"] {
+        for of_master in [true, false] {
+            let mut before = one("Light", SourceFormat::Glyphs);
+            let params = if of_master { &mut Arc::make_mut(&mut before.masters)[0].params } else { &mut Arc::make_mut(&mut before.info).params };
+            params.0.push(Param::new(key, text("Chosen")));
+            let said = duplicated(&mut opened(before), json!({"instances": [0]}));
+            assert!(said.iter().any(|w| w.contains("have the same PostScript name")), "{key}, of the master: {of_master}: {said:?}");
+        }
     }
 }
 

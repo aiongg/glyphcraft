@@ -3,10 +3,12 @@
 
 use std::sync::Arc;
 
+use glyphcraft_compile::Options;
 use glyphcraft_compile::drawing::resolve;
 use glyphcraft_compile::info::derive;
+use glyphcraft_compile::plan::postscript_name_from;
 use glyphcraft_fontinfo::made_names::{self, Basis, Names, Of, leave_out};
-use glyphcraft_model::{Font, GlyphTable, Target};
+use glyphcraft_model::{Font, GlyphTable, Instance, Target};
 
 /// [`made_names::follow`] with the names an export builds.
 #[must_use]
@@ -14,22 +16,40 @@ pub(super) fn follow(before: &Font, font: &mut Font) -> Vec<String> {
     made_names::follow(before, font, &built)
 }
 
+/// `font` for reading names: none depends on the drawings.
+fn names_only(font: &Font) -> Font {
+    Font { glyphs: GlyphTable::default(), kerning: Arc::default(), ..font.clone() }
+}
+
+/// `font` for reading the names of `entry`, its only export entry: none depends on the others. An entry between masters is
+/// read at the first one.
+fn with_entry(font: &Font, entry: &Instance) -> Option<Font> {
+    let mut entry = entry.clone();
+    if font.master_at(&entry.location.in_order(&font.axes)).is_none() {
+        entry.location.clone_from(&font.masters.first()?.location);
+    }
+    Some(Font { instances: Arc::new(vec![entry]), ..names_only(font) })
+}
+
+/// Whether exports of the static export entries `a` and `b` of `font` have the same PostScript name or the same `fileName`,
+/// their own or one from the master or the font.
+pub(super) fn share_a_name(font: &Font, a: &Instance, b: &Instance) -> bool {
+    let names = |entry: &Instance| -> Option<[Option<String>; 2]> {
+        let read = with_entry(font, entry)?;
+        let resolved = resolve(&read, &Target::Instance(0)).ok()?;
+        let file = resolved.params.get("fileName").and_then(|v| v.as_str()).filter(|file| !file.trim().is_empty());
+        Some([postscript_name_from(Some(&read), &resolved, &Options::default()), file.map(str::to_string)])
+    };
+    let (Some(a), Some(b)) = (names(a), names(b)) else { return false };
+    a.iter().zip(&b).any(|(a, b)| a.is_some() && a == b)
+}
+
 /// The names an export of a master or a static export entry of `font` builds on `basis`; `None` for a variable font's entry.
 fn built(font: &Font, of: Of<'_>, basis: Basis) -> Option<Names> {
-    // No name depends on the drawings or on the other entries. An entry between masters is read at the first one.
-    let mut read = Font { glyphs: GlyphTable::default(), kerning: Arc::default(), ..font.clone() };
-    let target = match of {
-        Of::Master(id) => Target::Master(id.to_string()),
-        Of::Entry(i) => {
-            let mut entry = font.instances.get(i)?.clone();
-            if font.master_at(&entry.location.in_order(&font.axes)).is_none() {
-                entry.location.clone_from(&font.masters.first()?.location);
-            }
-            read.instances = Arc::new(vec![entry]);
-            Target::Instance(0)
-        }
+    let mut resolved = match of {
+        Of::Master(id) => resolve(&names_only(font), &Target::Master(id.to_string())).ok()?,
+        Of::Entry(i) => resolve(&with_entry(font, font.instances.get(i)?)?, &Target::Instance(0)).ok()?,
     };
-    let mut resolved = resolve(&read, &target).ok()?;
     leave_out(&mut resolved.properties, &mut resolved.params, of, basis);
     let info = derive(&resolved, "", &mut Vec::new());
     let name = |id: u16| info.name(id);

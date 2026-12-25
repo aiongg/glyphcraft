@@ -76,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Duplicate Instance",
             [],
             None,
-            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); an instance with a Link Style or a stated style-linked family gives a copy without them, linked to no other; a stated name that an export would build itself (full name, PostScript name, style-linked family) becomes the one it builds for the copy; another full name, PostScript name, unique identifier or file name gets the ending of the copy's name (`Chosen-Bold`, `Chosen-Boldcopy`); family and style names stay and are listed in the warnings, which also say when the copy shares a PostScript name or file name with its original, as one with text tokens can → {instances: [index of each copy], names: [string], warnings: [string]}",
+            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); an instance with a Link Style or a stated style-linked family gives a copy without them, linked to no other; a stated name that an export would build itself (full name, PostScript name, style-linked family) becomes the one it builds for the copy; another full name, PostScript name, unique identifier or file name gets the ending of the copy's name (`Chosen-Bold`, `Chosen-Boldcopy`); another family or style name stays, and the warnings list the style names among them; they also say when exports of an instance and its copy have the same PostScript name or file name, as one from the master or the font gives them → {instances: [index of each copy], names: [string], warnings: [string]}",
             has_doc,
             duplicate
         ),
@@ -680,20 +680,12 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
         let shared = indexes.iter().zip(&names).filter_map(|(&i, name)| {
             let (original, copy) = before.instances.get(i).zip(font.instances.get(i))?;
             let of = target::instance_name(original);
-            shares_file(original, copy)
-                .then(|| format!("`{name}` and `{of}` have the same PostScript name or file name. Change one of them before you export both."))
+            let both = is_static(copy) && super::made_names::share_a_name(font, original, copy);
+            both.then(|| format!("`{name}` and `{of}` have the same PostScript name or file name. Change one of them before you export both."))
         });
         let warnings: Vec<String> = shared.chain(warnings).chain(stay).collect();
         Ok(json!({ "instances": indexes, "names": names, "warnings": warnings }))
     })
-}
-
-/// Whether `copy` states the PostScript name or the file name that `original` states.
-fn shares_file(original: &Instance, copy: &Instance) -> bool {
-    let param = |inst: &Instance, name: &str| inst.params.get(name).and_then(|v| v.as_str()).map(str::to_string);
-    let postscript = |inst: &Instance| param(inst, "postscriptFontName").or_else(|| inst.properties.value("postscriptFontName").map(str::to_string));
-    let same = |a: Option<String>, b: Option<String>| a.is_some() && a == b;
-    same(postscript(original), postscript(copy)) || same(param(original, "fileName"), param(copy, "fileName"))
 }
 
 /// The first of `name copy`, `name copy 2`… that no entry has; `numbers` holds where to go on for
