@@ -75,7 +75,7 @@ packages stay as artifacts of that workflow run, not in a release.
 
 The shared workflow reads them from a GitHub environment named `release`. Restrict that environment to
 the branch `release`, so that no other branch can sign, and keep the secrets nowhere else: as secrets of
-the repository or the organisation they would reach dry runs too, which then sign. Its macOS job runs on `macos-15-xlarge`, a paid
+the repository or the organisation they would reach dry runs too, which would then sign the Windows packages. Its macOS job runs on `macos-15-xlarge`, a paid
 runner, unless its input `macos-runner` names another.
 
 ## Making a release
@@ -130,7 +130,7 @@ GlyphCraft embeds nothing from craft-fonts or craft-i18n, so a build is the same
 ## Checking the scripts
 
 `packaging/lint.sh` checks the shell scripts, the XML and property lists, the desktop entry, the
-AppStream metadata and the id, without a build. `actionlint` checks the workflow. It names the tools it did not find.
+AppStream metadata, the id and, with `actionlint`, the workflow, without a build. It names the tools it did not find.
 
 ## Tried
 
