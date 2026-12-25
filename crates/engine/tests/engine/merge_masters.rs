@@ -67,7 +67,7 @@ fn family() -> Font {
     f.masters = Arc::new(vec![master("thin", "Thin", 100.0), master("black", "Black", 900.0)]);
     let mut brace = layer("thin", 451.0, rect(250.0));
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let glyph = |name: &str, unicode: u32, layers: Vec<Layer>| {
         let mut g = Glyph::new(name);
         g.unicodes = vec![unicode];

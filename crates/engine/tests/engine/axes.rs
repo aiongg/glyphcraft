@@ -102,11 +102,11 @@ fn two_axes() -> Session {
             if g.name == "a" {
                 let mut brace = Layer::new("m02", width);
                 brace.id = "brace".into();
-                brace.info.attrs.coordinates = vec![Some(550.0), Some(90.0)];
+                brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0), Some(90.0)]);
                 g.layers.push(brace);
                 let mut alt = Layer::new("m01", width);
                 alt.id = "alt".into();
-                alt.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }, AxisRule { min: None, max: Some(90.0) }];
+                alt.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }, AxisRule { min: None, max: Some(90.0) }]);
                 g.layers.push(alt);
             }
         }

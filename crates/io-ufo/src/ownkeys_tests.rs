@@ -757,7 +757,7 @@ fn a_metric_another_tool_moved_moves_with_its_overshoot_and_in_the_layers_of_the
         let mut a = font.glyph_mut("A").unwrap();
         let mut l = glyphcraft_model::Layer::new("m01", 610.0);
         l.id = "brace-a".into();
-        l.info.attrs.coordinates = vec![Some(550.0)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
         a.layers.push(l);
     }
     let out = designspace::write(&font).unwrap();
@@ -988,9 +988,9 @@ fn drawn() -> Font {
         l
     };
     let mut brace = other("L3", Some("Apr 1 24"), 3.0);
-    brace.info.attrs.coordinates = vec![Some(550.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
     let mut bracket = other("L4", Some("Backup"), 4.0);
-    bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(500.0), max: None }];
+    bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
     let mut picture = other("L6", Some("Picture"), 6.0);
     picture.info.attrs.svg = true;
     picture.info.attrs.sbix_size = Some(128);

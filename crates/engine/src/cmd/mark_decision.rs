@@ -623,7 +623,7 @@ mod tests {
             let between = (0..3).map(|k| {
                 let mut layer = Layer::new(master.as_str(), 500.0);
                 layer.id = format!("q{at}.{k}");
-                layer.info.attrs.coordinates = vec![Some((1000 + 10 * at + k) as f64)];
+                layer.info.attrs.coordinates = glyphcraft_model::PerAxis::as_read(vec![Some((1000 + 10 * at + k) as f64)]);
                 layer
             });
             let mut out: Vec<Layer> = std::iter::once(Layer::new(master.as_str(), 500.0)).chain(between).collect();

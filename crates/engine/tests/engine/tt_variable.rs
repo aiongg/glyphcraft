@@ -76,7 +76,7 @@ fn session() -> Session {
             set_tt_instructions(&mut g.layers[0], &[snap(node(0, 0)), snap(node(0, 2))]).unwrap();
             let mut brace = g.layers[0].clone();
             brace.id = "brace".into();
-            brace.info.attrs.coordinates = vec![Some(150.0)];
+            brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(150.0)]);
             set_tt_instructions(&mut brace, &[snap(node(0, 0))]).unwrap();
             g.layers.push(brace);
         }
@@ -85,7 +85,7 @@ fn session() -> Session {
             set_tt_instructions(&mut g.layers[0], &[snap(node(0, 0))]).unwrap();
             let mut brace = g.layers[0].clone();
             brace.id = "brace".into();
-            brace.info.attrs.coordinates = vec![Some(150.0)];
+            brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(150.0)]);
             g.layers.push(brace);
         }
         let mut g = font.glyph_mut("X")?;

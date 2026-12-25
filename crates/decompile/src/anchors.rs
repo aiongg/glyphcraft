@@ -841,7 +841,7 @@ pub(crate) fn normalized(axes: &[Axis], masters: &[Master], layer: &Layer) -> Op
         .enumerate()
         .map(|(i, axis)| {
             let Some(r) = &axis.range else { return F2Dot14::ZERO };
-            let design = own.get(i).copied().flatten().or_else(|| master.location.in_order(&font.axes).get(i).copied()).unwrap_or(r.default);
+            let design = own.at_place(axes, i).or_else(|| master.location.in_order(axes).get(i).copied()).unwrap_or(r.default);
             let span = if design < r.default { r.default - r.minimum } else { r.maximum - r.default };
             let n = if span > 0.0 && span.is_finite() { (design - r.default) / span } else { 0.0 };
             F2Dot14::from_f64(if n.is_finite() { n.clamp(-1.0, 1.0) } else { 0.0 })

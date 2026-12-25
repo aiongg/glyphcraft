@@ -21,7 +21,7 @@ fn layer(master: &str, width: f64, rect: Option<(f64, f64)>, anchors: &[(&str, f
 
 fn brace(mut l: Layer, id: &str, wght: f64) -> Layer {
     l.id = id.into();
-    l.info.attrs.coordinates = vec![Some(wght)];
+    l.info.attrs.coordinates = PerAxis::as_read(vec![Some(wght)]);
     l
 }
 

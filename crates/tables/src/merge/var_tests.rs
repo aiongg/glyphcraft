@@ -101,7 +101,7 @@ fn two() -> SfntFont {
 pub(super) fn two_in(flavour: VarFlavour) -> SfntFont {
     let mut brace = layer("thin", 450.0, vec![rect(0.0, 260.0)]);
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let glyphs = vec![
         glyph("b", 0x62, vec![layer("thin", 320.0, vec![rect(0.0, 120.0)]), layer("black", 520.0, vec![rect(0.0, 320.0)])]),
         glyph("c", 0x63, vec![layer("thin", 300.0, vec![rect(0.0, 100.0)]), layer("black", 500.0, vec![rect(0.0, 300.0)]), brace]),

@@ -731,7 +731,7 @@ fn an_empty_layer_between_the_masters_gets_the_letters_side_by_side() {
     }
     let mut between = Layer::new(ids[0].as_str(), 500.0);
     between.id = "between".to_string();
-    between.info.attrs.coordinates = vec![Some(500.0)];
+    between.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     font.glyph_mut("c_e_acutecomb").unwrap().layers.push(between);
     let mut s = Session::new();
     s.add_document(font, None).unwrap();

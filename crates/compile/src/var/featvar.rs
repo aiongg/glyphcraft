@@ -1002,7 +1002,7 @@ mod tests {
             for master in ["m01", "m02"] {
                 let mut l = Layer::new(master, 600.0);
                 l.id = format!("{glyph}-{master}-alt");
-                l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
                 l.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));
                 g.layers.push(l);
             }

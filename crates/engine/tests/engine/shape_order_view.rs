@@ -91,7 +91,7 @@ fn a_masters_layer_comes_before_its_intermediate_layers() {
     s.edit("brace", |f| {
         let mut brace = layer("thin", vec![rect(0.0, 200.0)]);
         brace.id = "brace".into();
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         f.glyph_mut("e")?.layers.insert(0, brace);
         Ok(())
     })

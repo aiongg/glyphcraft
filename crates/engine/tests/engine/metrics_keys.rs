@@ -189,7 +189,7 @@ fn brace_session() -> Session {
     let mut n = Glyph::new("n");
     n.layers = vec![layer("light", "light", 50.0), layer("bold", "bold", 90.0)];
     let mut brace = layer("light", "o-brace", 40.0);
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let mut o = Glyph::new("o");
     o.layers = vec![layer("light", "light", 40.0), layer("bold", "bold", 40.0), brace];
     o.info.metrics_keys.left = Some("n".into());
@@ -229,7 +229,7 @@ fn a_key_on_a_brace_layer_reads_the_referenced_glyph_interpolated_there() {
         let mut g = f.glyph_mut("n")?;
         let mut l = g.layers[0].clone();
         l.id = "n-brace".into();
-        l.info.attrs.coordinates = vec![Some(500.0)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         l.shapes = vec![Shape::Path(Path::rect(75.0, 0.0, 450.0, 500.0))];
         g.layers.push(l);
         Ok(())

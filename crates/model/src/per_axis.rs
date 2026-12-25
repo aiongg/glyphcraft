@@ -1,4 +1,5 @@
-//! One value per axis: the place of a master or a style in the design space.
+//! One value per axis: the place of a master or a style in the design space, that of an intermediate layer, the ranges of an
+//! alternate one.
 //!
 //! A position says which axis each of its values belongs to ([`AxisId`]) and nothing about the order of the axes, which is
 //! [`Font::axes`] alone. So putting the axes in another order changes no position. Whoever needs the values as a list, parallel to
@@ -15,7 +16,7 @@ use std::sync::Arc;
 use glyphcraft_geom::variation::MAX_AXES;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{Axes, Axis, AxisId, Font};
+use crate::{Axes, Axis, AxisId, AxisRule, Font, LayerAttrs};
 
 /// What a position says of an axis it leaves out.
 pub trait Missing: Clone {
@@ -27,6 +28,20 @@ pub trait Missing: Clone {
 impl Missing for f64 {
     fn missing(place: usize) -> f64 {
         if place < 2 { 100.0 } else { 0.0 }
+    }
+}
+
+/// A coordinate of an intermediate layer: that of its master.
+impl Missing for Option<f64> {
+    fn missing(_: usize) -> Option<f64> {
+        None
+    }
+}
+
+/// A range of an alternate layer: open at both ends.
+impl Missing for AxisRule {
+    fn missing(_: usize) -> AxisRule {
+        AxisRule::default()
     }
 }
 
@@ -66,6 +81,11 @@ impl<T> PerAxis<T> {
     /// The values in no order that says anything.
     pub fn values(&self) -> impl Iterator<Item = &T> {
         self.values.iter()
+    }
+
+    pub fn clear(&mut self) {
+        self.axes.clear();
+        self.values.clear();
     }
 
     /// The value on `axis`, if the position has one.
@@ -114,6 +134,16 @@ impl<T> PerAxis<T> {
 }
 
 impl<T: Missing> PerAxis<T> {
+    /// The value on the axis at `place`, also where the position leaves it out.
+    pub fn at_place(&self, axes: &[Axis], place: usize) -> T {
+        axes.get(place).and_then(|axis| self.on(axis.id)).cloned().unwrap_or_else(|| T::missing(place))
+    }
+
+    /// Whether the numbers of the axes are 1, 2, 3 …, so that the values are the list a file has.
+    fn is_counted(&self) -> bool {
+        self.axes.iter().zip(1..).all(|(axis, number)| axis.number() == number)
+    }
+
     /// The values as a list parallel to `axes`. It ends at the last axis the position names, and an axis it leaves out before that
     /// has the value this stands for; values that belong to no axis follow after all the axes.
     pub fn in_order(&self, axes: &[Axis]) -> Cow<'_, [T]> {
@@ -150,10 +180,10 @@ impl<T: Missing> PerAxis<T> {
     }
 }
 
-/// How the position of a master or a style is written: by the numbers of the axes, which are their places because a font is always
+/// How the position of a master, a style or a layer is written: by the numbers of the axes, which are their places because a font is always
 /// written as a file has it ([`Font::as_file`]). A position by itself can't be written: whoever gives one out as a list asks for its
-/// order first ([`PerAxis::in_order`]). A master or a style written without its font has to be numbered as it was read.
-pub(crate) fn write<S: Serializer>(position: &PerAxis<f64>, s: S) -> Result<S::Ok, S::Error> {
+/// order first ([`PerAxis::in_order`]). A master, a style or a layer written without its font has to be numbered as it was read.
+pub(crate) fn write<T: Missing + Serialize, S: Serializer>(position: &PerAxis<T>, s: S) -> Result<S::Ok, S::Error> {
     position.as_written().serialize(s)
 }
 
@@ -180,8 +210,32 @@ impl Axes {
     }
 }
 
+/// What a layer has for each axis. That it has something at all makes it a special layer, so a list never becomes empty by itself.
+impl<T: Missing + PartialEq> PerAxis<T> {
+    /// As a file has it, in the order of `axes`: a list from the first axis on, without what says nothing at its end.
+    fn listed(&self, axes: &[Axis]) -> PerAxis<T> {
+        let mut list = self.in_order(axes).into_owned();
+        while list.len() > 1 && list.last().is_some_and(|last| *last == T::missing(list.len() - 1)) {
+            list.pop();
+        }
+        PerAxis::as_read(list)
+    }
+
+    /// Takes the value on `gone` out. Where it was the only one, an entry that says nothing stays, on the first of the axes `left`.
+    fn give_up(&mut self, gone: AxisId, left: &[Axis]) {
+        if self.take(gone).is_some() && self.is_empty() {
+            self.set(left.first().map_or(gone, |axis| axis.id), T::missing(0));
+        }
+    }
+}
+
 /// The number each axis gets, by the one it has.
 type Numbers = BTreeMap<AxisId, AxisId>;
+
+/// The axes what a layer has per axis names.
+fn named_by(attrs: &LayerAttrs) -> impl Iterator<Item = AxisId> {
+    attrs.coordinates.axes.iter().chain(&attrs.axis_rules.axes).copied()
+}
 
 impl Font {
     /// Gives the axes other numbers, in the list and in every position.
@@ -196,22 +250,44 @@ impl Font {
         if self.instances.iter().any(|style| style.location.changes_in(numbers)) {
             Arc::make_mut(&mut self.instances).iter_mut().for_each(|style| style.location.renumber(numbers));
         }
+        let changes = |attrs: &LayerAttrs| attrs.coordinates.changes_in(numbers) || attrs.axis_rules.changes_in(numbers);
+        self.change_layers(changes, |attrs| {
+            attrs.coordinates.renumber(numbers);
+            attrs.axis_rules.renumber(numbers);
+        });
     }
 
-    /// The axes positions name, each as often as they do.
+    /// Changes what the layers have per axis, of those that need it. A glyph without such a layer stays shared.
+    fn change_layers(&mut self, needs: impl Fn(&LayerAttrs) -> bool, change: impl Fn(&mut LayerAttrs)) {
+        for i in 0..self.glyphs.len() {
+            if self.glyphs.as_arcs().get(i).is_none_or(|glyph| !glyph.layers.iter().any(|layer| needs(&layer.info.attrs))) {
+                continue;
+            }
+            if let Some(mut glyph) = self.glyphs.get_mut_at(i) {
+                glyph.layers.iter_mut().filter(|layer| needs(&layer.info.attrs)).for_each(|layer| change(&mut layer.info.attrs));
+            }
+        }
+    }
+
+    /// The axes positions of masters and styles name, each as often as they do.
     fn axes_named(&self) -> impl Iterator<Item = AxisId> {
         let masters = self.masters.iter().flat_map(|m| &m.location.axes);
         masters.chain(self.instances.iter().flat_map(|style| &style.location.axes)).copied()
     }
 
-    /// The highest number a position names an axis by.
-    pub(crate) fn highest_axis_named(&self) -> u32 {
-        self.axes_named().map(AxisId::number).max().unwrap_or(0)
+    /// The highest number an axis is named by, in a position or in a layer. `counted` is an earlier state in which they were
+    /// counted: a glyph that stands there as well isn't looked at again.
+    pub(crate) fn highest_axis_named(&self, counted: Option<&Font>) -> u32 {
+        let old = counted.map(|font| font.glyphs.as_arcs()).unwrap_or_default();
+        let new = self.glyphs.as_arcs().iter().enumerate().filter(|(i, glyph)| old.get(*i).is_none_or(|old| !Arc::ptr_eq(old, glyph)));
+        let layers = new.flat_map(|(_, glyph)| &glyph.layers).flat_map(|layer| named_by(&layer.info.attrs));
+        self.axes_named().chain(layers).map(AxisId::number).max().unwrap_or(0)
     }
 
     /// The numbers positions name that no axis has, ascending.
     fn loose_axes(&self) -> Vec<AxisId> {
-        let mut loose: Vec<AxisId> = self.axes_named().filter(|id| self.axes.place(*id).is_none()).collect();
+        let layers = self.glyphs.iter().flat_map(|glyph| &glyph.layers).flat_map(|layer| named_by(&layer.info.attrs));
+        let mut loose: Vec<AxisId> = self.axes_named().chain(layers).filter(|id| self.axes.place(*id).is_none()).collect();
         loose.sort_unstable();
         loose.dedup();
         loose
@@ -221,17 +297,25 @@ impl Font {
     /// has it and how it is read again. A font is serialized through it, every writer of a file format starts with it, and so does
     /// whoever compares an open font with one that was read by itself.
     pub fn as_file(&self) -> Cow<'_, Font> {
-        let counted = |ids: &mut dyn Iterator<Item = AxisId>| ids.zip(1..).all(|(id, number)| id.number() == number);
-        let positions = |font: &Font| {
-            font.masters.iter().map(|m| &m.location).chain(font.instances.iter().map(|s| &s.location)).all(|p| counted(&mut p.axes.iter().copied()))
+        let axes = || self.axes.iter().zip(1..).all(|(axis, number)| axis.id.number() == number);
+        let positions = || self.masters.iter().map(|m| &m.location).chain(self.instances.iter().map(|s| &s.location)).all(PerAxis::is_counted);
+        let layers = || {
+            let mut layers = self.glyphs.iter().flat_map(|glyph| &glyph.layers).map(|layer| &layer.info.attrs);
+            layers.all(|attrs| attrs.coordinates.is_counted() && attrs.axis_rules.is_counted())
         };
-        if counted(&mut self.axes.iter().map(|axis| axis.id)) && positions(self) {
+        if axes() && positions() && layers() {
             return Cow::Borrowed(self);
         }
         let mut font = self.clone();
         let listed = |position: &mut PerAxis<f64>| *position = PerAxis::as_read(position.in_order(&self.axes).into_owned());
         Arc::make_mut(&mut font.masters).iter_mut().for_each(|m| listed(&mut m.location));
         Arc::make_mut(&mut font.instances).iter_mut().for_each(|style| listed(&mut style.location));
+        let needs =
+            |attrs: &LayerAttrs| attrs.coordinates != attrs.coordinates.listed(&self.axes) || attrs.axis_rules != attrs.axis_rules.listed(&self.axes);
+        font.change_layers(needs, |attrs| {
+            attrs.coordinates = attrs.coordinates.listed(&self.axes);
+            attrs.axis_rules = attrs.axis_rules.listed(&self.axes);
+        });
         font.axes = self.axes.iter().map(|axis| Axis { id: AxisId::default(), ..axis.clone() }).collect();
         Cow::Owned(font)
     }
@@ -247,7 +331,7 @@ impl Font {
     pub(crate) fn with_ids_above(&self, given: u32, others: &[&Font]) -> Cow<'_, Font> {
         let mut known: Vec<(&str, AxisId)> = others.iter().flat_map(|other| other.axes.iter()).map(|axis| (axis.tag.as_str(), axis.id)).collect();
         let taken: Vec<AxisId> = known.iter().map(|(_, id)| *id).collect();
-        let mut highest = others.iter().map(|other| other.axes.highest().max(other.highest_axis_named())).fold(given, u32::max);
+        let mut highest = others.iter().map(|other| other.axes.highest().max(other.highest_axis_named(None))).fold(given, u32::max);
         let mut next = || {
             highest = highest.saturating_add(1);
             AxisId::of(highest)
@@ -272,7 +356,8 @@ impl Font {
         Cow::Owned(font)
     }
 
-    /// Takes the values on `gone` out of every position: the axis is in the font no longer.
+    /// Takes the values on `gone` out of every position and every layer: the axis is in the font no longer. An intermediate or
+    /// alternate layer stays one.
     pub fn forget_axis(&mut self, gone: AxisId) {
         if self.masters.iter().any(|m| m.location.on(gone).is_some()) {
             Arc::make_mut(&mut self.masters).iter_mut().for_each(|m| {
@@ -284,6 +369,14 @@ impl Font {
                 style.location.take(gone);
             });
         }
+        let axes = self.axes.clone();
+        self.change_layers(
+            |attrs| named_by(attrs).any(|axis| axis == gone),
+            |attrs| {
+                attrs.coordinates.give_up(gone, &axes);
+                attrs.axis_rules.give_up(gone, &axes);
+            },
+        );
     }
 }
 

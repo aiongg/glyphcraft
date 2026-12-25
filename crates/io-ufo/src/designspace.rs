@@ -545,7 +545,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         let main_id = main.map(|m| m.id.clone()).unwrap_or_default();
         if let Some(Some(c)) = braced.get(i) {
             // The layers of that name are intermediate layers at the source's location.
-            let coordinates: Vec<Option<f64>> = c.iter().map(|v| Some(*v)).collect();
+            let coordinates = PerAxis::as_read(c.iter().map(|v| Some(*v)).collect());
             for (_, glyphs) in &mut per_master_glyphs {
                 for g in glyphs.iter_mut() {
                     for l in g.layers.iter_mut().filter(|l| l.master == main_id && !l.is_master_layer() && l.info.name.as_deref() == Some(in_model)) {
@@ -4027,16 +4027,16 @@ mod tests {
         {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "brace-a", Some("Apr 1 24"), 610.0);
-            l.info.attrs.coordinates = vec![Some(550.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
             a.layers.push(l);
         }
         {
             let mut b = font.glyph_mut("b").unwrap();
             let mut l = other_layer("m01", "brace-b", None, 620.0);
-            l.info.attrs.coordinates = vec![Some(550.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
             b.layers.push(l);
             let mut l = other_layer("m02", "brace-b2", None, 640.0);
-            l.info.attrs.coordinates = vec![Some(800.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(800.0)]);
             b.layers.push(l);
         }
         let out = write(&font).unwrap();
@@ -4055,9 +4055,9 @@ mod tests {
         let layer = |f: &Font, g: &str, master: &str| {
             f.glyph(g).unwrap().layers.iter().find(|l| !l.is_master_layer() && l.master == master).cloned().unwrap()
         };
-        assert_eq!(layer(&back, "a", "m01").info.attrs.coordinates, [Some(550.0)]);
+        assert_eq!(layer(&back, "a", "m01").info.attrs.coordinates, PerAxis::as_read(vec![Some(550.0)]));
         assert_eq!(layer(&back, "a", "m01").width, 610.0);
-        assert_eq!(layer(&back, "b", "m02").info.attrs.coordinates, [Some(800.0)]);
+        assert_eq!(layer(&back, "b", "m02").info.attrs.coordinates, PerAxis::as_read(vec![Some(800.0)]));
         let again = write(&back).unwrap();
         assert_eq!(again.document, out.document);
         assert_eq!(again.ufos, out.ufos);
@@ -4067,7 +4067,7 @@ mod tests {
         {
             let mut b = edited.glyph_mut("b").unwrap();
             let l = b.layers.iter_mut().find(|l| !l.is_master_layer() && l.master == "m02").unwrap();
-            l.info.attrs.coordinates = vec![Some(850.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(850.0)]);
         }
         let out = write(&edited).unwrap();
         assert!(
@@ -4077,7 +4077,7 @@ mod tests {
         );
         assert!(!out.document.contains("{800}"), "{}", out.document);
         let back = read(&out.document, &out.ufos).unwrap();
-        assert_eq!(layer(&back, "b", "m02").info.attrs.coordinates, [Some(850.0)]);
+        assert_eq!(layer(&back, "b", "m02").info.attrs.coordinates, PerAxis::as_read(vec![Some(850.0)]));
     }
 
     /// A layer source finds the UFO of its master however each of the two spells the name, and both keep their spelling.
@@ -4087,7 +4087,7 @@ mod tests {
         {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "brace-a", None, 610.0);
-            l.info.attrs.coordinates = vec![Some(550.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
             a.layers.push(l);
         }
         let out = write(&font).unwrap();
@@ -4179,7 +4179,7 @@ mod tests {
         {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "alt-a", Some("a [600]"), 700.0);
-            l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
             l.shapes.push(Shape::Path(glyphcraft_model::Path::rect(0.0, 0.0, 10.0, 10.0)));
             a.layers.push(l);
         }
@@ -4225,7 +4225,7 @@ mod tests {
         let alt: Vec<&Layer> = a.layers.iter().filter(|l| !l.info.attrs.axis_rules.is_empty()).collect();
         assert_eq!(alt.len(), 1);
         assert_eq!((alt[0].master.as_str(), alt[0].info.name.as_deref(), alt[0].width), ("m01", Some("a [600]"), 700.0));
-        assert_eq!(alt[0].info.attrs.axis_rules, [AxisRule { min: Some(600.0), max: None }]);
+        assert_eq!(alt[0].info.attrs.axis_rules, PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]));
         assert!(alt[0].info.user_data.is_empty(), "the original name is no user data");
         assert!(back.glyph("b").unwrap().layers.iter().all(|l| l.info.attrs.axis_rules.is_empty()), "the composite's copies go");
         assert_eq!(back.kerning.ltr.pair_count(), 1, "the bracket glyph's kerning goes");
@@ -4238,7 +4238,7 @@ mod tests {
         {
             let mut a = edited.glyph_mut("a").unwrap();
             let l = a.layers.iter_mut().find(|l| !l.info.attrs.axis_rules.is_empty()).unwrap();
-            l.info.attrs.axis_rules = vec![AxisRule { min: Some(700.0), max: Some(900.0) }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(700.0), max: Some(900.0) }]);
         }
         let out = write(&edited).unwrap();
         assert!(out.document.contains("<rule name=\"BRACKET.Weight_700_900\">"), "{}", out.document);
@@ -4257,7 +4257,7 @@ mod tests {
         {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "alt-a2", Some("a [500]"), 710.0);
-            l.info.attrs.axis_rules = vec![AxisRule { min: Some(500.0), max: None }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
             let at = a.layers.iter().position(|l| l.id == "alt-a").unwrap();
             a.layers.insert(at, l);
         }
@@ -4331,7 +4331,7 @@ mod tests {
         {
             let mut a = font.glyph_mut("a").unwrap();
             let mut l = other_layer("m01", "brace-a", None, 610.0);
-            l.info.attrs.coordinates = vec![Some(550.0)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
             a.layers.push(l);
         }
         let out = write(&font).unwrap();

@@ -370,8 +370,8 @@ fn layers_between_and_alternates_are_found_by_their_place() {
         let mut layer = drawing(nth, by);
         layer.id = id.into();
         match at {
-            Some(at) => layer.info.attrs.coordinates = vec![Some(at)],
-            None => layer.info.attrs.axis_rules = vec![AxisRule { min: Some(150.0), max: None }],
+            Some(at) => layer.info.attrs.coordinates = PerAxis::as_read(vec![Some(at)]),
+            None => layer.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(150.0), max: None }]),
         }
         s.edit("layer", |font| {
             font.glyph_mut(name)?.layers.push(layer);
@@ -684,7 +684,7 @@ fn a_layer_the_copy_does_not_know_stays_in_step() {
     let mut s = font(&PLACES);
     let mut between = drawing(0, 1005.0);
     between.id = "between".into();
-    between.info.attrs.coordinates = vec![Some(150.0)];
+    between.info.attrs.coordinates = PerAxis::as_read(vec![Some(150.0)]);
     s.edit("between", |font| {
         font.glyph_mut("w")?.layers.push(between);
         Ok(())
@@ -822,8 +822,8 @@ fn many_sided() -> Session {
         for (id, by) in [("between", 5.0), ("range", 40.0)] {
             let mut layer = Layer { id: id.into(), ..drawing(0, by) };
             match id {
-                "between" => layer.info.attrs.coordinates = vec![Some(150.0)],
-                _ => layer.info.attrs.axis_rules = vec![AxisRule { min: Some(150.0), max: None }],
+                "between" => layer.info.attrs.coordinates = PerAxis::as_read(vec![Some(150.0)]),
+                _ => layer.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(150.0), max: None }]),
             }
             n.layers.push(layer);
         }

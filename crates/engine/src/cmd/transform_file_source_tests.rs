@@ -35,7 +35,7 @@ fn two_masters() -> Font {
             let mut brace = Layer::new("m02", width + 20.0);
             brace.id = "brace".into();
             brace.info.name = Some("{550}".into());
-            brace.info.attrs.coordinates = vec![Some(550.0)];
+            brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
             if name == "A" {
                 g.layers.push(brace.clone());
             }

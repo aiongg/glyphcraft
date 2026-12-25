@@ -258,7 +258,7 @@ pub fn layer_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
     }
     let master = font.masters.iter().find(|m| m.id == layer.master);
     (0..font.axes.len())
-        .map(|i| coords.get(i).copied().flatten().or_else(|| master.and_then(|m| m.location.in_order(&font.axes).get(i).copied())))
+        .map(|i| coords.at_place(&font.axes, i).or_else(|| master.and_then(|m| m.location.in_order(&font.axes).get(i).copied())))
         .collect()
 }
 

@@ -987,7 +987,7 @@ pub(crate) fn write_layer(l: &Layer, at: &str) -> Result<Value> {
     }
     e.push(("width".into(), num(l.width, &at)?));
     push_shapes(&mut e, &l.shapes, &l.anchors, &at, 2)?;
-    crate::layer::push_layer_info(&mut e, &l.info, 2, &SHAPES, &at)?;
+    crate::layer::push_layer_info(&mut e, &l.info, &[], 2, &SHAPES, &at)?;
     Ok(Value::Dict(finish_ordered(e, &l.extra, LAYER_ORDER)))
 }
 

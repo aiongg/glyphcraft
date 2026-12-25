@@ -341,7 +341,7 @@ fn an_italic_intermediate_layer_is_compared_with_the_italic_hint_master() {
         set_tt_instructions(g.layer_mut("m03").unwrap(), &[snap(0, 1), snap(1, 0)]).unwrap();
         let mut brace = g.layer("m03").unwrap().clone();
         brace.id = "brace".into();
-        brace.info.attrs.coordinates = vec![Some(600.0), Some(1.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(600.0), Some(1.0)]);
         g.layers.push(brace);
         Ok(())
     })

@@ -3376,13 +3376,14 @@ pub fn ufo_layer_name(font: &Font, l: &Layer) -> Option<String> {
         // (a version 2 source's, such as `Bold {600}`).
         if font.source.glyphs_version.is_none()
             && let Some(n) = l.info.name.as_deref()
-            && braced_coordinates(n).is_some_and(|c| c.iter().map(|v| Some(*v)).eq(a.coordinates.iter().copied()))
+            && braced_coordinates(n).is_some_and(|c| c.iter().map(|v| Some(*v)).eq(a.coordinates.in_order(&font.axes).iter().copied()))
         {
             return Some(n.to_string());
         }
         let master = font.masters.iter().find(|m| m.id == l.master);
         let parts = a
             .coordinates
+            .in_order(&font.axes)
             .iter()
             .enumerate()
             .map(|(i, c)| c.or_else(|| master.and_then(|m| m.location.in_order(&font.axes).get(i).copied())).map(|v| glif::fmt_number(v, false)))
@@ -5003,11 +5004,11 @@ mod tests {
         let mut second = other("L2", Some("Backup"));
         second.info.background = Some(Background { shapes: vec![rect()], ..Default::default() });
         let mut brace = other("L3", Some("Apr 1 24"));
-        brace.info.attrs.coordinates = vec![Some(550.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
         let mut color = other("L4", None);
         color.info.attrs.color_palette = Some(PaletteEntry::Foreground);
         let mut bracket = other("L5", Some("Alt"));
-        bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(500.0), max: None }];
+        bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
         let unnamed = other("L6", None);
         a.layers.extend([backup, second, brace, color, bracket, unnamed]);
         drop(a);

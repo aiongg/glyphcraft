@@ -597,7 +597,7 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
             layer.id = format!("{master}-range");
             layer.width = width;
             layer.anchors = vec![Anchor::new("bottom", width / 2.0, -100.0)];
-            layer.info.attrs.axis_rules = vec![glyphcraft_engine::model::AxisRule { min: Some(600.0), max: None }];
+            layer.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_engine::model::AxisRule { min: Some(600.0), max: None }]);
             g.layers.push(layer);
         }
     };
@@ -669,7 +669,7 @@ fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
     let range = |parts: [[Component; 2]; 2]| -> Vec<Layer> {
         let layers = MASTERS.iter().zip(parts).map(|(master, parts)| {
             let mut l = of(&format!("{master}-range"), master, parts.map(Shape::Component).to_vec());
-            l.info.attrs.axis_rules = vec![glyphcraft_engine::model::AxisRule { min: Some(600.0), max: None }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_engine::model::AxisRule { min: Some(600.0), max: None }]);
             l
         });
         layers.collect()
@@ -759,7 +759,7 @@ fn marks_sit_at_the_anchors_of_the_parts_that_are_drawn() {
             let mut a = f.glyph_mut("a").unwrap();
             let mut between = a.layers[0].clone();
             between.id = "between".into();
-            between.info.attrs.coordinates = vec![Some(400.0)];
+            between.info.attrs.coordinates = PerAxis::as_read(vec![Some(400.0)]);
             between.anchors = vec![Anchor::new("top", 265.0, 550.0), Anchor::new("bottom", 300.0, 130.0)];
             a.layers.push(between);
             if case == NO_POLES {

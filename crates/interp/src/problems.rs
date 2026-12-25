@@ -339,14 +339,14 @@ fn glyph_layers(font: &Font, ds: &Designspace, out: &mut Vec<Problem>) {
         if g.layers.iter().all(|l| l.info.attrs.axis_rules.is_empty() && (l.is_master_layer() || l.info.attrs.coordinates.is_empty())) {
             continue;
         }
-        intermediate_layers(ds, g, out);
+        intermediate_layers(font, ds, g, out);
         alternate_sets(font, ds, g, out);
     }
 }
 
 /// The range set of an alternate layer as the box it covers.
-fn set_of(ds: &Designspace, layer: &Layer) -> Option<Vec<(u64, u64)>> {
-    let ranges = RangeSet::from_rules(ds, &layer.info.attrs.axis_rules).ok()?;
+fn set_of(font: &Font, ds: &Designspace, layer: &Layer) -> Option<Vec<(u64, u64)>> {
+    let ranges = RangeSet::from_rules(ds, &layer.info.attrs.axis_rules.in_order(&font.axes)).ok()?;
     Some(range_box(ds, &ranges))
 }
 
@@ -360,7 +360,7 @@ type Placed<'a> = (Option<Vec<(u64, u64)>>, Location, &'a Layer);
 
 /// Intermediate layers outside an axis, or where a master layer of the glyph or an earlier
 /// intermediate layer of the same set is. A layer whose location cannot be read is left out.
-fn intermediate_layers(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
+fn intermediate_layers(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
     let masters: Vec<_> = ds.masters().iter().filter(|m| g.layer(&m.id).is_some()).collect();
     let mut placed: Vec<Placed<'_>> = Vec::new();
     for layer in g.layers.iter().filter(|l| !l.is_master_layer() && !l.info.attrs.coordinates.is_empty()).take(MAX_SOURCES) {
@@ -372,7 +372,7 @@ fn intermediate_layers(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
             continue;
         }
         let Some(master) = ds.master(&layer.master) else { continue };
-        let Ok(location) = own_location(ds, master, layer) else { continue };
+        let Ok(location) = own_location(font, ds, master, layer) else { continue };
         let beyond = ds.axes().iter().zip(&location.0).find(|(a, v)| {
             let v = **v;
             (v < a.internal.minimum && !same(v, a.internal.minimum)) || (v > a.internal.maximum && !same(v, a.internal.maximum))
@@ -381,7 +381,7 @@ fn intermediate_layers(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
             let message = format!("The layer {} of {} sits at {} on {}, outside the axis.", layer_name(layer), g.name, number(*v), axis.name);
             out.push(Problem::new(INTERMEDIATE_OUTSIDE, message).axis(axis.font_axis).layers(&g.name, vec![layer.id.clone()]));
         }
-        let set = if alternate { set_of(ds, layer) } else { None };
+        let set = if alternate { set_of(font, ds, layer) } else { None };
         if alternate && set.is_none() {
             continue;
         }
@@ -412,7 +412,7 @@ fn alternate_sets(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<Proble
         if is_inactive(layer) || ds.master(&layer.master).is_none() {
             continue;
         }
-        let Some(covers) = set_of(ds, layer) else { continue };
+        let Some(covers) = set_of(font, ds, layer) else { continue };
         let at = match sets.iter().position(|s| s.covers == covers) {
             Some(at) => at,
             None if sets.len() < MAX_RANGE_SETS => {
@@ -553,13 +553,13 @@ mod tests {
         let brace = |id: &str, at: f64| {
             let mut l = Layer::new("m0", 500.0);
             l.id = id.into();
-            l.info.attrs.coordinates = vec![Some(at)];
+            l.info.attrs.coordinates = PerAxis::as_read(vec![Some(at)]);
             l
         };
         let alternate = |master: &str, id: &str| {
             let mut l = Layer::new(master, 500.0);
             l.id = id.into();
-            l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+            l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
             l
         };
         let mut g = Glyph::new("a");

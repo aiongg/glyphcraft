@@ -169,8 +169,12 @@ fn at_layer(font: &Font, c: &Component, layer: &Layer) -> Option<Component> {
     if coordinates.is_empty() {
         return None;
     }
-    let location =
-        font.axes.iter().zip(coordinates).filter_map(|(a, v)| v.filter(|v| v.is_finite()).map(|v| (a.tag.clone(), v))).collect::<BTreeMap<_, _>>();
+    let location = font
+        .axes
+        .iter()
+        .zip(&*coordinates.in_order(&font.axes))
+        .filter_map(|(a, v)| v.filter(|v| v.is_finite()).map(|v| (a.tag.clone(), v)))
+        .collect::<BTreeMap<_, _>>();
     let mut c = c.clone();
     c.set_location(&location);
     Some(c)
@@ -340,7 +344,7 @@ pub fn intermediate_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
         return None;
     }
     let master = font.master(&layer.master).ok()?;
-    let own = |i: usize| coords.get(i).copied().flatten().filter(|v| v.is_finite());
+    let own = |i: usize| coords.at_place(&font.axes, i).filter(|v| v.is_finite());
     Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| master.location.design(&font.axes, i))).collect())
 }
 

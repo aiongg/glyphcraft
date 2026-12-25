@@ -216,7 +216,7 @@ fn check_holds_every_limit() {
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].anchors.push(Anchor::new("top", f64::INFINITY, 0.0))));
     // The layer's own data.
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.vert_width = Some(f64::NAN)));
-    assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.attrs.coordinates = vec![None; MAX_AXIS_VALUES + 1]));
+    assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.attrs.coordinates = PerAxis::as_read(vec![None; MAX_AXIS_VALUES + 1])));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.guides = vec![Guide::default(); MAX_LAYER_GUIDES + 1]));
     assert!(broken(&|f| f.glyph_mut("A").unwrap().layers[0].info.color = Some(ColorLabel::Rgba([2.0, 0.0, 0.0, 1.0]))));
     assert!(

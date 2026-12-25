@@ -964,7 +964,7 @@ mod tests {
         let mut g = f.glyph_mut("A").unwrap();
         let mut alt = Layer::new("m01", 600.0);
         alt.id = "alt".into();
-        alt.info.attrs.axis_rules = vec![AxisRule { min: Some(500.0), max: None }];
+        alt.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(500.0), max: None }]);
         g.layers.push(alt);
         drop(g);
         f.glyph_mut("C").unwrap().layers.clear();

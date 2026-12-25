@@ -712,7 +712,7 @@ fn variable_feature_font() -> Font {
                     let mut alt = Layer::new(master, width);
                     alt.id = format!("{master}-alt");
                     alt.shapes = vec![Shape::Path(Contour::rect(0.0, 0.0, width / 3.0, 600.0))];
-                    alt.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                    alt.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
                     g.layers.push(alt);
                 }
             }

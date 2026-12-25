@@ -238,7 +238,7 @@ fn an_intermediate_layer_and_a_composite_of_a_stroked_glyph_vary() {
         let mut g = font.glyph_mut("s").unwrap();
         let mut brace = layer("thin", 800.0, vec![stroked(false, curve(), pen(30.0))]);
         brace.id = "brace".into();
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         g.layers.push(brace);
     }
     let mut font = tenfold(font);

@@ -119,10 +119,10 @@ fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
     let mut glyph = Glyph::clone(f.glyph("I").unwrap());
     let mut brace = stem("m01", 250.0, 350.0);
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(100.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(100.0)]);
     let mut bracket = stem("m02", 320.0, 400.0);
     bracket.id = "bracket".into();
-    bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(120.0), max: None }];
+    bracket.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(120.0), max: None }]);
     glyph.layers.extend([brace, bracket]);
     f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph)]);
     let mut s = session(f);
@@ -135,7 +135,7 @@ fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
     assert_eq!(*f.instances[0].location.in_order(&f.axes), [500.0], "halfway between the masters before and after");
     let layers = &f.glyph("I").unwrap().layers;
     let layer = |id: &str| layers.iter().find(|l| l.id == id).unwrap();
-    assert_eq!(layer("brace").info.attrs.coordinates, [Some(500.0)]);
+    assert_eq!(layer("brace").info.attrs.coordinates, PerAxis::as_read(vec![Some(500.0)]));
     let min = layer("bracket").info.attrs.axis_rules[0].min.unwrap();
     assert!((min - 1900.0 / 3.0).abs() < 1e-9, "the range starts at {min}");
 
@@ -145,7 +145,7 @@ fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
     let locations: Vec<f64> = f.masters.iter().map(|m| m.location.in_order(&f.axes)[0]).collect();
     assert_eq!(locations, [100.0, 1800.0]);
     assert_eq!(*f.instances[0].location.in_order(&f.axes), [500.0]);
-    assert_eq!(f.glyph("I").unwrap().layers.iter().find(|l| l.id == "brace").unwrap().info.attrs.coordinates, [Some(500.0)]);
+    assert_eq!(f.glyph("I").unwrap().layers.iter().find(|l| l.id == "brace").unwrap().info.attrs.coordinates, PerAxis::as_read(vec![Some(500.0)]));
 
     let e = refused(
         &mut s,

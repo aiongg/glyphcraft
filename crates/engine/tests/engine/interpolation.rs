@@ -62,10 +62,10 @@ fn session_with(extra: Vec<Glyph>) -> Session {
         Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() },
     ]);
     let mut intermediate = layer("thin", "i500", 350.0, vec![rect(0.0, 120.0), rect(200.0, 220.0)]);
-    intermediate.info.attrs.coordinates = vec![Some(500.0)];
+    intermediate.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let alternate = |master: &str, id: &str, width: f64, w: f64| {
         let mut l = layer(master, id, width, vec![rect(0.0, w)]);
-        l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+        l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
         l
     };
     let mut glyphs = vec![

@@ -91,7 +91,7 @@ fn master_dir_takes_a_layer_source_with_its_ufo() {
     }
     let mut middle = Layer::new("m01", 610.0);
     middle.id = "middle".into();
-    middle.info.attrs.coordinates = vec![Some(550.0)];
+    middle.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
     font.glyph_mut("A").unwrap().layers.push(middle);
     let path = dir.join("Duo.designspace");
     run(&mut open_font(font), "file.saveAs", json!({ "path": path }));

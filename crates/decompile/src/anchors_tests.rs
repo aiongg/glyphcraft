@@ -359,7 +359,7 @@ fn an_anchor_that_peaks_between_the_layers_is_warned_about() {
         let mut b = Glyph::clone(&glyph("b", 0x62));
         let mut brace = Layer::new("thin", 600.0);
         brace.id = "b-500".into();
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         brace.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 280.0, 700.0))];
         b.layers.push(brace);
         f.glyphs = GlyphTable::from_glyphs(vec![glyph("a", 0x61), Arc::new(b), glyph("acutecomb", 0x0301)]);

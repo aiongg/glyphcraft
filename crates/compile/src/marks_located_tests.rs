@@ -27,7 +27,7 @@ fn layer(master: &str, shapes: Vec<Shape>, anchors: Anchors) -> Layer {
 fn brace(shapes: Vec<Shape>, anchors: Anchors) -> Layer {
     let mut l = layer("light", shapes, anchors);
     l.id = "brace".into();
-    l.info.attrs.coordinates = vec![Some(650.0)];
+    l.info.attrs.coordinates = PerAxis::as_read(vec![Some(650.0)]);
     l
 }
 
