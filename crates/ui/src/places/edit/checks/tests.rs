@@ -211,6 +211,8 @@ fn checks_opens_at_the_held_glyph_when_it_has_a_fault() {
     // The faults are known a little later: they are looked for away from the window.
     let reopened = |t: &mut TestApp, count: usize| {
         toggle(t, false);
+        // The panel beside its icon shows until it has faded out.
+        t.frames(30);
         toggle(t, true);
         counts(t, FAULT, count)
     };

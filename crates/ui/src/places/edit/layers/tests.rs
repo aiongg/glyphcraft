@@ -820,7 +820,18 @@ fn held_letter(t: &TestApp) -> std::sync::Arc<str> {
 fn put_style_behind(t: &mut TestApp, name: &str) {
     key(t, "w", json!({}));
     t.frames(6);
-    let id = style_box(t, name).unwrap_or_else(|| panic!("W opens no list with `{name}`"));
+    press_style(t, name);
+}
+
+/// Puts one more style behind the glyph or takes it away, with the button of the panel: W hides those that are there.
+fn switch_style(t: &mut TestApp, name: &str) {
+    tap(t, "Add Instance to Background");
+    press_style(t, name);
+}
+
+/// Presses `name` in the list of styles, which is open, and closes the list.
+fn press_style(t: &mut TestApp, name: &str) {
+    let id = style_box(t, name).unwrap_or_else(|| panic!("no list with `{name}` is open"));
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
     let held = held_letter(t);
@@ -1060,9 +1071,9 @@ fn a_selected_style_behind_stays_selected_when_one_before_it_goes() {
     let mut t = at(LIGHT);
     let dir = filed(&mut t, "before");
     put_style_behind(&mut t, "Medium");
-    put_style_behind(&mut t, "Bold");
+    switch_style(&mut t, "Bold");
     choose(&mut t, "Bold");
-    put_style_behind(&mut t, "Medium");
+    switch_style(&mut t, "Medium");
     set(&mut t, "Offset", "30");
     let all = behind(&t);
     assert_eq!(all.len(), 1, "a second press takes it away: {all:?}");

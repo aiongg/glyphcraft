@@ -253,9 +253,11 @@ enum Mark {
     At(Point),
     /// By its number, once a command has moved it or selected another one.
     Number(usize),
+    /// All that was selected, once a command that adds and removes nothing was given a part of it.
+    All(Selection),
 }
 
-/// The node or handle to select again after a command.
+/// What to select again after a command.
 struct Again {
     doc: Rc<Doc>,
     glyph: String,
@@ -290,13 +292,16 @@ impl Nodes {
         }
         let doc = Rc::clone(&cx.view.doc);
         let layer = doc.font.glyph(&again.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == again.layer));
-        let Some(path) = layer.and_then(|layer| layer.parts(again.side).path(again.shape)) else { return };
-        let node = match again.mark {
-            Mark::At(at) => path.nodes.iter().position(|n| n.on_curve() && n.point().distance(at) < NEAR),
-            Mark::Number(node) => (node < path.nodes.len()).then_some(node),
+        let Some(layer) = layer else { return };
+        let path = layer.parts(again.side).path(again.shape);
+        let one = |node: usize| Selection::from_items([Item::Point(again.shape, node)]);
+        let selection = match again.mark {
+            Mark::At(at) => path.and_then(|path| path.nodes.iter().position(|n| n.on_curve() && n.point().distance(at) < NEAR)).map(one),
+            Mark::Number(node) => path.filter(|path| node < path.nodes.len()).map(|_| one(node)),
+            Mark::All(selection) => Some(selection),
         };
-        if let Some(node) = node {
-            cx.old_window().tools.selection = Selection::from_items([Item::Point(again.shape, node)]);
+        if let Some(selection) = selection {
+            cx.old_window().tools.selection = selection;
             ui.ctx().request_repaint();
         }
     }
@@ -311,6 +316,11 @@ impl Nodes {
     /// The node or handle `at` stays selected over the command that runs now, which adds and removes none.
     pub(super) fn keep_number(&mut self, hand: &Hand, at: (usize, usize)) {
         self.mark(hand, at.0, Mark::Number(at.1));
+    }
+
+    /// All that is selected stays so over the command that runs now, which adds and removes nothing and is given only a part of it.
+    pub(super) fn keep_all(&mut self, hand: &Hand) {
+        self.mark(hand, 0, Mark::All(hand.selection.clone()));
     }
 
     fn mark(&mut self, hand: &Hand, shape: usize, mark: Mark) {

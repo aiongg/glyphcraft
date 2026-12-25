@@ -637,7 +637,8 @@ fn a_part_beside_another_is_freed_by_a_drag() {
     assert_eq!((now[1], steps(&t)), (was[1], before + 1));
 }
 
-/// An arrow does what a drag does: it moves a part beside others in its weight, and says why a held one stays.
+/// An arrow does what a drag does: it moves a part beside others in its weight, and says why a held one stays. One that is alone in
+/// its letter goes up and down by itself, and along the line once it is let go of.
 #[test]
 fn a_part_follows_the_arrows_as_it_follows_a_drag() {
     let mut t = high("n");
@@ -652,12 +653,15 @@ fn a_part_follows_the_arrows_as_it_follows_a_drag() {
     let (before, was) = (steps(&t), placed(&t, "alone", 0));
     hold(&mut t, [Item::Shape(0)]);
     key(&mut t, "ArrowUp", json!({}));
-    assert_eq!((placed(&t, "alone", 0), steps(&t)), (was, before));
+    let up = (was[0].0.0, was[0].0.1 + 1.0);
+    assert_eq!((placed(&t, "alone", 0), steps(&t)), ([(up, false), was[1]], before + 1));
+    key(&mut t, "ArrowRight", json!({}));
+    assert_eq!((placed(&t, "alone", 0), steps(&t)), ([(up, false), was[1]], before + 1));
     assert!(found(&mut t, "Placed automatically").is_some());
     press(&mut t, "Disable Automatic Alignment");
-    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
     let now = placed(&t, "alone", 0);
-    assert_eq!((now[0].0, now[1].0), ((was[0].0.0, was[0].0.1 + 1.0), was[1].0));
+    assert_eq!((now[0].0, now[1].0), ((up.0 + 1.0, up.1), was[1].0));
 }
 
 /// Edit All Masters, on or off, by its shortcut: with it the Select All Layers tool is in use.
