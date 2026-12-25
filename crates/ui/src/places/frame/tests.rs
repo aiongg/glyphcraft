@@ -142,6 +142,27 @@ fn a_call_that_fails_removes_no_workspace() {
 }
 
 #[test]
+fn a_call_that_cannot_keep_the_window_leaves_it_as_it_is() {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit", "second": true}));
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
+    let other = json!({"first": {"place": "marks"}});
+    let shown = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.arrangement(), places.first.id, places.setups.named.clone())
+    };
+    t.frames(4);
+    let before = shown(&t);
+    for params in [json!({"window": other, "saveAs": " "}), json!({"name": "Two", "saveAs": " "})] {
+        t.error("engine.execute", json!({"command": "places.arrange", "params": params.clone()}));
+        assert_eq!(shown(&t), before, "{params}");
+    }
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": other, "saveAs": "Marks"}}));
+    let (now, _, named) = shown(&t);
+    assert_eq!((now.first.place.as_str(), now.second.is_none(), named.len()), ("marks", true, 2));
+}
+
+#[test]
 fn a_menu_command_acts_on_the_letter_and_the_weight_one_holds() {
     let mut t = started();
     go(&mut t, json!({"place": "weights", "glyph": "o", "weight": 2}));

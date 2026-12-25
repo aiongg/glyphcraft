@@ -145,6 +145,12 @@ impl Arrangement {
         serde_json::to_value(self).unwrap_or(Value::Null)
     }
 
+    /// Without the work that stands in it, as a setup is kept ([`Setups::save`]).
+    pub fn without_work(mut self) -> Arrangement {
+        work::lift(&mut self);
+        self
+    }
+
     /// Edit stands where a place it took over stood, with the tool that does its work. What these places kept of how they
     /// looked goes over as far as Edit shows the same and has nothing of its own; their texts and marks are the work's
     /// ([`work::lift`]), which takes their states out.
