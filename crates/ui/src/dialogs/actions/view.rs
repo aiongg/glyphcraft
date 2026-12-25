@@ -38,6 +38,7 @@ use craft::ui::style::TypeRole;
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
 use egui::{Rect, Stroke, Ui, pos2};
+use glyphcraft_engine::file_access::Reader;
 use serde_json::{Map, Value, json};
 
 use super::{ActionsState, GlyphScope, ID, LayerScope, MAX_JSON_BYTES, MAX_SEARCH_CHARS, action_spec, actions, check_json, matching, preview_art};
@@ -207,6 +208,8 @@ pub struct Local {
     /// The steps that is one of: a command can change the set too.
     pub seen: Vec<StepRow>,
     pub name: String,
+    /// Who typed the name.
+    pub name_by: Reader,
 }
 
 /// The window on the dialog host.
@@ -516,7 +519,11 @@ fn sidebar(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, local: &mut Loca
                 sent.push(post(json!({"clear": true})));
             }
         });
+        let before = local.name.clone();
         let _ = TextField::new(words.name.clone(), Bind::bound(&mut local.name)).select_on_focus().id(control_id("name")).show(ui);
+        if local.name != before {
+            local.name_by = crate::control::typist(ui.ctx());
+        }
         let typed = local.name.trim().to_string();
         let is_path = typed.contains(['/', '\\']);
         Row::new().wrap(true).show(ui, |ui, _| {

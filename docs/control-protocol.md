@@ -123,8 +123,13 @@ as a user, or in a container, that can reach only those files.
 - A dialog the person opened or changed is theirs: a request can cancel it, and neither set nor confirm it. `ui.text`,
   `ui.key` and `ui.set` are refused while it is open. `ui.dialog.inspect` gives its name and no fields. What the person
   enters in a dialog while a request's clicks or keys are still at work in the window is not taken: the dialog shows what it
-  held and says so. A macro
-  recording with a step of the person's cannot be stopped by a request, only dropped with `action` `cancel`.
+  held and says so. A macro recording with a step of the person's cannot be stopped by a request, only dropped with `action` `cancel`.
+- A text or value that a request typed or set stays the request's until the person changes that field, also after the client
+  has gone. A preview, a list and the person's own OK, Run or Open then reach only the folders the request may use, and the
+  message says which field to change. This holds in dialogs and in the Actions window with its action set; clearing the set
+  makes it the person's again. In a dialog opened with parameters that no field shows, the person opens the dialog again.
+  A text that a request typed and did not enter is entered as its own when the person goes on elsewhere. Once the person
+  types in the field, the whole text is theirs.
 - Two things a request can still see:
   - `ui.elements` and `ui.screenshot` show the window as the person sees it. The first leaves out paths outside, a
     picture does not. So a request can see the titles of open fonts, the names under Recent Files, and the text of an

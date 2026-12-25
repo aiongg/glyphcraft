@@ -13,8 +13,8 @@ use serde_json::{Map, Value};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lent {
     values: BTreeMap<(String, String), Reader>,
-    /// Who chose what no field shows, such as the glyphs the command acts on. The person can't change it in the form.
-    beyond: Option<Reader>,
+    /// Everybody who chose what no field shows, such as the glyphs the command acts on. The person can't change it in the form.
+    beyond: Vec<Reader>,
 }
 
 impl Lent {
@@ -41,8 +41,8 @@ impl Lent {
     /// What no field shows was given by the one this thread works for.
     pub fn given_beyond(&mut self) {
         let here = Reader::here();
-        if !here.is_free() {
-            self.beyond = Some(here);
+        if !here.is_free() && !self.beyond.contains(&here) {
+            self.beyond.push(here);
         }
     }
 
@@ -58,7 +58,7 @@ impl Lent {
     }
 
     pub fn is_beyond(&self) -> bool {
-        self.beyond.is_some()
+        !self.beyond.is_empty()
     }
 
     /// With whose rights `tab` runs, as far as the fields `counts` takes go; `None` when all of it is the person's.

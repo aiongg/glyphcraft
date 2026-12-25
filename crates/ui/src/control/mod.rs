@@ -47,6 +47,9 @@ mod audit_tests;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod features_tests;
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod lent_tests;
+#[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod rows_crawl_tests;
 #[cfg(test)]
@@ -145,6 +148,15 @@ const SETTINGS_SHOW: &str = "Settings are open, or the window has yet to be draw
 /// What a request gets that would close or turn over Settings of the person's.
 const SETTINGS_IN_USE: &str = "the person at the computer has Settings open: only they close them or change what they show";
 
+/// Why something of a dialog that an agent filled in was refused, for the person who pressed OK.
+const LEFT: &str = "An agent gave what this works on, so it reaches only the agent's folders";
+
+/// Why what was pressed in Settings was refused, when the person may have pressed it.
+const AGAIN: &str = "An agent was using the window at that moment: make the change again";
+
+/// How a refusal begins that no folder brings about ([`agents`]).
+const PERSONS_ALONE: &str = "only the person at the computer";
+
 /// Methods whose window input is the pointer's. No key of theirs fires a command, unless they hold modifiers.
 const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
 
@@ -160,6 +172,14 @@ const MOST_DRAINS: usize = 8;
 
 /// A hidden or minimized window draws no frames. There it has settled after as many passes without one, and this long.
 const UNDRAWN: Duration = Duration::from_millis(250);
+
+/// Messages that run with the rights of an agent though the person may have caused them.
+struct Given {
+    scope: Scope,
+    msgs: Vec<crate::app::Msg>,
+    /// What the person is told beside the refusal when one of them is refused.
+    why: &'static str,
+}
 
 /// Who acted last. What the window does on its own account until somebody acts again (a dialog's answer that comes a frame
 /// later, the questions on closing, a command that a command posts) is theirs.
@@ -221,8 +241,9 @@ pub struct Control {
     entering: bool,
     /// What the person chose in the Mac's menu bar while a request's text stood in a field: it runs once that is entered.
     pub(crate) menu_waits: Vec<CommandRef>,
-    /// What was posted while a dialog ran with the rights of an agent ([`for_reader`]).
-    lent: Vec<(Scope, Vec<crate::app::Msg>)>,
+    /// What was posted while a dialog ran with the rights of an agent ([`for_reader`]), and what was pressed in Settings while
+    /// an agent's window input was at work ([`post_pressed`]).
+    lent: Vec<Given>,
     /// What the person chose in the Mac's menu bar since the last frame.
     pub(crate) chosen: Vec<CommandRef>,
     /// What the person pressed in Settings while a request acted last ([`post_pressed`]).
@@ -297,7 +318,7 @@ impl Control {
 
     /// What waits to run with the rights of an agent.
     pub(crate) fn given(&self) -> impl Iterator<Item = &crate::app::Msg> {
-        self.lent.iter().flat_map(|(_, msgs)| msgs)
+        self.lent.iter().flat_map(|given| &given.msgs)
     }
 
     /// Whether replies wait for frames (window input or a screenshot).
@@ -873,6 +894,12 @@ pub(crate) fn pressed_beside<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Gly
     if app.window.as_ref().is_some_and(drafts::entering_by_key) { persons(app, f) } else { pressed(app, f) }
 }
 
+/// Who typed the text that a field of the window gave in this pass. The person's typing ends a request's draft before the field
+/// sees it, also while the request that acted last has not settled.
+pub(crate) fn typist(ctx: &egui::Context) -> Reader {
+    if drafts::stand(ctx) || drafts::entering(ctx) { Reader::here() } else { Reader::PERSON }
+}
+
 /// Runs `f`, which the one this thread works for did, with the rights of `scope`: of the agent that gave what it uses. What it
 /// posts runs with the same rights.
 pub(crate) fn for_reader<T>(app: &mut GlyphCraftApp, scope: &Scope, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
@@ -883,7 +910,7 @@ pub(crate) fn for_reader<T>(app: &mut GlyphCraftApp, scope: &Scope, f: impl FnOn
     let out = within(app, scope, f);
     let posted = std::mem::replace(&mut app.sent, before);
     if !posted.is_empty() {
-        app.control.lent.push((scope.clone(), posted));
+        app.control.lent.push(Given { scope: scope.clone(), msgs: posted, why: LEFT });
     }
     out
 }
@@ -897,6 +924,12 @@ pub(crate) fn post_pressed(app: &mut GlyphCraftApp, msgs: Vec<crate::app::Msg>) 
     if persons_press(app) {
         person_acts(app);
         app.control.pressed.extend(msgs);
+        return;
+    }
+    let scope = app.control.scope();
+    // It is taken for the agent's, but the person may have pressed it.
+    if scope.is_request() && (app.control.person_waits || app.window.as_ref().is_some_and(gate::holding)) {
+        app.control.lent.push(Given { scope, msgs, why: AGAIN });
     } else {
         app.sent.extend(msgs);
     }
@@ -904,14 +937,19 @@ pub(crate) fn post_pressed(app: &mut GlyphCraftApp, msgs: Vec<crate::app::Msg>) 
 
 /// Runs what [`post_pressed`] kept as the person's, after what the request posted before it.
 fn run_pressed(app: &mut GlyphCraftApp) {
-    for (scope, msgs) in std::mem::take(&mut app.control.lent) {
+    for Given { scope, msgs, why } in std::mem::take(&mut app.control.lent) {
         // What was posted before is for whoever acted, and what is left of it would run with these rights.
         let own = app.control.scope();
         if run_sent(app, &own) {
+            let before = app.status.clone();
             app.sent.extend(msgs);
             run_sent(app, &scope);
+            if app.status != before && (file_access::is_refusal(&app.status) || app.status.contains(PERSONS_ALONE)) {
+                let said = format!("{}. {why}", app.status);
+                within(app, &Scope::PERSON, |app| app.status = said);
+            }
         } else {
-            app.control.lent.push((scope, msgs));
+            app.control.lent.push(Given { scope, msgs, why });
         }
     }
     let msgs = std::mem::take(&mut app.control.pressed);

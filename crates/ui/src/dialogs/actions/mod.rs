@@ -29,19 +29,21 @@ use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
 use glyphcraft_engine::cmd::stroke::shown_outline;
-use glyphcraft_engine::file_access::{Reader, TO_THE_PERSON, as_told};
+use glyphcraft_engine::file_access::{self, Reader, Scope as Rights, TO_THE_PERSON, as_told, is_refusal};
 use glyphcraft_engine::macros::{self, MAX_MACRO_STEPS, MAX_MACRO_TEXT, Macro, Scope, Step};
 use glyphcraft_engine::params::TargetKind;
 use glyphcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
 
 use super::fields::{self, Field, Kind};
+use super::lent::Lent;
 use super::spec::{Fields, Mode, Shaped};
 use crate::app::GlyphCraftApp;
 use crate::app::models::font_view::{CellArt, flatten};
 use crate::app::notices::{self, counted};
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
+use crate::control::for_reader;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::masters;
 
@@ -73,6 +75,11 @@ pub const MAX_SEARCH_CHARS: usize = 256;
 pub const SCOPE_KEYS: &[&str] = &["glyph", "glyphs", "layer", "layers", "allMasters"];
 /// Why a request may not use the action set.
 const SET_NOT_YOURS: &str = "the action set in the window is the person's at the computer: script.run and command.batch run steps without the window";
+/// The key of the JSON editor's text among the parameters requests gave.
+const JSON_KEY: &str = "json";
+/// Why what a request left in the window reached no file, for the person who pressed the button.
+const NAME_LENT: &str = "An agent typed the name or path, so it reaches only the agent's folders: change it yourself to use yours";
+const SET_LENT: &str = "An agent put steps in the action set, so it reaches only the agent's folders: clear it and add them yourself to use yours";
 /// The undo label of the preview's interaction (never kept).
 const PREVIEW_LABEL: &str = "Actions Preview";
 
@@ -260,8 +267,13 @@ pub struct ActionsState {
     pub set_title: String,
     /// Whose set it is: its steps can come from a file.
     set_reader: Reader,
-    /// Who set the command and its parameters: the preview reads the files these name for them, whoever has it made again.
-    params_reader: Reader,
+    /// The parameters requests gave, which nobody changed since. The preview, Run and Add work with the rights of who gave them,
+    /// whoever has the preview made again or presses the button.
+    lent: Lent,
+    /// The set as far as a request made it: it runs with that request's rights until it is cleared or another one opened.
+    set_lent: Lent,
+    /// What a request typed as the name or path of the sidebar, which stands there still.
+    pub(crate) named: Option<(String, Reader)>,
     /// Who opened the set that `scope`, `category` and `layers` came with. They are told and used together: a request that may
     /// not be told them starts from the default ones ([`ActionsState::own_scope`]).
     scope_reader: Option<Reader>,
@@ -301,6 +313,39 @@ impl ActionsState {
         let mut own = self.clone();
         own.own_scope();
         own
+    }
+
+    /// With whose rights the one this thread works for uses the name or path `text` of the sidebar.
+    fn rights_of_name(&self, text: &str) -> Rights {
+        let by = self.named.as_ref().filter(|(typed, _)| typed == text && Reader::here().is_free());
+        by.map_or_else(file_access::scope, |(_, reader)| reader.scope())
+    }
+
+    /// With whose rights the parameters are used by the one this thread works for.
+    fn rights(&self) -> Rights {
+        self.lent.scope("", |_| true)
+    }
+
+    /// Notes who gave the parameters `keys`; `before` are the form's values before that.
+    fn give(&mut self, keys: &[String], before: &Map<String, Value>) {
+        let none = Map::new();
+        let after = self.form.as_ref().map_or(&none, |form| &form.values);
+        for key in keys {
+            self.lent.given("", key, before, after);
+        }
+    }
+
+    /// `error` of an action that ran with the rights of who gave the parameters, with which of them are an agent's.
+    fn explained(&self, error: String) -> String {
+        if !is_refusal(&error) || self.lent.reader("", |_| true).is_none() {
+            return error;
+        }
+        let label = |key: &str| {
+            let field = self.form.as_ref().and_then(|form| form.fields.iter().find(|f| f.key == key));
+            field.map_or_else(|| "the parameters".to_string(), |f| f.label.clone())
+        };
+        let labels: Vec<String> = self.lent.keys("").map(label).collect();
+        super::lent::explained(&error, &labels, false)
     }
 
     fn say(&mut self, status: String) {
@@ -441,6 +486,8 @@ fn choose(app: &mut GlyphCraftApp, st: &mut ActionsState, id: &str) -> Result<()
     st.form = form_for(&app.session, spec);
     st.json = if st.form.is_some() { String::new() } else { "{}".to_string() };
     st.command = Some(spec.id.to_string());
+    // Its first values come from no request.
+    st.lent = Lent::default();
     Ok(())
 }
 
@@ -813,7 +860,10 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         return;
     }
     let st = app.view.actions.clone();
-    let mut shown = st.params_reader.scope().run(|| shown_for(app, &st));
+    let rights = st.lent.reader("", |_| true).map_or(Rights::PERSON, |reader| reader.scope());
+    let mut shown = rights.run(|| shown_for(app, &st));
+    // The window shows it to the person, whoever had it made.
+    shown.error = shown.error.map(|error| st.explained(error));
     shown.key = Some(key);
     app.view.actions.shown = shown;
     app.view.actions.generation += 1;
@@ -1022,6 +1072,11 @@ fn asked(params: &Value, key: &str) -> bool {
     params.get(key).is_some_and(|v| !matches!(v, Value::Bool(false) | Value::Null))
 }
 
+/// `error` of something that ran with `rights`; when those were an agent's and not the ones of who asked for it, with `why`.
+fn because(error: String, rights: &Rights, why: &str) -> String {
+    if is_refusal(&error) && *rights != file_access::scope() { format!("{error}. {why}") } else { error }
+}
+
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if command.id != ID {
         return Err(format!("no actions command `{}`", command.id));
@@ -1043,10 +1098,21 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         let Some(v) = params.get(key) else { continue };
         let map = v.as_object().ok_or_else(|| format!("`{key}` must be a JSON object"))?;
         let spec = spec.ok_or("choose an action with `command` first")?;
+        let before = st.form.as_ref().map(|form| form.values.clone());
         if replace {
             replace_params(app, &mut st, spec, map)?;
+            st.lent = Lent::default();
         } else {
             change_params(&mut st, spec, map)?;
+        }
+        match (before, &st.form) {
+            (Some(before), Some(form)) => {
+                let keys: Vec<String> = if replace { form.values.keys().cloned().collect() } else { map.keys().cloned().collect() };
+                st.give(&keys, &before);
+            }
+            // The rest of a request's text stays the request's when the person changes a key in it.
+            _ if replace || !Reader::here().is_free() => st.give(&[JSON_KEY.to_string()], &Map::new()),
+            _ => {}
         }
     }
     if let Some(text) = params.get("json") {
@@ -1058,11 +1124,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             return Err("`json` is for an action without a dialog of its own: choose one with `command` first".into());
         }
         st.json = text.to_string();
+        st.give(&[JSON_KEY.to_string()], &Map::new());
     }
-    let was = &app.view.actions;
-    if (&st.command, &st.form, &st.json) != (&was.command, &was.form, &was.json) && st.params_reader != Reader::here() {
+    if st.lent.reader("", |_| true) != app.view.actions.lent.reader("", |_| true) {
         // The preview of the same parameters for somebody else is another one.
-        (st.params_reader, st.shown) = (Reader::here(), Shown::default());
+        st.shown = Shown::default();
     }
     if ["scope", "category", "layers"].into_iter().any(|key| asked(params, key)) {
         st.own_scope();
@@ -1113,6 +1179,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             return Err(format!("an action set holds at most {MAX_MACRO_STEPS} steps"));
         }
         st.set.extend(steps);
+        st.rights().run(|| st.set_lent.given_beyond());
     }
     if let Some(index) = params.get("remove").filter(|v| !v.is_null()) {
         let index = index.as_u64().ok_or("`remove` is a step number counted from 0")?;
@@ -1123,6 +1190,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         st.set.clear();
         st.set_args.clear();
         st.set_requires.clear();
+    }
+    if st.set.is_empty() && st.set_args.is_empty() {
+        st.set_lent = Lent::default();
     }
     if let Some(title) = string(params, "title", MAX_MACRO_TEXT)? {
         st.set_title = title.to_string();
@@ -1137,19 +1207,26 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let save = string(params, "save", MAX_MACRO_TEXT)?;
     let save_path = string(params, "savePath", MAX_MACRO_TEXT)?;
     if flag(params, "run")? == Some(true) {
-        run_action(app, &st.for_here())?;
+        let own = st.for_here();
+        for_reader(app, &st.rights(), |app| run_action(app, &own)).map_err(|e| if Reader::here().is_free() { st.explained(e) } else { e })?;
         let command = spec.map_or("Action", |s| s.label);
         st.say(format!("{command}: done"));
     } else if flag(params, "runSet")? == Some(true) {
-        run_set(app, &st.for_here())?;
+        let own = st.for_here();
+        let rights = st.set_lent.scope("", |_| true);
+        for_reader(app, &rights, |app| run_set(app, &own)).map_err(|e| because(e, &rights, SET_LENT))?;
         let said = format!("{}: done", st.set_title());
         st.say(said);
     } else if let Some(source) = string(params, "openSet", MAX_MACRO_TEXT)? {
-        open_set(app, &mut st, source)?;
+        let rights = st.rights_of_name(source);
+        for_reader(app, &rights, |app| open_set(app, &mut st, source)).map_err(|e| because(e, &rights, NAME_LENT))?;
+        st.set_lent = Lent::default();
+        rights.run(|| st.set_lent.given_beyond());
         let said = format!("opened {}", st.set_title);
         st.say(said);
-    } else if save.is_some() || save_path.is_some() {
-        let r = save_set(app, &st, save, save_path, replace)?;
+    } else if let Some(name) = save.or(save_path) {
+        let rights = st.rights_of_name(name);
+        let r = for_reader(app, &rights, |app| save_set(app, &st, save, save_path, replace)).map_err(|e| because(e, &rights, NAME_LENT))?;
         let path = r.get("path").and_then(Value::as_str).unwrap_or("");
         st.say(format!("saved {path}"));
     }
@@ -1165,6 +1242,7 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         app.sent.push(crate::app::Msg::Shell(CommandRef::with_params(ID, json!({"open": false}))));
     }
     refresh(app);
+    let mut named = None;
     let st = &app.view.actions;
     let can_save = app.session.extensions().macros_dir.is_some();
     match host.get_mut::<ActionsDialog>() {
@@ -1175,8 +1253,11 @@ pub fn run_dialog(host: &mut DialogHost, app: &mut GlyphCraftApp) {
                 dialog.model = ActionsModel::of(st, can_save, &app.tongue);
             }
             app.sent.append(&mut dialog.outbox);
+            let (name, by) = (dialog.local.name.trim(), &dialog.local.name_by);
+            named = (!by.is_free()).then(|| (name.to_string(), by.clone()));
         }
         None if st.open && !super::queued(app, ID) => _ = host.open(ActionsDialog::new(ActionsModel::of(st, can_save, &app.tongue))),
         None => {}
     }
+    app.view.actions.named = named;
 }

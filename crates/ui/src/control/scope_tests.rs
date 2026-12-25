@@ -26,10 +26,10 @@ enum Who {
 }
 
 /// `outside` beside `root`, the folder of both automation roots.
-struct Folders(PathBuf);
+pub(super) struct Folders(PathBuf);
 
 impl Folders {
-    fn new(name: &str) -> Folders {
+    pub(super) fn new(name: &str) -> Folders {
         let base = std::env::temp_dir().join(format!("glyphcraft-ui-scope-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         for folder in ["root", "outside"] {
@@ -38,11 +38,11 @@ impl Folders {
         Folders(base)
     }
 
-    fn outside(&self, name: &str) -> PathBuf {
+    pub(super) fn outside(&self, name: &str) -> PathBuf {
         self.0.join("outside").join(name)
     }
 
-    fn confine(&self, t: &mut TestApp) {
+    pub(super) fn confine(&self, t: &mut TestApp) {
         let root = self.0.join("root");
         t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
     }
@@ -550,7 +550,7 @@ fn no_menu_opens_while_settings_are_open() {
     assert!(t.app.context_menus.canvas.is_none());
 }
 
-fn press_at(pressed: bool) -> egui::Event {
+pub(super) fn press_at(pressed: bool) -> egui::Event {
     egui::Event::PointerButton { pos: egui::pos2(5.0, 5.0), button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
 }
 
