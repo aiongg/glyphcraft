@@ -8,21 +8,21 @@ use std::time::Duration;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_model::axes;
-use serde_json::Value;
 
 use super::{Of, Thing};
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
-use crate::places::edit::texts::{LEADS, SIZES, Text, TextId};
-use crate::places::features::due::{self, Due, UPDATE};
+use crate::places::edit::texts::{LEADS, SIZES, Text, TextId, spell};
+use crate::places::features::due::Due;
 use crate::places::features::files::Files;
 use crate::places::frame::weights_row::new_style;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{
-    Button, Choice, FindPick, HeadIcon, Kind, List, Number, Row, RowTurn, Section, Segment, Slider, chips, find_list, long_list, one, over_list,
-    pair, row, segments, switch, what,
+    Button, Choice, Feature, FeatureWords, FindPick, HeadIcon, Kind, List, Number, Row, RowTurn, Section, Segment, Slider, feature_chips, features,
+    find_list, long_list, one, over_list, pair, row, segments, switch, what,
 };
-use crate::places::proof::effects;
+use crate::places::proof::effects::{self, Effects};
+use crate::places::proof::pane::hint_picture;
 use crate::places::proof::set::Shapers;
 use crate::places::shared::axis_names;
 use crate::places::shared::language_list::{self, Finder, Listing, key_of};
@@ -48,9 +48,6 @@ craft::ui::words! {
         add_style: "glyphcraftLine.addStyle" = "Add Instance";
         reset: template "glyphcraftLine.reset" = "Reset {axis}";
         features: "glyphcraftLine.features" = "Features";
-        show_features: "glyphcraftLine.showFeatures" = "Show Features";
-        reset_features: "glyphcraftLine.resetFeatures" = "Reset Features";
-        update_features: "glyphcraftLine.updateFeatures" = "Update All Features";
         /// The features no reader switches.
         always: "glyphcraftLine.always" = "Always on";
         language: "glyphcraftLine.language" = "Language";
@@ -69,8 +66,6 @@ craft::ui::words! {
 /// The sizes and line spacings to choose from.
 const COMMON_SIZES: [f64; 10] = [12.0, 18.0, 24.0, 36.0, 48.0, 72.0, 96.0, 128.0, 200.0, 400.0];
 const COMMON_LEADS: [f64; 6] = [100.0, 110.0, 120.0, 130.0, 150.0, 200.0];
-/// Features the shaper leaves alone until a text asks for them, although no reader switches them.
-const ASKED: [&str; 7] = ["aalt", "size", "vert", "vrt2", "vkrn", "rtlm", "rtla"];
 /// A drag of a number this long goes along a whole axis.
 const ALONG: f64 = 200.0;
 
@@ -90,6 +85,8 @@ pub struct Form {
     files: Files,
     /// The automatic features whose code no longer fits the font.
     due: Due,
+    /// What the features do to letters, for the hints of their chips.
+    effects: Effects,
     finder: Finder,
 }
 
@@ -128,35 +125,52 @@ impl Form {
     /// A chip for each feature: those a reader can switch, and folded those that always work.
     fn features(&mut self, ui: &mut Ui, text: &Text, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &LineWords) {
         self.read(ui, cx);
-        let (listed, always): (Vec<_>, Vec<_>) = self.listed(cx).into_iter().partition(|(tag, _)| effects::optional(tag));
+        let listed = self.listed(cx);
         // A line of a text can have features of its own.
         let row = canvas.held_spot().filter(|spot| spot.text == text.id).map_or(0, |spot| text.row_of(spot.item));
         let now = text.features_of(row);
-        let mut section = Section::new("line.features", words.features.as_str()).empty(listed.is_empty());
-        if !self.due.list().is_empty() {
-            section = section.icon(HeadIcon::new("update", Icon::Refresh, words.update_features.as_str()));
-        }
-        section = section.icon(HeadIcon::new("reset", Icon::Reset, words.reset_features.as_str()).off(now.is_empty()));
-        section = section.icon(HeadIcon::new("open", Icon::Joined, words.show_features.as_str()));
-        let mut new = None;
-        let mut show = |ui: &mut Ui, some: &[(String, String)]| {
-            let all: Vec<(&str, bool)> = some.iter().map(|(tag, title)| (title.as_str(), is_on(now, tag))).collect();
-            if let Some((tag, _)) = chips(ui, &all).and_then(|nth| some.get(nth)) {
+        let chips = listed.iter().map(|(tag, own)| Feature { tag, own: own.as_deref(), on: is_on(now, tag), stale: self.due.feature(tag) });
+        let (switched, always): (Vec<_>, Vec<_>) = chips.partition(|one| effects::optional(one.tag));
+        let (view, ink, tried) = (cx.view.clone(), cx.ink, &self.effects);
+        let picture = |ui: &mut Ui, tag: &str| {
+            if let Some(sample) = tried.of(tag) {
+                hint_picture(ui, &view, ink, sample);
+            }
+        };
+        let (mut new, mut hovered) = (None, false);
+        let mut show = |ui: &mut Ui, cx: &mut PlaceCx<'_>, some: &[Feature<'_>]| {
+            let done = feature_chips(ui, cx, some, &picture);
+            hovered |= done.hovered;
+            if let Some(tag) = done.switch {
                 new = Some(with(now, tag, !is_on(now, tag)));
             }
         };
-        let pressed = section.show(ui, cx, |ui, _| show(ui, &listed));
+        let names = Env::of(ui).words::<FeatureWords>();
+        let section = Section::new("line.features", words.features.as_str()).empty(switched.is_empty());
+        let section = features::head(section, &names, !now.is_empty(), !self.due.list().is_empty());
+        let pressed = section.show(ui, cx, |ui, cx| show(ui, cx, &switched));
         if !always.is_empty() {
-            Section::new("line.always", words.always.as_str()).shut().show(ui, cx, |ui, _| show(ui, &always));
+            Section::new("line.always", words.always.as_str()).shut().show(ui, cx, |ui, cx| show(ui, cx, &always));
         }
-        match pressed {
-            Some("open") => cx.go("features", Value::Null),
-            Some("update") => cx.run(UPDATE, due::params()),
-            Some("reset") => new = Some(Vec::new()),
-            _ => {}
+        if features::head_pressed(cx, pressed) {
+            new = Some(Vec::new());
         }
         if let Some(new) = new {
             canvas.look(text.id, |text| text.set_features_of(row, new));
+        }
+        // The examples are worked out only while somebody looks for one.
+        if hovered {
+            self.try_features(ui, text, cx, &listed);
+        }
+    }
+
+    /// Tries a few more features on the letters of the line.
+    fn try_features(&mut self, ui: &Ui, text: &Text, cx: &mut PlaceCx<'_>, listed: &[(String, Option<String>)]) {
+        let weight = cx.view.weight;
+        let setting = self.shapers.of(cx, weight);
+        let tags: Vec<String> = listed.iter().map(|(tag, _)| tag.clone()).collect();
+        if self.effects.step(&cx.view, &setting, &spell(text.items.items()), &tags) || self.effects.by_rules(cx) {
+            ui.ctx().request_repaint();
         }
     }
 
@@ -176,17 +190,17 @@ impl Form {
         self.files.sync(cx.view.doc.id, &cx.view.doc.font.features, &setting);
     }
 
-    /// The tags and names of the features: those of the font in the order of its code, those of files, and kerning. What is
-    /// off in the font is left out, as no text can have it.
-    fn listed(&self, cx: &PlaceCx<'_>) -> Vec<(String, String)> {
+    /// The tags of the features with what the font calls them: those of the font in the order of its code, those of files,
+    /// and kerning. What is off in the font is left out, as no text can have it.
+    fn listed(&self, cx: &PlaceCx<'_>) -> Vec<(String, Option<String>)> {
         let doc = &cx.view.doc;
         let own = doc.font.features.features.iter().filter(|entry| !entry.disabled).map(|entry| entry.name.trim());
         let filed = self.files.list.iter().map(|filed| filed.tag.as_str());
         let kern = doc.kerning.is_some().then_some("kern");
-        let mut out: Vec<(String, String)> = Vec::new();
+        let mut out: Vec<(String, Option<String>)> = Vec::new();
         for tag in own.chain(filed).chain(kern).filter(|tag| !tag.is_empty()) {
             if out.iter().all(|(there, _)| there != tag) {
-                out.push((tag.to_string(), effects::title_in(&cx.app.tongue, doc, tag)));
+                out.push((tag.to_string(), effects::own_name(doc, tag).map(str::to_string)));
             }
         }
         out
@@ -334,23 +348,18 @@ fn tag_of(feature: &str) -> &str {
     feature.strip_prefix('-').unwrap_or(feature).split('=').next().unwrap_or_default()
 }
 
-/// Whether a text has the feature `tag` unless it says otherwise.
-fn default_on(tag: &str) -> bool {
-    effects::ON.contains(&tag) || (!effects::optional(tag) && !ASKED.contains(&tag))
-}
-
 /// Whether `tag` is on in a text with these features.
 fn is_on(features: &[String], tag: &str) -> bool {
     match features.iter().rev().find(|feature| tag_of(feature) == tag) {
         Some(feature) => !feature.starts_with('-') && !feature.ends_with("=0"),
-        None => default_on(tag),
+        None => effects::default_on(tag),
     }
 }
 
 /// `features` with `tag` on or off. What is as it would be by itself is not written down.
 fn with(features: &[String], tag: &str, on: bool) -> Vec<String> {
     let mut out: Vec<String> = features.iter().filter(|feature| tag_of(feature) != tag).cloned().collect();
-    if on != default_on(tag) {
+    if on != effects::default_on(tag) {
         out.push(if on { tag.to_string() } else { format!("-{tag}") });
     }
     out

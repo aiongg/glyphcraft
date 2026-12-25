@@ -223,6 +223,8 @@ fn every_preference_has_a_place_or_is_left_out_by_name() {
         // In the Path menu and in the display options of Glyphs.
         "editing.powerNudge",
         "appearance.displayUnicodeValue",
+        // In the menu of a panel with chips of features, and in the right click of a chip.
+        "appearance.featureCodes",
         // Left out: the old window's, one slider for all guides, and colours the window with places does not draw.
         "appearance.textViewWidth",
     ];

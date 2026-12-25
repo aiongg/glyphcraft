@@ -116,6 +116,11 @@ impl Due {
     pub fn list(&self) -> &[(EntryKind, String)] {
         self.done.as_ref().map(|(_, list)| list.as_slice()).unwrap_or_default()
     }
+
+    /// Whether the code of the feature `tag` is one of those.
+    pub fn feature(&self, tag: &str) -> bool {
+        self.list().iter().any(|(kind, name)| *kind == EntryKind::Feature && name.trim() == tag)
+    }
 }
 
 fn begin(landing: Landing, cx: &mut PlaceCx<'_>) {

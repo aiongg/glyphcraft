@@ -596,7 +596,7 @@ pub fn check(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<boo
 }
 
 /// Where the next chip `wide` points wide goes when chips stand in rows over the width of `area`. `at` counts from the left.
-fn wrapped(at: &mut egui::Pos2, area: Rect, wide: f32) -> Rect {
+pub(super) fn wrapped(at: &mut egui::Pos2, area: Rect, wide: f32) -> Rect {
     let (left, right) = (area.left(), area.right());
     if at.x > left && at.x + wide > right {
         *at = pos2(left, at.y + part::chip() + part::XS);
@@ -607,12 +607,12 @@ fn wrapped(at: &mut egui::Pos2, area: Rect, wide: f32) -> Rect {
 }
 
 /// Takes the room of the rows of chips that end at `at`.
-fn chips_end(ui: &mut Ui, at: egui::Pos2) {
+pub(super) fn chips_end(ui: &mut Ui, at: egui::Pos2) {
     let area = ui.available_rect_before_wrap();
     ui.allocate_space(vec2(area.width(), at.y + part::chip() - area.top()));
 }
 
-/// Chips that are on or off, such as features and languages, in as many rows as they need. Gives the place of the one that
+/// Chips that are on or off, such as languages, in as many rows as they need. Features have [`super::feature_chips`]. Gives the place of the one that
 /// was pressed.
 pub fn chips(ui: &mut Ui, all: &[(&str, bool)]) -> Option<usize> {
     let look = Look::of(ui);
