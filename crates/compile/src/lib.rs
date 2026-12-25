@@ -72,6 +72,7 @@ pub mod math;
 pub mod names;
 pub mod order;
 pub mod outline;
+pub mod overlapping;
 pub mod parallel;
 pub mod plan;
 pub mod points;
@@ -94,6 +95,8 @@ use std::time::Duration;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, ModelError, Resolved, ResolvedGlyph, Target};
 use write_fonts::types::Tag;
+
+use crate::overlapping::OverlappingComponents;
 
 pub use glyphcraft_geom::stop;
 pub use marks::{PassedAnchors, token_values};
@@ -849,6 +852,7 @@ pub(crate) fn compile_stages_with(
         drop_implied: options.drop_implied_on_curves,
         max_expanded: expansion.left,
         remove_overlap: options.remove_overlap,
+        overlapping: if var.is_some() { OverlappingComponents::Leave } else { OverlappingComponents::of(&resolved, flavour, options) },
         overlap_time_limit: options.overlap_time_limit,
         single_precision: flavour == Flavour::Cff && options.project.as_ref().is_some_and(|p| p.two_decimals),
     };
@@ -859,7 +863,8 @@ pub(crate) fn compile_stages_with(
         }
         None => {
             let filters = source_filters::OutlineFilters::of(font, &resolved.master, false);
-            let outlines = outline::prepare_filtered(&glyphs, &settings, &filters, &mut warnings)?;
+            let held = font.map(|f| overlapping::held(f, &resolved, &glyphs, options)).unwrap_or_default();
+            let outlines = outline::prepare_filtered(&glyphs, &settings, &filters, &held, &mut warnings)?;
             let kern_table = font.and_then(|font| kern_table::build(font, &resolved, &glyphs, flavour, &edits, &mut warnings));
             (outlines, Extra::default(), kern_table)
         }

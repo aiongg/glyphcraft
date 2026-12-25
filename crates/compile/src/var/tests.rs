@@ -429,8 +429,13 @@ fn every_glyph_of_a_variable_font_has_its_overlap_flag() {
     };
     let v = build(&f, None).compiled;
     assert_eq!((flags(&v.bytes, &v.glyph_order, "a"), flags(&v.bytes, &v.glyph_order, "d")), (vec![true], vec![true, false]));
-    let thin = crate::compile(&f, &Target::Master("thin".into()), Flavour::TrueType, &Options::default()).unwrap();
-    assert_eq!((flags(&thin.bytes, &thin.glyph_order, "a"), flags(&thin.bytes, &thin.glyph_order, "d")), (vec![false], vec![false, false]));
+    // In a static font the two components of `d`, which overlap, are joined, or marked where overlaps are kept.
+    let thin = |options: &Options| {
+        let out = crate::compile(&f, &Target::Master("thin".into()), Flavour::TrueType, options).unwrap();
+        (flags(&out.bytes, &out.glyph_order, "a"), flags(&out.bytes, &out.glyph_order, "d"))
+    };
+    assert_eq!(thin(&Options::default()), (vec![false], vec![false]));
+    assert_eq!(thin(&Options { remove_overlap: false, ..Options::default() }), (vec![false], vec![true, false]));
 }
 
 /// The glyph order that TTFAutohint control text reads is the one of the font it is for, a setting's too.

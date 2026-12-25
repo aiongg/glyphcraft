@@ -101,7 +101,7 @@ fn build_glyphs(
                 let (points, contours) = (u16::try_from(point_count).unwrap_or(u16::MAX), u16::try_from(simple.contours.len()).unwrap_or(u16::MAX));
                 Built { glyph: if contours == 0 { TtGlyph::Empty } else { TtGlyph::Simple(simple) }, cubic, points, contours }
             }
-            Prepared::Composite(components) => {
+            Prepared::Composite { components, overlaps } => {
                 let mut parts = Vec::with_capacity(components.len());
                 let glyph_flags = stated.get(&g.name);
                 let bases: Vec<&str> = components.iter().map(|c| c.base.as_str()).collect();
@@ -143,12 +143,13 @@ fn build_glyphs(
                         Transform { xx: F2Dot14::from_f64(a), yx: F2Dot14::from_f64(b), xy: F2Dot14::from_f64(cc), yy: F2Dot14::from_f64(d) },
                         // ROUND_XY_TO_GRID unless the source turns it off, as fontc and ufo2ft
                         // write it; OVERLAP_COMPOUND on the first component of a glyph the source
-                        // marks as overlapping (`compile.componentFlags`), or of any in a variable
-                        // font (`compile.overlapFlags`).
+                        // marks as overlapping (`compile.componentFlags`), of one that keeps
+                        // overlapping components (`compile.overlappingComponents`), and of any in a
+                        // variable font (`compile.overlapFlags`).
                         ComponentFlags {
                             round_xy_to_grid: own.round_to_grid.unwrap_or(true),
                             use_my_metrics,
-                            overlap_compound: k == 0 && glyph_flags.is_some_and(|f| f.overlap),
+                            overlap_compound: k == 0 && (*overlaps || glyph_flags.is_some_and(|f| f.overlap)),
                             ..Default::default()
                         },
                     );
