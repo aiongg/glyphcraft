@@ -429,3 +429,27 @@ fn return_takes_a_glyph_in_the_list_of_new_group_which_stays_open_for_the_next()
     assert_eq!((group_of(&t, "o"), group_of(&t, "H")), (Some("o".to_string()), Some("o".to_string())));
     assert!(found(&mut t, "Find glyph").is_some());
 }
+
+/// Copy Groups from Font says how many glyphs get other groups, and copies them in one step. The pairs stay.
+#[test]
+fn groups_are_copied_from_another_open_font_in_one_step() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
+    let mut other = font().font().unwrap().clone();
+    for name in ["n", "h"] {
+        other.glyph_mut(name).unwrap().kern_groups.right = Some("n".into());
+    }
+    t.app.session.add_document(other, None).unwrap();
+    run(&mut t, "document.activate", json!({"index": 0}));
+    key(&mut t, "G", json!({}));
+    let dots = called(&mut t, "Panel Menu").into_iter().min_by(|a, b| a.left().total_cmp(&b.left())).unwrap();
+    click(&mut t, dots);
+    press(&mut t, "Copy Groups from Font…");
+    t.frames(4);
+    assert!(reads(&t, "2 glyphs change"));
+    let before = steps(&t);
+    answer(&mut t, "Copy");
+    let grouped = ["n", "h"].map(|name| group_of(&t, name));
+    assert_eq!(grouped, [Some("n".to_string()), Some("n".to_string())]);
+    assert_eq!((kern(&t, "n", "o", 0), steps(&t)), (Some(-30.0), before + 1));
+}

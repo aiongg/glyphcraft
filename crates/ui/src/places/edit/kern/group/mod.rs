@@ -9,13 +9,14 @@
 //! | [`members`] | the part Members: the glyphs in a grid, and similar ones of other groups |
 //! | [`overlay`], [`pairs`] | the parts Overlay and Pairs |
 //! | [`moving`] | which glyphs are selected or dragged, and what putting them into a group does |
-//! | [`delete`], [`join`], [`shapes`] | Delete Group, Join Groups, Groups from Shapes |
+//! | [`delete`], [`join`], [`shapes`], [`from_font`] | Delete Group, Join Groups, Groups from Shapes, Copy Groups from Font |
 //!
 //! The dialogs show over the place, whatever panel is open ([`Kern::group_dialogs`]).
 //!
 //! A side here is a side of the glyphs, not of a gap. What becomes of the kerning is in [`super::groups`].
 
 pub mod delete;
+pub mod from_font;
 pub mod join;
 pub mod large;
 pub mod list;
@@ -145,6 +146,7 @@ enum Open {
     Delete(Box<delete::Deleting>),
     Join(Box<join::Joining>),
     Shapes(Box<shapes::Shaping>),
+    Copy(Box<from_font::Copying>),
 }
 
 /// The tags of the replies of the engine to the dialogs.
@@ -498,6 +500,7 @@ impl Kern {
             Open::Delete(deleting) => delete::show(ui, deleting, cx, &words).map(Open::Delete),
             Open::Join(joining) => join::show(ui, joining, cx, &words).map(Open::Join),
             Open::Shapes(shaping) => shapes::show(&mut self.group, ui, shaping, cx, &words).map(Open::Shapes),
+            Open::Copy(copying) => from_font::show(ui, copying, cx, &words).map(Open::Copy),
         };
         if self.group.dialog.is_none() {
             ui.ctx().request_repaint();

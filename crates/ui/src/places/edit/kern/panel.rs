@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::super::Canvas;
 use super::super::frame::panels::{PAIRS, TABLE};
-use super::group::{shapes, tab as groups_tab};
+use super::group::{from_font, shapes, tab as groups_tab};
 use super::pairs::Which;
 use super::tidy::{Clean, Part, Take};
 use super::values::Pair;
@@ -51,6 +51,7 @@ pub fn rows(ui: &Ui) -> Vec<MenuRow> {
         MenuRow::new("take", words.take.as_str()),
         MenuRow::new("list", words.open_list.as_str()),
         MenuRow::new("shapes", words.shape_groups.as_str()),
+        MenuRow::new("copy", words.copy_groups.as_str()),
         MenuRow::Line,
         MenuRow::new("table", own.table.as_str()),
     ]
@@ -132,6 +133,12 @@ impl Kern {
             self.finish(cx);
             self.tab = Tab::Groups;
             shapes::ask(self, cx);
+            return;
+        }
+        if row == "copy" {
+            self.finish(cx);
+            self.tab = Tab::Groups;
+            from_font::ask(self);
             return;
         }
         let rows = self.chosen_pairs();
