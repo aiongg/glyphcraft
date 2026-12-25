@@ -1528,4 +1528,14 @@ fn undo_of_a_deleted_feature_begins_no_rule() {
     run(&mut t, "edit.undo", json!({}));
     t.frames(4);
     assert_eq!(count(&mut t, FROM), before);
+    // Nor is one that a step done again brings, the last step there is to do again.
+    go(&mut t, json!({"place": "proof"}));
+    run(&mut t, "font.features.addFeature", json!({"tag": "salt"}));
+    run(&mut t, "edit.undo", json!({}));
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    let before = count(&mut t, FROM);
+    run(&mut t, "edit.redo", json!({}));
+    t.frames(4);
+    assert_eq!(count(&mut t, FROM), before);
 }

@@ -42,11 +42,12 @@ pub mod trial;
 pub mod words;
 
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Key, Rect, Response, Ui, pos2};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use self::arrange::Pane;
@@ -165,6 +166,8 @@ pub struct FeaturesPlace {
     compiled: Option<u64>,
     /// The document and how many features it had: one more is the one just added.
     count: Option<(u64, usize)>,
+    /// The font that the next Redo brings: a feature that comes with it is not new.
+    ahead: Weak<Font>,
     rules: Rules,
     files: Files,
     included: Included,
@@ -196,6 +199,7 @@ impl Default for FeaturesPlace {
             woken: Trials::default(),
             compiled: None,
             count: None,
+            ahead: Weak::new(),
             rules: Rules::default(),
             files: Files::default(),
             included: Included::default(),
@@ -249,9 +253,12 @@ impl FeaturesPlace {
             self.rules.code = true;
         }
         let list = features(model);
-        // One more feature is one just added, unless a step back brought it.
-        let back = cx.old_window().session.active().is_some_and(|doc| !doc.history.redo.is_empty());
-        let added = !back && self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
+        // One more feature is one just added, unless a step back or one done again brought it.
+        let active = cx.old_window().session.active();
+        let back = active.is_some_and(|doc| !doc.history.redo.is_empty());
+        let redone = active.is_some_and(|doc| std::ptr::eq(self.ahead.as_ptr(), Arc::as_ptr(&doc.font)));
+        self.ahead = active.and_then(|doc| doc.history.redo.last()).map_or_else(Weak::new, |step| Arc::downgrade(&step.font));
+        let added = !back && !redone && self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
         self.count = Some((doc, list.len()));
         // With nothing chosen the model shows the first entry there is, and shared code stands before the features.
         let app = cx.old_window();
