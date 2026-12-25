@@ -158,9 +158,10 @@ impl Weights {
         let painter = if self.pan.moved() { ui.painter().with_clip_rect(ui.clip_rect().intersect(cell.letters())) } else { painter };
         let lines = rect.left() + gap::M..=rect.right() - gap::M;
         let (above, part) = line_of(cx);
-        let level = Stroke::new(1.0, metric_line(cx.old_window().session.settings(), look));
+        let color = metric_line(cx.old_window().session.settings(), look);
         for v in [0.0, height(&cx.view, &column.weight, above, part)] {
-            painter.hline(lines.clone(), stage.point(0.0, v).y.round() + 0.5, level);
+            let (y, thick) = stage.height_line(v, painter.pixels_per_point());
+            painter.hline(lines.clone(), y, Stroke::new(thick, color));
         }
         let open = column.layer().is_some();
         // The sides show where one can take them.

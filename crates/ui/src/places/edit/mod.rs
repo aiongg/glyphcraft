@@ -1484,7 +1484,8 @@ impl Canvas {
             let Some(color) = heights.filter(|_| shows) else { continue };
             let stage = self.eye.stage(line, 0.0);
             for height in line.heights.iter() {
-                painter.hline(paper.x_range(), stage.point(0.0, *height).y.round() + 0.5, Stroke::new(1.0, color));
+                let (y, thick) = stage.height_line(*height, painter.pixels_per_point());
+                painter.hline(paper.x_range(), y, Stroke::new(thick, color));
             }
         }
         // Over the height lines.
