@@ -16,8 +16,8 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::store::View;
 use crate::places::shared::weights::{APART, Beside, nearest_along};
 
-/// Most rows kept. The lines of a canvas seldom stand at more places.
-const MOST: usize = 64;
+/// Most rows kept: two for each of the 40 lines of a canvas, as one at a weight in passing takes two, and some for the strip.
+const MOST: usize = 128;
 
 /// The font with its row of weights at each place where a line stands.
 #[derive(Default)]
@@ -73,14 +73,14 @@ pub fn carried(at: &At, before: &Font, now: &Font) -> Option<At> {
     let place = |master: &Master, font: &Font| (0..font.axes.len()).map(|i| axes::design_value(&master.location, i)).collect::<Vec<f64>>();
     let here = |master: &&Master| {
         if before.axes.is_empty() {
-            return before.master_name(master).to_string() == at.name;
+            return before.master_name(master) == at.name;
         }
         place(master, before).iter().zip(&at.location).all(|(a, b)| (a - b).abs() < APART)
     };
     let master = before.masters.iter().find(here).and_then(|was| Some((was, now.master(&was.id).ok()?)));
     let new = match master {
         Some((was, master)) => {
-            let called = before.master_name(was).to_string() == at.name;
+            let called = before.master_name(was) == at.name;
             let name = if called { now.master_name(master).to_string() } else { at.name.clone() };
             At { name, location: place(master, now) }
         }

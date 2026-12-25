@@ -151,9 +151,9 @@ fn every_field_has_the_number_of_the_line_that_was_pressed() {
         assert_eq!(shown(&mut t).1, narrow + 1.0, "{place}: Arrow Up");
         t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
         t.frames(4);
+        assert_eq!(shown(&mut t).1, narrow, "{place}: right after Undo");
         into(&mut t, 0);
-        into(&mut t, 1);
-        assert_eq!(shown(&mut t).1, narrow, "{place}: after Undo");
+        assert_eq!(shown(&mut t).1, wide, "{place}: the other line after Undo");
     }
 }
 

@@ -183,7 +183,7 @@ fn an_axis_moves_one_line_and_leaves_its_weight() {
         canvas.adopt(ids[2], cx);
     });
     for _ in 0..2 {
-        pass(&mut t, |cx| canvas.follow(false, cx));
+        pass(&mut t, |cx| canvas.follow(false, false, cx));
         assert_eq!(of(&canvas), [[100.0, 18.0], [900.0, 72.0], [100.0, 72.0]]);
         assert_eq!(canvas.in_use(), Some(ids[2]));
     }
@@ -193,7 +193,7 @@ fn an_axis_moves_one_line_and_leaves_its_weight() {
         canvas.set_axis(ids[0], 0, 450.0, cx);
         canvas.adopt(ids[1], cx);
     });
-    pass(&mut t, |cx| canvas.follow(false, cx));
+    pass(&mut t, |cx| canvas.follow(false, false, cx));
     assert_eq!(of(&canvas), [[450.0, 40.0], [900.0, 72.0], [100.0, 72.0]]);
     pass(&mut t, |cx| {
         canvas.adopt(ids[0], cx);
@@ -210,17 +210,17 @@ fn an_axis_moves_one_line_and_leaves_its_weight() {
 fn with_no_line_in_use_the_strip_moves_the_last_one() {
     let (mut t, mut canvas, ids) = canvas(&three());
     pass(&mut t, |cx| canvas.hold(first(ids[1]), cx));
-    pass(&mut t, |cx| canvas.follow(false, cx));
+    pass(&mut t, |cx| canvas.follow(false, false, cx));
     pass(&mut t, |cx| canvas.deselect(cx));
     pass(&mut t, |cx| {
-        canvas.follow(false, cx);
+        canvas.follow(false, false, cx);
         assert_eq!(here(cx).0, PLACES[1], "the strip goes on showing it");
         elsewhere(&mut canvas, [100.0, 18.0], cx);
     });
-    pass(&mut t, |cx| canvas.follow(false, cx));
+    pass(&mut t, |cx| canvas.follow(false, false, cx));
     assert_eq!((of(&canvas), canvas.in_use()), (PLACES.map(|at| at.to_vec()).to_vec(), None), "a master pressed in Glyphs");
     pass(&mut t, |cx| strip(&mut canvas, [100.0, 72.0], cx));
-    pass(&mut t, |cx| canvas.follow(false, cx));
+    pass(&mut t, |cx| canvas.follow(false, false, cx));
     assert_eq!(of(&canvas), [[100.0, 18.0], [100.0, 72.0], [100.0, 72.0]]);
     assert_eq!((canvas.in_use(), canvas.held_spot().is_none()), (Some(ids[1]), true));
 
@@ -231,11 +231,11 @@ fn with_no_line_in_use_the_strip_moves_the_last_one() {
         canvas.stack.remove(0, ids[1]);
     });
     pass(&mut t, |cx| {
-        canvas.follow(false, cx);
+        canvas.follow(false, false, cx);
         assert_eq!((canvas.in_use(), here(cx).0), (None, PLACES[2].to_vec()));
         strip(&mut canvas, [100.0, 6.0], cx);
     });
-    pass(&mut t, |cx| canvas.follow(false, cx));
+    pass(&mut t, |cx| canvas.follow(false, false, cx));
     assert_eq!((of(&canvas), canvas.in_use()), (vec![vec![100.0, 18.0], vec![100.0, 6.0]], Some(ids[2])));
 }
 
@@ -284,10 +284,10 @@ fn the_rows_of_a_line_go_along_on_the_further_axes_and_keep_their_weights() {
     let rows = |canvas: &Canvas| [0, 1].map(|row| canvas.stack.get(ids[0]).unwrap().at_of(row).location.clone());
     pass(&mut t, |cx| canvas.hold(first(ids[0]), cx));
     pass(&mut t, |cx| strip(&mut canvas, [100.0, 72.0], cx));
-    pass(&mut t, |cx| canvas.follow(false, cx));
+    pass(&mut t, |cx| canvas.follow(false, false, cx));
     assert_eq!(rows(&canvas), [[100.0, 72.0], [900.0, 72.0]]);
     pass(&mut t, |cx| strip(&mut canvas, [900.0, 72.0], cx));
-    pass(&mut t, |cx| canvas.follow(false, cx));
+    pass(&mut t, |cx| canvas.follow(false, false, cx));
     assert_eq!(rows(&canvas), [[100.0, 72.0], [900.0, 72.0]], "no row goes to the weight of another");
     assert_eq!(canvas.held_spot().map(|spot| spot.item), Some(2), "the n of the second row");
     assert_eq!(of(&canvas)[1..], PLACES[1..]);
@@ -296,8 +296,46 @@ fn the_rows_of_a_line_go_along_on_the_further_axes_and_keep_their_weights() {
         canvas.hold(first(ids[1]), cx);
         canvas.set_axis(ids[0], 1, 6.0, cx);
     });
-    pass(&mut t, |cx| canvas.follow(false, cx));
+    pass(&mut t, |cx| canvas.follow(false, false, cx));
     assert_eq!(rows(&canvas), [[100.0, 6.0], [900.0, 6.0]]);
+}
+
+/// A place on the axes is no step: rows that Undo and Redo bring back stand where their line does now.
+#[test]
+fn rows_that_undo_brings_back_stand_where_their_line_does() {
+    let weight = |v: f64| json!({"weight": {"name": "", "at": [v, 18.0], "axes": true}});
+    let mut texts = three();
+    texts["texts"][0]["text"] = json!("n\nn");
+    texts["texts"][0]["lines"] = json!({"0": weight(100.0), "1": weight(900.0)});
+    let (mut t, mut canvas, ids) = canvas(&texts);
+    let rows = |canvas: &Canvas| [0, 1].map(|row| canvas.stack.get(ids[0]).unwrap().at_of(row).location.clone());
+    pass(&mut t, |cx| {
+        canvas.hold(first(ids[0]), cx);
+        canvas.put(first(ids[0]), &Arc::from("o"), cx).unwrap();
+        canvas.set_axis(ids[0], 1, 72.0, cx);
+        assert_eq!(rows(&canvas), [[100.0, 72.0], [900.0, 72.0]]);
+        for redo in [false, true] {
+            assert!(canvas.undo(redo, cx));
+            assert_eq!((rows(&canvas), here(cx).0), ([vec![100.0, 72.0], vec![900.0, 72.0]], vec![100.0, 72.0]), "redo: {redo}");
+        }
+    });
+}
+
+/// The window has the weight of another line when one goes to a line with rows of its own: the line takes none of it.
+#[test]
+fn a_line_with_rows_takes_no_weight_from_the_line_before() {
+    let weight = |v: f64| json!({"weight": {"name": "", "at": [v, 18.0], "axes": true}});
+    let mut texts = three();
+    texts["texts"][0]["weight"]["at"] = json!([450.0, 18.0]);
+    texts["texts"][1]["weight"]["at"] = json!([100.0, 18.0]);
+    texts["texts"][1]["text"] = json!("h\nh");
+    texts["texts"][1]["lines"] = json!({"0": weight(100.0), "1": weight(900.0)});
+    let (mut t, mut canvas, ids) = canvas(&texts);
+    pass(&mut t, |cx| {
+        canvas.hold(first(ids[0]), cx);
+        canvas.set_axis(ids[1], 1, 72.0, cx);
+        assert_eq!((of(&canvas)[1].clone(), here(cx).0), (vec![100.0, 72.0], vec![100.0, 72.0]));
+    });
 }
 
 /// Every weight of a letter: its rows are those of the place where the line in use stands.
@@ -322,8 +360,9 @@ fn a_line_goes_along_with_its_master() {
         pass(&mut t, |cx| canvas.hold(first(ids[nth]), cx));
         let to = [60.0, 0.0, 66.0][nth];
         t.app.session.execute("font.master.set", &json!({"masters": [{"id": "m05"}], "axes": {"opsz": to}})).unwrap();
-        pass(&mut t, |cx| canvas.follow(false, cx));
+        pass(&mut t, |cx| canvas.follow(false, false, cx));
         assert_eq!(of(&canvas), [vec![100.0, 18.0], vec![900.0, 6.0], vec![100.0, to]], "with line {nth} in use");
+        assert!(canvas.stack.noted().is_some(), "a save notes it");
     }
 }
 
@@ -338,6 +377,79 @@ fn a_line_keeps_its_place_on_the_axes_there_still_are() {
     assert_eq!(carried(&at(&[450.0, 40.0]), &two, &two), None);
 }
 
+/// Every way that leads to a letter at a place: a line that stands there and has the letter is taken, else the one with the letter
+/// goes there. The line one comes from stays, and so does every other.
+#[test]
+fn a_letter_asked_for_at_a_place_moves_no_other_line() {
+    let line = |text: &str, at: [f64; 2]| json!({"text": text, "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
+    let texts = json!({"texts": [line("no", [100.0, 18.0]), line("H", [100.0, 72.0]), line("n", [900.0, 6.0])]});
+    let start = [vec![100.0, 18.0], vec![100.0, 72.0], vec![900.0, 6.0]];
+    let with = |nth: usize, at: [f64; 2]| {
+        let mut all = start.to_vec();
+        all[nth] = at.to_vec();
+        all
+    };
+    type Way = fn(&mut TestApp, &str, [f64; 2]);
+    let ways: [(&str, Way); 3] = [
+        ("a command", |t, letter, at| {
+            let weight = usize::from(at[0] > 500.0);
+            go(t, json!({"place": "edit", "glyph": letter, "fit": false, "axes": {"opsz": at[1]}, "weight": weight}));
+        }),
+        ("the letter and the place in one pass, as in Compare", |t, letter, at| {
+            let mut places = t.app.places.take().unwrap();
+            places.with(&mut t.app, false, |_, cx| {
+                cx.hold(letter);
+                cx.hold_at(&at);
+            });
+            t.app.places = Some(places);
+        }),
+        ("seen in another place", |t, letter, at| {
+            let mut places = t.app.places.take().unwrap();
+            places.with(&mut t.app, false, |_, cx| {
+                let seen = crate::places::Seen { place: Some(at.to_vec()), ..crate::places::Seen::letter(&Arc::from(letter)) };
+                cx.open_in_edit(seen);
+            });
+            t.app.places = Some(places);
+        }),
+    ];
+    for (name, way) in ways {
+        for (letter, at, lines_then) in
+            [("H", [900.0, 6.0], with(1, [900.0, 6.0])), ("n", [900.0, 6.0], start.to_vec()), ("n", [100.0, 72.0], with(0, [100.0, 72.0]))]
+        {
+            let from = if letter == "H" { "o" } else { "n" };
+            let mut t = opened(optical(), &texts, json!({"glyph": from}));
+            way(&mut t, letter, at);
+            t.frames(8);
+            if name.starts_with("the letter and") && letter == "n" {
+                // Only the place changed: that is for the line in use.
+                assert_eq!(lines(&t), with(0, at), "{name}, {letter} at {at:?}");
+                continue;
+            }
+            assert_eq!((lines(&t), window(&t)), (lines_then, at.to_vec()), "{name}, {letter} at {at:?}");
+            assert_eq!(&*t.app.places.as_ref().unwrap().first.focus.glyph, letter, "{name}");
+        }
+    }
+}
+
+/// Undo of a drawing out of sight goes to the line that stands at that drawing and leads no other line there.
+#[test]
+fn undo_goes_to_the_line_at_the_drawing_that_changed() {
+    let (mut t, mut canvas, ids) = canvas(&three());
+    pass(&mut t, |cx| {
+        canvas.hold(first(ids[0]), cx);
+        for (letter, line, master) in [("H", 2, "m05"), ("n", 0, "m01")] {
+            let mut before = (*cx.view.doc.font).clone();
+            before.glyph_mut(letter).unwrap().layers.iter_mut().find(|layer| layer.id == master).unwrap().width += 1.0;
+            let changed = super::undone::changes(&before, &cx.view.doc.font).pop().unwrap();
+            assert!(canvas.go_where(&changed.name, |line| changed.is_in(&line.view), cx));
+            canvas.show_changed(&changed, cx);
+            assert_eq!((canvas.in_use(), here(cx).0), (Some(ids[line]), PLACES[line].to_vec()));
+        }
+    });
+    pass(&mut t, |cx| canvas.follow(false, false, cx));
+    assert_eq!(of(&canvas), PLACES);
+}
+
 /// The place on every axis is kept with the line. In a font of an older build only the weight counted, and all lines stood at
 /// one place.
 #[test]
@@ -350,6 +462,15 @@ fn the_place_is_saved_with_the_line_and_older_fonts_open_as_before() {
     }
     let t = opened(optical(), &old, json!({"glyph": "h"}));
     assert_eq!(lines(&t), [[100.0, 18.0], [900.0, 18.0], [100.0, 18.0]]);
+    // What no build writes: another count of axes, no place, a place beyond every drawing. The window has a weight all the same.
+    for at in [json!([900.0]), json!([]), json!("6"), json!([1e300, -1e300]), json!([900.0, 6.0, 3.0])] {
+        let mut odd = three();
+        odd["texts"][0]["weight"]["at"] = at.clone();
+        let mut t = opened(optical(), &odd, json!({"glyph": "n"}));
+        assert!(window(&t).iter().all(|v| (6.0..=900.0).contains(v)), "{at}: {:?}", window(&t));
+        assert_eq!(lines(&t)[1..], PLACES[1..], "{at}");
+        assert_eq!(fields(&mut t, "Optical size").len(), 4, "{at}");
+    }
 }
 
 /// The strip shows the line in use and moves it alone; with none in use it is the last one, which Add Line takes after too.
@@ -479,6 +600,11 @@ fn an_unlinked_side_stands_by_itself() {
     go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false}));
     t.frames(4);
     assert_eq!((window(&t), second(&t)), (PLACES[1].to_vec(), vec![100.0, 72.0]));
+    assert_eq!(lines(&t), PLACES);
+    // Linked again, it holds what the first side does.
+    t.app.places.as_mut().unwrap().window.second.as_mut().unwrap().linked = true;
+    t.frames(4);
+    assert_eq!((window(&t), second(&t)), (PLACES[1].to_vec(), PLACES[1].to_vec()));
     assert_eq!(lines(&t), PLACES);
 }
 

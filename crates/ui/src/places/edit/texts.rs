@@ -558,11 +558,12 @@ impl Stack {
     }
 
     /// The masters or the axes of the font changed: every place on the axes goes where `to` says, also in the steps one can take
-    /// back. It is no change of the person's.
+    /// back. A save notes the places anew where the texts are somebody's.
     pub fn carry(&mut self, to: impl Fn(&At) -> Option<At>) {
         // A text that several steps have is one still. The old ones are kept until the end, so that no new one has their address.
         let mut seen: HashMap<*const Text, (Rc<Text>, Option<Rc<Text>>)> = HashMap::new();
         let mut moved = false;
+        let before = self.mine.clone();
         let steps = self.done.iter_mut().chain(&mut self.undone).flat_map(|step| &mut step.texts);
         for text in self.mine.iter_mut().chain(steps) {
             let (_, new) = seen.entry(Rc::as_ptr(text)).or_insert_with(|| (Rc::clone(text), text.carried(&to).map(Rc::new)));
@@ -576,6 +577,28 @@ impl Stack {
         {
             offer.text = new;
             moved = true;
+        }
+        let mine = before.iter().zip(&self.mine).any(|(old, new)| !Rc::ptr_eq(old, new));
+        self.changed |= mine && !self.words;
+        self.revision += u64::from(moved);
+    }
+
+    /// Puts rows with a place of their own where their text stands on the further axes: a step that was taken back has them where
+    /// they stood then, and a place on the axes is no step.
+    pub fn align(&mut self, along: Option<usize>) {
+        if along.is_none() {
+            return;
+        }
+        let mut moved = false;
+        for text in &mut self.mine {
+            let strays = |own: &Own| own.at.as_ref().is_some_and(|at| !at.stands_beside(&text.at, along));
+            if text.own.values().any(strays) {
+                let text = Rc::make_mut(text);
+                for at in text.own.values_mut().filter_map(|own| own.at.as_mut()) {
+                    *at = at.beside(&text.at.location, along);
+                }
+                moved = true;
+            }
         }
         self.revision += u64::from(moved);
     }

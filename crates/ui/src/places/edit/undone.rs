@@ -8,6 +8,7 @@ use glyphcraft_model::Font;
 
 use super::Canvas;
 use crate::places::PlaceCx;
+use crate::places::shared::store::View;
 
 /// How many passes the font may take to change after a step was asked for.
 const WAIT: u8 = 8;
@@ -25,7 +26,14 @@ pub struct Changed {
     masters: Vec<String>,
 }
 
-fn changes(before: &Font, now: &Font) -> Vec<Changed> {
+impl Changed {
+    /// Whether the weight of `view` is made of one of these drawings.
+    pub fn is_in(&self, view: &View) -> bool {
+        view.weight().is_some_and(|weight| weight.sources().any(|id| self.masters.iter().any(|master| master == id)))
+    }
+}
+
+pub(super) fn changes(before: &Font, now: &Font) -> Vec<Changed> {
     let mut out = Vec::new();
     for glyph in now.glyphs.iter() {
         let old = before.glyphs.get(&glyph.name);
@@ -89,8 +97,7 @@ impl Canvas {
         if let Some(area) = self.held().map(|(line, letter)| super::letter_area(line, letter)) {
             self.reveal(area);
         }
-        let here = cx.view.doc.weights.get(cx.focus.weight).is_some_and(|w| w.sources().any(|id| changed.masters.iter().any(|m| m == id)));
-        if let Some(master) = changed.masters.first().filter(|_| !here) {
+        if let Some(master) = changed.masters.first().filter(|_| !changed.is_in(&cx.view)) {
             cx.hold_drawing(master);
         }
     }

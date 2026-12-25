@@ -54,6 +54,7 @@ use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot};
 use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::axes;
 use serde_json::{Value, json};
 
