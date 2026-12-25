@@ -481,6 +481,13 @@ nothing while one drags. "Mark cloud" at the eye (`view.showMarkCloud`) shows al
 **A letter asked for** opens as itself: where the font's features take it apart or give it another form, the text offered
 for it shows its letters unshaped (`Text::plain`) until somebody writes in it.
 
+Asked for at a place on the axes, by Compare, Checks, Proof, Masters, another side of the window or a command, it is held in a
+line that stands there, the one in use before others. Where none does, the line that has the letter goes there, and no other
+line moves (`Edit::bring_at`). This holds for the letter one has already, for a letter in its word (`Canvas::go_in_word`) and
+for a pair (`Kern::go_to`; a pair that neither a line there nor the one in use has is offered). A master that is chosen without
+a letter, on the strip, in Properties, Glyphs or Masters, moves the line in use. The window counts how often a letter is
+asked for (`Focus::asked`), which tells the two apart. Undo of a change out of sight goes to a line at the drawing that changed.
+
 **Every weight of a letter** (Show All Masters, `Canvas::offer_weights`) is an offered text too: one line for each weight of
 the row that has a drawing, with the weight's name behind it. The person's texts stay.
 
