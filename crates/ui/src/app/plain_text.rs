@@ -96,15 +96,35 @@ fn named(text: &str) -> Cow<'_, str> {
 /// What follows a name that an English message begins with: `n has no outline`.
 const AFTER_A_NAME: [&str; 10] = ["is", "has", "was", "had", "does", "got", "and", "lacks", "needs", "breaks"];
 
+/// The tables of a font and the operators of its outlines that are written in small letters.
+#[rustfmt::skip]
+const CODES: [&str; 39] = [
+    "ankr", "avar", "blend", "bsln", "cmap", "cvar", "cvt", "fdsc", "feat", "fond", "fpgm", "fvar", "gasp", "glyf", "gvar", "hdmx", "head", "hhea",
+    "hmtx", "just", "kern", "kerx", "lcar", "loca", "lsb", "ltag", "maxp", "meta", "mort", "morx", "name", "opbd", "post", "prep", "prop", "rsb",
+    "sbix", "trak", "vsindex",
+];
+
+/// The codes of tables and features that are English words too.
+const WORDS_TOO: [&str; 12] = ["case", "half", "head", "just", "mark", "name", "post", "prop", "rand", "salt", "size", "zero"];
+
+/// Whether `word`, before `next` in an English message, is the code of a table or a feature. One that is a word too counts
+/// where the message says what it is: `name table`.
+fn is_code(word: &str, next: &str) -> bool {
+    let known = CODES.contains(&word) || glyphcraft_engine::features::registry::lookup(word).is_some();
+    known && (!WORDS_TOO.contains(&word) || ["table", "feature"].iter().any(|kind| next.starts_with(kind)))
+}
+
 /// The name that `english` begins with outside backticks: one with a colon or a comma behind it, a single letter such as `x`,
-/// or a glyph of `font`. An `a` is a name only where it is or has something.
+/// a code ([`is_code`]) or a glyph of `font`. An `a` is a name only where it is or has something.
 fn name_in_front<'t>(english: &'t str, font: Option<&Font>) -> Option<&'t str> {
     let (word, rest) = english.split_once(' ')?;
     if let Some(name) = word.strip_suffix([':', ',']) {
         return Some(name);
     }
-    let acts = rest.split(' ').next().is_some_and(|next| AFTER_A_NAME.contains(&next));
-    let named = if word == "a" { acts } else { word.chars().count() == 1 || (acts && font.is_some_and(|font| font.glyph(word).is_some())) };
+    let next = rest.split(' ').next().unwrap_or_default();
+    let acts = AFTER_A_NAME.contains(&next);
+    let is_glyph = || acts && font.is_some_and(|font| font.glyph(word).is_some());
+    let named = if word == "a" { acts } else { word.chars().count() == 1 || is_code(word, next) || is_glyph() };
     named.then_some(word)
 }
 
@@ -487,6 +507,10 @@ mod tests {
             ("a.ufo is not there", "a.ufo is not there"),
             ("m02 is not there", "m02 is not there"),
             ("liga: no such glyph", "liga: no such glyph"),
+            ("hhea and OS/2 disagree", "hhea and OS/2 disagree"),
+            ("liga is not in the font", "liga is not in the font"),
+            ("name table: 2 rows are damaged", "name table: 2 rows are damaged"),
+            ("name the glyph first", "Name the glyph first"),
             ("locked", "locked"),
             ("2 glyphs are locked", "2 glyphs are locked"),
             ("", ""),
