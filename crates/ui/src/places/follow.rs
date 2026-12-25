@@ -25,7 +25,7 @@ const ADD_STYLE: &str = "font.instance.add";
 /// What follows a command. The numbers are places among the steps of a batch; any other command is its own step 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Then {
-    /// One goes to where the style lies that this step adds.
+    /// One goes to where the style lies that this step adds, or the master.
     Hold(usize),
     /// The master, the style or the axis this step adds is selected in its list.
     Master(usize),
@@ -68,7 +68,8 @@ impl Then {
     pub(crate) fn made(self, command: &CommandRef, reply: &Value) -> Option<Made> {
         let id = |reply: &Value, at: &str| reply.pointer(at).and_then(Value::as_str).map(str::to_string);
         match self {
-            Then::Hold(n) | Then::Style(n) => style(command, reply, n).map(Made::Style),
+            Then::Hold(n) => style(command, reply, n).map(Made::Style).or_else(|| Then::Master(n).made(command, reply)),
+            Then::Style(n) => style(command, reply, n).map(Made::Style),
             Then::Master(n) => {
                 let reply = step(command, reply, n)?;
                 id(reply, "/master/id").or_else(|| id(reply, "/masters/0/id")).map(Made::Master)

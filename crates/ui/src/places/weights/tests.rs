@@ -1397,6 +1397,55 @@ fn a_font_with_one_weight_gets_a_second_one() {
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["weight"], json!(1), "the new weight is held");
 }
 
+/// The styles of a font by name and place.
+fn styles_at(t: &TestApp) -> Vec<(String, f64)> {
+    t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location[0])).collect()
+}
+
+/// The only drawing lies at 90, and a style says that Bold is 700 at 170: the new drawing is that Bold, and no second one comes.
+#[test]
+fn a_heavier_weight_is_the_style_that_stands_there() {
+    let mut t = started();
+    for (command, params) in [
+        ("font.instance.remove", json!({"instances": [0]})),
+        ("font.master.remove", json!({"masters": [1]})),
+        ("font.master.set", json!({"masters": [{"index": 0}], "axes": {"wght": 90}})),
+        ("font.instance.add", json!({"styleName": "Regular", "axes": {"wght": 90}, "weightClass": 400})),
+        ("font.instance.add", json!({"styleName": "Fat", "axes": {"wght": 170}, "weightClass": 700})),
+    ] {
+        t.app.session.execute(command, &params).unwrap();
+    }
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    let (before, styles) = (steps(&t), styles_at(&t));
+    pick(&mut t, "Add Master", "Heavier: Fat");
+    let font = t.app.session.font().unwrap().clone();
+    assert_eq!((font.masters.len(), font.masters[1].name.as_str(), font.masters[1].location[0]), (2, "Fat", 170.0));
+    assert_eq!((styles_at(&t), steps(&t)), (styles, before + 1));
+    assert_ne!(sides(&t, "n", 0), sides(&t, "n", 1), "its strokes are thicker");
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["weight"], json!(1), "the new weight is held");
+    assert!(said(&mut t).to_string().contains("Fat was a calculated style. It has its own master now."), "{}", said(&mut t));
+}
+
+/// Beyond several drawings too; a style of another width is another one.
+#[test]
+fn a_weight_beyond_the_drawings_is_the_style_that_stands_there() {
+    let mut t = started();
+    t.app.session = two_axes();
+    t.app.session.execute("font.instance.remove", &json!({"instances": [0]})).unwrap();
+    for (name, wdth) in [("Narrow Extra", 75), ("Extra", 100)] {
+        let params = json!({"styleName": name, "axes": {"wght": 1000, "wdth": wdth}, "weightClass": 1000});
+        t.app.session.execute("font.instance.add", &params).unwrap();
+    }
+    t.frames(3);
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    let styles = styles_at(&t);
+    pick(&mut t, "Add Master", "Heavier: Extra");
+    let font = t.app.session.font().unwrap().clone();
+    let new = font.masters.last().unwrap();
+    assert_eq!((font.masters.len(), new.name.as_str(), new.location.clone()), (5, "Extra", vec![1000.0, 100.0]));
+    assert_eq!(styles_at(&t), styles);
+}
+
 /// The stems of n are 100 units thick, 100 apart and 50 from either side. Bold would be 73 units thicker, and only 27 would be
 /// left of the counter.
 #[test]

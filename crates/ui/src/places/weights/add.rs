@@ -5,7 +5,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::stem_width;
-use glyphcraft_model::{Font, Layer, Master, axes};
+use glyphcraft_model::{Font, Instance, Layer, Master, axes};
 use serde_json::{Map, Value, json};
 
 use super::axis::{APART, Axis};
@@ -61,6 +61,8 @@ pub struct Plan {
     pub class: f64,
     /// Its place on the weight axis.
     pub at: f64,
+    /// The calculated style that is this weight already, by its place in the font: it gets the drawing, and no other is added.
+    pub style: Option<usize>,
     how: How,
 }
 
@@ -148,6 +150,27 @@ fn new_end(font: &Font, plan: &Plan) -> Option<Value> {
     Some(step("axisMappings.addPoint", json!({ "axis": "wght", "internal": plan.at, "external": plan.class })))
 }
 
+/// `plan`, or the calculated style that is this weight already: one past the drawing at `from` whose number is that of the
+/// plan, or that lies at its place. The new drawing takes the name and the place of the style.
+fn or_style(doc: &Doc, plan: Plan, from: f64, heavier: bool) -> Plan {
+    let font = &doc.font;
+    let axis = font.axes.iter().position(|a| a.tag == "wght");
+    let Some((axis, start)) = axis.zip(doc.weights.get(doc.start)) else { return plan };
+    let at = |i: &Instance| axes::design_value(&i.location, axis);
+    let beside = |i: &Instance| {
+        (0..font.axes.len()).any(|k| k != axis && (axes::design_value(&i.location, k) - axes::design_value(&start.location, k)).abs() >= APART)
+    };
+    let number = |i: &Instance| axes::instance_axis_value(font, axis, i);
+    let is_it = |i: &Instance| (number(i) - plan.class).abs() < 0.5 || (at(i) - plan.at).abs() < APART;
+    let styles = font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && !i.name.trim().is_empty());
+    let found = styles.filter(|(_, i)| !beside(i) && past(from, at(i), heavier) && is_it(i));
+    let off = |i: &Instance| (at(i) - plan.at).abs();
+    match found.min_by(|(_, a), (_, b)| off(a).total_cmp(&off(b))) {
+        Some((n, i)) => Plan { name: i.name.clone(), class: number(i).clamp(1.0, 1000.0), at: at(i), style: Some(n), how: plan.how },
+        None => plan,
+    }
+}
+
 /// The weight `which` asks for, `None` where the font has no room for one. `held` is the held weight of the row.
 pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
     let font = &doc.font;
@@ -165,7 +188,7 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
         let usual = names::USUAL.iter().map(|(c, _)| *c).filter(|c| *c > from + 1.0 && *c < to - 1.0);
         let class = usual.min_by(|x, y| (x - middle).abs().total_cmp(&(y - middle).abs())).unwrap_or(middle).round().clamp(1.0, 1000.0);
         let at = Some(row.design(class)).filter(|v| *v > a + APART && *v < b - APART).unwrap_or((a + b) / 2.0);
-        return Some(Plan { name: names::suggest(font, class), class, at, how: How::Style });
+        return Some(Plan { name: names::suggest(font, class), class, at, style: None, how: How::Style });
     }
     let heavier = which == Which::Heavier;
     if let Some(row) = row.filter(|a| a.high - a.low > APART) {
@@ -175,7 +198,8 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
         // The numbers go on beyond the end at the pace they have between the ends.
         let pace = if high - low > APART { (row.high - row.low) / (high - low) } else { 1.0 };
         let at = own_map(font).map_or_else(|| (end + (class - from) * pace).round(), |map| mapped(&map, end, class));
-        return past(end, at, heavier).then(|| Plan { name: names::suggest(font, class), class, at, how: How::Beyond });
+        let new = Plan { name: names::suggest(font, class), class, at, style: None, how: How::Beyond };
+        return Some(or_style(doc, new, end, heavier)).filter(|plan| past(end, plan.at, heavier));
     }
     // Several drawings without an axis have no order one could go on from.
     if font.axes.is_empty() && font.masters.len() != 1 {
@@ -197,7 +221,8 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
     };
     let here = weight_axis.map_or(class, |i| axes::design_value(&master.location, i));
     let at = map.map_or(here + to - class, |map| mapped(&map, here, to));
-    past(here, at, heavier).then(|| Plan { name: names::suggest(font, to), class: to, at, how: How::Second { here, class } })
+    let new = Plan { name: names::suggest(font, to), class: to, at, style: None, how: How::Second { here, class } };
+    Some(or_style(doc, new, here, heavier)).filter(|plan| past(here, plan.at, heavier))
 }
 
 /// What one can add beside the weight `held` of the row, with the words for it. A second drawing is offered with either
@@ -393,7 +418,7 @@ fn too_many(doc: &Doc, plan: &Plan) -> bool {
     matches!(plan.how, How::Second { .. }) && doc.font.glyphs.len() > MAX_LETTERS
 }
 
-/// The command that adds the weight, and its step that adds the style. `plain` is the n of the start.
+/// The command that adds the weight, and its step that adds the style, or the drawing of a style that is there. `plain` is the n of the start.
 fn adding(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> Option<Adding> {
     let font = &doc.font;
     let start = doc.weights.get(doc.start)?;
@@ -413,8 +438,14 @@ fn adding(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> Op
             steps.extend(new_end(font, plan));
             steps.extend(of_drawings(font));
             made = steps.len();
-            steps.push(added);
-            steps.push(step("font.instance.toMaster", json!({ "instance": { "name": plan.name } })));
+            let style = match plan.style {
+                Some(index) => json!({ "index": index }),
+                None => {
+                    steps.push(added);
+                    json!({ "name": plan.name })
+                }
+            };
+            steps.push(step("font.instance.toMaster", json!({ "instance": style })));
         }
         How::Second { here, class } => {
             let id = start.drawn.as_ref()?;
@@ -460,12 +491,16 @@ fn adding(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> Op
                     }
                 }
             }
+            let drawn_at = steps.len();
             steps.push(step(
                 "font.addVariation",
                 json!({ "axis": "wght", "from": { "id": id }, "location": plan.at, "name": plan.name, "keepWidths": sides == Sides::Give, "commands": thicker }),
             ));
-            made = steps.len();
-            steps.push(added);
+            // The style that is there already is no longer calculated once the drawing stands at its place.
+            made = if plan.style.is_some() { drawn_at } else { steps.len() };
+            if plan.style.is_none() {
+                steps.push(added);
+            }
         }
     }
     Some(Adding { command: batch(label, steps), step: made })

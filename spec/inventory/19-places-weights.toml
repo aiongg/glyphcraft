@@ -90,6 +90,7 @@ guesses = [
     "Deleting a master leaves a style at its place, which is calculated from then on.",
     "Halfway between two usual weights the heavier name is taken. Where a style or a master has that name, the person types one before the style is added, and a name the font has is refused.",
     "A second master made from the only one has level strokes change by 0.7 of what upright ones do, and strokes take at most 0.4 of the counter of the font's plain letter, but never less than half the step. Its side spaces stay, and every letter gets wider or narrower by as much as a stem does; the second choice, the only one in a font with one width for every letter, keeps every width instead.",
+    "Where a calculated style already stands at the weight that is added, by its number or its place, the new master takes its name and place, no second style is added, and a message says so.",
     "A drawing that is made again past the last one begins from the nearest weight. How thick its strokes, how wide its sides and how wide it gets is the middle change of the five letters of its kind that are most like it in that measure, and its counters give way to the strokes. It is refused where a heavier weight would not be bolder than a lighter one, and the two are named.",
 ]
 
