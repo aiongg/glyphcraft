@@ -346,6 +346,8 @@ impl Subject<'_> {
             glyph_data: self.data.clone(),
             include_dir: self.path.and_then(super::shared::source_feature_dir),
             include_texts: self.include_texts.clone(),
+            // Nothing of an export's checks is kept.
+            includes_key: 0,
         }
     }
 

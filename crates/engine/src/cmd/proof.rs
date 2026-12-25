@@ -904,7 +904,8 @@ impl Source {
     fn from_doc(s: &Session, doc: &crate::DocState) -> Result<Source> {
         let (id, revision, path, font) = (doc.id, doc.revision, doc.path.clone(), doc.font.clone());
         let include_texts = doc.changed_includes().clone();
-        Ok(Source { id, revision, path, font, glyph_data: s.glyph_data_of(doc)?, assets: s.assets(), include_texts })
+        s.look_again();
+        Ok(Source { id, revision, path, font, glyph_data: s.glyph_data_of(doc)?, assets: s.files_seen(), include_texts })
     }
 
     /// The colors of the letters of `built`, which was built with the parameters `p`.

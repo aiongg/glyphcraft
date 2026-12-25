@@ -120,6 +120,8 @@ pub struct Effect {
 pub struct Pattern {
     pub image: Arc<Rgba8>,
     pub unit: f64,
+    /// Tells this image from every other one its caller decoded, for a caller that keeps what it drew with it.
+    pub serial: u64,
 }
 
 /// One piece of a glyph's artwork, in font units.

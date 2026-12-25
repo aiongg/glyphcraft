@@ -53,6 +53,7 @@ pub mod include_files;
 pub mod interp_cache;
 pub mod io;
 pub mod joined_letters;
+pub mod kept_files;
 pub(crate) mod linked;
 pub mod live_lines;
 pub mod log;
