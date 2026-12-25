@@ -116,7 +116,7 @@ fn the_reply_to_a_closed_dialog_leaves_a_newer_one_open() {
     let slot = t.app.places.as_ref().unwrap().first.id;
     let doc = t.app.session.active().unwrap().id;
     let command = CommandRef::with_params("fontView.addListFilter", json!({ "name": "Earlier", "glyphs": ["n"] }));
-    t.app.sent.push(Msg::Ask(Question { slot, place: "glyphs", doc, tag: "dialog", command, then: None, gone: None }));
+    t.app.sent.push(Msg::Ask(Question { slot, place: "glyphs", doc, tag: "dialog", command, then: None, regrouped: None }));
     t.frames(4);
     assert!(!called(&mut t, "Add Set").is_empty());
 }

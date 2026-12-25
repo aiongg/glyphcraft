@@ -758,7 +758,7 @@ fn glyph_deltas(var: &TupleVar, origin: &[Point], ends: &[usize], simple: bool) 
     let ends_ok = ends.windows(2).all(|w| matches!(w, [a, b] if a < b)) && ends.last().map_or(0, |e| e + 1) + 4 == origin.len();
     let deltas: Vec<GlyphDelta> = if simple && ends_ok {
         let vecs: Vec<Vec2> = pairs.iter().map(|&(x, y)| Vec2::new(f64::from(x), f64::from(y))).collect();
-        iup_delta_optimize(vecs, origin.to_vec(), IUP_TOLERANCE, ends).map_err(|e| format!("the deltas cannot be optimised: {e:?}"))?
+        iup_delta_optimize(vecs, origin.to_vec(), IUP_TOLERANCE, ends).map_err(|e| format!("the deltas cannot be optimized: {e:?}"))?
     } else {
         pairs.iter().map(|&(x, y)| GlyphDelta::required(x, y)).collect()
     };

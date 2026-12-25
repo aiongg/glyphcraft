@@ -131,7 +131,7 @@ The packages named wait on a question only where its answer says so.
 
 | # | Question | Answer | Packages |
 |---|---|---|---|
-| 1 | Reopen the deferred drawing features: super-smooth nodes, the Select All Layers tool, pen points, master stroke colour (M3 plan § 7) | Build Select All Layers with the master stroke colour; super-smooth nodes and pen points stay deferred (the owner, 2026-12-22) | M3.28 built; M3.27, M3.38 and part of M14.6 deferred |
+| 1 | Reopen the deferred drawing features: super-smooth nodes, the Select All Layers tool, pen points, master stroke colour (M3 plan § 7) | Build Select All Layers with the master stroke colour; super-smooth nodes between two curves (the owner, 2026-12-25); those beside a line and pen points stay deferred | M3.28 and the curve part of M3.27 built; the rest of M3.27, M3.38 and part of M14.6 deferred |
 | 2 | Auto-spacing target if no model reaches a 10% median error on Inter | Accept the best model (the owner, 2026-12-22) | M13.20b |
 | 3 | Targets for M13.21c | A Rand index of at least 0.6 for Build Groups and a median of at most 20 units for auto-kerning (the owner, 2026-12-22) | M13.21c |
 | 4 | Move the Glyph Data Editor rows from M14 to M4 | The rows stay in M14 | M4.22 built; M4.23 is window work |

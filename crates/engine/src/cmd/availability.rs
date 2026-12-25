@@ -52,6 +52,7 @@ pub const SWITCHES: &[&str] = &[
     "view.showPathDirection",
     "view.showMetrics",
     "view.showMetricsNames",
+    "view.showAlignmentZones",
     "view.showInfo",
     "view.showBackground",
     "view.showGuides",
@@ -95,6 +96,9 @@ pub const SWITCHES: &[&str] = &[
     "view.leftPane",
     "view.rightPane",
     "view.splitWindow",
+    "view.oneGlyph",
+    "view.previousGlyphInLine",
+    "view.nextGlyphInLine",
 ];
 
 /// The state of the switch the command `id` flips when the session holds it: the view switches, the side the Edit View

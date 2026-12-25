@@ -61,7 +61,7 @@ struct Judged<'f> {
 /// `shape` of `layer` if it is a path that can be compared.
 fn path_of<'f>(font: &Font, layer: &'f Layer, shape: &Shape) -> Option<Judged<'f>> {
     let Shape::Path(path) = shape else { return None };
-    let nodes: Vec<NodePoint> = path.from_start().map(|n| NodePoint::new(n.point(), n.kind.into())).collect();
+    let nodes: Vec<NodePoint> = path.resolved().from_start().map(|n| NodePoint::new(n.point(), n.kind.into())).collect();
     (path.closed && judged(&nodes, f64::from(font.units_per_em))).then_some(Judged { layer, nodes })
 }
 

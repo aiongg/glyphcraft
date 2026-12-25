@@ -16,6 +16,7 @@ mod matching;
 mod moving;
 mod ops;
 mod refit;
+mod super_smooth;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -259,6 +260,7 @@ pub fn specs() -> Vec<CommandSpec> {
     specs.extend(masters::specs());
     specs.extend(convert::specs());
     specs.extend(break_line::specs());
+    specs.extend(super_smooth::specs());
     specs
 }
 
@@ -758,10 +760,12 @@ fn split_segment(s: &mut Session, v: &Value, command: &'static str) -> Result<Va
     let (at, step) = {
         let font = s.font()?;
         let r = t.resolve(font)?;
+        // The segment as the outline has it: that is the one a pointer is on.
         let seg = r
             .parts
             .path(shape)
-            .and_then(|path| path.segment_ending_at(end).or_else(|| ops::spline_piece(path, end)))
+            .map(Path::settled)
+            .and_then(|path| path.segment_ending_at(end).or_else(|| ops::spline_piece(&path, end)))
             .ok_or_else(|| p.bad("`segment` does not resolve"))?;
         let mut at = match near {
             Some(pt) => seg.nearest(pt).map(|n| n.t).ok_or_else(|| p.bad("`near` has no nearest point on the segment"))?,
@@ -925,7 +929,7 @@ fn hint_list(p: &Params) -> Result<BTreeSet<usize>> {
 /// `path.deleteAndBreak` on one side of a layer. A segment goes when it is named, when both its end nodes are, or
 /// when one of its handles is; a named node at neither end of such a segment goes with the segments on both sides. Returns
 /// whether anything changed.
-fn break_in(parts: &mut LayerPartsMut, t: &Targets) -> bool {
+fn break_in(parts: &mut LayerPartsMut, t: &Targets, step: f64) -> bool {
     let points = group(&t.points);
     let named = group(&t.segments);
     let shapes: BTreeSet<usize> = points.keys().chain(named.keys()).copied().collect();
@@ -940,7 +944,7 @@ fn break_in(parts: &mut LayerPartsMut, t: &Targets) -> bool {
         ends.extend(ops::segments_of_handles(&segs, &given).map(|g| g.end));
         let in_segment: BTreeSet<usize> = segs.iter().filter(|g| ends.contains(&g.end)).flat_map(|g| [g.start, g.end]).collect();
         let nodes: BTreeSet<usize> = selected.difference(&in_segment).copied().collect();
-        if let Some(pieces) = ops::break_path(path, &nodes, &ends) {
+        if let Some(pieces) = ops::break_path(path, &nodes, &ends, step) {
             replaced.insert(s, pieces);
         }
     }
@@ -983,13 +987,14 @@ fn break_at(s: &mut Session, v: &Value, command: &'static str) -> Result<Value> 
     let t = Targets::parse(&p)?;
     check_breakable(s, &p, &t)?;
     let plan = Plan::of(s.font()?, &p, &t)?;
+    let step = grid(s.font()?);
     s.edit(&undo_label(&p, "Delete and Break"), |font| {
-        if !t.edit_layer(font, |layer| Ok(break_in(&mut layer.parts_mut(t.side), &t)))? {
+        if !t.edit_layer(font, |layer| Ok(break_in(&mut layer.parts_mut(t.side), &t, step)))? {
             return Err(p.bad("nothing to remove: a contour without on-curve nodes has no segments to break"));
         }
         match &plan {
             Some(plan) => plan.apply(font, &p, |_, parts| {
-                break_in(parts, &t);
+                break_in(parts, &t, step);
                 Ok(())
             }),
             None => Ok(()),
@@ -1027,18 +1032,18 @@ impl Ends {
     }
 
     /// Joins the ends, into one node with `merge`. Returns the joined nodes.
-    fn join(&self, shapes: &mut Vec<Shape>, merge: bool) -> std::result::Result<Vec<(usize, usize)>, String> {
+    fn join(&self, shapes: &mut Vec<Shape>, merge: bool, step: f64) -> std::result::Result<Vec<(usize, usize)>, String> {
         let Ends { a, b } = *self;
         let (pa, pb) = self.paths(shapes)?;
         if a.0 == b.0 {
-            let closed = ops::close(pa, merge).map_err(|m| format!("path {}: {m}", a.0))?;
+            let closed = ops::close(pa, merge, step).map_err(|m| format!("path {}: {m}", a.0))?;
             let last = closed.nodes.len().saturating_sub(1);
             if let Some(slot) = shapes.get_mut(a.0) {
                 *slot = Shape::Path(closed);
             }
             return Ok(if merge { vec![(a.0, 0)] } else { vec![(a.0, last), (a.0, 0)] });
         }
-        let (path, at) = ops::join(pa, a.1, pb, b.1, merge)?;
+        let (path, at) = ops::join(pa, a.1, pb, b.1, merge, step)?;
         if let Some(slot) = shapes.get_mut(a.0) {
             *slot = Shape::Path(path);
         }
@@ -1069,9 +1074,9 @@ fn connect(s: &mut Session, v: &Value, command: &'static str) -> Result<Value> {
         ends.meet(r.parts.shapes, step) && plan.as_ref().is_none_or(|plan| plan.layers(font).iter().all(|l| ends.meet(l.parts(t.side).shapes, step)))
     };
     let joined = s.edit(&undo_label(&p, "Connect Nodes"), |font| {
-        let joined = t.edit_layer(font, |layer| ends.join(layer.parts_mut(t.side).shapes, merge).map_err(|m| p.bad(m)))?;
+        let joined = t.edit_layer(font, |layer| ends.join(layer.parts_mut(t.side).shapes, merge, step).map_err(|m| p.bad(m)))?;
         if let Some(plan) = &plan {
-            plan.apply(font, &p, |_, parts| ends.join(parts.shapes, merge).map(|_| ()))?;
+            plan.apply(font, &p, |_, parts| ends.join(parts.shapes, merge, step).map(|_| ()))?;
         }
         Ok(joined)
     })?;
@@ -1123,7 +1128,7 @@ fn close_paths(s: &mut Session, v: &Value, command: &'static str) -> Result<Valu
     let close = |shapes: &mut [Shape]| -> std::result::Result<(), String> {
         for (&sh, &merge) in &merges {
             match shapes.get_mut(sh) {
-                Some(Shape::Path(path)) => *path = ops::close(path, merge).map_err(|m| format!("path {sh}: {m}"))?,
+                Some(Shape::Path(path)) => *path = ops::close(path, merge, step).map_err(|m| format!("path {sh}: {m}"))?,
                 _ => return Err(format!("shape {sh} is not a path")),
             }
         }
@@ -1357,8 +1362,12 @@ fn set_lock(s: &mut Session, v: &Value, command: &'static str, locked: bool) -> 
     let data = s.glyph_data()?;
     s.edit(if locked { "Lock Path" } else { "Unlock Path" }, |font| {
         // Alignment would lay these out once no component is placed by hand any more.
-        let released =
-            if locked && t.side == LayerSide::Foreground { released_components(font, &data, t.resolve(font)?.layer) } else { HashSet::new() };
+        let released = if locked && t.side == LayerSide::Foreground {
+            let r = t.resolve(font)?;
+            released_components(font, &data, r.glyph, r.layer)
+        } else {
+            HashSet::new()
+        };
         t.edit_layer(font, |layer| {
             let parts = layer.parts_mut(t.side);
             for &i in &shapes {

@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{
     Anchor, Axis, Extra, Family, Features, Font, FontInfo, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernGroups, KernTable, Kerning,
-    Layer, Master, MasterKerning, MetricDef, MetricValue, ModelError, PerAxis, PropertyValue, RawShape, Shape, Snippet, Source, SourceFormat,
+    Keyed, Layer, Master, MasterKerning, MetricDef, MetricValue, ModelError, PerAxis, PropertyValue, RawShape, Shape, Snippet, Source, SourceFormat,
 };
 use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
@@ -41,6 +41,7 @@ mod path_attributes;
 mod replaced_lists;
 mod shape;
 mod shape_places;
+mod super_smooth;
 mod ufo_records;
 mod unread;
 mod uvs;
@@ -94,6 +95,7 @@ fn read_root(mut root: Dict) -> Result<(Font, Vec<String>)> {
     ds_axes::take(&mut font);
     path_attributes::take(&mut font, &mut warnings);
     ufo_records::take(&mut font, &mut warnings);
+    super_smooth::take(&mut font, &mut warnings);
     unread::count_definitions(&mut font);
     unread::warn(&font, &mut warnings);
     Ok((font, warnings))
@@ -138,7 +140,11 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     // Contextual kerning is version 4's; feature labels are not in version 2.
     let version = font.source.glyphs_version.unwrap_or(3);
     if version < 4 && !font.kerning.context.is_empty() {
-        out.push(format!("contextual kerning ({} contexts)", font.kerning.context.len()));
+        out.push(format!(
+            "contextual kerning ({} {contexts})",
+            font.kerning.context.len(),
+            contexts = glyphcraft_model::noun(font.kerning.context.len(), "context", "contexts")
+        ));
     }
     if version == 2 {
         out.extend(v2::property_losses(font));
@@ -146,7 +152,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
         out.extend(v2::instance_property_losses(font));
         let labelled = font.features.features.iter().filter(|f| !f.labels.is_empty()).count();
         if labelled > 0 {
-            out.push(format!("feature labels ({labelled} features)"));
+            out.push(format!("feature labels ({labelled} {features})", features = glyphcraft_model::noun(labelled, "feature", "features")));
         }
     }
     if version >= 4 {
@@ -168,7 +174,8 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
     let font = if version == 2 { shape_places::paths_first(font) } else { std::borrow::Cow::Borrowed(font) };
     let font = replaced_lists::without(&font, version);
     let font = unread::for_version(&font, version);
-    let font = ufo_records::with_records(path_attributes::with_keys(&font, version));
+    let font = super_smooth::with_entries(path_attributes::with_keys(&font, version));
+    let font = ufo_records::with_records(font);
     let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
 }
@@ -598,7 +605,7 @@ fn read_font(mut root: Dict) -> Result<Font> {
     let numbers = design::take_number_defs(&mut root);
     let metrics = match take(&mut root, "metrics") {
         Some(v) => as_items(v, "metrics")?.into_iter().enumerate().map(|(i, m)| read_metric(m, &format!("metrics[{i}]"))).collect::<Result<_>>()?,
-        None => Vec::new(),
+        None => Default::default(),
     };
     let masters = match take(&mut root, "fontMaster") {
         Some(v) => {
@@ -646,9 +653,9 @@ fn read_font(mut root: Dict) -> Result<Font> {
         note,
         axes: axes.into(),
         instances: Arc::new(instances),
-        metrics: Arc::new(metrics),
-        stems: Arc::new(stems),
-        numbers: Arc::new(numbers),
+        metrics,
+        stems: stems.into(),
+        numbers: numbers.into(),
         masters: Arc::new(masters),
         glyphs: GlyphTable::from_glyphs(glyphs),
         kerning: Arc::new(kerning),
@@ -1022,7 +1029,7 @@ fn read_metric(v: Value, at: &str) -> Result<MetricDef> {
     let kind = opt_string(&mut d, "type", at)?.unwrap_or_default();
     let name = opt_string(&mut d, "name", at)?;
     let filter = opt_string(&mut d, "filter", at)?;
-    Ok(MetricDef { kind, name, filter, extra: into_extra(d) })
+    Ok(MetricDef { kind, name, filter, extra: into_extra(d), id: Default::default() })
 }
 
 fn read_master(v: Value, at: &str) -> Result<Master> {
@@ -1046,12 +1053,12 @@ fn read_master(v: Value, at: &str) -> Result<Master> {
     }
     // Metric values become fields only when every entry is a plain `{over, pos}`; anything else
     // stays as written.
-    let mut metric_values = Vec::new();
+    let mut metric_values = Keyed::default();
     let mut unset_values = None;
     if let Some(values) = take(&mut d, "metricValues") {
         match plain_metric_values(&values) {
             Some(mv) => {
-                metric_values = mv;
+                metric_values = Keyed::as_read(mv);
                 let unset = values.as_array().is_some_and(|a| a.items.iter().any(lenient::has_unset));
                 unset_values = unset.then_some(values);
             }
@@ -1059,8 +1066,8 @@ fn read_master(v: Value, at: &str) -> Result<Master> {
         }
     }
     let (icon, visible) = take_master_display(&mut d)?;
-    let stem_values = design::take_values(&mut d, "stemValues");
-    let number_values = design::take_values(&mut d, "numberValues");
+    let stem_values = Keyed::as_read(design::take_values(&mut d, "stemValues"));
+    let number_values = Keyed::as_read(design::take_values(&mut d, "numberValues"));
     let guides = design::take_guides(&mut d);
     let properties = info::take_properties(&mut d);
     let params = info::take_params(&mut d);
@@ -1240,7 +1247,7 @@ fn read_layer(v: Value, at: &str, version: u32) -> Result<Layer> {
 }
 
 pub(crate) fn raw(value: Value) -> Shape {
-    Shape::Raw(RawShape { family: Family::Glyphs, value })
+    Shape::Raw(RawShape::new(Family::Glyphs, value))
 }
 
 // ── writing ────────────────────────────────────────────────────────────────────────────────────
@@ -1374,7 +1381,7 @@ fn write_font(font: &Font, version: u32) -> Result<Dict> {
         e.push(("instances".into(), list(font.instances.iter().map(|i| write_instance(i, &font.axes, version)).collect::<Result<_>>()?)));
     }
     let metrics = lenient::metric_ids(&font.metrics);
-    e.push(("fontMaster".into(), list(font.masters.iter().map(|m| write_master(m, &font.axes, &metrics, version)).collect::<Result<_>>()?)));
+    e.push(("fontMaster".into(), list(font.masters.iter().map(|m| write_master(m, font, &metrics, version)).collect::<Result<_>>()?)));
     e.push(("glyphs".into(), list(font.glyphs.iter().map(|g| write_glyph(g, &font.axes, version).map(Value::Dict)).collect::<Result<_>>()?)));
     let tables = [(ltr_key, &font.kerning.ltr), (Some("kerningRTL"), &font.kerning.rtl), (Some("kerningVertical"), &font.kerning.vertical)];
     for (key, table) in tables {
@@ -1404,19 +1411,20 @@ fn write_metric(m: &MetricDef) -> Value {
     Value::Dict(finish(e, &m.extra))
 }
 
-fn write_master(m: &Master, axes: &[Axis], metrics: &[String], version: u32) -> Result<Value> {
+fn write_master(m: &Master, font: &Font, metrics: &[String], version: u32) -> Result<Value> {
     let mut e = vec![("id".into(), string(&m.id))];
     if !m.name.is_empty() {
         e.push(("name".into(), string(&m.name)));
     }
     if !m.location.is_empty() {
-        e.push(("axesValues".into(), write_numbers(&m.location.in_order(axes), "axesValues")?));
+        e.push(("axesValues".into(), write_numbers(&m.location.in_order(&font.axes), "axesValues")?));
     }
     if !m.metric_values.is_empty() {
         // Values the file has none for are written as it has them while nothing set them.
         let unset = lenient::unset_values(m, metrics);
         let values = m
             .metric_values
+            .in_order(&font.metrics)
             .iter()
             .enumerate()
             .map(|(i, v)| {
@@ -1437,8 +1445,8 @@ fn write_master(m: &Master, axes: &[Axis], metrics: &[String], version: u32) -> 
             .collect::<Result<_>>()?;
         e.push(("metricValues".into(), list(values)));
     }
-    design::push_values(&mut e, "stemValues", &m.stem_values)?;
-    design::push_values(&mut e, "numberValues", &m.number_values)?;
+    design::push_values(&mut e, "stemValues", &m.stem_values.in_order(&font.stems))?;
+    design::push_values(&mut e, "numberValues", &m.number_values.in_order(&font.numbers))?;
     design::push_guides(&mut e, &m.guides)?;
     push_master_info(&mut e, m, version);
     Ok(Value::Dict(finish(e, &m.extra)))

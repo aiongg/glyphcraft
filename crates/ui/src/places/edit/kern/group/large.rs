@@ -194,7 +194,7 @@ impl Page {
         let opener = button.show(ui, way.rect(at));
         if !none {
             let selected = self.glyphs.clone();
-            let glyphs = self.along(&cx.view, &selected);
+            let glyphs = self.along(&cx.view, &selected).glyphs;
             let now = self.shown().and_then(|name| all.of(self.side).groups.iter().position(|group| group.name == name));
             let to = self.groups.choose(ui, &opener, words.move_to.as_str(), cx, (glyphs.as_slice(), self.side, Some(now)));
             let stays = |to: &Pick| matches!((to, self.shown()), (Pick::Into(name), Some(shown)) if name == shown);

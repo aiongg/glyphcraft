@@ -31,6 +31,7 @@ pub mod info;
 pub mod kit;
 pub mod later;
 pub mod looks;
+pub mod make;
 pub mod marks;
 pub mod moved;
 pub mod proof;
@@ -61,7 +62,7 @@ use crate::app::{GlyphCraftApp, Msg, Preview, ViewMsg};
 use crate::shell::line_work::LinesNow;
 use edit::asked::{InUse, LineRow, Wish};
 use edit::checks::repairs::{Pressed, Repairs};
-use edit::kern::groups::Gone;
+use edit::kern::groups::Regrouped;
 use follow::{Made, Then};
 use shared::doc::Doc;
 use shared::ink::Ink;
@@ -232,6 +233,36 @@ pub trait Place {
     /// where the place has nothing of that kind, and Escape leaves it.
     fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let _ = cx;
+        false
+    }
+
+    /// Whether one glyph of a line shows alone; `None` where the place shows no lines of text now.
+    fn one_glyph(&self) -> Option<bool> {
+        None
+    }
+
+    /// Shows one glyph of the line in use alone, or the lines again. The error says why it did not.
+    fn show_one_glyph(&mut self, on: bool, cx: &mut PlaceCx<'_>) -> Result<(), &'static str> {
+        let _ = (on, cx);
+        Ok(())
+    }
+
+    /// Whether a glyph comes after (`next`) or before the held one in its line.
+    fn has_in_line(&self, next: bool) -> bool {
+        let _ = next;
+        false
+    }
+
+    /// Goes to that glyph. `false` when there is none.
+    fn step_in_line(&mut self, next: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (next, cx);
+        false
+    }
+
+    /// The base glyph `name` of a component of the held glyph is to be edited: it comes behind that in the line. `false` where
+    /// the place has no such line.
+    fn bring_behind(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (name, cx);
         false
     }
 
@@ -490,8 +521,9 @@ pub struct Question {
     pub tag: &'static str,
     pub command: CommandRef,
     pub then: Option<Then>,
-    /// The kerning pairs the command takes away: the window says so once it ran, in place of handing the reply to the place.
-    pub gone: Option<Gone>,
+    /// For glyphs that change their kerning group: the window says it once the command ran, in place of handing the reply to
+    /// the place.
+    pub regrouped: Option<Regrouped>,
 }
 
 /// What a place asks of the window.
@@ -617,19 +649,19 @@ impl PlaceCx<'_> {
         self.question(tag, command, Some(then), None);
     }
 
-    fn question(&mut self, tag: &'static str, command: CommandRef, then: Option<Then>, gone: Option<Gone>) {
+    fn question(&mut self, tag: &'static str, command: CommandRef, then: Option<Then>, regrouped: Option<Regrouped>) {
         self.end();
         let doc = self.view.doc.id;
-        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, doc, tag, command, then, gone }));
+        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, doc, tag, command, then, regrouped }));
     }
 
-    /// [`PlaceCx::edit`] for `command`, by which glyphs change their kerning group. The window says what is `gone` with it,
-    /// with a button that takes it back.
-    pub(in crate::places) fn edit_regroup(&mut self, command: CommandRef, gone: Option<Gone>) {
-        if gone.is_none() {
+    /// [`PlaceCx::edit`] for `command`, by which glyphs change their kerning group. The window says what is `regrouped`, with
+    /// a button that takes it back.
+    pub(in crate::places) fn edit_regroup(&mut self, command: CommandRef, regrouped: Option<Regrouped>) {
+        if regrouped.is_none() {
             return self.edit(command);
         }
-        self.question("", command, None, gone);
+        self.question("", command, None, regrouped);
     }
 
     /// Has faults repaired on a copy of the font beside the window. The frame puts the result in as one undo step, wherever

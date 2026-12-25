@@ -301,7 +301,7 @@ fn hint_from_ufo(v: &Value) -> Option<Hint> {
         && d.get("stem")?.as_num().is_some()
         && d.get("type")?.as_str().is_some()
         && d.get("name")?.as_str().is_some();
-    ok.then(|| Hint { family: Family::Ufo, value: v.without_spellings() })
+    ok.then(|| Hint::new(Family::Ufo, v.without_spellings()))
 }
 
 /// An annotation as glyphsLib's dictionary: `position` always, `type` and `width` (100 when the
@@ -347,6 +347,7 @@ fn annotation_from_ufo(v: &Value) -> Option<Annotation> {
         None => 0.0,
     };
     Some(Annotation {
+        id: Default::default(),
         kind: d.get("type").map(|t| t.as_str().map(str::to_string)).unwrap_or(Some(String::new()))?,
         x,
         y,
@@ -470,7 +471,7 @@ impl Glif<'_> {
     /// The file read had PostScript hints under [`HINTS`].
     fn had_stems(&self) -> bool {
         let items = self.kept().and_then(|d| d.get(HINTS)).and_then(Value::as_array).map(|a| a.items.as_slice()).unwrap_or_default();
-        items.iter().any(|v| is_ps(&Hint { family: Family::Ufo, value: v.clone() }))
+        items.iter().any(|v| is_ps(&Hint::new(Family::Ufo, v.clone())))
     }
 
     /// A key of the glyph goes to this file (glyphsLib writes it to every layer's).
@@ -882,12 +883,12 @@ pub(crate) fn read_warnings(font: &Font) -> Vec<String> {
     let glyphs = font.glyphs.iter().filter(|g| has_untyped_mapping(g)).count();
     if glyphs > 0 {
         out.push(format!(
-            "the colour layer mappings of some glyphs stay user data, so those glyphs have no colour palette layers: a mapping names a UFO layer that the glyph is not in, names one twice, names one other than `color.<index>`, or has an order that the glyph's stated layer order contradicts ({glyphs})"
+            "the color layer mappings of some glyphs stay user data, so those glyphs have no color palette layers: a mapping names a UFO layer that the glyph is not in, names one twice, names one other than `color.<index>`, or has an order that the glyph's stated layer order contradicts ({glyphs})"
         ));
     }
     if font.masters.iter().any(|m| m.user_data.get(COLOR_LAYER_MAPPING).is_some_and(maps_layers)) {
         out.push(
-            "the colour layer mapping in lib.plist, which some compilers use for every glyph without one of its own, stays user data: it gives no glyph colour palette layers"
+            "the color layer mapping in lib.plist, which some compilers use for every glyph without one of its own, stays user data: it gives no glyph color palette layers"
                 .to_string(),
         );
     }
@@ -1459,8 +1460,9 @@ mod tests {
             i.user_data.0.insert("Some Key", string("Some Value"));
             let l = a.layers.get_mut(0).unwrap();
             l.info.metrics_keys.right = Some("=20".into());
-            l.info.hints = vec![Hint { family: Family::Glyphs, value: v3("{horizontal = 1; origin = (0,0); target = (0,3); type = Stem;}") }];
+            l.info.hints = vec![Hint::new(Family::Glyphs, v3("{horizontal = 1; origin = (0,0); target = (0,3); type = Stem;}"))];
             l.info.annotations = vec![Annotation {
+                id: Default::default(),
                 kind: "Text".into(),
                 x: 250.5,
                 y: 646.0,
@@ -1653,14 +1655,14 @@ mod tests {
         let mut files = mapped_ufo([1, 0], true);
         files.insert("glyphs/A_.glif".into(), mapped_ufo([0, 1], true)["glyphs/A_.glif"].clone());
         let (font, warnings) = ufo::read_reporting(&files).unwrap();
-        assert!(warnings.iter().any(|w| w.starts_with("the colour layer mappings of some glyphs") && w.ends_with("(1)")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.starts_with("the color layer mappings of some glyphs") && w.ends_with("(1)")), "{warnings:?}");
         assert!(font.glyph("A").unwrap().layers.iter().all(|l| l.info.attrs.color_palette.is_none()));
         // The mapping for every glyph in `lib.plist`.
         let mut font = Font::new("Mapped");
         Arc::make_mut(&mut font.masters)[0].user_data.0.insert(COLOR_LAYER_MAPPING, array(vec![array(vec![string("color.1"), int(1)])]));
         let files = ufo::write(&font).unwrap();
         let (font, warnings) = ufo::read_reporting(&files).unwrap();
-        assert!(warnings.iter().any(|w| w.starts_with("the colour layer mapping in lib.plist")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.starts_with("the color layer mapping in lib.plist")), "{warnings:?}");
         assert_eq!(ufo::write(&font).unwrap(), files);
     }
 
@@ -1799,13 +1801,13 @@ mod tests {
 
     #[test]
     fn version_2_hints_become_glyphslib_dictionaries() {
-        let h = Hint { family: Family::Glyphs, value: v3("{horizontal = 1; origin = \"{0, 0}\"; target = \"{0, 3}\"; type = Stem;}") };
+        let h = Hint::new(Family::Glyphs, v3("{horizontal = 1; origin = \"{0, 0}\"; target = \"{0, 3}\"; type = Stem;}"));
         let (v, complete) = hint_to_ufo(&h).unwrap();
         assert!(complete);
         let d = v.as_dict().unwrap();
         assert_eq!(d.get("origin"), Some(&array(vec![int(0), int(0)])));
         assert_eq!(d.get("stem"), Some(&int(-2)));
-        let with_settings = Hint { family: Family::Glyphs, value: v3("{settings = {zone = 1;}; type = TTStem; origin = lsb;}") };
+        let with_settings = Hint::new(Family::Glyphs, v3("{settings = {zone = 1;}; type = TTStem; origin = lsb;}"));
         let (v, complete) = hint_to_ufo(&with_settings).unwrap();
         assert!(!complete, "settings have no place");
         assert_eq!(v.as_dict().unwrap().get("origin"), Some(&array(vec![string("lsb")])));

@@ -23,8 +23,10 @@
 //!   ([`MismatchKind::Attachment`]), the segments that meet at the host node are incompatible.
 //! - Lines join one group's layers in placed order; a layer that lacks the element gives its (0, 0). At most
 //!   [`MAX_LINES`] line pieces are made, and as many for the probe lines of selected nodes.
+//! - Nodes stand where the outline has them ([`Layer::resolved`]).
 //! - Nothing here fails: an unreadable path or component is left out of the shapes.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use glyphcraft_geom::{Affine, BezPath, PathSeg, Piece, Point, Segment, segments};
@@ -208,8 +210,9 @@ pub struct Link {
 /// current layer's shapes, node index).
 pub fn view(font: &Font, glyph: &Glyph, current: &Layer, points: &BTreeSet<(usize, usize)>) -> CompatView {
     let (placed, all_placed) = placement(font, glyph, current);
-    let layers: Vec<&Layer> =
-        placed.iter().filter_map(|p| glyph.layers.iter().find(|l| l.id == p.layer).or((p.layer == current.id).then_some(current))).collect();
+    let stored = placed.iter().filter_map(|p| glyph.layers.iter().find(|l| l.id == p.layer).or((p.layer == current.id).then_some(current)));
+    let resolved: Vec<Cow<Layer>> = stored.map(|l| l.resolved()).collect();
+    let layers: Vec<&Layer> = resolved.iter().map(|l| &**l).collect();
     if layers.len() != placed.len() {
         return CompatView::default();
     }
@@ -768,7 +771,7 @@ mod tests {
         {
             let mut n = f.glyph_mut("n").unwrap();
             for l in &mut n.layers {
-                l.shapes.insert(0, Shape::Raw(RawShape { family: Family::Ufo, value: Value::String("kept".into()) }));
+                l.shapes.insert(0, Shape::Raw(RawShape::new(Family::Ufo, Value::String("kept".into()))));
             }
             n.layers[1].info.hints.push(CornerHint::new("_corner.a", 2, 3).to_hint());
         }

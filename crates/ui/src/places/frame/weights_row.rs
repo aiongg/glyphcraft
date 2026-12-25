@@ -450,6 +450,7 @@ fn style_here(doc: &Doc, held: &Weight) -> Option<CommandRef> {
     // A drawing has its name and its number already.
     let name = match own {
         Some(name) => {
+            let name = names::of_drawing(font, &name);
             if steps.is_empty() {
                 steps.push(add::style(font, &name, place, class));
             }

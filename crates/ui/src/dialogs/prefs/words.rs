@@ -7,7 +7,7 @@ craft::ui::words! {
         /// The window's name on Windows and Linux.
         title_pc: "glyphcraftPrefs.titlePc" = "Preferences";
         find: "glyphcraftPrefs.find" = "Find setting";
-        nothing: "glyphcraftPrefs.nothing" = "No setting found.";
+        nothing: "glyphcraftPrefs.nothing" = "No matching settings";
         cancel: "glyphcraftPrefs.cancel" = "Cancel";
         ok: "glyphcraftPrefs.ok" = "OK";
         reset: "glyphcraftPrefs.reset" = "Reset";
@@ -86,7 +86,7 @@ craft::ui::words! {
         edit_as_text: "glyphcraftPrefs.editAsText" = "Edit as Text…";
         window: "glyphcraftPrefs.window" = "Window";
         new_window: "glyphcraftPrefs.newWindow" = "New window design";
-        new_window_help: "glyphcraftPrefs.newWindowHelp" = "Off, OK brings back the window with panels.";
+        new_window_help: "glyphcraftPrefs.newWindowHelp" = "To go back to the window with panels, turn this off and press OK.";
         mode: "glyphcraftPrefs.mode" = "Mode";
         contrast: "glyphcraftPrefs.contrast" = "Contrast";
         applies: "glyphcraftPrefs.applies" = "Applies to";

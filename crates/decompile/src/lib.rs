@@ -58,8 +58,8 @@ pub use gpos_kern::{LegacyPairs, MAX_CLASS_RECORDS, MAX_KERN_PAIRS, legacy_pairs
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
 use glyphcraft_model::{
-    Component, Family, Font, Glyph, GlyphTable, Layer, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Params, Path, Shape, Source,
-    SourceFormat, Transform, metric,
+    Component, Defs, Family, Font, Glyph, GlyphTable, Keyed, Layer, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Params, Path,
+    Shape, Source, SourceFormat, Transform, metric,
 };
 use skrifa::MetadataProvider;
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -335,6 +335,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
                         let t = comp.transform;
                         let m = [t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64(), x, y];
                         layer.shapes.push(Shape::Component(Component {
+                            id: Default::default(),
                             glyph: base.clone(),
                             transform: Transform::Matrix(m),
                             info: Default::default(),
@@ -363,7 +364,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     }
     if skipped_anchored > 0 {
         let why = if match_points { "whose points cannot be found" } else { "which vary with the outlines" };
-        warnings.push(format!("{skipped_anchored} components placed by point matching, {why}, were left out"));
+        warnings.push(format!("components placed by point matching, {why}, were left out ({skipped_anchored})"));
     }
 
     let family_name = english(font, &[StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME]).map(|s| clean_name(&s)).unwrap_or_default();
@@ -467,10 +468,16 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         version_major,
         version_minor,
         axes: Default::default(),
-        metrics: Arc::new(defs),
-        stems: Arc::default(),
-        numbers: Arc::default(),
-        masters: Arc::new(vec![Master { id: MASTER.into(), name: style, metric_values: values, params: master_params, ..Default::default() }]),
+        metrics: defs.into(),
+        stems: Defs::default(),
+        numbers: Defs::default(),
+        masters: Arc::new(vec![Master {
+            id: MASTER.into(),
+            name: style,
+            metric_values: Keyed::as_read(values),
+            params: master_params,
+            ..Default::default()
+        }]),
         instances: Arc::default(),
         glyphs: GlyphTable::from_glyphs(glyphs),
         info,

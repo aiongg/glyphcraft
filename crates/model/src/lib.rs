@@ -18,6 +18,7 @@ pub mod alternates;
 pub mod attach;
 pub mod axes;
 mod axis_list;
+mod by_master;
 pub mod cid;
 pub mod corner;
 mod corner_join;
@@ -27,6 +28,7 @@ mod extra;
 pub mod fc_keys;
 pub mod feature_text;
 mod features;
+mod fitted_marks;
 mod font;
 mod glyph;
 mod glyph_info;
@@ -40,6 +42,7 @@ mod info;
 mod kerning;
 mod layer_info;
 pub mod link;
+pub mod master_lists;
 pub mod node_width;
 mod noun;
 mod order;
@@ -59,6 +62,8 @@ pub mod signature;
 pub mod smart;
 pub mod smart_stuff;
 pub mod strike;
+pub mod super_smooth;
+pub mod super_smooth_entry;
 pub mod ufo_classes;
 pub mod ufo_instance;
 pub mod ufo_kept;
@@ -66,7 +71,7 @@ mod variation;
 pub mod windows_language;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
-pub use axis_list::{Axes, AxesMut};
+pub use axis_list::{Axes, AxesMut, Defs, DefsMut};
 pub use extra::{Extra, ExtraEntry, Family};
 pub use features::{Features, Group, Snippet};
 pub use font::{
@@ -80,7 +85,7 @@ pub use glyph_props::{GlyphProps, Prop, PropSource, data_props, glyph_props};
 pub use glyphcraft_glyphdata as glyphdata;
 pub use glyphcraft_plist as plist;
 pub use hoi::{DEFAULT_HOI_TIME, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming};
-pub use ids::{AxisId, Ids, StyleId};
+pub use ids::{AxisId, Before, Ids, Kept, MetricId, NodeId, NumberId, ShapeId, StemId, StyleId, guides_before, hints_before, master_guides_before};
 pub use info::{
     AS_WRITTEN, DEFAULT_LANGUAGE, HINT_LISTS, LANGUAGES, Localized, Param, Params, Properties, Property, PropertyValue, UserData, hint_list,
     language_id, param_flag,
@@ -93,7 +98,7 @@ pub use order::{
     keeps_alternates, place_by_sort_key, sort_key,
 };
 pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow, add_range_stops, drop_range_stops};
-pub use per_axis::{Missing, PerAxis};
+pub use per_axis::{Keyed, Missing, PerAxis};
 pub use props_cache::PropsCache;
 pub use rare::{Rare, RareDefault};
 pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs, with_renamed_references};

@@ -107,7 +107,8 @@ impl AuditServices for EngineServices {
 
     /// As the window and `spacing.listOutOfSyncMetrics` find them ([`crate::spacing_state`]).
     fn metrics_sync(&self, font: &Font, glyph: &Glyph) -> Vec<glyphcraft_spacing::Finding> {
-        glyphcraft_spacing::scan_glyph_with(font, Some(&super::metrics_keys::KeyInterp::default()), glyph)
+        let interp = super::metrics_keys::KeyInterp::default();
+        self.glyph_data().map(|data| glyphcraft_spacing::scan_glyph_with(font, &data, Some(&interp), glyph)).unwrap_or_default()
     }
 
     fn shape(&self, bytes: &[u8], request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
@@ -1237,14 +1238,14 @@ fn lerp_outline(a: &[glyphcraft_proof::Segment], b: &[glyphcraft_proof::Segment]
         .collect()
 }
 
-/// The positions, in font units, of the path nodes and spots a finding names on `layer`.
+/// The positions, in font units, of the path nodes, as the outline has them, and spots a finding names on `layer`.
 fn finding_points(layer: &Layer, location: &Value) -> Vec<[f64; 2]> {
     let mut out = Vec::new();
     for pair in location.get("points").and_then(Value::as_array).into_iter().flatten() {
         let index = |k: usize| pair.get(k).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
         let (Some(shape), Some(node)) = (index(0), index(1)) else { continue };
         if let Some(glyphcraft_model::Shape::Path(path)) = layer.shapes.get(shape)
-            && let Some(n) = path.nodes.get(node)
+            && let Some(n) = path.resolved().nodes.get(node)
         {
             out.push([n.x, n.y]);
         }

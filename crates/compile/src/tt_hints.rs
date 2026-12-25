@@ -673,7 +673,10 @@ fn hinting_with(
             continue;
         }
         let source_name = split.source(&g.name);
-        let Some(mut built) = source.glyph(source_name).and_then(|sg| sg.layer(&settings.master)) else { continue };
+        let Some(layer) = source.glyph(source_name).and_then(|sg| sg.layer(&settings.master)) else { continue };
+        // The nodes where the outline has them: `prepared` is made of it.
+        let resolved = layer.resolved();
+        let mut built: &Layer = &resolved;
         let decomposed;
         if auto.is_some() && split.contains(&g.name) {
             decomposed =

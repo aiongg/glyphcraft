@@ -60,7 +60,7 @@ craft::ui::words! {
         note: "glyphcraftLanguages.note" = "Glyphs, Marks and Export use these letters to tell what a font still lacks. What you change here holds for every font on this computer.";
         search: "glyphcraftLanguages.search" = "Search by name or code";
         languages: "glyphcraftLanguages.languages" = "Languages";
-        nothing: "glyphcraftLanguages.nothing" = "No language has this name. Add Language adds it.";
+        nothing: "glyphcraftLanguages.nothing" = "No matching languages";
         added: template "glyphcraftLanguages.added" = "{script}, added by you";
         changed: template "glyphcraftLanguages.changed" = "{script}, changed";
         more: template "glyphcraftLanguages.more" = "More Languages ({count})";

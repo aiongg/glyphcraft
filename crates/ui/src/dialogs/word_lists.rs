@@ -57,7 +57,7 @@ craft::ui::words! {
         restore_tip: "glyphcraftWordLists.restoreTip" = "The list as it came with GlyphCraft";
         name: "glyphcraftWordLists.name" = "Name";
         words: "glyphcraftWordLists.words" = "Words, with spaces between them";
-        gone: "glyphcraftWordLists.gone" = "This list is not offered. Bring Back offers it again.";
+        gone: "glyphcraftWordLists.gone" = "List hidden";
         /// `{count}`: how many of the typed words were not taken.
         left_out: template "glyphcraftWordLists.leftOut" = "Words left out: {count}. A word has at most {longest} characters, a list at most {most} words.";
     }

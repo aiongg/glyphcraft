@@ -140,7 +140,7 @@ const FIXED: &[Fixed] = &[
         path: "instances",
         resource: Resource::Instances,
         title: "Exports",
-        description: "The export entries of the active font in list order: type, name, whether active, weight and width class, axis positions, style linking and warnings.",
+        description: "The instances and variable font settings of the active font in list order: type, name, whether active, weight and width class, axis positions, style linking and warnings.",
     },
     Fixed {
         path: "glyphs",

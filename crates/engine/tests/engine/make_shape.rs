@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 
 const CORNER: &str = "cornerComponent.fromSelection";
 const CAP: &str = "capComponent.fromSelection";
+/// What a drawing would become.
+pub(super) const ASK: &str = "glyph.shapeFromSelection";
 
 /// The measures of a master: the width of a stem, and how far a serif reaches and how high it is.
 #[derive(Clone, Copy)]
@@ -354,6 +356,21 @@ fn hanging(s: &Session, glyph: &str, master: &str) -> Vec<(String, usize, bool)>
     out
 }
 
+/// What [`ASK`] answers, which changes nothing.
+pub(super) fn asked(s: &mut Session, p: Value) -> Value {
+    let before = snapshot(s);
+    let told = run(s, ASK, p.clone());
+    assert_eq!(snapshot(s), before, "{p}");
+    told
+}
+
+/// The reply of the command says what [`ASK`] had said.
+pub(super) fn as_told(told: &Value, reply: &Value, what: &str) {
+    for key in ["name", "created", "linked", "notLinked", "skipped"] {
+        assert_eq!(told[key], reply[key], "{what}: {key}");
+    }
+}
+
 /// Each drawing becomes the shape it should, is linked where it is equal, and the glyph looks as before.
 #[test]
 fn every_drawing_becomes_a_shape_and_the_glyph_stays_as_it_was() {
@@ -431,7 +448,12 @@ fn every_drawing_becomes_a_shape_and_the_glyph_stays_as_it_was() {
         let mut s = session(&[("l", *drawn)]);
         let (was, before) = (outlines(&s, "l"), snapshot(&s)["fonts"].clone());
         let steps = s.doc().unwrap().history.undo.len();
-        let r = s.execute(id, &json!({"glyph": "l", "points": points(nodes)})).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let told = asked(&mut s, json!({"glyph": "l", "points": points(nodes)}));
+        assert_eq!(told["command"], *id, "{what}");
+        let r = s.execute(id, &told["params"]).unwrap_or_else(|e| panic!("{what}: {e}"));
+        as_told(&told, &r, what);
+        let list = if *id == CORNER { "corners" } else { "caps" };
+        assert_eq!(r["selection"][list], json!([r[list][0]]), "{what}: the one that was drawn there");
         let name = if *id == CORNER { "_corner.l" } else { "_cap.l" };
         assert_eq!(
             (&r["name"], &r["created"], &r["linked"], &r["layers"]),
@@ -511,6 +533,29 @@ fn what_is_no_corner_or_end_is_refused() {
     ] {
         let e = run_err(&mut s, CORNER, p.clone());
         assert!(e.contains(why), "{p}: {e}");
+    }
+}
+
+/// Asking is refused where the command would refuse, with its reason, and where the selection is for none of them.
+#[test]
+fn asking_is_refused_as_the_command_is() {
+    let mut s = session(&[("l", foot), ("bent", bent), ("_corner.x", foot)]);
+    let serif = points(&[6, 7, 0]);
+    for (p, id) in [
+        (json!({"glyph": "bent", "points": serif}), CORNER),
+        (json!({"glyph": "l", "points": points(&[4, 5])}), CAP),
+        (json!({"glyph": "l", "points": points(&[5])}), CORNER),
+        (json!({"glyph": "l", "points": points(&[6, 0])}), CORNER),
+        (json!({"glyph": "_corner.x", "points": serif}), CORNER),
+    ] {
+        let reason = |e: String| e.split_once(": ").map_or(e.clone(), |(_, why)| why.to_string());
+        let (asked, refused) = (run_err(&mut s, ASK, p.clone()), run_err(&mut s, id, p.clone()));
+        assert_eq!(reason(asked), reason(refused), "{p}");
+    }
+    let with_segment = json!({"glyph": "l", "shapes": [0], "segments": [[0, 1]]});
+    let on_back = json!({"glyph": "l", "points": serif, "side": "background"});
+    for p in [json!({"glyph": "l"}), json!({"glyph": "l", "points": serif, "shapes": [0]}), on_back, with_segment] {
+        run_err(&mut s, ASK, p);
     }
 }
 

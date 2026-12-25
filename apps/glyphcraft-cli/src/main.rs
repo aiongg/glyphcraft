@@ -40,7 +40,7 @@ glyphcraft-cli: GlyphCraft from the command line
 
 USAGE:
   glyphcraft-cli commands [PATTERN] [--cli [--json]]
-      Print the command catalogue as JSON (only commands whose id or label contains PATTERN).
+      Print the command catalog as JSON (only commands whose id or label contains PATTERN).
       --cli lists the subcommands instead, with the engine command each one runs.
 
   glyphcraft-cli run [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]...

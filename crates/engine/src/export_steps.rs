@@ -845,7 +845,7 @@ fn run_module(s: &mut crate::Session, master: &str, step: &ModuleStep, warnings:
                 continue;
             }
             let Some(layer) = glyph.layer(master) else { continue };
-            match module_filter::run_on_layer(&step.plugin, font, glyph, layer, &step.params) {
+            match module_filter::run_on_layer(&step.plugin, font, glyph, &layer.resolved(), &step.params) {
                 Ok((new, _log)) => changed.push((glyph.name.clone(), new)),
                 Err(e) => {
                     warnings.push(format!("the {} parameter \"{}\" was not used: on `{}`, {e}", step.param, step.text, glyph.name));

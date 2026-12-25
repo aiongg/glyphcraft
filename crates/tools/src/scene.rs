@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use glyphcraft_components::align::{AlignMode, Standing, aligned_components_with, standing};
 use glyphcraft_components::default_anchors::EMPTY_MARK;
-use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
+use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
 use glyphcraft_model::{Anchor, Annotation, Component, Font, Glyph, Guide, Layer, LayerSide, Node, Path, Shape, metric};
@@ -16,6 +16,8 @@ use crate::{MAX_COMPONENT_POINTS, SmartHandle, SmartSize};
 
 /// Points sampled along each curve of a component's outline for inside tests.
 const CURVE_SAMPLES: usize = 8;
+/// The most a place may tilt a level line, in units of height per unit of length, for the line to count as level.
+const LEVEL: f64 = 1e-9;
 
 /// A component's outline, resolved by the caller, in the layer's coordinates.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +66,9 @@ pub struct Scene<'a> {
     pub hidden_global_guides: Vec<usize>,
     /// Horizontal metric lines (baseline, x-height, cap height, ascender, descender), in font units.
     pub metric_lines: Vec<f64>,
+    /// The glyph is open where a copy of it stands in another glyph ([`Scene::placed_by`]): the metric lines, the zones and
+    /// the global guides one sees are at their places in that one.
+    pub placed: bool,
     /// The glyph is locked: points can be selected but not moved.
     pub locked: bool,
     /// Path focus: when set, only these shapes can be hit and selected.
@@ -128,6 +133,7 @@ impl<'a> Scene<'a> {
             global_guides: &[],
             hidden_global_guides: Vec::new(),
             metric_lines: Vec::new(),
+            placed: false,
             locked: false,
             focus: None,
             background_shown: true,
@@ -209,7 +215,7 @@ impl<'a> Scene<'a> {
         let mut components = Vec::new();
         // Alignment reads the foreground layer; background components are not aligned.
         let modes: HashMap<usize, AlignMode> =
-            if side == LayerSide::Foreground { aligned_components_with(font, data, layer).into_iter().collect() } else { HashMap::new() };
+            if side == LayerSide::Foreground { aligned_components_with(font, data, &g.name, layer).into_iter().collect() } else { HashMap::new() };
         for (i, shape) in scene.layer.shapes.iter().enumerate() {
             let Shape::Component(c) = shape else { continue };
             let outline = font.component_outline(c, &layer.master).ok().filter(|o| !o.elements().is_empty());
@@ -241,6 +247,26 @@ impl<'a> Scene<'a> {
             scene.add_background_component(outline);
         }
         Some(scene)
+    }
+
+    /// This scene of a glyph that is open where a copy of it stands in another glyph. `by`: the glyph's units to the other's.
+    /// `hangs`: the anchors the place comes from. They are drawn, but the tools don't find them: moving one would move the
+    /// copy, and with it the ground under the pointer. The metric lines go to where they are in the glyph's own units, or
+    /// out where the place tilts them; the global guides, which belong to the other glyph, go out.
+    pub fn placed_by(mut self, by: Affine, hangs: &[String]) -> Self {
+        self.placed = true;
+        if self.layer.anchors.iter().any(|anchor| hangs.contains(&anchor.name)) {
+            self.layer.to_mut().anchors.retain(|anchor| !hangs.contains(&anchor.name));
+        }
+        let [_, tilt, _, stretch, _, up] = by.as_coeffs();
+        if tilt.abs() < LEVEL {
+            self.metric_lines.iter_mut().for_each(|y| *y = (*y - up) / stretch);
+            self.metric_lines.retain(|y| y.is_finite());
+        } else {
+            self.metric_lines.clear();
+        }
+        self.hidden_global_guides = (0..self.global_guides.len()).collect();
+        self
     }
 
     /// Whether new curves are quadratic: as the layer's own curves, else as the font's.
@@ -352,7 +378,7 @@ impl<'a> Scene<'a> {
         }
     }
 
-    /// The background's on-curve points (of paths and components) and anchors, or with
+    /// The background's on-curve points (of paths, where the outline has them, and components) and anchors, or with
     /// `on_curve` false its off-curve points: snap targets while the background shows.
     pub fn background_points(&self, on_curve: bool) -> impl Iterator<Item = Point> + '_ {
         let background = self.layer.info.background.as_ref();
@@ -360,7 +386,10 @@ impl<'a> Scene<'a> {
             Shape::Path(p) => Some(p),
             _ => None,
         });
-        let nodes = paths.flat_map(|p| p.nodes.iter()).filter(move |n| n.on_curve() == on_curve).map(Node::point);
+        let nodes = paths.flat_map(move |p| {
+            let wanted = p.nodes.iter().enumerate().filter(move |(_, n)| n.on_curve() == on_curve);
+            wanted.map(move |(i, n)| if n.is_super_smooth() { p.effective_place(i).unwrap_or(n.point()) } else { n.point() })
+        });
         let anchors = background.into_iter().filter(move |_| on_curve).flat_map(|b| &b.anchors).map(|a| Point::new(a.x, a.y));
         let components = if on_curve { &self.background_nodes } else { &self.background_handles };
         nodes.chain(anchors).chain(components.iter().copied())

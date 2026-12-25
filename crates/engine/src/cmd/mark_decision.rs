@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use glyphcraft_components::align::{Hold, Step, align_layer_cached, held_by};
+use glyphcraft_components::align::{Before, Hold, Step, align_layer_after, held_by};
 use glyphcraft_components::first_places::{Pairs, lacking_parts, placed_among, with_default_anchors};
 use glyphcraft_components::metrics::changed_glyphs;
 use glyphcraft_components::propagate::{BaseRead, base_read};
@@ -362,7 +362,7 @@ impl<'l> Decision<'l> {
         let start = self.look.font;
         for (old, new, d) in differing(was, now) {
             let is_new = draws_with_empty(result, new, empty);
-            let stood = || match align_layer_cached(start, was, old, &mut AnchorCache::new(self.look.data)) {
+            let stood = || match align_layer_after(&mut Before::new(start), start, was, old, &mut AnchorCache::new(self.look.data)) {
                 Ok(None) => true,
                 Ok(Some(aligned)) => difference(old, &aligned).is_none(),
                 Err(_) => false,

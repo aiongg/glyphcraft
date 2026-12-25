@@ -358,7 +358,7 @@ pub(crate) fn width_kept_notice(t: &Tongue, reply: &Value) -> Option<String> {
 }
 
 /// `A, B`, with at most [`MAX_NOTICE_NAMES`] names.
-fn listed(names: &[&str]) -> String {
+pub(crate) fn listed(names: &[&str]) -> String {
     let mut list = names.iter().take(MAX_NOTICE_NAMES).copied().collect::<Vec<_>>().join(", ");
     if names.len() > MAX_NOTICE_NAMES {
         list.push_str(", …");

@@ -86,6 +86,20 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "view.featureCodes"
+label = "Show Feature Codes"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{on?: bool (default: the other one)}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows every chip that switches a feature of a text with the feature's code of four letters instead of its short name, in Properties and in Proof at once, and keeps the choice in the setting appearance.featureCodes. A chip's element id and accessible name stay the same. The menu of either panel and the right click of a chip call it Show Codes."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
 id = "view.splitWindow"
 label = "Split Window"
 menu = ["View"]
@@ -95,6 +109,48 @@ params = "{on?: bool, place?: string}"
 area = "ui-chrome"
 milestone = "M5"
 summary = "Shows a second place beside the one that shows, or takes it away, with a check mark while it shows. It starts with Glyphs, or with Edit beside Glyphs; the list in its head changes it. A place other than Edit follows the glyph and the weight of the first until its chain is opened. While all panes are hidden it comes back without them, but with the panels of Edit where Edit stands first. Greyed out while no font is open. The window with panels has no such row."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.oneGlyph"
+label = "One Glyph"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{on?: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows the held glyph of a line alone in Edit, or the lines again, with a check mark while it does. The other glyphs, the lines and their labels are hidden; height lines and alignment zones go over the whole width, and a row at the top has the glyphs of the line. A double click on a glyph does it too, and one beside the glyph, or Escape, leads back to the lines at the zoom and place they had. With nothing held it is the first glyph of the line in use. Text, Spacing and Kerning lead back to the lines. Greyed out outside Edit."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.previousGlyphInLine"
+label = "Previous Glyph in Line"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Goes to the glyph before the held one in its line in Edit, spaces left out, among the lines and with one glyph alone. Option with the arrow that points there does the same, except with Text; with one glyph alone and nothing selected in it the arrow does it by itself. It stops at the start of the line."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.nextGlyphInLine"
+label = "Next Glyph in Line"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Goes to the glyph after the held one in its line in Edit, as Previous Glyph in Line does to the one before. It stops at the end of the line."
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true

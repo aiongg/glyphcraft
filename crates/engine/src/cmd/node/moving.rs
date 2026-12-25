@@ -411,7 +411,7 @@ fn held_components(font: &Font, data: &GlyphData, t: &Targets, r: &ResolvedTarge
     let mut out = BTreeMap::new();
     // Read once: each look at the alignment reads the whole layer.
     let aligned: BTreeMap<usize, AlignMode> = if t.side == LayerSide::Foreground && !t.shapes.is_empty() {
-        aligned_components(font, data, r.layer).into_iter().collect()
+        aligned_components(font, data, r.glyph, r.layer).into_iter().collect()
     } else {
         BTreeMap::new()
     };
@@ -718,7 +718,7 @@ fn duplicate_in(parts: &mut LayerPartsMut, t: &Targets, points: &BTreeMap<usize,
             hosts.push(Host { from: s, to: first + new_shapes.len(), part: None });
             new_shapes.push(Shape::Path(whole));
         } else {
-            for (copy, nodes) in super::ops::selected_segments(path, set) {
+            for (copy, nodes) in super::ops::selected_segments(path, set, step) {
                 let part = nodes.map(|nodes| (path.closed, path.nodes.len(), nodes));
                 hosts.push(Host { from: s, to: first + new_shapes.len(), part });
                 new_shapes.push(Shape::Path(copy));

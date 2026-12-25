@@ -719,6 +719,7 @@ pub fn show(ui: &mut Ui, app: &mut GlyphCraftApp) {
         parts: Parts { models, space_preview, bitmap_canvas, sent },
         canvas: canvas::CanvasProps {
             view: &mut view.canvas,
+            placed: None,
             model: &models.canvas,
             tokens: &models.canvas_tokens,
             display,

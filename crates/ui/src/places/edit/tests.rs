@@ -106,7 +106,7 @@ fn opened(session: Session, at: serde_json::Value) -> TestApp {
 }
 
 /// How many texts have a label on the canvas, the offered one among them.
-fn labels(t: &mut TestApp) -> usize {
+pub(super) fn labels(t: &mut TestApp) -> usize {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     all["elements"].as_array().unwrap().iter().filter(|e| e["label"].as_str().is_some_and(|name| name.starts_with("Move Line"))).count()
 }

@@ -38,7 +38,7 @@ craft::ui::words! {
         compared: template "glyphcraftTables.compared" = "Compared with {file}";
         same: template "glyphcraftTables.same" = "Same as {file}";
         /// Under the last of the fields that show.
-        left_out: template "glyphcraftTables.leftOut" = "Some records are left out; the viewer holds up to {n}";
+        left_out: template "glyphcraftTables.leftOut" = "Only the first {n} records";
     }
 }
 

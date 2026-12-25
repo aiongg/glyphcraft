@@ -43,7 +43,6 @@ craft::ui::words! {
         now: "glyphcraftPlaceStart.now" = "Open now";
         not_saved: "glyphcraftPlaceStart.notSaved" = "Not saved yet";
         none: "glyphcraftPlaceStart.none" = "No fonts yet";
-        none_note: "glyphcraftPlaceStart.noneNote" = "Fonts you open or save are listed here.";
     }
 }
 
@@ -253,8 +252,7 @@ impl Start {
         self.faces.keep(cx.old_window(), ui.ctx(), &wanted);
         if fonts.is_empty() {
             let at = rect.center() - vec2(0.0, gap::XL);
-            let title = say(ui, at, Align2::CENTER_CENTER, words.none.as_str(), bold(size::TITLE), look.text);
-            say(ui, title.center_bottom() + vec2(0.0, gap::M), Align2::CENTER_TOP, words.none_note.as_str(), font(size::TEXT), look.quiet);
+            say(ui, at, Align2::CENTER_CENTER, words.none.as_str(), bold(size::TITLE), look.text);
             return;
         }
         let sample = if self.sample.trim().is_empty() { "" } else { self.sample.as_str() };

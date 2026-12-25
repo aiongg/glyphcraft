@@ -97,9 +97,9 @@ mod tests {
         let info = Arc::make_mut(&mut f.info);
         info.properties.set("designers", "Ada", true);
         info.properties.set("descriptions", "{{{familyName}}} by {{{designer}}}", true);
-        Arc::make_mut(&mut f.numbers).push(NumberDef { name: "gap".into(), ..Default::default() });
+        f.numbers.edit().push(NumberDef { name: "gap".into(), ..Default::default() });
         if let Some(m) = Arc::make_mut(&mut f.masters).first_mut() {
-            m.number_values = vec![40.0];
+            m.number_values = glyphcraft_model::Keyed::as_read(vec![40.0]);
         }
         if let Ok(mut g) = f.glyph_mut("H")
             && let Some(l) = g.layer_mut("m01")

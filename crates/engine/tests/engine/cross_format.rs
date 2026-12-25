@@ -77,7 +77,7 @@ fn compare(what: &str, before: &(Properties, Params), after: &(Properties, Param
 /// A master's alignment zones as glyphsLib lists them: the overshoot of every metric except the
 /// italic angle, and the master's other zones, in ascending order.
 fn zones(font: &Font, m: &Master) -> Vec<(f64, f64)> {
-    let overshoots = font.metrics.iter().zip(&m.metric_values).filter(|(d, v)| d.kind != metric::ITALIC_ANGLE && v.over != 0.0);
+    let overshoots = font.metrics.with(&m.metric_values).filter(|(d, v)| d.kind != metric::ITALIC_ANGLE && v.over != 0.0);
     let mut z: Vec<(f64, f64)> = overshoots.map(|(_, v)| (v.pos, v.over)).chain(m.zones.iter().map(|z| (z.pos, z.size))).collect();
     z.sort_by(|a, b| a.partial_cmp(b).unwrap());
     z
@@ -85,7 +85,7 @@ fn zones(font: &Font, m: &Master) -> Vec<(f64, f64)> {
 
 /// A master's horizontal and vertical stem widths.
 fn stems(font: &Font, m: &Master) -> (Vec<f64>, Vec<f64>) {
-    let of = |h: bool| font.stems.iter().zip(&m.stem_values).filter(|(d, _)| d.horizontal == h).map(|(_, v)| *v).collect();
+    let of = |h: bool| font.stems.with(&m.stem_values).filter(|(d, _)| d.horizontal == h).map(|(_, v)| *v).collect();
     (of(true), of(false))
 }
 
@@ -618,7 +618,7 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
                 }
             }
             if (l.info.color, l.info.visible) != (x.info.color, x.info.visible) {
-                diffs.push(format!("the layers' colours and visibility: {at}"));
+                diffs.push(format!("the layers' colors and visibility: {at}"));
             }
         }
         if positions.windows(2).any(|w| matches!(w, [a, b] if a > b)) {
@@ -990,7 +990,7 @@ fn font_information_survives_a_designspace() {
          {noted} with glyph notes, {coloured} with glyph colors, {produced} with production names"
     );
     assert!(zoned > 0 && stemmed > 0 && instanced > 0 && mapped > 0, "the corpus exercises zones, stems, instances and axis maps");
-    assert!(noted > 0 && coloured > 0 && produced > 0, "the corpus exercises glyph notes, colours and production names");
+    assert!(noted > 0 && coloured > 0 && produced > 0, "the corpus exercises glyph notes, colors and production names");
     eprintln!("{layered} with other layers in a UFO, {backgrounds} with backgrounds, {layer_guides} with layer guides, {images} with images");
     assert!(layered > 0 && backgrounds > 0 && layer_guides > 0 && images > 0, "the corpus exercises layers, backgrounds, layer guides and images");
     eprintln!("{kerned} with kerning, {grouped} with kerning groups, {featured} with prefixes and features, {labelled} with feature labels");

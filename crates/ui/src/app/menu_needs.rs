@@ -7,6 +7,7 @@ use glyphcraft_engine::color::palette;
 use super::GlyphCraftApp;
 use crate::places::doors;
 use crate::places::edit::layers::Peek;
+use crate::places::make;
 
 /// The commands [`missing`] has a rule for.
 pub const NEEDS: &[&str] = &[
@@ -23,6 +24,10 @@ pub const NEEDS: &[&str] = &[
     "view.rightPane",
     "view.resetWindow",
     crate::places::commands::SPLIT,
+    make::MAKE,
+    crate::places::commands::ONE_GLYPH,
+    crate::places::commands::PREVIOUS,
+    crate::places::commands::NEXT,
     doors::ADD,
     doors::REPLACE,
     Peek::Similar.command(),
@@ -46,6 +51,11 @@ pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
             "view.leftPane" => need(!places.has_pane(true), "nothing stands at the left here"),
             "view.rightPane" => need(!places.has_pane(false), "nothing stands at the right here"),
             crate::places::commands::SPLIT => need(places.doc.is_none(), "open a font first"),
+            make::MAKE => make::lacks(app),
+            crate::places::commands::ONE_GLYPH => need(places.one_glyph().is_none(), "go to Edit first"),
+            crate::places::commands::PREVIOUS | crate::places::commands::NEXT if places.one_glyph().is_none() => need(true, "go to Edit first"),
+            crate::places::commands::PREVIOUS => need(!places.has_in_line(false), "no glyph comes before it in the line"),
+            crate::places::commands::NEXT => need(!places.has_in_line(true), "no glyph comes after it in the line"),
             doors::ADD | doors::REPLACE => doors::lacks(app, id),
             _ => None,
         };

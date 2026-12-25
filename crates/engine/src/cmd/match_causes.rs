@@ -305,7 +305,7 @@ fn counter_clockwise(path: &Path) -> Option<bool> {
 /// match the others node by node.
 fn broken(font: &Font, data: &GlyphData, glyph: &Glyph, group: &[&Layer]) -> Vec<(Kind, Value)> {
     let Some((lead, others)) = group.split_first() else { return Vec::new() };
-    let (of_lead, slots, _) = layer_contours(lead);
+    let (of_lead, slots, _) = layer_contours(&lead.resolved());
     if of_lead.is_empty() {
         return Vec::new();
     }
@@ -329,7 +329,7 @@ fn broken(font: &Font, data: &GlyphData, glyph: &Glyph, group: &[&Layer]) -> Vec
         }
         (Kind::Broken, value)
     };
-    let others: Vec<(&Layer, Vec<Contour>)> = others.iter().map(|layer| (*layer, layer_contours(layer).0)).collect();
+    let others: Vec<(&Layer, Vec<Contour>)> = others.iter().map(|layer| (*layer, layer_contours(&layer.resolved()).0)).collect();
     // What the first has against every other one is its own.
     let own: Vec<_> = others.iter().map_while(|(layer, drawn)| Some((*layer, flaw(drawn, &of_lead)?))).collect();
     if let Some((against, what)) = own.first().filter(|_| own.len() == others.len()) {
@@ -596,7 +596,7 @@ fn repair(font: &Font, data: &GlyphData, glyph: &Glyph, kind: Kind, layer: &Laye
             let (own, others) = (parts(layer), parts(against));
             let one = lacks(&own, &others).filter(|_| own.len() + 1 == others.len() && lacks(&others, &own).is_none())?;
             // Only a component that is put into its place by itself comes to stand where it belongs.
-            let aligned = align::aligned_components(font, data, against);
+            let aligned = align::aligned_components(font, data, glyph, against);
             let is = |i: &usize| matches!(against.shapes.get(*i), Some(Shape::Component(c)) if c.glyph == one);
             aligned
                 .iter()

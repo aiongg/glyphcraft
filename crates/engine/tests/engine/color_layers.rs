@@ -64,7 +64,7 @@ fn layer_convert_commands_set_one_kind_take_the_master_width_and_refuse_master_l
     assert_eq!((r["kind"].as_str(), r["label"].as_str(), r["index"].as_u64()), (Some("palette"), Some("Color 0"), Some(0)));
     let l = layer(&s, "A", "x1");
     assert_eq!(l.info.attrs.color_palette, Some(PaletteEntry::Index(0)));
-    assert_eq!(l.width, 600.0, "a colour layer takes its master layer's width");
+    assert_eq!(l.width, 600.0, "a color layer takes its master layer's width");
 
     // Each conversion replaces the kind before it: one colour attribute at a time.
     let r = run(&mut s, "layer.convertToColor", json!({"glyph": "A", "layer": "x1"}));
@@ -204,7 +204,7 @@ fn layer_list_color_layers_reports_kinds_in_paint_order_with_their_files() {
 
     let r = run(&mut s, "layer.listColorLayers", json!({}));
     let glyphs: Vec<&str> = r["glyphs"].as_array().unwrap().iter().map(|g| g["glyph"].as_str().unwrap()).collect();
-    assert_eq!(glyphs, ["A", "E"], "every glyph with a colour layer, nothing else");
+    assert_eq!(glyphs, ["A", "E"], "every glyph with a color layer, nothing else");
     let a = &r["glyphs"][0]["layers"];
     assert_eq!(a[0]["layer"], "x1", "file order: the first layer is painted at the bottom");
     assert_eq!(
@@ -231,10 +231,10 @@ fn color_layers_follow_the_master_width_in_the_same_undo_step() {
     run(&mut s, "spacing.setWidth", json!({"glyphs": ["A", "E"], "value": 720}));
     assert_eq!((layer(&s, "A", "x1").width, layer(&s, "A", "x2").width), (720.0, 720.0));
     assert_eq!(layer(&s, "E", "x1").width, 720.0);
-    assert_eq!(layer(&s, "E", "x2").width, 480.0, "a layer that is not a colour layer keeps its own width");
+    assert_eq!(layer(&s, "E", "x2").width, 480.0, "a layer that is not a color layer keeps its own width");
 
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(font(&s), before, "one undo step takes back the master and its colour layers");
+    assert_eq!(font(&s), before, "one undo step takes back the master and its color layers");
 
     // A width set on a colour layer alone is not pulled back while the master stays.
     run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "layer": "x1", "value": 500}));

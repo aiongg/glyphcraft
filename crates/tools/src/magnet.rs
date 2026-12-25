@@ -64,10 +64,11 @@ pub fn guide_at(cx: &Context<'_>, pos: Point) -> Option<GuideHit> {
 }
 
 /// The metric line or zone edge of the edited master nearest to `pos` within the hit tolerance,
-/// a line before a zone on a tie. A master layer's foreground only.
+/// a line before a zone on a tie. A master layer's foreground only, and none while the glyph is open inside another one,
+/// whose lines are the ones that show.
 fn line_at(cx: &Context<'_>, pos: Point) -> Option<(MetricLine, Point)> {
     let scene = cx.scene;
-    if scene.side != LayerSide::Foreground || !scene.layer.is_master_layer() {
+    if scene.placed || scene.side != LayerSide::Foreground || !scene.layer.is_master_layer() {
         return None;
     }
     let font = scene.font()?;

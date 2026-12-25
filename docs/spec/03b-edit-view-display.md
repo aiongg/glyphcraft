@@ -48,7 +48,9 @@ selected: base glyph name, X/Y offset, horizontal and vertical scale in percent,
 right, rotation counterclockwise. Commands: `component.setTransform`,
 `component.setBaseGlyph` (name click opens `infoBox.componentGlyphPicker`),
 `component.editBaseGlyph` (arrow button: insert the base glyph left of the current glyph in the
-tab text and start editing it). Offset edits do nothing while the component is auto-aligned.
+tab text and start editing it; our difference from the reference app: in Edit of the window with
+places an accent or a part with no place in text opens where the component stands,
+`09-reusing-shapes.md` §3.4). Offset edits do nothing while the component is auto-aligned.
 
 **Other contents.** Image selected: see Images. Guide selected: name and a measurement toggle
 (`guide.toggleMeasurement`). Annotation tool active: the annotation palette.
@@ -118,7 +120,7 @@ switches are not stored in the font or the settings. The metrics beam's height b
 
 What follows them when a parameter is left out:
 
-- `layer.display`: `nodeMarks` (Show Nodes, on the background In Background), `extraNodes`, `metrics`, and
+- `layer.display`: `nodeMarks` (Show Nodes, on the background In Background) with the places where the outline passes super-smooth nodes (`superSmooth: [{node, place}]`), `extraNodes`, `metrics`, and
   `fillPreview` together with the active `tool`.
 - `layer.displayAids`: `aids` and `beamY`.
 - `editView.layout`: `groupMembers` and `measurement`; `editView.pointer`: `measurementLine`.
@@ -132,8 +134,9 @@ on.
 | Command | Shortcut | Shows |
 |---|---|---|
 | `view.showNodes` (submenu: `view.showNodesInForeground`, `view.showNodesInBackground`, `view.showExtraNodes`) | | on- and off-curve points, per side, and Extra Nodes |
-| `view.showMetrics` | | vertical and horizontal metric lines and alignment zones |
+| `view.showMetrics` | | vertical and horizontal metric lines |
 | `view.showMetricsNames` | | labels on the metric lines |
+| `view.showAlignmentZones` | | the bands of the alignment zones in Edit, on by default |
 | `view.showHints` | | PostScript hints only |
 | `view.showAnchors` | | anchors of the current glyph |
 | `view.showInfo` | Cmd+Shift+I | Info box and the Palette's contextual controls |

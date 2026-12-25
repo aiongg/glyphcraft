@@ -35,8 +35,8 @@ craft::ui::words! {
         cancel: "glyphcraftNewGlyph.cancel" = "Cancel";
         digit: "glyphcraftNewGlyph.digit" = "Name can’t begin with a digit";
         sign: template "glyphcraftNewGlyph.sign" = "Name can’t contain “{sign}”";
-        long: "glyphcraftNewGlyph.long" = "Name is too long";
-        no_code: "glyphcraftNewGlyph.noCode" = "No character has this Unicode value";
+        long: "glyphcraftNewGlyph.long" = "Name too long";
+        no_code: "glyphcraftNewGlyph.noCode" = "Unknown Unicode value";
     }
 }
 

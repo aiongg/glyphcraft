@@ -15,9 +15,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use glyphcraft_components::align::{align_layer_cached, aligned_components};
+use glyphcraft_components::align::{align_layer_cached, aligned_components, derives_width};
 use glyphcraft_components::{AnchorCache, ComponentsError};
-use glyphcraft_model::aligned_row::derives_width;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Array, Str, Value};
 use glyphcraft_model::{Alignment, Family, Font, Glyph, Layer, Shape, SourceFormat, is_ufo_family};
@@ -101,7 +100,7 @@ fn worked_out(font: &Font, glyph: &Glyph, layer: &Layer, stated: bool, cache: &m
         return None;
     }
     // A letter that a component placed by hand keeps out of the row would come into it, and give the layer its width.
-    let aligned: BTreeMap<usize, _> = aligned_components(font, cache.data(), layer).into_iter().collect();
+    let aligned: BTreeMap<usize, _> = aligned_components(font, cache.data(), glyph, layer).into_iter().collect();
     let level: Limits = usual.iter().filter(|i| aligned.contains_key(i)).map(|&i| (i, Alignment::Horizontal)).collect();
     let free: Limits = usual.iter().map(|&i| (i, Alignment::Disabled)).collect();
     let mut keeps = |limits: &[(usize, Alignment)]| {
@@ -250,7 +249,7 @@ pub(crate) fn stays(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer)
     worked_out(font, glyph, layer, true, &mut AnchorCache::new(data)).is_some_and(|limits| {
         let mut copy = layer.clone();
         limit(&mut copy, &limits);
-        !derives_width(font, &copy)
+        !derives_width(font, data, glyph, &copy)
     })
 }
 

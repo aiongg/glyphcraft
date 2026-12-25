@@ -268,7 +268,7 @@ pub(super) fn modules(dir: &Path) -> Vec<Row> {
             let name = crate::places::weights::names::suggest(&doc.font, 400.0);
             let command = CommandRef::with_params("font.instance.add", json!({"styleName": name}));
             let doc = doc.id;
-            send(t, Msg::Ask(Question { slot: Id::NULL, place: "weights", doc, tag: "", command, then: None, gone: None }));
+            send(t, Msg::Ask(Question { slot: Id::NULL, place: "weights", doc, tag: "", command, then: None, regrouped: None }));
         }),
         row("PasteConflict", |t| {
             t.app.view.kerning.question =
