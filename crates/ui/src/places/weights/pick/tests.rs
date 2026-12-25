@@ -15,6 +15,7 @@ use super::super::lists::{Pick, Tab, Turn};
 use super::super::{Mode, Show, Weights, WeightsWords};
 use super::same_place;
 use crate::app::Msg;
+use crate::places::follow::{Made, Then};
 use crate::places::frame::arrange::Beside;
 use crate::places::properties::Thing;
 use crate::places::shared::doc::Doc;
@@ -66,6 +67,9 @@ impl Place for Shown {
     }
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         self.0.borrow_mut().answer(tag, out, cx);
+    }
+    fn follow(&mut self, then: Then, made: &Made, reply: &Value, cx: &mut PlaceCx<'_>) {
+        self.0.borrow_mut().follow(then, made, reply, cx);
     }
     fn returns(&self) -> bool {
         true

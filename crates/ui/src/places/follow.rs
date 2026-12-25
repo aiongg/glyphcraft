@@ -95,3 +95,6 @@ fn style(command: &CommandRef, reply: &Value, n: usize) -> Option<usize> {
     }
     Some(at)
 }
+
+#[cfg(test)]
+mod tests;

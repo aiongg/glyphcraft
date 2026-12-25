@@ -122,6 +122,7 @@ one comes back to the window.
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
 | `answer` | the reply to a command you gave to `cx.ask` |
+| `follow` | what was to follow a command you gave to `cx.run_then`, with what the command made |
 | `save`, `restore` | how this place looks: the page, the tool, sizes, folds. The arrangement of the window and every named workspace keep it |
 | `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
 | `notes`, `noted` | what the place noted about a font by itself, such as the kerning pairs one checked, and what a font took |
@@ -141,9 +142,11 @@ one comes back to the window.
 - **Ask for a file through `cx.pick` or `cx.pick_for`**, never the host's file service. The path then goes to the font
   that showed when you asked, and to none once that one was closed.
 - **Change through commands.** `cx.run(id, params)` or `cx.edit(command)` is one undo step, made after the pass.
-  `cx.ask(tag, id, params)` does the same and brings the reply or the refusal to your `answer`. `cx.fire(command)` acts
-  as a menu does: on the letter and weight one holds, with the command's dialog if it has one. The window shows every
-  refusal by itself, until one presses it.
+  `cx.ask(tag, id, params)` does the same and brings the reply or the refusal to your `answer`. `cx.run_then(tag,
+  command, then)` also takes what is to follow, such as selecting what the command adds (`follow.rs`): it comes to your
+  `follow` with the reply, or never, so keep no wish of your own for a later pass. `cx.fire(command)` acts as a menu
+  does: on the letter and weight one holds, with the command's dialog if it has one. The window shows every refusal by
+  itself, until one presses it.
 - **A repair that takes long** is `cx.repair(pressed)`: calls of `audit.fix`, made on a copy of the font on a thread of its
   own. The frame puts the result in as one undo step, wherever one is by then and also behind another font. When the font
   changed meanwhile, nothing is taken and the window says so.
