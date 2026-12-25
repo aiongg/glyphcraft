@@ -12,6 +12,7 @@ use egui::{Color32, LayerId, Painter, Pos2, Rect, Shape};
 use glyphcraft_engine::Session;
 use glyphcraft_spacing::kerning::GroupSide;
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::paint::{behind_shapes, cursor_shapes, glyph_shapes};
@@ -73,10 +74,10 @@ fn text_commands_edit_the_text_and_the_shown_glyph_follows_the_cursor() {
     shell(&mut app, "editView.setText", json!({"text": "AV/a"}));
     let t = get(&app);
     assert_eq!((t["items"].clone(), t["cursor"].clone(), t["current"].clone()), (json!(["A", "V", "a"]), json!(3), json!("a")));
-    assert_eq!(app.view.glyph.as_deref(), Some("a"), "the glyph before the cursor at the end of the text is edited");
+    assert_eq!(app.view.tab().glyph.as_deref(), Some("a"), "the glyph before the cursor at the end of the text is edited");
 
     shell(&mut app, "editView.insertText", json!({"glyphs": ["B"], "at": 1}));
-    assert_eq!((items(&app), get(&app)["cursor"].clone(), app.view.glyph.clone()), (json!(["A", "B", "V", "a"]), json!(2), Some("V".into())));
+    assert_eq!((items(&app), get(&app)["cursor"].clone(), app.view.tab().glyph.clone()), (json!(["A", "B", "V", "a"]), json!(2), Some("V".into())));
     shell(&mut app, "editView.insertText", json!({"chars": "xy", "replace": [0, 2]}));
     assert_eq!(items(&app), json!(["x", "y", "V", "a"]));
     shell(&mut app, "editView.setCursor", json!({"index": 1, "selectionLength": 2}));
@@ -176,7 +177,7 @@ fn the_text_tool_types_deletes_moves_the_cursor_and_escape_leaves_text_mode() {
     assert_eq!(items(&app), json!(["H", "o"]));
     key(&mut app, Key::Left, Modifiers::NONE);
     key(&mut app, Key::Left, Modifiers::NONE);
-    assert_eq!((get(&app)["cursor"].clone(), app.view.glyph.as_deref()), (json!(0), Some("H")));
+    assert_eq!((get(&app)["cursor"].clone(), app.view.tab().glyph.as_deref()), (json!(0), Some("H")));
     key(&mut app, Key::End, Modifiers::NONE);
     assert_eq!(items(&app), json!(["I", "o"]), "End: the next glyph in the font's order in place of the current one");
     key(&mut app, Key::Char('a'), Modifiers { cmd: true, ..Modifiers::NONE });
@@ -312,7 +313,7 @@ fn clicks_place_the_cursor_drags_select_and_a_double_click_edits() {
     assert_eq!(get(&app)["selection"], json!([0, 1]), "Shift keeps the far end of the selection");
 
     pointer(&mut app, PointerKind::DoubleClick, 650.0, 100.0, Modifiers::NONE);
-    assert_eq!((app.view.tool, app.view.glyph.as_deref()), ("select", Some("V")), "a double-click edits the glyph");
+    assert_eq!((app.view.tool, app.view.tab().glyph.as_deref()), ("select", Some("V")), "a double-click edits the glyph");
     assert!(app.models.text.shown && !app.models.text.text_mode);
 }
 
@@ -329,7 +330,7 @@ fn painted(app: &GlyphCraftApp, layer: fn(&PaintCx<'_>) -> Vec<Shape>) -> Vec<Sh
         model: &app.models.canvas,
         tokens: &app.models.canvas_tokens,
         display: super::display(&app.view),
-        edit_background: app.view.edit_background,
+        edit_background: app.view.edits_background(),
         words: &words,
         tools: &app.tools.view,
         text: &app.models.text,
@@ -424,7 +425,7 @@ fn show_pair_in_edit_view_replaces_the_pair_at_the_current_glyph() {
     shell(&mut app, "kerning.showPairInEditView", json!({"left": "@T", "right": "@o"}));
     assert_eq!((items(&app), get(&app)["cursor"].clone()), (json!(["F", "c", "A"]), json!(1)), "groups show their first member");
     shell(&mut app, "kerning.showPairInEditView", json!({"left": "T", "right": "o"}));
-    assert_eq!((items(&app), app.view.glyph.as_deref()), (json!(["T", "o", "A"]), Some("o")));
+    assert_eq!((items(&app), app.view.tab().glyph.as_deref()), (json!(["T", "o", "A"]), Some("o")));
     assert!(try_shell(&mut app, "kerning.showPairInEditView", json!({"left": "@none", "right": "o"})).is_err());
     assert_eq!(items(&app), json!(["T", "o", "A"]));
 
@@ -473,7 +474,7 @@ fn view_show_group_members_draws_the_facing_groups_of_the_edited_pair() {
     let layout = app.models.text.layout.clone().unwrap();
     let master = font.masters[0].id.clone();
     let shown: Vec<(String, usize, GroupSide, f64)> =
-        members_shown(&font, &app.view.text, &layout, &master).into_iter().map(|m| (m.glyph, m.item, m.side, m.x)).collect();
+        members_shown(&font, &app.view, &layout, &master).into_iter().map(|m| (m.glyph, m.item, m.side, m.x)).collect();
     let (t, o) = (&layout.placed[0], &layout.placed[1]);
     assert_eq!(
         shown,
@@ -489,13 +490,13 @@ fn view_show_group_members_draws_the_facing_groups_of_the_edited_pair() {
     // Right to left, o faces T with its right side, which has no group here.
     shell(&mut app, "editView.setWritingDirection", json!({"direction": "rtl"}));
     let layout = app.models.text.layout.clone().unwrap();
-    let names: Vec<String> = members_shown(&font, &app.view.text, &layout, &master).into_iter().map(|m| m.glyph).collect();
+    let names: Vec<String> = members_shown(&font, &app.view, &layout, &master).into_iter().map(|m| m.glyph).collect();
     assert!(names.is_empty(), "{names:?}");
     // The first glyph of a line has nothing before it.
     shell(&mut app, "editView.setWritingDirection", json!({"direction": "ltr"}));
     shell(&mut app, "editView.setCursor", json!({"index": 0}));
     let layout = app.models.text.layout.clone().unwrap();
-    assert!(members_shown(&font, &app.view.text, &layout, &master).is_empty());
+    assert!(members_shown(&font, &app.view, &layout, &master).is_empty());
     shell(&mut app, "view.showGroupMembers", json!({"on": false}));
     assert!(app.models.text.members.is_empty());
 }
@@ -536,7 +537,7 @@ fn a_kerning_key_writes_to_the_master_the_pair_is_kerned_in() {
     let first = app.session.font().unwrap().masters[0].id.clone();
     shell(&mut app, "editView.setText", json!({"glyphs": ["A", "V"]}));
     shell(&mut app, "editView.toggleTextMode", json!({"mode": "text"}));
-    assert!(app.view.text.text.set_layer(0, Some("m02")) && app.view.text.text.set_layer(1, Some("m02")));
+    assert!(app.tab(TabAct::ItemLayers(vec![(0, Some("m02".into())), (1, Some("m02".into()))])));
     shell(&mut app, "editView.setCursor", json!({"index": 1}));
     let pair = |app: &mut GlyphCraftApp, master: &str| {
         app.session.query("kerning.getPair", &json!({"left": "A", "right": "V", "master": master})).unwrap()["value"].as_f64()
@@ -551,7 +552,7 @@ fn a_kerning_key_writes_to_the_master_the_pair_is_kerned_in() {
     assert_ne!(Some(bold), before);
 
     // V shown in the tab's master: the line kerns the two in it, and so does the key; the Info box has no field.
-    assert!(app.view.text.text.set_layer(1, None));
+    assert!(app.tab(TabAct::ItemLayers(vec![(1, None)])));
     shell(&mut app, "editView.setCursor", json!({"index": 1}));
     key(&mut app, Key::Right, Modifiers { ctrl: true, alt: true, ..Modifiers::NONE });
     assert_eq!(pair(&mut app, "m02"), Some(bold));
@@ -640,7 +641,7 @@ fn the_measurement_line_measures_each_glyph_in_text_mode_and_moves_with_cmd_ctrl
         model: &app.models.canvas,
         tokens: &app.models.canvas_tokens,
         display: super::display(&app.view),
-        edit_background: app.view.edit_background,
+        edit_background: app.view.edits_background(),
         words: &words,
         tools: &app.tools.view,
         text: &app.models.text,

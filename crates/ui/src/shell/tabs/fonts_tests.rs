@@ -77,7 +77,6 @@ const PICKS: &[Pick] = &[
         is: |v| v.kerning_tools.preview.selected.is_some(),
     },
     Pick { name: "the kerning group", set: |v| v.kerning_tools.groups.group = Some("A".into()), is: |v| v.kerning_tools.groups.group.is_some() },
-    Pick { name: "homes of layers", set: |v| _ = v.layers.homes.insert("l1".into(), "m01".into()), is: |v| !v.layers.homes.is_empty() },
     Pick { name: "the glyph of Shape Order", set: |v| v.shape_order.glyph = Some("A".into()), is: |v| v.shape_order.glyph.is_some() },
     Pick { name: "the bitmap glyph", set: |v| v.bitmap_editor.glyph = Some("A".into()), is: |v| v.bitmap_editor.glyph.is_some() },
     Pick { name: "the strike", set: |v| v.bitmap_editor.strike = Some((12, 1)), is: |v| v.bitmap_editor.strike.is_some() },
