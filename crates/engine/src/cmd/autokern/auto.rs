@@ -283,9 +283,9 @@ impl<'a> Measure<'a> {
     }
 }
 
-/// Whether two glyphs, in logical order, join: their names end in the forms that connect.
 const JOINED: &str = "the two letters join";
 
+/// Whether two glyphs, in logical order, join: their names end in the forms that connect.
 fn join(first: &str, second: &str) -> bool {
     let ends = |name: &str, forms: [&str; 2]| name.split('.').skip(1).any(|part| forms.contains(&part));
     ends(first, ["init", "medi"]) && ends(second, ["medi", "fina"])
