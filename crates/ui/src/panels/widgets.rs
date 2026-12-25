@@ -6,6 +6,7 @@
 //! The Info box, the Palette sections, the Font View inspector and Font Info use these instead of building their own
 //! fields. Every palette panel draws its body through [`scrolling`].
 
+use crate::app::tongue::Tongue;
 use crate::icons;
 use craft::behavior::Anchor9;
 use craft::ui::contract::{Bind, PlainData, Props as _, Scroll, Show as _, ShowContainer as _, Sizing};
@@ -23,6 +24,10 @@ craft::ui::words! {
     pub struct WidgetWords {
         /// The button beside a metrics field whose key is out of sync.
         update_key: "glyphcraftWidgets.updateKey" = "Update Metrics Key";
+        /// The same button with the field it stands beside, for screen readers.
+        update_key_of: template "glyphcraftWidgets.updateKeyOf" = "Update Metrics Key {label}";
+        /// A metric that automatic alignment sets.
+        auto: template "glyphcraftWidgets.auto" = "auto ({value})";
     }
 }
 
@@ -205,7 +210,10 @@ pub struct KeyedOutput {
 /// master's metrics) shows the text and commits nothing.
 pub fn key_or_number(ui: &mut Ui, label: Label, metric: &KeyedNumber, read_only: bool) -> KeyedOutput {
     let words = Env::of(ui).words::<WidgetWords>();
-    let shown = metric.shown();
+    let shown = match &metric.key {
+        None if metric.state == KeyState::Auto => words.auto.fill(&[("value", metric.value.map_or_else(String::new, format_number).as_str())]),
+        _ => metric.shown(),
+    };
     let mut out = KeyedOutput::default();
     let _ = labelled(ui, &label, |ui| {
         Row::new().show(ui, |ui, _| {
@@ -214,7 +222,7 @@ pub fn key_or_number(ui: &mut Ui, label: Label, metric: &KeyedNumber, read_only:
                 .limit(MAX_KEY_CHARS)
                 .read_only(read_only || !metric.editable());
             if let Some(message) = &metric.message {
-                field = field.tooltip(message.clone());
+                field = field.tooltip(Tongue::of(ui).message(message).into_owned());
             }
             let edit = field.show(ui);
             if let Some(text) = edit.events.committed()
@@ -231,7 +239,7 @@ pub fn key_or_number(ui: &mut Ui, label: Label, metric: &KeyedNumber, read_only:
                 out.commit = Some(json!(value + delta));
             }
             if metric.state == KeyState::OutOfSync && !read_only {
-                let update_label = format!("{} {}", words.update_key.as_str(), label.as_str());
+                let update_label = words.update_key_of.fill(&[("label", label.as_str())]);
                 out.update = icons::button("refresh").label(update_label).tooltip(words.update_key.clone()).show(ui).clicked();
             }
         })

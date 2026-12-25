@@ -15,6 +15,7 @@
 //! it opened, or a pair new since, says so in its detail line.
 
 use craft::behavior::{Selection, keyed};
+use craft::i18n::fmt;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Bind, CollectionEvent, Entry, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Tracked};
 use craft::ui::display::{Shade, Text};
@@ -31,6 +32,8 @@ use serde_json::{Value, json};
 use super::paint_run;
 use crate::app::Msg;
 use crate::app::models::kerning_tools::{Combination, PairsPreviewModel, PreviewRow};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::panels::kerning_window::format_value;
 use crate::shell::kerning_tools::{PreviewSort, SIZES};
 
@@ -43,8 +46,9 @@ craft::ui::words! {
         value: "glyphcraftPairsPreview.value" = "Size of Value";
         size: "glyphcraftPairsPreview.size" = "Size";
         pairs: "glyphcraftPairsPreview.pairs" = "Kerning Pairs";
-        every_pair: "glyphcraftPairsPreview.everyPair" = "every pair";
-        pairs_of: "glyphcraftPairsPreview.pairsOf" = "pairs of";
+        /// How many pairs show: every one, or those of a glyph.
+        every_pair: count "glyphcraftPairsPreview.everyPair" = "{n} (every pair)" | "{n} (every pair)";
+        pairs_of: count "glyphcraftPairsPreview.pairsOf" = "{n} (pairs of {glyph})" | "{n} (pairs of {glyph})";
         show_all: "glyphcraftPairsPreview.showAll" = "Show All";
         empty: "glyphcraftPairsPreview.empty" = "No kerning pairs";
         no_font: "glyphcraftPairsPreview.noFont" = "No font is open";
@@ -53,11 +57,12 @@ craft::ui::words! {
         minus_one: "glyphcraftPairsPreview.minusOne" = "−1";
         plus_one: "glyphcraftPairsPreview.plusOne" = "+1";
         plus_ten: "glyphcraftPairsPreview.plusTen" = "+10";
-        was: "glyphcraftPairsPreview.was" = "was";
-        new_pair: "glyphcraftPairsPreview.newPair" = "new";
-        combinations: "glyphcraftPairsPreview.combinations" = "Combinations of";
+        /// A pair's value with the one it had, or without one before.
+        was: template "glyphcraftPairsPreview.was" = "{value} (was {old})";
+        new_pair: template "glyphcraftPairsPreview.newPair" = "{value} (new)";
+        combinations: template "glyphcraftPairsPreview.combinations" = "Combinations of {pair}";
         no_pair: "glyphcraftPairsPreview.noPair" = "no pair";
-        too_many: "glyphcraftPairsPreview.tooMany" = "Too many combinations to list:";
+        too_many: template "glyphcraftPairsPreview.tooMany" = "Too many combinations to list: {note}";
     }
 }
 
@@ -86,8 +91,8 @@ pub fn pair_name(left: &str, right: &str) -> String {
 /// A row's detail line: its value, and what it was when the preview opened.
 fn detail(words: &PairsPreviewWords, row: &PreviewRow) -> String {
     match (row.changed, row.was) {
-        (true, Some(was)) => format!("{} ({} {})", format_value(row.value), words.was.as_str(), format_value(was)),
-        (true, None) => format!("{} ({})", format_value(row.value), words.new_pair.as_str()),
+        (true, Some(was)) => words.was.fill(&[("value", format_value(row.value).as_str()), ("old", format_value(was).as_str())]),
+        (true, None) => words.new_pair.fill(&[("value", format_value(row.value).as_str())]),
         _ => format_value(row.value),
     }
 }
@@ -119,8 +124,12 @@ fn options(ui: &mut Ui, words: &PairsPreviewWords, model: &PairsPreviewModel, se
         if let Some(size) = Select::new(words.size.clone(), Bind::given(model.size), &sizes).show(ui).events.committed() {
             sent.push(preview(json!({ "size": size })));
         }
-        let scope = model.glyph.as_deref().map_or_else(|| words.every_pair.as_str().to_string(), |g| format!("{} {g}", words.pairs_of.as_str()));
-        Text::new(format!("{} ({scope})", model.rows.len())).shade(Shade::Muted).show(ui);
+        let t = Tongue::of(ui);
+        let shown = match model.glyph.as_deref() {
+            Some(glyph) => fmt(&counted(&t, &words.pairs_of, model.rows.len()), &[("glyph", glyph)]),
+            None => counted(&t, &words.every_pair, model.rows.len()),
+        };
+        Text::new(shown).shade(Shade::Muted).show(ui);
         if model.glyph.is_some() && Button::new(words.show_all.clone()).show(ui).clicked() {
             sent.push(preview(json!({ "glyph": null })));
         }
@@ -212,9 +221,9 @@ fn value_row(ui: &mut Ui, words: &PairsPreviewWords, model: &PairsPreviewModel, 
 }
 
 /// A combination's detail line: the value and the lookup step that found it.
-fn combination_detail(words: &PairsPreviewWords, c: &Combination) -> String {
+fn combination_detail(words: &PairsPreviewWords, t: &Tongue, c: &Combination) -> String {
     match (&c.pair, &c.step) {
-        (Some(_), Some(step)) => format!("{} ({step})", format_value(c.value)),
+        (Some(_), Some(step)) => format!("{} ({})", format_value(c.value), t.message(step)),
         (Some(_), None) => format_value(c.value),
         (None, _) => words.no_pair.as_str().to_string(),
     }
@@ -222,12 +231,13 @@ fn combination_detail(words: &PairsPreviewWords, c: &Combination) -> String {
 
 fn combinations(ui: &mut Ui, words: &PairsPreviewWords, model: &PairsPreviewModel, sent: &mut Vec<Msg>) {
     let Some((left, right)) = model.selected_pair.as_ref().filter(|(l, r)| l.starts_with('@') || r.starts_with('@')) else { return };
-    let title = format!("{} {}", words.combinations.as_str(), pair_name(left, right));
+    let title = words.combinations.fill(&[("pair", pair_name(left, right).as_str())]);
     Text::new(title.clone()).show(ui);
     if let Some(note) = &model.combinations_note {
-        Text::new(format!("{} {note}", words.too_many.as_str())).shade(Shade::Muted).show(ui);
+        Text::new(words.too_many.fill(&[("note", &Tongue::of(ui).message(note))])).shade(Shade::Muted).show(ui);
         return;
     }
+    let t = Tongue::of(ui);
     let combos = &model.combinations;
     let positions: Vec<usize> = (0..combos.len()).collect();
     let source = keyed(&positions, |at| *at)
@@ -243,7 +253,7 @@ fn combinations(ui: &mut Ui, words: &PairsPreviewWords, model: &PairsPreviewMode
             let Some(c) = combos.get(*at) else { return Tile::new(String::new()) };
             let (first, second) = (model.art.get(&c.first), model.art.get(&c.second));
             let value = c.value as f32;
-            Tile::new(pair_name(&c.first, &c.second)).accessible_name(pair_name(&c.first, &c.second)).detail(combination_detail(words, c)).thumb(
+            Tile::new(pair_name(&c.first, &c.second)).accessible_name(pair_name(&c.first, &c.second)).detail(combination_detail(words, &t, c)).thumb(
                 ThumbAspect::new(2, 1),
                 move |cx, rect| {
                     let mut run = Vec::new();

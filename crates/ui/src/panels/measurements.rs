@@ -23,8 +23,8 @@ craft::ui::words! {
         metric: "glyphcraftMeasurements.metric" = "Metric";
         /// A stem without a name.
         stem: "glyphcraftMeasurements.stem" = "Stem";
-        /// After a metric's name: its overshoot field.
-        zone: "glyphcraftMeasurements.zone" = "zone";
+        /// A metric's overshoot field, for screen readers.
+        zone: template "glyphcraftMeasurements.zone" = "{name} zone";
         /// Beside a metric's overshoot field.
         overshoot: "glyphcraftMeasurements.overshoot" = "Overshoot";
         recalculate: "glyphcraftMeasurements.recalculate" = "Recalculate";
@@ -66,7 +66,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
                 sent.push(Msg::run("font.master.setMetric", json!({ "masters": [master], "metric": m.index, "position": n })));
             }
             if m.has_zone
-                && let Some(n) = number(ui, words.overshoot.clone(), format!("{name} {}", words.zone.as_str()), m.zone)
+                && let Some(n) = number(ui, words.overshoot.clone(), words.zone.fill(&[("name", name.as_str())]), m.zone)
             {
                 sent.push(Msg::run("font.master.setMetric", json!({ "masters": [master], "metric": m.index, "zone": n })));
             }

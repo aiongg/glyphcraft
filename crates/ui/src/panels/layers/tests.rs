@@ -153,7 +153,8 @@ fn rows_and_buttons_post_their_commands() {
 fn the_colour_layer_menu_makes_a_colour_layer_and_its_image_is_chosen_from_a_file() {
     let (mut app, [one, ..]) = two_masters();
     let words = super::LayersWords::default();
-    let menu = |app: &GlyphCraftApp, id: &str| row_entries(&app.models.layers, row(&app.models.layers, id), &words);
+    let menu =
+        |app: &GlyphCraftApp, id: &str| row_entries(&app.models.layers, row(&app.models.layers, id), &words, &crate::app::tongue::Tongue::default());
     let refused =
         |app: &GlyphCraftApp, id: &str| menu(app, id).iter().any(|e| e.value().is_some_and(|v| v == "layer.convertToColor") && !e.is_enabled());
     assert!(refused(&app, "m01") && !refused(&app, &one));
@@ -264,7 +265,11 @@ fn the_row_menu_acts_on_the_selected_rows_and_the_master_follows_a_deleted_layer
     let model = app.models.layers.clone();
     assert_eq!(model.selection, [one.clone(), two.clone(), three.clone()]);
     let words = super::LayersWords::default();
-    let refused = |id: &str| row_entries(&model, row(&model, &two), &words).iter().any(|e| e.value().is_some_and(|v| v == id) && !e.is_enabled());
+    let refused = |id: &str| {
+        row_entries(&model, row(&model, &two), &words, &crate::app::tongue::Tongue::default())
+            .iter()
+            .any(|e| e.value().is_some_and(|v| v == id) && !e.is_enabled())
+    };
     assert!(refused("layers.useAsMaster") && !refused("layers.delete"), "three backups of one master");
     app.sent.extend(row_command(&model, row(&model, &two), "layers.delete"));
     app.drain();

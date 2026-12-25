@@ -15,6 +15,8 @@ use serde_json::json;
 
 use crate::app::Msg;
 use crate::app::models::glyph_sections::SelectionsModel;
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of the Selections panel.
@@ -24,8 +26,8 @@ craft::ui::words! {
         no_glyph: "glyphcraftSelections.noGlyph" = "Open a glyph to store selections";
         empty: "glyphcraftSelections.empty" = "No stored selections";
         recall_tip: "glyphcraftSelections.recallTip" = "Select these nodes again";
-        /// After a count of items that do not resolve.
-        missing: "glyphcraftSelections.missing" = "missing";
+        /// How many items do not resolve.
+        missing: count "glyphcraftSelections.missing" = "{n} missing" | "{n} missing";
         update: "glyphcraftSelections.update" = "Update";
         update_tip: "glyphcraftSelections.updateTip" = "Store the current selection under this name";
         remove: "glyphcraftSelections.remove" = "Remove";
@@ -75,7 +77,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
                 sent.push(Msg::Shell(CommandRef::with_params("edit.recallSelection", params)));
             }
             if entry.missing > 0 {
-                Text::new(format!("{} {}", entry.missing, words.missing.as_str())).shade(Shade::Muted).show(ui);
+                Text::new(counted(&Tongue::of(ui), &words.missing, entry.missing as usize)).shade(Shade::Muted).show(ui);
             }
             if Button::new(words.update.clone()).tooltip(words.update_tip.clone()).enabled(can_store).show(ui).clicked() && can_store {
                 sent.push(store(&entry.name));
