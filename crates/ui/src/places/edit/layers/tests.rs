@@ -972,7 +972,8 @@ fn a_picture_is_looked_at_as_an_outline_before_it_is_traced() {
     let shapes = layers(&t)[0].shapes.len();
     let done = steps(&t);
     let hold = ColorMode::Solid(LOOK.hold);
-    let line = |s: &egui::Shape| matches!(s, egui::Shape::Path(p) if p.stroke.color == hold && p.stroke.width == super::trace::LINE);
+    // The frame of the chosen picture has the same line, as a closed shape.
+    let line = |s: &egui::Shape| matches!(s, egui::Shape::Path(p) if !p.closed && p.stroke.color == hold && p.stroke.width == super::trace::LINE);
     let traced = |t: &mut TestApp, wanted: bool| {
         for _ in 0..200 {
             t.frames(2);
@@ -983,7 +984,8 @@ fn a_picture_is_looked_at_as_an_outline_before_it_is_traced() {
         }
         false
     };
-    assert!(traced(&mut t, false), "the section begins folded");
+    let folded = |t: &mut TestApp| !elements(t).iter().any(|e| e["label"] == "Trace Image");
+    assert!(folded(&mut t) && traced(&mut t, false), "the section begins folded");
     tap(&mut t, "Trace");
     assert!(traced(&mut t, true), "the outline shows");
     for name in ["Threshold", "Smoothness"] {
