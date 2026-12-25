@@ -96,7 +96,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Master",
             [],
             None,
-            "{name?: string = \"Regular\", axes?: {tag: number}} add a master at the end of the list, at the first master's axis coordinates unless `axes` gives others, with the default metric values and an empty layer in every glyph → {master: {index, id, name}}",
+            "{name?: string = \"Regular\", axes?: {tag: number}} add a master at the end of the list, at the first master's axis coordinates unless `axes` gives others, with the default metric values and an empty layer in every glyph. Where every master has an Axis Location, the new one gets the one of its place → {master: {index, id, name}}",
             has_doc,
             add
         ),
@@ -105,7 +105,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Duplicate Selected",
             [],
             None,
-            "{masters: [id|name|index], axes?: {tag: number}} copy each master right after itself, with the same name, its layers in every glyph (backgrounds and special layers included) and its kerning. `axes` places the copies on the axes it names; without it they stand where their originals do until they are moved. Refused when `axes` places a copy where another master is. An intermediate layer of a master comes along only where the copy of it stands at a place of its own; one that states every coordinate stays with the original alone, with a warning. An intermediate layer the glyph has where a copy is placed is left out of interpolation, as glyph.setSourceActive does it, and the warnings count these → {masters: [{index, id, of}], warnings: [string]}",
+            "{masters: [id|name|index], axes?: {tag: number}} copy each master right after itself, with the same name, its layers in every glyph (backgrounds and special layers included) and its kerning. `axes` places the copies on the axes it names, with the Axis Location of that place where every master has one; without it they stand where their originals do until they are moved. Refused when `axes` places a copy where another master is. An intermediate layer of a master comes along only where the copy of it stands at a place of its own; one that states every coordinate stays with the original alone, with a warning. An intermediate layer the glyph has where a copy is placed is left out of interpolation, as glyph.setSourceActive does it, and the warnings count these → {masters: [{index, id, of}], warnings: [string]}",
             has_doc,
             duplicate
         ),
@@ -594,7 +594,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     for &(a, v) in axes.iter().flatten() {
         put(&mut location, a, v);
     }
-    let master = Master {
+    let mut master = Master {
         id: id.clone(),
         name: name.to_string(),
         location: font.axes.at(location),
@@ -603,6 +603,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         number_values: font.numbers.at(vec![0.0; font.numbers.len()]),
         ..Default::default()
     };
+    super::variation_tools::state_place(font, &mut master, &[]).map_err(|e| p.bad(e.to_string()))?;
     let first_id = first.id.clone();
     let index = font.masters.len();
     s.edit("Add Master", |font| {
@@ -640,9 +641,8 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
         let mut made = Vec::with_capacity(pairs.len());
         let mut warnings = Vec::new();
         for (original, copy) in &pairs {
-            let masters = Arc::make_mut(&mut font.masters);
-            let Some(at) = masters.iter().position(|m| m.id == *original) else { continue };
-            let Some(source) = masters.get(at) else { continue };
+            let Some(at) = font.masters.iter().position(|m| m.id == *original) else { continue };
+            let Some(source) = font.masters.get(at) else { continue };
             let mut m = source.clone();
             m.id = copy.clone();
             // The copy is the document's own master: with the mark kept, saving would drop it.
@@ -653,8 +653,9 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
                     put(&mut place, a, v);
                 }
                 m.location = font.axes.at(place);
+                super::variation_tools::state_place(font, &mut m, &[]).map_err(|e| p.bad(e.to_string()))?;
             }
-            masters.insert(at + 1, m);
+            Arc::make_mut(&mut font.masters).insert(at + 1, m);
             if axes.as_ref().is_some_and(|a| !a.is_empty())
                 && let Some(there) = beside(font, copy)
             {

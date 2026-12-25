@@ -442,9 +442,43 @@ impl Mapping {
 
 /// Whether every master has an `Axis Location` parameter, so that the masters' user coordinates
 /// make the map.
-fn uses_axis_locations(font: &Font) -> bool {
+pub fn uses_axis_locations(font: &Font) -> bool {
     !font.axes.is_empty()
         && font.masters.iter().all(|m| m.params.get(AXIS_LOCATION).is_some_and(|v| v.as_array().is_some_and(|a| !a.items.is_empty())))
+}
+
+/// The points `(user, design)` that the `Axis Location`s of the masters and the exported instances give axis `i`, where every
+/// master has one.
+fn stated_points(font: &Font, i: usize) -> Option<Vec<(f64, f64)>> {
+    let axis = font.axes.get(i).filter(|_| uses_axis_locations(font))?;
+    let masters = font.masters.iter().map(|m| (master_user_value(font, i, m), m.location.design(&font.axes, i)));
+    let instances = active_instances(font).filter_map(|inst| Some((axis_location(&inst.params, &axis.name)?, inst.location.design(&font.axes, i))));
+    Some(as_sorted_map(masters.chain(instances)))
+}
+
+/// The points `(user, design)` that the exported instances give axis `i` by their weights and widths.
+fn instance_points(font: &Font, i: usize) -> Vec<(f64, f64)> {
+    as_sorted_map(active_instances(font).map(|inst| (instance_user_value(font, i, inst), inst.location.design(&font.axes, i))))
+}
+
+/// The map that `Axis Location`s make of axis `i`, to place a new master by: also with the instances that lie beyond the masters,
+/// which [`mapping`] cuts off. One point shows no scale, so there the instances do. `None` where something else makes the map.
+///
+/// The map stays as long as every master has an `Axis Location`, the new one included.
+pub fn location_map(font: &Font, i: usize) -> Option<Mapping> {
+    let axis = font.axes.get(i)?;
+    if mapping_parameter(font, &axis.tag).is_some_and(|pairs| !pairs.is_empty()) {
+        return None;
+    }
+    let mut points = stated_points(font, i)?;
+    if points.len() < 2 {
+        let instances = instance_points(font, i);
+        if instances.len() > 1 {
+            points = instances;
+        }
+    }
+    let default = points.first()?.0;
+    Some(Mapping::new(points, default))
 }
 
 /// The static instances that are exported.
@@ -575,18 +609,14 @@ pub fn mapping(font: &Font, i: usize) -> Mapping {
     let (pairs, default) = if let Some(pairs) = mapping_parameter(font, &axis.tag).filter(|p| !p.is_empty()) {
         let default = reverse_default(&pairs);
         (pairs, default)
-    } else if uses_axis_locations(font) {
-        let masters = font.masters.iter().map(|m| (master_user_value(font, i, m), m.location.design(&font.axes, i)));
-        let instances =
-            active_instances(font).filter_map(|inst| Some((axis_location(&inst.params, &axis.name)?, inst.location.design(&font.axes, i))));
-        let stated = as_sorted_map(masters.chain(instances));
+    } else if let Some(stated) = stated_points(font, i) {
         let (first, last) = ends(designs.iter().copied()).unwrap_or_default();
         let pairs = trimmed_to_masters(&stated, first, last);
         unmapped = pairs != stated;
         let default = regular.map_or(regular_design, |m| master_user_value(font, i, m));
         (pairs, default)
     } else {
-        let instances = as_sorted_map(active_instances(font).map(|inst| (instance_user_value(font, i, inst), inst.location.design(&font.axes, i))));
+        let instances = instance_points(font, i);
         let (pairs, apart) = from_instances_or_masters(&axis.tag, &instances, &designs, regular_design);
         unmapped = apart;
         let default = reverse_default(&pairs);
@@ -610,7 +640,7 @@ pub fn mapping(font: &Font, i: usize) -> Mapping {
 }
 
 /// How far apart two user values are at most that a person reads as one.
-const SAME_VALUE: f64 = 0.01;
+pub const SAME_VALUE: f64 = 0.01;
 
 /// The design value of `user` by `pairs`, `(user, design)` sorted by user value. Beyond them their end segments go on.
 fn drawn_out(pairs: &[(f64, f64)], user: f64) -> f64 {
@@ -635,8 +665,8 @@ fn tidy(v: f64, spread: f64) -> f64 {
 /// The design value on axis `i` at which `master`, once it is one of the masters of `font`, has the user value `user`. Its own
 /// value is kept where it has it there already.
 ///
-/// The `Axis Mappings` parameter holds whatever masters the font has; the caller takes it as far as the new one. Every other
-/// map follows from the masters and the instances, so each place that may be right is tried with the master in the font: the
+/// The `Axis Mappings` parameter holds whatever masters the font has; the caller takes it as far as the new one. The map of
+/// `Axis Location`s ([`location_map`]) holds too; the caller gives the new master one. Every other map follows from the masters and the instances, so each place that may be right is tried with the master in the font: the
 /// others have to keep their user values too.
 pub fn design_for_user(font: &Font, i: usize, master: &Master, user: f64) -> f64 {
     let own = master.location.design(&font.axes, i);
@@ -650,6 +680,9 @@ pub fn design_for_user(font: &Font, i: usize, master: &Master, user: f64) -> f64
     if mapping_parameter(font, &axis.tag).is_some_and(|pairs| !pairs.is_empty()) {
         return if (map.to_user(own) - user).abs() < SAME_VALUE { own } else { tidy(drawn_out(map.pairs(), user)) };
     }
+    if let Some(map) = location_map(font, i) {
+        return if (map.to_user(own) - user).abs() < SAME_VALUE { own } else { tidy(drawn_out(map.pairs(), user)) };
+    }
     let mut with = font.clone();
     let mut off = |design: f64| {
         let mut new = master.clone();
@@ -659,7 +692,7 @@ pub fn design_for_user(font: &Font, i: usize, master: &Master, user: f64) -> f64
         let moved = |m: &Master| (then.to_user(m.location.design(&font.axes, i)) - map.to_user(m.location.design(&font.axes, i))).abs();
         (then.to_user(design) - user).abs() + font.masters.iter().map(moved).sum::<f64>()
     };
-    let instances = as_sorted_map(active_instances(font).map(|inst| (instance_user_value(font, i, inst), inst.location.design(&font.axes, i))));
+    let instances = instance_points(font, i);
     let by_instances = if instances.is_empty() { user } else { drawn_out(&instances, user) };
     // Of two places that are as good, not the one where another master stands: two at one place leave nothing between them.
     let beside = |m: &&Master| (0..font.axes.len()).all(|k| k == i || same(m.location.design(&font.axes, k), master.location.design(&font.axes, k)));

@@ -414,6 +414,13 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
         there.and_then(|l| src.number_values.on(l.id)).copied().unwrap_or(0.0)
     }));
     mark(&mut master.user_data, source);
+    // What it states itself stays.
+    let stated = glyphcraft_interp::params::axis_location(&master.params).ok().flatten().unwrap_or_default();
+    let users: Vec<(String, f64)> =
+        stated.iter().filter_map(|e| Some((font.axes.iter().find(|a| a.name == e.axis)?.tag.clone(), e.location))).collect();
+    if let Err(e) = crate::cmd::variation_tools::state_place(font, &mut master, &users) {
+        warnings.push(format!("{IMPORT_MASTER} `{source}`: {e}"));
+    }
     Arc::make_mut(&mut font.masters).push(master);
 
     let places = Places::of(font);
