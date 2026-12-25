@@ -2440,6 +2440,10 @@ impl Edit {
         let layers = std::mem::take(&mut self.canvas.layers);
         self.canvas = Canvas { eye: self.canvas.eye, layers, doc: Some(doc.id), ..Canvas::default() };
         self.canvas.see(&cx.app.view.state, cx.second);
+        if self.canvas.has_part() {
+            // The letter is edited again: how one looked at what was open in it is not kept.
+            self.canvas.by_itself(cx, |canvas, cx| canvas.act(cx, EditAct::LeavePart));
+        }
         if left.is_none() {
             // Words nobody asked for get the size that suits the paper.
             let size = self.canvas.texts().texts().next().map(|text| text.size).filter(|_| !self.canvas.texts().made());
