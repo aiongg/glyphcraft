@@ -224,7 +224,7 @@ struct Change {
 }
 
 /// Changes special attributes as one undo step: `f` on each layer of every change, then its new layers after the last
-/// of their master. Refused when the sources of a glyph could be read before it and cannot after it. → a row per layer.
+/// of their master. A layer that is no source after it is not marked as left out of interpolation. Refused when the sources of a glyph could be read before it and cannot after it. → a row per layer.
 fn edit_attrs(s: &mut Session, p: &Params, label: &str, changes: Vec<Change>, f: impl Fn(&mut Layer)) -> Result<Vec<Value>> {
     // Attributes of layers move no axis and no master, so the designspace stays as it is.
     let designspace = Designspace::new(s.font()?);
@@ -247,6 +247,9 @@ fn edit_attrs(s: &mut Session, p: &Params, label: &str, changes: Vec<Change>, f:
                 for id in set {
                     let layer = g.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{id}`")))?;
                     f(layer);
+                    if !layer.is_source_layer() {
+                        set_inactive(layer, false);
+                    }
                     done.push((id, false));
                 }
                 for layer in add {

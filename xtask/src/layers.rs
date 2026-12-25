@@ -80,7 +80,7 @@ pub const TABLE: &[(&str, Class)] = &[
 /// Explicit orderings within a layer: a crate may use the ones before it in its chain.
 /// `textlayout` and `features` read kerning through `spacing`; `fontinfo` measures the
 /// sidebearings of text tokens through it; `audit` runs the metrics-key
-/// scan of `spacing`; `textlayout` shapes through
+/// scan of `spacing` and asks `interp` which masters the variable fonts start from; `textlayout` shapes through
 /// `shaping`; `features` evaluates glyph predicates through `glyphquery` and overlays condition
 /// regions through `interp`; `compile` reads an instance's `public.fontInfo` through `io-ufo`; `hinting` reads TT zone
 /// and stem filters through `glyphquery`. `tables` uses the glyph encoders of `compile` and the
@@ -95,6 +95,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["spacing", "features"],
     &["spacing", "fontinfo"],
     &["spacing", "audit"],
+    &["interp", "audit"],
     &["shaping", "textlayout"],
     &["glyphquery", "features"],
     &["interp", "features"],

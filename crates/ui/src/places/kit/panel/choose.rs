@@ -774,25 +774,24 @@ pub fn tags(ui: &mut Ui, all: &[String], add: &str, remove: &str) -> Option<Tag>
     done
 }
 
-/// The six color labels in a row, called `names`: none, orange, red, green, blue, purple. `now` is the place of the one that
-/// is set, `None` while the things selected differ. Gives the place of the one that was pressed.
-pub fn labels(ui: &mut Ui, names: &[&str; 6], now: Option<u8>) -> Option<u8> {
+/// Color labels, each with its name and its color, in as many rows as they need; no color is a ring. `now` is the place of the one that is set,
+/// `None` while the things selected differ. Gives the place of the one that was pressed.
+pub fn labels(ui: &mut Ui, dots: &[(&str, Option<Color32>)], now: Option<usize>) -> Option<usize> {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), part::field())).1;
-    let [orange, red, green] = look.marks;
-    let [blue, purple] = look.tints;
-    let fills = [None, Some(orange), Some(red), Some(green), Some(blue), Some(purple)];
-    let mut pressed = None;
     // The first dot stands on the margin, so its room to press stands out over it.
-    let mut x = rect.left() - (part::LABEL / 2.0 - part::LABEL_DOT);
-    for ((nth, name), fill) in (0_u8..).zip(names).zip(fills) {
-        let at = Rect::from_center_size(pos2(x + part::LABEL / 2.0, rect.center().y), Vec2::splat(part::LABEL));
-        x = at.right() + 2.0;
-        let at = Way::of(rect).rect(at);
+    let (over, step) = (part::LABEL / 2.0 - part::LABEL_DOT, part::LABEL + 2.0);
+    let in_row = (((ui.available_width() + over + 2.0) / step).floor() as usize).max(1);
+    let high = part::field();
+    let rect = ui.allocate_space(vec2(ui.available_width(), dots.len().div_ceil(in_row) as f32 * high)).1;
+    let mut pressed = None;
+    for (nth, (name, fill)) in dots.iter().enumerate() {
+        let left = rect.left() - over + (nth % in_row) as f32 * step;
+        let middle = rect.top() + ((nth / in_row) as f32 + 0.5) * high;
+        let at = Way::of(rect).rect(Rect::from_center_size(pos2(left + part::LABEL / 2.0, middle), Vec2::splat(part::LABEL)));
         let on = now == Some(nth);
         let response = press_on(ui, at, ui.scope_id().with(("panel.label", nth)), name, true, on);
         match fill {
-            Some(fill) => ui.painter().circle_filled(at.center(), part::LABEL_DOT, fill),
+            Some(fill) => ui.painter().circle_filled(at.center(), part::LABEL_DOT, *fill),
             None => ui.painter().circle_stroke(at.center(), part::LABEL_DOT - 0.75, Stroke::new(1.5, look.track)),
         };
         if on {

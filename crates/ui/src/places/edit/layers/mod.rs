@@ -90,6 +90,11 @@ craft::ui::words! {
         from_on: template "glyphcraftCanvasLayers.fromOn" = "From: {axis}";
         to_on: template "glyphcraftCanvasLayers.toOn" = "To: {axis}";
         place_on: template "glyphcraftCanvasLayers.placeOn" = "Position: {axis}";
+        /// The row with a check that leaves a drawing of the glyph out of what is calculated between the masters, why it is off
+        /// for the default master, and what the pointer is told about a drawing that is left out.
+        use_between: "glyphcraftCanvasLayers.useBetween" = "Use Between Masters";
+        always_between: "glyphcraftCanvasLayers.alwaysBetween" = "The default master is always used";
+        not_between: "glyphcraftCanvasLayers.notBetween" = "Not used between masters";
         to_version: "glyphcraftCanvasLayers.toVersion" = "Turn into Version";
         use_letter: "glyphcraftCanvasLayers.useLetter" = "Move to Top";
         use_points: count "glyphcraftCanvasLayers.usePoints" = "Use {n} Node" | "Use {n} Nodes";

@@ -29,6 +29,7 @@ pub mod joins;
 pub mod left;
 pub mod menu;
 pub mod new;
+pub mod order;
 pub mod pane;
 pub mod rename;
 pub mod rules;
@@ -57,6 +58,7 @@ use super::kit::panel::{self, Button, IconButton, List, MenuRow, Number, Segment
 use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
 use super::shared::cell;
+use super::shared::labels::{COLORS, LabelNames, without};
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
@@ -349,6 +351,8 @@ pub struct Glyphs {
     found: Finder,
     /// The words of the last pass, for the answers that come between two.
     words: Option<Arc<GlyphsWords>>,
+    /// The names of the labels the grid was laid out with.
+    labels: Arc<LabelNames>,
 }
 
 impl Default for Glyphs {
@@ -400,6 +404,7 @@ impl Default for Glyphs {
             adds_held: false,
             found: Finder::default(),
             words: None,
+            labels: Arc::default(),
         }
     }
 }
@@ -690,9 +695,10 @@ impl Glyphs {
 
     fn set_mark(&mut self, mark: Option<usize>, cx: &mut PlaceCx<'_>) {
         let names = self.real(cx);
-        if !names.is_empty() {
-            let label = mark.and_then(|m| super::shared::letters::MARK_LABELS.get(m)).map_or(Value::Null, |l| json!(l));
-            cx.run("glyph.setColorLabel", json!({ "glyphs": strings(&names), "color": label }));
+        let glyphs = without(&cx.view.doc.font, &names, mark);
+        if !glyphs.is_empty() {
+            let label = mark.and_then(|m| COLORS.get(m)).map_or(Value::Null, |(_, color)| json!(color));
+            cx.run("glyph.setColorLabel", json!({ "glyphs": glyphs, "color": label }));
         }
     }
 
@@ -780,6 +786,7 @@ impl Glyphs {
             }
         }
         self.table.carry(names);
+        self.grid.carry_moving(names);
     }
 
     /// Another font shows: nothing of the last one stays chosen.
@@ -1015,6 +1022,7 @@ impl Glyphs {
                     }
                     self.menu = Some(at);
                 }
+                Hit::Move(names, side, beside) => cx.run("glyph.reorder", json!({ "glyphs": strings(&names), (side): &*beside })),
                 Hit::Band(cells, adds) => {
                     let picked = &self.picked;
                     let mut names = self.band.get_or_insert_with(|| if adds { picked.clone() } else { Vec::new() }).clone();
@@ -1110,12 +1118,12 @@ impl Glyphs {
     }
 
     /// What a set is called on the chip above the grid: a language and a ready-made set in the language of `t`.
-    fn set_name(&self, set: &Set, words: &GlyphsWords, kinds: &LetterWords, t: &Tongue) -> String {
+    fn set_name(&self, set: &Set, words: &GlyphsWords, kinds: &LetterWords, labels: &LabelNames, t: &Tongue) -> String {
         match set {
             Set::All => kinds.all.as_str().to_string(),
             Set::Kind(kind) => kinds.kind(*kind).to_string(),
             Set::Missing => words.missing_group.as_str().to_string(),
-            Set::Mark(mark) => kinds.mark(*mark).to_string(),
+            Set::Mark(mark) => labels.label(*mark).to_string(),
             Set::Noted => words.noted.as_str().to_string(),
             Set::Changed => words.changed.as_str().to_string(),
             Set::Off => words.off.as_str().to_string(),
@@ -1198,7 +1206,7 @@ impl Glyphs {
 
     /// What narrows the grid, each with a cross: the one way back. The chips end at `end`, counted from the left of the row.
     fn chips(&mut self, ui: &mut Ui, end: f32, words: &GlyphsWords) {
-        let (kinds, t) = (Env::of(ui).words::<LetterWords>(), Tongue::of(ui));
+        let (kinds, labels, t) = (Env::of(ui).words::<LetterWords>(), LabelNames::of(ui), Tongue::of(ui));
         let mut sets: Vec<Set> = Vec::new();
         if self.show.set != Set::All {
             sets.push(self.show.set.clone());
@@ -1211,7 +1219,7 @@ impl Glyphs {
             return;
         }
         let rect = way.rect(egui::Rect::from_min_size(pos2(line.left(), line.center().y - room.y / 2.0), room));
-        let names: Vec<String> = sets.iter().map(|set| self.set_name(set, words, &kinds, &t)).collect();
+        let names: Vec<String> = sets.iter().map(|set| self.set_name(set, words, &kinds, &labels, &t)).collect();
         // One line that scrolls: every chip can be reached and taken off.
         let text = Look::of(ui).text;
         let wide: f32 = names.iter().map(|name| kit::lay(ui.painter(), name, font(part::TEXT), text).size().x.ceil() + CHIP_ROOM).sum();
@@ -1311,7 +1319,7 @@ impl Place for Glyphs {
     /// The rest goes when the font shows here ([`Glyphs::begin`]).
     fn another_font(&mut self) {
         self.properties = Properties::default();
-        (self.menu, self.band) = (None, None);
+        (self.menu, self.band, self.grid.moving) = (None, None, None);
     }
 
     fn options(&mut self, ui: &mut Ui, _: &mut PlaceCx<'_>) {
@@ -1375,6 +1383,11 @@ impl Place for Glyphs {
         }
         let words = Env::of(ui).words::<GlyphsWords>();
         let kinds = Env::of(ui).words::<LetterWords>();
+        if self.labels != cx.app.labels {
+            // The sections have the names in their titles.
+            self.labels = Arc::clone(&cx.app.labels);
+            self.known.epoch += 1;
+        }
         self.words = Some(Arc::clone(&words));
         self.begin(cx);
         if !self.stand_in(cx) {
@@ -1443,7 +1456,8 @@ impl Place for Glyphs {
             let says = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
             self.enter_adds = says.filter(|_| !(self.right_shows && self.adds_chosen()));
         }
-        let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
+        let labels = Arc::clone(&cx.app.labels);
+        let extra = Extra { table: &self.table, labels: &labels, stale: &stale, unmatched: &unmatched };
         let room = ui.available_rect_before_wrap();
         let told = room.with_min_y((room.bottom() - STATUS).max(room.top()));
         let whole = room.with_max_y(told.top());
@@ -1480,7 +1494,7 @@ impl Place for Glyphs {
             self.choose_one(&lead, cx);
         }
         self.letter_menu(ui, canvas, cx, &words);
-        self.table_menus(ui, canvas, cx, &words, &kinds);
+        self.table_menus(ui, canvas, cx, &words);
     }
 
     fn right_shows(&mut self, shows: bool) {
@@ -1540,6 +1554,10 @@ impl Place for Glyphs {
         if press.mods.command || ((press.mods.ctrl || press.mods.alt) && !sign) {
             self.run = None;
             return false;
+        }
+        if self.grid.holds_keys(press.key, cx.now()) {
+            ui.ctx().request_repaint();
+            return true;
         }
         // Shift makes other signs of the keys that zoom, add and search.
         let types = |c: char| press.text.is_none_or(|text| text == c);
@@ -1657,12 +1675,14 @@ impl Place for Glyphs {
         if let Some(names) = at.get("choose").and_then(Value::as_array) {
             self.arrived = names.iter().filter_map(Value::as_str).map(Arc::from).collect();
         }
-        // `{"add": true}` opens Add Glyphs, `"languages"` and `"sets"` at that tab of it.
+        // `{"add": true}` opens Add Glyphs, `"languages"`, `"sets"` and `"font"` at that tab of it. With `"font"` the glyphs
+        // can come from the font file at `path`.
         self.asked = at.get("add").is_some();
         match at.get("add") {
             Some(Value::Bool(true)) => self.open_add(Source::Type),
             Some(Value::String(tab)) if tab == "languages" => self.open_add(Source::Languages),
             Some(Value::String(tab)) if tab == "sets" => self.open_add(Source::Sets),
+            Some(Value::String(tab)) if tab == "font" => self.open_from_font(at.get("path").and_then(Value::as_str)),
             _ => {}
         }
         // Search sends a list by its id: `{"set": "latin-core"}`, `{"language": "latin/de"}`, or an own set by its path,

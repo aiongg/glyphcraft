@@ -11,6 +11,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::cmd::all_layers::{LayerMatch, layer_match};
+use glyphcraft_engine::interp::sources::used_with;
 use glyphcraft_geom::Segment as Stretch;
 use glyphcraft_model::corner::{CornerTarget, corner_hint};
 use glyphcraft_model::super_smooth::NoPlace;
@@ -133,6 +134,14 @@ pub(super) fn matched(hand: &Hand) -> Vec<&Layer> {
         out.extend(others.filter(|layer| layer_match(layer, own, LayerSide::Foreground) == LayerMatch::Matched));
     }
     out
+}
+
+/// The drawings that match the one in hand and are used between masters with it; `None` while none of the glyph is left out.
+pub(super) fn used_drawings(hand: &Hand) -> Option<Vec<String>> {
+    let (glyph, own) = (hand.glyph()?, hand.layer()?);
+    let used = used_with(hand.font(), glyph, &own.id)?;
+    let matches = |layer: &&Layer| !matches!(layer_match(layer, own, LayerSide::Foreground), LayerMatch::LeftAlone { .. });
+    Some(glyph.layers.iter().filter(|layer| used.contains(&layer.id)).filter(matches).map(|layer| layer.id.clone()).collect())
 }
 
 /// `extra` with the address of the drawing that shows, for the masters that match too.

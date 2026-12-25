@@ -2,6 +2,14 @@
 # Date:   2026-12-24
 
 [[behavior]]
+id = "places.glyphs.fromFont"
+area = "ui-chrome"
+milestone = "M5"
+summary = "From Font in the dialog Add Glyphs shows the glyphs another font has and this one lacks, by name and by character, and adds them in one undo step with document.takeFrom. The other font is one of the open ones, or a file. The list has the kinds of these glyphs, each with a check and how many there are, and the preview draws them as the other font does; a press on a kind or on a glyph leaves it out or takes it in again, and a kind of which a glyph was left out is taken in whole. A glyph comes with its drawings, sidebearings, anchors and characters, with its smart poles and color layers and, where the axes of the fonts go together, its intermediate and alternate layers, and with the components, corners, caps, segments and brushes it is made of where the font lacks those too; the button counts them. One of these that was left out comes all the same, and the preview says at the pointer which glyph needs it. The notice names glyphs that lost intermediate or alternate layers, the layer a component was drawn from, or a location or curve on an axis; of several such warnings it shows the first and counts the others. A glyph the font has stays as it is, also where a new one is built from it, and also when the file changed since it was read. Drawings are scaled to the units per em of the font, which the dialog says. Masters go together by place and name; one that goes with none in the other font gets the drawings of the master that font starts from, and the dialog names it. Kerning groups come along, so the font's own kerning of a group of that name applies; pairs and features do not."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
 id = "places.glyphs.grid"
 area = "ui-chrome"
 milestone = "M5"
@@ -21,7 +29,15 @@ status = "inferred"
 id = "places.glyphs.choice"
 area = "ui-chrome"
 milestone = "M5"
-summary = "What is chosen in Glyphs is the selection of Font View, so the commands of the menus act on it. Shift chooses a range, Cmd (Ctrl) one more or one less, a drag all it touches. A typed letter goes to that letter; one the font lacks shows in pale."
+summary = "What is chosen in Glyphs is the selection of Font View, so the commands of the menus act on it. Shift chooses a range, Cmd (Ctrl) one more or one less, a drag all it touches, but for one that moves glyphs (places.glyphs.order). A typed letter goes to that letter; one the font lacks shows in pale."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.order"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Sorted by Font order, the glyphs in the grid and in lines are moved by dragging. A drag that begins on a selected glyph, without Shift or Cmd (Ctrl), takes all selected glyphs that show along, in their order; any other drag draws the frame that selects, and so does every drag in another order, during a search and in the table. It begins once the pointer is farther from the press than a click may go: a glyph that is only held for long is selected alone on release, as by a click. The pointer is a hand over a selected glyph. While one drags, the first three hang at the pointer, with the number from four on, their old places are pale, and a bar shows where they land: before or after the glyph under the pointer, by the half the pointer is on, and behind the last one of a row past its end. They go right after the glyph that shows before the bar, or before the one after it where none does, whatever a set hides between. Nothing goes before .notdef, which is not moved, and a glyph the font lacks is no place to land. At the upper and the lower edge the glyphs scroll. Escape gives the drag up and leaves the view where it is. Glyphs let go where they already stand change nothing. When the font changes meanwhile, renamed glyphs go on under their new names and removed ones are left out."
 ref = "docs/ui-places.md"
 status = "inferred"
 

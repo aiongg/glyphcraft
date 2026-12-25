@@ -3,7 +3,7 @@
 
 use craft::theme::{APP_DEFAULT, ContrastChoice, ModeChoice, MotionChoice, Selection, Size, TextSize, ThemeId};
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::settings::{GUIDE_OPACITY, POWER_GUIDE_KINDS, UserSettings};
+use glyphcraft_engine::settings::{GUIDE_OPACITY, LABEL_NAMES, POWER_GUIDE_KINDS, UserSettings};
 use serde_json::{Map, Value, json};
 
 use super::words::PrefsWords;
@@ -143,6 +143,8 @@ pub enum Item {
     TextSize,
     ControlSpacing,
     Motion,
+    /// The name of a color label, by its place.
+    LabelName(usize),
     NodeSize,
     Guides,
     Marks,
@@ -176,6 +178,17 @@ pub fn color_name<'a>(w: &'a PrefsWords, item: &str) -> &'a str {
     }
 }
 
+/// What the color label at the place `nth` is called while the person gives it no name.
+fn label_name(w: &PrefsWords, nth: usize) -> &str {
+    match nth {
+        0 => w.label_check.as_str(),
+        1 => w.label_redraw.as_str(),
+        2 => w.label_done.as_str(),
+        3 => w.label_blue.as_str(),
+        _ => w.label_purple.as_str(),
+    }
+}
+
 /// How the value of a row is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -189,6 +202,8 @@ pub enum Kind {
     Number,
     /// A slider with its number.
     Slider,
+    /// A name to type.
+    Text,
     /// A path with a button to choose the file.
     Path,
     /// A row the section draws itself.
@@ -221,7 +236,7 @@ const HEIGHT_LINES: &str = "metricLines";
 const LINK_KINDS: [&str; 4] = ["local", "global", "metric", "zone"];
 
 impl Item {
-    pub const ALL: [Item; 32] = [
+    pub const ALL: [Item; 37] = [
         Item::Language,
         Item::StartScreen,
         Item::GlyphNames,
@@ -240,6 +255,11 @@ impl Item {
         Item::TextSize,
         Item::ControlSpacing,
         Item::Motion,
+        Item::LabelName(0),
+        Item::LabelName(1),
+        Item::LabelName(2),
+        Item::LabelName(3),
+        Item::LabelName(4),
         Item::NodeSize,
         Item::Guides,
         Item::Marks,
@@ -263,7 +283,7 @@ impl Item {
                 Page::General
             }
             I::Mode | I::Contrast | I::AppliesTo | I::LightTheme | I::DarkTheme | I::ImportTheme => Page::Theme,
-            I::TextSize | I::ControlSpacing | I::Motion => Page::Appearance,
+            I::TextSize | I::ControlSpacing | I::Motion | I::LabelName(_) => Page::Appearance,
             I::NodeSize | I::Guides | I::Marks | I::Paper | I::Colors => Page::Canvas,
             I::SlowDrag | I::Suggest | I::LinkGlyph | I::LinkFont | I::LinkHeight | I::Method | I::Sidebearings => Page::Editing,
             I::Ttfautohint | I::Install => Page::Export,
@@ -284,6 +304,7 @@ impl Item {
             I::DarkTheme => w.dark_theme.as_str(),
             I::ImportTheme => w.more_themes.as_str(),
             I::TextSize | I::ControlSpacing | I::Motion => w.interface.as_str(),
+            I::LabelName(_) => w.label_names.as_str(),
             I::NodeSize | I::Guides | I::Marks | I::Paper => w.display.as_str(),
             I::Colors => w.colors.as_str(),
             I::SlowDrag | I::Suggest => w.dragging.as_str(),
@@ -315,6 +336,7 @@ impl Item {
             I::TextSize => w.text_size.as_str(),
             I::ControlSpacing => w.control_spacing.as_str(),
             I::Motion => w.motion.as_str(),
+            I::LabelName(nth) => label_name(w, nth),
             I::NodeSize => w.node_size.as_str(),
             I::Guides => w.guides.as_str(),
             I::Marks => w.marks.as_str(),
@@ -378,6 +400,7 @@ impl Item {
             I::TextSize => "font size ui",
             I::ControlSpacing => "size density compact",
             I::Motion => "animation",
+            I::LabelName(_) => "color colour label mark status name orange red green",
             I::NodeSize => "handle size anchors points",
             I::Guides => "opacity transparency",
             I::Marks => "mark cloud accents preview",
@@ -401,6 +424,7 @@ impl Item {
             I::Language | I::Compress | I::Suggest => Kind::List,
             I::SlowDrag | I::Sidebearings => Kind::Number,
             I::Guides => Kind::Slider,
+            I::LabelName(_) => Kind::Text,
             I::Ttfautohint => Kind::Path,
             I::Crash | I::AllSettings | I::LightTheme | I::DarkTheme | I::ImportTheme | I::Colors => Kind::Own,
         }
@@ -417,6 +441,7 @@ impl Item {
             I::Components => "user.disableAutomaticAlignmentForImportedFiles",
             I::Versions => "user.useVersions",
             I::Compress => "files.compressNativeAbove",
+            I::LabelName(nth) => return LABEL_NAMES.get(nth).copied(),
             I::NodeSize => "appearance.handleSize",
             I::Guides => GUIDE_OPACITY,
             I::Marks => "appearance.displayMarkCloud",

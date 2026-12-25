@@ -393,6 +393,7 @@ pub struct LayerRow<'a> {
     renaming: bool,
     drop: Option<Edge>,
     dragged: bool,
+    unused: bool,
 }
 
 /// The deepest step inwards that is drawn: a tree that goes deeper keeps room for its names.
@@ -419,6 +420,7 @@ impl<'a> LayerRow<'a> {
             renaming: false,
             drop: None,
             dragged: false,
+            unused: false,
         }
     }
 
@@ -517,6 +519,12 @@ impl<'a> LayerRow<'a> {
         LayerRow { dragged, ..self }
     }
 
+    /// It has no part in what is made of the others: it is pale, also on the canvas, with a sign after its name.
+    #[must_use]
+    pub fn unused(self, unused: bool) -> Self {
+        LayerRow { unused, ..self }
+    }
+
     /// Shows it over the whole width of `ui`. The response is for its menu and for the drag.
     pub fn show(self, ui: &mut Ui) -> (Response, Option<LayerTurn>) {
         let rect = ui.allocate_space(vec2(ui.available_width(), part::layer())).1;
@@ -550,7 +558,7 @@ impl<'a> LayerRow<'a> {
         let eye = Rect::from_min_size(rect.min, vec2(part::EYE, rect.height()));
         ui.painter().vline(way.x(eye.right() - 0.5), rect.y_range(), look.rule());
         let (eye, after) = (way.rect(eye), eye.right());
-        let seen = self.drawn || (!self.hidden && self.eye.is_none_or(|(on, _)| on));
+        let seen = !self.unused && (self.drawn || (!self.hidden && self.eye.is_none_or(|(on, _)| on)));
         if let Some((on, name)) = self.eye {
             // No eye says that it is hidden: only the pointer brings a pale one.
             let shown = (on || ui.rect_contains_pointer(eye)).then_some((Icon::Seen, if on { look.icon } else { look.pale }));
@@ -605,6 +613,9 @@ impl<'a> LayerRow<'a> {
         if !self.value.is_empty() {
             let at = way.pos(pos2(right - part::XS, middle));
             right = way.rect(say(ui, at, way.anchor(Align2::RIGHT_CENTER), self.value, font(part::TEXT), look.quiet)).left() - part::S;
+        }
+        if self.unused {
+            icon::paint(ui.painter(), way.rect(end(&mut right, middle)), Icon::Unchain, size::icon(), look.icon);
         }
         let shows = !self.renaming && (self.on || over || (!self.icons.is_empty() && stays(ui, response.id)));
         for icon in std::mem::take(&mut self.icons).into_iter().rev().filter(|_| shows) {

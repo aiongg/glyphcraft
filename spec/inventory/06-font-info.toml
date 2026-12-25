@@ -1403,6 +1403,23 @@ guesses = [
   "A glyph icon is stored in the master's iconName, as a built-in icon is; the command refuses an icon name outside the 25 and a glyph the font lacks; the iconName the reference app saves after typing a glyph name in the picker settles the first part.",
 ]
 
+[[command]]
+id = "font.master.copyValues"
+label = "Copy Values from Master"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{from: id|name|index, masters: [id|name|index], values?: [\"heights\" | \"slant\" | \"zones\" | \"stems\" | \"numbers\"]}"
+area = "font-info"
+milestone = "M7"
+summary = "Gives masters the heights with their overshoots, the slant, the alignment zones, the stems and the numbers of another master, all of them or some, in one step."
+ref = "Font Info › Masters › Managing Masters"
+status = "inferred"
+own = true
+guesses = [
+  "Copying the values of a master leaves the drawings, the kerning, the place on the axes, the guides and the parameters of the masters that get them. The zones that belong to no metric replace those they have.",
+]
+
 [[panel]]
 id = "fontInfo.masterIconPicker"
 label = "Master Icon"

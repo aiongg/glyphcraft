@@ -5,6 +5,8 @@
 //! |---|---|
 //! | [`kinds`] | what one chooses: the page, its text, the paper |
 //! | [`texts`] | the sample texts, by language, for what the font has |
+//! | [`text_file`] | a text from a file |
+//! | [`templates`] | the settings kept under a name |
 //! | [`pairs`] | the text of the page Kerning |
 //! | [`page`] | the paper: paragraphs, their columns and lines, the letter one presses |
 //! | [`styles`] | the styles that show below each other |
@@ -23,8 +25,11 @@ pub mod pairs;
 pub mod pane;
 pub mod set;
 pub mod styles;
+pub mod templates;
+pub mod text_file;
 pub mod texts;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -33,6 +38,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Key, Response, Ui};
 use glyphcraft_engine::HistoryEntry;
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -42,12 +48,15 @@ pub use self::kinds::{Format, Page, Paper, To, Wording};
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use self::styles::Styles;
+use self::templates::Templates;
+use self::text_file::{Landed, TextFile};
 use super::features::due::Due;
 use super::shared::mine::{Shelf, Texts};
 use super::shared::pan::{self, Move, Off};
 use super::shared::weights::Weight;
-use super::shared::words::{Drawn, Words};
+use super::shared::words::{AUTOMATIC, Drawn, Words};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
+use crate::app::plain_text;
 
 craft::ui::words! {
     /// The words of Proof.
@@ -56,6 +65,10 @@ craft::ui::words! {
         title: "glyphcraftProof.title" = "Proof";
         menu: "glyphcraftProof.menu" = "Panel Menu";
         template: "glyphcraftProof.template" = "Save as Template…";
+        /// The kept templates stand beside each of these three.
+        apply_template: "glyphcraftProof.applyTemplate" = "Apply Template";
+        replace_template: "glyphcraftProof.replaceTemplate" = "Replace Template";
+        delete_template: "glyphcraftProof.deleteTemplate" = "Delete Template";
         compare: "glyphcraftProof.compare" = "Compare with Other Font…";
         previous: "glyphcraftProof.previous" = "Previous Page";
         next: "glyphcraftProof.next" = "Next Page";
@@ -75,6 +88,13 @@ craft::ui::words! {
         /// Among My texts: one that is not written yet.
         new_text: "glyphcraftProof.newText" = "New Text";
         file: "glyphcraftProof.file" = "From File…";
+        /// The kind of the files in the window of the system that asks for one, and what is said where there is no such window.
+        text_files: "glyphcraftProof.textFiles" = "Text files";
+        no_window: "glyphcraftProof.noWindow" = "No file window available";
+        file_long: "glyphcraftProof.fileLong" = "Text too long: only the beginning shows";
+        file_refused: template "glyphcraftProof.fileRefused" = "Text not read: {why}";
+        /// `{file}` is the name of a file that is gone or holds something else by now.
+        file_lost: template "glyphcraftProof.fileLost" = "Can’t read {file}: the sample text shows instead";
         language: "glyphcraftProof.language" = "Language";
         /// Before the word lists, in the place of the language while the text is Glyphs in words.
         words: "glyphcraftProof.words" = "Words";
@@ -169,6 +189,7 @@ const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=6.0;
 /// The size of the text in points, and the line spacing in percent of it.
 const POINTS: std::ops::RangeInclusive<f64> = 4.0..=300.0;
 const LEAD: std::ops::RangeInclusive<f64> = 80.0..=300.0;
+const USUAL_LEAD: f64 = 140.0;
 /// Most features kept switched.
 const MAX_SWITCHED: usize = 200;
 /// How many passes a wish for the keyboard lasts when its field does not show.
@@ -303,6 +324,11 @@ pub struct Proof {
     /// The texts one typed on this computer, and the ones the font keeps.
     own: BTreeMap<String, String>,
     kept: Texts,
+    /// The file one chose a text from.
+    file: TextFile,
+    /// The templates on this computer, and the place of the one that was picked in the menu.
+    templates: Templates,
+    picked: Rc<Cell<Option<usize>>>,
     /// The texts taken from this computer, the last one at the end.
     removed: Vec<Removed>,
     /// Whether Undo and Redo are about one of them now, whatever the font has to undo or to redo.
@@ -354,6 +380,9 @@ impl Default for Proof {
             mine: None,
             own: BTreeMap::new(),
             kept: Texts::new("proof.texts", texts::MAX_TEXT),
+            file: TextFile::default(),
+            templates: Templates::new(),
+            picked: Rc::default(),
             removed: Vec::new(),
             undoes: false,
             redoes: false,
@@ -363,7 +392,7 @@ impl Default for Proof {
             zoom: 1.0,
             points: BTreeMap::new(),
             columns: BTreeMap::new(),
-            lead: 140.0,
+            lead: USUAL_LEAD,
             format: Format::default(),
             paper: Paper::default(),
             from: None,
@@ -395,15 +424,48 @@ impl Proof {
         self.columns.get(&self.page).copied().unwrap_or_else(|| self.page.columns().0)
     }
 
-    /// The text the page reads. One's own is the sample that showed before until one types.
+    /// The text the page reads. One's own is the text that showed before until one types.
     fn text(&mut self, cx: &PlaceCx<'_>) -> String {
-        if self.wording != Wording::Own {
-            return self.sample(cx, self.wording);
+        let mut wording = self.wording;
+        if wording == Wording::Own {
+            let key = self.mine(&cx.view.doc.font);
+            if let Some(typed) = self.typed(&cx.view.doc.font, key) {
+                return typed;
+            }
+            wording = self.before;
         }
-        let key = self.mine(&cx.view.doc.font);
-        match self.typed(&cx.view.doc.font, key) {
-            Some(typed) => typed,
-            None => self.sample(cx, self.before),
+        match self.file.text().filter(|_| wording == Wording::File) {
+            Some(text) => text.to_string(),
+            None => self.sample(cx, wording),
+        }
+    }
+
+    /// Goes on with the reading of the text file, and says what came of it. While it cannot be read a sample shows.
+    fn follow_file(&mut self, cx: &mut PlaceCx<'_>, words: &ProofWords) {
+        let shows = self.wording == Wording::File;
+        match self.file.step(shows, cx) {
+            Some(Landed::There { picked, whole }) => {
+                if picked {
+                    if !self.page.reads() {
+                        self.turn_to(Page::Text);
+                    }
+                    (self.wording, self.mark) = (Wording::File, None);
+                }
+                if !whole && (picked || shows) {
+                    cx.say(words.file_long.as_str());
+                }
+            }
+            Some(Landed::Refused(why)) => {
+                let why = plain_text::reason(&cx.app.tongue, &why, None);
+                cx.say(words.file_refused.fill(&[("why", why.as_str())]));
+            }
+            Some(Landed::Lost(file)) if shows => {
+                self.wording = Wording::Sample;
+                cx.say(words.file_lost.fill(&[("file", file.as_str())]));
+            }
+            // A state can say that a file shows, and not which one.
+            None if shows && self.file.name().is_none() => self.wording = Wording::Sample,
+            _ => {}
         }
     }
 
@@ -555,12 +617,39 @@ impl Proof {
     fn take(&mut self, wording: Wording) {
         if wording == Wording::Own {
             if self.wording != Wording::Own {
-                self.before = if self.wording == Wording::Capitals { Wording::Capitals } else { Wording::Sample };
+                self.before = if self.wording == Wording::Letters { Wording::Sample } else { self.wording };
             }
             self.wish = WISH;
         }
         self.wording = wording;
         self.mark = None;
+        if wording == Wording::File {
+            // It may have changed since.
+            self.file.again();
+        } else {
+            self.file.let_go();
+        }
+    }
+
+    /// Takes the settings of a template. An instance the font lacks leaves the held one, and a switch of a feature it lacks
+    /// waits for a font that has it.
+    fn apply(&mut self, template: &Value, cx: &mut PlaceCx<'_>) {
+        self.file.let_go();
+        // What a template leaves out is as at first.
+        (self.page, self.wording, self.format, self.paper) = (Page::default(), Wording::default(), Format::default(), Paper::default());
+        (self.language, self.mine, self.from, self.mark) = (None, None, None, None);
+        (self.lead, self.colors.black) = (USUAL_LEAD, false);
+        self.points.clear();
+        self.columns.clear();
+        self.features.clear();
+        self.words.choose(AUTOMATIC);
+        self.restore(template);
+        let Some(name) = template.get("instance").and_then(Value::as_str) else { return };
+        let doc = Rc::clone(&cx.view.doc);
+        let all = self.styles.of(&doc, || cx.old_window().session.designspace().ok());
+        if let Some(style) = all.list.iter().take(all.named).find(|style| style.name == name) {
+            cx.move_to(styles::stand(&doc, style));
+        }
     }
 
     /// Opens the Print dialog with the page that shows, or with `file` asks where to save it as a PDF file.
@@ -620,6 +709,7 @@ impl Place for Proof {
         if std::mem::take(&mut self.aside) {
             cx.say(Env::of(ui).words::<ProofWords>().aside.as_str());
         }
+        self.follow_file(cx, &Env::of(ui).words::<ProofWords>());
         if let Some(by) = pan::pinch(ui, canvas.rect) {
             self.zoom = (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end());
         }
@@ -687,10 +777,20 @@ impl Place for Proof {
         self.kept.settle();
     }
 
+    fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
+        if let Some(template) = at.get("template").filter(|template| template.is_object()) {
+            self.apply(template, cx);
+        }
+        if let Some(path) = at.get("path").and_then(Value::as_str).and_then(|path| text_file::path(path).ok()) {
+            self.file.choose(path);
+        }
+    }
+
     fn save(&self) -> Value {
         json!({
             "page": self.page.id(),
             "text": self.wording.id(),
+            "file": self.file.kept(),
             "language": self.language,
             "mine": self.mine,
             "zoom": self.zoom,
@@ -716,6 +816,9 @@ impl Place for Proof {
         self.to = To::ALL.into_iter().find(|to| named("leadsTo", to.id())).unwrap_or(self.to);
         self.language = texts::TONGUES.iter().map(|tongue| tongue.id).find(|id| named("language", id)).or(self.language);
         self.mine = KEPT.into_iter().find(|key| named("mine", key)).or(self.mine);
+        if let Some(path) = state.get("file").and_then(Value::as_str).and_then(|path| text_file::path(path).ok()) {
+            self.file.keep(path);
+        }
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
@@ -744,7 +847,7 @@ impl Place for Proof {
     }
 
     fn work(&self) -> Vec<(&'static str, Value)> {
-        vec![("proof.texts", json!(self.own))]
+        vec![("proof.texts", json!(self.own)), (templates::PART, Value::Object(self.templates.clone()))]
     }
 
     fn take_work(&mut self, part: &str, value: &Value) {
@@ -752,6 +855,9 @@ impl Place for Proof {
             let known = own.iter().filter(|(id, _)| KEPT.contains(&id.as_str()));
             let read = known.filter_map(|(id, text)| Some((id.clone(), text.as_str()?.chars().take(texts::MAX_TEXT).collect::<String>())));
             self.own = read.collect();
+        }
+        if part == templates::PART {
+            self.templates = templates::read(value);
         }
     }
 

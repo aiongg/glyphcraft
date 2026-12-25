@@ -12,7 +12,7 @@
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, TooltipSpec};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label};
 use egui::Ui;
 use serde_json::json;
 
@@ -43,16 +43,63 @@ craft::ui::words! {
 }
 
 pub fn view(ui: &mut Ui, lists: &FontLists, has_axes: bool, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<FontListWords>();
-    if has_axes {
-        let plus = rows::section(ui, "axisNames", words.axis_names.clone(), words.add_axis_name.clone(), |ui| axis_names(ui, lists, &words, sent));
-        if plus {
-            sent.push(open_dialog(AXIS_VALUE_NAME, json!({})));
+    for list in FontList::ALL.into_iter().filter(|list| list.shows(has_axes)) {
+        section(ui, list, lists, sent);
+    }
+}
+
+/// One of the sections.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontList {
+    AxisNames,
+    Sequences,
+}
+
+impl FontList {
+    pub const ALL: [FontList; 2] = [FontList::AxisNames, FontList::Sequences];
+
+    /// The key a search goes to it by. No parameter is called so.
+    pub fn key(self) -> &'static str {
+        match self {
+            FontList::AxisNames => "list.axisNames",
+            FontList::Sequences => "list.sequences",
         }
     }
-    let plus = rows::section(ui, "sequences", words.sequences.clone(), words.add_sequence.clone(), |ui| sequences(ui, lists, &words, sent));
-    if plus {
-        sent.push(open_dialog(VARIATION_SEQUENCE, json!({})));
+
+    pub fn title(self, words: &FontListWords) -> &Label {
+        match self {
+            FontList::AxisNames => &words.axis_names,
+            FontList::Sequences => &words.sequences,
+        }
+    }
+
+    /// What else one may look for it by, parted by commas.
+    pub fn other_words(self) -> &'static str {
+        match self {
+            FontList::AxisNames => "STAT, axis value names, axis labels, style attributes, location labels",
+            FontList::Sequences => "variation selector, UVS, cmap format 14, ideographic variants, emoji variants",
+        }
+    }
+
+    pub fn shows(self, has_axes: bool) -> bool {
+        self != FontList::AxisNames || has_axes
+    }
+}
+
+pub fn section(ui: &mut Ui, list: FontList, lists: &FontLists, sent: &mut Vec<Msg>) {
+    let words = Env::of(ui).words::<FontListWords>();
+    let title = list.title(&words).clone();
+    match list {
+        FontList::AxisNames => {
+            if rows::section(ui, "axisNames", title, words.add_axis_name.clone(), |ui| axis_names(ui, lists, &words, sent)) {
+                sent.push(open_dialog(AXIS_VALUE_NAME, json!({})));
+            }
+        }
+        FontList::Sequences => {
+            if rows::section(ui, "sequences", title, words.add_sequence.clone(), |ui| sequences(ui, lists, &words, sent)) {
+                sent.push(open_dialog(VARIATION_SEQUENCE, json!({})));
+            }
+        }
     }
 }
 

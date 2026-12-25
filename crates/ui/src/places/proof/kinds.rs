@@ -98,10 +98,12 @@ pub enum Wording {
     Letters,
     /// What one typed.
     Own,
+    /// The text of a file.
+    File,
 }
 
 impl Wording {
-    pub(super) const ALL: [Wording; 4] = [Wording::Sample, Wording::Capitals, Wording::Letters, Wording::Own];
+    pub(super) const ALL: [Wording; 5] = [Wording::Sample, Wording::Capitals, Wording::Letters, Wording::Own, Wording::File];
 
     pub(super) fn id(self) -> &'static str {
         match self {
@@ -109,7 +111,13 @@ impl Wording {
             Wording::Capitals => "capitals",
             Wording::Letters => "letters",
             Wording::Own => OWN,
+            Wording::File => "file",
         }
+    }
+
+    /// Whether it is a text of a person, which stands on the page once and as it is.
+    pub(super) fn is_ones_own(self) -> bool {
+        matches!(self, Wording::Own | Wording::File)
     }
 
     pub(super) fn name(self, words: &ProofWords) -> &str {
@@ -118,6 +126,7 @@ impl Wording {
             Wording::Capitals => words.capitals.as_str(),
             Wording::Letters => words.letters.as_str(),
             Wording::Own => words.own.as_str(),
+            Wording::File => words.file.as_str(),
         }
     }
 }

@@ -62,6 +62,7 @@ pub mod shown_metrics;
 pub mod signature;
 pub mod smart;
 pub mod smart_stuff;
+pub mod sources;
 pub mod strike;
 pub mod super_smooth;
 pub mod super_smooth_entry;

@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_model::{Component, Shape};
 use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
@@ -9,7 +10,7 @@ use super::data::own_of;
 use crate::app::Msg;
 use crate::dialogs::whole_tests::{WINDOWS, cut_off, resize};
 use crate::places::Question;
-use crate::places::testing::{chord, go, kept, key, reveal, started, steps};
+use crate::places::testing::{chord, go, kept, key, open_beside, reveal, started, steps};
 use crate::testing::TestApp;
 
 fn glyphs() -> TestApp {
@@ -72,6 +73,74 @@ fn add_glyphs_takes_what_is_typed_checked_sets_and_languages() {
     press(&mut t, "Czech");
     press(&mut t, "Add Language");
     assert_eq!((called(&mut t, "Czech").len(), steps(&t)), (1, before), "it stands in the left pane");
+}
+
+/// The other font is read on another thread.
+fn until_reads(t: &mut TestApp, text: &str) {
+    for _ in 0..600 {
+        if reads(t, text) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        t.frames(2);
+    }
+    panic!("it never read: {text}");
+}
+
+#[test]
+fn from_font_adds_the_drawn_glyphs_of_another_open_font_and_of_a_file() {
+    let mut t = glyphs();
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-from-font-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Other.glyphcraft");
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path}}));
+    open_beside(&mut t);
+    t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": {"glyphs": ["o", "h", "H"]}}));
+    t.frames(4);
+    let before = steps(&t);
+
+    go(&mut t, json!({"place": "glyphs", "add": "font"}));
+    until_reads(&mut t, "Add 3 Glyphs");
+    press(&mut t, "Uppercase");
+    press(&mut t, "h");
+    press(&mut t, "Add 1 Glyph");
+    assert_eq!((has(&t, "o"), has(&t, "h"), has(&t, "H"), steps(&t)), (true, false, false, before + 1));
+    let o = t.app.session.font().unwrap().glyph("o").unwrap();
+    assert_eq!((o.unicodes.as_slice(), o.layers[0].width, o.layers[0].shapes.len()), (&[0x6F][..], 490.0, 1));
+    assert!(called(&mut t, "Cancel").is_empty(), "the dialog closes");
+
+    go(&mut t, json!({"place": "glyphs", "add": "font", "path": path}));
+    until_reads(&mut t, "Add 2 Glyphs");
+    press(&mut t, "Add 2 Glyphs");
+    assert_eq!((has(&t, "h"), has(&t, "H"), steps(&t)), (true, true, before + 2));
+}
+
+/// H is made of o here, so o comes also while it is left out.
+#[test]
+fn a_kind_that_was_left_out_and_is_needed_is_taken_in_again() {
+    let mut t = glyphs();
+    let session = &mut t.app.session;
+    session
+        .edit("H from o", |font| {
+            for layer in &mut font.glyph_mut("H")?.layers {
+                layer.shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    open_beside(&mut t);
+    for name in ["H", "o"] {
+        t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": {"glyphs": [name]}}));
+    }
+    t.frames(4);
+    go(&mut t, json!({"place": "glyphs", "add": "font"}));
+    until_reads(&mut t, "Add 2 Glyphs");
+    press(&mut t, "Lowercase");
+    assert!(reads(&t, "Add 2 Glyphs"), "H needs it");
+    press(&mut t, "Lowercase");
+    press(&mut t, "Uppercase");
+    press(&mut t, "Add 1 Glyph");
+    assert_eq!((has(&t, "o"), has(&t, "H")), (true, false));
 }
 
 #[test]

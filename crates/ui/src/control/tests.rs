@@ -203,6 +203,7 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
     for (command, params, root) in [
         ("places.go", json!({"place": "release", "page": "files", "folder": outside, "write": true}), "write root"),
         ("places.go", json!({"place": "compare", "path": outside.join("a.ttf")}), "read root"),
+        ("places.go", json!({"place": "proof", "path": outside.join("a.txt")}), "read root"),
         ("places.go", json!({"place": "edit", "backgroundFont": outside.join("a.ttf")}), "read root"),
         ("places.go", json!({"place": "edit", "importTexts": outside.join("a.txt")}), "read root"),
         ("places.go", json!({"place": "edit", "savePicture": outside.join("a.png")}), "write root"),
@@ -223,6 +224,9 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
     let states = json!({
         "release": {"files": {"folders": {"/fonts/A.glyphcraft": outside, "/fonts/B.glyphcraft": base.join("root")}}},
         "compare": {"files": [outside.join("a.ttf"), base.join("root/a.ttf")]},
+        "proof": {"file": outside.join("a.txt"), "templates": {
+            "Out": {"text": "file", "file": outside.join("a.txt")}, "In": {"text": "file", "file": base.join("root/a.txt")}, "None": {},
+        }},
         "edit": {
             "layers": {"behind": {"/fonts/A.glyphcraft": [{"from": {"file": outside.join("a.ttf")}}, {"from": {"file": base.join("root/a.ttf")}}, {"from": {"style": "Bold"}}]}},
             "scripts": [{"text": "a script of the request"}],
@@ -233,6 +237,9 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
     let work = t.app.places.as_ref().unwrap().stored_value()["work"].clone();
     assert_eq!(work["release.folders"], json!({"/fonts/B.glyphcraft": base.join("root")}));
     assert_eq!(work["compare.files"], json!([base.join("root/a.ttf")]));
+    let window = t.app.places.as_ref().unwrap().stored_value()["last"].clone();
+    assert_eq!(window["first"]["states"]["proof"]["file"], json!(null));
+    assert_eq!(work["proof.templates"], json!({"In": {"text": "file", "file": base.join("root/a.txt")}, "None": {}}));
     let behind = json!({"/fonts/A.glyphcraft": [{"from": {"file": base.join("root/a.ttf")}}, {"from": {"style": "Bold"}}]});
     assert_eq!(work["edit.behind"], behind);
     assert!(!work["edit.scripts"].to_string().contains("of the request"), "the person would run it as their own: {work}");

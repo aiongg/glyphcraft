@@ -7,6 +7,8 @@ use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
+use glyphcraft_engine::interp::Designspace;
+use glyphcraft_engine::interp::sources::{SourceUse, source_use};
 use glyphcraft_model::{Font, Glyph, Layer, Master, Shape, fc_keys};
 
 use super::special::{self, Reach};
@@ -84,6 +86,8 @@ pub(super) struct Item {
     pub sign: Option<(&'static str, Icon, String)>,
     /// What the pointer is told about the row in place of its name.
     pub told: String,
+    /// Whether the drawing has a part in what is calculated between the masters; `None` for a row that never has.
+    pub between: Option<SourceUse>,
 }
 
 impl Item {
@@ -102,7 +106,20 @@ impl Item {
             key_name: "",
             sign: None,
             told: String::new(),
+            between: None,
         }
+    }
+
+    fn with_between(mut self, between: Option<SourceUse>, words: &PaneWords) -> Item {
+        self.between = between;
+        if self.is_left_out() {
+            self.told = words.not_between.as_str().to_string();
+        }
+        self
+    }
+
+    fn is_left_out(&self) -> bool {
+        self.between.is_some_and(|between| !between.active)
     }
 }
 
@@ -249,6 +266,8 @@ impl Layers {
         let mut out = Vec::new();
         let held = Arc::clone(&cx.glyph);
         let Some(own) = glyph.layer(master) else { return out };
+        let space = if reaches.is_empty() { None } else { Designspace::new(font).ok() };
+        let between = |layer: &Layer| source_use(font, space.as_ref()?, glyph, layer);
 
         let mut top = Item::new(Key::Drawing, 0, cx.view.doc.show(&held));
         top.fold = (!own.shapes.is_empty()).then(|| self.open(&Key::Drawing));
@@ -260,7 +279,7 @@ impl Layers {
             top.told = words.fallback_told.as_str().to_string();
         }
         let open = top.fold == Some(true);
-        out.push(top);
+        out.push(top.with_between(between(own), words));
         if open {
             self.shapes(&mut out, cx, font, glyph, own, words);
         }
@@ -272,7 +291,7 @@ impl Layers {
             item.eye = Some(layer.info.visible);
             item.lock = locked(layer);
             item.thumb = self.behind.outline(font, &held, &layer.id).map_or(Thumb::None, |d| Thumb::Drawn(d, None));
-            out.push(item);
+            out.push(item.with_between(between(layer), words));
         }
 
         for layer in versions(glyph, master) {
@@ -521,7 +540,7 @@ impl Layers {
                 if item.key == Key::Drawing {
                     row = row.export(true, words.exported.as_str());
                 }
-                row = row.told(&item.told);
+                row = row.told(&item.told).unused(item.is_left_out());
                 let (response, turn) = row.show(ui);
                 if response.drag_started() && self.renaming.is_none() {
                     self.dragged = Some(item.key.clone());

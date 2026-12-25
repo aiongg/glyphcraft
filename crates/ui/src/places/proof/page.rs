@@ -42,7 +42,7 @@ const STYLE_MOST: usize = 110;
 /// Most characters on either side of a letter that open with it.
 const NEAR: usize = 24;
 /// Most paragraphs of a page, and most sheets of paper.
-const MAX_BLOCKS: usize = 400;
+pub(super) const MAX_BLOCKS: usize = 400;
 const MAX_SHEETS: usize = MAX_PLACED_SHEETS;
 /// Most times a sample text is set again to fill the first sheet.
 const ROUNDS: usize = 60;
@@ -534,7 +534,7 @@ impl Proof {
             return Rc::clone(&made.blocks);
         }
         let size = self.points() as f32;
-        let phrase = texts::phrase(&key.text, self.wording != Wording::Own);
+        let phrase = texts::phrase(&key.text, !self.wording.is_ones_own());
         let set = |text: String, size: f32, full: bool| Block { text, size, full, wraps: true, ..Block::default() };
         let mut blocks = match self.page {
             Page::Text if self.wording == Wording::Letters => {

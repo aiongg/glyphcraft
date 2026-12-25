@@ -904,6 +904,23 @@ status = "handbook"
 notes = "The glyph moves to its place in the default order at once (glyphOrder.default); a glyphOrder parameter still decides the order it names. One setting (storeSortName) turns both stored sort names on and off, the same as the checkbox of the Cmd+Alt+I dialog (scripting API, GSGlyph.sortName, sortNameKeep and storeSortName, docu.glyphsapp.com), so null clears both."
 
 [[command]]
+id = "glyph.reorder"
+label = "Move Glyphs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs: [names], before?: name, after?: name} → {glyphs: [names]}"
+area = "font-view"
+milestone = "M4"
+summary = "Moves glyphs of the open font right before or after another glyph, in one undo step and in the order they have. What it changes is the order Font View and exports go by: the glyphs the font's glyphOrder parameter names, then the others in the font's own list, with .notdef first in every export. In a font without the parameter the list changes and no parameter is added. In one with it, glyphs put beside a glyph the parameter names are written into it there. Glyphs put beside one it does not name are taken out of it and move in the list, so they land where they were put and the parameter does not have to name every glyph before them. Its section titles, the names the font lacks and all other lines stay as they are. Nothing goes before .notdef: before or after it is before all other glyphs, and .notdef itself stays when it is among the glyphs."
+ref = "Font View › Glyph Order"
+status = "inferred"
+own = true
+guesses = [
+  "Glyphs are ordered by hand by dragging the selected ones to another place while Glyphs is sorted by Font order; the reference has a glyphOrder parameter to type.",
+]
+
+[[command]]
 id = "glyph.setNote"
 label = "Set Glyph Note"
 menu = []

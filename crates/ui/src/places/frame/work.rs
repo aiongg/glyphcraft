@@ -18,6 +18,7 @@ use crate::places::compare;
 use crate::places::edit::kern::seen;
 use crate::places::edit::texts::MAX_TEXTS;
 use crate::places::edit::words::MOST as MAX_OWN;
+use crate::places::proof::{self, templates, text_file};
 use crate::places::{Place, def, moved};
 
 /// What is kept when both sides have a part, and when it is too large.
@@ -84,6 +85,7 @@ pub const PARTS: &[Part] = &[
     part("compare.files", &[("edit", "/compare/files"), ("compare", "/files")], 28 * KB, Rule::Recent(compare::FILES)),
     // Five texts of 20,000 characters each, at 3 bytes a character.
     part("proof.texts", &[("proof", "/texts")], 320 * KB, Rule::Each),
+    part(templates::PART, &[("proof", "/templates")], templates::MAX_BYTES, Rule::Each),
     part("release.formats", &[("release", "/files/formats")], KB, Rule::Last),
     part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Each),
 ];
@@ -489,11 +491,35 @@ pub fn inside_roots(mut found: Vec<Found>) -> Vec<Found> {
                 }
             }
             ("release.folders", Value::Object(folders)) => folders.retain(|_, folder| inside(folder, file_access::check_write)),
+            (templates::PART, Value::Object(all)) => {
+                all.retain(|_, one| one.get("file").is_none_or(|file| inside(file, file_access::check_read)));
+            }
             ("compare.files", Value::Array(files)) => files.retain(|file| inside(file, file_access::check_read)),
             _ => {}
         }
     }
     found
+}
+
+/// `window` as a request hands it over. Proof would open its text files for the person later, so none stays that lies outside
+/// the automation roots. A request that read the window was not told such a file: where Proof lacks it, it is `now`, the one
+/// the Proof of the first and of the second side has.
+pub fn without_outside(mut window: Arrangement, now: [Option<Value>; 2]) -> Arrangement {
+    if file_access::current().is_none() {
+        return window;
+    }
+    for (slot, now) in std::iter::once(&mut window.first).chain(window.second.as_mut()).zip(now) {
+        let Some(proof) = slot.states.get_mut(proof::DEF.id).and_then(Value::as_object_mut) else { continue };
+        let text = |key: &str| proof.get(key).and_then(Value::as_str);
+        if text("file").is_some_and(|file| text_file::path(file).is_ok_and(|file| file_access::check_read(&file).is_ok())) {
+            continue;
+        }
+        if text("text") != Some("file") && !proof.contains_key("file") {
+            continue;
+        }
+        proof.insert("file".to_string(), now.unwrap_or_default());
+    }
+    window
 }
 
 /// Takes out of `state` what stands at the JSON pointer `at`.

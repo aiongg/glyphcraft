@@ -26,7 +26,7 @@ use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::file_access::{self, Scope};
-use glyphcraft_engine::other_font::{Matched, Plan};
+use glyphcraft_engine::other_font::{Matched, Parts, Plan};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::Side;
 use serde_json::{Map, Value, json};
@@ -635,7 +635,7 @@ impl Compare {
         let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(
             cx.view.doc.data.as_deref()?,
             [&**there],
-            true,
+            Parts::Differing,
             None,
             answer.of.with.kin(),
         ));

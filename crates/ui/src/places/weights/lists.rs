@@ -21,7 +21,7 @@ use super::add::{self, Adding, Sides, Which};
 use super::axis::{APART, Axis};
 use super::edit::{batch, step};
 use super::family::{self, Family};
-use super::{Mode, Weights, WeightsWords, fill, names, step_name};
+use super::{Mode, Weights, WeightsWords, fill, names, step_name, values};
 use crate::places::PlaceCx;
 use crate::places::follow::Then;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, fold_picked, fold_rows, foot, list, tabs};
@@ -46,6 +46,7 @@ craft::ui::words! {
         /// Adds a master or a style at the place one looks at.
         here: "glyphcraftMastersScreen.here" = "Here: {name}";
         from_font: "glyphcraftMastersScreen.fromFont" = "Add Master from Font…";
+        copy_values: "glyphcraftMastersScreen.copyValues" = "Copy Values from Master…";
         duplicate: "glyphcraftMastersScreen.duplicate" = "Duplicate Master";
         /// What the copy of a master is called.
         copy_of: "glyphcraftMastersScreen.copyOf" = "{name} Copy";
@@ -493,6 +494,7 @@ impl Weights {
         if let Some(id) = row.or(pressed) {
             self.act(cx, id, &listing, &shared);
         }
+        self.values_dialog(ui, cx);
     }
 
     /// The head of Properties. Its menu does what the lists do with the row that is selected.
@@ -600,7 +602,9 @@ impl Weights {
         let none = self.marked(cx, listing).is_none();
         let mut rows = match self.lists.tab {
             Tab::Masters => {
-                vec![MenuRow::new("rename", words.rename_master.as_str()).off(none), MenuRow::Line, MenuRow::new("font", words.from_font.as_str())]
+                let values = MenuRow::new("values", words.copy_values.as_str()).off(none || !values::can(&doc.font));
+                let from_font = MenuRow::new("font", words.from_font.as_str());
+                vec![MenuRow::new("rename", words.rename_master.as_str()).off(none), MenuRow::Line, from_font, values]
             }
             Tab::Styles => vec![
                 MenuRow::new("even", words.distribute.as_str()).off(!spreads(doc, listing)),
@@ -711,6 +715,7 @@ impl Weights {
                     self.lists.renaming = Some(Renaming { doc: doc.id, id, held: false });
                 }
             }
+            "values" => self.ask_values(cx, listing),
             "copy" => self.duplicate(cx, &doc, listing),
             "delete" => self.delete(cx, &doc, listing, shared),
             "style" => {

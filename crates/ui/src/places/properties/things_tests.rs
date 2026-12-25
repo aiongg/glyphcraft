@@ -1,13 +1,15 @@
 //! Components, anchors, guides, hints and the values of a master, changed in Properties the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use egui::vec2;
+use craft::behavior::kurbo::Point;
+use egui::{PointerButton, vec2};
 use glyphcraft_engine::components::expressions::anchor_expressions;
 use glyphcraft_model::{Alignment, Component, Layer, Shape, metric};
 use glyphcraft_tools::selection::{GuideRef, GuideScope};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
+use crate::canvas::camera::Camera;
 use crate::places::testing::{drag, found, go, key, masters, parts, press, reveal, started, started_with, steps, two_axes};
 use crate::testing::TestApp;
 
@@ -198,6 +200,30 @@ fn pair_held(matches: bool, off: [bool; 2], every: bool) -> TestApp {
 
 fn by_hand(t: &TestApp) -> [bool; 2] {
     [0, 1].map(|master| component(t, "pair", master, 1).info.alignment == Alignment::Disabled)
+}
+
+/// Moving a component that alignment places frees it first. With Edit All Masters neither goes to a drawing that is left out
+/// between the masters, by a drag or by an arrow key.
+#[test]
+fn moving_an_aligned_component_leaves_alone_a_drawing_that_is_left_out() {
+    for by_key in [false, true] {
+        let mut t = pair_held(true, [false; 2], true);
+        run(&mut t, "glyph.setSourceActive", json!({"glyph": "pair", "source": "m02", "active": false}));
+        let places = |t: &TestApp| [0, 1].map(|master| component(t, "pair", master, 1).affine().as_coeffs());
+        let was = places(&t);
+        if by_key {
+            t.ok("ui.key", json!({"key": "ArrowRight"}));
+            t.frames(4);
+        } else {
+            let top = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
+            // Inside the o, which stands behind the n of 480 units.
+            let at = Camera::new(t.app.view.canvas, top).to_screen(Point::new(480.0 + 250.0, 250.0));
+            drag(&mut t, PointerButton::Primary, at, at + vec2(40.0, 0.0));
+        }
+        let now = places(&t);
+        assert!(now[0][4] > was[0][4], "by key {by_key}: {:?} to {:?}", was[0], now[0]);
+        assert_eq!((now[1], by_hand(&t)), (was[1], [true, false]), "by key {by_key}");
+    }
 }
 
 /// The switch reaches the held master, and with Edit All Masters the masters built as it is; one that is not is named.

@@ -4,13 +4,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::fontinfo::Scope;
 use glyphcraft_model::Instance;
 use glyphcraft_model::PerAxis;
 use serde_json::{Value, json};
 
 use super::{OWN, Page, Where, asked};
-use crate::places::testing::{chord, element, enter, found, go, key, press, started, steps};
+use crate::panels::font_info::font_lists::{FontList, FontListWords};
+use crate::places::testing::{chord, element, enter, font_at, found, go, key, press, started, started_with, steps};
 use crate::testing::TestApp;
 
 fn open(params: Value) -> TestApp {
@@ -192,6 +194,37 @@ fn search_opens_the_window_at_a_field() {
     t.frames(4);
     assert!(shows(&t));
     element(&mut t, "Embedding");
+}
+
+/// Every section under the parameters is found by its name and by another word for it, and shows in the window.
+#[test]
+fn the_sections_of_all_parameters_are_found() {
+    let words = FontListWords::english();
+    for list in FontList::ALL {
+        let title = list.title(&words).as_str();
+        // The plus of the section shows there alone, not among the answers.
+        let plus = match list {
+            FontList::AxisNames => words.add_axis_name.as_str(),
+            FontList::Sequences => words.add_sequence.as_str(),
+        };
+        let other = list.other_words().split(", ").next().unwrap();
+        for typed in [title, other] {
+            let mut t = open(json!({}));
+            enter(&mut t, "Find field", typed);
+            t.frames(3);
+            assert!(found(&mut t, plus).is_some(), "{typed}");
+        }
+    }
+}
+
+#[test]
+fn a_font_without_axes_says_why_it_has_no_names_for_their_values() {
+    let mut t = started_with(font_at(&[], &[&[]]));
+    t.ok("engine.execute", json!({"command": "font.info", "params": {}}));
+    t.frames(5);
+    enter(&mut t, "Find field", "stat");
+    t.frames(3);
+    assert!(t.frames.texts().iter().any(|run| run.text == "The font has no axes."));
 }
 
 /// A parameter is found by the name another format gives it, added to the style, and its value typed in its row.

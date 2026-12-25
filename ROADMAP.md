@@ -1219,6 +1219,15 @@ on, so the engine track, where oracles prove correctness, goes first.
 
 ## Shipped so far
 
+- **MOCK.5, larger pieces of the drawing** (not built or tested yet): Copy Values from Master in Masters (`font.master.copyValues`);
+  From Font in Add Glyphs takes glyphs of another font in with their parts, layers and corners; in Font order, which is the
+  order of the exports, glyphs are dragged to another place (`glyph.reorder`); Use Between Masters in the menu of a drawing in Layers
+  leaves it out of what lies between the masters; Proof shows the text of a file and keeps its settings as templates; the search of
+  Font Info finds what All parameters holds.
+- **MOCK.5, names of the color labels** (not built or tested yet): To check, To redraw, Done, Blue and Purple are five full labels
+  in Glyphs (color in the grid, row at the left, table, right click, smart sets), Masters and Properties, each with one name
+  everywhere. A smart set rule finds every color that reads as the label one picks; one kept with a single color finds that
+  color. Settings › Appearance › Names of labels gives them names of the person's own (`appearance.labelName.orange`, …).
 - **MOCK.3, small controls of the drawing** (not built or tested yet): the set With issues in Glyph Sets (the glyphs Checks found
   a fault in); how many glyphs are selected, under the grid; "No Unicode value" in New Glyph; Batch Edit for the glyph set Glyphs
   shows; Commercial among the licenses; one allowed device removed in Settings (`settings.resetTrustedDevices {device}`); Copy

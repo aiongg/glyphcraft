@@ -142,7 +142,7 @@ pub fn specs() -> Vec<CommandSpec> {
 // ── Addressing ──────────────────────────────────────────────────────────────────────────────────
 
 /// The masters `masters` (a list or a single target) or `master` names, each once.
-fn targets(p: &Params, font: &Font, single_key: Option<&str>) -> Result<Vec<usize>> {
+pub(super) fn targets(p: &Params, font: &Font, single_key: Option<&str>) -> Result<Vec<usize>> {
     let raw = match (single_key.and_then(|k| p.get(k)), p.get("masters")) {
         (Some(_), Some(_)) => return Err(p.bad("give `master` or `masters`, not both")),
         (Some(v), None) | (None, Some(v)) => v,

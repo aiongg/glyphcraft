@@ -84,6 +84,7 @@ pub mod path;
 pub mod prefs;
 pub mod primitive_measurements;
 pub mod print;
+pub mod proof_templates;
 pub mod record_table;
 pub mod rename_by_namelist;
 pub mod report_list;
@@ -422,6 +423,7 @@ pub const SPECS: &[&[DialogSpec]] = &[
     settings_text::SPECS,
     glyph_data_file::SPECS,
     workspaces::SPECS,
+    proof_templates::SPECS,
 ];
 
 /// Whether the command `id` waits for `GlyphCraftApp::drain`.

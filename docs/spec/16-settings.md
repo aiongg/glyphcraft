@@ -43,7 +43,7 @@ settings. The window without places keeps the one above.
 - Files compressed above another size than the ones offered show it in MB, KB or bytes; Slow drag and Sidebearings show the
   decimals that are stored.
 - Theme holds mode, contrast, which apps the choice is for, the themes as pictures (one for light, one for dark) and
-  import. Appearance holds text size, control spacing and motion. While Paper in dark mode is on, the themes for light
+  import. Appearance holds text size, control spacing, motion and the names of the five color labels of glyphs. While Paper in dark mode is on, the themes for light
   show in mode Dark too: they colour the paper there.
 - Sample Texts, Word Lists and Languages: the list at the left, its signs below it (add; bring back and remove), what the
   shown one holds at the right. Up and Down on a row pick the one beside it. More Languages is the last row of the
@@ -85,6 +85,7 @@ beta builds should work on copies of their files.
 | Always use Light Mode (Edit View) | `appearance.alwaysLightModeEditView` | bool | same for Edit View |
 | Text View Width | `appearance.textViewWidth` | number | wrap width of Edit View text in 1/1000 em, independent of UPM |
 | Handle size | `appearance.handleSize` | choice | drawn size of nodes, handles and anchors |
+| Names of labels | `appearance.labelName.orange`, `.red`, `.green`, `.blue`, `.purple` | string, at most 40 characters | what the window with places calls the five color labels of glyphs; empty: To check, To redraw, Done, Blue, Purple in the language of the window. The font keeps the number of the color |
 | Display Mark Cloud | `appearance.displayMarkCloud` | bool | overlay of all attaching combining marks while an anchor is selected |
 
 Mark cloud: shown on every glyph as soon as an anchor is selected; which marks are shown per glyph

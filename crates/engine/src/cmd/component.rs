@@ -580,6 +580,25 @@ fn fields_of(t: &Transform) -> Option<Fields> {
     }
 }
 
+/// Whether `params` of `component.setTransform` flip one of the components of `layer` they name, or turn it by a quarter or more
+/// of them. The numbers say how it is to stand, so what it has now counts too.
+pub(super) fn turns_over(layer: &Layer, params: &serde_json::Map<String, Value>) -> bool {
+    const NEAR: f64 = 1e-6;
+    let number = |key: &str| params.get(key).and_then(Value::as_f64);
+    let listed = params.get("components").and_then(Value::as_array).into_iter().flatten();
+    let named: HashSet<u64> = params.get("component").into_iter().chain(listed).filter_map(Value::as_u64).collect();
+    let turned = |c: &Component| {
+        let Some((_, (sx, sy), angle, _)) = fields_of(&c.transform) else { return false };
+        let flips = |key: &str, now: f64| number(key).is_some_and(|to| (to < 0.0) != (now < 0.0));
+        let quarters = number("rotation").map_or(0.0, |to| (to - angle) / 90.0);
+        let whole = quarters.round();
+        flips("scaleX", sx) || flips("scaleY", sy) || ((quarters - whole).abs() < NEAR && whole % 4.0 != 0.0)
+    };
+    // Without a place it is about the only component.
+    let about = |i: u64| named.is_empty() || named.contains(&i);
+    (0_u64..).zip(&layer.shapes).any(|(i, shape)| matches!(shape, Shape::Component(c) if about(i) && turned(c)))
+}
+
 /// Splits a matrix into translate · slant · rotate · scale with a horizontal slant only. The
 /// linear part `M = K · R · S` with `K = [[1, k], [0, 1]]` holds exactly when the columns of
 /// `K⁻¹ · M` are orthogonal, a quadratic in `k`; of its roots the gentlest slant that gives the
@@ -1237,6 +1256,29 @@ mod tests {
         let e = s.execute(id, &p).expect_err("the command should refuse");
         assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{id}: a refused command changes nothing");
         e.to_string()
+    }
+
+    /// The numbers say how a component is to stand: a flip or a quarter turn is what differs from how it stands now.
+    #[test]
+    fn a_flip_or_a_quarter_turn_is_told_from_other_numbers() {
+        let mut layer = Layer::new("m", 600.0);
+        for (scale, angle) in [((1.0, 1.0), 0.0), ((-1.0, 1.0), 90.0)] {
+            let mut c = Component::new("a", 0.0, 0.0);
+            c.transform = Transform::Decomposed { pos: (0.0, 0.0), scale, angle, slant: (0.0, 0.0) };
+            layer.shapes.push(Shape::Component(c));
+        }
+        for (params, turns) in [
+            (json!({"component": 0, "x": 40, "scaleX": 80, "rotation": 10, "slant": 5}), false),
+            (json!({"component": 0, "scaleY": -100}), true),
+            (json!({"component": 0, "rotation": 180}), true),
+            (json!({"component": 0, "rotation": 360}), false),
+            (json!({"component": 1, "scaleX": -80, "rotation": 90}), false),
+            (json!({"component": 1, "scaleX": 100}), true),
+            (json!({"component": 1, "rotation": 0}), true),
+            (json!({"components": [0, 1], "scaleX": 100}), true),
+        ] {
+            assert_eq!(turns_over(&layer, params.as_object().unwrap()), turns, "{params}");
+        }
     }
 
     /// The starter font plus `A` (outline 20–580, `top` at (300, 700), `top_viet` at (360, 700)),
