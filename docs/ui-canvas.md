@@ -66,6 +66,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
   pale, on the baseline and as high as the font's own heights say; one whose masters
   don't match shows pale, as the nearest master has it, and the strip under the canvas has it in a dashed frame with a sign.
+  A style that can be calculated and comes out broken shows as it is, in the strip with the sign alone.
 
 ### Colors
 
@@ -297,12 +298,14 @@ of another version gives way to the workspace one begins with (`frame/mod.rs`, `
 (`Dock::moving`). Give the dock the same arrangement until it changed, since a clone has it read every panel again.
 
 **Masters that don't match** (`edit/missing.rs`, `shared/missing.rs`): a row over the axes says which styles of the held
-letter are unavailable, the first cause, and has the button that repairs it. `glyphcraft_interp::missing` gives the styles
-and the nearest master, `causes` of `interpolation.checkCompatibility` the cause and the steps of the repair;
-`shared::missing::Watch` picks the master to name and looks only when the letter, a part of it, the masters or the styles
-changed, never during a drag or while a path is open. Read what it found with `shared::missing::of(ctx, slot, glyph)`; the
-words are `MissingWords` (`missing`, `why`, `style`) and, for a part of a glyph, `shared::part_names`. The row lies over the
-lowest part of the paper, so the view does not move.
+letter are unavailable, the first cause, and has the button that repairs it. `glyphcraft_interp::missing` gives the
+styles and the nearest master, `causes` of `interpolation.checkCompatibility` the cause and the steps of the repair;
+`shared::missing::Watch` picks the master to name and looks only when the letter, a part of it, the masters or the
+styles changed, never during a drag or while a path is open. `Told::distorts` says that the styles can be calculated but
+come out broken, since a path begins elsewhere, runs the other way or stands in another order in a master (`breaks` of
+the cause). Read what it found with `shared::missing::of(ctx, slot, glyph)`; the words are `MissingWords` (`styles`,
+`why`, `style`, `repair`) and, for a part of a glyph, `shared::part_names`. The row lies over the lowest part of the
+paper, so the view does not move.
 
 **Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
 the check). A run works on a copy of the font in a thread of its own (`Checked` in `release/work.rs`) and gives its

@@ -8,21 +8,32 @@
 //! A repair is given only where it was tried and settles that cause without a new drawing. Its steps name the drawing they
 //! change and carry `matchLayers: false`, for a window that sends other changes to every master.
 
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 
 use glyphcraft_audit::{Leaders, StartPoint};
 use glyphcraft_components::align;
+use glyphcraft_fontinfo::target;
 use glyphcraft_geom::{PathEl, Shape as _};
+use glyphcraft_interp::astray::{Astray, AstrayPath};
 use glyphcraft_interp::compat::{Crossing, Mismatch, MismatchKind};
-use glyphcraft_interp::instance::is_drawn;
+use glyphcraft_interp::instance::{interpolate_layer, is_drawn, options_for, source_weights};
+use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location};
 use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Path, Shape};
+use glyphcraft_pathops::Contour;
+use glyphcraft_pathops::weight::{self, Flaw};
 use serde_json::{Map, Value, json};
 
 use super::layer_display::resolved;
 use super::match_masters::{compatible, match_layer};
+use super::stem_filters::layer_contours;
 
 /// A closed path with less area than this, in square units, runs neither way.
 const MIN_AREA: f64 = 1.0;
+/// The part of its area that a path has to lose in a style before the style counts as broken.
+const LEAST_LOST: f64 = 0.15;
+/// Most work on the flaws of one drawing, in the units of [`weight::flaws`].
+const MAX_FLAW_WORK: usize = 100_000_000;
 
 /// What differs, in the order in which it is said and repaired.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -45,6 +56,9 @@ enum Kind {
     Direction,
     /// A path begins at another node.
     Start,
+    /// The drawings match, and this one crosses itself, has closed up or has a handle that points back, where the others do
+    /// not.
+    Broken,
     /// Other anchors.
     Anchors,
     /// What the comparison says, for the rest.
@@ -63,6 +77,7 @@ impl Kind {
             Kind::Types => "types",
             Kind::Direction => "direction",
             Kind::Start => "start",
+            Kind::Broken => "broken",
             Kind::Anchors => "anchors",
             Kind::Other => "other",
         }
@@ -82,13 +97,84 @@ pub(super) struct Told<'a> {
     pub starts: &'a [StartPoint],
     pub crossings: &'a [Crossing],
     pub mismatches: &'a [Mismatch],
+    /// The paths that an export warns of.
+    pub astray: &'a [AstrayPath],
+}
+
+/// A style that becomes a file, and where it is calculated.
+struct Style {
+    index: usize,
+    name: String,
+    designspace: Designspace,
+    location: Location,
+    options: InterpOptions,
+}
+
+/// The styles of a font, read when the first glyph asks for them.
+#[derive(Default)]
+pub(super) struct Styles(OnceCell<Vec<Style>>);
+
+impl Styles {
+    fn of(&self, font: &Font) -> &[Style] {
+        self.0.get_or_init(|| {
+            let calculated = font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && i.exports);
+            let one = |(index, instance): (usize, &glyphcraft_model::Instance)| {
+                let (designspace, _) = Designspace::for_static(font, &instance.location).ok()?;
+                let location = designspace.instance_location(font, index).ok()?;
+                let name = target::instance_name(instance).to_string();
+                Some(Style { index, name, designspace, location, options: options_for(font, index).ok()? })
+            };
+            calculated.filter_map(one).collect()
+        })
+    }
+
+    /// The styles in which a path of `glyph` loses area against its drawings: `shape`, or any path. A path that is a mean of
+    /// drawings has about the mean of their sizes; one that folds between them has less.
+    fn broken(&self, font: &Font, glyph: &Glyph, shape: Option<usize>) -> Vec<Value> {
+        let mut out = Vec::new();
+        for style in self.of(font) {
+            let Ok(sources) = GlyphSources::of(font, &style.designspace, &glyph.name) else { continue };
+            let Ok(weights) = source_weights(font, &sources, &style.location, &style.options) else { continue };
+            let Ok(drawn) = interpolate_layer(font, &sources, &style.location, &style.options) else { continue };
+            let lost = |(i, path): (usize, &Path)| -> Option<f64> {
+                let mean = weights.iter().map(|(id, part)| {
+                    let layer = glyph.layers.iter().find(|l| l.id == *id)?;
+                    let Some(Shape::Path(path)) = layer.shapes.get(i) else { return None };
+                    Some(signed_area(path)?.abs().sqrt() * part)
+                });
+                let whole = mean.sum::<Option<f64>>().filter(|side| *side > 0.0)?.powi(2);
+                (whole >= MIN_AREA).then(|| 1.0 - signed_area(path).unwrap_or(0.0).abs() / whole)
+            };
+            let worst = paths(&drawn).filter(|(i, _)| shape.is_none_or(|s| s == *i)).filter_map(lost).fold(0.0, f64::max);
+            if worst >= LEAST_LOST {
+                out.push(json!({"index": style.index, "name": style.name, "lost": (worst.min(1.0) * 100.0).round() / 100.0}));
+            }
+        }
+        out
+    }
 }
 
 /// The causes of `glyph`, the one to show and to repair first at the front; none when its drawings match.
-pub(super) fn causes(font: &Font, leaders: &Leaders<'_>, glyph: &Glyph, told: &Told<'_>) -> Vec<Value> {
+pub(super) fn causes(font: &Font, leaders: &Leaders<'_>, glyph: &Glyph, told: &Told<'_>, styles: &Styles) -> Vec<Value> {
     let mut found: Vec<(Kind, Value)> = Vec::new();
+    let row = leaders.compared(glyph);
     for group in groups(leaders, glyph) {
-        of_group(font, glyph, group, told, &mut found);
+        of_group(font, glyph, group, &row, told, &mut found);
+    }
+    if found.is_empty() && told.mismatches.is_empty() {
+        for group in groups(leaders, glyph) {
+            found.extend(broken(font, glyph, &group));
+        }
+    }
+    for (kind, value) in &mut found {
+        let stops = value.get("stops") == Some(&Value::Bool(true));
+        if !stops && matches!(kind, Kind::Order | Kind::Direction | Kind::Start) {
+            let shape = value.get("shape").and_then(Value::as_u64).and_then(|s| usize::try_from(s).ok());
+            let breaks = styles.broken(font, glyph, shape);
+            if let Some(value) = value.as_object_mut().filter(|_| !breaks.is_empty()) {
+                value.insert("breaks".into(), Value::Array(breaks));
+            }
+        }
     }
     // A cause that keeps the glyph from being calculated comes before one that does not.
     found.sort_by_key(|(kind, value)| (Reverse(value.get("stops") == Some(&Value::Bool(true))), *kind));
@@ -182,10 +268,51 @@ fn built(path: &Path) -> Built {
     (path.closed, path.nodes.len(), kinds)
 }
 
+/// The area a closed path encloses, less than nothing for one that runs clockwise.
+fn signed_area(path: &Path) -> Option<f64> {
+    Some(path.closed.then(|| path.to_bez().ok()).flatten()?.area()).filter(|area| area.is_finite())
+}
+
 /// Whether the path runs counter-clockwise; `None` for one that encloses nothing.
 fn counter_clockwise(path: &Path) -> Option<bool> {
-    let area = path.closed.then(|| path.to_bez().ok()).flatten()?.area();
-    (area.is_finite() && area.abs() >= MIN_AREA).then_some(area > 0.0)
+    signed_area(path).filter(|area| area.abs() >= MIN_AREA).map(|area| area > 0.0)
+}
+
+/// The drawings of `group`, which match, that have a flaw the others do not have. A drawing the app or a person broke can
+/// match the others node by node.
+fn broken(font: &Font, glyph: &Glyph, group: &[&Layer]) -> Vec<(Kind, Value)> {
+    let Some((lead, others)) = group.split_first() else { return Vec::new() };
+    let (of_lead, slots, _) = layer_contours(lead);
+    if of_lead.is_empty() {
+        return Vec::new();
+    }
+    let em = f64::from(font.units_per_em);
+    let flaw = |from: &[Contour], to: &[Contour]| -> Option<(usize, &'static str)> {
+        let found = weight::flaws(from, to, em, &mut { MAX_FLAW_WORK }).ok()?;
+        let one = found.iter().find_map(|flaw| match flaw {
+            Flaw::Crosses(c) => Some((*c, "crosses")),
+            Flaw::Closed(c) => Some((*c, "closed")),
+            Flaw::Turned(_) | Flaw::Touch(..) => None,
+        });
+        let folds = |(a, b): (&Contour, &Contour)| weight::folded(std::slice::from_ref(a), std::slice::from_ref(b)).unwrap_or(false);
+        let (c, how) = one.or_else(|| from.iter().zip(to).position(folds).map(|c| (c, "handle")))?;
+        Some((*slots.get(c)?, how))
+    };
+    let entry = |layer: &Layer, against: &Layer, (shape, how): (usize, &str)| {
+        let apart = Apart { layer, against, majority: group.len() > 2 };
+        let mut value = written(font, glyph, Kind::Broken, apart, Extra { shape: Some(shape), ..Extra::default() });
+        if let Some(value) = value.as_object_mut() {
+            value.insert("how".into(), json!(how));
+        }
+        (Kind::Broken, value)
+    };
+    let others: Vec<(&Layer, Vec<Contour>)> = others.iter().map(|layer| (*layer, layer_contours(layer).0)).collect();
+    // What the first has against every other one is its own.
+    let own: Vec<_> = others.iter().map_while(|(layer, drawn)| Some((*layer, flaw(drawn, &of_lead)?))).collect();
+    if let Some((against, what)) = own.first().filter(|_| own.len() == others.len()) {
+        return vec![entry(lead, against, *what)];
+    }
+    others.iter().filter_map(|(layer, drawn)| Some(entry(layer, lead, flaw(&of_lead, drawn)?))).collect()
 }
 
 /// The shape of `layer` where `of` differs from the path at the same place in `against`.
@@ -205,7 +332,14 @@ struct Extra {
     order: Option<Vec<usize>>,
 }
 
-fn of_group<'a>(font: &Font, glyph: &'a Glyph, group: Vec<&'a Layer>, told: &Told<'_>, out: &mut Vec<(Kind, Value)>) {
+fn of_group<'a>(
+    font: &Font,
+    glyph: &'a Glyph,
+    group: Vec<&'a Layer>,
+    row: &[(&'a Layer, Option<&'a Layer>)],
+    told: &Told<'_>,
+    out: &mut Vec<(Kind, Value)>,
+) {
     // A drawing is looked at until something is found: what comes after can only be told once that is repaired.
     let mut left = group;
     let mut add = |left: &mut Vec<&'a Layer>, kind: Kind, found: Vec<(Apart<'a>, Extra)>| {
@@ -303,16 +437,54 @@ fn of_group<'a>(font: &Font, glyph: &'a Glyph, group: Vec<&'a Layer>, told: &Tol
         .partition(|(apart, _)| paths(apart.layer).zip(paths(apart.against)).all(|((_, a), (_, b))| turned(&sequence(a), &sequence(b))));
     add(&mut left, Kind::Types, differ);
     add(&mut left, Kind::Start, begin);
-    let mut pairs: Vec<(&Layer, &Layer, usize)> = Vec::new();
-    for start in told.starts.iter().filter(|start| !start.reverse && start.node.is_some()) {
-        if let (Some(layer), Some(against)) = (own(&left, &start.layer_b), own(&left, &start.layer_a))
-            && !pairs.iter().any(|(l, ..)| l.id == layer.id)
+    let begun = |(apart, shape): (Apart<'a>, usize)| -> (Apart<'a>, Extra) { (apart, Extra { shape: Some(shape), ..Extra::default() }) };
+    let found: Vec<_> = begun_apart(&left, row, told.starts).into_iter().map(begun).collect();
+    add(&mut left, Kind::Start, found);
+    // What only an export finds: a path that folds on the way to another drawing, wherever the others say it begins.
+    let mut folds: Vec<(Apart<'a>, usize)> = Vec::new();
+    for path in told.astray.iter().filter(|path| path.how == Astray::Elsewhere) {
+        if let (Some(layer), Some(against)) = (own(&left, &path.layer_b), own(&left, &path.layer_a))
+            && let Some((shape, _)) = layer.shapes.iter().enumerate().filter(|(_, s)| !matches!(s, Shape::Image(_))).nth(path.shape)
+            && !folds.iter().any(|(apart, _)| apart.layer.id == layer.id)
         {
-            pairs.push((layer, against, start.shape));
+            folds.push((Apart { layer, against, majority: left.len() > 2 }, shape));
         }
     }
-    let found = voted(&left, &pairs).into_iter().map(|(apart, shape)| (apart, Extra { shape: Some(shape), ..Extra::default() })).collect();
-    add(&mut left, Kind::Start, found);
+    // Two drawings that were told apart above are said once.
+    if !told.starts.iter().any(|start| !start.reverse && start.node.is_some()) {
+        add(&mut left, Kind::Start, folds.into_iter().map(begun).collect());
+    }
+}
+
+/// The layers in which a path begins elsewhere than in most, each with one of those and the path. `starts` compares a layer
+/// with the one before it (`row`): where only the second of three begins elsewhere, it names the second and the third. The
+/// steps from start to start are added up along the row, so the third begins where the first does.
+fn begun_apart<'a>(layers: &[&'a Layer], row: &[(&Layer, Option<&Layer>)], starts: &[StartPoint]) -> Vec<(Apart<'a>, usize)> {
+    let mut out: Vec<(Apart<'a>, usize)> = Vec::new();
+    let mut shapes: Vec<usize> = starts.iter().filter(|start| !start.reverse).map(|start| start.shape).collect();
+    shapes.sort_unstable();
+    shapes.dedup();
+    for shape in shapes {
+        let mut begins: Vec<(&str, usize)> = Vec::new();
+        let step = |layer: &Layer| {
+            let start = starts.iter().find(|start| !start.reverse && start.shape == shape && start.layer_b == layer.id)?;
+            let Some(Shape::Path(path)) = layer.shapes.get(shape) else { return None };
+            let by = path.indices_from_start().position(|node| Some(node) == start.node)?;
+            Some((by, path.nodes.len()))
+        };
+        for (layer, before) in row {
+            let before = before.and_then(|before| begins.iter().find(|(id, _)| *id == before.id)).map_or(0, |(_, at)| *at);
+            let at = step(layer).map_or(before, |(by, nodes)| before.saturating_add(by).checked_rem(nodes).unwrap_or(0));
+            begins.push((layer.id.as_str(), at));
+        }
+        let at = |layer: &Layer| begins.iter().find(|(id, _)| *id == layer.id).map_or(0, |(_, at)| *at);
+        for apart in apart(layers, at) {
+            if !out.iter().any(|(other, _)| other.layer.id == apart.layer.id) {
+                out.push((apart, shape));
+            }
+        }
+    }
+    out
 }
 
 /// Whether `b` is `a` begun at another place.
