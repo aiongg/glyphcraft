@@ -101,12 +101,13 @@ impl Marks {
     /// Marks the nodes of the layers of `parts`, for a step by the command `id`. A layer whose nodes don't pair up with those of the
     /// layer in hand before the step gets none.
     pub fn put(s: &mut Session, id: &str, params: &Map<String, serde_json::Value>, parts: &[Part]) -> Result<Marks> {
-        let step = Step { id: id.to_string(), params: params.clone() };
+        let asked = id;
         let last = (id == super::REPEAT).then(|| crate::cmd::filter::last_filter(s)).flatten();
         let id = last.as_ref().map_or(id, |(id, _)| id.as_str());
         if !BY_DRAWING.contains(&id) {
             return Ok(Marks::default());
         }
+        let step = Step { id: asked.to_string(), params: params.clone() };
         let mut seen = HashSet::new();
         let marks = {
             let font = s.font()?;

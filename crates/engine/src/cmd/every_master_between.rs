@@ -54,6 +54,9 @@ pub(super) struct Pair {
     pub other: String,
 }
 
+/// The pairs that go in one run of the step, each with its place in the list that was asked for.
+type Run<'p> = Vec<(usize, &'p Pair)>;
+
 /// For each of `pairs`, how far the shape halfway between the two layers is from what `step` makes of the drawing halfway between those
 /// in `before`: the area where only one of them has ink, by the length of the outline. What is further than `limit` is compared with the
 /// result in the other master too. `None` where the step can't be made halfway, or the shapes can't be compared.
@@ -68,7 +71,7 @@ pub(super) fn far(s: &mut Session, before: &Arc<Font>, step: &Step, pairs: &[Pai
 
 fn far_of(s: &mut Session, before: &Arc<Font>, now: &Font, step: &Step, pairs: &[Pair], limit: f64) -> Result<Vec<Option<f64>>> {
     // Those with the same layer in hand go in one run, each glyph once in it.
-    let mut runs: BTreeMap<(usize, &str), Vec<(usize, &Pair)>> = BTreeMap::new();
+    let mut runs: BTreeMap<(usize, &str), Run> = BTreeMap::new();
     let mut seen: HashMap<(&str, &str), usize> = HashMap::new();
     for (nth, pair) in pairs.iter().enumerate() {
         let round = seen.entry((pair.glyph.as_str(), pair.own.as_str())).or_default();
