@@ -239,7 +239,7 @@ fn an_accent_and_its_letter_get_their_anchors() {
     let was = drawn(&s, "eacute");
     // The accent follows the letter's anchor from now on.
     let y = anchor(&s, "e", "light", "top").unwrap().1;
-    run(&mut s, "anchor.setPosition", json!({"glyph": "e", "layer": "light", "name": "top", "y": y + 40.0}));
+    run(&mut s, "anchor.setPosition", json!({"glyph": "e", "layer": "light", "anchor": "top", "y": y + 40.0}));
     assert_ne!(drawn(&s, "eacute"), was);
 }
 
