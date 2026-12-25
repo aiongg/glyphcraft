@@ -1210,13 +1210,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(n) = &names
         && n.len() != files.len()
     {
-        return Err(p.bad(format!(
-            "`glyphs` names {} {glyphs} for {} {files}: give one glyph per file",
-            n.len(),
-            files.len(),
-            glyphs = glyphcraft_model::noun(n.len(), "glyph", "glyphs"),
-            files = glyphcraft_model::noun(files.len(), "file", "files")
-        )));
+        return Err(p.bad(format!("`glyphs` needs one glyph for each file: it has {} for {}", n.len(), files.len())));
     }
     let add = match p.opt_str("onMissingGlyph")? {
         None | Some("skip") => false,

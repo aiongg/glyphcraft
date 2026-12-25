@@ -828,13 +828,7 @@ pub fn cff2_font(
             if g.locations.len() != ops.len() {
                 return Err(bad(
                     &g.glyph,
-                    format!(
-                        "it has {} {locations} but {} {outlines}",
-                        g.locations.len(),
-                        ops.len(),
-                        locations = glyphcraft_model::noun(g.locations.len(), "source location", "source locations"),
-                        outlines = glyphcraft_model::noun(ops.len(), "source outline", "source outlines")
-                    ),
+                    format!("it needs one source outline for each source location: it has {} for {}", ops.len(), g.locations.len()),
                 ));
             }
             let model = models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?;

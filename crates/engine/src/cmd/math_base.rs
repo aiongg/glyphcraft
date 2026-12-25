@@ -694,13 +694,7 @@ fn axis_param(p: &Params, key: &str, v: &Value) -> Result<BaseAxis> {
         }
         let values = s.get("values").and_then(Value::as_array).ok_or_else(|| p.bad(format!("{at}.values must be a list of coordinates")))?;
         if values.len() != tags.len() {
-            return Err(p.bad(format!(
-                "{at}.values holds {} {coordinates}; the axis has {} {tags}",
-                values.len(),
-                tags.len(),
-                coordinates = glyphcraft_model::noun(values.len(), "coordinate", "coordinates"),
-                tags = glyphcraft_model::noun(tags.len(), "tag", "tags")
-            )));
+            return Err(p.bad(format!("{at}.values needs one coordinate for each tag of the axis: it has {} for {}", values.len(), tags.len())));
         }
         let given_values: Vec<i32> = values.iter().map(|v| coordinate(p, &format!("{at}.values"), Some(v))).collect::<Result<_>>()?;
         let values = order.iter().filter_map(|i| given_values.get(*i).copied()).collect();

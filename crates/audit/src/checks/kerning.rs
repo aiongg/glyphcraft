@@ -920,9 +920,9 @@ pub(crate) fn tabular_kerning(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
     }
     if fitting < locations.len() {
         sink.skip(format!(
-            "only the first {fitting} of the font's {} {locations} shaped: it maps too many characters",
+            "only the first {fitting} of the font's {} locations {were} shaped: it maps too many characters",
             locations.len(),
-            locations = glyphcraft_model::noun(fitting, "location was", "locations were")
+            were = glyphcraft_model::noun(fitting, "was", "were")
         ));
     }
     let locations = locations.get(..fitting.min(locations.len())).unwrap_or(&locations);

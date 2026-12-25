@@ -1242,20 +1242,49 @@ fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<St
         lookups.push(format!("lookup {name} {{\n{}\n}} {name};", body.join("\n")));
     }
     let mut warnings = Vec::new();
-    for (n, one, many) in [
-        (left_out.missing, "it names a glyph the font does not have", "they name glyphs the font does not have"),
-        (left_out.empty_groups, "it names a kerning group without members", "they name kerning groups without members"),
-        (
-            left_out.unspellable,
-            "it names a glyph or group that feature code cannot spell",
-            "they name glyphs or groups that feature code cannot spell",
-        ),
-        (left_out.values, "its value is outside -32768 to 32767", "they have values outside -32768 to 32767"),
-    ] {
-        if n > 0 {
-            let why = glyphcraft_model::noun(n, one, many);
-            warnings.push(format!("{n} kerning {pairs} left out: {why}", pairs = glyphcraft_model::noun(n, "pair was", "pairs were")));
-        }
+    if left_out.missing > 0 {
+        warnings.push(format!(
+            "{n} kerning {pairs}",
+            n = left_out.missing,
+            pairs = glyphcraft_model::noun(
+                left_out.missing,
+                "pair was left out: it names a glyph the font does not have",
+                "pairs were left out: they name glyphs the font does not have"
+            )
+        ));
+    }
+    if left_out.empty_groups > 0 {
+        warnings.push(format!(
+            "{n} kerning {pairs}",
+            n = left_out.empty_groups,
+            pairs = glyphcraft_model::noun(
+                left_out.empty_groups,
+                "pair was left out: it names a kerning group without members",
+                "pairs were left out: they name kerning groups without members"
+            )
+        ));
+    }
+    if left_out.unspellable > 0 {
+        warnings.push(format!(
+            "{n} kerning {pairs}",
+            n = left_out.unspellable,
+            pairs = glyphcraft_model::noun(
+                left_out.unspellable,
+                "pair was left out: it names a glyph or group that feature code cannot spell",
+                "pairs were left out: they name glyphs or groups that feature code cannot spell"
+            )
+        ));
+    }
+    if left_out.values > 0 {
+        warnings.push(format!(
+            "{n} kerning {pairs}",
+            n = left_out.values,
+            pairs = glyphcraft_model::noun(
+                left_out.values,
+                "pair was left out: its value is outside -32768 to 32767",
+                "pairs were left out: they have values outside -32768 to 32767"
+            )
+        ));
     }
     if horizontal.is_empty() && vertical.is_empty() {
         return (String::new(), 0, 0, warnings);

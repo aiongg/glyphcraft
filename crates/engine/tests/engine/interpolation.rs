@@ -131,7 +131,7 @@ fn interpolation_interpolate_glyph_between_beyond_and_on_alternates() {
     assert_eq!(first_shape_right(&above), 235.0, "from 600 up the alternate layers apply");
 
     let report = refused(&mut s, "interpolation.interpolateGlyph", json!({"glyph": "x", "location": {"wght": 400}}));
-    assert!(report.contains("not compatible") && report.contains("shapes against"), "{report}");
+    assert!(report.contains("not compatible") && report.contains("1 shape against 2"), "{report}");
     assert!(refused(&mut s, "interpolation.interpolateGlyph", json!({"glyph": "n", "location": {"wdth": 100}})).contains("wdth"));
     assert!(refused(&mut s, "interpolation.interpolateGlyph", json!({"glyph": "nope", "location": {}})).contains("nope"));
     assert!(refused(&mut s, "interpolation.interpolateGlyph", json!({"glyph": "n", "location": {"wght": 1e300}})).contains("not a usable number"));

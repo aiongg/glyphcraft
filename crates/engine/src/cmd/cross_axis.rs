@@ -245,13 +245,7 @@ fn parse_side(p: &Params, font: &Font, at: &str, v: Option<&Value>) -> Result<Ve
 /// The cells of a draft card's side (`[{axis, on, value}]`) as the object [`parse_side`] reads: the cells that are on.
 fn card_side(p: &Params, font: &Font, at: &str, list: &[Value]) -> Result<Value> {
     if list.len() > font.axes.len() {
-        return Err(p.bad(format!(
-            "`{at}` lists {} {cells}; the font has {} {axes}",
-            list.len(),
-            font.axes.len(),
-            cells = glyphcraft_model::noun(list.len(), "cell", "cells"),
-            axes = glyphcraft_model::noun(font.axes.len(), "axis", "axes")
-        )));
+        return Err(p.bad(format!("`{at}` lists more cells than the font has axes: {} against {}", list.len(), font.axes.len())));
     }
     let mut out = Map::new();
     for (n, cell) in list.iter().enumerate() {

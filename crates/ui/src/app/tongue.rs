@@ -268,7 +268,8 @@ pub const EXCEPTIONS: &[(&str, &str, ValueKind)] = &[
     ("{target}, {label}: {old} → {new}", "old", ValueKind::Word(NO_TEXT)),
     ("{target}, {label}: {old} → {new}", "new", ValueKind::Word(NO_TEXT)),
     ("nothing to {list}", "list", ValueKind::Word(&["undo", "redo"])),
-    ("only {kept} {list} steps are kept, not {n}", "list", ValueKind::Word(&["undo", "redo"])),
+    ("only {n} {list} step is kept, not {n2}", "list", ValueKind::Word(&["undo", "redo"])),
+    ("only {n} {list} steps are kept, not {n2}", "list", ValueKind::Word(&["undo", "redo"])),
 ];
 
 /// What a clean-up dialog writes for a value of the font that is no text.

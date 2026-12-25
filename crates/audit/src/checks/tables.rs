@@ -1601,12 +1601,10 @@ pub(crate) fn base_table(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
             };
             if values.base_coord_count() != tag_list.base_tag_count() {
                 let msg = format!(
-                    "The BASE {axis_name} values of script '{}' have {} {coordinates} for {} {tags}.",
+                    "Script '{}' needs one BASE {axis_name} coordinate for each baseline tag: it has {} for {}.",
                     text(stag),
                     values.base_coord_count(),
-                    tag_list.base_tag_count(),
-                    coordinates = glyphcraft_model::noun(values.base_coord_count(), "coordinate", "coordinates"),
-                    tags = glyphcraft_model::noun(tag_list.base_tag_count(), "baseline tag", "baseline tags")
+                    tag_list.base_tag_count()
                 );
                 sink.push(Hit::new("coord-count-mismatch", msg).place(script_place()));
                 continue;

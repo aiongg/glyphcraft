@@ -771,13 +771,7 @@ fn settings(p: &Params, drawings: &Drawings, font: &Font) -> Result<Settings> {
         }
     }
     let count = drawings.files.len();
-    let long = |key: &str, len: usize| {
-        p.bad(format!(
-            "`{key}` has {len} {entries} for {count} {files}: give one for each file",
-            entries = glyphcraft_model::noun(len, "entry", "entries"),
-            files = glyphcraft_model::noun(count, "file", "files")
-        ))
-    };
+    let long = |key: &str, len: usize| p.bad(format!("`{key}` needs one entry for each file: it has {len} for {count}"));
     if let Some(names) = p.opt_array("names")? {
         if names.len() != count {
             return Err(long("names", names.len()));
