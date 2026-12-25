@@ -65,7 +65,8 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let (font, warnings) = glyphcraft_format::load_reporting(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
     let glyphs = font.glyphs.len();
     let before = Arc::clone(&s.doc()?.font);
-    s.edit("Revert To Version", |f| {
+    s.edit_told("Revert To Version", |f, told| {
+        told.stands = true;
         // The document keeps the format its file has.
         let format = f.source.clone();
         *f = font.with_ids_of(&[f]).into_owned();
@@ -119,9 +120,9 @@ fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     let (doc, before, saved) = (s.doc()?.id, Arc::clone(&s.doc()?.font), Arc::clone(&s.doc()?.saved));
     let glyphs = saved.glyphs.len();
     let renamed = renames_to_saved(s.doc()?);
-    s.edit_renaming("Revert to Saved", |f, renames| {
+    s.edit_told("Revert to Saved", |f, told| {
         *f = glyphcraft_model::Font::clone(&saved);
-        *renames = renamed;
+        (told.renames, told.stands) = (renamed, true);
         Ok(())
     })?;
     // The same font as the saved one, so the document counts as unchanged.

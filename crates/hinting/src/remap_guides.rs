@@ -72,7 +72,7 @@ fn metric_place(old: &Font, new: &Font, i: usize) -> Option<usize> {
 /// of a removed metric go with it. A definition edited where it stands keeps its links. `done` says
 /// which glyphs the edit renamed.
 pub(crate) fn renumber_line_links(old: &Font, new: &mut Font, done: &Renumbered) {
-    if Arc::ptr_eq(&old.metrics, &new.metrics) {
+    if Arc::ptr_eq(&old.metrics, &new.metrics) || done.is_put_back("", "") {
         return;
     }
     let names = done.names_after();
@@ -241,14 +241,14 @@ pub(crate) fn follow_in_masters(old: &Font, new: &mut Font, done: &Renumbered, c
         let Some(before) = old.masters.iter().find(|m| m.id == master.id) else { continue };
         // Each with its links and those it had.
         let mut held: Vec<(Holder, Vec<Link>, Vec<Link>)> = Vec::new();
-        if master.guides.iter().any(guide_data::is_power_guide) {
+        if !done.is_put_back("", &master.id) && master.guides.iter().any(guide_data::is_power_guide) {
             let had = guides_renamed(before, &names);
             for (k, (guide, at)) in master.guides.iter().zip(master_guides_before(&before.guides, &master.guides)).enumerate() {
                 let Some(was) = at.and_then(|at| had.get(at)) else { continue };
                 held.push((Holder::Guide(k), guide_data::links(guide), guide_data::links(was)));
             }
         }
-        let lines = by_line(guide_data::line_links(master));
+        let lines = if done.is_put_back("", "") { BTreeMap::new() } else { by_line(guide_data::line_links(master)) };
         if !lines.is_empty() {
             let placed = |(line, link): (MetricLine, Link)| {
                 let metric = if Arc::ptr_eq(&old.metrics, &new.metrics) { line.metric } else { metric_place(old, new, line.metric)? };

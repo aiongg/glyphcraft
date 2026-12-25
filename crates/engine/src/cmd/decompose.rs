@@ -27,18 +27,17 @@ use std::collections::BTreeSet;
 
 use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, base_layer, effective_anchors_with};
 use glyphcraft_geom::{Affine, Point};
-use glyphcraft_hinting::{RemapMode, Renumbered, remap_layer};
+use glyphcraft_hinting::{RemapMode, RemapReport, Upkeep, remap_layer};
 use glyphcraft_model::ORIGIN_ANCHOR;
 use glyphcraft_model::corner::{self, CornerTarget};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{
-    Anchor, Component, Font, Glyph, Hint, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_GLYPHS, MAX_OUTLINE_ELEMENTS, Shape, Transform,
-    smart,
+    Anchor, Component, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_GLYPHS, MAX_OUTLINE_ELEMENTS, Shape, Transform, smart,
 };
 use serde_json::{Value, json};
 
 use super::common::{LOCKED, Outcome, Scope, components_by_lock, in_range, locked_component, report_locked, scope};
-use super::shared::{MAX_LAYER_SHAPES, hint_shapes_on, renumber_hints};
+use super::shared::{MAX_LAYER_SHAPES, hint_shapes_on};
 use super::*;
 use crate::EngineError;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets, kind};
@@ -374,20 +373,6 @@ pub(crate) fn decompose_where(
     Err(format!("components nest more than {MAX_COMPONENT_DEPTH} deep, or a glyph uses itself"))
 }
 
-/// `layer` (of glyph `glyph`) with the decomposed shapes and its hints renumbered; the layer is
-/// added to `done`, so the session's hint upkeep leaves it alone.
-fn with_shapes(layer: &Layer, d: Decomposed, glyph: &str, done: &mut Renumbered) -> Layer {
-    let mut out = layer.clone();
-    out.shapes = d.shapes;
-    if !layer.info.hints.is_empty() {
-        // A reference past the old shapes pointed at nothing before and is left as it is.
-        let map = |i: usize| d.map.get(i).map_or(Some(i), |m| *m);
-        renumber_hints(layer, &mut out, LayerSide::Foreground, glyph, &map, &mut done.report);
-        done.insert(glyph, &layer.id, LayerSide::Foreground);
-    }
-    out
-}
-
 /// The anchors of `effective`, a layer's anchors after propagation, that its components pass on and
 /// `layer` lacks: what the layer has to store once those components are paths. Stored anchors are
 /// read from the layer's `*origin` anchor and passed-on ones are not, so its position is added.
@@ -420,7 +405,6 @@ fn full_decomposition(
     layer: &Layer,
     (free, held): (Vec<usize>, Vec<usize>),
     call: &mut CallBudget,
-    done: &mut Renumbered,
 ) -> std::result::Result<FullDecomposition, String> {
     let mut warnings = Vec::new();
     let passed: Vec<Anchor> = match effective_anchors_with(font, Some(data), glyph, &layer.id) {
@@ -434,7 +418,8 @@ fn full_decomposition(
     let d = decompose_shapes(font, layer, Some(&free), true, call)?;
     warnings.extend(d.warnings.iter().map(|w| format!("glyph `{glyph}`: {w}")));
     let held = held.into_iter().filter_map(|i| d.map.get(i).copied().flatten()).collect();
-    let mut out = with_shapes(layer, d, glyph, done);
+    let mut out = layer.clone();
+    out.shapes = d.shapes;
     let anchors_added = passed.len();
     out.anchors.extend(passed);
     Ok(FullDecomposition { layer: out, held, anchors_added, warnings })
@@ -498,9 +483,8 @@ fn decompose_glyph_all_masters(s: &mut Session, value: &Value) -> Result<Value> 
 /// with no other components is left unchanged.
 fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, strict: bool) -> Result<Value> {
     let data = s.glyph_data()?;
-    let (out, anchors_added, warnings, done) = s.edit(label, |font| {
+    let (out, anchors_added, warnings) = s.edit(label, |font| {
         let mut out = Outcome::default();
-        let mut done = Renumbered::default();
         let mut anchors_added = 0usize;
         let mut warnings = Vec::new();
         let mut changes: Vec<(String, Layer)> = Vec::new();
@@ -534,7 +518,7 @@ fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, stri
                     out.skipped.extend(held.into_iter().map(|i| locked_component(name, id, i)));
                     continue;
                 }
-                match full_decomposition(font, &data, name, layer, (free, held), &mut call, &mut done) {
+                match full_decomposition(font, &data, name, layer, (free, held), &mut call) {
                     Ok(done) => {
                         out.skipped.extend(done.held.into_iter().map(|i| locked_component(name, id, i)));
                         anchors_added += done.anchors_added;
@@ -559,9 +543,8 @@ fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, stri
                 *slot = layer;
             }
         }
-        Ok((out, anchors_added, warnings, done))
+        Ok((out, anchors_added, warnings))
     })?;
-    s.hints_renumbered(done);
     Ok(json!({"glyphs": out.glyphs, "skipped": out.skipped, "anchorsAdded": anchors_added, "warnings": warnings}))
 }
 
@@ -575,8 +558,7 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
         (Some(_), Some(_)) => return Err(p.bad("give `components` or `shapes`, not both")),
         (a, b) => a.or(b),
     };
-    let (added, count, warnings, held, done) = s.edit("Decompose", |font| {
-        let mut done = Renumbered::default();
+    let (added, count, warnings, held) = s.edit("Decompose", |font| {
         let new = {
             let r = t.resolve(font)?;
             crate::check_unlocked(r.glyph)?;
@@ -603,22 +585,22 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
                     return Err(p.bad("the layer has no components"));
                 }
                 let held: Vec<Value> = held.into_iter().map(|i| locked_component(&t.glyph, &layer.id, i)).collect();
-                return Ok((Vec::new(), 0, Vec::new(), held, done));
+                return Ok((Vec::new(), 0, Vec::new(), held));
             }
             let d = decompose_shapes(font, layer, Some(&which), false, &mut CallBudget::new()).map_err(|m| p.bad(m))?;
             let at = |i: usize| d.map.get(i).copied().flatten();
             let held: Vec<Value> = held.into_iter().filter_map(at).map(|i| locked_component(&t.glyph, &layer.id, i)).collect();
-            let summary = (d.added.clone(), d.components, d.warnings.clone(), held);
-            (with_shapes(layer, d, &t.glyph, &mut done), summary)
+            let mut new = layer.clone();
+            new.shapes = d.shapes;
+            (new, (d.added, d.components, d.warnings, held))
         };
         let (layer, (added, count, warnings, held)) = new;
         t.edit_layer(font, |l| {
             *l = layer;
             Ok(())
         })?;
-        Ok((added, count, warnings, held, done))
+        Ok((added, count, warnings, held))
     })?;
-    s.hints_renumbered(done);
     t.layer = Some(t.layer_id(s.font()?)?);
     let layer = t.layer.clone();
     t.shapes = added;
@@ -629,33 +611,12 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
 
 // ── Decompose Corner ────────────────────────────────────────────────────────────────────────────
 
-/// `new`, made from `old` (a layer of glyph `glyph`) by fitting corners, with its PostScript hints
-/// and TrueType instructions moved to where their nodes went. Fitting keeps the other corners and
-/// attachments on their nodes itself, so the session's hint upkeep, which compares whole hint
-/// lists, cannot follow them.
-fn keep_path_hints(old: &Layer, mut new: Layer, glyph: &str, report: &mut glyphcraft_hinting::RemapReport) -> Layer {
-    // Without shapes only the hints that count paths are followed: no corner or attachment.
-    let on_paths = |h: &Hint| glyphcraft_hinting::follows_nodes(h, &[]);
-    let all = std::mem::take(&mut new.info.hints);
-    let mut before = old.clone();
-    before.info.hints = all.iter().filter(|h| on_paths(h)).cloned().collect();
-    new.info.hints.clone_from(&before.info.hints);
-    let Some(mut moved) = remap_layer(&before, &new, glyph, RemapMode::Edit, report) else {
-        new.info.hints = all;
-        return new;
-    };
-    let mut moved = std::mem::take(&mut moved.info.hints).into_iter();
-    new.info.hints = all.into_iter().filter_map(|h| if on_paths(&h) { moved.next() } else { Some(h) }).collect();
-    new
-}
-
 fn decompose_corners(s: &mut Session, value: &Value) -> Result<Value> {
     const ID: &str = "cornerComponent.decompose";
     let p = Params::new(ID, value)?;
     let mut t = layer_target(&p, ID)?;
     let chosen = indices(&p, "corners")?;
-    let (count, done) = s.edit("Decompose Corner", |font| {
-        let mut done = Renumbered::default();
+    let count = s.edit_told("Decompose Corner", |font, told| {
         let mut joins = false;
         let (layer, count) = {
             let r = t.resolve(font)?;
@@ -695,12 +656,14 @@ fn decompose_corners(s: &mut Session, value: &Value) -> Result<Value> {
                 let new = corner::decompose_joined_corners(font, r.layer, &which).map_err(|e| p.bad(e.to_string()))?;
                 let mut before = r.layer.clone();
                 before.info.hints = new.info.hints.clone();
-                done.insert(&t.glyph, &new.id, LayerSide::Foreground);
-                remap_layer(&before, &new, &t.glyph, RemapMode::OverlapRemoval, &mut done.report).unwrap_or(new)
+                // A joined corner takes nodes away where two paths crossed, as Remove Overlap does.
+                told.done.insert(&t.glyph, &new.id, LayerSide::Foreground);
+                let mut report = RemapReport::default();
+                let new = remap_layer(&before, &new, &t.glyph, RemapMode::OverlapRemoval, &mut report).unwrap_or(new);
+                told.upkeep.add(&t.glyph, &new.id, report);
+                new
             } else {
-                let new = corner::decompose_corners(font, r.layer, &which).map_err(|e| p.bad(e.to_string()))?;
-                done.insert(&t.glyph, &new.id, LayerSide::Foreground);
-                keep_path_hints(r.layer, new, &t.glyph, &mut done.report)
+                corner::decompose_corners(font, r.layer, &which).map_err(|e| p.bad(e.to_string()))?
             };
             (layer, which.len())
         };
@@ -708,9 +671,8 @@ fn decompose_corners(s: &mut Session, value: &Value) -> Result<Value> {
             *l = layer;
             Ok(())
         })?;
-        Ok((count, done))
+        Ok(count)
     })?;
-    s.hints_renumbered(done);
     t.layer = Some(t.layer_id(s.font()?)?);
     Ok(json!({"glyph": t.glyph, "layer": t.layer, "decomposed": count, "selection": t.to_json()}))
 }
@@ -747,32 +709,22 @@ struct Split {
     dropped_hints: usize,
 }
 
-/// Moves the shapes of `layer` (of glyph `glyph`) at `picked` (sorted, all present) into a new
+/// Moves the shapes of `layer` at `picked` (sorted, all present) into a new
 /// layer of glyph `name` and puts a component of `name` where the first of them was. Hints on
-/// moved shapes only go with them; the others stay, kept on their nodes ([`renumber_hints`]): a
-/// PostScript end on a moved path becomes a number, a TrueType instruction or corner component on
-/// one is removed and reported in `done`. The original layer is added to `done`, so the session's
-/// hint upkeep leaves it alone.
-fn split(layer: &Layer, picked: &BTreeSet<usize>, name: &str, glyph: &str, done: &mut Renumbered) -> Split {
+/// moved shapes only go with them, renumbered for the new layer; the others stay, and the end of the edit keeps them on their
+/// nodes.
+fn split(layer: &Layer, picked: &BTreeSet<usize>, name: &str, upkeep: &mut Upkeep) -> Split {
     let first = picked.first().copied().unwrap_or(0);
     let mut part = Layer::new(layer.master.as_str(), layer.width);
     let mut rest = layer.clone();
     rest.shapes = Vec::with_capacity(layer.shapes.len().saturating_sub(picked.len()).saturating_add(1));
-    let mut moved: Vec<Option<usize>> = vec![None; layer.shapes.len()];
-    let mut kept: Vec<Option<usize>> = vec![None; layer.shapes.len()];
     for (i, shape) in layer.shapes.iter().enumerate() {
         if i == first {
-            rest.shapes.push(Shape::Component(Component::new(name, 0.0, 0.0)));
+            rest.shapes.push(Shape::Component(Component::new(name, 0.0, 0.0)).anew());
         }
         if picked.contains(&i) {
-            if let Some(slot) = moved.get_mut(i) {
-                *slot = Some(part.shapes.len());
-            }
             part.shapes.push(shape.clone());
         } else {
-            if let Some(slot) = kept.get_mut(i) {
-                *slot = Some(rest.shapes.len());
-            }
             rest.shapes.push(shape.clone());
         }
     }
@@ -780,12 +732,11 @@ fn split(layer: &Layer, picked: &BTreeSet<usize>, name: &str, glyph: &str, done:
     if !layer.info.hints.is_empty() {
         let len = layer.shapes.len();
         let (mut stay, mut go) = (Vec::new(), Vec::new());
-        let in_map = |map: &[Option<usize>], i: usize| map.get(i).is_some_and(Option::is_some);
         for h in layer.info.hints.iter() {
             let refs = hint_shapes_on(h, &layer.shapes);
-            if refs.iter().all(|&i| i >= len || in_map(kept.as_slice(), i)) {
+            if refs.iter().all(|i| *i >= len || !picked.contains(i)) {
                 stay.push(h.clone());
-            } else if refs.iter().all(|&i| in_map(moved.as_slice(), i)) {
+            } else if refs.iter().all(|i| picked.contains(i)) {
                 go.push(h.clone());
             } else if glyphcraft_hinting::follows_nodes(h, &layer.shapes) {
                 // Kept on its nodes on the kept shapes; what sits on moved ones is unlinked or reported.
@@ -794,19 +745,14 @@ fn split(layer: &Layer, picked: &BTreeSet<usize>, name: &str, glyph: &str, done:
                 dropped_hints += 1;
             }
         }
-        // `renumber_hints` reads the hints from the layer before the edit and from the new one.
-        let with_hints = |hints: &[Hint]| {
-            let mut l = layer.clone();
-            l.info.hints = hints.to_vec();
-            l
-        };
-        // A reference past the old shapes pointed at nothing before and is left as it is.
-        rest.info.hints = stay.clone();
-        renumber_hints(&with_hints(&stay), &mut rest, LayerSide::Foreground, glyph, &|i| kept.get(i).map_or(Some(i), |m| *m), &mut done.report);
-        done.insert(glyph, &layer.id, LayerSide::Foreground);
+        rest.info.hints = stay;
         if !go.is_empty() {
-            part.info.hints = go.clone();
-            renumber_hints(&with_hints(&go), &mut part, LayerSide::Foreground, name, &|i| moved.get(i).copied().flatten(), &mut done.report);
+            part.info.hints = go;
+            let mut report = RemapReport::default();
+            if let Some(renumbered) = remap_layer(layer, &part, name, RemapMode::Edit, &mut report) {
+                part = renumbered;
+            }
+            upkeep.add(name, &part.id, report);
         }
     }
     Split { part, rest, dropped_hints }
@@ -835,8 +781,7 @@ fn component_from_selection(s: &mut Session, value: &Value) -> Result<Value> {
     if s.font()?.glyph(&name).is_some() {
         return Err(p.bad(format!("there is already a glyph `{name}`: choose another name")));
     }
-    let (layer_id, first, skipped, warnings, done) = s.edit("Component from Selection", |font| {
-        let mut done = Renumbered::default();
+    let (layer_id, first, skipped, warnings) = s.edit_told("Component from Selection", |font, told| {
         let (layer_id, first, width, part_layers, rewrites, skipped, warnings) = {
             let r = t.resolve(font)?;
             crate::check_unlocked(r.glyph)?;
@@ -874,7 +819,7 @@ fn component_from_selection(s: &mut Session, value: &Value) -> Result<Value> {
                     skipped.push(left(m, why));
                     continue;
                 }
-                let sp = split(layer, &picked, &name, &t.glyph, &mut done);
+                let sp = split(layer, &picked, &name, &mut told.upkeep);
                 if sp.dropped_hints > 0 {
                     warnings.push(format!("layer `{}`: {} hints linked moved and kept shapes and were removed", m.id, sp.dropped_hints));
                 }
@@ -896,9 +841,8 @@ fn component_from_selection(s: &mut Session, value: &Value) -> Result<Value> {
                 *slot = layer;
             }
         }
-        Ok((layer_id, first, skipped, warnings, done))
+        Ok((layer_id, first, skipped, warnings))
     })?;
-    s.hints_renumbered(done);
     t.layer = Some(layer_id.clone());
     t.shapes = vec![first];
     Ok(json!({

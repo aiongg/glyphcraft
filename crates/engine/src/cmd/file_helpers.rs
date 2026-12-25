@@ -353,9 +353,18 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     }
 
     if !plan.is_empty() {
-        s.edit("Revert Glyph", |font| {
+        // Of a layer that only gets the place of some points back, the present hints stay.
+        let whole_layers = layer_ids.as_deref().filter(|_| points.is_none()).unwrap_or_default();
+        s.edit_told("Revert Glyph", |font, told| {
             let before = font.clone();
             for r in plan {
+                match &r {
+                    Revert::Whole { glyph, .. } => {
+                        let layers = glyph.layers.iter().map(|layer| layer.id.as_str());
+                        layers.chain([""]).for_each(|layer| told.done.put_back(&glyph.name, layer));
+                    }
+                    Revert::Layers { name, .. } => whole_layers.iter().for_each(|layer| told.done.put_back(name, layer)),
+                }
                 match r {
                     Revert::Whole { glyph, restore_at: None } => {
                         let name = glyph.name.clone();

@@ -19,7 +19,7 @@ use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
-use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, LayerSide, Master, Shape, SourceFormat, axes};
+use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, Master, Shape, SourceFormat, axes};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 
 use crate::cmd::merged_layers::leave_out_crowded;
@@ -502,7 +502,7 @@ impl Matched<'_> {
     /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change, whose numbers the axes of
     /// [`Matched::then`] have: at the drawing `only`
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
-    /// letter holds comes back with it. Returns the layers whose hints came with them, and the letters with a layer that
+    /// letter holds comes back with it. Returns the layers that came whole, with their hints and guides, and the letters with a layer that
     /// comes back where another source of the letter stands by now: that layer is left out of interpolation.
     pub(crate) fn take(&self, font: &mut Font, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
         let keyed = image_carry::keyed(self.then);
@@ -589,6 +589,10 @@ impl Taking<'_, '_> {
         let mut out = layer.clone();
         // This goes by the names there.
         self.copies.place(&old.name, [layer], &mut out);
+        if out.id != id {
+            // The numbers of its nodes are those of another layer.
+            out.forget_ids();
+        }
         (out.id, out.master) = (id.to_string(), master.to_string());
         out.shapes.iter_mut().for_each(|s| self.rename(s));
         if out.info.background.is_some()
@@ -615,17 +619,11 @@ impl Taking<'_, '_> {
         }
     }
 
-    fn note(&mut self, glyph: &str, layer: &str) {
-        for side in [LayerSide::Foreground, LayerSide::Background] {
-            self.done.insert(glyph, layer, side);
-        }
-    }
-
     /// Puts the drawing `there` of `old` in the place of the drawing `here` of `glyph`.
     fn put(&mut self, glyph: &mut Glyph, old: &Glyph, here: &str, there: &str) {
         let Some(layer) = old.layer(there) else { return };
         let layer = self.layer(old, layer, here, here);
-        self.note(&glyph.name, here);
+        self.done.put_back(&glyph.name, here);
         match glyph.layer_mut(here) {
             Some(mine) => *mine = layer,
             None => glyph.layers.push(layer),
@@ -638,7 +636,7 @@ impl Taking<'_, '_> {
         for layer in old.layers.iter().filter(|l| !l.is_master_layer()) {
             let Some(master) = self.master_here(&layer.master).map(str::to_string) else { continue };
             let layer = self.layer(old, layer, &layer.id, &master);
-            self.note(&glyph.name, &layer.id);
+            self.done.put_back(&glyph.name, &layer.id);
             glyph.layers.push(layer);
         }
         // The layers under the other masters were there before.
