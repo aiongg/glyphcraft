@@ -277,6 +277,8 @@ pub fn pixels(
         let centre =
             kept.map_or(Point::new(size.0 / 2.0, size.1 / 2.0), |[x, y]| Point::new((x - f64::from(left)) * cell, (f64::from(top) - y) * cell));
         *view = CanvasView::new(room, centre, 1.0);
+        // What the hand set going was for the view before.
+        hand.stop_glide();
         *centred = Some(key);
     }
     let canvas = Canvas::new(words.canvas.clone()).view(Bind::bound(&mut *view)).document(Size::new(size.0, size.1));
