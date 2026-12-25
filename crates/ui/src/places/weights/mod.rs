@@ -741,7 +741,7 @@ impl Place for Weights {
             Made::Master(id) => Pick::Master(id.clone()),
             Made::Style(i) => Pick::Style(*i),
             Made::Axis(i) => Pick::Axis(*i),
-            Made::Rule(_) | Made::Glyph(_) => return,
+            Made::Rule(_) | Made::Feature(_) | Made::Glyph(_) => return,
         };
         let listing = self.read_lists(cx);
         self.pick_row(&row, cx, &listing);

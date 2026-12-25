@@ -164,8 +164,6 @@ pub struct FeaturesPlace {
     woken: Trials,
     /// The document whose code was compiled for its errors.
     compiled: Option<u64>,
-    /// The document and how many features it had: one more is the one just added.
-    count: Option<(u64, usize)>,
     rules: Rules,
     files: Files,
     included: Included,
@@ -196,7 +194,6 @@ impl Default for FeaturesPlace {
             shown: None,
             woken: Trials::default(),
             compiled: None,
-            count: None,
             rules: Rules::default(),
             files: Files::default(),
             included: Included::default(),
@@ -237,7 +234,7 @@ impl FeaturesPlace {
         model
     }
 
-    /// Chooses the first feature of the list while nothing is chosen, and the one just added; compiles once, so that errors show.
+    /// Chooses the first feature of the list while nothing is chosen; compiles once, so that errors show.
     /// Later changes are compiled by themselves (`shell/feature_work.rs`).
     fn attend(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
         let doc = cx.view.doc.id;
@@ -250,23 +247,13 @@ impl FeaturesPlace {
             self.rules.code = true;
         }
         let list = features(model);
-        let added = self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
-        self.count = Some((doc, list.len()));
         // With nothing chosen the model shows the first entry there is, and shared code stands before the features.
         let app = cx.old_window();
         let chosen = &app.view.font_info.features.selected;
         let none = app.session.font().is_ok_and(|f| !chosen.iter().any(|key| key.resolve(&f.features).is_some()));
         let first = none && !self.elsewhere();
-        let choose = if added { list.len().checked_sub(1) } else { first.then_some(0) };
-        if let Some(index) = choose
-            && let Some(row) = list.get(index)
-        {
-            self.choose(&[key_of(row, index)], cx);
-            // A feature without rules is there to get its first one.
-            let bare = cx.view.doc.font.features.features.get(index).is_some_and(|e| !e.automatic && e.code.trim().is_empty());
-            if added && bare && self.rules.draft.is_none() {
-                self.rules.make(to_left(cx), false);
-            }
+        if first && let Some(row) = list.first() {
+            self.choose(&[key_of(row, 0)], cx);
         }
         if first
             && list.is_empty()
@@ -278,6 +265,18 @@ impl FeaturesPlace {
         if model.stale && !model.compiling && self.compiled != Some(doc) {
             self.compiled = Some(doc);
             crate::shell::feature_work::want(cx.app);
+        }
+    }
+
+    /// Chooses the feature at `index`, which a command just added. One without rules is there to get its first one.
+    fn choose_added(&mut self, index: usize, cx: &mut PlaceCx<'_>) {
+        let Some(entry) = cx.view.doc.font.features.features.get(index) else { return };
+        let bare = !entry.automatic && entry.code.trim().is_empty();
+        let key = EntryKey { kind: EntryKind::Feature, name: entry.name.clone(), index };
+        self.pane.find.clear();
+        self.choose(&[key], cx);
+        if bare && self.rules.draft.is_none() {
+            self.rules.make(to_left(cx), false);
         }
     }
 
@@ -325,8 +324,8 @@ fn to_left(cx: &PlaceCx<'_>) -> bool {
 
 /// Opens the list of all features there are.
 fn add(cx: &mut PlaceCx<'_>) {
-    use crate::shell::font_info::{InfoDialog, open_params};
-    cx.fire(CommandRef::with_params("font.info.openDialog", open_params(&InfoDialog::FeaturePicker)));
+    use crate::shell::font_info::{InfoDialog, OPEN_DIALOG, open_params};
+    cx.run_then("", CommandRef::with_params(OPEN_DIALOG, open_params(&InfoDialog::FeaturePicker)), Then::Feature);
 }
 
 impl Place for FeaturesPlace {
@@ -511,10 +510,15 @@ impl Place for FeaturesPlace {
     }
 
     fn follow(&mut self, _: Then, made: &follow::Made, _: &Value, cx: &mut PlaceCx<'_>) {
-        let follow::Made::Rule(id) = made else { return };
-        let model = self.model(cx);
-        self.sync_rules(&model, cx);
-        self.rules.choose_made(id, cx);
+        match made {
+            follow::Made::Rule(id) => {
+                let model = self.model(cx);
+                self.sync_rules(&model, cx);
+                self.rules.choose_made(id, cx);
+            }
+            follow::Made::Feature(index) => self.choose_added(*index, cx),
+            follow::Made::Master(_) | follow::Made::Style(_) | follow::Made::Axis(_) | follow::Made::Glyph(_) => {}
+        }
     }
 
     fn save(&self) -> Value {

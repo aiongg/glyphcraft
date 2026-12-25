@@ -733,6 +733,10 @@ impl GlyphCraftApp {
                     dialog.asked = Some(question);
                     return out;
                 }
+                if out.is_ok() && question.command.id == crate::shell::font_info::OPEN_DIALOG {
+                    self.dialogs.picking = Some(question);
+                    return out;
+                }
                 self.reply_to(question, out.clone());
                 out
             }

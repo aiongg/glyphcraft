@@ -32,6 +32,8 @@ pub struct DialogState {
     pub open: Option<OpenDialog>,
     /// Counts the dialogs opened, so the window knows a dialog from the one before it.
     opened: u64,
+    /// The place that asked for a picker of Font Info, until the picker opens in the same pass and keeps it.
+    pub picking: Option<crate::places::Question>,
     /// The folder chooser asked for a field: its pick, the dialog's serial, the field, and whether OK follows the
     /// answer.
     choosing: Option<(PickId, u64, String, bool)>,

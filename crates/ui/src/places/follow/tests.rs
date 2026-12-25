@@ -75,6 +75,7 @@ fn name(t: &mut TestApp, made: &Made) -> String {
             let rules = t.app.session.execute("font.features.rules", &json!({"ids": [id]})).unwrap();
             format!("{} rule", rules["rules"].as_array().unwrap().len())
         }
+        Made::Feature(i) => font.features.features[*i].name.clone(),
         Made::Glyph(name) => name.to_string(),
     }
 }
@@ -102,6 +103,7 @@ fn wishes() -> Vec<(Then, &'static str, Value, Value, &'static str)> {
             json!({"feature": "calt", "input": ["n"], "results": ["nope"]}),
             "1 rule",
         ),
+        (Then::Feature, "font.features.addFeature", json!({"tag": "zero"}), json!({"tag": "no tag"}), "zero"),
         (Then::Glyph, "glyph.addFormForCapitals", json!({"glyphs": ["acutecomb"]}), json!({"glyphs": ["n"]}), "acutecomb.case"),
     ]
 }

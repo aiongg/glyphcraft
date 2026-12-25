@@ -16,6 +16,7 @@ use glyphcraft_model::Font;
 use serde_json::Value;
 
 use super::Question;
+use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
 /// The command that runs others as one undo step, and the one that adds a style.
 const BATCH: &str = "command.batch";
@@ -32,6 +33,8 @@ pub enum Then {
     Axis(usize),
     /// The rule the command wrote is chosen.
     Rule,
+    /// The feature the command added is chosen.
+    Feature,
     /// The first glyph the command made opens in Edit.
     Glyph,
 }
@@ -46,6 +49,8 @@ pub enum Made {
     Axis(usize),
     /// By its id among the rules, which counts as long as the features stay as they are.
     Rule(String),
+    /// By its place among the features of the font.
+    Feature(usize),
     Glyph(Arc<str>),
 }
 
@@ -70,6 +75,7 @@ impl Then {
             }
             Then::Axis(n) => index(step(command, reply, n)?, "/axis/index").map(Made::Axis),
             Then::Rule => id(reply, "/id").map(Made::Rule),
+            Then::Feature => EntryKey::from_json(reply).filter(|key| key.kind == EntryKind::Feature).map(|key| Made::Feature(key.index)),
             Then::Glyph => id(reply, "/glyphs/0").map(|name| Made::Glyph(name.into())),
         }
     }

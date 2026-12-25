@@ -606,7 +606,7 @@ impl Place for Marks {
                 }
                 cx.say_undo(said);
             }
-            Then::Hold(_) | Then::Master(_) | Then::Style(_) | Then::Axis(_) | Then::Rule => {}
+            Then::Hold(_) | Then::Master(_) | Then::Style(_) | Then::Axis(_) | Then::Rule | Then::Feature => {}
         }
     }
 

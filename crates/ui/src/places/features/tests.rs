@@ -1480,8 +1480,41 @@ fn a_feature_typed_by_its_tag_is_the_one_that_is_added() {
     press(&mut t, "Add Feature…");
     enter(&mut t, "Search features", "liga");
     t.frames(3);
-    let names: Vec<String> = t.app.session.font().unwrap().features.features.iter().map(|f| f.name.clone()).collect();
-    assert_eq!(names, ["liga"]);
+    assert_eq!(names(&t), ["liga"]);
+}
+
+fn names(t: &TestApp) -> Vec<String> {
+    t.app.session.font().unwrap().features.features.iter().map(|f| f.name.clone()).collect()
+}
+
+fn chosen(t: &TestApp) -> Vec<String> {
+    t.app.view.font_info.features.selected.iter().map(|key| key.name.clone()).collect()
+}
+
+/// The picker hands what follows to the command that adds the feature.
+#[test]
+fn the_feature_one_adds_is_chosen_and_begins_its_first_rule() {
+    let mut t = feature("ss01", "sub n by o;");
+    press(&mut t, "Add Feature…");
+    enter(&mut t, "Search features", "calt");
+    t.frames(4);
+    assert_eq!((names(&t), chosen(&t)), (vec!["ss01".to_string(), "calt".into()], vec!["calt".to_string()]));
+    assert_eq!(count(&mut t, "Kind of rule"), 1);
+}
+
+/// One feature more than before is not always one that somebody added here.
+#[test]
+fn a_feature_that_comes_back_or_comes_from_elsewhere_leaves_what_is_chosen() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "calt", "code": ""}));
+    t.frames(4);
+    assert_eq!(chosen(&t), ["ss01"], "added by a script");
+    run(&mut t, "font.features.remove", json!({"entries": [{"kind": "feature", "name": "calt"}]}));
+    t.frames(4);
+    run(&mut t, "edit.undo", json!({}));
+    t.frames(4);
+    assert_eq!((names(&t).len(), chosen(&t)), (2, vec!["ss01".to_string()]), "Undo brought it back");
+    assert_eq!(count(&mut t, "Kind of rule"), 0);
 }
 
 /// The kind of rule gives its first field the keyboard, and a letter is typed there by its name.
