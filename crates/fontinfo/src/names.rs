@@ -18,16 +18,29 @@ pub fn names_of(name: &str) -> Names {
     catalog::lookup(name).map(|spec| spec.names).unwrap_or_default()
 }
 
-/// The glyph names one line of a glyph parameter's value mentions: the old name of a Rename Glyphs pair, the glyph of a
-/// Reencode Glyphs entry, the glyphs after `include:` of Local Interpolation, else the line itself. A line with a
-/// wildcard, a `key=value` query or a class names no glyph.
+/// The parameters whose text is read as names separated by commas and spaces as well as lines. The items of a list are
+/// names as they stand, but for Instance Preview.
+const SEPARATED: [&str; 3] = ["Decompose Glyphs", "Disable autohinting for glyphs", INSTANCE_PREVIEW];
+const INSTANCE_PREVIEW: &str = "Instance Preview";
+
+/// Whether `c` stands between two names of one line of the parameter `param`.
+fn separates(param: &str, c: char) -> bool {
+    match param {
+        "Rename Glyphs" | "Local Interpolation" => c == ',',
+        _ => SEPARATED.contains(&param) && (c == ',' || c.is_whitespace()),
+    }
+}
+
+/// The glyph names one line of a glyph parameter's text mentions, as the export reads it: the old name of a Rename
+/// Glyphs pair, the glyph of a Reencode Glyphs entry, the glyphs after `include:` of Local Interpolation, each name of a
+/// text of separated names, else the line itself. A line with a wildcard, a `key=value` query or a class names no glyph.
 pub fn glyph_names<'a>(param: &str, line: &'a str) -> Vec<&'a str> {
     let names: Vec<&str> = match param {
         "Rename Glyphs" => line.split(',').filter_map(|pair| pair.split_once('=')).map(|(old, _)| old).collect(),
         "Reencode Glyphs" => line.split_once('=').map(|(glyph, _)| glyph).into_iter().collect(),
         "Local Interpolation" => line.split_once("include:").map(|(_, list)| list.split(',').collect()).unwrap_or_default(),
         _ if line.contains(['*', '=', '@']) => Vec::new(),
-        _ => line.split(',').collect(),
+        _ => line.split(|c| separates(param, c)).collect(),
     };
     names.into_iter().map(str::trim).filter(|n| !n.is_empty()).collect()
 }
@@ -49,6 +62,9 @@ pub fn unknown(font: &Font, param: &str, value: &Value) -> (Vec<String>, usize) 
     let list = text_lines(value);
     let mentioned: Vec<&str> = match names_of(param) {
         Names::Nothing => return (Vec::new(), 0),
+        Names::Glyph if matches!(value, Value::Array(_)) && param != INSTANCE_PREVIEW && SEPARATED.contains(&param) => {
+            list.into_iter().take(MAX_NAMES).collect()
+        }
         Names::Glyph => list.iter().flat_map(|line| glyph_names(param, line)).take(MAX_NAMES).collect(),
         // A text of several masters separates them with commas.
         Names::Master if matches!(value, Value::String(_)) && catalog::lookup(param).is_some_and(|s| s.kind == catalog::ParamKind::List) => {
@@ -99,7 +115,7 @@ pub fn with_glyph(param: &str, text: &str, glyph: &str, on: bool) -> String {
             return None;
         }
         let parts: Vec<&str> = line
-            .split(',')
+            .split(|c| separates(param, c))
             .filter(|part| match param {
                 "Rename Glyphs" => part.split_once('=').is_none_or(|(old, _)| old.trim() != glyph),
                 _ => part.trim() != glyph,
@@ -129,6 +145,8 @@ mod tests {
         let text = |s: &str| Value::String(Str::new(s));
         let of = |param: &str, s: &str| unknown(&font, param, &text(s)).0;
         assert_eq!(of("Remove Glyphs", "e\nq.sc\n*.sc\ncategory=Mark"), ["q.sc"]);
+        assert_eq!(of("Remove Glyphs", "e,g"), ["e,g"], "one name, as the export reads it");
+        assert_eq!(of("Decompose Glyphs", "e,g q"), ["q"]);
         assert_eq!(of("Rename Glyphs", "g.alt=g, zz=e\nyy=new"), ["zz", "yy"], "the new name may be new");
         assert_eq!(of("Reencode Glyphs", "space.x=0020,00A0\ne="), ["space.x"]);
         assert_eq!(of("Local Interpolation", "95; include: e, o.x, g"), ["o.x"]);
@@ -146,6 +164,12 @@ mod tests {
         for (param, before, on, after) in [
             ("Keep Glyphs", "a\n*.sc", true, "a\n*.sc\ne"),
             ("Keep Glyphs", "a\ne\n*.sc", false, "a\n*.sc"),
+            // A line of the export lists is one name, also with a comma: the list below names no glyph `e`.
+            ("Remove Glyphs", "a,e", false, "a,e"),
+            ("Remove Glyphs", "a,e", true, "a,e\ne"),
+            ("Remove Glyphs", "a,e\ne", false, "a,e"),
+            ("Decompose Glyphs", "a, e o", false, "a, o"),
+            ("Disable autohinting for glyphs", "a e", false, "a"),
             ("Rename Glyphs", "a=b", true, "a=b\ne="),
             ("Rename Glyphs", "a=b, e=f", false, "a=b"),
             ("Reencode Glyphs", "e=0020,00A0\na=0041", false, "a=0041"),
