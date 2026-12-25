@@ -220,6 +220,7 @@ mod hoi;
 mod hoi_describe;
 mod host_surfaces;
 mod hostile_params;
+mod ids;
 mod image;
 mod image_carry;
 mod import_drawings;

@@ -884,12 +884,13 @@ fn merge_glyph(mine: &Glyph, theirs: &Glyph, attributes: bool, layers: &BTreeSet
 /// Puts `next` in place of document `i`'s font as one undo step, with the checks
 /// [`Session::edit`] makes (locked glyphs, the model's checks). The glyphs keep the file's
 /// last-change stamps: nothing here was edited in this app.
-fn replace_font(s: &mut Session, i: usize, label: &str, next: Font) -> Result<()> {
+fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font) -> Result<()> {
     let (id, before, revision) = {
         let doc = s.docs_mut().get_mut(i).ok_or(EngineError::NoDocument)?;
         if next.same_as(&doc.font) {
             return Ok(());
         }
+        doc.ids.number(&mut next, Some(&doc.font));
         if let Some(name) = crate::locked_glyph_changed(&next, &doc.font) {
             return Err(EngineError::Locked(name));
         }
