@@ -1749,7 +1749,7 @@ impl Session {
         match reply {
             Ok(reply) => self.committed = Some(reply),
             Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
-            Err(_) => {}
+            Err(e) => self.events.error(&format!("`{id}` was kept as previewed, without its last check: {e}")),
         }
         Ok(())
     }

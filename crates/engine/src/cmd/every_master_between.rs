@@ -31,9 +31,18 @@ const HALF_LINE: f64 = 5.0;
 /// How far the outline halfway may be from where the step draws it, on the mean over its length, in units. Of real letters, those from
 /// 1.64 up were visibly dented and those up to 1.54 were not.
 const FURTHEST: f64 = 1.6;
-/// The commands whose halfway drawing says nothing of the pairing: the lines of a hatch stand elsewhere there. That of Roughen is not
-/// measured. What the nodes themselves tell ([`super::order::is_sure`]) has to do for them.
-const ELSEWHERE: &[&str] = &["filter.hatchOutline", "filter.roughen"];
+/// The commands whose drawing halfway was found to tell a right pairing from a wrong one, on real letters. For every other one what the
+/// nodes themselves tell ([`super::order::is_sure`]) has to do: the lines of a hatch stand elsewhere halfway, and so does a cut or an
+/// opening along a line, which can miss that drawing.
+const HALFWAY: &[&str] = &[
+    "filter.extrude",
+    "filter.offsetCurve",
+    "filter.roundCorners",
+    "path.eraseOpenCorners",
+    "path.removeOverlap",
+    "transform.booleanIntersect",
+    "transform.booleanSubtract",
+];
 
 #[cfg(test)]
 thread_local! {
@@ -42,7 +51,7 @@ thread_local! {
 
 /// Whether the drawing halfway tells whether the command `id` left the masters paired.
 pub(super) fn tells(id: &str) -> bool {
-    limit().is_some() && !ELSEWHERE.contains(&id)
+    limit().is_some() && HALFWAY.contains(&id)
 }
 
 /// Whether two masters that are `far` from each other's drawing halfway ([`far`]) are drawn wrong there.
@@ -78,7 +87,8 @@ type Run<'p> = Vec<(usize, &'p Pair)>;
 
 /// For each of `pairs`, how far the shape halfway between the two layers is from what `step` makes of the drawing halfway between those
 /// in `before`: the area where only one of them has ink, by the length of the outline. What is [`too_far`] is compared with the
-/// result in the other master too, and then counts only as far as the halfway drawing in `before` was whole. `None` where the step can't be made halfway, or the shapes can't be compared.
+/// result in the other master too, and [`lost_halfway`] before the step is taken off it. `None` where the step can't be made halfway or
+/// changes nothing there, and where the shapes can't be compared.
 pub(super) fn far(s: &mut Session, before: &Arc<Font>, step: &Step, pairs: &[Pair]) -> Result<Vec<Option<f64>>> {
     let now = Arc::clone(&s.doc()?.font);
     let numbers = std::mem::take(&mut s.renumbered);
@@ -132,7 +142,7 @@ pub(super) fn made_halfway(s: &mut Session, before: &Arc<Font>, step: &Step, own
     if let Some(drawings) = drawings.filter(|list| list.len() == 1 || step.params.contains_key("glyphs"))
         && let Some(made) = made(s, before, step, own, drawings)?
     {
-        return Ok(made.into_iter().map(Some).collect());
+        return Ok(made);
     }
     if pairs.len() <= 1 {
         return Ok(vec![None; pairs.len()]);
@@ -153,11 +163,12 @@ fn made_there(s: &mut Session, before: &Arc<Font>, step: &Step, pair: &Pair) -> 
         return Ok(None);
     };
     let step = Step { id: step.id.clone(), params };
-    Ok(made(s, before, &step, &pair.other, vec![(pair.glyph.clone(), drawing)])?.and_then(|made| made.into_iter().next()))
+    Ok(made(s, before, &step, &pair.other, vec![(pair.glyph.clone(), drawing)])?.and_then(|made| made.into_iter().next().flatten()))
 }
 
-/// What `step` makes of each of `drawings`, by the names of their glyphs, in place of the layer `id` of `before`. `None` when it fails.
-fn made(s: &mut Session, before: &Arc<Font>, step: &Step, id: &str, drawings: Vec<(String, Layer)>) -> Result<Option<Vec<Layer>>> {
+/// What `step` makes of each of `drawings`, by the names of their glyphs, in place of the layer `id` of `before`. `None` when it fails,
+/// and for a drawing it leaves as it is: it had nothing to do there, or passed it over.
+fn made(s: &mut Session, before: &Arc<Font>, step: &Step, id: &str, drawings: Vec<(String, Layer)>) -> Result<Option<Vec<Option<Layer>>>> {
     let names: Vec<String> = drawings.iter().map(|(name, _)| name.clone()).collect();
     let mut font = Font::clone(before);
     for (name, drawing) in drawings {
@@ -165,7 +176,8 @@ fn made(s: &mut Session, before: &Arc<Font>, step: &Step, id: &str, drawings: Ve
         let Some(layer) = glyph.layers.iter_mut().find(|layer| layer.id == id) else { return Ok(None) };
         *layer = drawing;
     }
-    put_font(s, &Arc::new(font))?;
+    let drawn = Arc::new(font);
+    put_font(s, &drawn)?;
     let mut params = step.params.clone();
     params.remove("matchLayers");
     if params.contains_key("glyphs") {
@@ -184,7 +196,12 @@ fn made(s: &mut Session, before: &Arc<Font>, step: &Step, id: &str, drawings: Ve
         Err(_) => return Ok(None),
     }
     let font = s.font()?;
-    Ok(names.iter().map(|name| layer_of(font.glyph(name)?, id).cloned()).collect())
+    let made = |name: &String| {
+        let layer = layer_of(font.glyph(name)?, id)?;
+        let was = layer_of(drawn.glyph(name)?, id)?;
+        (layer.shapes != was.shapes).then(|| layer.clone())
+    };
+    Ok(Some(names.iter().map(made).collect()))
 }
 
 /// `own` with each node of its paths halfway to the one at its place in `other`. A path that is built differently there stays as it is.

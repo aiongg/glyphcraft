@@ -828,6 +828,29 @@ fn a_result_whose_nodes_begin_elsewhere_is_far_from_the_drawing_halfway() {
     }
 }
 
+/// The line that opens the stem in both masters misses the wider drawing halfway, where the step then does nothing: that says nothing
+/// of the pairing, and the stem is open in both.
+#[test]
+fn a_step_that_misses_the_drawing_halfway_is_not_judged_by_it() {
+    use super::between::{Pair, Step, far};
+    let mut s = font(2);
+    each(&mut s, |nth, layer| {
+        let right = [150.0, 250.0][nth];
+        let corners = [(100.0, 0.0), (right, 0.0), (right, 500.0), (100.0, 500.0)];
+        layer.shapes = vec![Shape::Path(Path::new(true, corners.map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec()))];
+    });
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let params = json!({"glyph": "n", "layer": "m01", "from": [140, 250], "to": [160, 250]});
+    let (changed, skipped, reply) = every(&mut s, "path.openAtLine", params.clone());
+    assert_eq!((changed.len(), skipped.len()), (2, 0), "{reply}");
+    for layer in &n(&s).layers {
+        assert!(matches!(&layer.shapes[..], [Shape::Path(path)] if !path.closed), "{}: {reply}", layer.id);
+    }
+    let step = Step { id: "path.openAtLine".into(), params: params.as_object().unwrap().clone() };
+    let pair = [Pair { glyph: "n".into(), own: "m01".into(), other: "m02".into() }];
+    assert_eq!(far(&mut s, &before, &step, &pair).unwrap(), [None]);
+}
+
 /// Two masters that don't pair up before a step have less ink halfway already, which is not the step's doing.
 #[test]
 fn ink_is_lost_halfway_only_where_the_nodes_do_not_pair_up() {
