@@ -150,3 +150,44 @@ fn a_version_2_spelling_kept_beside_a_field_is_not_written_in_a_later_version() 
     let (out, _) = saved_as(&replaced(V3, "unicode = 65;", "unicode = 0065;"), 3, 2, |f| f.glyph_mut("A").unwrap().unicodes.clear());
     assert!(read(&out).unwrap().glyph("A").unwrap().unicodes.is_empty(), "{out}");
 }
+
+#[test]
+fn a_metric_without_a_value_has_none_in_every_version() {
+    use glyphcraft_model::metric::ASCENDER;
+    const NONE: &str = "9223372036854775808";
+    // The second master states no ascender; the first one does, and the baseline has a zone.
+    let v2 = replaced(V2, "xHeight = 578;\n}\n);", &format!("xHeight = 578;\n}},\n{{\nascender = {NONE};\ndescender = -200;\nid = m02;\n}}\n);"));
+    let v3 = |body: &str| {
+        replaced(
+            V3,
+            "name = Regular;\n}\n);",
+            &format!(
+                "name = Regular;\n}},\n{{\naxesValues = (\n700\n);\nid = m02;\nmetricValues = (\n{{\n{body}}},\n{{\nover = -9;\n}}\n);\nname = Bold;\n}}\n);"
+            ),
+        )
+    };
+    let cases = [(2, v2), (3, v3(&format!("pos = {NONE};\n"))), (3, v3(&format!("over = 12;\npos = {NONE};\n")))];
+    for (from, text) in &cases {
+        for to in [2, 3] {
+            let set = |f: &mut Font, pos: f64| f.set_metric_pos("m02", ASCENDER, pos).unwrap();
+            let (out, lines) = saved_as(text, *from, to, |_| {});
+            let overshoot = text.contains("over = 12;") && to == 2;
+            assert_eq!(lines.len(), usize::from(overshoot), "{lines:?}");
+            assert!(
+                lines.iter().all(|l| l.contains("master `Bold`: the overshoot of the metric `ascender`")) && !(overshoot && out.contains("12}")),
+                "{lines:?}: {out}"
+            );
+            assert_eq!(out.matches(NONE).count(), 1, "{from} to {to}: {out}");
+            let key = if to == 2 { "ascender" } else { "pos" };
+            assert!(out.contains(&format!("{key} = {NONE};")), "{from} to {to}: {out}");
+            // And back.
+            let (back, _) = saved_as(&out, to, *from, |_| {});
+            assert_eq!(back.matches(NONE).count(), 1, "{from} to {to} and back: {back}");
+            // A value set since is the metric's value.
+            let (out, _) = saved_as(text, *from, to, |f| set(f, 700.0));
+            assert!(!out.contains(NONE), "{from} to {to}: {out}");
+            let back = read(&out).unwrap();
+            assert_eq!(back.metric(&back.masters[1], ASCENDER).unwrap().pos, 700.0);
+        }
+    }
+}

@@ -72,9 +72,14 @@ const ITALIC: usize = 5;
 /// The master keys that hold the positions of [`KINDS`] (the baseline has none).
 const KEYS: [Option<&str>; 6] = [Some("ascender"), Some("capHeight"), Some("xHeight"), None, Some("descender"), Some("italicAngle")];
 
+/// The metrics version 2 has a master key for, each with its key.
+pub(crate) fn keyed_metrics() -> impl Iterator<Item = (&'static str, &'static str)> {
+    KINDS.into_iter().zip(KEYS).filter_map(|(kind, key)| Some((kind, key?)))
+}
+
 /// The master keys that hold metric positions.
 pub(crate) fn metric_keys() -> impl Iterator<Item = &'static str> {
-    KEYS.into_iter().flatten()
+    keyed_metrics().map(|(_, key)| key)
 }
 
 /// Glyph keys in the order format 2 writes them (from glyphsLib, see the module notes).

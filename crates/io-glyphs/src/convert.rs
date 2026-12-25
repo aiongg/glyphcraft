@@ -62,6 +62,7 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
     if (from == 2) != (to == 2) {
         out.extend(convert_classes(font, to));
         drop_spellings(font, from);
+        out.extend(crate::lenient::convert_unset(font, to));
     }
     let rule = Rule { hints: (from == 2) != (to == 2), raw: from == 2 || to == 2 || from > to, to };
     let (mut hints, mut shapes) = (0usize, 0usize);
