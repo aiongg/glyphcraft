@@ -75,6 +75,10 @@ mod alias;
 mod base;
 mod check;
 mod conflicts;
+#[cfg_attr(not(test), expect(dead_code, reason = "the exports call it from the next step of fault 44 on"))]
+mod cut;
+#[cfg(test)]
+mod cut_tests;
 mod debug;
 mod diagnostic;
 mod dialect;
