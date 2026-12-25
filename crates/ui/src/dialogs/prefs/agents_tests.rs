@@ -39,11 +39,11 @@ fn click(t: &mut TestApp, name: &str) {
     t.frames(4);
 }
 
-/// The person puts `text` into the field called `name`.
+/// The person puts `text` into the field called `name`; an empty one clears it.
 fn enter(t: &mut TestApp, name: &str, text: &str) {
     click(t, name);
     t.frame_with(vec![key_press(Key::A, Modifiers::COMMAND)]);
-    t.frame_with(vec![Event::Text(text.into())]);
+    t.frame_with(vec![if text.is_empty() { key_press(Key::Backspace, Modifiers::NONE) } else { Event::Text(text.into()) }]);
     t.frame_with(vec![key_press(Key::Enter, Modifiers::NONE)]);
     t.frames(4);
 }

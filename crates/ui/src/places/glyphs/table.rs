@@ -18,7 +18,7 @@ use glyphcraft_model::{Font, Glyph, GlyphProps, PropsCache};
 use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
-use super::data::{self, Item, Section, sign};
+use super::data::{Item, Section, sign};
 use super::fields::{self, same};
 use super::grid::{Hit, How, Style};
 use super::menu::parts_of;
@@ -36,7 +36,7 @@ use crate::places::shared::labels::{LABELS, LabelNames, Marked};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::WeightKey;
-use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::tokens::{Look, bold, font, gap, of_the_font, size};
 
 /// The height of the head at the text size of Compact.
 const HEAD: f32 = 26.0;
@@ -629,7 +629,7 @@ impl Table {
                     let now = glyph.and_then(|g| status::status_of(&self.statuses, g));
                     let mut rest = cell;
                     if let Some(def) = now {
-                        ui.painter().circle_filled(reads.pos(pos2(cell.left() + gap::S + 4.0, cell.center().y)), 4.0, data::tint(def.color));
+                        ui.painter().circle_filled(reads.pos(pos2(cell.left() + gap::S + 4.0, cell.center().y)), 4.0, of_the_font(def.color));
                         rest.min.x += gap::M;
                     }
                     write_in(ui, reads.rect(rest), &shown, font(size::TEXT), look.text, false);

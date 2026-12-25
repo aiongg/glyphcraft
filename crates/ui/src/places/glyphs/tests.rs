@@ -577,7 +577,7 @@ fn a_typed_name_is_taken_or_the_window_says_why_not() {
     for (from, typed, now, says) in [
         ("n", "uni006E", "uni006E", None),
         ("n", "uni0416", "Zhe-cy", Some("Named Zhe-cy, the usual name of uni0416")),
-        ("n", "uni006F", "n", Some("already a glyph `o`, the usual name of `uni006F`")),
+        ("n", "uni006F", "n", Some("already a glyph “o”, the usual name of “uni006F”")),
         ("n", " ", "n", Some("A glyph needs a name")),
     ] {
         let mut t = glyphs();
@@ -1815,6 +1815,8 @@ fn a_folder_of_sets_is_made_takes_a_dragged_set_and_goes_without_it() {
 #[test]
 fn the_fonts_own_statuses_stand_at_the_left_and_filter() {
     let mut t = glyphs();
+    // Properties has the glyphs that share a side with the chosen one, under their names.
+    without_properties(&mut t);
     assert!(called(&mut t, "Proofread").is_empty());
     let run = |t: &mut TestApp, command: &str, params: Value| {
         t.ok("engine.execute", json!({"command": command, "params": params}));
@@ -1835,6 +1837,7 @@ fn the_fonts_own_statuses_stand_at_the_left_and_filter() {
 #[test]
 fn the_find_field_finds_words_of_notes() {
     let mut t = glyphs();
+    without_properties(&mut t);
     let note = json!({"command": "glyph.setNote", "params": {"glyphs": ["o"], "note": "Redraw the Bowl"}});
     t.ok("engine.execute", note);
     t.frames(3);

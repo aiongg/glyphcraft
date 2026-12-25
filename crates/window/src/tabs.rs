@@ -662,7 +662,8 @@ impl Tabs {
     /// The font changed: glyphs that have another name keep their places, those that are gone leave the tabs, and in place of a
     /// layer that is gone shows the one of its master. A tab left without glyphs closes and is forgotten.
     pub(crate) fn carry(&mut self, change: &Change, names: &Names<'_>) {
-        self.open = false;
+        // While it was only shown, glyphs could be selected that neither font of the change has.
+        let was_shown = std::mem::replace(&mut self.open, false);
         let after = &*change.after;
         let nothing_gone = names.is_empty() && has_all(&change.before, after);
         // Whether the tab is left without glyphs.
@@ -688,7 +689,7 @@ impl Tabs {
             }
         }
         self.blank.retarget(after);
-        if !nothing_gone {
+        if was_shown || !nothing_gone {
             let now = |name: &String| names.now(name).filter(|name| after.glyph(name).is_some()).map(str::to_string);
             self.select(self.selected.iter().filter_map(now).collect());
             self.anchor = self.anchor.as_ref().and_then(now);
