@@ -8,6 +8,8 @@
 //! `_search_instances`, `build_variable_fonts`) and glyphsLib's `filter_instances_by_family`
 //! (both Apache-2.0, see `NOTICE`).
 
+use std::collections::{BTreeSet, HashMap};
+
 use glyphcraft_compile::cid::CidOptions;
 use glyphcraft_compile::var::{self, VarFlavour, VariableOptions};
 use glyphcraft_compile::{CffOptions, Flavour, Options};
@@ -42,7 +44,7 @@ pub(super) enum OutputLayout {
 pub(super) struct Naming {
     pub layout: OutputLayout,
     /// `nameBy: "postscript-name"`: name every file by the font's PostScript name, ignoring an
-    /// instance's fileName parameter. Variable fonts: [`variable_picks`].
+    /// instance's fileName parameter. Variable fonts: [`name_by_postscript`].
     pub postscript_names: bool,
     /// The files of static and variable fonts go into one folder.
     pub statics_beside_variable: bool,
@@ -343,13 +345,7 @@ pub(super) struct VariablePick {
 /// The variable fonts `variableFonts` picks: every one (the default), the settings a list
 /// names, or those whose setting name or file name a regular expression matches in full. A
 /// pattern that matches none is a warning, as in fontmake.
-///
-/// With `nameBy: "postscript-name"` the file of each is named by name ID 6, by the rule of the static
-/// fonts ([`super::compile::file_stem_of`]). Without a PostScript name of its own a variable font has the
-/// one of a static font at its origin, which another font of the folder may have too: then it keeps its
-/// file name unless it is the only one there. A font whose name cannot be told keeps it too: its build
-/// says what is wrong with it.
-pub(super) fn variable_picks(p: &Params, font: &Font, naming: Naming, warnings: &mut Vec<String>) -> Result<Vec<VariablePick>> {
+pub(super) fn variable_picks(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Vec<VariablePick>> {
     let own = var::with_subspace_settings(font)?;
     let font = own.as_ref().unwrap_or(font);
     let targets = var::variable_targets(font);
@@ -362,7 +358,7 @@ pub(super) fn variable_picks(p: &Params, font: &Font, naming: Naming, warnings: 
         let label = setting.and_then(|i| font.instances.get(i)).map_or_else(|| "default".to_string(), |i| i.name.clone());
         all.push(VariablePick { setting, label, stem });
     }
-    let mut picks = match p.get("variableFonts") {
+    Ok(match p.get("variableFonts") {
         None => all,
         Some(Value::String(source)) => {
             let pattern = pattern(p, "variableFonts", source)?;
@@ -388,18 +384,59 @@ pub(super) fn variable_picks(p: &Params, font: &Font, naming: Naming, warnings: 
             }
             out
         }
-    };
-    if naming.postscript_names {
-        let alone = picks.len() == 1 && !naming.statics_beside_variable;
-        for pick in &mut picks {
-            if (alone || var::names::variable_names(font, pick.setting)?.postscript_name.is_some())
-                && let Ok(Some(name)) = glyphcraft_compile::exported::variable_postscript_name(font, pick.setting)
-            {
-                pick.stem = super::compile::file_stem_of(&name);
-            }
+    })
+}
+
+/// With `nameBy: "postscript-name"`, names the files of `picks` by name ID 6, by the rule of the static fonts
+/// ([`super::compile::file_stem_of`]). `built` lists the static fonts of the run, as the result of `font.compile` and
+/// its plan do.
+///
+/// A variable font keeps its file name where its PostScript name could put it in the place of another font:
+/// - another variable font of the run has that PostScript name or that file name, or a static font written beside it has
+///   a file of that name, in either case;
+/// - it has no PostScript name of its own, so its name ID 6 is that of a static font at its origin, and it is not the
+///   only font of the run in its folder. (Whether that static font is in this run does not matter: the file name does
+///   not depend on which instances are built.)
+///
+/// `ttf` and `otf` subfolders count as one folder here. A font whose name cannot be told keeps its file name too: its
+/// build says what is wrong with it.
+pub(super) fn name_by_postscript(font: &Font, naming: Naming, picks: &mut [VariablePick], built: &[Value]) -> Result<()> {
+    if !naming.postscript_names {
+        return Ok(());
+    }
+    let own = var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
+    let alone = picks.len() == 1 && !naming.statics_beside_variable;
+    let mut wanted = Vec::with_capacity(picks.len());
+    for pick in picks.iter() {
+        let named = alone || var::names::variable_names(font, pick.setting)?.postscript_name.is_some();
+        let name = if named { glyphcraft_compile::exported::variable_postscript_name(font, pick.setting).ok().flatten() } else { None };
+        wanted.push(name.map(|name| super::compile::file_stem_of(&name)));
+    }
+    // File systems that ignore case hold one file of two names that differ in case.
+    let mut fonts_of: HashMap<String, usize> = HashMap::new();
+    for (pick, name) in picks.iter().zip(&wanted) {
+        let names: BTreeSet<String> = name.iter().chain([&pick.stem]).map(|s| s.to_lowercase()).collect();
+        names.into_iter().for_each(|name| *fonts_of.entry(name).or_default() += 1);
+    }
+    if naming.statics_beside_variable {
+        static_stems(built).for_each(|name| *fonts_of.entry(name.to_lowercase()).or_default() += 1);
+    }
+    for (pick, name) in picks.iter_mut().zip(wanted) {
+        if let Some(name) = name.filter(|name| fonts_of.get(&name.to_lowercase()) == Some(&1)) {
+            pick.stem = name;
         }
     }
-    Ok(picks)
+    Ok(())
+}
+
+/// The names of the files of `built`, without folder and extension.
+fn static_stems(built: &[Value]) -> impl Iterator<Item = &str> {
+    let files = built.iter().filter_map(|font| font.get("files").and_then(Value::as_array)).flatten();
+    files.filter_map(|file| {
+        let name = file.get("name")?.as_str()?.rsplit('/').next()?;
+        Some(name.rsplit_once('.').map_or(name, |(stem, _)| stem))
+    })
 }
 
 /// The file a variable font of `stem` is written to, relative to the destination folder.
