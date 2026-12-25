@@ -136,7 +136,16 @@ fn the_list_has_the_tables_and_no_kept_text() {
     rows.add(Kind::Message, Context::Message, "Select".into(), "a.rs:5".into(), false);
     let list = rows.finish();
     let by_source = by_source(&list);
-    for (text, old) in [("Select", false), ("File", false), ("Fix Problems", false), ("Language", false), ("Vendor ID", false), (OF_COMMAND, false)] {
+    for (text, old) in [
+        ("Select", false),
+        ("File", false),
+        ("Fix Problems", false),
+        ("Language", false),
+        ("Vendor ID", false),
+        ("Standard Ligatures", false),
+        ("Hausa", false),
+        (OF_COMMAND, false),
+    ] {
         assert_eq!(by_source.get(text).map(|entry| (entry.old, entry.is_message())), Some((old, false)), "{text}");
     }
     let locked = by_source.get("{glyph} is locked").expect("the name most places have");

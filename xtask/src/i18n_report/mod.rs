@@ -344,7 +344,6 @@ impl List {
                     Why::TwoCounts => "two counts in one sentence",
                     Why::ManyWays => "too many wordings",
                     Why::Fragment => "a piece of a sentence",
-                    Why::Unplaced => "a name of the window that nothing says is drawn",
                 };
                 rows.without.push(Without { why: why.into(), text: left.text, place: format!("{file}:{}", left.line) });
             }
@@ -377,6 +376,7 @@ impl List {
              # leave a row out rather than empty. Above each row: what it is, and where it stands.\n\
              #   old window         only the window with panels shows it\n\
              #   names a parameter  it answers a request, and a person rarely sees it\n\
+             #   perhaps a name     it reads like one, but the report cannot tell that the window draws it\n\
              # Columns, separated by a TAB:  context <TAB> English source text <TAB> translation\n\n",
         );
         for entry in &self.entries {
@@ -385,6 +385,7 @@ impl List {
                 Kind::Name => "name",
                 Kind::Error => "error",
                 Kind::Message => "message",
+                Kind::Perhaps => "perhaps a name",
             };
             let old = if entry.old { ", old window" } else { "" };
             let parameter = if entry.is_message() && names_a_parameter(&entry.source) { ", names a parameter" } else { "" };
@@ -435,9 +436,13 @@ impl List {
         let count = |test: &dyn Fn(&Entry) -> bool| self.entries.iter().filter(|entry| test(entry)).count();
         let line = |kind: Kind| (count(&|e| e.kind == kind), count(&|e| e.kind == kind && e.old));
         let mut out = format!("i18n-report: {} texts, {} of them only in the window with panels\n", self.entries.len(), count(&|e| e.old));
-        for (name, kind) in
-            [("words of the window", Kind::Word), ("names from tables", Kind::Name), ("errors", Kind::Error), ("messages", Kind::Message)]
-        {
+        for (name, kind) in [
+            ("words of the window", Kind::Word),
+            ("names from tables", Kind::Name),
+            ("errors", Kind::Error),
+            ("messages", Kind::Message),
+            ("perhaps names", Kind::Perhaps),
+        ] {
             let (all, old) = line(kind);
             let _ = writeln!(out, "  {name}: {all} ({old} old)");
         }
