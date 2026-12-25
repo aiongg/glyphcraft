@@ -158,12 +158,17 @@ impl Places {
         }
     }
 
-    /// A side whose letter the font does not have, as one of a font that shows for the first time, shows the first one.
+    /// A side whose letter the font does not have, as one of a font that shows for the first time, shows the first one. An Edit that
+    /// has a letter says itself what it shows.
     pub(super) fn first_letters(&self, app: &mut GlyphCraftApp) {
         let Some(doc) = &self.doc else { return };
         for second in [false, true] {
-            let shows = app.view.state.doc(doc.id).is_some_and(|state| doc.font.glyph(state.desk(second).glyph()).is_some());
-            if !shows && let Some(glyph) = first_letter(doc) {
+            let Some(desk) = app.view.state.doc(doc.id).map(|state| state.desk(second)) else { continue };
+            let named = self.edits(second) && desk.edit().and_then(Edit::glyph).is_some();
+            if !named
+                && doc.font.glyph(desk.glyph()).is_none()
+                && let Some(glyph) = first_letter(doc)
+            {
                 app.act(&Action::Glyph { doc: doc.id, second, glyph, one: false, passes: false });
             }
         }

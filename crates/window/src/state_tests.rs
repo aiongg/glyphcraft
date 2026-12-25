@@ -9,7 +9,7 @@ use crate::edit::{EditAct, Waits};
 use crate::tabs::TabAct;
 use crate::testing::{DOC, Window, alone, at, font, letters, with_glyphs};
 use crate::texts::{Offer, Spot, Text, TextId};
-use crate::{Action, Layout, Shown};
+use crate::{Action, Change, Layout, Shown};
 
 /// A window in which Edit has a line `A` at 100 and a line `B` at 900, and the first is in use.
 fn window(layout: Layout) -> Window {
@@ -183,6 +183,33 @@ fn a_letter_goes_over_to_the_linked_side_and_not_back() {
     window.act(&Action::Texts { doc: DOC, second: true, texts: vec![Text::new(letters("A"), at(&[400.0]), 80.0)], own: None, given: false });
     window.act(&Action::Arranged { second_is_new: false, links: true, refused: Vec::new() });
     assert_eq!(window.desk(true).edit().unwrap().waits(), Some(&Waits::Letter("C".into())));
+}
+
+/// The font loses the letter that Edit holds: the side shows the one that is named for it, as long as its line names none, and the
+/// linked side never one the font lacks.
+#[test]
+fn an_edit_whose_letter_is_gone_shows_another() {
+    use Shown::{Edit, Screen};
+    let mut window = window(beside(Edit, Screen, true));
+    let text = window.text(0);
+    let shown = |window: &Window| [false, true].map(|second| window.desk(second).glyph().to_string());
+    let first = |glyph: &str| Action::Glyph { doc: DOC, second: false, glyph: glyph.into(), one: true, passes: false };
+    window.act(&first("C"));
+    assert_eq!(shown(&window), ["A", "A"], "the line names one");
+    let before = Arc::clone(&window.font);
+    let after = Arc::new(with_glyphs(&before, &[("B", &[]), ("C", &[])]));
+    window.font = Arc::clone(&after);
+    let change = Change { before, after, renames: Vec::new(), open: false, first: "".into() };
+    window.act(&Action::Changed { doc: DOC, change });
+    assert_eq!((shown(&window), window.canvas().letter()), (["", ""].map(String::from), None));
+    window.act(&Action::Glyph { doc: DOC, second: true, glyph: "B".into(), one: false, passes: false });
+    let gone = EditAct::Hold { spot: Spot { text, item: 0, nth: 0 }, letter: None };
+    window.edit(gone.clone());
+    assert_eq!(shown(&window), ["", "B"], "no name is passed on");
+    window.act(&first("C"));
+    assert!(!window.desk(false).picked(), "what Edit shows is no pick");
+    window.edit(gone);
+    assert_eq!(shown(&window), ["C", "C"]);
 }
 
 /// Until Edit has its texts it stands where one goes and shows what one picks, as any screen does.

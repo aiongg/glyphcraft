@@ -223,7 +223,7 @@ pub enum Action {
         /// The number of this going, where who goes has to know it before: one from [`State::next_id`] on.
         visit: Option<u64>,
     },
-    /// A side that shows another screen than Edit, or an Edit without texts, shows a letter.
+    /// A side shows a letter: that of another screen than Edit, or of an Edit whose line names no glyph the font has.
     Glyph {
         doc: DocId,
         second: Second,
@@ -329,11 +329,13 @@ impl State {
             }
             Action::Glyph { doc, second, glyph, one, passes } => {
                 let (Some(doc), Some(font)) = (docs.get_mut(doc), facts.font) else { return };
-                if doc.has_line(layout, *second) || font.glyph(glyph).is_none() {
+                let has_line = doc.has_line(layout, *second);
+                let desk = doc.desk_mut(*second);
+                let named = has_line && desk.edit().and_then(Edit::glyph).is_some();
+                if named || font.glyph(glyph).is_none() {
                     return;
                 }
-                let desk = doc.desk_mut(*second);
-                (desk.glyph, desk.picked) = (Arc::clone(glyph), *one);
+                (desk.glyph, desk.picked) = (Arc::clone(glyph), *one && !has_line);
                 if *passes {
                     doc.pass_letter(layout, *second);
                 }
@@ -416,6 +418,10 @@ impl DocState {
         // The letter of the line, also while another glyph is open inside it.
         let letter = desk.edit.as_deref().filter(|_| layout.edits(from)).and_then(Edit::letter);
         let (glyph, picked) = (Arc::clone(letter.unwrap_or(&desk.glyph)), desk.picked);
+        if glyph.is_empty() {
+            // That of the side is gone, or was never there, and nobody named another one yet.
+            return;
+        }
         let other = self.desk_mut(!from);
         if !layout.edits(!from) {
             (other.glyph, other.picked) = (glyph, picked);

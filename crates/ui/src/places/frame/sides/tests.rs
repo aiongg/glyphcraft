@@ -289,3 +289,25 @@ fn a_press_in_masters_moves_no_line_of_the_edit_beside_it() {
         assert!(open, "linked: {linked}: the drawing that was pressed opens");
     }
 }
+
+/// The letter that Edit holds goes out of the font: that side and the screen linked to it show one the font has. Undo brings the letter
+/// back to both.
+#[test]
+fn a_letter_that_is_removed_gives_way_to_one_the_font_has() {
+    let mut t = on(optical());
+    go(&mut t, json!({"place": "edit", "glyph": "o"}));
+    t.beside(Some(("proof", Beside::Right)));
+    t.link(true);
+    t.frames(3);
+    let letters = |t: &TestApp| [false, true].map(|second| stands(t, second).1);
+    assert_eq!(letters(&t), ["o", "o"]);
+    t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": {"glyphs": ["o"]}}));
+    t.frames(3);
+    assert_eq!(t.edit(false).letter(), None, "the line has it still, and the font does not");
+    for letter in letters(&t) {
+        assert!(t.app.session.font().unwrap().glyph(&letter).is_some(), "{letter:?}");
+    }
+    t.ok("engine.execute", json!({"command": "edit.undo", "params": {}}));
+    t.frames(4);
+    assert_eq!(letters(&t), ["o", "o"]);
+}
