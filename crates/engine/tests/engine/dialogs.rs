@@ -270,6 +270,15 @@ fn status_definitions_open_on_the_font_and_send_unit_colours() {
     let p = run(&mut s, "dialog.params", json!({"dialog": "dialog.statusDefinitions", "values": {"statuses": statuses}}));
     assert_eq!(p["command"], "font.setStatusDefinitions");
     assert_eq!(p["params"]["statuses"][0]["color"], json!([0.0, 1.0, 0.0, 1.0]));
+
+    // A colour finer than eight bits is sent as stored while it is not changed.
+    let fine = json!([0.123, 0.5, 0.7, 1.0]);
+    run(&mut s, "font.setStatusDefinitions", json!({"statuses": [{"code": 1, "name": "Done", "color": fine, "isDefault": false}]}));
+    let opened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.statusDefinitions"}));
+    let mut statuses = opened["values"]["statuses"].clone();
+    statuses[0]["name"] = json!("Ready");
+    let p = run(&mut s, "dialog.params", json!({"dialog": "dialog.statusDefinitions", "values": {"statuses": statuses}}));
+    assert_eq!(p["params"]["statuses"][0]["color"], fine);
 }
 
 #[test]
