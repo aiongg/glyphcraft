@@ -809,7 +809,16 @@ subscribed connection is not closed for sending nothing. The window app does not
 The sibling apps' `app.open`, `app.save`, `app.export` and `app.quit` methods have no counterpart here: they are
 commands, run through `engine.execute` (or `ui.menu.invoke` for the click with its file dialog): `file.open`,
 `file.save`, `file.saveAs`, `file.exportStatic`, `file.exportVariable`, `file.close`. Quitting is the window's;
-`ui.menu.invoke` on its Quit row asks about unsaved work as a click does.
+`ui.menu.invoke` on its Quit row asks about unsaved work as a click does, and `engine.execute` of `app.quit`
+refuses it unless `discard` is true.
+
+Feature code a person is typing is in its field only, until they leave it. A request never puts it into the font:
+
+- `file.save` and `file.saveAs` write the font without it. The reply names the entries in `stillTyped`.
+- `file.close` and `app.quit` count it as unsaved work: they are refused and name the entries. With `discard` they
+  throw it away, and the reply names it in `discardedTyped`.
+
+It is the same when the command is a step of a batch or macro.
 
 Check drawing with `ui.screenshot` on the running app, or with a headless frame test
 (`crates/ui/src/testing.rs`). Without a display the app runs on a virtual one
