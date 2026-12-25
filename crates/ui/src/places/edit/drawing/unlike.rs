@@ -17,3 +17,46 @@ pub fn of(told: &Told, glyph: &EditedGlyph) -> Option<Unlike> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+mod tests {
+    use glyphcraft_model::Path;
+    use serde_json::json;
+
+    use super::*;
+    use crate::places::shared::missing;
+    use crate::places::testing::{go, started};
+
+    /// What the canvas marks in each master of o after `change` to its path in Bold.
+    fn marked(change: fn(&mut Path)) -> [Option<Unlike>; 2] {
+        let mut t = started();
+        go(&mut t, json!({"place": "edit", "glyph": "o"}));
+        t.frames(4);
+        t.app
+            .session
+            .edit("a change", |font| {
+                let o = &mut *font.glyph_mut("o")?;
+                if let Some(Shape::Path(path)) = o.layers[1].shapes.first_mut() {
+                    change(path);
+                }
+                Ok(())
+            })
+            .unwrap();
+        t.frames(4);
+        let slot = t.app.places.as_ref().unwrap().first.id;
+        let told = missing::of(&t.frames.ctx, slot, "o").unwrap();
+        let mut shown = t.app.models.canvas.glyph.clone().unwrap();
+        let layers = t.app.session.font().unwrap().glyph("o").unwrap().layers.clone();
+        [0, 1].map(|master: usize| {
+            shown.layer = layers[master].clone();
+            of(&told, &shown)
+        })
+    }
+
+    #[test]
+    fn only_the_named_master_shows_a_start_or_a_direction_that_differs() {
+        assert_eq!(marked(Path::reverse), [None, Some(Unlike::Direction { shape: 0 })]);
+        assert_eq!(marked(|path| path.nodes.rotate_left(1)), [None, Some(Unlike::Start { shape: 0, begin: Some(3) })]);
+    }
+}

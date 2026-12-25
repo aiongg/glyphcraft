@@ -44,6 +44,13 @@ craft::ui::words! {
         two: template "glyphcraftMissing.two" = "{a} and {b} are unavailable";
         three: template "glyphcraftMissing.three" = "{a}, {b} and {c} are unavailable";
         more: template "glyphcraftMissing.more" = "{n} styles are unavailable";
+        /// The styles can be calculated, but come out broken.
+        bad_one: template "glyphcraftMissing.badOne" = "{a} is distorted";
+        bad_two: template "glyphcraftMissing.badTwo" = "{a} and {b} are distorted";
+        bad_three: template "glyphcraftMissing.badThree" = "{a}, {b} and {c} are distorted";
+        bad_more: template "glyphcraftMissing.badMore" = "{n} styles are distorted";
+        bad_between: "glyphcraftMissing.badBetween" = "Weights between are distorted";
+        bad_style: template "glyphcraftMissing.badStyle" = "{style} is distorted: {cause}";
         /// The font has no styles between its masters.
         between: "glyphcraftMissing.between" = "Weights between can’t be calculated";
         /// Every style has a picture all the same.
@@ -69,6 +76,10 @@ craft::ui::words! {
         order_than: template "glyphcraftMissing.orderThan" = "The shapes (paths) have another order in {master} than in {other}";
         nodes_rest: template "glyphcraftMissing.nodesRest" = "{path} has {n} nodes in {master}, {m} in the other masters";
         nodes_one: template "glyphcraftMissing.nodesOne" = "{path} has {n} nodes in {master}, {m} in {other}";
+        line_rest: template "glyphcraftMissing.lineRest" = "{path} has a line in {master}, the other masters have a curve";
+        line_one: template "glyphcraftMissing.lineOne" = "{path} has a line in {master}, {other} has a curve";
+        curve_rest: template "glyphcraftMissing.curveRest" = "{path} has a curve in {master}, the other masters have a line";
+        curve_one: template "glyphcraftMissing.curveOne" = "{path} has a curve in {master}, {other} has a line";
         types: template "glyphcraftMissing.types" = "{path} has other kinds of nodes in {master}";
         types_than: template "glyphcraftMissing.typesThan" = "{path} has other kinds of nodes in {master} than in {other}";
         way: template "glyphcraftMissing.way" = "{path} runs the other way round in {master}";
@@ -78,9 +89,13 @@ craft::ui::words! {
         differs: template "glyphcraftMissing.differs" = "{master} doesn’t match";
         differs_from: template "glyphcraftMissing.differsFrom" = "{master} and {other} don’t match";
         /// The cause lies in a glyph this one is made of.
-        of_part: template "glyphcraftMissing.ofPart" = "{glyph}: {cause}";
+        of_part: template "glyphcraftMissing.ofPart" = "In {glyph}: {cause}";
+        repair_part: template "glyphcraftMissing.repairPart" = "{repair} in {glyph}";
         copy: template "glyphcraftMissing.copy" = "Copy from {other}";
         decompose: "glyphcraftMissing.decompose" = "Decompose in All Masters";
+        /// In place of the name of a master: "Add Accent to Other Masters".
+        others: "glyphcraftMissing.others" = "Other Masters";
+        to_curve: "glyphcraftMissing.toCurve" = "Convert Line to Curve";
         fix_order: "glyphcraftMissing.fixOrder" = "Fix Order";
         fix_types: "glyphcraftMissing.fixTypes" = "Fix Nodes";
         fix_way: "glyphcraftMissing.fixWay" = "Fix Direction";
@@ -102,15 +117,42 @@ enum Signs {
     Marked,
 }
 
+fn begins_with_a_name(told: &Told) -> bool {
+    told.cause.as_ref().is_some_and(Cause::begins_with_a_name)
+}
+
+/// `sentence` after a colon: with a small letter, but for the name of a master.
+fn going_on(sentence: String, named: bool) -> String {
+    let mut letters = sentence.chars();
+    match letters.next().filter(|_| !named) {
+        Some(first) => first.to_lowercase().chain(letters).collect(),
+        None => sentence,
+    }
+}
+
 impl MissingWords {
     /// What can't be used, for the row and for every other place that says it.
     pub fn missing(&self, styles: &[String]) -> String {
+        self.listed(styles, false)
+    }
+
+    /// What can't be used of the glyph: styles that are unavailable or distorted; empty where only a master lacks a drawing.
+    pub fn styles(&self, told: &Told) -> String {
+        if told.between || !told.styles.is_empty() { self.listed(&told.styles, told.distorts) } else { String::new() }
+    }
+
+    fn listed(&self, styles: &[String], distorts: bool) -> String {
+        let (one, two, three, more, between) = if distorts {
+            (&self.bad_one, &self.bad_two, &self.bad_three, &self.bad_more, self.bad_between.as_str())
+        } else {
+            (&self.one, &self.two, &self.three, &self.more, self.between.as_str())
+        };
         match styles {
-            [] => self.between.as_str().to_string(),
-            all if all.len() > NAMED || all.iter().any(String::is_empty) => self.more.fill(&[("n", all.len().to_string().as_str())]),
-            [a] => self.one.fill(&[("a", a.as_str())]),
-            [a, b] => self.two.fill(&[("a", a.as_str()), ("b", b.as_str())]),
-            [a, b, c, ..] => self.three.fill(&[("a", a.as_str()), ("b", b.as_str()), ("c", c.as_str())]),
+            [] => between.to_string(),
+            all if all.len() > NAMED || all.iter().any(String::is_empty) => more.fill(&[("n", all.len().to_string().as_str())]),
+            [a] => one.fill(&[("a", a.as_str())]),
+            [a, b] => two.fill(&[("a", a.as_str()), ("b", b.as_str())]),
+            [a, b, c, ..] => three.fill(&[("a", a.as_str()), ("b", b.as_str()), ("c", c.as_str())]),
         }
     }
 
@@ -121,18 +163,9 @@ impl MissingWords {
 
     /// "Medium is unavailable: the accent ´ (acutecomb) is missing in ExtraBold".
     pub fn style(&self, names: &PartWords, style: &str, told: &Told, doc: &Doc) -> String {
-        let cause = self.why(names, told, doc);
-        if cause.is_empty() {
-            return self.one.fill(&[("a", style)]);
-        }
-        // A name at the beginning, of a master or a glyph, stays as it is.
-        let named = told.about != told.glyph || told.cause.as_ref().is_some_and(|cause| cause.begins_with_a_name());
-        let mut letters = cause.chars();
-        let goes_on = match letters.next().filter(|_| !named) {
-            Some(first) => first.to_lowercase().chain(letters).collect(),
-            None => cause,
-        };
-        self.style.fill(&[("style", style), ("cause", goes_on.as_str())])
+        let (alone, with) = if told.distorts { (&self.bad_one, &self.bad_style) } else { (&self.one, &self.style) };
+        let cause = going_on(self.why(names, told, doc), told.about == told.glyph && begins_with_a_name(told));
+        if cause.is_empty() { alone.fill(&[("a", style)]) } else { with.fill(&[("style", style), ("cause", cause.as_str())]) }
     }
 
     fn reason(&self, names: &PartWords, told: &Told, doc: &Doc, signs: Signs) -> String {
@@ -140,6 +173,7 @@ impl MissingWords {
         if told.about == told.glyph || cause.is_empty() {
             return cause;
         }
+        let cause = going_on(cause, begins_with_a_name(told));
         self.of_part.fill(&[("glyph", doc.show(&told.about).as_str()), ("cause", cause.as_str())])
     }
 
@@ -182,6 +216,10 @@ impl MissingWords {
             },
             Kind::Nodes if rest => &self.nodes_rest,
             Kind::Nodes => &self.nodes_one,
+            Kind::Line if rest => &self.line_rest,
+            Kind::Line => &self.line_one,
+            Kind::Curve if rest => &self.curve_rest,
+            Kind::Curve => &self.curve_one,
             Kind::Order if either => &self.order_than,
             Kind::Order => &self.order,
             Kind::Types if either => &self.types_than,
@@ -196,20 +234,34 @@ impl MissingWords {
         words.fill(&with)
     }
 
-    /// The name of the button that repairs; `None` where somebody has to draw.
-    pub fn repair(&self, names: &PartWords, cause: &Cause) -> Option<String> {
+    /// The name of the button that repairs; `None` where somebody has to draw. It names the glyph it changes where that is
+    /// not the one in hand: every glyph made of it changes too.
+    pub fn repair(&self, names: &PartWords, told: &Told, doc: &Doc) -> Option<String> {
+        let repair = self.repair_of(names, told.cause.as_ref()?)?;
+        if told.about == told.glyph {
+            return Some(repair);
+        }
+        Some(self.repair_part.fill(&[("repair", repair.as_str()), ("glyph", doc.show(&told.about).as_str())]))
+    }
+
+    fn repair_of(&self, names: &PartWords, cause: &Cause) -> Option<String> {
         if cause.repair.is_empty() {
             return None;
         }
         Some(match cause.kind {
             Kind::Empty => self.copy.fill(&[("other", cause.other.as_str())]),
             Kind::Kinds => self.decompose.as_str().to_string(),
-            Kind::Components => cause.lacks.as_ref()?.add(names, &cause.title),
+            Kind::Components => match (&cause.lacks, &cause.extra) {
+                (Some(part), _) => part.add(names, &cause.title),
+                (None, Some(part)) => part.add(names, if cause.against == Against::Rest { self.others.as_str() } else { &cause.other }),
+                (None, None) => return None,
+            },
+            Kind::Line => self.to_curve.as_str().to_string(),
             Kind::Order => self.fix_order.as_str().to_string(),
             Kind::Types => self.fix_types.as_str().to_string(),
             Kind::Direction => self.fix_way.as_str().to_string(),
             Kind::Start => self.fix_start.as_str().to_string(),
-            Kind::Paths | Kind::Nodes | Kind::Other => return None,
+            Kind::Paths | Kind::Nodes | Kind::Curve | Kind::Other => return None,
         })
     }
 }
@@ -238,9 +290,9 @@ impl Edit {
         let (look, words, names) = (Look::of(ui), Env::of(ui).words::<MissingWords>(), Env::of(ui).words::<PartWords>());
         let paper = ui.max_rect();
         let row = Rect::from_min_max(pos2(paper.left(), (paper.bottom() - part::head()).max(paper.top())), paper.max);
-        let missing = if told.between || !told.styles.is_empty() { words.missing(&told.styles) } else { String::new() };
+        let missing = words.styles(&told);
         let cause = words.why(&names, &told, &cx.view.doc);
-        let repair = told.cause.as_ref().and_then(|cause| words.repair(&names, cause));
+        let repair = words.repair(&names, &told, &cx.view.doc);
 
         // A press on it is not one on the canvas under it.
         self.canvas.labelled.push(row);

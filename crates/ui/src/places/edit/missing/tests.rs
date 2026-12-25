@@ -76,6 +76,55 @@ fn a_master_without_a_drawing_is_filled_from_another() {
     assert_eq!(o.layers[0].shapes, o.layers[1].shapes);
 }
 
+/// The weights between can be calculated, but the path turns inside out on the way.
+#[test]
+fn a_path_that_runs_the_other_way_distorts_the_styles_between() {
+    let mut t = window();
+    change(&mut t, |o| {
+        if let Shape::Path(path) = &mut o.layers[1].shapes[0] {
+            path.reverse();
+        }
+    });
+    assert!(says(&mut t, "Medium is distorted. A shape (path 1) runs the other way round in Bold"));
+    press(&mut t, "Fix Direction");
+    assert!(!says(&mut t, "is distorted"));
+}
+
+/// A line where the other master has a curve is made a curve, and then the two match.
+#[test]
+fn a_line_against_a_curve_is_named_and_converted() {
+    let mut t = window();
+    let node = |x: f64, y: f64, kind| Node::new(x, y, kind);
+    let bend = [node(700.0, 60.0, NodeKind::OffCurve), node(690.0, 90.0, NodeKind::OffCurve), node(650.0, 90.0, NodeKind::Curve)];
+    // One side of the box is round in both masters, a side of the triangle in Regular alone.
+    change(&mut t, |o| {
+        for (i, layer) in o.layers.iter_mut().enumerate() {
+            let arch = [node(460.0, 200.0, NodeKind::OffCurve), node(300.0, 500.0, NodeKind::OffCurve), node(40.0, 500.0, NodeKind::Curve)];
+            let mut first = vec![node(40.0, 0.0, NodeKind::Line), node(460.0, 0.0, NodeKind::Line)];
+            first.extend(arch);
+            let mut second = vec![node(600.0, 0.0, NodeKind::Line), node(700.0, 0.0, NodeKind::Line)];
+            if i == 0 {
+                second.extend(bend.clone());
+            } else {
+                second.push(node(650.0, 90.0, NodeKind::Line));
+            }
+            layer.shapes = [first, second].map(|nodes| Shape::Path(Path::new(true, nodes))).into();
+        }
+    });
+    let bold = masters(&t.app.session)[1].clone();
+    // Bold is the one changed last.
+    change(&mut t, |o| {
+        for layer in o.layers.iter_mut().filter(|layer| layer.id == bold) {
+            if let Shape::Path(path) = &mut layer.shapes[1] {
+                path.nodes[1].x += 1.0;
+            }
+        }
+    });
+    assert!(says(&mut t, "A shape (path 2) has a line in Bold, Regular has a curve"));
+    press(&mut t, "Convert Line to Curve");
+    assert!(!says(&mut t, "is unavailable"));
+}
+
 #[test]
 fn the_row_waits_for_the_end_of_a_drag() {
     let mut t = window();
@@ -129,10 +178,16 @@ fn a_cause_names_what_one_sees_first() {
             Some("Add Accent to Bold"),
         ),
         (
-            Cause { extra: Some(accent), repair: Vec::new(), ..of(Kind::Components) },
+            Cause { extra: Some(accent), ..of(Kind::Components) },
             "The accent \u{b4} (acutecomb) is in Bold only",
             "The accent \u{b4} (acutecomb) is in Bold only",
-            None,
+            Some("Add Accent to Other Masters"),
+        ),
+        (
+            of(Kind::Line),
+            "The hole (path 2) has a line in Bold, the other masters have a curve",
+            "The hole (path 2) has a line in Bold, Regular has a curve",
+            Some("Convert Line to Curve"),
         ),
         (of(Kind::Paths), "Bold has 3 shapes (paths), the other masters 2", "Bold has 3 shapes (paths), Regular 2", None),
         (
@@ -162,7 +217,30 @@ fn a_cause_names_what_one_sees_first() {
     ];
     for (cause, rest, either, button) in table {
         assert_eq!(words.cause(&names, &cause, Signs::Written), rest);
-        assert_eq!(words.repair(&names, &cause).as_deref(), button, "{rest}");
+        assert_eq!(words.repair_of(&names, &cause).as_deref(), button, "{rest}");
         assert_eq!(words.cause(&names, &Cause { against: Against::Either, ..cause }, Signs::Written), either);
     }
+}
+
+/// A fault in a glyph this one is made of: the cause and the button name that glyph.
+#[test]
+fn a_fault_in_a_part_names_the_part() {
+    let mut t = window();
+    change(&mut t, |o| o.layers[1].shapes.swap(0, 1));
+    t.app
+        .session
+        .edit("a glyph made of o", |font| {
+            let mut h = font.glyph_mut("h")?;
+            for layer in &mut h.layers {
+                layer.shapes = vec![Shape::Component(glyphcraft_model::Component::new("o", 0.0, 0.0))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    t.frames(4);
+    assert!(says(&mut t, "In o: the shapes (paths) have another order in Bold"));
+    press(&mut t, "Fix Order in o");
+    assert!(!says(&mut t, "is unavailable"));
 }

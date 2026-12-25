@@ -190,3 +190,64 @@ fn a_path_that_only_begins_elsewhere_is_never_turned_round() {
     repair(&mut s, &found[0]["repair"]);
     assert_eq!(causes(&mut s), Vec::<Value>::new());
 }
+
+/// A round dot in every master. In the one at fault it begins halfway round: the masters match, and between them the dot
+/// folds to a speck. That master alone is named, wherever it stands, with the styles that break and the repair.
+#[test]
+fn a_dot_that_begins_elsewhere_names_the_styles_it_breaks_and_only_the_master_at_fault() {
+    let dot = |radius: f64, by: usize| {
+        let mut nodes: Vec<Node> = Vec::new();
+        for (x, y) in [(1.0f64, 0.0f64), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+            let at = |along: f64| (300.0 + radius * (x - y * along), 300.0 + radius * (y + x * along));
+            let ((x0, y0), (x1, y1)) = (at(-0.55), at(0.55));
+            nodes.extend([
+                Node::new(x0, y0, NodeKind::OffCurve),
+                Node::new(300.0 + radius * x, 300.0 + radius * y, NodeKind::Curve),
+                Node::new(x1, y1, NodeKind::OffCurve),
+            ]);
+        }
+        nodes.rotate_left(1 + by);
+        vec![Shape::Path(Path::new(true, nodes))]
+    };
+    for at in 0..3 {
+        let mut s = session((0..3).map(|i| dot(60.0 + 20.0 * i as f64, if i == at { 6 } else { 0 })).collect());
+        for (name, wght) in [("First", 300), ("Lower", 350), ("Upper", 450)] {
+            s.execute("font.instance.add", &json!({"styleName": name, "axes": {"wght": wght}})).unwrap();
+        }
+        let found = causes(&mut s);
+        assert_eq!(found.len(), 1, "{at}: {found:?}");
+        assert_eq!(
+            (&found[0]["cause"], &found[0]["layer"], &found[0]["stops"]),
+            (&json!("start"), &json!(format!("m{at}")), &json!(false)),
+            "{found:?}"
+        );
+        let names: Vec<&str> = found[0]["breaks"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap()).collect();
+        let expected: &[&str] = [&["Lower"][..], &["Lower", "Upper"], &["Upper"]][at];
+        assert_eq!(names, expected, "{found:?}");
+        repair(&mut s, &found[0]["repair"]);
+        assert_eq!(causes(&mut s), Vec::<Value>::new(), "{at}");
+    }
+}
+
+/// The masters match node by node, and one of them is torn: that is no "No problems".
+#[test]
+fn a_master_that_crosses_itself_or_has_a_handle_that_points_back_is_named() {
+    let line = |x: f64, y: f64| Node::new(x, y, NodeKind::Line);
+    let off = |x: f64, y: f64| Node::new(x, y, NodeKind::OffCurve);
+    let shape = |foot: f64, side: f64, handle: f64| {
+        let round = Node::new(100.0, 500.0, NodeKind::Curve);
+        let nodes = vec![line(0.0, 0.0), line(foot, 0.0), line(side, 350.0), off(side, handle), off(160.0, 500.0), round, line(0.0, 500.0)];
+        vec![Shape::Path(Path::new(true, nodes))]
+    };
+    for (torn, how) in [(shape(-150.0, 200.0, 420.0), "crosses"), (shape(200.0, 200.0, 300.0), "handle")] {
+        for at in [0, 2] {
+            let mut drawings = vec![shape(180.0, 180.0, 420.0), shape(200.0, 200.0, 420.0)];
+            drawings.insert(at, torn.clone());
+            let found = causes(&mut session(drawings));
+            assert_eq!(found.len(), 1, "{how}: {found:?}");
+            let layer = json!(format!("m{at}"));
+            assert_eq!((&found[0]["cause"], &found[0]["layer"], &found[0]["how"]), (&json!("broken"), &layer, &json!(how)), "{found:?}");
+            assert_eq!((&found[0]["stops"], found[0].get("repair")), (&json!(false), None), "{found:?}");
+        }
+    }
+}
