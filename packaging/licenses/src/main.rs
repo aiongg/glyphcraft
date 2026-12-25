@@ -128,11 +128,13 @@ fn report(packages: &[Package]) -> Result<String, String> {
     for p in packages {
         let label = format!("{} {}", p.name, p.version);
         let mut files = Vec::new();
-        collect(&p.dir, 0, &mut files)?;
+        collect(&p.dir, 0, false, &mut files)?;
         if p.git {
             for dir in above(&p.dir) {
-                collect(&dir, MAX_DEPTH, &mut files)?;
-                collect(&dir.join("licenses"), 0, &mut files)?;
+                collect(&dir, MAX_DEPTH, false, &mut files)?;
+                for folder in LICENCE_FOLDERS {
+                    collect(&dir.join(folder), 0, true, &mut files)?;
+                }
             }
         }
         for file in &files {
@@ -188,8 +190,8 @@ fn above(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Adds the licence files in `dir` and, to [`MAX_DEPTH`], in the folders under it. A folder with a manifest of its own is
-/// another package.
-fn collect(dir: &Path, depth: usize, files: &mut Vec<PathBuf>) -> Result<(), String> {
+/// another package. `licences` is for a folder of licence texts: there every file that is not code or data counts.
+fn collect(dir: &Path, depth: usize, licences: bool, files: &mut Vec<PathBuf>) -> Result<(), String> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Ok(()) };
     let mut paths: Vec<PathBuf> = entries.filter_map(|e| Some(e.ok()?.path())).collect();
     paths.sort();
@@ -200,9 +202,9 @@ fn collect(dir: &Path, depth: usize, files: &mut Vec<PathBuf>) -> Result<(), Str
         if path.is_dir() {
             let skip = name.starts_with('.') || matches!(name.as_str(), "target" | "tests" | "benches" | "examples" | "fuzz");
             if depth < MAX_DEPTH && !skip && !path.join("Cargo.toml").exists() {
-                collect(path, depth + 1, files)?;
+                collect(path, depth + 1, licences || LICENCE_FOLDERS.contains(&name.as_str()), files)?;
             }
-        } else if is_licence(&name) || (fonts && name.ends_with(".txt")) {
+        } else if is_licence(&name) || (licences && !is_code(&name)) || (fonts && name.ends_with(".txt")) {
             let size = std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.len();
             if size > MAX_TEXT {
                 return Err(format!("{}: {size} bytes is no licence text", path.display()));
@@ -213,52 +215,75 @@ fn collect(dir: &Path, depth: usize, files: &mut Vec<PathBuf>) -> Result<(), Str
     Ok(())
 }
 
-/// Whether a file of this lowercase name is a licence or notice text.
+/// Whether a file of this lowercase name is a licence or notice text. One of [`WORDS`] is a word of the name: at its
+/// start whatever follows, because the end of `LICENSE.BSD-3-Clause` or `LICENSE-Apache-2.0_WITH_LLVM-exception` is no
+/// file type; elsewhere (`one-dark-ui-LICENSE.txt`, `Apache-LICENSE`) in a name without a file type or with one of text.
+/// Code and data never are.
 fn is_licence(name: &str) -> bool {
-    // The end of `LICENSE.BSD-3-Clause` or `LICENSE-Apache-2.0_WITH_LLVM-exception` is no file type, so only known ones
-    // are refused.
-    let code = name.rsplit_once('.').is_some_and(|(_, e)| SOURCE.contains(&e));
-    if ["third-party", "third_party", "thirdparty"].iter().any(|w| name.starts_with(w)) {
-        return !code;
+    if is_code(name) {
+        return false;
     }
-    let words = ["license", "licence", "copying", "copyright", "notice", "unlicense", "ofl", "ufl", "attribution"];
-    let ends_word = |rest: &str| !rest.strip_prefix('s').unwrap_or(rest).starts_with(|c: char| c.is_ascii_alphabetic());
-    !code && words.iter().any(|w| name.strip_prefix(w).is_some_and(ends_word))
+    let is_word = |word: &str| WORDS.contains(&word) || word.strip_suffix('s').is_some_and(|w| WORDS.contains(&w));
+    let mut words = name.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty());
+    let starts = name.starts_with(|c: char| c.is_ascii_alphabetic()) && words.next().is_some_and(is_word);
+    let third_party = ["third-party", "third_party", "thirdparty"].iter().any(|w| name.starts_with(w));
+    let text = name.rsplit_once('.').is_none_or(|(_, e)| TEXT.contains(&e));
+    starts || third_party || (text && words.any(is_word))
 }
 
+fn is_code(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, e)| CODE.contains(&e))
+}
+
+const WORDS: [&str; 9] = ["license", "licence", "copying", "copyright", "notice", "unlicense", "ofl", "ufl", "attribution"];
+const LICENCE_FOLDERS: [&str; 4] = ["license", "licenses", "licence", "licences"];
+const TEXT: [&str; 7] = ["txt", "md", "markdown", "rst", "adoc", "html", "htm"];
+
 /// Extensions of files that hold code or data, whatever they are called.
-const SOURCE: [&str; 19] =
-    ["rs", "py", "js", "ts", "c", "cc", "cpp", "h", "hpp", "go", "toml", "json", "yml", "yaml", "sh", "svg", "png", "tmpl", "hbs"];
+#[rustfmt::skip]
+const CODE: &[&str] = &[
+    "rs", "in", "py", "pm", "pl", "rb", "js", "ts", "c", "cc", "cpp", "h", "hpp", "m", "mm", "go", "java", "kt", "swift", "lua", "sh", "css",
+    "gn", "gni", "tmpl", "hbs", "toml", "lock", "json", "yml", "yaml", "xml", "svg", "png", "jpg", "ico", "pdf", "ttf", "otf", "ttc", "woff",
+    "woff2", "glif", "wasm", "bin", "gz", "zip",
+];
 
 #[cfg(test)]
 mod tests {
-    use super::{Package, is_licence, report, shipped};
+    use super::{Package, collect, is_licence, report, shipped};
 
     #[test]
+    #[rustfmt::skip]
     fn licence_files_are_told_from_code_by_name() {
-        for name in [
-            "license",
-            "license-mit",
-            "license-apache-2.0",
-            "license.mit",
-            "licence.md",
-            "copying",
-            "notice",
-            "ofl.txt",
-            "licenses.txt",
-            "licenses",
-            "notices.md",
-            "license.bsd-3-clause",
-            "license-apache-2.0_with_llvm-exception",
-            "third_party",
-            "thirdpartynotices",
-            "third-party-licenses.html",
-        ] {
-            assert!(is_licence(name), "{name}");
+        let taken = [
+            // The word alone, in the plural, with a file type.
+            "license", "licence.md", "copying", "copyright", "notice", "notices.md", "licenses", "licenses.txt", "unlicense", "ofl.txt",
+            // With the licence's name behind it, whatever that looks like.
+            "license-mit", "license.mit", "license_1.0", "license-apache-2.0", "license.bsd-3-clause", "license-apache-2.0_with_llvm-exception",
+            // Behind another name.
+            "one-dark-ui-license.txt", "apache-license", "firasans-license.txt", "ijg-notice.txt", "acadrust-third_party_notices.md",
+            "third_party", "thirdpartynotices", "third-party-licenses.html",
+        ];
+        let left = [
+            "license.rs", "license.rs.in", "third_party.rs", "third_party.gni", "notice.json", "notice.xml", "ofl.ttf", "copyright.glif",
+            "my-license.toml", "x-license.dat", "readme.md", "licensing.md", "relicensed.md", "noticeboard.txt", "licensesmith.txt", "unnoticed.txt",
+        ];
+        let wrong: Vec<&str> = taken.into_iter().filter(|n| !is_licence(n)).chain(left.into_iter().filter(|n| is_licence(n))).collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn a_folder_of_licences_gives_every_text_in_it() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-licenses-{}", std::process::id()));
+        for file in ["LICENSES/BSD-2-Clause.txt", "LICENSES/theme/Zlib", "LICENSES/tool.py", "docs/guide.txt", "docs/theme-LICENSE.txt"] {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
         }
-        for name in ["license.rs", "third_party.rs", "licensing.md", "readme.md", "noticeboard.txt", "licensesmith.txt", "notice.json"] {
-            assert!(!is_licence(name), "{name}");
-        }
+        let mut files = Vec::new();
+        collect(&dir, 0, false, &mut files).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let names: Vec<_> = files.iter().filter_map(|f| f.file_name()?.to_str()).collect();
+        assert_eq!(names, ["BSD-2-Clause.txt", "Zlib", "theme-LICENSE.txt"]);
     }
 
     #[test]

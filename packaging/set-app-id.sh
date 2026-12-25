@@ -38,6 +38,11 @@ if ! [[ "$NEW" =~ ^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$ ]]; then
   exit 2
 fi
 
+if [[ "$NEW" == "$APP_ID" ]]; then
+  echo "application id: already $NEW"
+  exit 0
+fi
+
 # Without this script, which names an example id and which bash reads as it runs.
 git grep -lF "$APP_ID" -- . ':!packaging/set-app-id.sh' | while IFS= read -r f; do
   # Not `sed -i`: its arguments differ between GNU and BSD.
