@@ -352,8 +352,10 @@ paper, so the view does not move.
 **Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
 the check). A run works on a copy of the font in a thread of its own (`Checked` in `release/work.rs`) and gives its
 `AuditMemory` to the next one, which examines only the glyphs that changed. The run that the engine keeps for commands and
-agents stays as it is, so Fix and Ignore name checks and letters, never result ids. Checks of the compiled files take
-long: they run from the menu of the list, and in Export, which shows the number of errors.
+agents stays as it is, so Fix and Ignore name checks and letters, never result ids. While the list is closed only the held
+letter is checked, for the dot at the icon of the panel (`Checks::dot`), and the panel opens at that letter while the dot is
+there. Checks of the compiled files take long: they run from the menu of the list, and in Export, which shows the number of
+errors.
 
 Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
 dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.

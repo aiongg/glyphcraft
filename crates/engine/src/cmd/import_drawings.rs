@@ -1,5 +1,5 @@
-//! File › Import › Outlines with `as`: drawing files that become glyphs of their own, icons or letters, at a size that suits
-//! the font.
+//! File › Import › Outlines with `as`: drawing files that become glyphs of their own, icons or letters, or one that becomes
+//! a part of a glyph there is, at a size that suits the font.
 //!
 //! [`Drawings::read`] reads the files once. [`Settings`] say what becomes of them, [`Drawings::usual`] what they are at the
 //! start. [`Drawings::plan`] gives each file its glyph, its code and what stands in the way, [`Outline::fit`] its place in a
@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use glyphcraft_geom::{Affine, BezPath, ParamCurve as _, Rect, Shape as _, round_to_grid};
 use glyphcraft_io_svg::glyph_name_for_file;
 use glyphcraft_model::glyphdata::{GlyphData, validate};
-use glyphcraft_model::{Dimension, Font, Glyph, Layer, MAX_NAME_LEN, Master, Metrics, Path, Shape, data_props, insert_by_sort_key};
+use glyphcraft_model::{Dimension, Font, Glyph, Layer, LayerSide, MAX_NAME_LEN, Master, Metrics, Path, Shape, data_props, insert_by_sort_key};
 use glyphcraft_spacing::WIDTH_RANGE;
 use serde_json::{Map, Value, json};
 
@@ -19,9 +19,10 @@ pub use super::clipboard::MAX_IMPORT_FILES;
 use super::clipboard::{Drawing, MAX_IMPORT_NODES, SAME_HEIGHT, import_files, read_bytes, read_drawing};
 use super::common::{LOCKED, grid, in_range, master_metrics};
 use super::glyph_set::fresh_glyph;
+use super::widths::BUILT_IN_LAYER_WIDTH;
 use super::*;
 use crate::EngineError;
-use crate::params::{Params, codepoint};
+use crate::params::{Params, Targets, codepoint};
 
 /// A drawing whose page is lower than this many units is read at the height [`FINE`]: the readers keep a thousandth of a
 /// unit, which shows once such a drawing is as high as a letter.
@@ -47,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Plan Import",
             [],
             None,
-            "{files: [paths], as?, size?, width?, sidebearings?, unicodeFrom?, names?, existing?: as for file.importOutlines with `as`; each one left out is what suits the files, `as` and `size` too, master?: id (default: the first master)} what file.importOutlines would make of drawing files, without a change: the settings as they stand, and for each file its glyph, code and place. `exists` says that the font, or a file before it, has the name already, and `addAs` the name it gets beside that one; `glyph` is left out for a file that stays out → {as, size, width, sidebearings, unicodeFrom: hex | \"none\", count: glyphs it would import, items: [{file, name, exists?: true, addAs?: name, existing?: \"replace\" | \"add\" | \"skip\", glyph?: name, replaces?: true, unicode?: hex, advance?: number, bounds?: [xMin, yMin, xMax, yMax], notes?, error?}]}",
+            "{files: [paths], as?, size?, width?, sidebearings?, unicodeFrom?, names?, existing?, glyphs?, layer?, side?, allMasters?: as for file.importOutlines with `as`; each one left out is what suits the files, `as` (icons or glyphs) and `size` too, master?: id (default: the first master; with `as` part the layer says it)} what file.importOutlines would make of drawing files, without a change: the settings as they stand, and for each file its glyph, code and place. `exists` says that the font, or a file before it, has the name already, and `addAs` the name it gets beside that one; `glyph` is left out for a file that stays out → {as, size, width, sidebearings, unicodeFrom?: hex | \"none\", glyphs?, layer?, side?, allMasters? (these four in place of unicodeFrom with `as` part), count: glyphs it would import or draw in, items: [{file, name, exists?: true, addAs?: name, existing?: \"replace\" | \"add\" | \"skip\", glyph?: name, replaces?: true, unicode?: hex, advance?: number, bounds?: [xMin, yMin, xMax, yMax], notes?, error?}]}",
             has_doc,
             import_plan
         )
@@ -62,6 +63,8 @@ pub enum Kind {
     Icons,
     /// Letters and signs: their names say what they are.
     Glyphs,
+    /// One file that is drawn in the glyph [`Settings::part`] names, beside what it has.
+    Part,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +84,8 @@ pub enum Width {
     Artboard,
     /// As wide as the drawing, with [`Settings::sidebearings`] on both sides.
     Sidebearings,
+    /// The glyph keeps its own, for [`Kind::Part`] only.
+    Keep,
 }
 
 /// What a file does whose name is taken.
@@ -93,10 +98,10 @@ pub enum Existing {
     Skip,
 }
 
-const KINDS: &[(&str, Kind)] = &[("icons", Kind::Icons), ("glyphs", Kind::Glyphs)];
+const KINDS: &[(&str, Kind)] = &[("icons", Kind::Icons), ("glyphs", Kind::Glyphs), ("part", Kind::Part)];
 const SIZES: &[(&str, Size)] =
     &[("artboard", Size::Artboard), ("capHeight", Size::CapHeight), ("xHeight", Size::XHeight), ("original", Size::Original)];
-const WIDTHS: &[(&str, Width)] = &[("artboard", Width::Artboard), ("sidebearings", Width::Sidebearings)];
+const WIDTHS: &[(&str, Width)] = &[("artboard", Width::Artboard), ("sidebearings", Width::Sidebearings), ("keep", Width::Keep)];
 const EXISTING: &[(&str, Existing)] = &[("replace", Existing::Replace), ("add", Existing::Add), ("skip", Existing::Skip)];
 
 /// The word for `value` in the parameters.
@@ -117,6 +122,53 @@ fn one_of<T: Copy>(p: &Params, key: &str, given: &str, all: &[(&'static str, T)]
     })
 }
 
+/// The glyph a drawing becomes a part of, and where in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub glyph: String,
+    /// The layer in use, and its side.
+    pub layer: String,
+    pub side: LayerSide,
+    /// Whether the drawing goes into every master, and not only into the one of `layer`.
+    pub all_masters: bool,
+}
+
+impl Part {
+    /// The layer in use, unless the glyph has none in that master.
+    pub fn layer_in<'f>(&self, font: &'f Font) -> Option<&'f Layer> {
+        font.glyph(&self.glyph)?.layers.iter().find(|layer| layer.id == self.layer)
+    }
+
+    /// The master of the layer in use.
+    fn master<'f>(&self, font: &'f Font) -> std::result::Result<&'f Master, String> {
+        let id = self.layer_in(font).map_or(&self.layer, |layer| &layer.master);
+        let master = font.masters.iter().find(|master| master.id == *id);
+        master.ok_or_else(|| format!("glyph `{}` has no layer `{}`", self.glyph, self.layer))
+    }
+
+    /// The layers the drawing goes on, each with the metrics it is fitted to. While a glyph has no drawing in any master
+    /// they all get this one: one that is drawn in some masters only can't be interpolated. A background, and a layer that
+    /// is no master's, get it alone.
+    fn places(&self, font: &Font) -> std::result::Result<Vec<(String, Metrics)>, String> {
+        let glyph = font.glyph(&self.glyph).ok_or_else(|| format!("the font has no glyph `{}`", self.glyph))?;
+        if glyph.info.locked {
+            return Err(LOCKED.into());
+        }
+        let own = self.master(font)?;
+        let of_a_master = self.side == LayerSide::Foreground && self.layer_in(font).is_none_or(Layer::is_master_layer);
+        if of_a_master && (self.all_masters || !is_drawn(glyph)) {
+            Ok(font.masters.iter().map(|master| (master.id.clone(), master_metrics(font, master))).collect())
+        } else {
+            Ok(vec![(self.layer.clone(), master_metrics(font, own))])
+        }
+    }
+}
+
+/// Whether `glyph` has a drawing in any master.
+fn is_drawn(glyph: &Glyph) -> bool {
+    glyph.layers.iter().any(|layer| layer.is_master_layer() && !layer.shapes.is_empty())
+}
+
 /// What becomes of the files.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -131,11 +183,35 @@ pub struct Settings {
     pub names: BTreeMap<usize, String>,
     /// What was chosen for files whose names are taken, by their places.
     pub existing: BTreeMap<usize, Existing>,
+    /// For [`Kind::Part`].
+    pub part: Option<Part>,
 }
 
 impl Settings {
+    /// The width that counts. A background has none of its own, so the glyph keeps the one it has.
+    pub fn width_in_use(&self) -> Width {
+        match (&self.part, self.width) {
+            (Some(part), _) if self.kind == Kind::Part && part.side == LayerSide::Background => Width::Keep,
+            (_, Width::Keep) if self.kind != Kind::Part => Width::Artboard,
+            (_, width) => width,
+        }
+    }
+
     /// The parameters of `file.importOutlines` that carry out `plan`.
     pub fn params(&self, plan: &Plan) -> Value {
+        if let (Kind::Part, Some(part)) = (self.kind, &self.part) {
+            return json!({
+                "files": plan.items.iter().map(|item| &item.file).collect::<Vec<_>>(),
+                "as": word(KINDS, self.kind),
+                "size": word(SIZES, self.size),
+                "width": word(WIDTHS, self.width_in_use()),
+                "sidebearings": self.sidebearings,
+                "glyphs": [part.glyph],
+                "layer": part.layer,
+                "side": part.side.as_str(),
+                "allMasters": part.all_masters,
+            });
+        }
         json!({
             "files": plan.items.iter().map(|item| &item.file).collect::<Vec<_>>(),
             "as": word(KINDS, self.kind),
@@ -164,8 +240,8 @@ pub struct Fit {
     pub scale: f64,
     pub dx: f64,
     pub dy: f64,
-    /// The advance width of the glyph.
-    pub advance: f64,
+    /// The advance width of the glyph; `None` for one that keeps its own.
+    pub advance: Option<f64>,
 }
 
 /// The outlines of a file, y up, in units of its own.
@@ -226,12 +302,17 @@ impl Outline {
         if !(scale.is_finite() && scale > 0.0) {
             return Err("the font's vertical metrics leave it no height".into());
         }
-        let (dx, advance) = match (settings.width, &self.artboard) {
-            (Width::Artboard, Some(artboard)) => (-artboard.min_x() * scale, artboard.width() * scale),
-            _ => (settings.sidebearings - self.area.min_x() * scale, self.area.width() * scale + 2.0 * settings.sidebearings),
+        let beside = settings.sidebearings - self.area.min_x() * scale;
+        let (dx, advance) = match (settings.width_in_use(), &self.artboard) {
+            (Width::Artboard, Some(artboard)) => (-artboard.min_x() * scale, Some(artboard.width() * scale)),
+            // What was copied out of the glyph comes back at its place across.
+            (Width::Keep, _) if settings.size == Size::Original => (0.0, None),
+            (Width::Keep, Some(artboard)) => (-artboard.min_x() * scale, None),
+            (Width::Keep, None) => (beside, None),
+            _ => (beside, Some(self.area.width() * scale + 2.0 * settings.sidebearings)),
         };
-        let advance = round_to_grid(advance, step);
-        if !WIDTH_RANGE.contains(&advance) {
+        let advance = advance.map(|advance| round_to_grid(advance, step));
+        if advance.is_some_and(|advance| !WIDTH_RANGE.contains(&advance)) {
             return Err(format!("it would be wider than {} units", WIDTH_RANGE.end()));
         }
         let ends =
@@ -258,7 +339,19 @@ impl Outline {
         }
         paths
     }
+
+    /// The drawing as `settings` put it on each of `places`; else why it can't stand on one.
+    fn on_each(&self, settings: &Settings, places: &[(String, Metrics)], step: f64) -> std::result::Result<Vec<LayerDrawing>, String> {
+        let place = |(id, metrics): &(String, Metrics)| {
+            let fit = self.fit(settings, metrics, step)?;
+            Ok((id.clone(), self.placed(fit, step), fit.advance))
+        };
+        places.iter().map(place).collect()
+    }
 }
+
+/// The id of a layer, its paths and its advance width, `None` for the one it has.
+type LayerDrawing = (String, Vec<Path>, Option<f64>);
 
 /// Reads the drawing in `file`.
 fn read_outline(file: &str) -> std::result::Result<Outline, String> {
@@ -367,11 +460,21 @@ impl Drawings {
             unicode_from: free_code(FIRST_CODE, &codes_of(font)),
             names: BTreeMap::new(),
             existing: BTreeMap::new(),
+            part: None,
         }
+    }
+
+    /// The settings that suit a drawing which becomes `part` of a glyph of `font`.
+    pub fn usual_for(&self, font: &Font, part: Part) -> Settings {
+        let width = if font.glyph(&part.glyph).is_some_and(|glyph| is_drawn(glyph)) { Width::Keep } else { Width::Artboard };
+        Settings { kind: Kind::Part, width, part: Some(part), ..self.usual(font) }
     }
 
     /// What `settings` make of the files in `font`.
     pub fn plan(&self, font: &Font, data: &GlyphData, settings: &Settings) -> Plan {
+        if settings.kind == Kind::Part {
+            return self.plan_part(font, settings);
+        }
         let (metrics, step) = (font.masters.iter().map(|m| master_metrics(font, m)).collect::<Vec<_>>(), grid(font));
         let mut codes = codes_of(font);
         let mut next = settings.unicode_from;
@@ -396,8 +499,32 @@ impl Drawings {
                     Some(code)
                 }
                 Kind::Glyphs => data_props(glyph, &[], data, false).data_unicode.filter(|code| !codes.contains(code)),
+                Kind::Part => None,
             });
             codes.extend(item.unicode);
+            item
+        });
+        Plan { items: items.collect() }
+    }
+
+    /// The plan for a drawing that becomes a part of a glyph, whose name and code stay.
+    fn plan_part(&self, font: &Font, settings: &Settings) -> Plan {
+        let places = settings.part.as_ref().ok_or_else(|| "no glyph is open".to_string()).and_then(|part| part.places(font));
+        let name = settings.part.as_ref().map(|part| part.glyph.clone()).unwrap_or_default();
+        let step = grid(font);
+        let items = self.files.iter().map(|one| {
+            let mut item = Item::new(&one.file, name.clone());
+            let fits = match (&one.outline, &places) {
+                (Ok(outline), Ok(places)) => places.iter().try_for_each(|(_, metrics)| outline.fit(settings, metrics, step).map(|_| ())),
+                (Err(why), _) | (_, Err(why)) => Err(why.clone()),
+            };
+            match fits {
+                Ok(()) => {
+                    item.unicode = font.glyph(&name).and_then(|glyph| glyph.unicodes.first().copied());
+                    item.glyph = Some(name.clone());
+                }
+                Err(why) => item.problem = Some(why),
+            }
             item
         });
         Plan { items: items.collect() }
@@ -441,6 +568,11 @@ impl Item {
             problem: None,
         }
     }
+
+    /// What it does where all files whose names are taken do `existing`: one that can take no other's place goes beside it.
+    fn like_all(&self, existing: Existing) -> Existing {
+        if existing == Existing::Replace && !self.can_replace { Existing::Add } else { existing }
+    }
 }
 
 /// What becomes of the files, in their order.
@@ -453,6 +585,28 @@ impl Plan {
     /// How many glyphs it imports.
     pub fn count(&self) -> usize {
         self.items.iter().filter(|item| item.glyph.is_some()).count()
+    }
+
+    /// The files whose names are taken, with their places.
+    pub fn taken(&self) -> impl Iterator<Item = (usize, &Item)> {
+        self.items.iter().enumerate().filter(|(_, item)| item.taken)
+    }
+
+    /// `existing` for every file whose name is taken, for [`Settings::existing`].
+    pub fn for_all(&self, existing: Existing) -> BTreeMap<usize, Existing> {
+        self.taken().map(|(at, item)| (at, item.like_all(existing))).collect()
+    }
+
+    /// Whether any of them can take the place of the drawing that has its name.
+    pub fn can_replace(&self) -> bool {
+        self.taken().any(|(_, item)| item.can_replace)
+    }
+
+    /// What all of them do; `None` while they differ.
+    pub fn done_by_all(&self) -> Option<Existing> {
+        let all = |existing: &Existing| self.taken().all(|(_, item)| item.existing == item.like_all(*existing));
+        let replace = self.can_replace().then_some(Existing::Replace);
+        replace.into_iter().chain([Existing::Add, Existing::Skip]).find(all)
     }
 }
 
@@ -587,10 +741,25 @@ fn free_code(from: u32, used: &HashSet<u32>) -> Option<u32> {
 
 /// The settings in `p`, each one it lacks as it suits `drawings`.
 fn settings(p: &Params, drawings: &Drawings, font: &Font) -> Result<Settings> {
-    let mut out = drawings.usual(font);
-    out.kind = choice(p, "as", KINDS)?.unwrap_or(out.kind);
+    let kind = choice(p, "as", KINDS)?;
+    let foreign: &[&str] = match kind {
+        Some(Kind::Part) => &["onMissingGlyph", "scale", "unicodeFrom", "names", "existing", "master"],
+        _ => &["glyphs", "layer", "side", "allMasters", "onMissingGlyph", "scale"],
+    };
+    if let Some(key) = foreign.iter().find(|key| p.get(key).is_some()) {
+        let kinds = if kind == Some(Kind::Part) { "\"part\"" } else { "\"icons\" or \"glyphs\"" };
+        return Err(p.bad(format!("`{key}` does not go with `as` {kinds}")));
+    }
+    let mut out = match kind {
+        Some(Kind::Part) => drawings.usual_for(font, part(p, drawings, font)?),
+        Some(kind) => Settings { kind, ..drawings.usual(font) },
+        None => drawings.usual(font),
+    };
     out.size = choice(p, "size", SIZES)?.unwrap_or(out.size);
     out.width = choice(p, "width", WIDTHS)?.unwrap_or(out.width);
+    if out.width == Width::Keep && out.kind != Kind::Part {
+        return Err(p.bad("`width` \"keep\" is for a part of a glyph, with `as` \"part\""));
+    }
     if let Some(room) = p.opt_f64("sidebearings")? {
         if !WIDTH_RANGE.contains(&room) {
             return Err(p.bad(format!("`sidebearings` must be between 0 and {}, got {room}", WIDTH_RANGE.end())));
@@ -636,16 +805,38 @@ fn settings(p: &Params, drawings: &Drawings, font: &Font) -> Result<Settings> {
     Ok(out)
 }
 
+/// The part of a glyph that `p` says the one file becomes.
+fn part(p: &Params, drawings: &Drawings, font: &Font) -> Result<Part> {
+    if drawings.files.len() != 1 {
+        return Err(p.bad(format!("`files` has {} drawings: one at a time becomes a part of a glyph", drawings.files.len())));
+    }
+    let glyphs = p.opt_strings("glyphs")?.unwrap_or_default();
+    let [glyph] = glyphs.as_slice() else {
+        return Err(p.bad("`glyphs` must have the one glyph the drawing becomes a part of"));
+    };
+    let layer = match p.opt_str("layer")? {
+        Some(id) => id.to_string(),
+        None => font.default_master()?.id.clone(),
+    };
+    let side = match p.opt_str("side")? {
+        None => LayerSide::Foreground,
+        Some(side) => LayerSide::parse(side).ok_or_else(|| p.bad(format!("`side` must be \"foreground\" or \"background\", got \"{side}\"")))?,
+    };
+    Ok(Part { glyph: (*glyph).to_string(), layer, side, all_masters: p.bool_or("allMasters", false)? })
+}
+
 fn import_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.importPlan", p)?;
     let drawings = Drawings::read(import_files(&p)?);
     let (data, font) = (s.glyph_data()?, s.font()?);
-    let master = match p.opt_str("master")? {
-        Some(id) => font.master(id)?,
-        None => font.default_master()?,
-    };
-    let (metrics, step) = room_in(font, master);
     let settings = settings(&p, &drawings, font)?;
+    let master = match (&settings.part, p.opt_str("master")?) {
+        (Some(part), _) => part.master(font).map_err(|why| p.bad(why))?,
+        (None, Some(id)) => font.master(id)?,
+        (None, None) => font.default_master()?,
+    };
+    let own_width = settings.part.as_ref().and_then(|part| part.layer_in(font)).map(|layer| layer.width);
+    let (metrics, step) = room_in(font, master);
     let plan = drawings.plan(font, &data, &settings);
     let items = plan.items.iter().zip(&drawings.files).map(|(item, one)| {
         let mut out = Map::new();
@@ -674,7 +865,9 @@ fn import_plan(s: &mut Session, p: &Value) -> Result<Value> {
         if let Ok(outline) = &one.outline {
             if let Ok(fit) = outline.fit(&settings, &metrics, step) {
                 let at = Affine::new([fit.scale, 0.0, 0.0, fit.scale, fit.dx, fit.dy]).transform_rect_bbox(outline.area);
-                put("advance", json!(fit.advance));
+                if let Some(advance) = fit.advance.or(own_width) {
+                    put("advance", json!(advance));
+                }
                 put("bounds", json!([at.min_x(), at.min_y(), at.max_x(), at.max_y()].map(|v| round_to_grid(v, step))));
             }
             if let Some(notes) = &outline.notes {
@@ -701,20 +894,20 @@ struct Job {
     glyph: String,
     replaces: bool,
     unicode: Option<u32>,
-    /// The master, its drawing and its advance width.
-    layers: Vec<(String, Vec<Path>, f64)>,
+    /// Its drawing in each master.
+    layers: Vec<LayerDrawing>,
     notes: Option<String>,
 }
 
 /// `file.importOutlines` with `as`.
 pub(super) fn import(s: &mut Session, p: &Params) -> Result<Value> {
-    if let Some(key) = ["glyphs", "layer", "side", "onMissingGlyph", "scale"].into_iter().find(|key| p.get(key).is_some()) {
-        return Err(p.bad(format!("`{key}` is for an import into glyphs of the font, without `as`")));
-    }
     let drawings = Drawings::read(import_files(p)?);
     let data = s.glyph_data()?;
     let font = s.font()?;
     let settings = settings(p, &drawings, font)?;
+    if let (Some(part), Some(one)) = (settings.part.clone(), drawings.files.first()) {
+        return import_part(s, p, &settings, part, one);
+    }
     let plan = drawings.plan(font, &data, &settings);
     let nodes = plan.items.iter().zip(&drawings.files).filter(|(item, _)| item.glyph.is_some());
     let nodes: usize = nodes.filter_map(|(_, one)| one.outline.as_ref().ok()).map(Outline::nodes).sum();
@@ -734,11 +927,7 @@ pub(super) fn import(s: &mut Session, p: &Params) -> Result<Value> {
             left_out.push(item.file);
             continue;
         };
-        let place = |(id, metrics): &(String, Metrics)| {
-            let fit = outline.fit(&settings, metrics, step)?;
-            Ok((id.clone(), outline.placed(fit, step), fit.advance))
-        };
-        match masters.iter().map(place).collect::<std::result::Result<Vec<_>, String>>() {
+        match outline.on_each(&settings, &masters, step) {
             Ok(layers) => {
                 jobs.push(Job { file: item.file, glyph, replaces: item.replaces, unicode: item.unicode, layers, notes: outline.notes.clone() });
             }
@@ -796,19 +985,63 @@ pub(super) fn import(s: &mut Session, p: &Params) -> Result<Value> {
     }))
 }
 
+/// Draws `one` in the glyph and on the layers `part` says, after what is drawn there. The new paths of the layer in use are
+/// the `selection` of the reply.
+fn import_part(s: &mut Session, p: &Params, settings: &Settings, part: Part, one: &DrawingFile) -> Result<Value> {
+    let nothing = |why: &String| p.bad(format!("nothing was imported: {}: {why}", one.file));
+    let font = s.font()?;
+    let places = part.places(font).map_err(|why| nothing(&why))?;
+    let outline = one.outline.as_ref().map_err(nothing)?;
+    if outline.nodes().saturating_mul(places.len()) > MAX_IMPORT_NODES {
+        return Err(p.bad(format!("the file holds more than {MAX_IMPORT_NODES} nodes in all masters together")));
+    }
+    let drawings = outline.on_each(settings, &places, grid(font)).map_err(|why| nothing(&why))?;
+    let layers: Vec<String> = places.into_iter().map(|(id, _)| id).collect();
+    let first = s.edit("Import Outlines", |font| {
+        let mut glyph = font.glyph_mut(&part.glyph)?;
+        let mut first = 0;
+        for (id, paths, advance) in drawings {
+            if !glyph.layers.iter().any(|layer| layer.id == id) {
+                glyph.layers.push(Layer::new(id.as_str(), BUILT_IN_LAYER_WIDTH));
+            }
+            let Some(layer) = glyph.layers.iter_mut().find(|layer| layer.id == id) else { continue };
+            if let Some(advance) = advance {
+                layer.width = advance;
+            }
+            let shapes = layer.parts_mut(part.side).shapes;
+            if id == part.layer {
+                first = shapes.len();
+            }
+            shapes.extend(paths.into_iter().map(Shape::Path));
+        }
+        Ok(first)
+    })?;
+    let count = outline.paths.len();
+    let mut selection = Targets::new("file.importOutlines", part.glyph.clone(), Some(part.layer));
+    selection.side = part.side;
+    selection.shapes = (first..first.saturating_add(count)).collect();
+    let mut entry = json!({"file": one.file, "glyph": part.glyph, "paths": count, "layers": layers});
+    if let (Some(notes), Some(entry)) = (&outline.notes, entry.as_object_mut()) {
+        entry.insert("notes".into(), json!(notes));
+    }
+    Ok(json!({"imported": [entry], "added": [], "unmatched": [], "failed": [], "skipped": [], "selection": selection.to_json()}))
+}
+
 /// Puts `layers` into the masters of `glyph` in place of what is drawn there. The intermediate, alternate, color and smart
 /// layers go, which belong to the drawing that was there; versions that were kept stay.
-fn draw(glyph: &mut Glyph, layers: Vec<(String, Vec<Path>, f64)>) {
+fn draw(glyph: &mut Glyph, layers: Vec<LayerDrawing>) {
     glyph.layers.retain(|layer| layer.is_master_layer() || layer.is_backup_layer());
     if !glyph.info.parts.is_empty() {
         glyph.info.parts.clear();
     }
     for (master, paths, advance) in layers {
         if glyph.layer(&master).is_none() {
-            glyph.layers.push(Layer::new(master.as_str(), advance));
+            glyph.layers.push(Layer::new(master.as_str(), BUILT_IN_LAYER_WIDTH));
         }
         let Some(layer) = glyph.layers.iter_mut().find(|layer| layer.is_master_layer() && layer.id == master) else { continue };
-        layer.width = advance;
+        if let Some(advance) = advance {
+            layer.width = advance;
+        }
         layer.shapes = paths.into_iter().map(Shape::Path).collect();
         if !layer.info.hints.is_empty() {
             layer.info.hints.clear();
