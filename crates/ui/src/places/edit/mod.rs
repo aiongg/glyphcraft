@@ -2513,6 +2513,8 @@ impl Edit {
             }
         }
         self.font = Some(doc.id);
+        // The other font may have a glyph of the same name, which stands nowhere.
+        cx.old_window().view.placed = None;
         let left = self.left.iter().position(|left| left.font == doc.id).map(|at| self.left.remove(at));
         // The panel goes on; what stands behind changes with the font (`layers::behind`).
         let layers = std::mem::take(&mut self.canvas.layers);
@@ -2989,9 +2991,10 @@ impl Place for Edit {
             ui.ctx().request_repaint();
         }
         if self.canvas.lead.is_none() {
-            let (draws, comes) = (self.draws_letters(), self.canvas.opened.is_some());
+            let (draws, comes, eye) = (self.draws_letters(), self.canvas.opened.is_some(), self.canvas.eye);
             self.canvas.bring_whole(draws);
-            if comes && self.canvas.opened.is_none() {
+            // A view that stays has been come near already, and what it was before is kept.
+            if comes && self.canvas.opened.is_none() && self.canvas.eye != eye {
                 self.canvas.came_whole(cx);
             }
         }
@@ -3064,6 +3067,8 @@ impl Place for Edit {
         self.canvas.find_signs(cx);
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
         self.canvas.painted = Some((painter.layer_id(), first.0..painter.add(Shape::Noop).0));
+        // Where both sides show this place, the place of what is open is the one of the side in use, which drew first or draws next.
+        let placed = (!cx.active && cx.other == Some(cx.place)).then(|| cx.old_window().view.placed.clone());
         if !space || draws {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
         }
@@ -3081,6 +3086,9 @@ impl Place for Edit {
             if self.canvas.edge > 0.0 {
                 self.rulers(ui);
             }
+        }
+        if let Some(placed) = placed {
+            cx.old_window().view.placed = placed;
         }
         if self.canvas.is_alone() {
             kit::way::as_it_is(|| self.glyphs_in_line(ui, cx));
@@ -3138,9 +3146,17 @@ impl Place for Edit {
 
     fn show_one_glyph(&mut self, on: bool, cx: &mut PlaceCx<'_>) -> Result<(), &'static str> {
         self.begin(cx);
+        // The view of one glyph and that of the lines are kept as they were before anything was opened inside a letter.
+        if on != self.canvas.is_alone() {
+            while self.canvas.close_part(cx) {}
+        }
         if !on {
             self.canvas.among_lines();
             return Ok(());
+        }
+        // A line without a glyph changes nothing, the tool neither.
+        if !self.canvas.can_go_alone() {
+            return Err("the line in use has no glyph");
         }
         if self.needs_lines() {
             self.choose("select", cx);
@@ -3149,11 +3165,16 @@ impl Place for Edit {
     }
 
     fn has_in_line(&self, next: bool) -> bool {
-        self.canvas.held().is_some_and(|(line, _)| self.canvas.beside_held(next != line.to_left).is_some())
+        // With Text the caret is what goes along the line.
+        !self.tool_on().is_some_and(|tool| tool.types())
+            && self.canvas.held().is_some_and(|(line, _)| self.canvas.beside_held(next != line.to_left).is_some())
     }
 
     fn step_in_line(&mut self, next: bool, cx: &mut PlaceCx<'_>) -> bool {
         self.begin(cx);
+        if self.tool_on().is_some_and(|tool| tool.types()) {
+            return false;
+        }
         let to_left = self.canvas.held().is_some_and(|(line, _)| line.to_left);
         self.canvas.step_in_line(next != to_left, cx)
     }
@@ -3273,11 +3294,13 @@ impl Place for Edit {
             self.choose("select", cx);
             return true;
         }
-        let selection = &mut cx.old_window().tools.selection;
-        if !selection.is_empty() {
-            *selection = Selection::new();
+        let tools = &mut cx.old_window().tools;
+        if !tools.selection.is_empty() {
+            tools.selection = Selection::new();
         } else if !self.canvas.close_part(cx) {
-            if self.canvas.is_alone() {
+            if self.canvas.is_alone() && cx.old_window().tools.image {
+                drop_inside(cx);
+            } else if self.canvas.is_alone() {
                 self.canvas.among_lines();
             } else {
                 self.canvas.let_go();

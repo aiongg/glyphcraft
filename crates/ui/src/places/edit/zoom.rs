@@ -44,10 +44,10 @@ impl Edit {
             left = button.right();
         }
         left += part::M;
-        let alone = self.canvas.is_alone();
+        let (alone, off) = (self.canvas.is_alone(), self.one_glyph().is_none());
         for (sign, name, one) in [(Icon::ViewLines, &words.lines, false), (Icon::ViewOne, &words.one_glyph, true)] {
             let button = Rect::from_min_size(pos2(left, field.top()), vec2(high, high));
-            if IconButton::new(sign, name.as_str()).on(alone == one).show(ui, way.rect(button)).clicked() && alone != one {
+            if IconButton::new(sign, name.as_str()).on(alone == one).off(off).show(ui, way.rect(button)).clicked() && alone != one {
                 // Of an empty line there is none to show.
                 let _ = self.show_one_glyph(one, cx);
                 ui.ctx().request_repaint();

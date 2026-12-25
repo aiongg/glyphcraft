@@ -534,10 +534,11 @@ impl State {
     fn paint(&self, painter: &Painter, canvas: &Canvas, cx: &PlaceCx<'_>, (colour, all): (Color32, bool)) {
         let Some(answer) = self.compare.answer(cx) else { return };
         let seen = canvas.laid.seen(&canvas.eye);
+        let alone = canvas.is_alone().then(|| canvas.held_spot().and_then(|spot| canvas.laid.find(spot)));
         for (l, line) in canvas.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
             let Some(weight) = line.view.weight().and_then(|weight| answer.other().weight(weight, answer.masters())) else { continue };
             for (i, letter) in line.letters.iter().enumerate().filter(|(_, letter)| letter.missing.is_none()) {
-                if !canvas.shows_letter(l, i) {
+                if alone.is_some_and(|held| held != Some((l, i))) {
                     continue;
                 }
                 let Some(there) = answer.there(&letter.name, all) else { continue };

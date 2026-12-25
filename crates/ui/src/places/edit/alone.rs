@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::{Point, Rect as Area};
 use egui::{Key, Modifiers, Pos2, Rect, pos2, vec2};
+use glyphcraft_textlayout::Item;
 use glyphcraft_tools::{Key as ToolKey, KeyEvent};
 
 use super::eye::{Eye, ZOOM};
@@ -106,18 +107,27 @@ impl Canvas {
         Some(Rect::from_min_max(room.min, pos2(room.right(), room.bottom() + NUMBERS)).expand2(vec2(gap::M, 0.0)))
     }
 
+    /// The first glyph of the line in use, in the order one reads it.
+    fn first_in_line(&self) -> Option<Spot> {
+        let (id, row) = self.line_in_use()?;
+        let row = self.stack.get(id)?.row_with(row)?;
+        let line = self.laid.lines.iter().find(|line| (line.text, line.row) == (id, row))?;
+        let first = if line.to_left { glyphs(line).next_back() } else { glyphs(line).next() };
+        line.spot(first?)
+    }
+
+    /// Whether there is a letter for [`Canvas::go_alone`].
+    pub(super) fn can_go_alone(&self) -> bool {
+        self.is_alone() || self.held().is_some() || self.first_in_line().is_some()
+    }
+
     /// Shows the held letter alone, else the first one of the line in use. `false` when that line has none.
     pub fn go_alone(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         if self.is_alone() {
             return true;
         }
         if self.held().is_none() {
-            let row = self.line_in_use().and_then(|(id, row)| Some((id, self.stack.get(id)?.row_with(row)?)));
-            let laid = Rc::clone(&self.laid);
-            let line = laid.lines.iter().find(|line| Some((line.text, line.row)) == row);
-            let Some(spot) = line.and_then(|line| line.spot(if line.to_left { glyphs(line).next_back() } else { glyphs(line).next() }?)) else {
-                return false;
-            };
+            let Some(spot) = self.first_in_line() else { return false };
             self.hold(spot, cx);
         }
         (self.away, self.still) = (None, None);
@@ -195,8 +205,6 @@ impl Canvas {
 
     /// Goes to the letter at the right or the left in the line. `false` at the end of the line.
     pub fn step_in_line(&mut self, right: bool, cx: &mut PlaceCx<'_>) -> bool {
-        // What is open inside the letter closes: one steps along the letters of the line.
-        self.drop_part();
         let Some(spot) = self.beside_held(right) else { return false };
         self.hold(spot, cx);
         if !self.is_alone() {
@@ -217,8 +225,12 @@ impl Canvas {
         (goes && !press.control).then_some(right)
     }
 
-    /// Takes the arrows that go along the line from what today's canvas heard in this pass. Whether it went anywhere.
+    /// Takes the arrows that go along the line from what today's canvas heard in this pass. Whether it went anywhere. The keys are
+    /// those of the side one works in: another Edit beside it leaves them alone.
     pub(super) fn walk(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        if !cx.active {
+            return false;
+        }
         let app = cx.old_window();
         let free = self.is_alone() && app.tools.selection.is_empty() && !app.tools.image;
         let mut steps = Vec::new();
@@ -238,7 +250,9 @@ impl Canvas {
         let laid = Rc::clone(&self.laid);
         let found = self.held.and_then(|spot| laid.find(spot)).and_then(|(l, i)| {
             let line = laid.lines.get(l)?;
-            let mut same: Vec<usize> = glyphs(line).filter(|n| line.letters.get(*n).is_some_and(|letter| letter.name == *name)).collect();
+            // A space is found too, though the arrows pass over it.
+            let is = |letter: &Letter| letter.name == *name && letter.missing.is_none() && !letter.is_around();
+            let mut same: Vec<usize> = line.letters.iter().enumerate().filter(|(_, letter)| is(letter)).map(|(n, _)| n).collect();
             if line.to_left {
                 same.reverse();
             }
@@ -274,9 +288,10 @@ impl Canvas {
             return false;
         }
         let (at, new, mut done) = (items.end, item(&cx.view.doc, name), false);
-        let written = self.write(text, cx, |text| done = text.replace(at..at, vec![new]));
         self.stack.rest();
+        let written = self.write(text, cx, |text| done = text.replace(at..at, vec![new]));
         if !(written && done) {
+            self.stack.rest();
             return false;
         }
         let spot = Spot { text, item: at, nth: 0 };
@@ -287,17 +302,36 @@ impl Canvas {
         true
     }
 
-    /// Once the line is shaped, holds the letter that was put behind another one also where it is a mark on that.
+    /// Once the line is shaped, holds the letter that was put behind another one also where it is a mark on that. Where the font
+    /// makes something else of it there, a ligature or a joined form, it gets a space on both sides, in the same step.
     pub(super) fn find_behind(&mut self, cx: &mut PlaceCx<'_>) {
         if !self.whole {
             return;
         }
-        let Some((spot, name)) = self.behind.take().filter(|(spot, _)| self.held == Some(*spot)) else { return };
-        let laid = Rc::clone(&self.laid);
-        let line = laid.find(spot).and_then(|(l, _)| laid.lines.get(l));
-        let mark = line.and_then(|line| line.spot(line.letters.iter().position(|l| l.name == name && l.items.contains(&spot.item))?));
-        if let Some(mark) = mark.filter(|mark| *mark != spot) {
-            self.by_itself(|canvas| canvas.hold(mark, cx));
+        let Some((spot, name)) = self.behind.take() else { return };
+        if self.held == Some(spot) {
+            let laid = Rc::clone(&self.laid);
+            let line = laid.lines.iter().find(|line| line.text == spot.text && line.items.contains(&spot.item));
+            let there = line.and_then(|line| line.letters.iter().position(|l| l.name == name && l.items.contains(&spot.item)));
+            match line.zip(there).and_then(|(line, at)| line.spot(at)) {
+                Some(mark) if mark != spot => self.by_itself(|canvas| canvas.hold(mark, cx)),
+                Some(_) => {}
+                None => self.set_apart(spot, cx),
+            }
+        }
+        self.stack.rest();
+    }
+
+    /// Puts a space before and behind a letter, so that it shows as itself. Without a space in the font it stays as it is.
+    fn set_apart(&mut self, spot: Spot, cx: &mut PlaceCx<'_>) {
+        let Some(space) = cx.view.doc.letter(' ').cloned().map(|name| Item::Glyph { name, typed: Some(' ') }) else { return };
+        let (at, mut done) = (spot.item, false);
+        let written = self.write(spot.text, cx, |text| {
+            let item = text.items.items().get(at).cloned();
+            done = item.is_some_and(|item| text.replace(at..at + 1, vec![space.clone(), item, space]));
+        });
+        if written && done {
+            self.by_itself(|canvas| canvas.hold(Spot { item: at + 1, nth: 0, ..spot }, cx));
         }
     }
 

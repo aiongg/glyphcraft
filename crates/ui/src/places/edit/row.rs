@@ -87,7 +87,10 @@ impl Edit {
         ui.set_clip_rect(clip.intersect(strip));
         for (at, from, wide) in cells {
             let rect = Rect::from_min_size(pos2(strip.left() + from - scrolled, strip.top()), vec2(wide, CELL));
-            let Some((letter, spot)) = line.letters.get(at).zip(line.spot(at)).filter(|_| rect.intersects(strip)) else { continue };
+            if !rect.intersects(strip) {
+                continue;
+            }
+            let Some((letter, spot)) = line.letters.get(at).zip(line.spot(at)) else { continue };
             let on = at == held;
             let id = cx.slot.with(("glyph in line", at));
             let response = press_on(ui, rect, id, &cx.view.doc.show(&letter.name), true, on);

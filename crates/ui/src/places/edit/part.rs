@@ -342,9 +342,13 @@ impl Canvas {
     pub(super) fn in_letter(&self, aim: Aim, middle: Point) -> Aim {
         let Some(by) = self.part_view.still.filter(|_| self.has_part()) else { return aim };
         match aim {
-            Aim::Zoom { zoom, center: Some([x, y]) } => {
-                let at = by * Point::new(x, y);
-                Aim::Zoom { zoom, center: Some([at.x, at.y]) }
+            Aim::Zoom { zoom, center } => {
+                let center = center.map(|[x, y]| {
+                    let at = by * Point::new(x, y);
+                    [at.x, at.y]
+                });
+                // Points for a unit of the glyph that is open, which the place may make larger or smaller.
+                Aim::Zoom { zoom: zoom / by.determinant().abs().sqrt(), center }
             }
             Aim::Rect([x, y, width, height]) if width > 0.0 && height > 0.0 => {
                 let room = by.transform_rect_bbox(Area::new(x, y, x + width, y + height));

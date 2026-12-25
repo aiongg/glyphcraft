@@ -344,3 +344,81 @@ fn hiding_the_panels_moves_nothing_on_the_paper() {
         assert!(same(before, stands(&t)), "alone {single}: {before:?} {:?}", stands(&t));
     }
 }
+
+/// Edit on both sides at n: the lines on the first, one glyph alone on the second.
+fn beside_the_lines() -> TestApp {
+    let mut t = lines("no", "n");
+    go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false, "second": true}));
+    t.frames(6);
+    uses(&mut t, true);
+    switch(&mut t);
+    assert!(is_alone(&t));
+    t
+}
+
+fn uses(t: &mut TestApp, second: bool) {
+    t.app.places.as_mut().unwrap().on_second = second;
+    t.frames(6);
+}
+
+/// The keys are those of the side one works in, though both draw the same glyph.
+#[test]
+fn an_arrow_on_one_side_leaves_the_glyph_alone_on_the_other() {
+    let mut t = beside_the_lines();
+    uses(&mut t, false);
+    assert!(!is_alone(&t));
+    key(&mut t, "ArrowRight", json!({}));
+    t.frames(4);
+    let places = t.app.places.as_ref().unwrap();
+    assert_eq!((places.glyph_of(false).to_string(), places.glyph_of(true).to_string()), ("n".to_string(), "n".to_string()));
+}
+
+/// The second side is hidden with the panels, and the keys go to what still shows.
+#[test]
+fn hiding_the_panels_gives_the_keys_to_the_side_that_stays() {
+    let mut t = beside_the_lines();
+    key(&mut t, "f", json!({}));
+    t.frames(4);
+    assert!(!t.app.places.as_ref().unwrap().on_second);
+    assert!(!is_alone(&t), "the first side has the lines");
+}
+
+/// A glyph the font would join with its neighbor gets a space on both sides, so that it is the one that shows, in one step.
+#[test]
+fn a_glyph_that_would_become_a_ligature_is_set_apart() {
+    let mut s = font();
+    for (name, code) in [("space", Some("0020")), ("n_H", None)] {
+        s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+        if let Some(code) = code {
+            s.execute("glyph.setUnicodes", &json!({"glyphs": [name], "unicodes": [code]})).unwrap();
+        }
+    }
+    s.execute("path.addRectangle", &json!({"glyph": "n_H", "x": 0, "y": 0, "width": 700, "height": 500})).unwrap();
+    s.execute("font.features.addFeature", &json!({"tag": "ccmp", "automatic": false, "code": "sub n H by n_H;"})).unwrap();
+    let mut t = lines_of(s, "no", "n");
+    switch(&mut t);
+    pick(&mut t, "H");
+    t.frames(6);
+    assert_eq!((held(&t).as_str(), written(&t).as_str()), ("H", "n H o"));
+    pick(&mut t, "H");
+    t.frames(4);
+    assert_eq!(written(&t), "n H o", "it is there already");
+    chord(&mut t, "z");
+    t.frames(6);
+    assert_eq!((held(&t).as_str(), written(&t).as_str()), ("n", "no"));
+}
+
+/// In a line without a glyph the switch does nothing, and the tool one types with stays.
+#[test]
+fn an_empty_line_keeps_the_tool() {
+    let mut t = lines("no", "n");
+    key(&mut t, "t", json!({}));
+    key(&mut t, "End", json!({}));
+    key(&mut t, "Enter", json!({}));
+    t.frames(3);
+    let before = (t.app.view.tool, written(&t));
+    let answer = t.call("engine.execute", json!({"command": "view.oneGlyph", "params": {"on": true}}));
+    t.frames(4);
+    assert!(answer["ok"] != true && !is_alone(&t), "{answer}");
+    assert_eq!((t.app.view.tool, written(&t)), before);
+}

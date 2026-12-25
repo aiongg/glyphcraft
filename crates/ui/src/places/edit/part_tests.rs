@@ -222,8 +222,9 @@ fn every_kind_of_component_opens_by_every_way_in() {
             let before = steps(&t);
             go_in(&mut t, base, by);
             assert_eq!(now(&t), if in_place { inside(base) } else { itself(base) }, "{kind} by {way}");
-            // A letter comes in a line that is offered for it.
-            assert_eq!((labels(&mut t), steps(&t)), (if in_place { 1 } else { 2 }, before), "{kind} by {way}");
+            // A letter goes behind the held one in its line; the list of components offers it a line of its own.
+            let lines = if !in_place && way == "the list of components" { 2 } else { 1 };
+            assert_eq!((labels(&mut t), steps(&t)), (lines, before), "{kind} by {way}");
             if in_place {
                 assert_eq!(t.app.view.stands().unwrap().by, Affine::new(by), "{kind} by {way}");
             }
@@ -598,7 +599,9 @@ fn the_list_of_components_opens_its_own_while_the_background_is_edited() {
     assert_eq!(now(&t), inside("acutecomb"));
     key(&mut t, "Escape", json!({}));
     t.frames(4);
-    assert_eq!((now(&t), t.app.tools.selection.is_empty()), (itself(LETTER), true), "the background has no such shape");
+    // The canvas left the background as the accent opened, so the letter shows its components again.
+    let back = (itself(LETTER), Selection::from_items([Item::Shape(1)]));
+    assert_eq!((now(&t), t.app.tools.selection.clone()), back, "the component is selected again");
 }
 
 /// Properties are those of the node of the accent, not of what has its number in the letter.
