@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::every_master::unlike;
 use glyphcraft_engine::model::{Font, Layer, Path, Shape};
 use serde_json::{Value, json};
 
@@ -109,7 +110,10 @@ fn check(seed: u64, blanks: &[Arc<Font>]) -> Result<(), String> {
     }
     if words.contains("All paths run the right way.") && !words.contains("Not checked") {
         for glyph in glyphs.iter().filter_map(|name| after.glyph(name)).filter(|glyph| !glyph.info.locked) {
-            for layer in glyph.layers.iter().filter(|layer| layer.is_source_layer()) {
+            // The paths of a master that matches the one in use run as they do there.
+            let unlike = unlike(&after, &glyph.name, &hand);
+            let own = |layer: &&Layer| layer.id == hand || unlike.iter().any(|(id, ..)| *id == layer.id);
+            for layer in glyph.layers.iter().filter(|layer| layer.is_source_layer()).filter(own) {
                 let alone = CommandRef::with_params(id, json!({"glyphs": [glyph.name], "layers": [layer.id]}));
                 let wrong = |now: &Font| layer_at(now, &glyph.name, &layer.id).is_some_and(|now| ways(now) != ways(layer));
                 if ran(&Arc::new(after.clone()), &alone).is_some_and(|(_, now, _)| wrong(&now)) {

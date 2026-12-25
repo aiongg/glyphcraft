@@ -6,7 +6,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::{Designspace, missing};
-use glyphcraft_engine::model::{Anchor, Font, Glyph, Layer, Shape};
+use glyphcraft_engine::model::{Anchor, Font, Glyph, Layer, Node, NodeKind, Path, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
@@ -226,6 +226,31 @@ fn the_window_says_which_masters_changed() {
     run(&mut t, decompose());
     assert_eq!(changed(&before, &n(&t)), ["m01", "m03"]);
     assert_eq!(said(&mut t), "Glyph decomposed in 2 of 3 masters. Bold doesn’t match.");
+}
+
+/// Masters with as many nodes, but not the same ones, are named with what comes of it, and Undo beside it.
+#[test]
+fn a_master_whose_nodes_no_longer_pair_up_is_named() {
+    let mut t = opened();
+    t.app
+        .session
+        .edit("bars", |font| {
+            for (nth, layer) in font.glyph_mut("n")?.layers.iter_mut().enumerate() {
+                let (w, h) = if nth == 1 { (240.0, 120.0) } else { (120.0, 240.0) };
+                let nodes = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+                (layer.shapes, layer.anchors) = (vec![Shape::Path(Path::new(true, nodes.into()))], Vec::new());
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(2);
+    let before = n(&t);
+    let rough = json!({"glyphs": ["n"], "layer": "m01", "segmentLength": 60, "horizontal": 5, "vertical": 5, "seed": 1});
+    run(&mut t, CommandRef::with_params("filter.roughen", rough));
+    let words = said(&mut t);
+    assert!(words.ends_with(" in 3 masters. The nodes in Bold no longer pair up, so weights in between are distorted."), "{words}");
+    crate::places::testing::press(&mut t, "Undo");
+    assert!(changed(&before, &n(&t)).is_empty());
 }
 
 /// One master is named, also when all that is drawn in it was deleted; of several glyphs the message says how many changed.
@@ -697,6 +722,12 @@ fn the_message_names_the_filled_masters_beside_anything_else() {
     for (id, key, entry, more) in [
         ("edit.paste", "matched", json!({"glyph": "n", "layer": "m03"}), ""),
         ("edit.paste", "apart", json!({"glyph": "n", "layer": "m02"}), "Medium is unavailable."),
+        (
+            "edit.paste",
+            "apart",
+            json!({"glyph": "n", "layer": "m02", "name": "Bold", "why": "twisted"}),
+            "The nodes in Bold no longer pair up, so weights in between are distorted.",
+        ),
         ("edit.paste", "replaced", json!({"glyph": "n", "layer": "m02", "name": "Bold"}), "The drawing in Bold was replaced."),
         ("transform.mirrorHorizontal", "matched", json!({"glyph": "n", "layer": "m03"}), "stays as it is."),
     ] {

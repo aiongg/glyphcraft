@@ -439,9 +439,9 @@ fn a_master_that_differs_by_direction_alone_matches_after_correct_path_direction
     }
 }
 
-/// Batch Edit names all masters: each is put right by its own need there too.
+/// Batch Edit names all masters: one that runs the other way is put right there too.
 #[test]
-fn listed_layers_get_their_directions_right_each_by_its_own_need() {
+fn listed_layers_get_their_directions_right() {
     let mut s = font(3);
     s.execute("path.correctPathDirectionForAllMasters", &json!({"glyph": "n"})).unwrap();
     let right = n(&s);
@@ -450,6 +450,123 @@ fn listed_layers_get_their_directions_right_each_by_its_own_need() {
     let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": "listed"})).unwrap();
     assert!(n(&s).layers == right.layers, "{reply}");
     assert_eq!(reply["matched"], json!([{"glyph": "n", "layer": "m03"}]));
+}
+
+/// A glyph that lacks one of the named layers, and a kept version among them, take nothing from the masters that match.
+#[test]
+fn listed_layers_are_made_together_where_one_is_missing_or_stands_alone() {
+    let mut s = font(3);
+    for (layer, size) in [("m01", 60), ("m02", 9000), ("m03", 600)] {
+        s.execute("path.addEllipse", &json!({"glyph": "n", "layer": layer, "x": 0, "y": 0, "width": size, "height": size})).unwrap();
+    }
+    s.edit("layers", |font| {
+        let mut glyph = font.glyph_mut("n")?;
+        let mut kept = glyph.layers[2].clone();
+        kept.id = "kept".into();
+        glyph.layers.push(kept);
+        let mut less = glyph.layers.clone();
+        less.remove(0);
+        drop(glyph);
+        font.glyph_mut("o")?.layers = less;
+        Ok(())
+    })
+    .unwrap();
+    let steps =
+        json!([{"command": "path.convertToQuadratic", "params": {"glyphs": ["n", "o"], "layers": ["m01", "m02", "m03", "kept"], "tolerance": 0.5}}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": "listed"})).unwrap();
+    assert_eq!(reply["apart"], json!([]), "{reply}");
+    let font = s.font().unwrap();
+    for layer in ["n", "o"].iter().flat_map(|name| &font.glyph(name).unwrap().layers) {
+        let quadratic = |shape: &Shape| matches!(shape, Shape::Path(path) if path.nodes.iter().all(|node| node.kind != NodeKind::Curve));
+        assert!(layer.shapes.iter().all(quadratic), "{}: {reply}", layer.id);
+    }
+}
+
+/// Each node of a path is paired with the one that stands where it does in the box of the path, whatever its list begins with, whichever
+/// way it runs, and however wide the master is; one whose nodes pair up as they are listed keeps them.
+#[test]
+fn the_nodes_of_every_master_pair_up_after_correct_path_direction() {
+    type Points = [(f64, f64); 4];
+    let square: Points = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+    let wide: Points = [(500.0, 0.0), (900.0, 0.0), (900.0, 110.0), (500.0, 110.0)];
+    let lean: Points = [(0.0, 0.0), (200.0, 0.0), (20.0, 400.0), (180.0, 400.0)];
+    let crossed: Points = [(0.0, 0.0), (200.0, 0.0), (-20.0, 400.0), (220.0, 400.0)];
+    let rhombus: Points = [(50.0, 0.0), (100.0, 50.0), (50.0, 100.0), (0.0, 50.0)];
+    let path = |points: &Points| Path::new(true, points.map(|(x, y)| Node::new(x, y, NodeKind::Line)).into());
+    for (own, other) in [(square, wide), (wide, square), (lean, crossed), (crossed, lean), (rhombus, rhombus)] {
+        for back in [false, true] {
+            for from in 0..4 {
+                let mut second = path(&other);
+                if back {
+                    second.reverse();
+                }
+                second.nodes.rotate_left(from);
+                let mut s = with_paths(&[path(&own), second]);
+                let (_, _, reply) = every(&mut s, "path.correctPathDirection", json!({"glyph": "n", "layer": "m01"}));
+                let glyph = n(&s);
+                let place = |points: &Points, at: (f64, f64)| points.iter().position(|point| *point == at).unwrap();
+                let order = |nth: usize, of: &Points| points(&glyph.layers[nth]).into_iter().map(|at| place(of, at)).collect::<Vec<_>>();
+                assert_eq!(order(0, &own), order(1, &other), "{own:?} {other:?}, back {back}, from {from}: {reply}");
+            }
+        }
+    }
+}
+
+/// A stem that lies over the bar in one master and only touches it in the other gives the same corners in both: no other nodes.
+#[test]
+fn corners_that_are_new_in_one_master_only_are_no_twist() {
+    let bar = |x: f64, y: f64, w: f64, h: f64| {
+        Path::new(true, [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).into())
+    };
+    let mut s = font(2);
+    each(&mut s, |nth, layer| {
+        layer.shapes = vec![Shape::Path(bar(0.0, 400.0, 300.0, 100.0)), Shape::Path(bar(100.0, 0.0, 100.0, [450.0, 400.0][nth]))];
+    });
+    let (_, _, reply) = every(&mut s, "path.removeOverlap", json!({"glyph": "n", "layer": "m01"}));
+    assert_eq!((n(&s).layers[0].shapes.len(), points(&n(&s).layers[1]).len()), (1, 8), "{reply}");
+    assert_eq!(reply["apart"], json!([]), "{reply}");
+}
+
+/// Two masters that come out with as many nodes by chance, but not with the same ones, are named, and no mark stays in the font.
+#[test]
+fn masters_with_other_nodes_at_the_same_places_are_named() {
+    let bar = |w: f64, h: f64| Path::new(true, [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).into());
+    for (height, twisted) in [(120.0, true), (236.0, false)] {
+        let mut s = with_paths(&[bar(120.0, 240.0), bar(if twisted { 240.0 } else { 118.0 }, height)]);
+        let rough = json!({"glyph": "n", "layer": "m01", "segmentLength": 50, "horizontal": 5, "vertical": 5, "seed": 1});
+        let (changed, _, reply) = every(&mut s, "filter.roughen", rough);
+        assert_eq!(changed, ["m01", "m02"], "{reply}");
+        let count = |layer: &Layer| points(layer).len();
+        assert_eq!(count(&n(&s).layers[0]), count(&n(&s).layers[1]), "{reply}");
+        let named = if twisted { json!([{"glyph": "n", "layer": "m02", "name": "Master 2", "why": "twisted"}]) } else { json!([]) };
+        assert_eq!(reply["apart"], named);
+        assert!(!json!(n(&s).layers).to_string().contains(super::marks::KEY));
+    }
+}
+
+/// A counter that reaches over the edge in one master only runs the same way in both afterwards: the one in hand decides.
+#[test]
+fn a_counter_that_crosses_the_edge_in_one_master_still_matches() {
+    let bar = |x: f64, w: f64| Path::new(true, [(x, x), (x + w, x), (x + w, x + w), (x, x + w)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).into());
+    for hand in ["m01", "m02"] {
+        let mut s = font(2);
+        each(&mut s, |nth, layer| {
+            let mut counter = bar([50.0, 250.0][nth], 100.0);
+            counter.reverse();
+            layer.shapes = vec![Shape::Path(bar(0.0, 300.0)), Shape::Path(counter)];
+        });
+        let (_, _, reply) = every(&mut s, "path.correctPathDirection", json!({"glyph": "n", "layer": hand}));
+        let ways = directions(&s);
+        assert_eq!(ways[0], ways[1], "{hand}: {reply}");
+        assert_eq!(ways[0].iter().filter(|way| **way).count(), if hand == "m01" { 1 } else { 2 }, "{hand}: {reply}");
+        let nodes = |nth: usize| -> Vec<Vec<bool>> {
+            // Each side by whether it runs to the right.
+            let glyph = n(&s);
+            let paths = glyph.layers[nth].shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None });
+            paths.map(|path| path.nodes.iter().zip(path.nodes.iter().cycle().skip(1)).map(|(a, b)| b.x > a.x).collect()).collect()
+        };
+        assert_eq!(nodes(0), nodes(1), "{hand}: {reply}");
+    }
 }
 
 /// Anchors alone make no drawing: a master the glyph has none for gets no empty one.

@@ -3,7 +3,8 @@
 //!
 //! | Control | Posts |
 //! |---|---|
-//! | the code | `font.features.setCode` when the field loses the keyboard and the text changed; read-only for an automatic entry |
+//! | the code | `ViewMsg::FeatureLeft` when the field loses the keyboard and the text changed, which runs `font.features.setCode`; read-only for an automatic entry, and for an included file ([`ReadOnly`]) |
+//! | Discard, Use Mine | over a text the font did not take: throws it away, or puts it over the code that came meanwhile |
 //! | a gutter icon | opens the details of the line's diagnostics (`fontInfo.featureErrorDetails`) |
 //! | a Fix button in the details | `font.features.applyFix {error, fix}` |
 //!
@@ -19,8 +20,11 @@
 //! (`fontInfo.features.autocomplete`). A name that is there whole has no list, so Return begins a new line behind it. The
 //! list is as wide as the field; a press beside its names closes it and changes nothing.
 //!
-//! The code as typed goes to the app while it differs from the stored code (`ViewMsg::FeatureDraft`), which checks it
-//! after a pause with `font.features.check` (`crate::shell::feature_work`) without storing it.
+//! The code as typed goes to the app (`ViewMsg::FeatureDraft`), which checks it after a pause with `font.features.check`
+//! (`crate::shell::feature_work`) without storing it, and holds it until the font has it (`crate::app::typed`). As long as it
+//! does, the field is bound to what the text began from (`EntryPane::bound`), whatever the font has by now. The field says
+//! how its typing ended: the person came back to that text, or it was left ([`Said`]). It belongs to its document and
+//! entry: when the field comes to show another one, what is typed in it is not carried over.
 //!
 //! The code is coloured by the classes the feature parser's highlighter gives (`fontInfo.features.syntaxColouring`);
 //! the coloured runs are kept while the text, the underlined ranges and the colours stay the same.
@@ -34,6 +38,7 @@
 //!
 //! Alt-click on a name or a `$` token opens its preview ([`feature_previews`]).
 
+use craft::behavior::{CancelReason, EditEvent, EditEvents};
 use craft::theme::variant::Tone;
 use craft::theme::{Rgba, Srgba};
 use craft::ui::buttons::Button;
@@ -44,6 +49,7 @@ use std::sync::Arc;
 use craft::keymap::{Chord, Key, Mods};
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Shade, Text};
+use craft::ui::layout_components::Row;
 use craft::ui::popover::Popover;
 use craft::ui::primitives::Completion;
 use craft::ui::runtime::env::Env;
@@ -57,13 +63,13 @@ use craft_ext::ui::text::{
     text_focused,
 };
 use egui::text::CCursor;
-use egui::{Align2, Color32, FontId, Galley, Rect, Response, Sense, Shape, Stroke, TextStyle, Ui, pos2, vec2};
+use egui::{Align2, Color32, FontId, Galley, Rect, Response, Sense, Shape, Stroke, TextStyle, Ui, ViewportId, pos2, vec2};
 use glyphcraft_engine::features::edit::{HighlightKind, highlight};
 use serde_json::{Value, json};
 
 use super::code_find::{self, FindAction};
 use super::feature_previews;
-use crate::app::models::font_features::{CompletionModel, DiagnosticModel, EntryPane, FindModel};
+use crate::app::models::font_features::{CompletionModel, DiagnosticModel, EntryPane, FindModel, UnkeptModel};
 use crate::app::{Msg, ViewMsg};
 use crate::shell::font_info_tabs::{CompletionAsk, EntryKey, EntryKind, FeatureDraft, FindState, select_entries};
 
@@ -72,12 +78,20 @@ craft::ui::words! {
     pub struct CodeEditorWords {
         code: "glyphcraftFeatureCode.code" = "Feature Code";
         automatic_hint: "glyphcraftFeatureCode.automaticHint" = "Generated automatically: turn off Generate Feature Automatically to edit the code";
+        locked_hint: "glyphcraftFeatureCode.lockedHint" = "Can't be changed here";
+        files_hint: "glyphcraftFeatureCode.filesHint" = "Change this file in the program you use for it; GlyphCraft reads it again.";
         line: "glyphcraftFeatureCode.line" = "Line";
         fix: "glyphcraftFeatureCode.fix" = "Fix";
         fix_tip: "glyphcraftFeatureCode.fixTip" = "Make the suggested correction";
         problems: "glyphcraftFeatureCode.problems" = "Problems on line";
         fixable: "glyphcraftFeatureCode.fixable" = "a fix is available";
         details: "glyphcraftFeatureCode.details" = "Problem details";
+        /// What to do with typed code the font did not take.
+        discard: "glyphcraftFeatureCode.discard" = "Discard";
+        use_mine: "glyphcraftFeatureCode.useMine" = "Use Mine";
+        use_mine_tip: "glyphcraftFeatureCode.useMineTip" = "Put this code in place of the entry's";
+        show: "glyphcraftFeatureCode.show" = "Show";
+        copy: "glyphcraftFeatureCode.copy" = "Copy";
     }
 }
 
@@ -94,6 +108,20 @@ pub struct Room {
     pub under: f32,
     /// Bytes of the stored code that are marked; a new mark is scrolled to. It leaves the caret and the keyboard alone.
     pub mark: Option<(usize, usize)>,
+    /// Why code that is only read is.
+    pub because: ReadOnly,
+}
+
+/// Why code can't be changed here. Its tooltip says it. The text of a file can be selected and copied all the same.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReadOnly {
+    /// The app writes the entry.
+    #[default]
+    Automatic,
+    /// It stands in a file that can't be changed.
+    Locked,
+    /// It stands in a file, and the window does not change those.
+    Files,
 }
 
 /// What the code editor reports.
@@ -109,13 +137,16 @@ pub struct CodeOut {
 /// it scrolls.
 pub fn view(ui: &mut Ui, entry: &EntryPane, room: Room) -> CodeOut {
     let mut sent = Vec::new();
+    if let Some((id, why)) = &entry.refused {
+        refusal(ui, *id, why, &mut sent);
+    }
     let action = code_find::bar(ui, entry, &mut sent);
     let used = (ui.cursor().min.y - room.top).max(0.0);
     let row = ui.ctx().fonts_mut(|fonts| fonts.row_height(&TextStyle::Monospace.resolve(ui.style()))).max(1.0);
     let height = (room.height - used - room.under).max(MIN_CODE_LINES * row);
     let mut out = CodeOut::default();
     let salt = ("glyphcraftFeatureCode.box", entry.key.kind.name(), entry.key.index, entry.key.name.as_str());
-    super::features_tab::scroll_box(ui, salt, height, |ui| out = field(ui, entry, action, height, room.mark));
+    super::features_tab::scroll_box(ui, salt, height, |ui| out = field(ui, entry, action, height, room));
     sent.append(&mut out.sent);
     CodeOut { sent, ..out }
 }
@@ -125,8 +156,136 @@ pub(super) fn lines_in(height: f32, line: f32) -> usize {
     (height / line.max(1.0)).floor().clamp(MIN_CODE_LINES, MAX_CODE_LINES) as usize
 }
 
+/// Why the font did not take the code in the field, and what one can do about it.
+fn refusal(ui: &mut Ui, id: u64, why: &str, sent: &mut Vec<Msg>) {
+    let words = Env::of(ui).words::<CodeEditorWords>();
+    Text::new(why.to_string()).tone(Tone::Bad).show(ui);
+    Row::new().id_salt("glyphcraftFeatureCode.refused").show(ui, |ui, _| {
+        if Button::new(words.discard.clone()).id_salt("glyphcraftFeatureCode.discard").show(ui).clicked() {
+            sent.push(Msg::View(ViewMsg::FeatureDiscard(id)));
+        }
+        let mine = Button::new(words.use_mine.clone()).tooltip(words.use_mine_tip.clone()).id_salt("glyphcraftFeatureCode.useMine");
+        if mine.show(ui).clicked() {
+            sent.push(Msg::View(ViewMsg::FeaturePut(id)));
+        }
+    });
+}
+
+/// Lists the typed codes of `list` that no field shows: those of entries that are gone, and of the others but `shown`.
+/// Returns the entry the person wants to see.
+pub fn unkept(ui: &mut Ui, list: &[UnkeptModel], shown: Option<&EntryKey>, sent: &mut Vec<Msg>) -> Option<EntryKey> {
+    let words = Env::of(ui).words::<CodeEditorWords>();
+    let mut wanted = None;
+    for text in list.iter().filter(|text| text.gone || shown != Some(&text.key)) {
+        Text::new(format!("{}: {}", text.key.said(), text.why)).tone(Tone::Bad).show(ui);
+        Row::new().id_salt(("glyphcraftFeatureCode.unkept", text.id)).show(ui, |ui, _| {
+            if Button::new(words.discard.clone()).id_salt(("glyphcraftFeatureCode.discardOther", text.id)).show(ui).clicked() {
+                sent.push(Msg::View(ViewMsg::FeatureDiscard(text.id)));
+            }
+            if Button::new(words.copy.clone()).id_salt(("glyphcraftFeatureCode.copyOther", text.id)).show(ui).clicked() {
+                ui.ctx().copy_text(text.code.clone());
+            }
+            if !text.gone && Button::new(words.show.clone()).id_salt(("glyphcraftFeatureCode.showOther", text.id)).show(ui).clicked() {
+                wanted = Some(text.key.clone());
+            }
+        });
+    }
+    wanted
+}
+
+/// The field that holds what is typed in an entry, and the last frame it did.
+#[derive(Clone, Copy)]
+struct Holder {
+    field: egui::Id,
+    frame: u64,
+}
+
+/// What a field last said of its typing.
+#[derive(Clone, Copy, Default)]
+struct Typing {
+    /// It said that it holds a typed text, in this frame at the latest.
+    holds: Option<u64>,
+    /// It said in this frame that its typing ended.
+    ended: Option<u64>,
+}
+
+/// How long a frame counts as the present one: what a field says reaches the app in the next.
+const LAG: u64 = 2;
+
+fn holder_id(document: u64, key: &EntryKey) -> egui::Id {
+    egui::Id::unique(("glyphcraftFeatureCode.holder", document, key.kind.name(), key.index, key.name.as_str()))
+}
+
+fn frame_now(ctx: &egui::Context) -> u64 {
+    ctx.cumulative_frame_nr_for(ViewportId::ROOT)
+}
+
+fn is_present(frame: u64, now: u64) -> bool {
+    frame.saturating_add(LAG) >= now
+}
+
+/// Whether the field that held what is typed in the entry `key` of `document` is not there any more: its typing is over.
+pub fn left(ctx: &egui::Context, document: u64, key: &EntryKey) -> bool {
+    let holder = ctx.data(|d| d.get_temp::<Holder>(holder_id(document, key)));
+    holder.is_some_and(|holder| !is_present(holder.frame, frame_now(ctx)))
+}
+
+/// What a field says of the text typed in it.
+#[derive(Debug, PartialEq)]
+enum Said {
+    /// It holds this text.
+    Holds(String),
+    /// The person came back to the text the field goes on from.
+    Back,
+    /// Its typing ended with this text: it lost the keyboard, or its text in any other way.
+    Left(String),
+}
+
+/// Whether the person came back to `bound` in this pass: typed or undone, or with Escape.
+fn came_back(events: &EditEvents<String>, bound: &str) -> bool {
+    events.iter().any(|event| match event {
+        EditEvent::Cancel { reason, .. } => matches!(reason, CancelReason::Escape | CancelReason::Dismissed | CancelReason::Unchanged),
+        event => event.value().is_some_and(|value| value == bound),
+    })
+}
+
+/// What the field `field` over `entry` says in this pass. `text` is the text it shows, `None` in a pass that paints none;
+/// `escape`: Escape was pressed.
+fn says(ctx: &egui::Context, field: egui::Id, entry: &EntryPane, text: Option<String>, events: &EditEvents<String>, escape: bool) -> Option<Said> {
+    let (holder_id, typing_id) = (holder_id(entry.document, &entry.key), field.with("glyphcraftFeatureCode.typing"));
+    let now = frame_now(ctx);
+    let (holder, mut typing) = ctx.data(|d| (d.get_temp::<Holder>(holder_id), d.get_temp::<Typing>(typing_id).unwrap_or_default()));
+    let holds = typing.holds.is_some_and(|frame| is_present(frame, now));
+    let other = holder.is_some_and(|holder| holder.field != field && is_present(holder.frame, now));
+    let bound = entry.bound();
+    let committed = events.committed().filter(|text| *text != bound).cloned();
+    let back = came_back(events, bound) || escape && holds;
+    let said = match (committed, text) {
+        (Some(text), _) => Some(Said::Left(text)),
+        (None, Some(text)) if text != bound => Some(Said::Holds(text)),
+        (None, Some(_)) if back && (holds || !other) => Some(Said::Back),
+        // The app has a text of this field, or of one that is gone, and the field shows the one it began from.
+        (None, Some(_)) if !other && typing.ended.is_none_or(|frame| !is_present(frame, now)) => entry.draft.clone().map(Said::Left),
+        // A pass that paints no text says nothing about it.
+        (None, _) => None,
+    };
+    match &said {
+        Some(Said::Holds(_)) => typing.holds = Some(now),
+        Some(Said::Back | Said::Left(_)) => typing = Typing { holds: None, ended: Some(now) },
+        None if holds && entry.draft.is_some() => typing.holds = Some(now),
+        None => typing.holds = None,
+    }
+    ctx.data_mut(|d| {
+        d.insert_temp(typing_id, typing);
+        if typing.holds.is_some() {
+            d.insert_temp(holder_id, Holder { field, frame: now });
+        }
+    });
+    said
+}
+
 /// The code field in its box, `height` points tall, with its gutter.
-fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32, mark: Option<(usize, usize)>) -> CodeOut {
+fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32, Room { mark, because, .. }: Room) -> CodeOut {
     let words = Env::of(ui).words::<CodeEditorWords>();
     let key = &entry.key;
     let mut sent = Vec::new();
@@ -141,14 +300,19 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         d.remove::<PendingEdit>(edit_id);
         pending
     });
-    let field = TextField::new(words.code.clone(), Bind::given(entry.code.clone()))
+    let read_only = entry.read_only();
+    // The mark is a place in the stored code, which a held text need not come from.
+    let mark = mark.filter(|_| entry.base.is_none());
+    let field = TextField::new(words.code.clone(), Bind::given(entry.bound().to_string()))
         .mono()
         .lines(lines)
         .sizing(Sizing::FillWidth)
         .limit(None)
         .escape_keeps()
-        .enabled(!entry.automatic)
-        .id_salt(("glyphcraftFeatureCode", key.kind.name(), key.index, key.name.as_str()));
+        .enabled(!read_only || because != ReadOnly::Automatic)
+        .read_only(read_only && because != ReadOnly::Automatic)
+        .id_salt(("glyphcraftFeatureCode", key.kind.name(), key.index, key.name.as_str()))
+        .edit_target((entry.document, entry.thrown));
     let completer =
         AsyncCompleter::kept(ui.ctx(), egui::Id::unique(("glyphcraftFeatureCode.complete", key.kind.name(), key.index, key.name.as_str())));
     if let Some(c) = &entry.completion {
@@ -160,17 +324,24 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
             completer.close();
         }
     }
-    let field = if entry.automatic { field.tooltip(words.automatic_hint.clone()) } else { field.complete(completer.clone()).complete_on_enter() };
+    let hint = match because {
+        ReadOnly::Automatic => &words.automatic_hint,
+        ReadOnly::Locked => &words.locked_hint,
+        ReadOnly::Files => &words.files_hint,
+    };
+    let field = if read_only { field.tooltip(hint.clone()) } else { field.complete(completer.clone()).complete_on_enter() };
     let field = match &pending {
-        Some(p) if !entry.automatic => field.replace_selection(p.insert.clone()),
+        Some(p) if !read_only => field.replace_selection(p.insert.clone()),
         _ => field,
     };
-    let mut click = ClickCaret::begin(ui.ctx(), edit_id, entry.draft.as_deref().unwrap_or(&entry.code));
+    let mut click = ClickCaret::begin(ui.ctx(), edit_id, entry.shown());
     let field = match click.caret() {
         Some(at) => field.caret(Bind::bound(at)),
         None => field,
     };
-    let gutter_width = gutter_width(ui, entry.draft.as_deref().unwrap_or(&entry.code), &number_font);
+    let gutter_width = gutter_width(ui, entry.shown(), &number_font);
+    // Read before the field takes it.
+    let escape = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
     let out = ui
         .horizontal_top(|ui| {
             ui.add_space(gutter_width);
@@ -198,13 +369,17 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
             ui.ctx().request_repaint();
         }
     }
-    if let Some(caret) = entry.caret.filter(|_| !entry.automatic) {
-        out.select(ui.ctx(), TextSelection::caret_at(caret.min(entry.code.chars().count())));
+    if let Some(caret) = entry.caret.filter(|_| !read_only) {
+        // A place in the stored code, as the mark is.
+        if entry.base.is_none() {
+            out.select(ui.ctx(), TextSelection::caret_at(caret.min(entry.code.chars().count())));
+        }
         let _ = focus::request(ui.ctx(), FocusTarget::Id(out.response.id));
         sent.push(Msg::View(ViewMsg::FeatureCaretPlaced));
     }
     let env = Env::of(ui);
-    let mut typed: Option<String> = None;
+    // What the field shows; `None` in a pass that paints no text.
+    let mut text_now: Option<String> = None;
     let runs_id = out.response.id.with("glyphcraftFeatureCode.runs");
     let focused = text_focused(ui.ctx(), out.response.id);
     let caret = out.selection(ui.ctx()).filter(|s| focused && s.is_empty()).map(|s| s.caret);
@@ -215,14 +390,11 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
     let picked = out.last_selection(ui.ctx()).filter(|s| !focused && !s.is_empty() && entry.find.is_some()).map(|s| s.range());
     let fill = Color32::from(Srgba::from(env.tokens.color.accent.soft));
     out.highlight_text(ui, |text| {
-        if text != entry.code {
-            typed = Some(text.to_string());
-        }
+        text_now = Some(text.to_string());
         let mut runs = kept_runs(ui.ctx(), runs_id, text, shown_diagnostics(entry, text), found, &env.tokens);
         if let Some(c) = caret {
             runs.extend(bracket_pair(text, c).into_iter().map(|at| Highlight::underline(at..at.saturating_add(1), accent)));
         }
-        // The mark is a place in the stored code.
         if let Some((start, end)) = mark.filter(|_| text == entry.code) {
             runs.push(Highlight::background(start..end, fill));
         }
@@ -234,12 +406,22 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         }
         runs
     });
-    // A pass egui is going to discard paints no text to read the draft from.
-    let typed = if ui.ctx().will_discard() { entry.draft.clone() } else { typed.filter(|_| !entry.automatic) };
-    if typed != entry.draft {
-        sent.push(Msg::View(ViewMsg::FeatureDraft(typed.clone().map(|code| FeatureDraft { key: key.clone(), code }))));
+    // A pass egui is going to discard paints no text to read.
+    let text_now = text_now.filter(|_| !ui.ctx().will_discard());
+    let shown = text_now.clone().unwrap_or_else(|| entry.shown().to_string());
+    let shown = shown.as_str();
+    if !read_only {
+        let draft =
+            |code: String| FeatureDraft { document: entry.document, key: key.clone(), code, was: entry.bound().to_string(), ..Default::default() };
+        match says(ui.ctx(), out.response.id, entry, text_now, &out.events, escape) {
+            // The app has it already.
+            Some(Said::Holds(text)) if entry.draft.as_ref() == Some(&text) => {}
+            Some(Said::Holds(text)) => sent.push(Msg::View(ViewMsg::FeatureDraft(draft(text)))),
+            Some(Said::Back) => sent.push(Msg::View(ViewMsg::FeatureDraft(draft(entry.bound().to_string())))),
+            Some(Said::Left(text)) => sent.push(Msg::View(ViewMsg::FeatureLeft(draft(text)))),
+            None => {}
+        }
     }
-    let shown = typed.as_deref().unwrap_or(&entry.code);
     if let Some(ask) = feature_previews::alt_clicked(ui, &out.response, shown, key) {
         sent.push(Msg::View(ViewMsg::FeaturePreview(Some(ask))));
     }
@@ -254,12 +436,6 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
     let moved = follow_selection(ui, &out.response, entry, shown, &mut sent);
     follow_mark(ui, &out.response, shown, mark, moved);
     let selection = out.last_selection(ui.ctx()).and_then(|s| s.within(entry.code.chars().count()));
-    if let Some(text) = out.events.committed()
-        && !entry.automatic
-        && *text != entry.code
-    {
-        sent.push(Msg::run("font.features.setCode", key.with(&[("code", json!(text))])));
-    }
     // Without a layout of the field (its first pass) the open details stay as they are.
     if let Some(opener) = gutter(ui, &out.response, gutter_width, &number_font, listed, &words) {
         details(ui, &out.response, opener, listed, &words, &mut sent);
@@ -299,9 +475,12 @@ fn follow_selection(ui: &mut Ui, field: &Response, entry: &EntryPane, shown: &st
     };
     let ctx = ui.ctx().clone();
     if let Some((start, end)) = entry.jump {
-        let len = shown.chars().count();
-        field.select(&ctx, TextSelection::new(start.min(len), end.min(len)));
-        if !entry.automatic {
+        // A place in the stored code: a held text shows other code.
+        if entry.base.is_none() {
+            let len = shown.chars().count();
+            field.select(&ctx, TextSelection::new(start.min(len), end.min(len)));
+        }
+        if !entry.read_only() {
             let _ = focus::request(&ctx, FocusTarget::Id(field.id));
         }
         sent.push(Msg::View(ViewMsg::FeatureJumped));
@@ -347,7 +526,7 @@ fn editing_keys(ui: &Ui, field: &Response, entry: &EntryPane, shown: &str, edit_
     for chord in find {
         keys::claim(ctx, owner, chord);
     }
-    if !entry.automatic {
+    if !entry.read_only() {
         for chord in edits {
             keys::claim(ctx, owner, chord);
         }
@@ -369,7 +548,7 @@ fn editing_keys(ui: &Ui, field: &Response, entry: &EntryPane, shown: &str, edit_
         state.focus = true;
         sent.push(Msg::View(ViewMsg::FeatureFind(Some(state))));
     }
-    if let Some(s) = selection.filter(|_| !entry.automatic) {
+    if let Some(s) = selection.filter(|_| !entry.read_only()) {
         let edit = if comment {
             toggle_comments(shown, s)
         } else if indent_key || indent_tab {
@@ -574,7 +753,9 @@ fn find_action(ui: &Ui, field: &Response, entry: &EntryPane, found: &FindModel, 
         field.select(ctx, TextSelection::new(m.0, m.1));
         sent.push(Msg::View(ViewMsg::FeatureFind(Some(FindState { reveal: None, ..found.state.clone() }))));
     }
-    let Some(action) = action else { return };
+    // Replacing writes what the field shows, and a text the font did not take is not written that way.
+    let held = entry.base.is_some() && matches!(action, Some(FindAction::Replace | FindAction::ReplaceAll));
+    let Some(action) = action.filter(|_| !held || found.state.all_entries && action == Some(FindAction::ReplaceAll)) else { return };
     let selection = field.last_selection(ctx).unwrap_or_default();
     let range = selection.range();
     let mut options = found.state.params();

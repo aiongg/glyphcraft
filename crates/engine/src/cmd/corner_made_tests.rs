@@ -165,17 +165,38 @@ fn a_rounding_without_a_record_is_found_by_its_shape() {
             assert!(kind == CornerKind::Round && (size.unwrap() - 40.0).abs() <= 5.0, "{size:?} at {node}");
         }
     }
-    let k = 55.0;
-    let mut circle = Path::new(true, Vec::new());
-    for (x, y, dx, dy) in [(100.0, 0.0, 0.0, k), (0.0, 100.0, -k, 0.0), (-100.0, 0.0, 0.0, -k), (0.0, -100.0, k, 0.0)] {
-        circle.nodes.push(Node { smooth: true, ..on(x, y, NodeKind::Curve) });
-        circle.nodes.push(Node::new(x + dx, y + dy, NodeKind::OffCurve));
-        let (nx, ny) = (-y, x);
-        let (ndx, ndy) = (-dy, dx);
-        circle.nodes.push(Node::new(nx - ndx, ny - ndy, NodeKind::OffCurve));
+    // About a circle, whose curves meet again as they go on.
+    for k in [54.0, 55.0, 56.0, 57.0, 70.0] {
+        for high in [1.0, 1.3] {
+            let mut bowl = Path::new(true, Vec::new());
+            for (x, y, dx, dy) in [(100.0, 0.0, 0.0, k), (0.0, 100.0, -k, 0.0), (-100.0, 0.0, 0.0, -k), (0.0, -100.0, k, 0.0)] {
+                bowl.nodes.push(Node { smooth: true, ..on(x, y * high, NodeKind::Curve) });
+                bowl.nodes.push(Node::new(x + dx, (y + dy) * high, NodeKind::OffCurve));
+                bowl.nodes.push(Node::new(dy - y, (x - dx) * high, NodeKind::OffCurve));
+            }
+            let s = session(bowl);
+            assert_eq!([0, 3, 6, 9].map(|n| found(&s, n)), [None; 4], "handles {k}, height {high}");
+        }
     }
-    let s = session(circle);
-    assert_eq!([0, 3, 6, 9].map(|n| found(&s, n)), [None; 4]);
+}
+
+/// Each command that makes a cut corner sharp again takes its record away, so that none is saved for a corner that is gone.
+#[test]
+fn a_corner_that_is_sharp_again_keeps_no_record() {
+    let shape = lines(&[(0.0, 0.0), (400.0, 0.0), (520.0, 310.0), (90.0, 310.0)]);
+    let noted = |s: &Session| path(s).nodes.iter().filter(|n| n.info.user_data.get(CORNER).is_some()).count();
+    for (kind, command) in [("round", "path.replaceWithCorner"), ("open", "path.reconnectNodes"), ("inkTrap", "path.setCorner")] {
+        let mut s = session(shape.clone());
+        let ends = set(&mut s, &[2], kind, 20.0);
+        assert_eq!(noted(&s), 1, "{kind}");
+        let params = match command {
+            "path.replaceWithCorner" => json!({"segments": [[0, ends[1]]]}),
+            "path.reconnectNodes" => json!({"points": [[0, ends[0]], [0, ends[1]]]}),
+            _ => json!({"points": [[0, ends[0]]], "kind": "sharp"}),
+        };
+        run(&mut s, command, params);
+        assert_eq!((path(&s).nodes.len(), noted(&s)), (4, 0), "{command}");
+    }
 }
 
 /// Several corners of one path at once, by nodes of cut and of sharp corners together.

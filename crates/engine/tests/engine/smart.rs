@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Glyph, Layer, Path, Shape};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Glyph, Layer, Path, Shape};
 use glyphcraft_geom::Shape as _;
 use serde_json::{Value, json};
 
@@ -300,9 +300,19 @@ fn the_canvas_draws_and_fills_a_letter_by_the_values_of_its_smart_components() {
     let mut s = width_session();
     s.edit("setup", |font| {
         font.glyph_mut("B")?.layer_mut("m01").unwrap().shapes.clear();
+        // The components stay where they are put: a command places aligned ones anew.
+        let fixed = |shapes: &mut Vec<Shape>| {
+            for shape in shapes {
+                if let Shape::Component(c) = shape {
+                    c.info.alignment = Alignment::Disabled;
+                }
+            }
+        };
+        fixed(&mut font.glyph_mut("A")?.layer_mut("m01").unwrap().shapes);
         let mut around = Glyph::new("around");
         let mut l = Layer::new("m01", 600.0);
         l.shapes.push(Shape::Component(Component::new("A", 5.0, 0.0)));
+        fixed(&mut l.shapes);
         around.layers.push(l);
         font.glyphs.push(around);
         Ok(())

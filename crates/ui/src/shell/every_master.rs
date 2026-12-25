@@ -158,6 +158,9 @@ craft::ui::words! {
         turned: "glyphcraftEveryMaster.turned" = "Turned";
         /// After the first sentence, when a master was drawn in another way before; `{master}` may be several names.
         redrawn: "glyphcraftEveryMaster.redrawn" = "The drawing in {master} was replaced.";
+        /// The same number of nodes, but not the same ones; `{master}` may be several names.
+        twisted: "glyphcraftEveryMaster.twisted" = "The nodes in {master} no longer pair up, so weights in between are distorted.";
+        twisted_in: "glyphcraftEveryMaster.twistedIn" = "The nodes in {master} no longer pair up, so weights in between are distorted: {names}.";
         /// The last two of several names.
         and: "glyphcraftEveryMaster.and" = "{a} and {b}";
         started: "glyphcraftEveryMaster.started" = "Start node set";
@@ -510,11 +513,41 @@ pub fn step_name(font: &Font, command: &CommandRef) -> Option<String> {
 /// masters, and for one that changed nothing: then what the command itself says counts, such as that a glyph is locked. Only
 /// when that is because its parts are locked, or because all paths run the right way, this says so, also in a font with one
 /// master. `doc` has the characters of the parts it names, and `open` are the documents that are open.
-pub fn message((before, font): (&Font, &Font), doc: Option<&Doc>, open: &Open, asked: &CommandRef, reply: &Value) -> Option<Told> {
+pub fn message(fonts: (&Font, &Font), doc: Option<&Doc>, open: &Open, asked: &CommandRef, reply: &Value) -> Option<Told> {
     // Batch Edit has its own words.
     if asked.id == BATCH && asked.params.get("everyMaster").is_some_and(|every| every.as_str() == Some(LISTED)) {
         return None;
     }
+    let told = done_in(fonts, doc, open, asked, reply);
+    let several = steps(asked).iter().flat_map(|(_, params)| glyphs_in(params)).collect::<BTreeSet<_>>().len() > 1;
+    let Some(twisted) = twisted(several, reply) else { return told };
+    // Whatever else there is to say, this is new, and Undo takes it back.
+    let first = told.map(|told| told.words).filter(|words| !words.is_empty());
+    let words = first.map_or_else(|| twisted.clone(), |first| format!("{}. {twisted}", first.trim_end_matches('.')));
+    Some(Told { words, button: Some((EveryMasterWords::english().undo.as_str().to_string(), vec![CommandRef::new("edit.undo")])) })
+}
+
+/// The masters whose nodes are not those of the one in use any more, as `reply` lists them, and in which glyphs when there are
+/// `several`.
+fn twisted(several: bool, reply: &Value) -> Option<String> {
+    let words = EveryMasterWords::english();
+    let entries = || reply.get("apart").and_then(Value::as_array).into_iter().flatten().filter(|entry| is_twisted(entry));
+    let texts = |key: &str| -> BTreeSet<&str> { entries().filter_map(|entry| entry.get(key)?.as_str()).collect() };
+    let masters = texts("name");
+    if masters.is_empty() {
+        return None;
+    }
+    let text = if several { &words.twisted_in } else { &words.twisted };
+    let names = listed_names(&words, &texts("glyph").into_iter().collect::<Vec<_>>());
+    Some(text.as_str().replace("{master}", &every_name(&words, &masters.into_iter().collect::<Vec<_>>())).replace("{names}", &names))
+}
+
+fn is_twisted(entry: &Value) -> bool {
+    entry.get("why").and_then(Value::as_str) == Some("twisted")
+}
+
+/// [`message`] but for nodes that no longer pair up.
+fn done_in((before, font): (&Font, &Font), doc: Option<&Doc>, open: &Open, asked: &CommandRef, reply: &Value) -> Option<Told> {
     let total = font.masters.len();
     let all = steps(asked);
     let Some((id, params, label)) = first_building(asked) else { return directed_behind((before, font), &all) };
@@ -572,7 +605,7 @@ pub fn message((before, font): (&Font, &Font), doc: Option<&Doc>, open: &Open, a
     let count = if id == FROM_SELECTION { total.saturating_sub(left_alone()) } else { masters.len() };
     let put = |text: &str| text.replace("{done}", &done).replace("{count}", &count.to_string()).replace("{total}", &total.to_string());
     let undo = || Some((words.undo.as_str().to_string(), vec![CommandRef::new("edit.undo")]));
-    let apart = list("apart").next().and_then(|entry| entry.get("glyph")?.as_str());
+    let apart = list("apart").find(|entry| !is_twisted(entry)).and_then(|entry| entry.get("glyph")?.as_str());
     let quiet = QUIET.contains(&id);
     let left_out = names.iter().filter(|glyph| !each_way && (same(glyph) || locks.as_ref().is_some_and(|locks| locks.keeps_part_of(glyph))));
     let left_out = left_out.map(|glyph| (*glyph).to_string()).collect();

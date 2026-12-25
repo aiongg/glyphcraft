@@ -554,6 +554,9 @@ font.features.evaluateToken
 font.features.complete
 font.features.previewName
 font.features.check
+font.features.includedFiles
+font.features.setIncluded
+font.features.writeIncluded
 smartGlyph.addProperty
 smartGlyph.setProperty
 smartGlyph.removeProperty
@@ -761,6 +764,7 @@ glyph.addImage
 image.setTransform
 image.lock
 image.unlock
+image.setOpacity
 image.setCrop
 image.setCropToLayerBounds
 image.resetCrop

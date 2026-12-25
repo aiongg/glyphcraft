@@ -165,16 +165,17 @@ fn source_fields(given: &Map<String, Value>) -> Vec<Field> {
 const MAX_TYPED: usize = 10_000;
 
 fn auto_fields(session: &mut Session, given: &Map<String, Value>) -> Result<Made, String> {
+    let round = session.font().map_or(5.0, crate::cmd::autokern_default_round);
     let mut fields = source_fields(given);
     fields.extend([
         direction_field(false),
         optional_master(session, "master", "Master", "Every Master", "The master to kern"),
         optional("separation", "Target Gap", None, "The gap to aim for; empty takes the gap of n n or H H"),
         optional("minKern", "Smallest Value", Some(0.0), "Values smaller than this in size are dropped"),
-        optional("round", "Round To", Some(5.0), "Units the values are rounded to"),
+        optional("round", "Round To", Some(round), "Units the values are rounded to"),
         Field::bool("onlyCloser", "Only Move Closer", false, "Drop values that would loosen a pair"),
         Field::bool("touching", "Measure the Closest Points", false, "Measure gaps at the closest approach instead of optically"),
-        Field::bool("keepExisting", "Keep Stored Pairs", true, "Leave pairs that are stored already"),
+        Field::bool("keepExisting", "Keep Stored Pairs", true, "Leave pairs that have a value already, of their own or through their groups"),
     ]);
     Ok(made(fields))
 }

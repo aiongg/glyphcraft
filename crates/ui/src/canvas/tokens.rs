@@ -2,8 +2,8 @@
 //!
 //! The colours and the handle size that Settings › Appearance lists come from the user's settings
 //! (`appearance.color.<item>.light`/`.dark`, `appearance.handleSize`); their defaults are the setting defaults in
-//! `glyphcraft_engine::settings`, except the ones that go with the theme ([`from_theme`]): the canvas, the outline and
-//! the words of the Kerning window. The set used is the one of the appearance the canvas is drawn in
+//! `glyphcraft_engine::settings`, except the ones that go with the theme ([`from_theme`]): the canvas, the outline, the
+//! metric lines and the words of the Kerning window. The set used is the one of the appearance the canvas is drawn in
 //! (`app::appearance`); the colours no setting covers come from the theme too where they are shades of its paper and
 //! ink, and have a fixed value here where they mean something. Node, handle and anchor sizes scale with the handle-size step.
 //! `appearance.guideOpacity` fades metric lines, their names, alignment zones and guides.
@@ -141,7 +141,9 @@ pub struct Tokens {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hollow {
     pub inside: Color32,
+    /// The edge of a corner node and of a smooth one.
     pub node: Color32,
+    pub smooth: Color32,
     pub handle: Color32,
     pub node_width: f32,
     pub handle_width: f32,
@@ -181,6 +183,7 @@ impl Tokens {
         let mut tokens = Tokens::standard(dark);
         tokens.canvas = color("canvas", tokens.canvas);
         tokens.outline = color("foregroundStroke", tokens.outline);
+        tokens.metric_line = color("metricLines", tokens.metric_line);
         tokens.zone_fill = color("alignmentZones", tokens.zone_fill);
         tokens.node_corner = color("cornerNodes", tokens.node_corner);
         tokens.node_smooth = color("smoothNodes", tokens.node_smooth);
@@ -190,9 +193,7 @@ impl Tokens {
         tokens.kerning_positive = color("kerningPositive", tokens.kerning_positive);
         tokens.kerning_group_text = color("kerningGroupText", tokens.kerning_group_text);
         tokens.kerning_glyph_text = color("kerningGlyphText", tokens.kerning_glyph_text);
-        let percent = settings.get("appearance.guideOpacity").ok().and_then(|v| v.as_f64()).filter(|p| p.is_finite()).unwrap_or(100.0);
-        #[allow(clippy::cast_possible_truncation)]
-        let opacity = (percent.clamp(0.0, 100.0) / 100.0) as f32;
+        let opacity = guide_opacity(settings);
         tokens.guide_opacity = opacity;
         tokens.metric_line = tokens.metric_line.gamma_multiply(opacity);
         tokens.metric_name = tokens.metric_name.gamma_multiply(opacity);
@@ -205,9 +206,7 @@ impl Tokens {
     /// the ink and the lines are the theme's.
     pub fn in_look(settings: &UserSettings, look: &Look) -> Tokens {
         let mut tokens = Tokens::from_settings(settings, look.dark);
-        let own = |item: &str, chosen: Color32| {
-            if settings.stored().contains_key(&color_id(item, look.dark)) { chosen } else { from_theme(item, look).unwrap_or(chosen) }
-        };
+        let own = |item: &str, plain: Color32| in_theme(settings, item, look).unwrap_or(plain);
         tokens.canvas = own("canvas", tokens.canvas);
         tokens.outline = own("foregroundStroke", tokens.outline);
         tokens.kerning_group_text = own("kerningGroupText", tokens.kerning_group_text);
@@ -215,7 +214,7 @@ impl Tokens {
         tokens.source_outline = look.pale;
         tokens.component_to_draw = look.pale;
         tokens.component_to_draw_number = look.quiet;
-        tokens.metric_line = look.track.gamma_multiply(tokens.guide_opacity);
+        tokens.metric_line = metric_line(settings, look);
         tokens.metric_name = look.quiet.gamma_multiply(tokens.guide_opacity);
         tokens.node_handle = look.dot;
         tokens.handle_line = look.dot;
@@ -253,7 +252,7 @@ impl Tokens {
             source_outline: Color32::from_rgb(0x5a, 0x5a, 0x5a),
             component_to_draw: Color32::from_rgb(0x5a, 0x5a, 0x5a),
             component_to_draw_number: Color32::from_rgb(0xa0, 0xa0, 0xa0),
-            metric_line: Color32::from_rgb(0x4c, 0x56, 0x64),
+            metric_line: Color32::from_rgb(0x41, 0x46, 0x4b),
             metric_name: Color32::from_rgb(0x8c, 0x96, 0xa4),
             node_handle: Color32::from_rgb(0xa0, 0xa0, 0xa0),
             handle_line: Color32::from_rgb(0x70, 0x70, 0x70),
@@ -270,7 +269,7 @@ impl Tokens {
             master_canvas: None,
             outline: Color32::from_rgb(0x20, 0x20, 0x20),
             source_outline: Color32::from_rgb(0xb4, 0xb4, 0xb4),
-            metric_line: Color32::from_rgb(0xb0, 0xb8, 0xc4),
+            metric_line: Color32::from_rgb(0xcf, 0xd3, 0xd7),
             metric_name: Color32::from_rgb(0x80, 0x88, 0x94),
             zone_fill: Color32::from_rgba_unmultiplied(0x9a, 0xb8, 0xdc, 0x38),
             node_corner: Color32::from_rgb(0x2d, 0x6c, 0xdf),
@@ -411,10 +410,34 @@ pub fn from_theme(item: &str, look: &Look) -> Option<Color32> {
     match item {
         "canvas" => Some(look.paper),
         "foregroundStroke" => Some(look.ink),
+        "metricLines" => Some(look.level),
         "kerningGroupText" => Some(look.hold),
         "kerningGlyphText" => Some(look.warn),
         _ => None,
     }
+}
+
+/// The colour `item` the person chose for the dark set when `dark`, else for the light one.
+pub fn chosen(settings: &UserSettings, item: &str, dark: bool) -> Option<Color32> {
+    settings.stored().get(&color_id(item, dark)).and_then(|v| v.as_str()).and_then(parse_color)
+}
+
+/// The colour `item` under the theme that has `look`: the one the person chose, else the theme's.
+pub fn in_theme(settings: &UserSettings, item: &str, look: &Look) -> Option<Color32> {
+    chosen(settings, item, look.dark).or_else(|| from_theme(item, look))
+}
+
+/// The lines of the heights under the theme that has `look`, faded by Guide Opacity: the same wherever they are drawn.
+pub fn metric_line(settings: &UserSettings, look: &Look) -> Color32 {
+    in_theme(settings, "metricLines", look).unwrap_or(look.level).gamma_multiply(guide_opacity(settings))
+}
+
+/// `appearance.guideOpacity` as a share of 1.
+fn guide_opacity(settings: &UserSettings) -> f32 {
+    let percent = settings.get("appearance.guideOpacity").ok().and_then(|v| v.as_f64()).filter(|p| p.is_finite()).unwrap_or(100.0);
+    #[allow(clippy::cast_possible_truncation)]
+    let share = (percent.clamp(0.0, 100.0) / 100.0) as f32;
+    share
 }
 
 /// The canvas colour `master` sets for the dark appearance when `dark`, else for the light one: its Master Background
@@ -491,6 +514,31 @@ mod tests {
         settings.set("appearance.color.foregroundStroke.light", json!("#ff0000")).unwrap();
         let chosen = Tokens::in_look(&settings, &theme);
         assert_eq!((chosen.canvas, chosen.outline), (Color32::from_rgb(0x1e, 0x1e, 0x1e), theme.ink), "the light set is separate");
+    }
+
+    /// One colour for the lines of the heights: the theme's until the person chooses one, light and dark apart, under every
+    /// theme, with Guide Opacity on top, and the theme's again after a reset.
+    #[test]
+    fn the_metric_lines_have_the_chosen_colour_or_that_of_the_theme() {
+        use crate::places::tokens::{DARK, LIGHT};
+
+        let other = Look { level: LIGHT.bad, ..LIGHT };
+        let mut settings = UserSettings::new();
+        assert_eq!([LIGHT, DARK, other].map(|look| metric_line(&settings, &look)), [LIGHT.level, DARK.level, LIGHT.bad]);
+        // What the engine calls the default is what our theme draws.
+        assert_eq!([false, true].map(|dark| Tokens::from_settings(&settings, dark).metric_line), [LIGHT.level, DARK.level]);
+
+        let red = Color32::from_rgb(0xff, 0, 0);
+        settings.set("appearance.color.metricLines.light", json!("#ff0000")).unwrap();
+        assert_eq!([LIGHT, DARK, other].map(|look| metric_line(&settings, &look)), [red, DARK.level, red]);
+        assert_eq!(Tokens::in_look(&settings, &other).metric_line, red);
+        settings.set("appearance.guideOpacity", json!(50)).unwrap();
+        assert_eq!(metric_line(&settings, &LIGHT), red.gamma_multiply(0.5));
+        assert_eq!(Tokens::in_look(&settings, &DARK).metric_line, DARK.level.gamma_multiply(0.5));
+
+        settings.set("appearance.color.metricLines.light", serde_json::Value::Null).unwrap();
+        settings.set("appearance.guideOpacity", serde_json::Value::Null).unwrap();
+        assert_eq!(metric_line(&settings, &other), LIGHT.bad);
     }
 
     /// The two sets have their own canvas and outline defaults, and a stored corner-node colour reaches the tokens in

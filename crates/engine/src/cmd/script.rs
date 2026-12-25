@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 
 use super::macro_chosen::{CHOSEN, On, named_letters};
 use super::*;
-use crate::extensions::{LastRun, LoadedMacro, MacroRun, without_session_params};
+use crate::extensions::{LastRun, LoadedMacro, MacroRun, for_log};
 use crate::macros::text::{self as macro_text, ParsedText};
 use crate::macros::{
     self, BATCH, BUILT_IN_ARGS, MACRO_EXTENSION, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, Macro, MacroError,
@@ -104,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Record Macro",
             ["Script"],
             None,
-            "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries, undo and redo are left out); a letter, layer, weight or part that is what the person has chosen in the window is recorded as {\"$chosen\": word}, so the macro works on what is chosen as it runs, and every other target by name; stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message → {recording: bool, macro?, steps?: count, full?: bool, message?: string, path?: path}",
+            "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries, undo and redo are left out); a letter, layer, weight or part that is what the person has chosen in the window is recorded as {\"$chosen\": word}, so the macro works on what is chosen as it runs, and every other target by name; stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message. A command that names an open document or project by its session id is recorded without the id when that was the active one, and is not recorded otherwise: leftOut counts those → {recording: bool, macro?, steps?: count, full?: bool, leftOut?: count, message?: string, path?: path}",
             always,
             record_macro
         ).writes_files(),
@@ -448,6 +448,7 @@ pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], 
             Some(r) => macros::fill_references(&step.params, r, &results, &mut run.values_left, &mut run.result_bytes_left).map(Cow::Owned),
         };
         let params = filled.as_deref().unwrap_or(&step.params);
+        s.note_target(&step.command, params);
         let ran_step = match &filled {
             Ok(params) => match s.execute(&step.command, params) {
                 // A cancel stays a cancel, so the caller can tell it from a step that failed.
@@ -458,7 +459,7 @@ pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], 
             Err(why) => Err(why.clone()),
         };
         if s.console_on() {
-            let logged = without_session_params(&step.command, params);
+            let logged = for_log(&step.command, params);
             s.extensions().console.write(&crate::log::command_line(&step.command, &logged, ran_step.as_ref().map_err(Clone::clone)));
         }
         match ran_step {
@@ -632,7 +633,7 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
                 return Err(p.bad("no macro is being recorded"));
             };
             let name = p.opt_str("name")?;
-            let full = recording.full;
+            let (full, left_out) = (recording.full, recording.left_out);
             let mut m = recording.finish(p.opt_str("title")?.or(name).unwrap_or("Recorded Macro"));
             if let Some(description) = p.opt_str("description")? {
                 m.description = description.to_string();
@@ -644,16 +645,23 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
                 None => None,
             };
             s.extensions_mut().recording = None;
-            let mut out = json!({ "recording": false, "macro": m.to_json(), "steps": m.steps.len(), "full": full, "path": path });
-            if full && let Value::Object(map) = &mut out {
-                map.insert(
-                    "message".into(),
-                    json!(format!(
-                        "recording stopped taking steps at {} steps or {} MiB of parameters",
-                        macros::MAX_RECORDED_STEPS,
-                        macros::MAX_RECORDED_BYTES >> 20
-                    )),
-                );
+            let mut out =
+                json!({ "recording": false, "macro": m.to_json(), "steps": m.steps.len(), "full": full, "leftOut": left_out, "path": path });
+            let mut messages = Vec::new();
+            if full {
+                messages.push(format!(
+                    "recording stopped taking steps at {} steps or {} MiB of parameters",
+                    macros::MAX_RECORDED_STEPS,
+                    macros::MAX_RECORDED_BYTES >> 20
+                ));
+            }
+            if left_out > 0 {
+                messages.push(format!("{left_out} commands on a document or project that was not the active one were not recorded"));
+            }
+            if !messages.is_empty()
+                && let Value::Object(map) = &mut out
+            {
+                map.insert("message".into(), json!(messages.join("; ")));
             }
             Ok(out)
         }

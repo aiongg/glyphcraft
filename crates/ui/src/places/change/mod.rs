@@ -289,7 +289,7 @@ fn work(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair]) -> Re
             return Err(String::new());
         }
         let blend = mixed.contains(&*pair.to) && !mixed_before.contains(&*pair.from);
-        if blend || run::fault(&before, &after, pair, &order.masters).is_some() {
+        if blend || notes.is_twisted(&pair.to) || run::fault(&before, &after, pair, &order.masters).is_some() {
             wrong.insert(Arc::clone(&pair.to));
         }
         let (did, left) = notes.outcome(&before, &after, pair, &order.masters, &changing);

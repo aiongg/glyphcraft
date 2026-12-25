@@ -67,7 +67,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::windows::WindowHost;
 use egui::layers::ShapeIdx;
-use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::{Font, metric};
@@ -100,6 +100,7 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::app::timing::time;
 use crate::canvas::color::swatch;
 use crate::canvas::text::TEXT_TOOL;
+use crate::canvas::tokens as canvas_tokens;
 use crate::dialogs::windows::modal_open;
 use crate::places::used;
 
@@ -342,6 +343,8 @@ pub struct Canvas {
     undone: Option<undone::Undone>,
     /// Where the labels of the lines stand on the screen, as they were painted last.
     labelled: Vec<Rect>,
+    /// How much of the lower part of the paper the row lies over that says which styles can't be used.
+    covered: f32,
     /// What has the keyboard while the paper does.
     pub paper: Option<Id>,
     /// The shapes of this pass that are the ground, the letters and what a tool shows under them.
@@ -423,6 +426,13 @@ impl Canvas {
             Some(id) => self.choose_line(id, cx),
             None => self.deselect(cx),
         }
+    }
+
+    /// Where something under a line goes that begins at `y` on the screen and reaches `need` further down: it stays over the
+    /// row that covers the lower part of the paper. What is below the paper stays there.
+    fn uncovered(&self, y: f32, need: f32) -> f32 {
+        let end = self.eye.paper.bottom();
+        if self.covered <= 0.0 || y >= end { y } else { y.min(end - self.covered - need) }
     }
 
     /// Whether a point of the screen is on a label or on what else stands over the canvas.
@@ -1455,9 +1465,13 @@ impl Canvas {
         other.then_some(glyph)
     }
 
-    /// The band and the edge of the line in use, and the height lines where `heights` and the text have them.
-    fn paint_ground(&self, painter: &Painter, look: &Look, heights: bool) {
+    /// The band and the edge of the line in use, and the height lines in the color `heights` where the text has them. `ground`:
+    /// the color the person chose for the canvas.
+    fn paint_ground(&self, painter: &Painter, look: &Look, heights: Option<Color32>, ground: Option<Color32>) {
         let paper = self.eye.paper;
+        if let Some(ground) = ground {
+            painter.rect_filled(paper, 0.0, ground);
+        }
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let used = self.in_use();
         if let Some(block) = self.laid.blocks.iter().find(|b| Some(b.text) == used) {
@@ -1466,12 +1480,12 @@ impl Canvas {
         }
         let seen = self.laid.seen(&self.eye);
         for line in self.laid.lines.get(seen).unwrap_or_default() {
-            if !(heights && Some(line.text) == used && self.stack.get(line.text).is_some_and(|text| text.heights)) {
-                continue;
-            }
+            let shows = Some(line.text) == used && self.stack.get(line.text).is_some_and(|text| text.heights);
+            let Some(color) = heights.filter(|_| shows) else { continue };
             let stage = self.eye.stage(line, 0.0);
             for height in line.heights.iter() {
-                painter.hline(paper.x_range(), stage.point(0.0, *height).y.round() + 0.5, Stroke::new(1.0, look.hair));
+                let (y, thick) = stage.height_line(*height, painter.pixels_per_point());
+                painter.hline(paper.x_range(), y, Stroke::new(thick, color));
             }
         }
         // Over the height lines.
@@ -2303,9 +2317,12 @@ impl Place for Edit {
         let ink = cx.ink;
         let painter = ui.painter().clone();
         let open = self.canvas.held_spot().filter(|_| draws);
-        let heights = cx.old_window().view.display.metrics;
+        let app = cx.old_window();
+        let settings = app.session.settings();
+        let heights = app.view.display.metrics.then(|| canvas_tokens::metric_line(settings, look));
+        let ground = canvas_tokens::chosen(settings, "canvas", look.dark);
         let first = painter.add(Shape::Noop);
-        self.canvas.paint_ground(&painter, look, heights);
+        self.canvas.paint_ground(&painter, look, heights, ground);
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
             tool.behind(&painter, look, ink, &self.canvas);
@@ -2527,6 +2544,10 @@ impl Place for Edit {
             kern.select_group(cx);
             return true;
         }
+        if self.draws_letters() {
+            // What the command selects is of the last glyph. While that one is let go of, Delete is for the line.
+            self.canvas.select_again(cx);
+        }
         self.tool(|tool, canvas| tool.select_all(canvas, cx)).unwrap_or(false)
     }
 
@@ -2554,6 +2575,8 @@ impl Place for Edit {
             let fits = at.get("fit").and_then(Value::as_bool) != Some(false);
             self.canvas.opened = Some(if fits { Opened::Large } else { Opened::Whole });
         }
+        // The weight that was asked for with a thing to show.
+        let mut held_at = None;
         if let Some(name) = named.as_ref() {
             self.lead = None;
             if !self.draws_letters() {
@@ -2579,12 +2602,17 @@ impl Place for Edit {
                 self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
             }
             // The text goes along in the next pass, as after a press in the row of weights.
-            if let Some(weight) = weight_of(at) {
+            held_at = weight_of(at);
+            if let Some(weight) = held_at {
                 cx.hold_weight(weight);
             }
         }
         self.led(cx);
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
+        // A tool that holds what it was opened at, such as a gap, takes the weight its line still has.
+        if let Some(weight) = held_at {
+            cx.hold_weight(weight);
+        }
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }
