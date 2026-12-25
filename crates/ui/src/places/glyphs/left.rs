@@ -266,6 +266,9 @@ impl Glyphs {
         if !self.known.stale.is_empty() || self.shows(&Set::Stale) {
             rows.push((Set::Stale, words.stale.as_str(), Icon::Warning, self.known.stale.len()));
         }
+        if !self.known.unmatched.is_empty() || self.shows(&Set::Unmatched) {
+            rows.push((Set::Unmatched, words.unmatched.as_str(), Icon::Warning, self.known.unmatched.len()));
+        }
         let (mut go, mut right) = (None, false);
         Section::new("glyphs.status", words.state.as_str()).show(ui, cx, |ui, _| {
             panel::list(ui, |ui| {

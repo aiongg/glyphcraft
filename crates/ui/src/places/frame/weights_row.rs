@@ -16,12 +16,14 @@ use super::blend::{self, Bad};
 use super::scales::{self, Axis, Dot, Stands};
 use super::{FrameWords, Places};
 use crate::app::GlyphCraftApp;
+use crate::places::edit::missing::MissingWords;
 use crate::places::kit::controls::shortcut;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{Icon, icon, icon_button, lay, part, press_on};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::{Line, Placed, Stage};
 use crate::places::shared::missing;
+use crate::places::shared::part_names::PartWords;
 use crate::places::shared::store::{Lacks, View};
 use crate::places::shared::weights::{self, APART, Weight};
 use crate::places::tokens::{Look, font, gap, size};
@@ -356,9 +358,14 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         let key = drawn.and_then(|id| view.doc.font.masters.iter().position(|m| m.id == id)).filter(|nth| *nth < 9);
         let whose = named_master.or(bad.first().map(|bad| bad.master.as_str()));
         if let Some(part) = &blocked {
-            let whose = whose.and_then(|id| view.doc.font.master(id).ok()).map_or_else(|| view.doc.show(part), |master| master.name.clone());
-            let told = frame.style_missing.fill(&[("style", called.as_str()), ("master", whose.as_str())]);
-            response = response.on_hover_text(told);
+            let why = match &told {
+                Some(told) => Env::of(ui).words::<MissingWords>().style(&Env::of(ui).words::<PartWords>(), &called, told, &view.doc),
+                None => {
+                    let whose = whose.and_then(|id| view.doc.font.master(id).ok()).map_or_else(|| view.doc.show(part), |master| master.name.clone());
+                    frame.style_missing.fill(&[("style", called.as_str()), ("master", whose.as_str())])
+                }
+            };
+            response = response.on_hover_text(why);
             around(&clip, cell, Stroke::new(1.0, look.edge));
             let sign = Rect::from_min_size(pos2(cell.right() - SIGN - gap::XS, cell.top() + gap::XS), Vec2::splat(SIGN));
             icon::paint(&clip, sign, Icon::Warning, SIGN, look.warn);

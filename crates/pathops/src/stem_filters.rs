@@ -8,7 +8,7 @@
 //! | Operation | What moves |
 //! |---|---|
 //! | [`adjust_stems`] | The edges of each horizontal or vertical stem whose width a rule's range holds, to the rule's width, both edges by half the change; a horizontal stem's edge on a fixed height (baseline, x-height…) stays and the other edge takes the whole change. Diagonal stems stay |
-//! | [`change_weight`] | Every closed contour is offset outwards by half the amount (each on-curve node along the bisector of its two normals, handles with their nodes). Method `lcg` then shifts nodes back vertically so the bottom and top zones keep their heights: nodes within the serif height of a zone shift rigidly, the rest by a linear blend. Counters `retain` spreads the vertical stems apart so the counters between them keep their widths, and the advance width grows by what that adds |
+//! | [`change_weight`] | Every edge of a closed contour moves outwards by half the amount, upright ones by half of `amount` and level ones by half of `level`, but takes no more than a part of the counter or the stroke in front of it; a node goes where its two edges meet, and handles are stretched with their segments ([`crate::weight`]). A drawing that would still cross itself or close up gets three, two or one quarter of the change, else none ([`Reshaped::share`]). Method `lcg` then shifts nodes back vertically so the bottom and top zones keep their heights: nodes within the serif height of a zone shift rigidly, the rest by a linear blend. Counters `retain` spreads the vertical stems apart so the counters between them keep their widths, and the advance width grows by what that adds |
 //! | [`condense_extend`] | Horizontal positions, piece by piece: vertical stems keep their widths, the spaces between and beside them scale, counters (between two stems) also take `counter_add`, and the sidebearings scale and add their own values. A slanted outline is unslanted by the italic angle first and reslanted after |
 //! | [`change_x_height`] | Vertical positions: the band from the serif height to the x-height minus the serif height stretches; within the serif height of the baseline nothing moves, within it of the x-height everything shifts rigidly; between the x-height band and the ascender the outline is stretched so the ascender stays |
 //!
@@ -20,7 +20,7 @@
 //! The filters also take the whole drawing when `contours` are only a part of it (the paths of a layer whose components
 //! touch them): stems, counters and bounds are then read from the whole.
 //!
-//! Handles follow their nodes: a node's displacement moves the off-curve node next to it on each
+//! In the other filters handles follow their nodes: a node's displacement moves the off-curve node next to it on each
 //! side; the one control point of a quadratic segment takes the mean of both ends.
 
 use std::collections::HashSet;
@@ -29,6 +29,7 @@ use glyphcraft_geom::{BezPath, Line, ParamCurve, PathSeg, Point, Rect, Shape, Ve
 
 use crate::contour::{Contour, MAX_NODES, Piece, Ring, round_to_grid};
 use crate::stems::{self, Found, Part, Side, StemDirection, StemOptions};
+use crate::weight::{self, Shift, Weigh};
 use crate::{OpenPaths, OverlapOptions, PathOpError, remove_overlap};
 
 /// Most rules of one direction that [`adjust_stems`] takes.
@@ -50,9 +51,8 @@ const ON_LINE: f64 = 0.5;
 /// A round stem's side moves the node at the nearer end of its curve when the curve's tangent
 /// there is within this many degrees of the stem's direction.
 const ROUND_NODE_DEGREES: f64 = 20.0;
-/// At a corner sharper than this cosine (between the bisector and a normal), the offset of
-/// [`change_weight`] stops growing: a spike is moved at most four times the offset.
-const MIN_MITER_COS: f64 = 0.25;
+/// The parts of the change that [`change_weight`] tries, one after another, until a drawing has no flaw.
+pub const SHARES: [f64; 4] = [1.0, 0.75, 0.5, 0.25];
 /// Ink tests [`change_weight`] makes per contour to find which side the ink is on.
 const SIDE_SAMPLES: usize = 16;
 /// Segment visits the side tests of [`change_weight`] may make; past it, the contour's direction
@@ -108,8 +108,12 @@ pub enum CounterMode {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChangeWeight {
-    /// How much thicker every stem gets, in font units; negative thins.
+    /// How much thicker every upright stem gets, in font units; negative thins.
     pub amount: f64,
+    /// How much thicker a level stroke gets; a leaning one gets something between the two.
+    pub level: f64,
+    /// Units per em: what is small in a drawing goes by it.
+    pub em: f64,
     pub method: WeightMethod,
     /// The zones [`WeightMethod::Lcg`] keeps.
     pub bottom: f64,
@@ -157,6 +161,8 @@ pub struct Reshaped {
     pub rebuilt: bool,
     /// Where the filter put the positions beside the outline.
     pub map: PositionMap,
+    /// The part of the change that the drawing has room for: 1 for all of it, 0 where nothing was changed.
+    pub share: f64,
 }
 
 /// How a filter moved positions, for what sits beside the outline (anchors, component offsets).
@@ -216,7 +222,7 @@ struct Loaded {
     ink: BezPath,
 }
 
-fn path_seg(piece: &Piece) -> PathSeg {
+pub(crate) fn path_seg(piece: &Piece) -> PathSeg {
     match *piece {
         Piece::Line(a, b) => PathSeg::Line(Line::new(a, b)),
         Piece::Quad(q) => PathSeg::Quad(q),
@@ -566,9 +572,18 @@ pub fn change_weight_within(
     work: &mut usize,
 ) -> Result<Reshaped, PathOpError> {
     let o = options;
-    finite(&[("amount", o.amount), ("bottom", o.bottom), ("top", o.top), ("serif height", o.serif_height)])?;
-    if o.amount.abs() > MAX_WEIGHT_CHANGE {
-        return Err(PathOpError::Invalid(format!("the amount must be within ±{MAX_WEIGHT_CHANGE}, got {}", o.amount)));
+    finite(&[
+        ("amount", o.amount),
+        ("amount of level strokes", o.level),
+        ("em", o.em),
+        ("bottom", o.bottom),
+        ("top", o.top),
+        ("serif height", o.serif_height),
+    ])?;
+    for (name, amount) in [("amount", o.amount), ("amount of level strokes", o.level)] {
+        if amount.abs() > MAX_WEIGHT_CHANGE {
+            return Err(PathOpError::Invalid(format!("the {name} must be within ±{MAX_WEIGHT_CHANGE}, got {amount}")));
+        }
     }
     if o.method == WeightMethod::Lcg && o.top <= o.bottom {
         return Err(PathOpError::Invalid(format!("the top zone ({}) must be above the bottom zone ({})", o.top, o.bottom)));
@@ -576,14 +591,15 @@ pub fn change_weight_within(
     if o.serif_height < 0.0 {
         return Err(PathOpError::Invalid(format!("the serif height must be 0 or more, got {}", o.serif_height)));
     }
+    let as_it_is = |share: f64| Reshaped { contours: contours.to_vec(), width_change: 0.0, rebuilt: false, map: PositionMap::Stay, share };
     let loaded = load(contours)?;
     let all = whole.unwrap_or(contours);
+    let around = load(all)?;
     let joined = stems::join(all, work);
     let covered = match &joined {
-        Some(_) => covered(&loaded.rings, &load(all)?.ink, work),
+        Some(_) => covered(&loaded.rings, &around.ink, work),
         None => HashSet::new(),
     };
-    let h = o.amount / 2.0;
     let side_start = SIDE_WORK.min(*work);
     let mut budget = side_start;
     let cost = loaded.ink.elements().len().max(1);
@@ -596,75 +612,69 @@ pub fn change_weight_within(
             list.push(part);
         }
     }
-    let mut moves = Vec::with_capacity(loaded.rings.len());
-    for (c, (ring, parts)) in loaded.rings.iter().zip(&samples).enumerate() {
-        let Some(ring) = ring else {
-            moves.push(Vec::new());
-            continue;
-        };
-        let ink_left = ink_on_left(ring, parts, &loaded, &mut budget, cost);
-        let outward = |t: Vec2| if ink_left { Vec2::new(t.y, -t.x) } else { Vec2::new(-t.y, t.x) };
-        let by = (0..ring.len())
-            .map(|j| {
-                let open = |k: Option<usize>| k.is_some_and(|k| !covered.contains(&(c, k)));
-                let a = ring.tangent_in(j).filter(|_| open(Some(j))).map(outward);
-                let b = ring.tangent_out(j).filter(|_| open(ring.next(j))).map(outward);
-                let (na, nb) = match (a, b) {
-                    (Some(a), Some(b)) => (a, b),
-                    (Some(a), None) => (a, a),
-                    (None, Some(b)) => (b, b),
-                    (None, None) => return Vec2::ZERO,
-                };
-                let sum = na + nb;
-                let m = if sum.hypot() < 1e-6 { na } else { sum.normalize() };
-                m * (h / m.dot(na).max(MIN_MITER_COS))
-            })
-            .collect();
-        moves.push(by);
-    }
+    let ink_left: Vec<bool> = loaded
+        .rings
+        .iter()
+        .zip(&samples)
+        .map(|(ring, parts)| ring.as_ref().is_some_and(|ring| ink_on_left(ring, parts, &loaded, &mut budget, cost)))
+        .collect();
     // Side tests cut short by the caller's budget, not this call's own, use it all up.
     *work = if budget < cost.saturating_mul(2) && side_start == *work { 0 } else { work.saturating_sub(side_start.saturating_sub(budget)) };
-    let offset = apply_moves(contours, &loaded.rings, &moves, 0.0);
 
     let extents = if o.counters == CounterMode::Retain { vertical_stems(joined.as_deref().unwrap_or(all), work)? } else { Vec::new() };
-    // Stem `i` moves right by `amount * i`; the counters between stems stretch to match.
-    let mut spread: Vec<(f64, f64)> = Vec::with_capacity(extents.len() * 2);
-    for (i, (l, r)) in extents.iter().enumerate() {
-        let d = o.amount * i as f64;
-        spread.push((*l, d));
-        spread.push((*r, d));
-    }
-    let width_change = o.amount * extents.len().saturating_sub(1) as f64;
+    let gain = Vec2::new(o.amount, o.level) / 2.0;
+    let inside = |c: usize, j: usize| covered.contains(&(c, j));
+    let Some(mut weigh) = Weigh::new(&loaded.rings, &around.rings, &ink_left, inside, gain, work) else { return Ok(as_it_is(0.0)) };
     let (s, bottom, top) = (o.serif_height.min((o.top - o.bottom) / 2.0), o.bottom, o.top);
-    let vertical = |y: f64| -> f64 {
-        if o.method != WeightMethod::Lcg {
-            return 0.0;
+    for share in SHARES {
+        // Stem `i` moves right by the amount times `i`; the counters between stems stretch to match. Beyond the first and
+        // the last stem the slope is 1: everything there moves with that stem.
+        let by = o.amount * share;
+        let spread = extents.iter().enumerate().flat_map(|(i, (l, r))| [*l, *r].map(|x| (x, x + by * i as f64)));
+        let points: Vec<(f64, f64)> = spread.collect();
+        let map = if points.is_empty() { PositionMap::Stay } else { PositionMap::Columns { points, slope: 1.0, slant: 0.0 } };
+        let across = |x: f64| map.apply(Point::new(x, 0.0)).x - x;
+        let h = gain.y * share;
+        let up = |y: f64| -> f64 {
+            if o.method != WeightMethod::Lcg {
+                return 0.0;
+            }
+            let (lo, hi) = (bottom + s, top - s);
+            if y <= lo {
+                h
+            } else if y >= hi {
+                -h
+            } else {
+                h - 2.0 * h * (y - lo) / (hi - lo)
+            }
+        };
+        let places = weigh.places(share, &Shift { across: &across, up: &up }, o.grid);
+        let one = |((contour, ring), to): ((&Contour, &Option<Ring>), &Vec<Point>)| match ring {
+            Some(ring) => weight::written(contour, ring, to, &weight::follow(ring, to, o.grid)),
+            // An open path has no inside: it only goes along with the stems.
+            None => {
+                let mut contour = contour.clone();
+                for node in &mut contour.nodes {
+                    let more = across(node.point.x);
+                    if more != 0.0 {
+                        node.point = round_to_grid(node.point + Vec2::new(more, 0.0), o.grid);
+                    }
+                }
+                contour
+            }
+        };
+        let out: Vec<Contour> = contours.iter().zip(&loaded.rings).zip(&places).map(one).collect();
+        if !weight::flaws(contours, &out, o.em.max(1.0), work)?.is_empty() {
+            continue;
         }
-        let (lo, hi) = (bottom + s, top - s);
-        if y <= lo {
-            h
-        } else if y >= hi {
-            -h
-        } else {
-            h - 2.0 * h * (y - lo) / (hi - lo)
+        let width_change = by * extents.len().saturating_sub(1) as f64;
+        if o.cleanup {
+            let cleaned = remove_overlap(&out, OverlapOptions { grid: o.grid.max(0.0), open_paths: OpenPaths::Keep })?;
+            return Ok(Reshaped { contours: cleaned, width_change, rebuilt: true, map, share });
         }
-    };
-    let spread_map: Vec<(f64, f64)> = spread.iter().map(|&(x, d)| (x, x + d)).collect();
-    // Beyond the first and last stems the slope is 1: everything there moves with that stem.
-    let horizontal = |x: f64| -> f64 { if spread_map.is_empty() { 0.0 } else { piecewise(&spread_map, 1.0, x) - x } };
-    let map = if spread_map.is_empty() { PositionMap::Stay } else { PositionMap::Columns { points: spread_map.clone(), slope: 1.0, slant: 0.0 } };
-    let mut out = offset;
-    for (moved, original) in out.iter_mut().zip(contours) {
-        for (node, before) in moved.nodes.iter_mut().zip(&original.nodes) {
-            let p = node.point + Vec2::new(horizontal(before.point.x), vertical(before.point.y));
-            node.point = round_to_grid(p, o.grid);
-        }
+        return Ok(Reshaped { contours: out, width_change, rebuilt: false, map, share });
     }
-    if o.cleanup {
-        let cleaned = remove_overlap(&out, OverlapOptions { grid: o.grid.max(0.0), open_paths: OpenPaths::Keep })?;
-        return Ok(Reshaped { contours: cleaned, width_change, rebuilt: true, map });
-    }
-    Ok(Reshaped { contours: out, width_change, rebuilt: false, map })
+    Ok(as_it_is(0.0))
 }
 
 /// The segments (contour, ring node they end at) with ink on both sides all along: they lie inside the shape.
@@ -762,7 +772,7 @@ pub fn condense_extend_within(
         bounds = Some(bounds.map_or(b, |r| r.union(b)));
     }
     let Some(bounds) = bounds else {
-        return Ok(Reshaped { contours: contours.to_vec(), width_change: 0.0, rebuilt: false, map: PositionMap::Stay });
+        return Ok(Reshaped { contours: contours.to_vec(), width_change: 0.0, rebuilt: false, map: PositionMap::Stay, share: 1.0 });
     };
     let (xmin, xmax) = (bounds.x0, bounds.x1);
     let joined = stems::join(&upright, work);
@@ -785,7 +795,7 @@ pub fn condense_extend_within(
     let new_width = tail + rsb * o.sidebearing_scale + o.sidebearing_add;
     let map = PositionMap::Columns { points, slope: o.counter_scale, slant };
     let out = map_points(contours, o.grid, |p| map.apply(p));
-    Ok(Reshaped { contours: out, width_change: new_width - o.width, rebuilt: false, map })
+    Ok(Reshaped { contours: out, width_change: new_width - o.width, rebuilt: false, map, share: 1.0 })
 }
 
 // ── Change x-Height ─────────────────────────────────────────────────────────────────────────────
@@ -942,9 +952,12 @@ mod tests {
                 assert!(same(&one.contours, &joined(&several.contours)), "{deep} {offset}: {:?}", several.contours);
             }
         }
-        for amount in [20.0, -36.0] {
+        // A bar that ends at the edge of a stem goes on with it when the stem gets thinner.
+        for (amount, deep) in [(20.0, 20.0), (-36.0, 20.0), (-36.0, 0.0), (-36.0, 75.0)] {
             let o = ChangeWeight {
                 amount,
+                level: amount,
+                em: 1000.0,
                 method: WeightMethod::Lcg,
                 bottom: 0.0,
                 top: 700.0,
@@ -953,10 +966,10 @@ mod tests {
                 cleanup: false,
                 grid: 0.0,
             };
-            let (one, several) = (change_weight(&h(), &o).unwrap(), change_weight(&h_of_three(20.0), &o).unwrap());
+            let (one, several) = (change_weight(&h(), &o).unwrap(), change_weight(&h_of_three(deep), &o).unwrap());
             assert_eq!(one.width_change, several.width_change);
-            assert_eq!(joined(&several.contours).len(), 1, "{amount}: it stays in one piece: {:?}", several.contours);
-            assert_eq!(widths(&several.contours, StemDirection::Vertical), vec![80.0 + amount; 2], "{amount}");
+            assert_eq!(joined(&several.contours).len(), 1, "{amount} {deep}: it stays in one piece: {:?}", several.contours);
+            assert_eq!(widths(&several.contours, StemDirection::Vertical), vec![80.0 + amount; 2], "{amount} {deep}");
         }
     }
 
@@ -964,6 +977,8 @@ mod tests {
     fn change_weight_lcg_keeps_the_zones_and_retain_keeps_the_counter() {
         let o = ChangeWeight {
             amount: 20.0,
+            level: 20.0,
+            em: 1000.0,
             method: WeightMethod::Lcg,
             bottom: 0.0,
             top: 700.0,
@@ -990,6 +1005,33 @@ mod tests {
 
         assert!(change_weight(&h(), &ChangeWeight { top: 0.0, ..o.clone() }).is_err());
         assert!(change_weight(&h(), &ChangeWeight { amount: f64::NAN, ..o }).is_err());
+    }
+
+    #[test]
+    fn a_small_counter_stays_open_and_a_sharp_corner_does_not_shoot_out() {
+        let o = ChangeWeight {
+            amount: 60.0,
+            level: 60.0,
+            em: 1000.0,
+            method: WeightMethod::Cjk,
+            bottom: 0.0,
+            top: 0.0,
+            serif_height: 0.0,
+            counters: CounterMode::Squish,
+            cleanup: false,
+            grid: 1.0,
+        };
+        // A counter 40 units wide, of which each side may take three tenths.
+        let ring = vec![crate::fixtures::rect(0.0, 0.0, 200.0, 500.0), crate::fixtures::rect(80.0, 80.0, 120.0, 420.0).reversed().unwrap()];
+        let out = change_weight(&ring, &o).unwrap();
+        let xs = |c: &Contour| c.nodes.iter().map(|n| n.point.x).fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+        assert_eq!((xs(&out.contours[0]), xs(&out.contours[1]), out.share), ((-30.0, 230.0), (92.0, 108.0), 1.0));
+
+        let node = |x: f64, y: f64| crate::Node::new(Point::new(x, y), crate::NodeKind::Line);
+        let spike = Contour::new(true, vec![node(0.0, 0.0), node(20.0, 0.0), node(10.0, 600.0)]);
+        let out = change_weight(&[spike], &o).unwrap();
+        let top = out.contours[0].nodes[2].point;
+        assert!(top.y > 600.0 && top.y <= 661.0, "at most twice as far as its edges: {top:?}");
     }
 
     #[test]

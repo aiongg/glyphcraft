@@ -114,6 +114,8 @@ craft::ui::words! {
         empty: "glyphcraftGlyphs.empty" = "Empty";
         /// Letters with a side that no longer agrees with what it follows, and the button for them.
         stale: "glyphcraftGlyphs.stale" = "Out of step";
+        /// Letters whose masters don't match: some styles can't be calculated.
+        unmatched: "glyphcraftGlyphs.unmatched" = "Styles unavailable";
         set_right: "glyphcraftGlyphs.setRight" = "Update {count} Glyphs";
         set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
@@ -889,6 +891,7 @@ impl Glyphs {
             Set::Off => words.off.as_str().to_string(),
             Set::Empty => words.empty.as_str().to_string(),
             Set::Stale => words.stale.as_str().to_string(),
+            Set::Unmatched => words.unmatched.as_str().to_string(),
             Set::Language(key) => self.known.covers.iter().find(|c| c.key == *key).map_or_else(|| key.clone(), |c| c.name.clone()),
             Set::Ready(id) => self.known.sets_have.iter().find(|one| one.id == *id).map_or_else(|| id.clone(), |one| one.name.clone()),
             Set::Own(path) => self.known.own.iter().find(|o| o.path == *path).map(|o| o.name.clone()).unwrap_or_default(),
@@ -1110,6 +1113,9 @@ impl Place for Glyphs {
         let rests = !ui.input(|i| i.pointer.any_down());
         if rests {
             self.known.check_links(cx);
+            if self.known.check_masters(cx) {
+                ui.ctx().request_repaint();
+            }
         }
         if self.known.own_is_old(cx) || (rests && self.known.own_is_stale(cx)) {
             self.known.read_own(cx);
@@ -1133,10 +1139,10 @@ impl Place for Glyphs {
         }
         self.dialogs(ui, cx, &words);
         let style = self.style();
-        let stale = Rc::clone(&self.known.stale);
+        let (stale, unmatched) = (Rc::clone(&self.known.stale), Rc::clone(&self.known.unmatched));
         // The line about what Enter adds stands under the last letters, or under what one sees of a long list.
         self.enter_adds = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
-        let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale };
+        let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
         let whole = ui.available_rect_before_wrap();
         let foot = if self.enter_adds.is_some() { ADDS } else { 0.0 };
         let paper = whole.with_max_y((whole.bottom() - foot).max(whole.top()));

@@ -23,6 +23,7 @@ use super::menu::parts_of;
 use super::pane::{DIRECTIONS, KindOf};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
+use crate::places::edit::missing;
 use crate::places::kit::{self, Icon, icon, number, press, say};
 use crate::places::properties::p02_glyph::{facts::Taken, hex, shown_codes};
 use crate::places::shared::cell::{Cell, pale, stand, stands};
@@ -233,6 +234,8 @@ pub struct Extra<'a> {
     pub kinds: &'a LetterWords,
     /// The letters with a side that no longer agrees with what it follows.
     pub stale: &'a HashSet<Arc<str>>,
+    /// The letters whose masters don't match.
+    pub unmatched: &'a HashSet<Arc<str>>,
 }
 
 /// The state of the table.
@@ -563,6 +566,14 @@ impl Table {
                         let side = size::icon();
                         let at = Rect::from_center_size(pos2(cell.right() - side, cell.center().y), vec2(side, side));
                         icon::paint(ui.painter(), at, Icon::Chain, side, look.warn);
+                        rest.max.x = at.left();
+                    }
+                    if extra.unmatched.contains(item.name()) {
+                        let side = size::icon();
+                        let at = Rect::from_center_size(pos2(rest.right() - side, cell.center().y), vec2(side, side));
+                        icon::paint(ui.painter(), at, Icon::Warning, side, look.warn);
+                        let sign = ui.interact(at, ui.scope_id().with(("unmatched", i)), Sense::hover());
+                        let _ = missing::tell(ui, sign, &cx.view.doc.font, item.name());
                         rest.max.x = at.left();
                     }
                     write_in(ui, rest, &shown, font(size::TEXT), look.text, false);
