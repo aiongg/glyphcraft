@@ -6,6 +6,12 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 
 ## State of the tree
 
+- **Packaging (REL.1): prepared, no release made.** `packaging/` has scripts for macOS, Windows, Linux, Flatpak and
+  FreeBSD, and `docs/releasing.md` says how they are used, what was tried and what needs which platform. The Linux x86_64 packages
+  were built, installed and started; the others have not been built. `.github/workflows/release.yml` makes drafts only, does
+  nothing outside `storytold` and has never run. The version is
+  0.1.0-alpha.1. The window's id is `ai.storyteller.glyphcraft`, files opened from the Finder reach the app, and a release
+  build for Windows opens no console window; the last two are not tried on their platforms.
 - **UI.20 (the new window): built, behind `--new-window` and the setting `appearance.newWindow`.** The window with panels stays
   the default until the owner has worked with the new one.
   - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the
@@ -316,7 +322,7 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     with one entry replaced by a draft (at most `MAX_DRAFT_BYTES`, 1 MB), code only, and changes nothing;
     `check_font` runs it without a session. `feature_state::compile_ahead` builds the preview fonts and keeps them under
     the compile's hash.
-  - Window: the code editor sends `ViewMsg::FeatureDraft` while the shown text differs from the stored code and
+  - Window: the code editor sends `ViewMsg::FeatureDraft` while the shown text differs from the one it is bound to, and
     underlines the check of exactly that text (`EntryPane::check`), or the last compile's diagnostics while it is
     current (`EntryPane::compiled`). `shell/feature_work.rs` runs the check 0.5 s after the last change through the
     host's jobs (a thread on the desktop, inline on the web and in tests), one at a time, dropping stale answers;

@@ -42,7 +42,7 @@ use glyphcraft_render::color::artwork::{self, Drawable, Item, Leaf, Pattern, Sou
 use glyphcraft_render::color::artwork_svg;
 use serde_json::{Map, Value, json};
 
-use super::compile::{self, Container, Dest, Pick, Report, Request, Sink};
+use super::compile::{self, Container, Dest, FontSource, Pick, Report, Request, Sink};
 use super::export_check::{self, Build};
 use super::*;
 use crate::EngineError;
@@ -743,12 +743,12 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
                 let doc = docs.get(i).ok_or(EngineError::NoDocument)?;
                 let doc_jobs = jobs.get(k).ok_or(EngineError::NoDocument)?;
                 let mut report = Report { skipped: dropped.get(k).cloned().unwrap_or_default(), ..Report::default() };
-                compile::build(&doc.font, &doc.title, doc.path.as_deref(), s.glyph_data_of(doc)?, doc_jobs, &req, &mut sink, &mut report).map_err(
-                    |e| match export_check::subject(s, doc, Build::Static { jobs: doc_jobs, req: &req }) {
+                compile::build(&doc.font, FontSource::of(doc), s.glyph_data_of(doc)?, doc_jobs, &req, &mut sink, &mut report).map_err(|e| {
+                    match export_check::subject(s, doc, Build::Static { jobs: doc_jobs, req: &req }) {
                         Ok(subject) => export_check::refusal(&[subject], Some(e)),
                         Err(_) => e,
-                    },
-                )?;
+                    }
+                })?;
                 for file in report.fonts.iter().flat_map(|f| f.files.iter()) {
                     let Some(path) = &file.path else { continue };
                     let key = path.to_string_lossy().to_lowercase();

@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  GlyphCraft MSI (WiX Toolset v5: `dotnet tool install -g wix`). Built by package.ps1:
+
+    wix build glyphcraft.wxs installer-ui.wxs -arch x64 -d Version=1.2.3 -d BinDir=... -d IconPath=... -d Repo=owner/name -o out.msi
+
+  Per-machine install into Program Files of the app (glyphcraft.exe) and the command line (glyphcraft-cli.exe), a Start
+  Menu shortcut, a desktop shortcut (on by default, optional, and an update keeps it only if it is still there), App
+  Paths entries and file types.
+
+  File types: .glyphcraft and .glyphcraftproject open with GlyphCraft. Every other font format is only offered under
+  "Open with": the installer never writes the default value of an extension another app may own.
+
+  Uninstalling removes what the installer wrote. Settings (%APPDATA%\GlyphCraft) and fonts stay.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="GlyphCraft"
+      Manufacturer="Learning Machines LLC"
+      Version="$(var.Version)"
+      UpgradeCode="90A67F0C-DCA3-4976-87C6-ADD8B9FA36C2"
+      Scope="perMachine"
+      Compressed="yes"
+      Language="1033">
+    <SummaryInformation Description="GlyphCraft font editor" Manufacturer="Learning Machines LLC" />
+    <!-- HKLM registrations must never point into a per-user installation. Allow removal
+         of an existing installation even if an older MSI let it install per-user. -->
+    <Launch Condition="ALLUSERS = 1 OR (Installed AND REMOVE = &quot;ALL&quot;)"
+        Message="GlyphCraft must be installed for all users. Run setup with administrator privileges and ALLUSERS=1; per-user installation is not supported." />
+    <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
+         (MSI versions are numeric, so 1.2.3-rc.1 and 1.2.3-rc.2 are both 1.2.3). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+        DowngradeErrorMessage="A newer version of GlyphCraft is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Windows Installer requires an Icon id ending in .ico or .exe, or advertised shortcuts and
+         Add/Remove Programs show a blank icon. -->
+    <Icon Id="GlyphcraftIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="GlyphcraftIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/$(var.Repo)" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/$(var.Repo)/releases" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/$(var.Repo)/issues" />
+    <!-- Desktop shortcut: on by default for a first install, a checkbox in the full-UI
+         welcome dialog, and INSTALLDESKTOPSHORTCUT=0 on the msiexec command line for unattended
+         installs. Secure, so the choice made in the (unelevated) UI reaches the elevated install.
+         An update keeps the shortcut only if it is still on the desktop: the launcher
+         updates with /passive and no properties, so deleting the shortcut is the only way its
+         users can say no. A value given on the command line wins. -->
+    <Property Id="INSTALLDESKTOPSHORTCUT" Secure="yes" />
+    <Property Id="EXISTINGDESKTOPSHORTCUT">
+      <DirectorySearch Id="DesktopSearch" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Name="GlyphCraft.lnk" />
+      </DirectorySearch>
+    </Property>
+    <SetProperty Id="INSTALLDESKTOPSHORTCUT" Value="1" After="AppSearch" Sequence="first"
+        Condition="NOT INSTALLDESKTOPSHORTCUT AND (NOT WIX_UPGRADE_DETECTED OR EXISTINGDESKTOPSHORTCUT)" />
+    <UIRef Id="GlyphcraftInstallerUI" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="GlyphCraft" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Main" Title="GlyphCraft" Level="1">
+      <ComponentGroupRef Id="GlyphcraftFiles" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="GlyphcraftFiles" Directory="INSTALLFOLDER">
+      <Component Id="GlyphcraftApp" Guid="B987CCC0-B323-4FF4-8AFD-BAC3BC26390D">
+        <File Id="GlyphcraftExe" Source="$(var.BinDir)\glyphcraft.exe" KeyPath="yes" />
+        <!-- App Paths lets Win+R and the shell start glyphcraft.exe by name. -->
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\glyphcraft.exe" Value="[#GlyphcraftExe]" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\glyphcraft.exe" Name="FriendlyAppName" Value="GlyphCraft" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\glyphcraft.exe\shell\open\command" Value="&quot;[#GlyphcraftExe]&quot; &quot;%1&quot;" Type="string" />
+      </Component>
+
+      <Component Id="GlyphcraftCli" Guid="E1849541-2EDF-48C7-A5E3-2926C66B59B1">
+        <File Id="GlyphcraftCliExe" Source="$(var.BinDir)\glyphcraft-cli.exe" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\glyphcraft-cli.exe" Value="[#GlyphcraftCliExe]" Type="string" />
+      </Component>
+
+      <!-- GlyphCraft's own file types. -->
+      <Component Id="GlyphcraftFileTypes" Guid="0265DD24-2E71-49A6-9E2B-616D2CE90462">
+        <RegistryValue Root="HKLM" Key="Software\GlyphCraft\FileTypes" Name="Own" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\GlyphCraft.Document" Value="GlyphCraft Document" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\GlyphCraft.Document\DefaultIcon" Value="[#GlyphcraftExe],0" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\GlyphCraft.Document\shell\open\command" Value="&quot;[#GlyphcraftExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.glyphcraft" Value="GlyphCraft.Document" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.glyphcraft" Name="Content Type" Value="application/x-glyphcraft" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\GlyphCraft.Project" Value="GlyphCraft Project" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\GlyphCraft.Project\DefaultIcon" Value="[#GlyphcraftExe],0" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\GlyphCraft.Project\shell\open\command" Value="&quot;[#GlyphcraftExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.glyphcraftproject" Value="GlyphCraft.Project" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.glyphcraftproject" Name="Content Type" Value="application/x-glyphcraft-project" Type="string" />
+      </Component>
+
+      <!-- Formats GlyphCraft shares with other apps: "Open with" only. A value in OpenWithProgids adds a choice and
+           leaves the default app alone. -->
+      <Component Id="GlyphcraftOpenWith" Guid="40FA8250-1EF9-466C-8775-DDC62C1368ED">
+        <RegistryValue Root="HKLM" Key="Software\GlyphCraft\FileTypes" Name="OpenWith" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\GlyphCraft.Font" Value="Font" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\GlyphCraft.Font\shell\open\command" Value="&quot;[#GlyphcraftExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.glyphs\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.ufoz\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.designspace\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.sfd\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.otf\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.ttf\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.ttc\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.otc\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.woff\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.woff2\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.pfb\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.pfa\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.bdf\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.pcf\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.dfont\OpenWithProgids" Name="GlyphCraft.Font" Value="" Type="string" />
+      </Component>
+
+      <!-- Shortcuts are plain links to glyphcraft.exe, not advertised MSI shortcuts: advertised
+           ones point at a Windows Installer descriptor rather than the program. Each has its own
+           component with an HKLM key path, so Windows Installer removes it on uninstall; in this
+           per-machine package both folders are the all-users ones. -->
+      <Component Id="GlyphcraftStartMenuShortcut" Directory="ProgramMenuFolder" Guid="539DB788-9FF9-442A-912C-7E2D378C27B8">
+        <Shortcut Id="StartMenuShortcut" Name="GlyphCraft" Description="GlyphCraft font editor"
+            Target="[#GlyphcraftExe]" WorkingDirectory="INSTALLFOLDER" Icon="GlyphcraftIcon.ico" IconIndex="0" />
+        <RegistryValue Root="HKLM" Key="Software\GlyphCraft\Shortcuts" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <Component Id="GlyphcraftDesktopShortcut" Directory="DesktopFolder" Guid="A9C604E0-9818-4D93-BF96-604FD704FD3F"
+          Condition="INSTALLDESKTOPSHORTCUT = 1">
+        <Shortcut Id="DesktopShortcut" Name="GlyphCraft" Description="GlyphCraft font editor"
+            Target="[#GlyphcraftExe]" WorkingDirectory="INSTALLFOLDER" Icon="GlyphcraftIcon.ico" IconIndex="0" />
+        <RegistryValue Root="HKLM" Key="Software\GlyphCraft\Shortcuts" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <!-- The licences travel with the programs. -->
+      <Component Id="GlyphcraftMitLicense">
+        <File Id="GlyphcraftMitLicenseFile" Source="$(var.BinDir)\LICENSE-MIT" KeyPath="yes" />
+      </Component>
+      <Component Id="GlyphcraftApacheLicense">
+        <File Id="GlyphcraftApacheLicenseFile" Source="$(var.BinDir)\LICENSE-APACHE" KeyPath="yes" />
+      </Component>
+      <Component Id="GlyphcraftW3cLicense">
+        <File Id="GlyphcraftW3cLicenseFile" Source="$(var.BinDir)\LICENSE-W3C.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="GlyphcraftThirdPartyLicenses">
+        <File Id="GlyphcraftThirdPartyLicensesFile" Source="$(var.BinDir)\THIRD-PARTY-LICENSES.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="GlyphcraftNotice">
+        <File Id="GlyphcraftNoticeFile" Source="$(var.BinDir)\NOTICE" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>
