@@ -12,7 +12,9 @@
 //!   categories, scripts and code points, and the existing entries) and returns the entries it
 //!   would write ([`AutoEntry`]), each with code of at most [`MAX_GENERATED_BYTES`]. It never
 //!   reads the font directly, so the same generator serves Update and each export target. The
-//!   Languagesystems prefix alone also asks which scripts the font's kerning reaches ([`kerned`]).
+//!   Languagesystems prefix alone also asks which scripts the font's kerning reaches ([`kerned`]),
+//!   and the figure sets whether the figures without a suffix are drawn like another set
+//!   ([`likeness`]).
 //! - Each generator module has a `generators()` function listing its generators;
 //!   [`generators`] joins them. Package agents fill their own module and leave this file alone.
 //! - [`update`] applies the merge rules: manual entries kept; automatic entries replaced; new
@@ -30,12 +32,13 @@ mod joining;
 mod kerned;
 mod langsys;
 mod ligatures;
+mod likeness;
 mod locl;
 mod script_names;
 mod suffix;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Glyph, Snippet, glyph_props};
@@ -44,6 +47,7 @@ use crate::FeatureError;
 use crate::lower::{TopLevel, top_level};
 use crate::source_map::{EntryKind, EntryRef};
 
+pub use aalt::listed_feature;
 pub use ccmp::{LacksForm, SoftDottedLetter, is_soft_dotted, soft_dotted_letters};
 pub use joining::{POSITIONAL_SUFFIXES, positional_forms};
 pub use locl::locl_languages;
@@ -192,6 +196,10 @@ pub struct AutoContext {
     unwritable_gpos_tags: Vec<String>,
     /// The font, when it has kerning: the kerning decides language systems.
     source: Option<Arc<kerned::Source>>,
+    /// The font the glyphs are of, for what only their drawings say ([`likeness`]).
+    font: Option<Font>,
+    /// The style the figures without a suffix are drawn in, once it was asked for ([`figures`]).
+    plain_figures: OnceLock<Option<figures::Style>>,
 }
 
 /// The exporting glyphs of `font`, or those of `glyphs` it has, each once.
@@ -222,7 +230,17 @@ impl AutoContext {
         glyphs.retain(|g| is_writable(&g.name));
         let unwritable = first.map(|name| (name, given.saturating_sub(glyphs.len())));
         let index = glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
-        Ok(Self { glyphs, index, existing, shapes: HashMap::new(), unwritable, unwritable_gpos_tags, source: None })
+        Ok(Self {
+            glyphs,
+            index,
+            existing,
+            shapes: HashMap::new(),
+            unwritable,
+            unwritable_gpos_tags,
+            source: None,
+            font: None,
+            plain_figures: OnceLock::new(),
+        })
     }
 
     /// The context with these production names, widths and anchors; shapes of glyphs it lacks
@@ -279,8 +297,9 @@ impl AutoContext {
             });
         }
         let mut cx = Self::new(out, font.features.clone())?.with_shapes(shapes);
+        // The parts of a font are shared, so a clone is a handful of pointers.
+        cx.font = Some(font.clone());
         if !font.kerning.ltr.is_empty() || !font.kerning.rtl.is_empty() {
-            // The parts of a font are shared, so the clone is a handful of pointers.
             cx.source = Some(Arc::new(kerned::Source { font: font.clone(), data: data.clone(), glyphs: glyphs.map(<[String]>::to_vec) }));
         }
         Ok(cx)

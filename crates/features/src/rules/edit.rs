@@ -8,7 +8,8 @@
 //! general rule that comes first takes the letter away from a rule that needs it. Within one block:
 //! exceptions, rules beside certain letters, ligatures, then several for one, one for one, choices;
 //! of two alike the one with more letters first, and else in the order they were made. A block that
-//! stands right for the new rule takes it in; else it gets a block of its own.
+//! stands right for the new rule takes it in; else it gets a block of its own. What an exception needs
+//! beyond that to hold is written by [`super::holds`], once the rule stands in the code.
 //!
 //! **Lookup flags.** The rules a block holds are made without flags: where flags are in force, the
 //! block ends them with `lookupflag 0;` and puts them back at its end.
@@ -154,7 +155,8 @@ fn as_rule(statement: &str) -> Option<Rule> {
 fn rank(rule: &Rule) -> (u8, Reverse<usize>) {
     let p = &rule.pattern;
     let letters = p.before.len().saturating_add(p.input.len()).saturating_add(p.after.len());
-    match rule.kind {
+    // A replacement that is marked only to keep to an exception stands where it would without the marks.
+    match super::holds::marked(rule).unwrap_or(rule.kind) {
         RuleKind::Exception => (0, Reverse(letters)),
         RuleKind::Contextual => (1, Reverse(letters)),
         RuleKind::Ligature => (2, Reverse(letters)),
@@ -383,7 +385,7 @@ fn add_section(code: &str, rules: &EntryRules, script: Option<&str>, language: O
 
 /// Puts a rule beside another one, in the block of `maker` when that rule stands in one, and never
 /// into the block of someone else.
-fn put_beside(code: &str, rules: &EntryRules, beside: Beside, statement: &str, maker: Option<&str>) -> Result<Edited, String> {
+pub(super) fn put_beside(code: &str, rules: &EntryRules, beside: Beside, statement: &str, maker: Option<&str>) -> Result<Edited, String> {
     let (index, over) = match beside {
         Beside::Above(index) => (index, true),
         Beside::Below(index) => (index, false),

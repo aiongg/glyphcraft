@@ -26,6 +26,7 @@ mod autohint_tt;
 mod autohint_tt_font;
 mod availability;
 mod axes;
+mod axis_ends;
 mod axis_refs;
 pub mod background;
 pub mod bitmap_edit;
