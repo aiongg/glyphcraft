@@ -9,6 +9,7 @@
 //! |---|---|---|
 //! | `Settled` | what was worked out on the layer in hand, at the same nodes | Add Node, Delete |
 //! | `Repeated` | the same command, worked out on their own drawing | Decompose, Flip, Union |
+//! | `Together` | one result, worked out for all of them at once | Convert to Quadratic, Correct Path Direction |
 //! | `Twin` | what the command for all masters makes, which keeps them alike | Expand Outline |
 //! | `Free` | the same, whatever is drawn there | Set Default Anchors |
 //! | `Replaced` | a drawing made anew, whatever was there | Create Composite |
@@ -18,7 +19,11 @@
 //! - A layer that is built differently before the step is left alone and listed in `skipped`, with the reason. A step that
 //!   names nodes, paths or components needs the same lists; one on the whole drawing may meet a path whose list begins
 //!   at another node.
-//! - A layer that cannot take the step is left alone too, and the others get it.
+//! - A layer that cannot take the step is left alone too, listed with `why: "refused"`, and the others get it.
+//! - Nodes, paths and components are the same by their place in the list. An anchor is found by its name, a corner, cap or
+//!   segment component or brush by its kind and the nodes it sits on ([`super::attachment_match`]). A layer that has
+//!   the anchor already which a step adds, or lacks the one it removes, is as it should be and is not listed.
+//! - A glyph the step leaves alone on the layer in hand, such as a locked one, is left alone everywhere.
 //! - Deleting all there is empties the layer in hand only: whoever does that draws this one weight anew.
 //! - `apart` lists the layers that were built the same before the batch and are not after it, `replaced` those that were
 //!   built differently and whose drawing was made anew.
@@ -30,6 +35,7 @@ use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Map, Value, json};
 
+use super::attachment_match::{attached, names_attached, on_other};
 use super::node::{Differs, TOGETHER, differs};
 use super::widths::new_layer_width;
 use crate::{EngineError, Result, Session};
@@ -43,6 +49,8 @@ pub enum Goes {
     /// By this command, which takes `matchLayers` or ends in "InAllMasters".
     Settled(&'static str),
     Repeated,
+    /// By this command on all of them at once, the layer in hand first in `layers`.
+    Together,
     /// By this command, when every master takes part; else as `Repeated`.
     Twin(&'static str),
     Free,
@@ -98,8 +106,6 @@ const REPEATED: &[&str] = &[
     "path.addInflections",
     "path.collapsePoints",
     "path.convertToCubic",
-    "path.convertToQuadratic",
-    "path.correctPathDirection",
     "path.detectComponent",
     "path.eraseOpenCorners",
     "path.findIntersections",
@@ -110,6 +116,7 @@ const REPEATED: &[&str] = &[
     "path.makeInkTrap",
     "path.removeOverlap",
     "path.replaceWithCorner",
+    "path.setCorner",
     "path.setNodes",
     "path.simplify",
     "path.tidyUpPaths",
@@ -121,6 +128,9 @@ const REPEATED: &[&str] = &[
     "transform.mirrorHorizontal",
     "transform.mirrorVertical",
 ];
+
+/// The commands whose result depends on all the drawings: worked out on each by itself it could differ.
+const AT_ONCE: &[&str] = &["path.convertToQuadratic", "path.correctPathDirection"];
 
 /// Repeat Last Filter.
 pub const REPEAT: &str = "filter.repeatLastFilter";
@@ -152,10 +162,10 @@ const OWN: &[&str] = &["annotations", "guides", "hints", "image", "matchLayers"]
 /// How the command `id`, run with `params`, goes to the other masters; `None` when it does not change how a glyph is built,
 /// or when it reaches every master without being asked.
 pub fn goes(id: &str, params: &Map<String, Value>) -> Option<Goes> {
-    let filled = |key: &str| params.get(key).and_then(Value::as_array).is_some_and(|list| !list.is_empty());
+    let filled = |key: &str| names(params, key);
     let number = |key: &str| params.get(key).and_then(Value::as_f64);
     match id {
-        "edit.delete" if filled("points") || filled("shapes") => Some(Goes::Settled("edit.delete")),
+        "edit.delete" if filled("points") || filled("shapes") || filled("hints") => Some(Goes::Settled("edit.delete")),
         "edit.delete" => filled("anchors").then_some(Goes::Repeated),
         "glyph.createComposite" => Some(Goes::Replaced),
         "path.expandOutline" => Some(Goes::Twin("path.expandOutlineForAllMasters")),
@@ -175,19 +185,38 @@ pub fn goes(id: &str, params: &Map<String, Value>) -> Option<Goes> {
             (angle % QUARTER == 0.0 && angle % 360.0 != 0.0).then_some(Goes::Repeated)
         }
         _ if REPEATED.contains(&id) => Some(Goes::Repeated),
+        _ if AT_ONCE.contains(&id) => Some(Goes::Together),
         _ if FREE.contains(&id) => Some(Goes::Free),
         _ => SETTLED.iter().find(|(own, _)| *own == id).map(|(_, all)| Goes::Settled(*all)),
     }
 }
 
-/// [`goes`], with Repeat Last Filter as the filter it repeats.
+/// [`goes`] in the font as it is: Repeat Last Filter goes where the filter it repeats went, and deleting PostScript or
+/// TrueType hints, which belong to one layer, stays.
 pub fn goes_now(s: &Session, id: &str, params: &Map<String, Value>) -> Option<Goes> {
     if id != REPEAT {
-        return goes(id, params);
+        let on_hints = || {
+            let font = s.font().ok()?;
+            let place = Place::of(font, params)?;
+            let layer = layer_of(font.glyph(place.glyphs.first()?)?, &place.layer)?;
+            let hints = params.get("hints")?.as_array()?.iter().filter_map(|i| usize::try_from(i.as_u64()?).ok()).collect();
+            Some(!attached(&layer.info.hints, &hints).is_empty())
+        };
+        let only_hints = id == "edit.delete" && !["points", "shapes", "anchors"].iter().any(|key| names(params, key));
+        return goes(id, params).filter(|_| !only_hints || on_hints() == Some(true));
     }
     let (last, given) = super::filter::last_filter(s)?;
+    let given = given.as_object()?;
+    if given.get("matchLayers") == Some(&Value::Bool(false)) {
+        return None;
+    }
     // A filter that is run by its name says neither that it builds nor that it doesn't: the check afterwards does.
-    goes(&last, given.as_object()?).filter(|goes| *goes == Goes::Repeated)
+    goes(&last, given).filter(|goes| *goes == Goes::Repeated)
+}
+
+/// Whether the list `key` of `params` names something.
+fn names(params: &Map<String, Value>, key: &str) -> bool {
+    params.get(key).and_then(Value::as_array).is_some_and(|list| !list.is_empty())
 }
 
 /// The other layers of `glyph` that blend with `layer`; none for one that is no source of the glyph, such as a kept
@@ -218,10 +247,10 @@ struct Place {
 }
 
 impl Place {
-    /// `None` for a step on a background, on several layers, or that says it stays on the layers it names.
+    /// `None` for a step on a background, on several layers, or that says itself which layers it is for.
     fn of(font: &Font, params: &Map<String, Value>) -> Option<Place> {
         let text = |key: &str| params.get(key).and_then(Value::as_str);
-        if text("side") == Some("background") || params.get("matchLayers") == Some(&Value::Bool(false)) {
+        if text("side") == Some("background") || params.get("matchLayers").is_some_and(|own| *own == Value::Bool(false) || own.is_array()) {
             return None;
         }
         let layer = match (text("layer"), params.get("layers").and_then(Value::as_array).map(Vec::as_slice)) {
@@ -258,7 +287,7 @@ fn empties(layer: &Layer, params: &Map<String, Value>) -> bool {
         shapes.contains(&i)
             || matches!(shape, Shape::Path(path) if path.nodes.iter().enumerate().filter(|(n, node)| node.on_curve() && !points.contains(&(i, *n))).count() < 2)
     };
-    !layer.shapes.is_empty() && layer.shapes.iter().enumerate().all(gone)
+    !(shapes.is_empty() && points.is_empty()) && !layer.shapes.is_empty() && layer.shapes.iter().enumerate().all(gone)
 }
 
 /// The layers of `glyph` that were built as its layer `layer` is in `before`, and are not in `after`.
@@ -319,6 +348,7 @@ impl EveryMaster {
         match goes {
             Goes::Settled(all) => self.settled(s, &font, (id, all), alone, &place),
             Goes::Repeated => self.repeated(s, &font, id, alone, &place, Some(names_parts(map))),
+            Goes::Together => self.together(s, &font, id, alone, &place),
             Goes::Twin(all) => self.twin(s, &font, (id, all), alone, &place),
             Goes::Free => self.repeated(s, &font, id, alone, &place, None),
             Goes::Replaced => self.replaced(s, &font, id, alone, &place),
@@ -369,8 +399,9 @@ impl EveryMaster {
         }
         if own.info.attrs.axis_rules.is_empty() {
             for master in font.masters.iter().filter(|m| layer_of(glyph, &m.id).is_none()) {
-                if own.shapes.is_empty() || lists.is_none() {
-                    out.push(master.id.clone());
+                if own.shapes.is_empty() {
+                    // Nothing is drawn yet: what is built is built in every master. Anchors alone make no drawing.
+                    out.extend(lists.map(|_| master.id.clone()));
                 } else {
                     self.skip(name, &master.id, font.master_label(master), Differs::Empty.word(), Differs::Empty.reason());
                 }
@@ -381,19 +412,53 @@ impl EveryMaster {
 
     /// Notes that the layers `ids` of `glyphs` did not take a step, because of `e`. A cancel ends the batch.
     fn refused(&mut self, font: &Font, glyphs: &[String], ids: &[String], e: EngineError) -> Result<()> {
-        let reason = match e {
-            EngineError::Cancelled => return Err(e),
-            EngineError::BadParams { message, .. } => message,
-            other => other.to_string(),
-        };
+        let reason = said(e)?;
         for name in glyphs {
             for id in ids {
-                let layer = font.glyph(name).and_then(|g| layer_of(g, id));
-                let title = layer.map_or_else(|| id.clone(), |l| layer_title(font, l));
-                self.skip(name, id, &title, "refused", &reason);
+                self.refused_one(font, name, id, &reason);
             }
         }
         Ok(())
+    }
+
+    fn refused_one(&mut self, font: &Font, glyph: &str, id: &str, reason: &str) {
+        let layer = font.glyph(glyph).and_then(|g| layer_of(g, id));
+        let title = layer.map_or_else(|| id.to_string(), |l| layer_title(font, l));
+        self.skip(glyph, id, &title, "refused", reason);
+    }
+
+    /// Notes which of the layers `ids` of `glyphs` took a step that answered `reply`: a command for several leaves out
+    /// those it cannot change and lists them.
+    fn answered(&mut self, font: &Font, glyphs: &[String], ids: &[String], reply: &Value) {
+        let left = left_out(reply);
+        for glyph in glyphs.iter().filter(|glyph| !left.contains_key(&(glyph.as_str(), None))) {
+            for id in ids {
+                match left.get(&(glyph.as_str(), Some(id.as_str()))) {
+                    Some(reason) => self.refused_one(font, glyph, id, reason),
+                    None => self.took(glyph, id),
+                }
+            }
+        }
+    }
+
+    /// The glyphs of `place` that changed on its layer, as `reply` says, by the other layers that take the step too.
+    /// Glyphs that go to the same layers go together, so that a selection of thousands makes a few steps.
+    fn runs(&mut self, font: &Font, place: &Place, lists: Option<bool>, reply: &Value) -> Vec<(Vec<String>, Vec<String>)> {
+        let left = left_out(reply);
+        let changed = |glyph: &str| !left.contains_key(&(glyph, None)) && !left.contains_key(&(glyph, Some(place.layer.as_str())));
+        let mut runs: Vec<(Vec<String>, Vec<String>)> = Vec::new();
+        let mut at: HashMap<Vec<String>, usize> = HashMap::new();
+        for glyph in place.glyphs.iter().filter(|glyph| changed(glyph.as_str())) {
+            let to = self.others(font, glyph, &place.layer, lists);
+            let run = *at.entry(to.clone()).or_insert_with(|| {
+                runs.push((to, Vec::new()));
+                runs.len().saturating_sub(1)
+            });
+            if let Some((_, glyphs)) = runs.get_mut(run) {
+                glyphs.push(glyph.clone());
+            }
+        }
+        runs
     }
 
     fn settled(&mut self, s: &mut Session, font: &Font, (id, all): (&str, &str), alone: Map<String, Value>, place: &Place) -> Result<Value> {
@@ -409,49 +474,38 @@ impl EveryMaster {
         every.insert("matchLayers".into(), json!(TOGETHER));
         match s.execute(all, &Value::Object(every)) {
             Ok(reply) => {
-                for took in reply.get("matched").and_then(Value::as_array).into_iter().flatten() {
-                    if let (Some(glyph), Some(layer)) = (took.get("glyph").and_then(Value::as_str), took.get("layer").and_then(Value::as_str)) {
-                        self.took(glyph, layer);
-                    }
+                let list = |key: &str| reply.get(key).and_then(Value::as_array).into_iter().flatten();
+                let at = |entry: &Value| Some((entry.get("glyph")?.as_str()?.to_string(), entry.get("layer")?.as_str()?.to_string()));
+                for (glyph, layer) in list("matched").filter_map(at) {
+                    self.took(&glyph, &layer);
+                }
+                // Those that are built differently are listed by now.
+                for entry in list("skipped").filter(|entry| entry.get("why").is_some()) {
+                    let Some((glyph, layer)) = at(entry) else { continue };
+                    let reason = entry.get("reason").and_then(Value::as_str).unwrap_or_default();
+                    self.refused_one(font, &glyph, &layer, reason);
                 }
                 Ok(reply)
             }
             Err(e) => {
-                // One master cannot take it, or the command cannot be done at all: then this fails as well.
+                // The command cannot be done with the others in view, or not at all: then this fails as well.
                 let reply = s.execute(id, &Value::Object(alone))?;
-                let ids: Vec<String> = place
-                    .glyphs
-                    .iter()
-                    .filter_map(|name| font.glyph(name))
-                    .flat_map(|g| layer_of(g, &place.layer).into_iter().flat_map(move |own| blends_with(g, own)))
-                    .map(|l| l.id.clone())
-                    .collect::<HashSet<_>>()
-                    .into_iter()
-                    .collect();
-                self.refused(font, &place.glyphs, &ids, e)?;
+                let reason = said(e)?;
+                for name in &place.glyphs {
+                    let Some(glyph) = font.glyph(name) else { continue };
+                    let Some(own) = layer_of(glyph, &place.layer) else { continue };
+                    for other in blends_with(glyph, own) {
+                        self.refused_one(font, name, &other.id, &reason);
+                    }
+                }
                 Ok(reply)
             }
         }
     }
 
     fn repeated(&mut self, s: &mut Session, font: &Font, id: &str, alone: Map<String, Value>, place: &Place, lists: Option<bool>) -> Result<Value> {
-        // Glyphs that go to the same layers go together, so that a selection of thousands makes a few steps.
-        let mut runs: Vec<(Vec<String>, Vec<String>)> = Vec::new();
-        let mut at: HashMap<Vec<String>, usize> = HashMap::new();
-        for glyph in &place.glyphs {
-            let to = self.others(font, glyph, &place.layer, lists);
-            if to.is_empty() {
-                continue;
-            }
-            let run = *at.entry(to.clone()).or_insert_with(|| {
-                runs.push((to, Vec::new()));
-                runs.len().saturating_sub(1)
-            });
-            if let Some((_, glyphs)) = runs.get_mut(run) {
-                glyphs.push(glyph.clone());
-            }
-        }
         let reply = s.execute(id, &Value::Object(alone.clone()))?;
+        let runs = self.runs(font, place, lists, &reply);
         let mut other = alone;
         let named = |map: &Map<String, Value>| ["points", "segments", "shapes", "anchors"].iter().any(|key| map.contains_key(*key));
         let had = named(&other) || OWN.iter().any(|key| other.contains_key(*key));
@@ -462,25 +516,74 @@ impl EveryMaster {
             // Only guides, notes or the picture were named, and they belong to one layer.
             return Ok(reply);
         }
-        for (layers, glyphs) in runs {
+        for (layers, glyphs) in runs.into_iter().filter(|(layers, _)| !layers.is_empty()) {
             self.add_layers(s, &glyphs, &layers)?;
             if other.contains_key("glyphs") {
                 other.insert("glyphs".into(), json!(glyphs));
             }
-            let sets: Vec<Vec<String>> = if other.contains_key("layers") { vec![layers] } else { layers.into_iter().map(|l| vec![l]).collect() };
-            for ids in sets {
-                if other.contains_key("layers") {
-                    other.insert("layers".into(), json!(ids));
-                } else {
-                    other.insert("layer".into(), json!(ids.first()));
+            // One that cannot take the step fails the command for all the layers it names, so only many glyphs go together.
+            if other.contains_key("layers") && glyphs.len() > 1 {
+                other.insert("layers".into(), json!(layers));
+                if let Ok(reply) = s.execute(id, &Value::Object(other.clone())) {
+                    self.answered(font, &glyphs, &layers, &reply);
+                    continue;
                 }
-                match s.execute(id, &Value::Object(other.clone())) {
-                    Ok(_) => glyphs.iter().for_each(|glyph| ids.iter().for_each(|id| self.took(glyph, id))),
+            }
+            for layer in layers {
+                let mut params = other.clone();
+                if let Some(name) = glyphs.first() {
+                    match on_layer(font, name, (place.layer.as_str(), layer.as_str()), id, params, &reply) {
+                        Ok(Some(own)) => params = own,
+                        Ok(None) => continue,
+                        Err(why) => {
+                            self.refused_one(font, name, &layer, &why);
+                            continue;
+                        }
+                    }
+                }
+                if params.contains_key("layers") {
+                    params.insert("layers".into(), json!([layer]));
+                } else {
+                    params.insert("layer".into(), json!(layer));
+                }
+                let ids = [layer];
+                match s.execute(id, &Value::Object(params)) {
+                    Ok(reply) => self.answered(font, &glyphs, &ids, &reply),
                     Err(e) => self.refused(font, &glyphs, &ids, e)?,
                 }
             }
         }
         Ok(reply)
+    }
+
+    fn together(&mut self, s: &mut Session, font: &Font, id: &str, mut alone: Map<String, Value>, place: &Place) -> Result<Value> {
+        for key in ["layer", "side"] {
+            alone.remove(key);
+        }
+        alone.insert("matchLayers".into(), json!(TOGETHER));
+        let mut out: Option<Map<String, Value>> = None;
+        for (others, glyphs) in self.runs(font, place, Some(names_parts(&alone)), &Value::Null) {
+            let there = |id: &String| glyphs.iter().filter_map(|name| font.glyph(name)).all(|g| layer_of(g, id).is_some());
+            let others: Vec<String> = others.into_iter().filter(there).collect();
+            let layers: Vec<&String> = std::iter::once(&place.layer).chain(&others).collect();
+            alone.insert("layers".into(), json!(layers));
+            if alone.contains_key("glyphs") {
+                alone.insert("glyphs".into(), json!(glyphs));
+            }
+            let reply = s.execute(id, &Value::Object(alone.clone()))?;
+            self.answered(font, &glyphs, &others, &reply);
+            match (&mut out, reply) {
+                (Some(out), Value::Object(reply)) => add_up(out, reply),
+                (out, Value::Object(reply)) => *out = Some(reply),
+                _ => {}
+            }
+        }
+        let mut out = out.unwrap_or_default();
+        // The nodes have other numbers now.
+        if let [name] = place.glyphs.as_slice() {
+            out.insert("selection".into(), json!({"glyph": name, "layer": place.layer}));
+        }
+        Ok(Value::Object(out))
     }
 
     fn twin(&mut self, s: &mut Session, font: &Font, (id, all): (&str, &str), alone: Map<String, Value>, place: &Place) -> Result<Value> {
@@ -547,11 +650,10 @@ impl EveryMaster {
         }
         every.insert("allMasters".into(), json!(true));
         let reply = s.execute(id, &Value::Object(every))?;
-        let locked: HashSet<&str> = skipped_names(&reply);
-        for name in place.glyphs.iter().filter(|name| !locked.contains(name.as_str())) {
-            for master in font.masters.iter().filter(|m| m.id != place.layer) {
-                self.took(name, &master.id);
-            }
+        let locked = left_out(&reply);
+        let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).filter(|id| *id != place.layer).collect();
+        self.answered(font, &place.glyphs, &masters, &reply);
+        for name in place.glyphs.iter().filter(|name| !locked.contains_key(&(name.as_str(), None))) {
             let Some(glyph) = font.glyph(name) else { continue };
             let Some(own) = layer_of(glyph, &place.layer) else { continue };
             for other in blends_with(glyph, own).filter(|other| differs(other, own, false).is_some_and(|why| why != Differs::Empty)) {
@@ -570,10 +672,81 @@ impl EveryMaster {
     }
 }
 
-/// The glyphs a reply lists as skipped: names, or entries with `glyph`.
-fn skipped_names(reply: &Value) -> HashSet<&str> {
-    let list = reply.get("skipped").and_then(Value::as_array).into_iter().flatten();
-    list.filter_map(|v| v.as_str().or_else(|| v.get("glyph")?.as_str())).collect()
+/// What a reply lists as skipped, names or entries with `glyph` and perhaps `layer`, with the reason.
+fn left_out(reply: &Value) -> HashMap<(&str, Option<&str>), &str> {
+    fn entry(v: &Value) -> Option<((&str, Option<&str>), &str)> {
+        let text = |key: &str| v.get(key).and_then(Value::as_str);
+        Some(((v.as_str().or_else(|| text("glyph"))?, text("layer")), text("reason").unwrap_or_default()))
+    }
+    reply.get("skipped").and_then(Value::as_array).into_iter().flatten().filter_map(entry).collect()
+}
+
+/// Adds the reply `more` of a step for other glyphs to `out`: lists go on, numbers add up.
+fn add_up(out: &mut Map<String, Value>, more: Map<String, Value>) {
+    for (key, value) in more {
+        match (out.get_mut(&key), value) {
+            (Some(Value::Array(list)), Value::Array(more)) => list.extend(more),
+            (Some(had), Value::Number(more)) => {
+                if let (Some(a), Some(b)) = (had.as_u64(), more.as_u64()) {
+                    *had = json!(a.saturating_add(b));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What `e` says of a master that is left alone. A cancel ends the batch.
+fn said(e: EngineError) -> Result<String> {
+    match e {
+        EngineError::Cancelled => Err(e),
+        EngineError::BadParams { message, .. } => Ok(message),
+        other => Ok(other.to_string()),
+    }
+}
+
+/// `params` of the step `id`, which was made on the layer `own` of the glyph `name` and answered `reply`, for its layer
+/// `other`: with the anchors that one has, and its own numbers of corners, caps, segment components and brushes. `None` when
+/// it is as the step would make it already; the reason when it lacks what the step names.
+fn on_layer(
+    font: &Font,
+    name: &str,
+    (own, other): (&str, &str),
+    id: &str,
+    mut params: Map<String, Value>,
+    reply: &Value,
+) -> std::result::Result<Option<Map<String, Value>>, String> {
+    let layer = |id: &str| font.glyph(name).and_then(|g| layer_of(g, id));
+    let (Some(own), Some(other)) = (layer(own), layer(other)) else { return Ok(Some(params)) };
+    let has = |anchor: &str| other.anchors.iter().any(|a| a.name == anchor);
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    match id {
+        "anchor.add" => {
+            // The name it got there, which is another one when the name was taken.
+            let made = reply.get("anchor").and_then(Value::as_str).or_else(|| text("name")).unwrap_or_default().to_string();
+            if has(&made) {
+                return Ok(None);
+            }
+            params.insert("name".into(), json!(made));
+        }
+        "anchor.rename" if text("name").is_some_and(has) && !text("anchor").is_some_and(has) => return Ok(None),
+        _ => {}
+    }
+    if let Some(list) = params.get("anchors").and_then(Value::as_array).filter(|list| !list.is_empty()) {
+        let there: Vec<Value> = list.iter().filter(|anchor| anchor.as_str().is_some_and(has)).cloned().collect();
+        let more = ["points", "segments", "shapes"].iter().any(|key| names(&params, key));
+        if !there.is_empty() {
+            params.insert("anchors".into(), Value::Array(there));
+        } else if more {
+            params.remove("anchors");
+        } else {
+            return Ok(None);
+        }
+    }
+    if names_attached(&params) {
+        params = on_other(&own.info.hints, &params, &other.info.hints)?;
+    }
+    Ok(Some(params))
 }
 
 #[cfg(test)]
