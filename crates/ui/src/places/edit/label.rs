@@ -251,7 +251,8 @@ impl Edit {
         // A press on a field brings its line into use, so that a list opened there stays while the pointer is on another line.
         let fields = Rect::from_min_max(pos2(first.right(), row.top()), pos2(x, row.bottom()));
         // The bar over a glyph that is open inside a letter can lie on the label: a press there is the bar's.
-        let on_label = |at: Pos2| ui.ctx().layer_id_at(at) == Some(ui.layer_id()) && !self.canvas.is_on_part_bar(at);
+        let time = ui.input(|i| i.time);
+        let on_label = |at: Pos2| ui.ctx().layer_id_at(at) == Some(ui.layer_id()) && !self.canvas.is_on_part_bar(at, time);
         let on_field = |at: &Pos2| fields.contains(*at) && on_label(*at);
         if !used && ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.primary_pressed())).as_ref().is_some_and(on_field) {
             act = act.or(Some(Act::Use(id)));

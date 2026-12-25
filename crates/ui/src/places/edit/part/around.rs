@@ -216,7 +216,7 @@ impl Canvas {
     }
 
     /// Where what is open lies on the canvas; `None` where it has nothing drawn, and between two drawings.
-    fn open_area(&self, cx: &PlaceCx<'_>) -> Option<Area> {
+    pub(super) fn open_area(&self, cx: &PlaceCx<'_>) -> Option<Area> {
         let (line, letter) = self.held()?;
         let placed = self.placed(&cx.view.doc.font)?;
         let room = placed.by.transform_rect_bbox(cx.view.get(&placed.glyph).bounds?);

@@ -13,7 +13,7 @@ use super::eye::{Eye, ZOOM};
 use super::hit::Hit;
 use super::lay::{Laid, Letter, Line};
 use super::texts::Spot;
-use super::{Canvas, NUMBERS, drop_inside, item, letter_area, origin_of, whole_glyph};
+use super::{Canvas, NUMBERS, drop_inside, item, letter_area, whole_glyph};
 use crate::app::Msg;
 use crate::canvas::tools::ToolInput;
 use crate::places::shared::cell;
@@ -32,12 +32,12 @@ pub struct Alone {
 
 /// Where a letter stands on the canvas.
 #[derive(Clone, Debug)]
-struct Stood {
-    spot: Spot,
-    name: Arc<str>,
-    origin: Point,
+pub(super) struct Stood {
+    pub spot: Spot,
+    pub name: Arc<str>,
+    pub origin: Point,
     /// The scale of its line.
-    scale: f64,
+    pub scale: f64,
 }
 
 /// The letters of a line one goes through, from left to right: every glyph but spaces.
@@ -148,32 +148,41 @@ impl Canvas {
         }
     }
 
+    /// The held letter, where it stands.
+    pub(super) fn stood(&self) -> Option<Stood> {
+        self.stood_at(self.held?)
+    }
+
+    pub(super) fn stood_at(&self, spot: Spot) -> Option<Stood> {
+        let (line, letter) = self.letter_at(spot)?;
+        let origin = Point::new(line.left + letter.x * line.scale, line.base - letter.y * line.scale);
+        Some(Stood { spot, name: Arc::clone(&letter.name), origin, scale: line.scale })
+    }
+
     /// Keeps the view with the letter that shows alone, once in a pass: the same letter stays where it is on the screen, whatever
     /// moves it in its line, and another one comes to the middle at the same zoom.
     pub(super) fn settle_alone(&mut self, cx: &PlaceCx<'_>) {
         if !self.is_alone() || self.fresh.is_some() || !self.desk().is_positive() {
             return;
         }
-        let Some((spot, (line, letter))) = self.held.zip(self.held()) else {
+        let Some((now, (line, letter))) = self.stood().zip(self.held()) else {
             // Lines that are still being shaped have other letters for a pass.
             if self.whole && !cx.changing() {
                 self.among_lines();
             }
             return;
         };
-        let origin = origin_of(line, letter);
-        let now = Stood { spot, name: Arc::clone(&letter.name), origin, scale: line.scale };
         let area = whole_glyph(line, letter);
         let Some(mut alone) = self.alone.take() else { return };
         let eye = match &alone.stood {
             None => {
-                (alone.lines, alone.from) = (self.eye, Some(spot));
+                (alone.lines, alone.from) = (self.eye, Some(now.spot));
                 self.filled(area, f64::INFINITY)
             }
             Some(before) => {
                 let zoom = (self.eye.zoom * before.scale / now.scale).clamp(*ZOOM.start(), *ZOOM.end());
                 let same = (before.spot, &before.name) == (now.spot, &now.name);
-                Some(if same { self.anchored(before.origin, origin, zoom) } else { self.centered(area, zoom) })
+                Some(if same { self.anchored(before.origin, now.origin, zoom) } else { self.centered(area, zoom) })
             }
         };
         if let Some(eye) = eye.filter(|eye| eye.zoom.is_finite() && eye.at.x.is_finite() && eye.at.y.is_finite()) {
@@ -189,7 +198,7 @@ impl Canvas {
         Eye { at: to - by, zoom, ..self.eye }
     }
 
-    fn centered(&self, area: Area, zoom: f64) -> Eye {
+    pub(super) fn centered(&self, area: Area, zoom: f64) -> Eye {
         let by = self.desk().center() - self.eye.paper.min;
         let middle = area.center();
         Eye { at: Point::new(middle.x - f64::from(by.x) / zoom, middle.y - f64::from(by.y) / zoom), zoom, ..self.eye }

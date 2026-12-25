@@ -8,6 +8,7 @@ use glyphcraft_model::{Alignment, Component, Path, Shape, Transform};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
+use super::alone_tests::pick;
 use super::tests::labels;
 use super::texts::RECORD;
 use crate::canvas::tools::apply;
@@ -149,6 +150,11 @@ pub(super) fn space_lines(t: &mut TestApp, percent: &str) {
     t.ok("ui.text", json!({"text": percent}));
     key(t, "Return", json!({}));
     t.frames(4);
+}
+
+fn texts(t: &TestApp) -> usize {
+    let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+    state["texts"]["texts"].as_array().unwrap().len()
 }
 
 pub(super) fn lead(t: &TestApp) -> f64 {
@@ -574,13 +580,13 @@ fn no_numbers_stand_under_the_letter_while_an_accent_is_open() {
 }
 
 /// Presses the cross of the bar, beside the button that says `users`.
-fn close(t: &mut TestApp, users: &str) {
+fn close(t: &mut TestApp, users: &str, clicks: usize) {
     let bar = rect(t, users);
     assert!(t.app.view.canvas.rect.contains_rect(bar));
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let beside = |e: &&Value| e["label"] == "Close" && e["rect"][1].as_f64().is_some_and(|top| (top as f32 - bar.top()).abs() < 4.0);
     let id = all["elements"].as_array().unwrap().iter().find(beside).unwrap_or_else(|| panic!("no way back in {all}"))["id"].clone();
-    t.ok("ui.click", json!({"element": id}));
+    t.ok("ui.click", json!({"element": id, "count": clicks}));
     t.frames(6);
 }
 
@@ -593,7 +599,7 @@ fn the_bar_names_what_is_open_shows_its_users_and_closes_it() {
     assert!(found(&mut t, "In 1 glyph").is_some(), "{LETTER} alone has it");
     open(&mut t, json!({"component": 1}));
     for expected in [inside("mark.on"), itself(LETTER)] {
-        close(&mut t, "In 1 glyph");
+        close(&mut t, "In 1 glyph", 1);
         assert_eq!((now(&t), &t.app.tools.selection), (expected, &Selection::from_items([Item::Shape(1)])));
     }
     assert!(found(&mut t, "In 1 glyph").is_none());
@@ -620,8 +626,18 @@ fn a_click_on_the_bar_does_not_reach_the_label_under_it() {
     t.ok("ui.click", json!({"x": bar.left() - 30.0, "y": bar.center().y}));
     t.frames(30);
     assert_eq!(now(&t), inside("acutecomb"));
-    close(&mut t, "In 2 glyphs");
+    close(&mut t, "In 2 glyphs", 1);
     assert_eq!((now(&t), &t.app.tools.selection), (itself(LETTER), &Selection::from_items([Item::Shape(1)])));
+
+    // The second click of two finds no bar any more.
+    let (mut line, _) = covered();
+    let mut glyph = in_high_line(true);
+    open(&mut glyph, json!({"component": 1}));
+    for (t, alone) in [(&mut line, false), (&mut glyph, true)] {
+        close(t, "In 2 glyphs", 2);
+        assert_eq!((now(t), &t.app.tools.selection), (itself(LETTER), &Selection::from_items([Item::Shape(1)])), "alone: {alone}");
+        assert_eq!(t.app.places.as_ref().unwrap().one_glyph(), Some(alone));
+    }
 
     let (mut t, _) = covered();
     press(&mut t, "In 2 glyphs");
@@ -651,15 +667,84 @@ fn the_way_back_finds_the_letter_after_the_lines_were_laid_out_anew() {
     }
 }
 
+/// [`built`] with these lines, and `glyph` held.
+fn with_lines(texts: &[&str], glyph: &str) -> TestApp {
+    let mut s = built("acutecomb", MOVED);
+    let texts: Vec<Value> = texts.iter().map(|text| json!({"text": text, "size": 300})).collect();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": texts}})).unwrap();
+    opened_in(s, glyph)
+}
+
+/// Opens the accent of the held letter, and comes so near that nothing else is in sight.
+fn open_near(t: &mut TestApp) {
+    open(t, json!({"component": 1}));
+    run(t, "view.setZoom", json!({"size": 6000, "center": [150, 150]}));
+    assert_eq!(now(t), inside("acutecomb"));
+}
+
+/// The step puts another letter in the place of the one with the open accent, or takes that one out.
+#[test]
+fn undo_that_takes_the_letter_away_goes_back_to_the_view_from_before() {
+    for alone in [false, true] {
+        let mut t = with_lines(&["no"], "n");
+        if alone {
+            run(&mut t, "view.oneGlyph", json!({"on": true}));
+        }
+        run(&mut t, "view.setZoom", json!({"size": 1200, "center": [240, 250]}));
+        let before = stood(&t);
+        pick(&mut t, "\u{e9}");
+        assert_eq!(now(&t), itself(LETTER));
+        open_near(&mut t);
+        undo(&mut t);
+        assert_eq!(now(&t), itself("n"), "alone: {alone}");
+        assert!((stood(&t).1 / before.1 - 1.0).abs() < 1e-6, "alone: {alone}: {} and not {}", stood(&t).1, before.1);
+        let drawn = Rect::from_two_pos(in_letter(&t, 50.0, 0.0), in_letter(&t, 450.0, 500.0));
+        assert!(t.app.view.canvas.rect.contains_rect(drawn), "alone: {alone}: {drawn:?} in {:?}", t.app.view.canvas.rect);
+        if !alone {
+            assert_stands(&t, before, "in the line");
+        }
+    }
+}
+
+/// The view is then the one the person had, and not one of the line that went.
+#[test]
+fn an_offered_line_with_an_open_accent_goes_back_to_the_lines() {
+    let mut t = with_lines(&["no"], "n");
+    run(&mut t, "view.setZoom", json!({"size": 900, "center": [240, 250]}));
+    let before = stood(&t);
+    go(&mut t, json!({"place": "edit", "glyph": LETTER}));
+    t.frames(6);
+    assert_eq!(now(&t), itself(LETTER));
+    open(&mut t, json!({"component": 1}));
+    assert_eq!(now(&t), inside("acutecomb"));
+    press(&mut t, "Delete Line");
+    t.frames(6);
+    assert_eq!((now(&t), labels(&mut t)), (itself("n"), 1));
+    assert_stands(&t, before, "without the offered line");
+}
+
+/// No letter is held then, and the line that is in use shows.
+#[test]
+fn a_line_that_is_deleted_or_copied_with_an_open_accent_leaves_letters_in_sight() {
+    for (button, left) in [("Delete Line", 1), ("Duplicate Line", 3)] {
+        let mut t = with_lines(&["n\u{e9}o", "hno"], LETTER);
+        run(&mut t, "view.setZoom", json!({"size": 1200, "center": [600, 400]}));
+        open_near(&mut t);
+        press(&mut t, button);
+        t.frames(6);
+        assert!(t.app.view.stands().is_none(), "{button}");
+        assert!(!letters_in(&mut t, LIGHT.ink).is_empty(), "{button}");
+        assert_eq!(texts(&t), left, "{button}");
+    }
+}
+
 /// The accent may have been so near that nothing of the next letter would show, and its line is higher than the paper.
 #[test]
 fn the_next_glyph_in_the_line_comes_into_sight_from_an_open_accent() {
     for alone in [false, true] {
         let mut t = in_high_line(alone);
         let zoom = t.app.view.canvas.zoom;
-        open(&mut t, json!({"component": 1}));
-        run(&mut t, "view.setZoom", json!({"size": 6000, "center": [150, 100]}));
-        assert_eq!(now(&t), inside("acutecomb"));
+        open_near(&mut t);
         run(&mut t, "view.nextGlyphInLine", json!({}));
         assert_eq!(now(&t), itself("o"));
         assert!((t.app.view.canvas.zoom / zoom - 1.0).abs() < 1e-6, "alone: {alone}: {} and not {zoom}", t.app.view.canvas.zoom);

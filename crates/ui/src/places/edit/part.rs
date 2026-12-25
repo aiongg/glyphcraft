@@ -32,9 +32,10 @@ use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
 
+use super::alone::Stood;
 use super::eye::{Eye, ZOOM};
 use super::texts::Spot;
-use super::{Canvas, Edit, Opened, drawing, letter_area, origin_of, whole_glyph};
+use super::{Canvas, Edit, Opened, drawing, whole_glyph};
 use crate::canvas::camera::Placed;
 use crate::canvas::tools::apply;
 use crate::places::PlaceCx;
@@ -147,11 +148,10 @@ impl Part {
 
 /// A view to go back to. The lines can be laid out anew while something is open, as when Undo takes another line spacing back, and the
 /// same place on the canvas is another one of the text then. So it knows where the letter stood in it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Back {
     eye: Eye,
-    /// The origin of the held letter on the canvas, and the scale of its line.
-    letter: Option<(Point, f64)>,
+    letter: Option<Stood>,
     /// The letter was in sight.
     shows: bool,
 }
@@ -175,8 +175,9 @@ pub(super) struct PartView {
     around: Option<around::Around>,
     /// The glyphs that use what is open.
     users: Option<bar::Users>,
-    /// Where the bar over it stood on the screen in the last pass.
-    bar: Option<Rect>,
+    /// Where the bar over it stood on the screen in the last pass, and until when it goes on taking presses once its cross closed it:
+    /// the second click of a double one is on nothing that lay under it.
+    bar: Option<(Rect, f64)>,
 }
 
 impl PartView {
@@ -419,7 +420,7 @@ impl Canvas {
         let mut back = self.view_now();
         if !deeper {
             // Another copy of the letter: from there one goes back to the letter as it was seen before the first.
-            back = self.part_view.backs.first().copied().unwrap_or(back);
+            back = self.part_view.backs.first().cloned().unwrap_or(back);
             self.part_view.backs.clear();
             self.part_view.asked = master;
         }
@@ -441,32 +442,47 @@ impl Canvas {
     }
 
     fn view_now(&self) -> Back {
-        let letter = self.held().map(|(line, letter)| (origin_of(line, letter), line.scale));
-        Back { eye: self.eye, letter, shows: self.glyph_shows() }
+        Back { eye: self.eye, letter: self.stood(), shows: self.glyph_shows() }
     }
 
-    /// Looks at the canvas as in `back`, with the held letter where it stood on the screen, at the same zoom. One glyph alone keeps its
-    /// size there as well ([`Canvas::settle_alone`]). A letter that was in sight is so again, also on a paper that got smaller.
+    /// Looks at the canvas as in `back`, with the letter where it stood on the screen, at the same zoom. One glyph alone keeps its size
+    /// there as well ([`Canvas::settle_alone`]). A letter that was in sight is so again, also on a paper that got smaller, and so is
+    /// another one that is held in its place.
     fn look_back(&mut self, back: Back) {
-        let mut eye = back.eye;
-        let now = self.held().map(|(line, letter)| (origin_of(line, letter), line.scale));
-        if let Some(((from, before), (to, scale))) = back.letter.zip(now).filter(|(before, now)| before != now) {
-            let zoom = if self.is_alone() { (eye.zoom * before / scale).clamp(*ZOOM.start(), *ZOOM.end()) } else { eye.zoom };
-            let at = to - (from - eye.at) * eye.zoom / zoom;
-            if zoom.is_finite() && at.x.is_finite() && at.y.is_finite() {
-                (eye.zoom, eye.at) = (zoom, at);
+        let (mut eye, held) = (back.eye, self.stood());
+        let mut sees = back.shows;
+        if let Some(was) = &back.letter {
+            sees |= held.as_ref().is_some_and(|held| held.name != was.name);
+            // Lines that were joined or broken in two have it at another place, and where another one is held its own place counts.
+            let same = held.clone().filter(|held| held.name == was.name);
+            let now = same.or_else(|| self.stood_at(was.spot)).or(held);
+            if let Some(now) = now.filter(|now| (now.origin, now.scale) != (was.origin, was.scale)) {
+                let zoom = if self.is_alone() { (eye.zoom * was.scale / now.scale).clamp(*ZOOM.start(), *ZOOM.end()) } else { eye.zoom };
+                let at = now.origin - (was.origin - eye.at) * eye.zoom / zoom;
+                if zoom.is_finite() && at.x.is_finite() && at.y.is_finite() {
+                    (eye.zoom, eye.at) = (zoom, at);
+                }
             }
         }
         self.frame(eye);
-        if back.shows && !self.glyph_shows() {
-            self.reveal_held();
+        if sees {
+            self.keep_in_sight();
         }
     }
 
-    /// Takes the view from before anything was opened inside the held letter, for what the program brings into view next: what was
-    /// opened may have been so near that nothing else is in sight there.
-    pub(super) fn look_back_whole(&mut self) {
-        if let Some(back) = self.part_view.backs.first().copied() {
+    /// Closes the levels from the first `levels` on. This is the only way one closes, whatever closes it: the view is the one from
+    /// before the first of them was opened, since what was open may have been so near that nothing else is in sight there.
+    fn close_to(&mut self, levels: usize) {
+        let back = self.part_view.backs.get(levels).cloned();
+        self.part_view.backs.truncate(levels);
+        self.part_view.alone.truncate(levels);
+        self.part_view.still = None;
+        if levels == 0 {
+            self.part = None;
+        } else if let Some(part) = &mut self.part {
+            part.steps.truncate(levels);
+        }
+        if let Some(back) = back {
             self.look_back(back);
         }
     }
@@ -480,24 +496,17 @@ impl Canvas {
         self.hold(spot, cx);
     }
 
-    /// Whether a point of the screen is on the bar over what is open. It lies over the labels of the lines.
-    pub(super) fn is_on_part_bar(&self, at: Pos2) -> bool {
-        self.has_part() && self.part_view.bar.is_some_and(|bar| bar.contains(at))
+    /// Whether a point of the screen is on the bar over what is open, at the `time` of the pass. It lies over the labels of the lines.
+    pub(super) fn is_on_part_bar(&self, at: Pos2, time: f64) -> bool {
+        self.part_view.bar.is_some_and(|(bar, until)| bar.contains(at) && (self.has_part() || (until.is_finite() && time <= until)))
     }
 
     /// Goes back one level: the glyph over it is edited again, in the view from before, with the copy selected. `false` when
     /// nothing is open inside the held letter.
     pub(super) fn close_part(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        let Some(part) = &mut self.part else { return false };
-        let step = part.steps.pop();
-        self.part_view.alone.truncate(part.steps.len());
-        if part.steps.is_empty() {
-            self.part = None;
-        }
-        self.part_view.still = None;
-        if let Some(back) = self.part_view.backs.pop() {
-            self.look_back(back);
-        }
+        let Some(part) = &self.part else { return false };
+        let (step, levels) = (part.steps.last().cloned(), part.steps.len());
+        self.close_to(levels.saturating_sub(1));
         self.tell(cx);
         self.point_canvas(cx);
         // The copy is no shape of the background, which the canvas may show. What is locked drops out of the selection in the next
@@ -510,13 +519,18 @@ impl Canvas {
         true
     }
 
-    /// Nothing is open inside the held letter any more. The view stays, and the canvas goes on in the next pass to what is held
-    /// then; [`Canvas::leave_part`] takes it to the held letter at once.
+    /// Nothing is open inside the held letter any more, and the view is the one from before. The canvas goes on in the next pass to
+    /// what is held then; [`Canvas::leave_part`] takes it to the held letter at once.
     pub fn drop_part(&mut self) {
-        self.part = None;
-        self.part_view.alone.clear();
-        self.part_view.backs.clear();
-        self.part_view.still = None;
+        self.close_to(0);
+    }
+
+    /// As [`Canvas::drop_part`], before another letter is edited. That one may be the glyph that was open, by itself now.
+    pub(super) fn give_way(&mut self, cx: &mut PlaceCx<'_>) {
+        if self.has_part() {
+            self.drop_part();
+            cx.old_window().view.placed = None;
+        }
     }
 
     /// Closes what is open inside the held letter, all levels at once, and edits the letter itself.
@@ -526,12 +540,6 @@ impl Canvas {
             self.tell(cx);
             self.point_canvas(cx);
         }
-    }
-
-    /// As [`Canvas::leave_part`], in the view from before anything was opened.
-    pub(super) fn back_out(&mut self, cx: &mut PlaceCx<'_>) {
-        self.look_back_whole();
-        self.leave_part(cx);
     }
 
     /// Follows a change of the font or of the weight: keeps the levels that are still there. At another weight each is asked anew
@@ -562,16 +570,10 @@ impl Canvas {
             return;
         }
         if steps.len() < all {
-            self.part_view.still = None;
+            self.close_to(steps.len());
         }
-        self.part_view.backs.truncate(steps.len());
         self.part_view.alone = alone;
         self.part = Some(Part { layer, steps });
-    }
-
-    /// Whether the held letter shows on the paper.
-    fn held_shows(&self) -> bool {
-        self.held().is_some_and(|(line, letter)| self.desk().intersects(self.on_screen(letter_area(line, letter))))
     }
 
     /// Whether the held letter itself is in sight, as high as the font: its room in a line can be much higher.
@@ -579,10 +581,24 @@ impl Canvas {
         self.held().is_some_and(|(line, letter)| self.desk().intersects(self.on_screen(whole_glyph(line, letter))))
     }
 
-    /// Undo or Redo changed what is open: it shows already, in the held letter.
-    pub(super) fn show_open(&mut self) {
-        if !self.held_shows() {
+    /// Brings the held letter into view where nothing of it shows; one alone comes to the middle.
+    pub(super) fn keep_in_sight(&mut self) {
+        if self.glyph_shows() || !self.desk().is_positive() {
+            return;
+        }
+        if !self.is_apart() {
             self.reveal_held();
+        } else if let Some(area) = self.held().map(|(line, letter)| whole_glyph(line, letter)) {
+            let eye = self.centered(area, self.eye.zoom);
+            self.frame(eye);
+        }
+    }
+
+    /// Undo or Redo changed what is open: it shows already, in the held letter. A shape alone can reach far beyond that.
+    pub(super) fn show_open(&mut self, cx: &PlaceCx<'_>) {
+        let shows = self.open_area(cx).is_some_and(|area| self.desk().intersects(self.on_screen(area)));
+        if !shows {
+            self.keep_in_sight();
         }
     }
 

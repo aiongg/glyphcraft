@@ -255,17 +255,20 @@ impl Outline {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
             && let Some(hit) = &pointer.hit
         {
-            if canvas.has_part() && ink_spot(hit, canvas).is_none() {
-                // Beside what is open inside the letter.
-                if matches!(pointer.phase, Phase::Double) {
+            let selects = self.button == Some("select");
+            let held = canvas.held_spot();
+            let spot = if canvas.has_part() { ink_spot(hit, canvas).filter(|spot| held != Some(*spot)) } else { spot_at(hit, canvas, true) };
+            let Some(spot) = spot else {
+                // Beside what is open inside the letter, or on the letter around it.
+                if canvas.has_part() && !selects && Self::is_small(canvas) {
+                    canvas.approach();
+                } else if matches!(pointer.phase, Phase::Double) {
                     canvas.close_part(cx);
                 }
                 return;
-            }
-            let Some(spot) = spot_at(hit, canvas, true) else { return };
+            };
             self.came = Some(spot).filter(|spot| canvas.held_spot() != Some(*spot));
             canvas.hold_pressed(spot, cx);
-            let selects = self.button == Some("select");
             if selects && matches!(pointer.phase, Phase::Double) {
                 self.came = None;
                 canvas.go_alone(cx);

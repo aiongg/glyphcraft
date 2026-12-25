@@ -80,7 +80,7 @@ impl Canvas {
             {
                 cx.move_to(to);
             }
-            self.show_open();
+            self.show_open(cx);
             return None;
         }
         if changed.is_empty() || self.shows(&changed) {

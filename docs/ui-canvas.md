@@ -622,8 +622,9 @@ is open (`part/around.rs`). A bar at the top names it, says "In 89 glyphs", whic
 click beside lead back one level, to the view one came from and with the component selected. That view goes by where the letter
 stood in it (`Back`), so it finds the letter also when Undo gave the line another line spacing meanwhile. Beside is all but
 what is open and the black of the other letters: one click on that black opens the letter and leaves the view, one in its white
-or on a space does nothing. Another letter that comes by a command or a panel, such as Next Glyph in Line, comes in the view
-from before (`Canvas::hold`). Text, Spacing, Kerning and Hint close all levels; Hand and Zoom keep them.
+or on a space does nothing. Text, Spacing, Kerning and Hint close all levels; Hand and Zoom keep them. Whatever closes a level
+goes back to that view (`Canvas::close_to`), also Next Glyph in Line, Undo and Delete Line, and what is held or in use then is in
+sight. Only the click on another letter leaves the view.
 
 **So is a corner shape, a stroke end, a segment or a brush**, by `cornerComponent.editGlyph`, `segmentComponent.editGlyph` and
 `brush.editGlyph` (a double click on its line, Edit Shape in the context menu, Info, Search, for the first two kinds also Edit
