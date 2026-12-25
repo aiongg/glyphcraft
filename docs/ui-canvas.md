@@ -7,6 +7,9 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A canvas is a stack of texts** from top to bottom. They never overlap. A text has lines (Return), a size, a line
   spacing (1 is the font's ascender to descender), a place on the axes, height lines on or off, features, a language and a
   direction. A row can have a place and features of its own (`Own`): Show All Masters, "without and with".
+- **The texts, the held letter, what is open in it, the line in use and what waits are in the state of the window**
+  (`crates/window/src/edit.rs`), for each font and side. The canvas reads its copy (`Canvas::mine`, `Canvas::texts`) and changes it by
+  `Canvas::act(cx, EditAct::…)` alone. The canvas itself has only how one looks at them: the view, what comes into it, one glyph alone.
 - **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout, also
   when its character goes to another glyph or to none. It is the letter open for drawing, the one Space moves, and Kern's
   gap is the one before it as one reads (`Line::gap_of`).
@@ -17,7 +20,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   right for a line, for its letters, sides, kerning and heights. An index into `doc.weights` counts in the row of one place
   alone: compare weights by `View::key`. A new line, a copy, an offered text and the parts of a line that is broken in two stand
   where the line does that they come from; a line that is joined goes where the one over it stands. A master that is moved
-  on the axes takes the lines along that stand at it, and Undo brings them back (`Stack::carry`).
+  on the axes takes the lines along that stand at it, and Undo brings them back (`Action::Changed` in `crates/window`).
 - **A line moves only when somebody moves that line**: with the strip, the key of a master, a number at its label or in
   Properties (`Canvas::lead_line`), all of which end in `Canvas::move_to`. There is no way to lead all lines at once. Opening a
   letter, a pair or a word at a place moves none (below).
@@ -25,7 +28,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   all of them. Where they differ, a row that stands at the new place is held instead, and without one the held row goes there
   (`Stack::move_to`). A drag counts at its end: until then the row shows the value and passes over the others
   (`Stack::drag_to`), so two rows never end at one place.
-- **The window stands where the line in use does** (`Canvas::tell`), in the same pass in which the line comes into use, and after
+- **The window stands where the line in use does** (`PlaceCx::stands`), in the same pass in which the line comes into use, and after
   Undo. The panels, Proof and Compare read `cx.view` and so the drawing of that line.
 - **One line is in use** (`Canvas::in_use`): that of the held letter, or with the caret. A band, an edge at the left and its
   label in the accent show it. (On the screen a text is called a line; Enter breaks it in two and Backspace at its beginning joins it to the one
@@ -685,7 +688,7 @@ Properties or on a screen that is linked beside Edit, moves the line in use; on 
 instead of Edit, it moves none.
 
 What is outside the canvas asks with a `Wish` (`edit/asked.rs`): `Move` names the line it is meant for, `Bring` opens a letter
-at a place, `Follow` says that the linked side went over to a letter. Two linked Edits share the letter and not the place: the
+at a place. The letter a linked side went over to waits in the state (`Waits::Letter`) until the texts are shaped. Two linked Edits share the letter and not the place: the
 other one holds it in a line that has it, the row in use there before others, and where none has it nothing changes.
 
 **Every weight of a letter** (Show All Masters, `Canvas::offer_weights`) is an offered text too: one line for each weight of
