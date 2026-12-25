@@ -547,7 +547,7 @@ fn write_document(
         // `compress` decides over the setting.
         let has_file = doc.path.is_some() && doc.file_format() == glyphcraft_model::SourceFormat::Native;
         if compress_above > 0.0 && !has_file && !font.source.compressed && compress.is_none() {
-            font.source.compressed = glyphcraft_format::save(&font)?.len() as f64 > compress_above;
+            font.source.compressed = glyphcraft_format::larger_than(&font, compress_above as u64)?;
         }
     }
     let smart = smart_choice(&font, outlines)?;

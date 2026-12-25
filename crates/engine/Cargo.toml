@@ -61,6 +61,8 @@ toml.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 craft-settings.workspace = true
 craft-atomic.workspace = true
+# The free space of a disk (MIT OR Apache-2.0).
+fs4 = "0.13"
 
 [dev-dependencies]
 base64.workspace = true

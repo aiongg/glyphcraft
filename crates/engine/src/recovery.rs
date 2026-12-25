@@ -13,17 +13,21 @@
 //!
 //! [`Session::recovery_tick`] hands the host a snapshot of every document with unsaved changes that changed since its
 //! last copy, at most every [`INTERVAL`] and when the host says the window lost the focus, and takes away the copies of
-//! documents that were saved or closed. Time comes in as seconds from any steady clock the host chooses, so tests
+//! documents that were saved or closed. A copy that takes long is made less often, so that a very large font is not
+//! copied all the time, and one that failed is tried again after longer and longer. The document goes on while its copy
+//! is written: the copy holds the state it was asked for in. Time comes in as seconds from any steady clock the host chooses, so tests
 //! inject theirs. After a run that ended without closing its documents, [`Session::recovery_start`] lists the copies it
 //! left, and `app.recoverDocuments` (`cmd/recovery.rs`) reports and answers for them.
 //!
 //! [`Copies`] is the host over a folder (native builds); the folder is [`folder`].
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use glyphcraft_format::FormatError;
 use glyphcraft_model::{Font, SourceFormat};
 
 use crate::project::ProjectData;
@@ -46,6 +50,14 @@ pub const PROJECT_EXTENSION: &str = glyphcraft_format::project::PROJECT_EXTENSIO
 pub const PROJECT_BASE: u64 = 1 << 62;
 /// The shortest time between two copies of one document.
 pub const INTERVAL: Duration = Duration::from_secs(30);
+/// A document's next copy waits this many times as long as its last one took, and [`PAUSE_UNFOCUSED`] times when the
+/// window loses the focus.
+const PAUSE: f64 = 10.0;
+const PAUSE_UNFOCUSED: f64 = 2.0;
+/// Longest wait after a copy that failed. The first wait is [`INTERVAL`], and each is twice the one before.
+const MAX_WAIT: Duration = Duration::from_secs(600);
+/// How soon to ask again while a copy is written.
+const WATCH: Duration = Duration::from_secs(1);
 /// Most documents copied, and most copies offered.
 pub const MAX_DOCUMENTS: usize = 32;
 
@@ -75,11 +87,23 @@ impl Content {
         }
     }
 
-    /// The bytes of the copy.
-    pub fn encode(&self) -> Result<Vec<u8>, String> {
+    /// Writes the copy to `out` piece by piece and gives its size.
+    pub fn write_to(&self, out: &mut dyn Write) -> Result<u64, FormatError> {
         match self {
-            Content::Font(font) => encode(font),
-            Content::Project(data) => encode_project(data),
+            Content::Font(font) => glyphcraft_format::write_to(font, out),
+            Content::Project(data) => {
+                let bytes = encode_project(data).map_err(FormatError::Encode)?;
+                out.write_all(&bytes)?;
+                Ok(bytes.len() as u64)
+            }
+        }
+    }
+
+    /// Fewest bytes the copy has, as far as that is known without making it.
+    pub fn least_size(&self) -> u64 {
+        match self {
+            Content::Font(font) if !font.source.compressed => glyphcraft_format::least_size(font) as u64,
+            Content::Font(_) | Content::Project(_) => 0,
         }
     }
 }
@@ -149,6 +173,15 @@ pub trait RecoveryHost: Send {
     fn remove(&mut self, key: &str);
     /// What went wrong since the last call.
     fn problem(&mut self) -> Option<Problem>;
+    /// Whether a copy is being written or waits for it. Once it is not, [`written`](Self::written) and
+    /// [`problem`](Self::problem) tell of every copy asked for.
+    fn busy(&mut self) -> bool {
+        false
+    }
+    /// The documents whose copies were written whole since the last call, and how long each took.
+    fn written(&mut self) -> Vec<(u64, Duration)> {
+        Vec::new()
+    }
     /// The run ends and the user has answered for every document: waits until what was asked is done.
     fn finish(&mut self);
 }
@@ -159,6 +192,22 @@ struct Copied {
     revision: u64,
     /// The time of the copy, in seconds.
     at: f64,
+    /// How long the last whole copy took, in seconds.
+    took: f64,
+    /// The copies that failed since a whole one.
+    failures: u32,
+}
+
+impl Copied {
+    /// How long after this copy the next one is due, in seconds.
+    fn wait(&self, focus_lost: bool) -> f64 {
+        let least = INTERVAL.as_secs_f64();
+        match self.failures {
+            0 if focus_lost => PAUSE_UNFOCUSED * self.took,
+            0 => least.max(PAUSE * self.took),
+            n => (least * f64::from(n - 1).exp2()).min(MAX_WAIT.as_secs_f64()),
+        }
+    }
 }
 
 /// What the session keeps of the recovery.
@@ -169,8 +218,10 @@ pub struct State {
     copied: BTreeMap<u64, Copied>,
     /// When each changed document without a copy was first seen changed, in seconds.
     changed: BTreeMap<u64, f64>,
-    /// The time of the last failure, in seconds. While failures follow one another only the first is reported.
-    failed: Option<f64>,
+    /// The host failed at something that is no document's copy, and that was told.
+    failed: bool,
+    /// The window lost the focus while a copy was being written.
+    focus_lost: bool,
     /// The copies still to ask about.
     pending: Vec<Leftover>,
 }
@@ -180,7 +231,7 @@ pub struct State {
 pub struct Tick {
     /// How long until a document is due for its next copy.
     pub next: Option<Duration>,
-    /// A failure to tell the user about: the first of a run of them.
+    /// Why there is no copy of unsaved work, to tell the user: told once until a copy of the document works again.
     pub failure: Option<String>,
 }
 
@@ -215,6 +266,26 @@ impl Session {
         let Some(host) = state.host.as_mut() else { return Tick::default() };
         let documents = &self.docs;
         let projects = &self.projects.docs;
+        // Asked before the results are taken: when nothing is busy they are complete.
+        let busy = host.busy();
+        for (id, took) in host.written() {
+            if let Some(copied) = state.copied.get_mut(&id) {
+                (copied.took, copied.failures) = (took.as_secs_f64(), 0);
+            }
+        }
+        let mut failure = None;
+        if let Some(problem) = host.problem() {
+            let mut untold = problem.documents.is_empty() && !std::mem::replace(&mut state.failed, true);
+            for id in problem.documents {
+                if let Some(copied) = state.copied.get_mut(&id) {
+                    untold |= copied.failures == 0;
+                    *copied = Copied { revision: NONE, at: now, failures: copied.failures.saturating_add(1), ..*copied };
+                }
+            }
+            failure = untold.then_some(problem.text);
+        }
+        let focus_lost = focus_lost || std::mem::take(&mut state.focus_lost);
+        state.focus_lost = focus_lost && busy;
         let unsaved = |id: u64| match id.checked_sub(PROJECT_BASE) {
             Some(project) => projects.iter().any(|d| d.id == project && d.modified()),
             None => documents.iter().any(|d| d.id == id && d.modified()),
@@ -241,35 +312,31 @@ impl Session {
                     .map(|d| (PROJECT_BASE + d.id, &d.title, &d.path, (None, None), d.revision, Content::Project(Arc::clone(&d.data)))),
             );
         for (id, title, path, (format, through), revision, content) in changed.take(MAX_DOCUMENTS) {
-            let since = match state.copied.get(&id) {
+            let last = state.copied.get(&id).copied();
+            let (since, wait) = match last {
                 Some(copied) if copied.revision == revision => continue,
-                Some(copied) => copied.at,
-                None => *state.changed.entry(id).or_insert(now),
+                Some(copied) => (copied.at, copied.wait(focus_lost)),
+                None => (*state.changed.entry(id).or_insert(now), if focus_lost { 0.0 } else { INTERVAL.as_secs_f64() }),
             };
-            let left = INTERVAL.as_secs_f64() - (now - since);
+            // One after another: the thread that writes them has one going.
+            if busy {
+                continue;
+            }
+            let left = wait - (now - since);
             // A clock that went back counts as due.
-            if left > 0.0 && left <= INTERVAL.as_secs_f64() && !focus_lost {
+            if left > 0.0 && left <= wait {
                 let left = Duration::from_secs_f64(left);
                 next = Some(next.map_or(left, |n| n.min(left)));
                 continue;
             }
             host.write(Snapshot { document: id, title: title.clone(), original: path.clone(), format, through: through.cloned(), revision, content });
-            state.copied.insert(id, Copied { revision, at: now });
+            let (took, failures) = last.map_or((0.0, 0), |c| (c.took, c.failures));
+            state.copied.insert(id, Copied { revision, at: now, took, failures });
             state.changed.remove(&id);
         }
-        let mut failure = None;
-        if let Some(problem) = host.problem() {
-            // Written again after the interval.
-            for id in problem.documents {
-                if let Some(copied) = state.copied.get_mut(&id) {
-                    *copied = Copied { revision: NONE, at: now };
-                    next = Some(next.map_or(INTERVAL, |n| n.min(INTERVAL)));
-                }
-            }
-            let quiet = 3.0 * INTERVAL.as_secs_f64();
-            if state.failed.replace(now).is_none_or(|at| !(0.0..=quiet).contains(&(now - at))) {
-                failure = Some(problem.text);
-            }
+        if host.busy() {
+            // The window may be at rest: how the copy ended is asked for.
+            next = Some(next.map_or(WATCH, |n| n.min(WATCH)));
         }
         Tick { next, failure }
     }
@@ -324,7 +391,7 @@ impl Session {
                 if let (Some(id), Some(host)) = (id, self.recovery.host.as_mut()) {
                     host.adopt(id, &leftover.key);
                     // Written at once, so the copy names this run and no other run offers it.
-                    self.recovery.copied.insert(id, Copied { revision: NONE, at: f64::NEG_INFINITY });
+                    self.recovery.copied.insert(id, Copied { revision: NONE, at: f64::NEG_INFINITY, took: 0.0, failures: 0 });
                 }
                 Ok(Some(reply))
             }

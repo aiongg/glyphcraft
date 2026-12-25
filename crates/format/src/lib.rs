@@ -32,12 +32,18 @@ pub mod written;
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::io::{self, Write};
 use std::sync::Arc;
 
 use glyphcraft_model::Font;
+use serde::de::{Error as _, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
-pub use atomic::write_atomic;
+#[cfg(not(target_arch = "wasm32"))]
+pub use atomic::stage;
+pub use atomic::{write_atomic, write_atomic_with};
+pub use glyph_parts::least_size;
 
 /// The version this build writes. Older versions are upgraded on load, one step at a time.
 pub const VERSION: u32 = 3;
@@ -53,7 +59,8 @@ pub enum FormatError {
     NotGlyphcraft(String),
     #[error("this file was written by a newer GlyphCraft (format version {found}; this build reads up to {supported})")]
     TooNew { found: u32, supported: u32 },
-    #[error("the file is too large ({0} bytes)")]
+    /// The size in bytes, as far as it was counted.
+    #[error("the file is too large: it takes {} MB, and at most {} MB are possible", .0.div_ceil(1 << 20), MAX_BYTES >> 20)]
     TooLarge(usize),
     #[error("the font in the file is not valid: {0}")]
     Invalid(#[from] glyphcraft_model::ModelError),
@@ -61,43 +68,158 @@ pub enum FormatError {
     Encode(String),
     #[error("{0}")]
     Io(String),
+    /// Bytes on their way out were refused, by the disk for one.
+    #[error("{0}")]
+    Write(#[from] io::Error),
 }
 
 /// The top of a file. The font's JSON is left unparsed until the version says which shape it has: the
 /// file is tokenised once and the font built once.
-type FileIn<'a> = BTreeMap<String, &'a RawValue>;
+struct FileIn<'a>(BTreeMap<String, &'a RawValue>);
+
+impl<'de: 'a, 'a> Deserialize<'de> for FileIn<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Keys;
+        impl<'de> Visitor<'de> for Keys {
+            type Value = FileIn<'de>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<FileIn<'de>, A::Error> {
+                let mut out = BTreeMap::new();
+                while let Some((key, value)) = map.next_entry::<String, &'de RawValue>()? {
+                    if out.len() >= unknown::MAX_UNKNOWN {
+                        return Err(A::Error::custom("too many keys at the top of the file"));
+                    }
+                    out.insert(key, value);
+                }
+                Ok(FileIn(out))
+            }
+        }
+        d.deserialize_map(Keys)
+    }
+}
 
 /// The keys this build writes at the top of a file.
 const HEADER: [&str; 4] = ["format", "version", "generator", "font"];
 
-/// The bytes of a `.glyphcraft` file holding `font`; an error when they are more than [`load`] takes
-/// ([`MAX_BYTES`] before compression). `font` is assumed valid ([`Font::check`]).
+/// The bytes of a `.glyphcraft` file holding `font` ([`write_to`]).
 pub fn save(font: &Font) -> Result<Vec<u8>, FormatError> {
-    let encode = |e: serde_json::Error| FormatError::Encode(e.to_string());
-    let (mut value, glyphs) = match glyph_parts::write(font).map_err(encode)? {
-        Some((value, glyphs)) => (value, Some(glyphs)),
-        None => (unknown::to_value(font).map_err(encode)?, None),
-    };
+    let mut out = Vec::new();
+    write_to(font, &mut out)?;
+    Ok(out)
+}
+
+/// Writes a `.glyphcraft` file holding `font` to `to`, piece by piece, and gives its size; an error when it is more than
+/// [`load`] takes ([`MAX_BYTES`] before compression), before anything is written where the font's size already says so.
+/// What was written before an error is part of a file: write to a file with [`write_atomic_with`]. `font` is assumed
+/// valid ([`Font::check`]).
+pub fn write_to(font: &Font, to: &mut dyn Write) -> Result<u64, FormatError> {
+    let least = glyph_parts::least_size(font);
+    if least > MAX_BYTES {
+        return Err(FormatError::TooLarge(least));
+    }
+    let mut value = glyph_parts::rest(font)?;
     let header = unknown::take_header(&mut value);
+    let mut out = TextOut::begin(to, font.source.compressed)?;
     let generator = serde_json::Value::String(format!("GlyphCraft {}", env!("CARGO_PKG_VERSION")));
     // The header first, by hand, so a reader sees the format and version at the top.
-    let mut out = format!("{{\n  \"format\": \"{FORMAT}\",\n  \"version\": {VERSION},\n  \"generator\": {generator},\n");
+    let mut top = format!("{{\n  \"format\": \"{FORMAT}\",\n  \"version\": {VERSION},\n  \"generator\": {generator},\n");
     for (key, v) in header.iter().filter(|(k, _)| !HEADER.contains(&k.as_str())) {
-        out.push_str(&format!("  {}: ", serde_json::Value::String(key.clone())));
-        layout::write(&mut out, v, 1);
-        out.push_str(",\n");
+        top.push_str(&format!("  {}: ", serde_json::Value::String(key.clone())));
+        layout::write(&mut top, v, 1);
+        top.push_str(",\n");
     }
-    out.push_str("  \"font\": ");
-    match glyphs {
-        Some(glyphs) => glyph_parts::lay_out(&mut out, &value, glyphs),
-        None => layout::write(&mut out, &value, 1),
+    top.push_str("  \"font\": ");
+    out.text(&top)?;
+    glyph_parts::write(font, &value, &mut |text| out.text(text))?;
+    out.text("\n}\n")?;
+    out.finish()
+}
+
+/// Whether the file of `font` has more than `bytes` bytes before compression. Nothing is kept of it.
+pub fn larger_than(font: &Font, bytes: u64) -> Result<bool, FormatError> {
+    /// Takes `left` more bytes.
+    struct Until {
+        left: u64,
+        past: bool,
     }
-    out.push_str("\n}\n");
-    if out.len() > MAX_BYTES {
-        return Err(FormatError::TooLarge(out.len()));
+    impl Write for Until {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            match self.left.checked_sub(data.len() as u64) {
+                Some(left) => {
+                    self.left = left;
+                    Ok(data.len())
+                }
+                None => {
+                    self.past = true;
+                    Err(io::Error::other("larger"))
+                }
+            }
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
     }
-    // A file read compressed is written compressed (`roundtrip.nativeGzip`).
-    Ok(if font.source.compressed { gzip::compress(out.as_bytes()) } else { out.into_bytes() })
+    let mut plain = font.clone();
+    plain.source.compressed = false;
+    let mut out = Until { left: bytes, past: false };
+    match write_to(&plain, &mut out) {
+        Ok(_) => Ok(false),
+        Err(_) if out.past => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
+/// The text of a file on its way out: compressed or not, and never more than [`MAX_BYTES`].
+struct TextOut<'a> {
+    to: Counted<'a>,
+    /// A file read compressed is written compressed (`roundtrip.nativeGzip`).
+    gzip: Option<gzip::Encoder>,
+    text: usize,
+}
+
+struct Counted<'a> {
+    to: &'a mut dyn Write,
+    bytes: u64,
+}
+
+impl Write for Counted<'_> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let n = self.to.write(data)?;
+        self.bytes = self.bytes.saturating_add(n as u64);
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.to.flush()
+    }
+}
+
+impl<'a> TextOut<'a> {
+    fn begin(to: &'a mut dyn Write, compressed: bool) -> Result<TextOut<'a>, FormatError> {
+        let mut to = Counted { to, bytes: 0 };
+        let gzip = if compressed { Some(gzip::Encoder::begin(&mut to)?) } else { None };
+        Ok(TextOut { to, gzip, text: 0 })
+    }
+
+    fn text(&mut self, text: &str) -> Result<(), FormatError> {
+        self.text = self.text.saturating_add(text.len());
+        if self.text > MAX_BYTES {
+            return Err(FormatError::TooLarge(self.text));
+        }
+        match &mut self.gzip {
+            Some(gzip) => gzip.write(text.as_bytes(), &mut self.to)?,
+            None => self.to.write_all(text.as_bytes())?,
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<u64, FormatError> {
+        if let Some(gzip) = self.gzip.take() {
+            gzip.finish(&mut self.to)?;
+        }
+        Ok(self.to.bytes)
+    }
 }
 
 /// Reads a `.glyphcraft` file and checks the font it holds.
@@ -126,7 +248,7 @@ pub fn newer_version(bytes: &[u8]) -> Option<u32> {
 
 /// `font` without the keys of a newer build it holds (the `unknown` module), and their number.
 pub fn without_unknown_keys(font: &Font) -> Result<(Font, usize), FormatError> {
-    unknown::without(font).map_err(|e| FormatError::Encode(e.to_string()))
+    glyph_parts::without_unknown(font)
 }
 
 /// The bytes of a file, decompressed when it is a gzip stream.
@@ -141,11 +263,11 @@ fn inflate(bytes: &[u8]) -> Result<Cow<'_, [u8]>, FormatError> {
 fn header(bytes: &[u8]) -> Result<(FileIn<'_>, u32), FormatError> {
     let bad = |e: serde_json::Error| FormatError::NotGlyphcraft(e.to_string());
     let file: FileIn = serde_json::from_slice(bytes).map_err(bad)?;
-    let format = file.get("format").map(|v| serde_json::from_str::<String>(v.get())).transpose().map_err(bad)?.unwrap_or_default();
+    let format = file.0.get("format").map(|v| serde_json::from_str::<String>(v.get())).transpose().map_err(bad)?.unwrap_or_default();
     if format != FORMAT {
         return Err(FormatError::NotGlyphcraft(format!("the `format` key is `{format}`, expected `{FORMAT}`")));
     }
-    let version = file.get("version").map(|v| serde_json::from_str::<u32>(v.get())).transpose().map_err(bad)?.unwrap_or_default();
+    let version = file.0.get("version").map(|v| serde_json::from_str::<u32>(v.get())).transpose().map_err(bad)?.unwrap_or_default();
     Ok((file, version))
 }
 
@@ -165,12 +287,20 @@ fn read(bytes: &[u8], newer: bool) -> Result<(Font, Vec<String>, Option<u32>), F
 /// The font of a file of `version`, upgraded and checked.
 fn read_font(mut file: FileIn<'_>, version: u32) -> Result<(Font, Vec<String>), FormatError> {
     let bad = |e: serde_json::Error| FormatError::NotGlyphcraft(e.to_string());
-    let raw = file.remove("font").ok_or_else(|| FormatError::NotGlyphcraft("the file has no `font`".into()))?.get();
-    let (mut font, lost) = match version {
+    let raw = file.0.remove("font").ok_or_else(|| FormatError::NotGlyphcraft("the file has no `font`".into()))?.get();
+    let (mut font, mut lost) = match version {
         0 | 1 => (serde_json::from_str::<v1::Font>(raw).map_err(bad)?.upgrade(), Vec::new()),
-        _ => unknown::parse(raw).map_err(bad)?,
+        _ => match glyph_parts::read(raw) {
+            Some(read) => read,
+            // Read whole, it says what is wrong and where.
+            None => unknown::parse::<Font>(raw).map(|p| (p.item, unknown::lost_lines(p.lost))).map_err(bad)?,
+        },
     };
-    for (key, v) in file.iter().filter(|(k, _)| !HEADER.contains(&k.as_str())) {
+    for (key, v) in file.0.iter().filter(|(k, _)| !HEADER.contains(&k.as_str())) {
+        if v.get().len() > unknown::MAX_TREE {
+            lost.extend(unknown::lost_lines([key.clone()]));
+            continue;
+        }
         let value = serde_json::from_str(v.get()).map_err(bad)?;
         unknown::keep_header(Arc::make_mut(&mut font.extra), key, value).map_err(bad)?;
     }
@@ -247,6 +377,57 @@ mod tests {
     }
 
     #[test]
+    fn a_compressed_file_holds_the_text_of_a_plain_one() {
+        let mut font = Font::new("Small");
+        let plain = save(&font).unwrap();
+        font.source.compressed = true;
+        let mut out = Vec::new();
+        assert_eq!(write_to(&font, &mut out).unwrap(), out.len() as u64);
+        assert!(out.len() < plain.len() && is_compressed(&out));
+        assert_eq!(&*inflate(&out).unwrap(), &*plain);
+        let size = plain.len() as u64;
+        assert_eq!((larger_than(&font, size - 1).unwrap(), larger_than(&font, size).unwrap()), (true, false), "the size before compression");
+    }
+
+    /// The nodes alone pass the limit: nothing is made, let alone written.
+    #[test]
+    fn a_font_too_large_for_a_file_is_refused_before_the_work() {
+        use glyphcraft_model::{Glyph, Layer, Node, NodeKind, Path, Shape};
+        let mut font = Font::new("Huge");
+        let master = font.masters.first().map(|m| m.id.clone()).unwrap();
+        let mut layer = Layer::new(master, 500.0);
+        layer.shapes.push(Shape::Path(Path::new(true, vec![Node::new(0.0, 0.0, NodeKind::Line); 1000])));
+        let mut glyph = Glyph::new("g");
+        glyph.layers = vec![layer];
+        let one = std::sync::Arc::new(glyph);
+        // The glyphs share their nodes in memory.
+        font.glyphs = glyphcraft_model::GlyphTable::from_glyphs(vec![one; MAX_BYTES / 54_000 + 1]);
+        let mut out = Vec::new();
+        let error = write_to(&font, &mut out).unwrap_err();
+        assert!(matches!(error, FormatError::TooLarge(_)) && out.is_empty());
+        assert!(error.to_string().contains(&format!("at most {} MB", MAX_BYTES >> 20)), "{error}");
+    }
+
+    /// Work that is asked to stop gives the old file back untouched.
+    #[test]
+    fn a_save_that_is_stopped_leaves_the_old_file() {
+        use glyphcraft_geom::stop;
+        let dir = std::env::temp_dir().join(format!("glyphcraft-format-stopped-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.glyphcraft");
+        write_atomic(&path, b"old").unwrap();
+        let mut font = Font::new("Small");
+        font.glyphs.push(glyphcraft_model::Glyph::new("g"));
+        let ask: stop::Ask = std::rc::Rc::new(|| true);
+        let stopped = stop::with(Some(ask), || write_atomic_with(&path, |out| write_to(&font, out)));
+        assert!(matches!(stopped, Err(FormatError::Encode(_))), "{stopped:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        assert!(write_atomic_with(&path, |out| write_to(&font, out)).unwrap() > 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn glyphs_written_in_parts_are_the_file_the_whole_tree_makes() {
         use glyphcraft_model::{Glyph, GlyphTable};
         for count in [0, 1, 300] {
@@ -258,12 +439,17 @@ mod tests {
                 g.layers.extend(layer.clone());
                 font.glyphs.push(g);
             }
-            let (value, glyphs) = glyph_parts::write(&font).unwrap().unwrap();
-            let (mut parts, mut whole) = (String::new(), String::new());
-            glyph_parts::lay_out(&mut parts, &value, glyphs);
-            layout::write(&mut whole, &unknown::to_value(&font).unwrap(), 1);
+            let mut parts = String::new();
+            let rest = glyph_parts::rest(&font).unwrap();
+            glyph_parts::write(&font, &rest, &mut |text| {
+                parts.push_str(text);
+                Ok(())
+            })
+            .unwrap();
+            let mut whole = String::new();
+            layout::write(&mut whole, &serde_json::to_value(&font).unwrap(), 1);
             assert_eq!(parts, whole);
-            assert_eq!(glyph_parts::read(&parts), Some(font));
+            assert_eq!(glyph_parts::read(&parts), Some((font, Vec::new())));
         }
         assert_eq!(glyph_parts::read("{\"glyphs\": [], \"glyphs\": []}"), None);
     }
@@ -547,7 +733,7 @@ mod tests {
         );
         assert!(matches!(load(newer.as_bytes()), Err(FormatError::TooNew { found: 99, supported: VERSION })));
         assert_eq!(newer_version(newer.as_bytes()), Some(99));
-        assert_eq!(newer_version(&gzip::compress(newer.as_bytes())), Some(99));
+        assert_eq!(newer_version(&gzip::tests::compress(newer.as_bytes())), Some(99));
         assert_eq!(newer_version(text.as_bytes()), None);
         let (read, lost, version) = load_any_version(newer.as_bytes()).unwrap();
         assert_eq!((read.units_per_em, lost, version), (2048, Vec::new(), Some(99)));

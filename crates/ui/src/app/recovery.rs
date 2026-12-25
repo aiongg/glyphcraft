@@ -2,8 +2,8 @@
 //!
 //! The engine decides what is copied and when, and answers for the copies an earlier run left
 //! (`glyphcraft_engine::recovery`, command `app.recoverDocuments`). The window supplies the host that keeps the copies
-//! ([`RecoveryHost`]), ticks the engine each frame with the input time and the focus, shows a failure in the status
-//! line once, and asks about each leftover in the Recover dialog: Recover opens the copy as a document with unsaved
+//! ([`RecoveryHost`]), ticks the engine each frame with the input time and the focus, says once when work has no copy
+//! and why, and asks about each leftover in the Recover dialog: Recover opens the copy as a document with unsaved
 //! changes, Discard removes it, Escape keeps it for the next start.
 //!
 //! Projects have no copies. Rows: `app.recoverDocuments`, `app.crashReportOnNextLaunch`.
@@ -19,6 +19,9 @@ use super::GlyphCraftApp;
 
 /// The command that reports and answers.
 pub const RECOVER: &str = "app.recoverDocuments";
+
+/// How the line about work without a copy begins. The window keeps the line until the person has seen it.
+pub const NOT_COPIED: &str = "Your unsaved work has no safety copy. You can go on and save it. The reason:";
 
 /// What the window keeps of the recovery.
 #[derive(Default)]
@@ -44,7 +47,8 @@ fn tick_at(app: &mut GlyphCraftApp, now: f64, focused: bool) -> Option<Duration>
     let tick = app.session.recovery_tick(now, lost_focus);
     if let Some(text) = tick.failure {
         log::warn!("recovery copies: {text}");
-        app.status = format!("Unsaved work could not be copied for recovery: {text}");
+        app.status = format!("{NOT_COPIED} {text}");
+        app.status_failed = true;
     }
     tick.next
 }
