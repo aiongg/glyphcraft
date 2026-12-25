@@ -24,6 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use glyphcraft_components::propagate::{needs_layers, pass_anchors_on};
 use glyphcraft_features::tokens::{token_glyph, token_ranges};
 use glyphcraft_fontinfo::tokens::{has_tokens, keys};
 use glyphcraft_interp::astray::AstrayPath;
@@ -113,7 +114,8 @@ fn with_stand_ins(
     asked: Option<&str>,
     notes: &mut Vec<String>,
 ) -> Result<(Pair, Vec<StandIn>), CompileError> {
-    let (mut source, mut stand_ins) = interpolated_source(font, index, notes)?;
+    let passed = prepared.and_then(|_| anchors_passed(font, options));
+    let (mut source, mut stand_ins) = interpolated_source(passed.as_ref().unwrap_or(font), index, notes)?;
     let mut drawn = None;
     if let Some(p) = prepared {
         let (made, more) = interpolated_source(p, index, &mut Vec::new())?;
@@ -142,6 +144,19 @@ fn with_stand_ins(
     }
     stand_ins.retain(|s| reached.contains(&s.glyph));
     Ok(((source, drawn), stand_ins))
+}
+
+/// `font` with the anchors its smart and pinned components pass on written into the glyphs that use them, or `None` when it
+/// has no such component. At the instance each glyph has one layer, and these components would pass on that one's anchors
+/// while the outline is drawn from another.
+fn anchors_passed(font: &Font, options: &Options) -> Option<Font> {
+    let hosts: Vec<String> = font.glyphs.iter().filter(|g| needs_layers(font, g)).map(|g| g.name.clone()).collect();
+    if hosts.is_empty() {
+        return None;
+    }
+    let mut passed = font.clone();
+    pass_anchors_on(font, crate::compile_glyph_data(options).as_deref(), &mut passed, &hosts);
+    Some(passed)
 }
 
 /// The glyphs the instance font `at` exports once the lists are applied, their queries answered from
