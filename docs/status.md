@@ -14,7 +14,10 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   build for Windows opens no console window; the last two are not tried on their platforms.
 - **LIG.1 (Make Ligature): engine and window.** `crates/engine/src/cmd/ligature.rs`, `crates/ui/src/places/edit/ligature.rs` and
   `places/properties/ligature.rs`; how it behaves is in `docs/spec/12-feature-code.md` and `docs/ui-canvas.md` › Ligatures. Not done:
-  caret positions, and Make Alternate that shows the new form in its line.
+  caret positions.
+- **ALT.1 (Make Alternate in the line): written, not built or tested yet.** `crates/ui/src/places/edit/alternate.rs`,
+  `places/properties/alternate.rs` and the query `glyph.alternate`; `docs/ui-canvas.md` › Alternates. Not done: moving a form to
+  another set.
 - **ENG.1 (one shape in many glyphs): engine part done.** `glyph.shapePlaces` and `glyph.addShape`
   (`crates/engine/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window, and
   mirroring a corner glyph that is drawn for the right foot (the fitting in

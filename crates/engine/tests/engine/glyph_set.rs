@@ -316,6 +316,23 @@ fn an_alternate_is_a_glyph_and_the_feature_that_switches_it_on() {
     assert!(s.execute("glyph.makeAlternate", &json!({"glyphs": ["O", "O.ss01"]})).is_err(), "two forms of one letter at once");
 }
 
+/// A form is read by its rule: what it stands for, and the set that would hide it. salt repeats the first set and is not named.
+#[test]
+fn an_alternate_is_read_by_its_glyph_and_by_its_letter() {
+    let mut s = Fixture::Drawn.session();
+    for glyph in ["O", "O.ss01"] {
+        run(&mut s, "glyph.makeAlternate", json!({"glyphs": [glyph]}));
+    }
+    run(&mut s, "font.features.addFeature", json!({"tag": "salt", "code": "sub O by O.ss01;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "calt", "code": "sub A by O;"}));
+    let first = json!({"glyph": "O.ss01", "of": "O", "feature": "ss01", "over": []});
+    let second = json!({"glyph": "O.ss02", "of": "O", "feature": "ss02", "over": ["ss01"]});
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.ss01"})), json!({"alternate": first, "forms": []}));
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.ss02"})), json!({"alternate": second, "forms": []}));
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O"})), json!({"alternate": null, "forms": [first, second]}), "calt is no choice");
+    assert!(s.execute("glyph.alternate", &json!({"glyph": "nothing"})).is_err());
+}
+
 /// A set written by hand keeps its code and gets a rule; one that has a rule for the letter, one that is turned off and
 /// one with a name of its own are left alone.
 #[test]

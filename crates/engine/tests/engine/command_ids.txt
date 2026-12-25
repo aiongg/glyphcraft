@@ -57,6 +57,7 @@ glyph.duplicateGlyph
 glyphInfo.addToFont
 edit.pasteSpecial
 glyph.makeAlternate
+glyph.alternate
 glyph.swapUnicodes
 path.addPath
 path.setNodes

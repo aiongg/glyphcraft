@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use glyphcraft_components::compose::{composite_glyph, is_mark};
 use glyphcraft_features::auto::{AutoContext, POSITIONAL_SUFFIXES, rule_of_name};
-use glyphcraft_features::registry::default_on;
+use glyphcraft_features::registry::{default_on, optional};
 use glyphcraft_features::rules::sets::Sets as Classes;
 use glyphcraft_features::rules::{self, Build, Item, Place, Rule, RuleKind, edit};
 use glyphcraft_features::{EntryKind, EntryRef};
@@ -230,6 +230,13 @@ impl Read {
         from.get(at).or_else(|| from.first()).map(String::as_str)
     }
 
+    /// The glyph that `from` becomes.
+    fn form_of(&self, from: &str) -> Option<&str> {
+        let ([takes], [gives]) = (self.input.as_slice(), self.results.as_slice()) else { return None };
+        let at = takes.iter().position(|name| name == from)?;
+        gives.get(at).or_else(|| gives.first()).map(String::as_str)
+    }
+
     fn found(&self, letters: Vec<String>) -> Option<Found> {
         Some(Found {
             id: self.id.clone(),
@@ -241,6 +248,49 @@ impl Read {
             why: self.why.clone(),
         })
     }
+}
+
+/// A glyph that stands in the place of another while a feature is on.
+pub(super) struct Form {
+    pub glyph: String,
+    pub of: String,
+    pub feature: String,
+    /// The features that apply earlier and change `of` into something else: this form shows only where they are off.
+    pub over: Vec<String>,
+}
+
+/// What `glyph` is a form of, and the forms it has itself, one for each feature. Only features a reader switches on count, for
+/// every language and wherever the letter stands.
+pub(super) fn forms(s: &Session, glyph: &str) -> Result<(Option<Form>, Vec<Form>)> {
+    let read = read_rules(s, &[RuleKind::Single, RuleKind::Alternates])?;
+    let switched = |rule: &&Read| rule.everywhere && !rule.beside && optional(&rule.feature) && off(&rule.feature);
+    let rules: Vec<&Read> = read.iter().filter(switched).collect();
+    let form = |rule: &Read, of: &str, made: &str| {
+        let mut over: Vec<String> = Vec::new();
+        for first in rules.iter().take_while(|first| first.step < rule.step) {
+            let hides = first.form_of(of).is_some_and(|other| other != made);
+            if hides && first.feature != rule.feature && !over.contains(&first.feature) {
+                over.push(first.feature.clone());
+            }
+        }
+        Form { glyph: made.to_string(), of: of.to_string(), feature: rule.feature.clone(), over }
+    };
+    // Of several features the one the glyph is named for, and salt last, which repeats a set.
+    let ending = glyph.rsplit_once('.').map(|(_, ending)| ending);
+    let makers = rules.iter().filter(|rule| rule.source(glyph).is_some());
+    let maker = makers.min_by_key(|rule| (ending != Some(rule.feature.as_str()), rule.feature == "salt"));
+    let is = maker.and_then(|rule| Some(form(rule, rule.source(glyph)?, glyph)));
+    let mut has: Vec<Form> = Vec::new();
+    for rule in &rules {
+        if let Some(made) = rule.form_of(glyph).filter(|_| !has.iter().any(|one| one.feature == rule.feature)) {
+            has.push(form(rule, glyph, made));
+        }
+    }
+    let repeats = |salt: &Form| has.iter().any(|one| one.feature != "salt" && one.glyph == salt.glyph);
+    if has.iter().any(|one| one.feature == "salt" && repeats(one)) {
+        has.retain(|one| one.feature != "salt");
+    }
+    Ok((is, has))
 }
 
 /// A rule that joins letters into a glyph.
