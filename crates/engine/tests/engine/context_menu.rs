@@ -221,6 +221,8 @@ fn an_aligned_component_offers_disable_automatic_alignment_only() {
     assert!(!names.contains(&"component.enableAutomaticAlignment".to_string()), "{names:?}");
     // The item acts on the components whose state it changes.
     assert_eq!(item(&out, "component.disableAutomaticAlignment").unwrap()["params"]["components"], json!([1]));
+    // The one selected component opens its glyph.
+    assert_eq!(item(&out, "component.editBaseGlyph").unwrap()["params"], json!({"component": 1}));
 }
 
 #[test]
