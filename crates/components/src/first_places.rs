@@ -222,22 +222,37 @@ fn on_side(font: &Font, layer: &Layer, at: usize, side: &str) -> bool {
     }
 }
 
-/// Whether the middle of the drawing of the component `at` of `layer` lies over the advance of a component before it.
-fn over_an_earlier(font: &Font, layer: &Layer, at: usize) -> bool {
-    let Some(drawn) = drawn_box(font, layer, at) else { return false };
+/// The components of `layer` before the component `at` over whose advance the middle of its drawing lies.
+fn earlier_under(font: &Font, layer: &Layer, at: usize) -> Vec<usize> {
+    let Some(drawn) = drawn_box(font, layer, at) else { return Vec::new() };
     let middle = (drawn.x0 + drawn.x1) / 2.0;
-    layer.shapes.iter().take(at).any(|s| {
+    let is_under = |s: &Shape| {
         let Shape::Component(before) = s else { return false };
         let [.., x, _] = before.affine().as_coeffs();
         let width = font.glyph(&before.glyph).and_then(|g| g.layer(&layer.master)).map_or(0.0, |l| l.width);
         middle > x && middle < x + width
-    })
+    };
+    layer.shapes.iter().take(at).enumerate().filter(|(_, s)| is_under(s)).map(|(i, _)| i).collect()
+}
+
+/// Whether the component `at` of `layer` lies over a component before it.
+fn over_an_earlier(font: &Font, layer: &Layer, at: usize) -> bool {
+    !earlier_under(font, layer, at).is_empty()
+}
+
+/// Whether the component `at` of `layer` is drawn where a mark of a component before it goes: over its advance, and with the
+/// middle above or below all of its drawing.
+fn beyond_an_earlier(font: &Font, layer: &Layer, at: usize) -> bool {
+    let Some(middle) = drawn_box(font, layer, at).map(|b| (b.y0 + b.y1) / 2.0) else { return false };
+    let is_beyond = |letter: Rect| middle > letter.y1 || middle < letter.y0;
+    earlier_under(font, layer, at).into_iter().filter_map(|i| drawn_box(font, layer, i)).any(is_beyond)
 }
 
 /// Whether the component `at` of `layer` stands where a person or the font put it, no anchor holding it: one alignment
 /// leaves alone, a mark without a place that was moved from the baseline, or one that lies over its letter although it
-/// only follows the advance. One that alignment put beside its letter for want of an anchor was placed by nobody, and so
-/// was a mark without an anchor that still lies at the origin, where adding it put it.
+/// only follows the advance. One that alignment put beside its letter for want of an anchor was placed by nobody. A mark
+/// without an anchor at the origin may lie where adding it put it: it counts as placed when it is drawn above or below its
+/// letter there, as in an opened font whose accents are drawn in their place.
 pub fn placed(font: &Font, glyph: &Glyph, layer: &Layer, at: usize, cache: &mut AnchorCache) -> bool {
     placed_among(font, glyph, layer, &[at], cache).contains(&at)
 }
@@ -249,7 +264,7 @@ pub fn placed_among(font: &Font, glyph: &Glyph, layer: &Layer, shapes: &[usize],
     if !shapes.iter().any(|at| aligned.contains(at) || released.contains(at)) {
         return shapes.to_vec();
     }
-    // A mark that alignment lets go stands where it was added until somebody moves it.
+    // A mark that alignment lets go stands at the origin when it was added, and also when the font has it there.
     let is_let_go = |at: usize| {
         let Some(Shape::Component(c)) = layer.shapes.get(at).filter(|_| released.contains(&at)) else { return false };
         category_of(font, cache.data(), &c.glyph) == Some(Category::Mark)
@@ -270,7 +285,7 @@ pub fn placed_among(font: &Font, glyph: &Glyph, layer: &Layer, shapes: &[usize],
     };
     let is_placed = |at: &usize| {
         if let_go.contains(at) {
-            off_the_baseline(*at) || (off_the_left_edge(*at) && over_an_earlier(font, layer, *at))
+            off_the_baseline(*at) || (off_the_left_edge(*at) && over_an_earlier(font, layer, *at)) || beyond_an_earlier(font, layer, *at)
         } else if !aligned.contains(at) {
             true
         } else if unattached.contains(at) {
