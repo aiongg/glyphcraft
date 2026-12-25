@@ -50,7 +50,7 @@ fn replace(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("`from` and `to` are the same glyph"));
     }
     let users: Vec<&Glyph> = match p.opt_glyphs("glyphs", &font)? {
-        Some(names) => names.iter().filter_map(|name| font.glyph(name)).collect(),
+        Some(names) => names.iter().filter_map(|name| font.glyph(name).map(|g| &**g)).collect(),
         None => font.glyphs.iter().map(|g| &**g).filter(|g| uses(g, from)).collect(),
     };
     if users.is_empty() {
