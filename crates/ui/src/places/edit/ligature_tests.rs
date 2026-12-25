@@ -125,16 +125,37 @@ fn the_pair_with_kerning_becomes_a_ligature() {
     assert_eq!(held(&t), "n_o.liga", "{}", t.app.status);
 }
 
+/// Where the first o of the line begins on the screen.
+fn begins(t: &mut TestApp) -> f32 {
+    // The o is held before Spacing is on: that tool offers a letter that is not held in a line of its own.
+    go(t, json!({"place": "edit", "tool": "select", "glyph": "o", "fit": false}));
+    go(t, json!({"place": "edit", "tool": "space", "side": "left"}));
+    t.frames(4);
+    rect(t, "Left of o").left()
+}
+
+/// The chip in Properties takes the ligature apart and joins it again. Its first letter is narrower, and the line stays.
+#[test]
+fn the_line_stays_when_the_chip_is_pressed() {
+    let mut t = at("ohno");
+    go(&mut t, json!({"place": "edit", "tool": "select", "glyph": "h", "fit": false}));
+    t.frames(4);
+    invoke(&mut t, MAKE);
+    let before = begins(&mut t);
+    for (from, to) in [("h_n.liga", "h"), ("h", "h_n.liga")] {
+        go(&mut t, json!({"place": "edit", "tool": "select", "glyph": from, "fit": false}));
+        t.frames(4);
+        press(&mut t, "Standard Ligatures");
+        t.frames(4);
+        assert_eq!(held(&t), to, "{}", t.app.status);
+        let now = begins(&mut t);
+        assert!((now - before).abs() < 1.0, "from {from} to {to}: {before} became {now}");
+    }
+}
+
 /// The ligature is wider than the letter that was held, and the line stays where it is, also after undo.
 #[test]
 fn the_line_stays_where_it_begins() {
-    // The o is held before Spacing is on: that tool offers a letter that is not held in a line of its own.
-    let begins = |t: &mut TestApp| {
-        go(t, json!({"place": "edit", "tool": "select", "glyph": "o", "fit": false}));
-        go(t, json!({"place": "edit", "tool": "space", "side": "left"}));
-        t.frames(4);
-        rect(t, "Left of o").left()
-    };
     for kerning in [true, false] {
         let mut t = at("ohno");
         let before = begins(&mut t);

@@ -166,8 +166,8 @@ do not move on the screen.
 - **Undo brings back** the selected letters, the tool and the features of the line, and redo the ligature
   (`Edit::follow_ligature`). A line that was written in since is left alone.
 - **The section Ligature** is the first one of a ligature: its letters, its feature, and the chip of that feature in the line.
-  While the chip is off, the letters show, and the section stays on each of them. Another feature moves the rule and goes on
-  in the line.
+  While the chip is off, the letters show, and the section stays on each of them. The chip moves neither the line, which
+  stays before the held letter (`Canvas::switch_features`), nor itself. Another feature moves the rule and goes on in the line.
 - **A ligature that is put into a line** from a panel brings its feature along (`Canvas::brings`),
   where that is one of `liga`, `dlig`, `hlig` and `rlig`. `frac` of a fraction would change the figures of the whole line.
 
@@ -182,7 +182,7 @@ do not move on the screen.
   line is put back as it was, and Edit goes to the new glyph. So it does with another tool, and for glyphs of which none is held.
 - **Undo and redo** change the line with the font, by the same list as for ligatures (`ligature::Made`).
 - **The section Alternate** has the letter it is a form of and the chip of its feature in the line. A letter that has forms shows
-  the chips of all their features, so that the place that switched a form off switches it on again. A form that shows while its
+  itself in that row and the chips of all their features, so that the place that switched a form off switches it on again. A form that shows while its
   feature is off, as one put into the line by itself, has the name of the feature and no chip. Features a reader doesn't
   switch, as `calt`, are not among them.
 
