@@ -79,7 +79,7 @@ pub fn label(ui: &mut Ui, at: Rect, words: &str, help: Option<&str>) {
     if let Some(help) = help {
         let x = if way.turns() { start - 10.0 } else { start + wide + 10.0 };
         let at = Rect::from_center_size(pos2(x, at.center().y), vec2(16.0, 16.0));
-        let response = ui.interact(at, ui.scope_id().with(("prefs.info", words)), Sense::hover());
+        let response = ui.interact(at, ui.scope_id().with(("prefs.info", kit::key(ui, words))), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, help));
         kit::icon::paint(ui.painter(), at, Icon::Info, 16.0, look.quiet);
         response.on_hover_text(help);
@@ -125,13 +125,14 @@ fn headed(ui: &mut Ui, words: &str, line: Option<f32>, middle: f32) {
     let way = Way::of(rect);
     let at = way.pos(pos2(rect.left(), rect.top() + middle));
     let shown = kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), words, bold(part::TEXT), look.text);
-    let response = ui.interact(shown, ui.scope_id().with(("prefs.heading", words)), Sense::hover());
+    let response = ui.interact(shown, ui.scope_id().with(("prefs.heading", kit::key(ui, words))), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
 }
 
 /// The button that gives a row its default, where the value differs from it.
 pub fn reset_button(ui: &mut Ui, at: Rect, name: &str) -> bool {
-    panel::salted(ui, ("prefs.reset", name), |ui| panel::IconButton::new(Icon::Reset, name).show(ui, at)).clicked()
+    let id = kit::key(ui, name);
+    panel::salted(ui, ("prefs.reset", id), |ui| panel::IconButton::new(Icon::Reset, name).show(ui, at)).clicked()
 }
 
 /// A switch at the start of `at`.

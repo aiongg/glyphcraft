@@ -111,7 +111,8 @@ pub fn extensions(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords,
         let cells = rows::cells(ui, rows::ROW);
         // The "i" says where the folder is.
         rows::label(ui, cells.label, name, folder.as_deref());
-        let pressed = panel::salted(ui, ("prefs.folder", name), |ui| button_at(ui, cells.control, w.show_folder.as_str(), folder.is_none()));
+        let id = kit::key(ui, name);
+        let pressed = panel::salted(ui, ("prefs.folder", id), |ui| button_at(ui, cells.control, w.show_folder.as_str(), folder.is_none()));
         if pressed && let Some(path) = folder {
             sent.push(shell("file.showInFinder", json!({ "path": path })));
         }

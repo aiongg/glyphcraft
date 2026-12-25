@@ -609,7 +609,8 @@ impl<'a> Slider<'a> {
             let at = Rect::from_center_size(pos2(rect.right() + part::OUT - part::slot() / 2.0, rect.center().y), vec2(part::slot(), part::slot()));
             let same = self.number.value == Some(usual);
             let reset = IconButton::new(Icon::Reset, self.reset).off(same || self.number.off);
-            if salted(ui, ("reset", self.number.name), |ui| reset.show(ui, way.rect(at))).clicked() {
+            let name = key(ui, self.number.name);
+            if salted(ui, ("reset", name), |ui| reset.show(ui, way.rect(at))).clicked() {
                 turn = Some(Turn::Put(usual));
             }
         }

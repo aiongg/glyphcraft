@@ -51,7 +51,7 @@ pub enum Pick {
 pub fn swatch(ui: &mut Ui, name: &str, fill: Option<Color32>) -> Response {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(LINE, size::control())).1;
-    let response = kit::press(ui, rect, ui.scope_id().with(("swatch", name)), name, true);
+    let response = kit::press(ui, rect, ui.scope_id().with(("swatch", kit::key(ui, name))), name, true);
     if response.hovered() {
         ui.painter().rect_filled(rect, look.radius_chip, look.hover);
     }

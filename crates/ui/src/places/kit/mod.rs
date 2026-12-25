@@ -95,7 +95,7 @@ pub fn key<'a>(ui: &Ui, words: &'a str) -> Cow<'a, str> {
     if let Some(english) = kept.1.get(words) {
         return Cow::Owned(english.clone());
     }
-    let english = t.english_of(words).into_iter().min().unwrap_or_else(|| words.to_string());
+    let english = t.key_of(words);
     kept.1.insert(words.to_string(), english.clone());
     Cow::Owned(english)
 }

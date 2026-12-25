@@ -177,6 +177,34 @@ fn backwards_from_a_row_for_one_command() {
     assert!(t.english_of("Deutsch").is_empty(), "language.name");
 }
 
+/// The `Id` of a control is made of its English name, so it is the same in every language: also where a region shows the word
+/// of its language, where a value stands in the name, and in the test language, which has no catalog.
+#[test]
+fn a_control_is_known_by_its_english_name_in_every_language() {
+    let names = ["Quince row", "Medlar row", "Stem of n", "Stem of Kvittenrad", "Not in a catalog", "a – b"];
+    let both = [
+        ("sv", "\tQuince row\tKvittenrad\n\tMedlar row\tMispelrad\n\tStem of {letter}\tStam i {letter}\n\t{command}: {why}\t{command} – {why}\n"),
+        ("sv-fi", "\tMedlar row\tMispelraden\n"),
+    ];
+    let i18n = Arc::new(only(both.map(|(code, text)| Extra { code: code.into(), text: text.into() }).into()));
+    for (code, shown) in [("sv", "Mispelrad"), ("sv-fi", "Mispelraden"), ("pseudo", "⟦Medlar row⟧")] {
+        let lang = i18n.from_code(code).expect("the catalog is offered");
+        let host = Host::builder(APP).i18n(Arc::clone(&i18n)).lang(lang).build();
+        let t = Tongue::new(&host);
+        assert_eq!(t.name("Medlar row"), shown);
+        for name in names {
+            let drawn = match name.strip_prefix("Stem of ") {
+                Some(letter) => craft::i18n::fmt(&t.name("Stem of {letter}"), &[("letter", letter)]),
+                None => t.name(name).into_owned(),
+            };
+            assert_eq!(t.key_of(&drawn), name, "{code}: {drawn}");
+        }
+    }
+    // The word of the language that the region has another one for is a name out of the font there.
+    let lang = i18n.from_code("sv-fi").expect("the catalog is offered");
+    assert!(Tongue::new(&Host::builder(APP).i18n(i18n).lang(lang).build()).english_of("Mispelrad").is_empty());
+}
+
 /// In English the window says what the control channel says.
 #[test]
 fn english_is_the_text_itself() {
