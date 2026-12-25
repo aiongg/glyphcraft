@@ -1,5 +1,5 @@
 //! The kerning groups of a new glyph that is built of others: those of its parts, so that it is kerned from the start. Every
-//! command that makes a glyph of components goes by it: Add Glyphs, Add to Font, Generate, Create Composite, Add Accent, small
+//! command that makes a glyph of components goes by it: Add Glyphs, Add to Font, Generate, Create Composite, Component from Selection, Add Accent, small
 //! caps, superscripts and constructions. A copy has the groups of its original. The reference app leaves this to the user.
 //!
 //! - A glyph gets them when it is first built. One that was there keeps what it has, also when that is no group, unless it is
@@ -9,7 +9,7 @@
 //!   left are joined by their anchors, the first one on the right. The groups above and below come from a base that is the only
 //!   one.
 //! - A letter that is scaled, turned, mirrored or raised gives none: its side is another one. Where several letters end at one
-//!   side, as the two dots of a colon do, they give a group only when all have it.
+//!   side, they give a group only when all have it.
 //! - On a side where a mark reaches past the advance width in any master, the letter gets none: ď and ľ do not end where d
 //!   and l do, and their pairs would push the next letter into the caron. What is drawn is measured, along the italic angle
 //!   in a slanted master, and [`MAX_OVERHANG`] does not count.
@@ -20,7 +20,8 @@
 //!   ([`GlobalMetrics::vertical_box`]). It is the base's, since a letter that is added states no height of its own. In a master
 //!   where the base states none, or 0, as a UFO without one is read, the edges are those of what the base draws.
 //! - A master in which the letters or the mark have nothing drawn says nothing. So a letter whose base or mark is empty in
-//!   every master gets all groups of its base, and keeps them when the drawing comes later.
+//!   every master gets all groups of its base, and keeps them when the drawing comes later. Nor does a master in which one of
+//!   the letters has no layer.
 //! - A side on which the base has no group gets none.
 
 use std::collections::{HashMap, HashSet};
@@ -47,7 +48,7 @@ pub(crate) type MasterMetrics = HashMap<String, Option<GlobalMetrics>>;
 /// The groups of `letter`, a glyph of `font` as it is drawn there: none when it is not built of components alone, the first of
 /// them a letter. `metrics` is empty at first and the same for all letters of `font`.
 pub(crate) fn groups_of(font: &Font, data: &GlyphData, letter: &Glyph, metrics: &mut MasterMetrics) -> KernGroups {
-    let mut drawn = letter.layers.iter().filter(|l| l.is_master_layer() && !l.shapes.is_empty()).map(|l| of_letters(font, data, l));
+    let mut drawn = letter.layers.iter().filter(|l| l.is_master_layer() && !l.shapes.is_empty()).filter_map(|l| of_letters(font, data, l));
     let Some(mut groups) = drawn.next() else { return KernGroups::default() };
     for other in drawn {
         // A side that is another letter's in another master is nobody's.
@@ -81,11 +82,16 @@ struct Standing<'f> {
     groups: Option<&'f KernGroups>,
 }
 
-/// The groups that the letters of `layer` give its four sides, whatever its marks do.
-fn of_letters(font: &Font, data: &GlyphData, layer: &Layer) -> KernGroups {
+/// The groups that the letters of `layer` give its four sides, whatever its marks do; `None` when one of them has no layer for
+/// its master, so that where it ends is not known.
+fn of_letters(font: &Font, data: &GlyphData, layer: &Layer) -> Option<KernGroups> {
     let parts = components(layer).unwrap_or_default();
     if parts.first().is_none_or(|c| is_mark(font, data, &c.glyph)) {
-        return KernGroups::default();
+        return Some(KernGroups::default());
+    }
+    let letters: Vec<&Component> = parts.into_iter().filter(|c| !is_mark(font, data, &c.glyph)).collect();
+    if letters.iter().filter_map(|c| font.glyph(&c.glyph)).any(|g| g.layer(&layer.master).is_none()) {
+        return None;
     }
     let slack = MAX_OVERHANG * f64::from(font.units_per_em);
     let stands = |c: &&Component| {
@@ -95,16 +101,16 @@ fn of_letters(font: &Font, data: &GlyphData, layer: &Layer) -> KernGroups {
         let as_drawn = [xx - 1.0, yx, xy, yy - 1.0].iter().all(|by| by.abs() <= AS_DRAWN) && y.abs() <= slack;
         Standing { from: x.min(end), to: x.max(end), groups: glyph.filter(|_| as_drawn).map(|g| &g.kern_groups) }
     };
-    let letters: Vec<Standing> = parts.iter().filter(|c| !is_mark(font, data, &c.glyph)).map(stands).collect();
+    let letters: Vec<Standing> = letters.iter().map(stands).collect();
     let from = letters.iter().map(|l| l.from).fold(f64::INFINITY, f64::min);
     let to = letters.iter().map(|l| l.to).fold(f64::NEG_INFINITY, f64::max);
     let only = if let [only] = letters.as_slice() { only.groups } else { None };
-    KernGroups {
+    Some(KernGroups {
         left: shared(letters.iter().filter(|l| l.from <= from + slack).map(|l| l.groups?.left.as_ref())),
         right: shared(letters.iter().filter(|l| l.to >= to - slack).map(|l| l.groups?.right.as_ref())),
         top: only.and_then(|g| g.top.clone()),
         bottom: only.and_then(|g| g.bottom.clone()),
-    }
+    })
 }
 
 /// The group that all of `groups` are.
@@ -113,9 +119,9 @@ fn shared<'g>(mut groups: impl Iterator<Item = Option<&'g String>>) -> Option<St
     groups.all(|other| other == Some(first)).then(|| first.clone())
 }
 
-/// Whether `glyph` waits to be built: nothing is drawn in it, and it is in no group.
+/// Whether `glyph` waits to be built: nothing is drawn in a master, and it is in no group.
 pub(crate) fn blank(glyph: &Glyph) -> bool {
-    glyph.kern_groups.is_empty() && glyph.layers.iter().filter(|l| l.is_source_layer()).all(|l| l.shapes.is_empty())
+    glyph.kern_groups.is_empty() && glyph.layers.iter().filter(|l| l.is_master_layer()).all(|l| l.shapes.is_empty())
 }
 
 /// Puts each of `names`, glyphs of `font` that were just built, into the groups of its parts, unless it is in one. A glyph that
