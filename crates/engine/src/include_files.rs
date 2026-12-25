@@ -454,7 +454,7 @@ fn stored_as(stored: &str, code: &str) -> String {
         // The last line has no end, and a line that was the last had none.
         out.push_str(match was {
             _ if end.is_empty() => "",
-            Some((_, end)) if !end.is_empty() => *end,
+            Some((_, end)) if !end.is_empty() => end,
             _ => usual,
         });
     }
@@ -1063,13 +1063,9 @@ pub fn problems(s: &Session, file: &File) -> (Vec<Problem>, bool) {
         about.iter().map(|d| (shown_at(&file.stored, d.span.start).min(most), shown_at(&file.stored, d.span.end).min(most))).collect();
     let starts: Vec<usize> = ranges.iter().map(|(start, _)| *start).collect();
     let places = positions(&file.code, &starts);
-    let problem = |((d, range), (line, _)): ((&&glyphcraft_fea::Diagnostic, (usize, usize)), (usize, usize))| Problem {
-        error: d.is_error(),
-        message: d.message.clone(),
-        line,
-        range,
-    };
-    (about.iter().zip(ranges).zip(places).map(problem).collect(), true)
+    let problems = about.iter().zip(ranges).zip(places);
+    let problems = problems.map(|((d, range), (line, _))| Problem { error: d.is_error(), message: d.message.clone(), line, range });
+    (problems.collect(), true)
 }
 
 #[cfg(test)]

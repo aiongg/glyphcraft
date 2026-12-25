@@ -121,7 +121,7 @@ pub fn included_files(files: &VirtualFiles, limits: &Limits) -> Vec<IncludedFile
                 inside.push((name, Arc::from(text), at + 1));
                 continue;
             }
-            let file = match loader.from_disk(&name) {
+            let file = match loader.read_disk(&name) {
                 Err(why) => IncludedFile { name, path: None, text: Err(why), lossy: false, tried: BTreeSet::new() },
                 Ok((real, Contents::Text(text))) => IncludedFile { name, path: Some(real), text: Ok(text), lossy: false, tried: BTreeSet::new() },
                 Ok((real, Contents::Bytes(bytes))) => {
@@ -266,14 +266,14 @@ impl<'a> Loader<'a> {
         if let Some(text) = self.files.get(path) {
             return Ok(Arc::from(text));
         }
-        match self.from_disk(path)?.1 {
+        match self.read_disk(path)?.1 {
             Contents::Text(text) => Ok(text),
             Contents::Bytes(bytes) => String::from_utf8(bytes).map(Arc::from).map_err(|_| format!("`{path}` is not UTF-8 text")),
         }
     }
 
     /// What stands for the file on disk that `path` names, and its path with links followed.
-    fn from_disk(&mut self, path: &str) -> Result<(PathBuf, Contents), String> {
+    fn read_disk(&mut self, path: &str) -> Result<(PathBuf, Contents), String> {
         let Some(file) = self.disk_path(path) else {
             return Err(self.not_found(path));
         };

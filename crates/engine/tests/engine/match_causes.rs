@@ -145,7 +145,7 @@ fn a_start_elsewhere_names_the_node_where_the_others_begin() {
                 continue;
             }
             let id = told[layer].as_str().unwrap();
-            let at: usize = id[1..].parse().unwrap();
+            let at: usize = id.get(1..).unwrap().parse().unwrap();
             let glyph = s.font().unwrap().glyph("xx").unwrap().clone();
             let Shape::Path(path) = &glyph.layers.iter().find(|l| l.id == id).unwrap().shapes[shape] else { panic!("a path") };
             let there = path.nodes[told[node].as_u64().unwrap() as usize].point();

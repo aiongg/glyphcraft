@@ -17,7 +17,9 @@
 //! grants none of its access. Without roots nothing is checked.
 //!
 //! A refusal doesn't say what stands at the path: one that leads outside and one that can't be
-//! followed get the same sentence, whatever is there.
+//! followed get the same sentence, whatever is there. For the same reason a path that comes back
+//! into the root through `..` from a folder outside is refused also when that folder exists
+//! ([`AutomationRoots::climbs_from_known`]).
 //!
 //! A path is checked, then opened: another program that swaps in a link between the two can still
 //! win that race. The roots keep an agent to the files it was given; they don't guard against other
@@ -116,9 +118,37 @@ impl AutomationRoots {
             return Err(format!("automation filesystem access is not granted: {} authority is absent: {path}", access.word()));
         };
         match resolve(path)? {
-            Some(resolved) if inside(&resolved, folder) => Ok(resolved),
+            Some(resolved) if inside(&resolved, folder) && self.climbs_from_known(path) => Ok(resolved),
             _ => Err(format!("automation path rejected: outside the {} root {}, or it cannot be followed: {path}", access.word(), shown.display())),
         }
+    }
+
+    /// Whether every `..` of `path` is applied to a folder inside one of the roots, links followed, or to one that is there
+    /// for certain: a folder above a root or the working directory, or that directory, named without links. Any other would
+    /// tell by the answer whether it exists.
+    fn climbs_from_known(&self, path: &str) -> bool {
+        let Ok(absolute) = std::path::absolute(path) else { return false };
+        if !absolute.components().any(|c| c == Component::ParentDir) {
+            return true;
+        }
+        let roots = || self.read.iter().chain(&self.write).map(|root| root.resolved.as_path());
+        let here = std::env::current_dir().ok();
+        let certain = |folder: &Path| roots().chain(here.as_deref()).any(|known| known.starts_with(folder));
+        let mut at = PathBuf::new();
+        for part in absolute.components() {
+            if part != Component::ParentDir {
+                at.push(part);
+                continue;
+            }
+            let Ok(folder) = std::fs::canonicalize(&at) else { return false };
+            // A link outside is news too, wherever it leads.
+            if !roots().any(|root| inside(&folder, root)) && !(folder == at && certain(&folder)) {
+                return false;
+            }
+            at = folder;
+            at.pop();
+        }
+        true
     }
 }
 
