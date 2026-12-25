@@ -8,7 +8,7 @@
 use glyphcraft_geom::BezPath;
 use glyphcraft_model::{Node, NodeKind, Path, node_width};
 use glyphcraft_pathops::thickness::{Widths, stroke_outline_widths};
-use glyphcraft_pathops::{StrokeStyle, stroke_outline};
+use glyphcraft_pathops::{StrokeStyle, redraw_stroke, stroke_outline};
 
 /// The outline and stroke a path adds to a layer's composite: a path with per-node widths comes
 /// back already stroked, with no stroke left to apply; any other path as it is, with `stroke`.
@@ -24,6 +24,13 @@ pub fn stroke_path(path: &Path, style: &StrokeStyle) -> Result<Vec<BezPath>, Str
     let bez = path.to_bez()?;
     let result = if node_width::has_any(path) { stroke_outline_widths(&bez, style, &knot_widths(path)) } else { stroke_outline(&bez, style) };
     result.map_err(|e| e.to_string())
+}
+
+/// `outline`, the [`stroke_path`] of `path`, drawn again with few nodes: across from those of the path, at corners, and
+/// where an edge needs more.
+pub fn redraw_path(outline: &[BezPath], path: &Path, style: &StrokeStyle) -> Result<Vec<BezPath>, String> {
+    let widths = if node_width::has_any(path) { knot_widths(path) } else { Vec::new() };
+    redraw_stroke(outline, &path.to_bez()?, style, &widths).map_err(|e| e.to_string())
 }
 
 /// The nodes' own widths in the order `Path::to_bez` emits on-curve points: the first on-curve

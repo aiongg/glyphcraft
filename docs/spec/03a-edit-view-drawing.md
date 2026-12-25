@@ -698,6 +698,17 @@ cancels another. Expand Outline on a layer drawn with quadratic
 curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves)
 rewrites the outline's cubics, caps and joins included, as quadratic splines within 0.25 units.
 
+Contours less than half a unit thick on average, left over where pieces almost meet, are dropped.
+
+Expand Outline draws the united outline again with few nodes (`glyphcraft_pathops::redraw_stroke`):
+
+- Nodes stay across from the nodes of the stroked path, at the tips of round caps and at corners.
+- Between two of them an edge is one curve, or as many as keep it within about half a unit.
+- Steps shorter than 1.5 units between two pieces go. Straight edges stay as they are, and a curve
+  within 0.05 units of a straight line becomes one.
+- For strokes under 8 units these distances, and the one for dropped contours, shrink with the width.
+- Expand Outline for All Masters does this only where the masters agree in points before and after.
+
 **Between masters** (`stroke.interpolates`, `crates/interp/src/stroke.rs`): a static instance and
 an interpolated layer blend the strokes of matching paths before the outline is built.
 

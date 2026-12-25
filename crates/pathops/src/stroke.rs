@@ -30,6 +30,7 @@ use kurbo::{ParamCurveArclen, PathSeg};
 
 use crate::contour::unit_roots;
 use crate::stroke_ends::{EndLine, behind, tail};
+use crate::stroke_redraw::without_slivers;
 pub use crate::stroker::MITER_LIMIT;
 use crate::stroker::{Bez, CapShape, Fit, arc, cap_edge, cut_normal, folds, miter_tip, offset_piece, to_cut, turn_stretches, unit};
 use crate::{PathOpError, check, union};
@@ -280,7 +281,7 @@ pub fn stroke_outline(path: &BezPath, style: &StrokeStyle) -> Result<Vec<BezPath
     if pieces.is_empty() {
         return Ok(Vec::new());
     }
-    union(&pieces)
+    Ok(without_slivers(union(&pieces)?, style.width.min(style.height)))
 }
 
 /// One subpath as segments.
@@ -455,17 +456,17 @@ struct End {
 }
 
 /// The round pen in squeezed space, the band it draws and the way back to font units.
-struct Pen {
-    into: Affine,
-    back: Affine,
+pub(crate) struct Pen {
+    pub(crate) into: Affine,
+    pub(crate) back: Affine,
     /// The band's edges, as signed distances to the right of the path.
-    d1: f64,
-    d2: f64,
+    pub(crate) d1: f64,
+    pub(crate) d2: f64,
     tolerance: f64,
 }
 
 impl Pen {
-    fn new(style: &StrokeStyle) -> Self {
+    pub(crate) fn new(style: &StrokeStyle) -> Self {
         let (into, back, diameter, squeeze) = if style.width >= style.height {
             let s = style.height / style.width;
             (Affine::scale_non_uniform(s, 1.0), Affine::scale_non_uniform(1.0 / s, 1.0), style.height, s)
