@@ -81,6 +81,17 @@ pub(crate) fn offsets(glyph: &Glyph, layer: &Layer) -> (f64, f64) {
     (side(&own.left, &shared.left), side(&own.right, &shared.right))
 }
 
+/// Whether a metrics key of `layer`, its own or the glyph's, sets the width or a side: every key but an offset.
+pub(crate) fn has_keys(glyph: &Glyph, layer: &Layer) -> bool {
+    let (own, shared) = (&layer.info.metrics_keys, &glyph.info.metrics_keys);
+    let key = |own: &'_ Option<String>, shared: &'_ Option<String>| {
+        let own = own.as_deref().filter(|k| !k.trim().is_empty());
+        own.or_else(|| shared.as_deref().filter(|k| !k.trim().is_empty())).map(str::to_string)
+    };
+    let side = |key: Option<String>| key.is_some_and(|k| parse_offset(&k).is_none());
+    key(&own.width, &shared.width).is_some() || side(key(&own.left, &shared.left)) || side(key(&own.right, &shared.right))
+}
+
 /// What alignment reads of the parts in the row of one layer.
 struct Reached<'a> {
     width: f64,
@@ -126,7 +137,7 @@ fn reached<'a>(font: &'a Font, data: &GlyphData, g: &'a Glyph, l: &'a Layer) -> 
 }
 
 /// The derived metrics of `glyph`'s layer `layer`, with the layer's offset keys applied; `None`
-/// when the layer's metrics are not derived ([`glyphcraft_model::aligned_row::derives_width`]).
+/// when the layer's metrics are not derived ([`crate::align::derives_width`]).
 pub fn derived_metrics(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Result<Option<DerivedMetrics>, ComponentsError> {
     let (g, l) = find_layer(font, glyph, layer)?;
     let Some((Reached { width, ends }, _)) = reached(font, data, g, l)? else { return Ok(None) };
