@@ -164,10 +164,13 @@ struct Look<'s> {
 }
 
 impl Look<'_> {
-    /// Whether the host runs `id` itself. While the parameters are not filled in, that is known of the commands it runs
-    /// whatever they are, also with a tab of the engine's; [`refuse`] sees the others filled in.
+    /// Whether the host runs `id` itself. While the parameters are not filled in, that is known of every command but those that
+    /// may name a tab of the engine's ([`crate::CommandSpec::showing_tab`]); [`refuse`] sees these filled in.
     fn is_own(&self, id: &str, params: &Value) -> bool {
-        if filled_later(params) { (self.host)(id, &json!({ "tab": "1" })) } else { (self.host)(id, params) }
+        if !filled_later(params) {
+            return (self.host)(id, params);
+        }
+        super::registry::find(id).is_none_or(|spec| spec.showing_tab.is_none()) && (self.host)(id, &json!({}))
     }
 
     fn step(&mut self, id: &str, params: &Value, depth: u32) -> Walk {

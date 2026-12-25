@@ -46,6 +46,7 @@ fn spec(id: &'static str, params: &'static str, targets: &'static [TargetKind]) 
         context: &[],
         files: &[],
         writes_files: false,
+        showing_tab: None,
     }
 }
 

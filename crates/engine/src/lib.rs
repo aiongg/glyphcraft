@@ -1217,7 +1217,7 @@ impl Session {
     /// to the host; as a step of a batch, macro or script it would run here, and the host would not follow. So a run with
     /// such a step is refused: before anything runs where the step can be seen by then, else (an earlier step gives it or
     /// writes its macro, or a script module works it out) when its turn comes, and the run is undone. Without a host that
-    /// says so, every step runs here.
+    /// says so, every step runs here. The tabs that show are such a host's own: a command on them needs [`Session::lend_tab`].
     pub fn set_host_steps(&mut self, runs: HostSteps) {
         self.host_steps = Some(runs);
     }
