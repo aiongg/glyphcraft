@@ -1377,6 +1377,28 @@ fn a_save_in_another_version_that_stops_leaves_the_file_and_the_document_as_they
 }
 
 #[test]
+fn a_save_in_another_version_nobody_could_open_again_is_refused() {
+    let dir = temp("version-unreadable");
+    let path = dir.join("Test.glyphs");
+    // A key of version 3, which version 2 does not know, with something no version 3 file has there.
+    let text = "{\n.appVersion = \"1192\";\nfamilyName = Old;\nfontMaster = (\n{\nid = m01;\n}\n);\nglyphs = (\n{\nglyphname = A;\nlayers = (\n{\nlayerId = m01;\nshapes = odd;\nwidth = 600;\n}\n);\n}\n);\nunitsPerEm = 1000;\nversionMajor = 1;\nversionMinor = 0;\n}\n";
+    std::fs::write(&path, text).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let before = s.font().unwrap().clone();
+    for (path, format) in [(path.clone(), "glyphs"), (dir.join("New.glyphs"), "glyphs"), (dir.join("New.glyphspackage"), "glyphspackage")] {
+        let p = json!({ "path": path, "format": format, "version": 3, "force": true });
+        let why = s.execute("file.saveAs", &p).unwrap_err().to_string();
+        assert!(why.contains("could not be opened again, because of glyph `A`"), "{why}");
+        assert_eq!(*s.font().unwrap(), before);
+    }
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left, ["Test.glyphs"], "nothing new is written");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn contextual_kerning_is_reported_going_from_version_4_to_3() {
     let dir = temp("version4");
     let mut font = glyphcraft_model::Font::new("Context");

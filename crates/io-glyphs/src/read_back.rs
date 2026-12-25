@@ -33,35 +33,45 @@ const NAMED: usize = 5;
 /// that round.
 const TOLERANCE: f64 = 1e-6;
 
+/// Why [`read_back_losses`] has no lines. The file is not to be written then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoComparison {
+    /// `stop` said yes.
+    Stopped,
+    /// The file could not be opened again, or would lack a glyph: a sentence that names what is in the way.
+    Unreadable(String),
+}
+
 /// The differences between `font`, in the form of the version it is written in
 /// ([`crate::in_written_version`]), and what opening the written file gives, one line per kind.
-/// `None` when `stop` said yes, which it is asked before each part. A font that cannot be written has no line: its save
+/// `stop` is asked before each part. A font that cannot be written has no line: its save
 /// fails with the reason.
-pub fn read_back_losses(font: &Font, stop: &dyn Fn() -> bool) -> Option<Vec<String>> {
+pub fn read_back_losses(font: &Font, stop: &dyn Fn() -> bool) -> Result<Vec<String>, NoComparison> {
     let version = font.source.glyphs_version.unwrap_or(3);
     let mut found = Found { version, lines: Vec::new() };
+    let mut unread = Found { version, lines: Vec::new() };
     if stop() {
-        return None;
+        return Err(NoComparison::Stopped);
     }
     let mut part = font.clone();
     part.glyphs = GlyphTable::default();
     part.files = Arc::default();
     part.bitmap_strikes = Arc::default();
-    let Some((text, stated)) = written(&part, version) else { return Some(Vec::new()) };
+    let Some((text, stated)) = written(&part, version) else { return Ok(Vec::new()) };
     found.no_place(stated);
     match crate::read(&text) {
         Ok(read) => compare_font(&part, read, &mut found),
-        Err(_) => found.add("", UNREADABLE_FONT, ""),
+        Err(_) => unread.add("", UNREAD, ""),
     }
     let frame = frame(part);
     let mut parts: Vec<&[Arc<Glyph>]> = font.glyphs.as_arcs().chunks(PART).rev().collect();
     while let Some(glyphs) = parts.pop() {
         if stop() {
-            return None;
+            return Err(NoComparison::Stopped);
         }
         let mut part = frame.clone();
         part.glyphs = GlyphTable::from_glyphs(glyphs.to_vec());
-        let Some((text, stated)) = written(&part, version) else { return Some(Vec::new()) };
+        let Some((text, stated)) = written(&part, version) else { return Ok(Vec::new()) };
         match crate::read(&text) {
             Ok(read) if read.glyphs.len() == glyphs.len() => {
                 found.no_place(stated);
@@ -78,7 +88,7 @@ pub fn read_back_losses(font: &Font, stop: &dyn Fn() -> bool) -> Option<Vec<Stri
             // Halved until the glyph that does not read is alone, so that it can be named.
             _ => match glyphs {
                 [] => {}
-                [one] => found.add("glyph", UNREADABLE, &one.name),
+                [one] => unread.add("glyph", UNREAD, &one.name),
                 many => {
                     let (first, second) = many.split_at(many.len() / 2);
                     parts.extend([second, first]);
@@ -86,7 +96,18 @@ pub fn read_back_losses(font: &Font, stop: &dyn Fn() -> bool) -> Option<Vec<Stri
             },
         }
     }
-    Some(found.lines())
+    if !unread.lines.is_empty() {
+        // One part that does not open is enough for the file not to, unless it fails only by itself.
+        if stop() {
+            return Err(NoComparison::Stopped);
+        }
+        let Some((text, _)) = written(font, version) else { return Ok(Vec::new()) };
+        if !crate::read(&text).is_ok_and(|read| read.glyphs.len() == font.glyphs.len()) {
+            return Err(NoComparison::Unreadable(unread.refusal()));
+        }
+        found.lines.append(&mut unread.lines);
+    }
+    Ok(found.lines())
 }
 
 /// The text of the file `font` is written as, with what it states where `version` has no place for it.
@@ -120,8 +141,8 @@ fn frame(mut font: Font) -> Font {
 
 // ── the lines ──────────────────────────────────────────────────────────────────────────────────
 
-const UNREADABLE: &str = "cannot be opened again";
-const UNREADABLE_FONT: &str = "the font's own data";
+/// What of the written file does not open by itself.
+const UNREAD: &str = "not read back";
 
 struct Line {
     /// `glyph`, `master` or `instance`; empty for the font.
@@ -133,6 +154,18 @@ struct Line {
     /// The first [`NAMED`] objects.
     names: Vec<String>,
     count: usize,
+}
+
+impl Line {
+    /// The objects it is about: "glyphs `a`, `b` and 3 more".
+    fn named(&self) -> String {
+        if self.of.is_empty() {
+            return "the font's own data (masters, instances, names)".to_string();
+        }
+        let more = self.count.saturating_sub(self.names.len());
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        format!("{}{} {}{more}", self.of, if self.count == 1 { "" } else { "s" }, self.names.join(", "))
+    }
 }
 
 struct Found {
@@ -181,12 +214,9 @@ impl Found {
     fn lines(&self) -> Vec<String> {
         let version = self.version;
         let line = |l: &Line| {
-            let more = l.count.saturating_sub(l.names.len());
-            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-            let named = format!("{}{} {}{more}", l.of, if l.count == 1 { "" } else { "s" }, l.names.join(", "));
+            let named = l.named();
             match l.what {
-                UNREADABLE => format!("{named}: cannot be opened again from a version {version} file"),
-                UNREADABLE_FONT => format!("{UNREADABLE_FONT} (masters, instances, names): cannot be opened again from a version {version} file"),
+                UNREAD => format!("{named}: could not be compared with the version {version} file"),
                 what if l.no_place => {
                     let named = if l.of.is_empty() { String::new() } else { format!(" ({named})") };
                     format!("{what}: version {version} files have no place for this, so other apps may not read it{named}")
@@ -196,6 +226,16 @@ impl Found {
             }
         };
         self.lines.iter().map(line).collect()
+    }
+
+    /// The sentence that refuses a file nobody could open again because of what is found here.
+    fn refusal(&self) -> String {
+        let version = self.version;
+        let named: Vec<String> = self.lines.iter().map(Line::named).collect();
+        let named = named.join(" and ");
+        format!(
+            "a version {version} file of this font could not be opened again, because of {named}, so it is not saved. Save it in another format version, or correct what is named"
+        )
     }
 }
 

@@ -301,8 +301,12 @@ is added as the default one. Version 2 has a place for the default language of a
 the only one and is written as the default.
 
 **What is checked.** The document is written, read again and compared (`read_back.rs`), 200 glyphs at a time, and
-every difference is a line. The cost is one write and one read of the file; the save can be cancelled between the parts, before
-anything is on disk. A glyph that the new file would not give back is named.
+every difference is a line. The cost of a check is one write and one read of the file; a loss report asked for first and the save
+after it each make one. Both can be cancelled between the parts, before anything is on disk.
+
+**What is refused.** Where a part cannot be read again, the whole file is written and read once more. A file that does not open then, or
+lacks a glyph, is not saved: the message names the glyphs in the way, and what is on disk stays. Where the whole file opens, a line says what
+could not be compared.
 
 **What the comparison cannot see:**
 

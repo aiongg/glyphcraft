@@ -98,6 +98,6 @@ fn many_glyphs_give_one_line_and_the_check_can_be_stopped() {
     let times = asked.get();
     assert!(times > 2, "asked between the parts");
     for limit in [0, 1, times - 1] {
-        assert_eq!(ask(limit), None);
+        assert_eq!(ask(limit), Err(crate::NoComparison::Stopped));
     }
 }

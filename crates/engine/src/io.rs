@@ -1048,9 +1048,14 @@ pub(crate) fn version_loss(from: u32, to: u32, items: Vec<String>) -> Option<Val
 }
 
 /// What a `.glyphs` file of `font` in another format version changes, by writing and reading it back
-/// ([`glyphcraft_io_glyphs::read_back_losses`]). A cancel stops it, before anything is written to disk.
+/// ([`glyphcraft_io_glyphs::read_back_losses`]). A cancel stops it, and a file that could not be opened again is refused,
+/// before anything is written to disk.
 pub(crate) fn read_back_losses(font: &Font) -> Result<Vec<String>> {
-    glyphcraft_io_glyphs::read_back_losses(font, &crate::work::cancelled).ok_or(crate::EngineError::Cancelled)
+    use glyphcraft_io_glyphs::NoComparison;
+    glyphcraft_io_glyphs::read_back_losses(font, &crate::work::cancelled).map_err(|e| match e {
+        NoComparison::Stopped => crate::EngineError::Cancelled,
+        NoComparison::Unreadable(why) => crate::EngineError::Io(why),
+    })
 }
 
 fn family_name(f: Family) -> &'static str {
