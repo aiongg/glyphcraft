@@ -2130,11 +2130,11 @@ fn feature_code_goes_by_the_masters_the_font_keeps() {
         // No master is called Regular, so the first is the origin.
         masters[1].name = "Middle".into();
         if mapped {
-            for (master, design) in masters.iter_mut().zip([40.0, 100.0, 200.0]) {
+            for (master, design) in masters.iter_mut().zip([40.0, 100.0, 260.0]) {
                 master.location = vec![design];
             }
             let mut points = Dict::new();
-            for (user, design) in [("100", 40), ("400", 100), ("900", 200)] {
+            for (user, design) in [("100", 40), ("400", 100), ("900", 260)] {
                 points.insert(user, Value::Number(Number::int(design)));
             }
             let mut map = Dict::new();
@@ -2144,7 +2144,7 @@ fn feature_code_goes_by_the_masters_the_font_keeps() {
         Arc::make_mut(&mut f.axes)[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 100.0, maximum: 400.0 });
         let snippet = |name: &str, code: String| glyphcraft_model::Snippet { name: name.into(), code, ..Default::default() };
         // The limits of a condition are design values.
-        let (at_250, at_500) = if mapped { (70, 120) } else { (250, 500) };
+        let (at_250, at_500) = if mapped { (70, 132) } else { (250, 500) };
         let mut set = f.clone();
         let code = "conditionset part { wght 250 400; } part;\nvariation rvrn part { sub a by o; } rvrn;";
         Arc::make_mut(&mut set.features).prefixes.push(snippet("Conditions", code.into()));
