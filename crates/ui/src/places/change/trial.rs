@@ -1,8 +1,9 @@
 //! The run that shows what the button will do. It is the run of the button itself, on a copy of the font: what it made is
 //! what goes into the font when the button is pressed while nothing changed since ([`Trial::take`]).
 //!
-//! The first run leaves out the checks that take long, so that one sees something while a number is dragged. When it left one
-//! out and nothing changed since, a run with all of them follows, and what that made takes its place.
+//! The first run leaves out the checks that take long, so that one sees something while a number is dragged. The nodes alone tell
+//! then whether masters still pair up, so some are shown as left alone that will change. When it left out a check or was refused,
+//! and nothing changed since, a run with all of them follows, and what that made takes its place.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -85,8 +86,8 @@ impl Trial {
             return;
         };
         let font = Arc::clone(&cx.view.doc.font);
-        let came = self.came.as_ref().filter(|(work, _)| wanted.is_of(&font, work)).map(|(_, out)| out);
-        if came.is_some_and(|out| !is_unchecked(out)) {
+        let came = self.came.as_ref().filter(|(work, _)| wanted.is_of(&font, work)).map(|(work, out)| work.is_final(out));
+        if came == Some(true) {
             return;
         }
         let quick = came.is_none();
@@ -110,7 +111,7 @@ impl Trial {
     /// The run for exactly `wanted`, under way, or ended with nothing left out. One under way may still turn out to have left out
     /// checks ([`Outcome::unchecked`]).
     pub fn take(&mut self, wanted: &Wanted, font: &Arc<Font>) -> Option<Work> {
-        if let Some((work, out)) = self.came.take_if(|(work, out)| out.is_ok() && !is_unchecked(out) && wanted.is_of(font, work)) {
+        if let Some((work, out)) = self.came.take_if(|(work, out)| out.is_ok() && work.is_final(out) && wanted.is_of(font, work)) {
             return Some(Work { running: Running::over(out), ..work });
         }
         self.work.take_if(|work| !work.running.desk.stopped() && wanted.is_of(font, work))
@@ -137,11 +138,6 @@ impl Trial {
     pub fn fulfil(&mut self) -> bool {
         self.copy.as_mut().is_some_and(|copy| self.store.fulfil(&mut copy.session))
     }
-}
-
-/// Whether the run that ended with `out` left out checks.
-fn is_unchecked(out: &Result<Outcome, String>) -> bool {
-    out.as_ref().is_ok_and(|out| out.unchecked)
 }
 
 #[cfg(test)]
@@ -185,7 +181,7 @@ mod tests {
             trial.end();
             trial.show(&font, cx);
             assert!(trial.view().is_some());
-            held(&mut trial, true)(Err("no".into()));
+            held(&mut trial, false)(Err("no".into()));
             trial.go_on(Some(&wanted), cx);
             assert!(trial.view().is_none() && trial.refusal() == Some("no") && trial.work.is_none());
 
@@ -198,6 +194,9 @@ mod tests {
             assert!(trial.view().is_some() && trial.work.as_ref().is_some_and(|work| !work.quick));
             assert!(trial.take(&wanted, &font).is_some_and(|work| !work.quick), "the button takes the run with all checks");
             assert!(trial.take(&wanted, &font).is_none(), "and never the one without");
+            held(&mut trial, true)(Err("no".into()));
+            trial.go_on(Some(&wanted), cx);
+            assert!(trial.work.as_ref().is_some_and(|work| !work.quick), "a refusal may be gone with the checks");
             let _full = held(&mut trial, false);
             let recipe = Recipe { steps: vec![Step::new(Kind::Sides, 6.0)], ..Recipe::default() };
             let order = Rc::new(Order { recipe, ..(*wanted.order).clone() });

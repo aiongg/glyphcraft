@@ -318,7 +318,7 @@ Erase Open Corners and Extrude on 100 letters each of Newsreader, Oswald and Int
 - Two masters that don't pair up before the command are not looked at: 4 results over the limit were kept for this reason, all in
   `less` of Newsreader.
 - The check takes 8 to 10 ms for a pair of masters (median; at worst 70 ms). Offset Curve on all of Newsreader took 10.7 s instead of
-  4.8 s, on all of Oswald 3.5 s instead of 1.5 s. So a live preview leaves the check out, and what is kept has had it.
+  4.8 s, on all of Oswald 3.5 s instead of 1.5 s. So a live preview leaves the check out and goes by the nodes alone, and what is kept has had it.
 
 `cargo nextest run -p glyphcraft-engine every_master` runs the tests, among them an I with serifs of five bars that has to be caught.
 

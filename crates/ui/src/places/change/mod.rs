@@ -385,6 +385,14 @@ struct Work {
     quick: bool,
 }
 
+impl Work {
+    /// Whether `out`, what came of it, is what a run with all checks gives. Without them a master may have been put back that keeps
+    /// its change, so another step may be refused, too.
+    fn is_final(&self, out: &Result<Outcome, String>) -> bool {
+        out.as_ref().map_or(!self.quick, |out| !out.unchecked)
+    }
+}
+
 /// What is said of a run that landed, and the glyphs to open with it.
 struct Said {
     words: String,
@@ -520,6 +528,12 @@ fn begin(wanted: &Wanted, tries: u8, quick: bool, cx: &mut PlaceCx<'_>) -> Optio
     };
     let running = Running::start(cx, "batch edit", job)?;
     Some(Work { running, base, pairs: Rc::clone(pairs), skipped: Rc::clone(skipped), order: Rc::clone(order), label: label.clone(), tries, quick })
+}
+
+/// What `work` was for once more, with all checks.
+fn begin_in_full(work: Work, cx: &mut PlaceCx<'_>) -> Option<Work> {
+    let Work { pairs, skipped, order, label, tries, .. } = work;
+    begin(&Wanted { pairs, skipped, order, label }, tries, false, cx)
 }
 
 /// The recipe in the file at `path`; `None` when it is something else.
@@ -1108,13 +1122,21 @@ impl Batch {
             self.work = Some(work);
             return;
         }
-        let mut out = match work.running.take() {
-            None => {
-                self.work = Some(work);
+        let Some(made) = work.running.take() else {
+            self.work = Some(work);
+            return;
+        };
+        let made = made.unwrap_or_else(Err);
+        let is_final = work.is_final(&made);
+        let stopped = !is_final && work.running.desk.stopped();
+        let mut out = match made {
+            Ok(out) if !stopped => out,
+            Err(_) if !is_final && !stopped && Arc::ptr_eq(&work.base, &cx.view.doc.font) => {
+                self.work = begin_in_full(work, cx);
                 return;
             }
-            Some(Ok(Ok(out))) => out,
-            Some(Ok(Err(error)) | Err(error)) => {
+            made => {
+                let error = made.err().filter(|_| !stopped).unwrap_or_default();
                 cx.say(if error.is_empty() { words.stopped.as_str().to_string() } else { plain_text::refusal(&t, &error, Some(&cx.view.doc.font)) });
                 return;
             }
@@ -1129,9 +1151,8 @@ impl Batch {
             }
             return;
         }
-        if out.unchecked {
-            let Work { pairs, skipped, order, label, tries, .. } = work;
-            self.work = begin(&Wanted { pairs, skipped, order, label }, tries, false, cx);
+        if !is_final {
+            self.work = begin_in_full(work, cx);
             return;
         }
         let skipped = work.skipped.iter().cloned().chain(std::mem::take(&mut out.skipped)).collect();
