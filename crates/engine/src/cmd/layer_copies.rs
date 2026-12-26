@@ -215,7 +215,7 @@ mod tests {
         }
         let master = s.font().unwrap().default_master().unwrap().id.clone();
         let layer = s.execute("layers.addDrawingLayer", &json!({"glyph": n, "name": "Sketch"})).unwrap()["layer"].clone();
-        let shapes = |s: &Session, id: &str| s.font().unwrap().glyph(&n).unwrap().layers.iter().find(|l| l.id == id).unwrap().shapes.clone();
+        let shapes = |s: &Session, id: &str| s.font().unwrap().glyph(n).unwrap().layers.iter().find(|l| l.id == id).unwrap().shapes.clone();
         let layer_id = layer.as_str().unwrap().to_string();
 
         s.execute("layers.copyShapes", &json!({"glyph": n, "layer": master, "shapes": [1], "to": layer})).unwrap();
@@ -227,7 +227,7 @@ mod tests {
         assert!(s.execute("layers.copyShapes", &json!({"glyph": n, "layer": master, "shapes": [0], "to": layer, "at": 3})).is_err());
 
         let copy = s.execute("layers.copy", &json!({"glyph": n, "layer": layer, "toIndex": 0, "group": "Stems"})).unwrap()["layer"].clone();
-        let glyph = s.font().unwrap().glyph(&n).unwrap();
+        let glyph = s.font().unwrap().glyph(n).unwrap();
         let under: Vec<&Layer> = glyph.layers.iter().filter(|l| !l.is_master_layer()).collect();
         assert_eq!(under.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), [copy.as_str().unwrap(), layer_id.as_str()]);
         assert_eq!((under[0].info.name.as_deref(), under[0].shapes.len()), (Some("Sketch"), 2));
@@ -235,7 +235,7 @@ mod tests {
         assert!(s.execute("layers.copy", &json!({"glyph": n, "layer": master})).is_err());
 
         let out = s.execute("layers.copy", &json!({"glyph": n, "layer": copy, "group": null})).unwrap()["layer"].clone();
-        let glyph = s.font().unwrap().glyph(&n).unwrap();
+        let glyph = s.font().unwrap().glyph(n).unwrap();
         let out = glyph.layers.iter().find(|l| l.id == out.as_str().unwrap()).unwrap();
         assert_eq!(super::super::drawing_group(out), None, "null is out of every group");
     }
