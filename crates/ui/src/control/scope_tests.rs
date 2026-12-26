@@ -265,6 +265,8 @@ fn what_is_pressed_in_settings_is_the_persons_beside_a_busy_agent() {
     // Without an act of the person's, it is a text of the request's that a command entered.
     for (name, acts, clicks) in [("nobody", false, false), ("clicks", true, true), ("busy", true, false)] {
         let file = folders.outside(&format!("{name}.glyphcraft"));
+        // A command that succeeds leaves the message of the one before.
+        t.app.status.clear();
         t.frames(SETTLES as usize);
         assert_eq!(execute(&mut t, "glyph.newGlyph", json!({"name": name}))["ok"], true);
         if acts {
