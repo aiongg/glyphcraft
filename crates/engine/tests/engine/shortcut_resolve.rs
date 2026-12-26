@@ -48,3 +48,15 @@ fn an_edit_view_command_does_not_resolve_in_font_view() {
     assert_eq!(resolve(&mut s, json!({"key": "Return"}))["command"], "path.toggleNodeType");
     assert_eq!(resolve(&mut s, json!({"key": "Return", "place": "fontView"}))["command"], Value::Null);
 }
+
+#[test]
+fn the_keys_of_fit_curve_name_their_step() {
+    let mut s = Session::with_document();
+    let mac = cfg!(target_os = "macos");
+    for step in 1..=8 {
+        let key = |place: &str| json!({"key": step.to_string(), "ctrl": mac, "cmd": !mac, "alt": true, "shift": !mac, "place": place});
+        let r = resolve(&mut s, key("editView"));
+        assert_eq!((&r["command"], &r["params"]), (&json!("fitCurve.applyStep"), &json!({ "step": step })), "{r}");
+        assert_eq!(resolve(&mut s, key("fontView"))["command"], Value::Null);
+    }
+}

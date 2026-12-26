@@ -1,6 +1,7 @@
 //! Shortcuts that stand for a numbered series and run one command with the number as a parameter: Cmd+1 to Cmd+9
 //! select the first nine masters (`view.selectMaster {master}`), Cmd+Alt+2 to Cmd+Alt+9 show tabs 2 to 9
-//! (`view.showTab {index}`; Cmd+Alt+1 is `fontView.show`).
+//! (`view.showTab {index}`; Cmd+Alt+1 is `fontView.show`), and the keys of the steps 2 to 8 of Fit Curve
+//! (`fitCurve.applyStep {step}`; the first step has the command's own key).
 //!
 //! Each key is its own catalog definition of the command with its parameters, through
 //! `craft_ext::ui::runtime::commands::param_def` (`app::catalog`), so craft's keymap routes the chord: the typing rule
@@ -8,6 +9,8 @@
 //! chord. The app takes fired commands through `fired_command`, which gives back the parameters.
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::shortcuts::Platform;
+use glyphcraft_engine::window_commands::fit_curve_keys;
 use serde_json::json;
 
 /// Masters with a shortcut: Cmd+1 to Cmd+9.
@@ -38,7 +41,12 @@ pub fn all() -> Vec<NumberedKey> {
         label: format!("Show Tab {index}"),
         shortcut: format!("Cmd+Alt+{index}"),
     });
-    masters.chain(tabs).collect()
+    let steps = fit_curve_keys(Platform::here()).into_iter().map(|key| NumberedKey {
+        command: CommandRef::with_params(key.command, key.params),
+        label: key.label,
+        shortcut: key.shortcut,
+    });
+    masters.chain(tabs).chain(steps).collect()
 }
 
 #[cfg(test)]

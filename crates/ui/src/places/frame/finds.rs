@@ -10,9 +10,11 @@ use craft::menu::{Item, Node};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
+use glyphcraft_engine::cmd::fit_curve::APPLY_STEP;
 use glyphcraft_engine::language_list::folded;
 use glyphcraft_engine::settings::{COLOR_PREFIX, GUIDE_OPACITY, SCREEN, SECTIONS, ScreenDef};
 use glyphcraft_engine::shortcuts::{Platform, display};
+use glyphcraft_engine::window_commands::fit_curve_keys;
 use serde_json::{Value, json};
 
 use super::Places;
@@ -360,12 +362,31 @@ fn commands(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
         out.push(command(ui, app, name, &under, CommandRef::new(id)).unless(why));
     };
     for spec in glyphcraft_engine::cmd::command_specs() {
+        // The key of a panel acts on the row chosen in it, which Search has not.
+        if spec.when.is_some_and(|when| when.starts_with("panel:")) || spec.id == APPLY_STEP {
+            continue;
+        }
         add(spec.id, spec.label, spec.menu, spec.shortcut.is_some());
     }
     for own in MODULES.iter().flat_map(|module| module.commands) {
         // Edit Base Glyph has no row in the menus and no key, and is one of the ways to open an accent.
         let found = own.shortcut.is_some() || Peek::of_command(own.id).is_some() || own.id == "component.editBaseGlyph";
         add(own.id, own.label, own.menu, found);
+    }
+    fit_curve(ui, app, out);
+}
+
+/// The eight steps of Fit Curve, each with its key.
+fn fit_curve(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
+    let Some(spec) = glyphcraft_engine::find_command(APPLY_STEP) else { return };
+    let t = &app.tongue;
+    let why = (!app.catalog.allowed().contains(APPLY_STEP)).then(|| reason(app, APPLY_STEP, &Named::new(spec.label, None), None));
+    let first = (1, app.catalog.shortcut(APPLY_STEP, spec.shortcut));
+    let further = fit_curve_keys(Platform::here()).into_iter().zip(2..).map(|(key, step)| (step, Some(key.shortcut)));
+    for (step, key) in std::iter::once(first).chain(further) {
+        let name = Named { shown: format!("{} {step}", t.command(APPLY_STEP, spec.label)), english: format!("{} {step}", spec.label) };
+        let run = CommandRef::with_params(APPLY_STEP, json!({ "step": step }));
+        out.push(command(ui, app, name, &Named::new("", None), run).with_key(t, key).unless(why.clone()));
     }
 }
 

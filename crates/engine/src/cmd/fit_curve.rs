@@ -26,6 +26,11 @@ use crate::params::{Params, TargetKind as K, Targets};
 pub const DEFAULT_RANGE: (f64, f64) = (48.0, 74.0);
 /// The font parameter that sets the range: two numbers, as text ("52, 78") or a list.
 const RANGE_PARAMETER: &str = "Fit Curve Panel Settings";
+/// The command that sets a step, and the key of the first one on the Mac. Each further step has its own number.
+pub const APPLY_STEP: &str = "fitCurve.applyStep";
+pub const FIRST_STEP_KEY: &str = "Ctrl+Alt+1";
+/// How many steps there are.
+pub const STEPS: u64 = 8;
 /// How far a percentage may be from a step and still count as on it, for plus and minus.
 const STEP_TOLERANCE: f64 = 0.5;
 /// The farthest from either node, in chords, that the handles' lines may cross for the crossing to count as 100 %.
@@ -47,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "fitCurve.applyStep",
             "Fit Curve",
             [],
-            Some("Ctrl+Alt+1"),
+            Some(FIRST_STEP_KEY),
             "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], step: 1..8, min?: percent, max?: percent} sets both handles of each named curve segment to step 1 to 8 of the range (step 1 is min, step 8 max, the others evenly between; the range defaults to the font's Fit Curve parameter, else 48 to 74) → {segments: count, percent, selection}",
             has_doc,
             apply_step

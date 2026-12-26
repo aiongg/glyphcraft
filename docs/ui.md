@@ -240,6 +240,8 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   Redo, a script and a file read again are all the same to it. Cmd+Alt+2 to Cmd+Alt+9 show tabs 2 to 9 (numbered shortcuts, below).
 - **Numbered shortcuts.** A shortcut that stands for a numbered series runs one command with the number as a
   parameter: Cmd+1 to Cmd+9 run `view.selectMaster {master}`, Cmd+Alt+2 to Cmd+Alt+9 run `view.showTab {index}`.
+  The keys of Fit Curve run `fitCurve.applyStep {step}`: the command's own key is step 1, and `fit_curve_keys` of the engine
+  gives the ones of steps 2 to 8. They work in the edit view, with the selected segments and the range of the panel.
   `shell/numbered_keys.rs` lists them; `app::catalog` gives each its own catalog definition through
   `craft_ext::ui::runtime::commands::param_def`, and `GlyphCraftApp::output` takes fired commands through
   `fired_command`. craft's keymap routes them like every other shortcut, so a focused text field keeps the chords it

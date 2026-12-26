@@ -652,6 +652,29 @@ fn search_shows_only_keys_that_work() {
     }
 }
 
+/// Each step of Fit Curve has a row with its key. What acts on the chosen row of a panel has none: Search has no such row.
+#[test]
+fn search_lists_no_command_that_waits_for_a_parameter() {
+    let mut t = started();
+    let mac = cfg!(target_os = "macos");
+    let key_of = |step: u64| {
+        let shortcut = if mac { format!("Ctrl+Alt+{step}") } else { format!("Cmd+Alt+Shift+{step}") };
+        glyphcraft_engine::shortcuts::display(&shortcut, glyphcraft_engine::shortcuts::Platform::here())
+    };
+    for step in [1, 5, 8] {
+        let name = format!("Fit Curve {step}");
+        assert!(answers(&mut t, &name).iter().any(|n| n.starts_with(&name)), "{name}");
+        assert!(t.frames.texts().iter().any(|run| run.text == key_of(step)), "{name}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+    }
+    for name in ["Rename Filter", "Remove Field"] {
+        assert!(!answers(&mut t, name).iter().any(|n| n.starts_with(name)), "{name}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+    }
+}
+
 /// The arrow of a kerning key does not tell whether the pair gets wider or closer. The tooltip does.
 #[test]
 fn the_tooltip_of_a_kerning_command_says_wider_or_closer() {

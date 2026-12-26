@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
 use glyphcraft_engine::params::TargetKind;
+use glyphcraft_engine::shortcuts::only_key_params;
 use serde_json::{Map, Value, json};
 
 use super::font_view::MAX_BATCH_GLYPHS;
@@ -23,6 +24,7 @@ use crate::app::context_menu::item_state;
 use crate::canvas::tools::targets::{LayerParam, layer_param, with_targets};
 use crate::canvas::{hinting, images, text};
 use crate::shell::masters;
+use crate::shell::palette::fit_curve_range_of;
 
 /// What runs several commands as one undo step.
 pub(crate) const BATCH: &str = "command.batch";
@@ -341,8 +343,17 @@ impl GlyphCraftApp {
     }
 
     /// `command` with the targets it acts on filled in (module doc), when it takes targets and was given none. While
-    /// Font View is in front with nothing selected, it stays as it is.
+    /// Font View is in front with nothing selected, it stays as it is. A step of Fit Curve gets the range its panel shows too.
     pub(crate) fn with_targets(&mut self, command: CommandRef) -> CommandRef {
+        if only_key_params(&command.id, &command.params) {
+            let [min, max] = fit_curve_range_of(&self.session, &self.view);
+            let mut targeted = self.with_targets(CommandRef::new(command.id));
+            let mut params = targeted.params.as_object().cloned().unwrap_or_default();
+            params.extend(command.params.as_object().cloned().unwrap_or_default());
+            params.extend([("min".to_string(), json!(min)), ("max".to_string(), json!(max))]);
+            targeted.params = Value::Object(params);
+            return targeted;
+        }
         if self.view.tabs().font_view_shows() {
             return self.with_font_view_targets(command);
         }

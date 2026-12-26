@@ -15,7 +15,8 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::shortcuts::Custom;
+use crate::cmd::fit_curve::{APPLY_STEP, STEPS};
+use crate::shortcuts::{Custom, Platform, fit_curve_key};
 
 mod table;
 
@@ -147,21 +148,38 @@ pub struct NumberedKey {
     pub label: String,
     /// In Mac notation.
     pub shortcut: String,
+    /// Where the key works, as [`crate::CommandSpec::when`] says it.
+    pub when: Option<&'static str>,
 }
 
-/// The shortcuts of the first nine masters and of tabs 2 to 9.
-pub fn numbered_keys() -> Vec<NumberedKey> {
+/// The shortcuts of the steps 2 to 8 of Fit Curve on `platform`. The first step has the command's own.
+pub fn fit_curve_keys(platform: Platform) -> Vec<NumberedKey> {
+    let spec = crate::find_command(APPLY_STEP);
+    let step = |step| NumberedKey {
+        command: APPLY_STEP,
+        params: json!({ "step": step }),
+        label: format!("{} {step}", spec.map_or(APPLY_STEP, |spec| spec.label)),
+        shortcut: fit_curve_key(step, platform),
+        when: spec.and_then(|spec| spec.when),
+    };
+    (2..=STEPS).map(step).collect()
+}
+
+/// The shortcuts of the first nine masters, of tabs 2 to 9 and of the steps of Fit Curve on `platform`.
+pub fn numbered_keys(platform: Platform) -> Vec<NumberedKey> {
     let masters = (0..MASTER_KEYS).map(|master| NumberedKey {
         command: "view.selectMaster",
         params: json!({ "master": master }),
         label: format!("Select Master {}", master + 1),
         shortcut: format!("Cmd+{}", master + 1),
+        when: None,
     });
     let tabs = TAB_KEYS.map(|index| NumberedKey {
         command: "view.showTab",
         params: json!({ "index": index }),
         label: format!("Show Tab {index}"),
         shortcut: format!("Cmd+Alt+{index}"),
+        when: None,
     });
-    masters.chain(tabs).collect()
+    masters.chain(tabs).chain(fit_curve_keys(platform)).collect()
 }

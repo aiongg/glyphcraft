@@ -163,8 +163,11 @@ pub fn pressed_command(app: &GlyphCraftApp, chord: &Chord) -> Option<CommandRef>
 }
 
 /// The command that the key of `command` runs where the window is, when its own does not work there: Cmd+D copies glyphs in
-/// Glyphs and turns again in Edit. The keymap gives the first command of a key.
+/// Glyphs and turns again in Edit. The keymap gives the first command of a key. A numbered key runs no other command.
 pub fn instead(app: &GlyphCraftApp, command: &CommandRef) -> Option<CommandRef> {
+    if command.params.as_object().is_some_and(|params| !params.is_empty()) {
+        return None;
+    }
     let spec = glyphcraft_engine::find_command(&command.id)?;
     let text = app.catalog.shortcut(spec.id, spec.shortcut)?;
     pressed_command(app, &Chord::parse(&text).ok()?).filter(|other| other.id != command.id)

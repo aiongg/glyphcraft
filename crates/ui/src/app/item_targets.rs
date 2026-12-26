@@ -53,6 +53,7 @@ const PARTS: &[(&str, &str)] = &[
     ("path.scaleToSameSize", PATHS),
     ("guide.setThickness", ONE_GUIDE),
     ("guide.addMarkers", ONE_GUIDE),
+    ("fitCurve.applyStep", CURVE),
     ("fitCurve.balanceHandles", CURVE),
 ];
 
@@ -145,7 +146,7 @@ pub(crate) fn complete(scene: &Scene, selection: &Selection, id: &str, m: &mut M
             let (Some(path), None) = (paths.next(), paths.next()) else { return Err(select(ONE_CONTOUR)) };
             m.insert("path".into(), json!(path));
         }
-        "fitCurve.balanceHandles" => {
+        "fitCurve.applyStep" | "fitCurve.balanceHandles" => {
             if !on_a_curve(scene, selection) {
                 return Err(select(CURVE));
             }

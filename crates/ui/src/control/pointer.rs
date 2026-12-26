@@ -11,7 +11,7 @@
 use craft::keymap::{Key as WindowKey, Mods};
 use craft::ui::runtime::commands::{Binding, CommandRef};
 use egui::ViewportId;
-use glyphcraft_engine::shortcuts::{Chord, Custom};
+use glyphcraft_engine::shortcuts::{Chord, Custom, key_params};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind, TOOLS};
 use serde_json::{Value, json};
@@ -111,7 +111,8 @@ fn shortcut_command(chord: &Binding, custom: &Custom, font_view: bool, tool: &st
     if let Some((id, _)) = engine.chain(shell).find(|(_, text)| matches(text.as_str())) {
         return Some(CommandRef::new(id));
     }
-    crate::shell::numbered_keys::all().into_iter().find(|key| matches(&key.shortcut)).map(|key| key.command)
+    let works = |id: &str| crate::app::catalog::shortcut_works(id, font_view, tool);
+    crate::shell::numbered_keys::all().into_iter().find(|key| works(&key.command.id) && matches(&key.shortcut)).map(|key| key.command)
 }
 
 /// `{key, shift?, alt?, cmd?, ctrl?, mods?, action?: tap | press | release}`: a key as the keyboard gives it, the
@@ -207,7 +208,10 @@ fn key(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
                     Vec::new()
                 }
                 None => match GlyphCraftApp::route(fired) {
-                    Msg::Run(c) => {
+                    Msg::Run(mut c) => {
+                        if let Some(params) = key_params(&c.id).filter(|_| c.params.as_object().is_none_or(serde_json::Map::is_empty)) {
+                            c.params = params;
+                        }
                         let targeted = app.with_targets(c.clone());
                         match app.refused(&c, &targeted).filter(|_| font_view) {
                             Some(why) => {

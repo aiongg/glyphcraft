@@ -17,7 +17,8 @@ use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
 use glyphcraft_engine::cmd::transform::{NO_TURN, last_turn};
 use glyphcraft_engine::menu_tables::variants;
-use serde_json::{Value, json};
+use glyphcraft_engine::shortcuts::{key_params, only_key_params};
+use serde_json::{Map, Value, json};
 
 use super::{GlyphCraftApp, item_targets};
 use crate::shell::palette::OriginMode;
@@ -42,8 +43,21 @@ pub fn rows(row: &Row) -> Option<Vec<Row>> {
 }
 
 /// `command` with the selection's targets when it is a row of this module: it gives the word and nothing else. Fired
-/// without its word (a shortcut), or on a selection that does not fit, it refuses. Any other command stays as it is.
-pub fn fill(app: &mut GlyphCraftApp, command: CommandRef) -> Result<CommandRef, String> {
+/// without its word (a shortcut), or on a selection that does not fit, it refuses. A step of Fit Curve gets the targets too; its
+/// key without a number is the one of the first step. Any other command stays as it is.
+pub fn fill(app: &mut GlyphCraftApp, mut command: CommandRef) -> Result<CommandRef, String> {
+    if command.params.as_object().is_none_or(Map::is_empty)
+        && let Some(params) = key_params(&command.id)
+    {
+        command.params = params;
+    }
+    if only_key_params(&command.id, &command.params) {
+        let spec = glyphcraft_engine::find_command(&command.id);
+        return match spec.and_then(|spec| refused(app, spec)) {
+            Some(why) => Err(why),
+            None => Ok(app.with_targets(command)),
+        };
+    }
     if let Some(command) = turned(app, &command)? {
         return Ok(command);
     }

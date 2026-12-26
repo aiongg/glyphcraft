@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
+use crate::cmd::fit_curve::{APPLY_STEP, FIRST_STEP_KEY};
 use crate::settings::{Reserved, UserSettings};
 
 /// Most commands with a shortcut of the user's own.
@@ -258,6 +259,22 @@ pub fn built_in<'a>(command: &str, shortcut: &'a str, platform: Platform) -> &'a
         Some(&(_, own)) => own,
         None => shortcut,
     }
+}
+
+/// The key of step `step` of Fit Curve on `platform`.
+pub fn fit_curve_key(step: u64, platform: Platform) -> String {
+    format!("{}{step}", built_in(APPLY_STEP, FIRST_STEP_KEY, platform).trim_end_matches('1'))
+}
+
+/// What the key of `command` gives it beside the selection's targets: Fit Curve's own key is the one of the first step.
+pub fn key_params(command: &str) -> Option<Value> {
+    (command == APPLY_STEP).then(|| json!({ "step": 1 }))
+}
+
+/// Whether `params` are what a key gives `command` ([`key_params`], and the keys of the further steps) and nothing else: the
+/// selection's targets are still to come.
+pub fn only_key_params(command: &str, params: &Value) -> bool {
+    command == APPLY_STEP && params.as_object().is_some_and(|m| m.keys().eq(["step"]))
 }
 
 /// A key combination.
@@ -515,7 +532,17 @@ pub fn resolve(chord: &Chord, custom: &Custom, place: Place, tool: &str) -> Opti
         if best.as_ref().is_some_and(|(b_own, b_rank, _)| (*b_own, *b_rank) >= (own, rank)) {
             continue;
         }
-        best = Some((own, rank, Resolved { command: spec.id, label: spec.label.to_string(), params: None, shortcut: text, custom: own }));
+        best =
+            Some((own, rank, Resolved { command: spec.id, label: spec.label.to_string(), params: key_params(spec.id), shortcut: text, custom: own }));
+    }
+    // The numbered keys of an engine command. The user may have given one of them to another command.
+    if best.is_none() {
+        let keys = crate::window_commands::fit_curve_keys(Platform::here());
+        let key = keys.into_iter().find(|key| works_in(key.when, place, tool) && Chord::parse(&key.shortcut).is_ok_and(|c| c.pressed() == pressed));
+        best = key.map(|key| {
+            let found = Resolved { command: key.command, label: key.label, params: Some(key.params), shortcut: key.shortcut, custom: false };
+            (false, narrowness(key.when), found)
+        });
     }
     // A macro's or a filter's shortcut is the user's own and works everywhere.
     for (command, arg, chord) in custom.entries() {
@@ -756,7 +783,7 @@ mod tests {
         for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
             let engine = specs.iter().filter_map(|c| Some((c.id.to_string(), c.when, built_in(c.id, c.shortcut?, platform).to_string())));
             let window = WINDOW_COMMANDS.iter().filter_map(|c| Some((c.id.to_string(), c.when, built_in(c.id, c.shortcut?, platform).to_string())));
-            let numbered = numbered_keys().into_iter().map(|n| (n.label, None, n.shortcut));
+            let numbered = numbered_keys(platform).into_iter().map(|n| (n.label, n.when, n.shortcut));
             let keys: Vec<(String, Option<&str>, Chord)> = engine
                 .chain(window)
                 .chain(numbered)

@@ -722,8 +722,16 @@ impl ToolSession {
         Ok(())
     }
 
-    /// `params` of command `id`, or the selection's targets when it was given none and takes some.
+    /// `params` of command `id`, or the selection's targets when it was given none and takes some. What a key gives beside them
+    /// stays with them.
     fn with_targets(&mut self, session: &Session, id: &str, params: Value) -> Value {
+        if shortcuts::only_key_params(id, &params) {
+            let mut targeted = self.with_targets(session, id, Value::Null);
+            if let (Some(all), Value::Object(given)) = (targeted.as_object_mut(), params) {
+                all.extend(given);
+            }
+            return targeted;
+        }
         let empty = params.is_null() || params.as_object().is_some_and(serde_json::Map::is_empty);
         let Some(spec) = find_command(id).filter(|spec| empty && !spec.targets.is_empty()) else {
             return if params.is_null() { json!({}) } else { params };

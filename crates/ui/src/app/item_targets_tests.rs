@@ -294,3 +294,45 @@ fn balance_handles_is_in_the_path_menu() {
     let y = |n: usize| curve.nodes[n].y;
     assert_eq!((y(1), y(2)), (150.0, 150.0), "{}", app.status);
 }
+
+/// The keys of Fit Curve, and its rows in Search, give their step, the selected segment and the range its panel shows.
+#[test]
+fn each_key_of_fit_curve_gives_its_step() {
+    let mut app = app();
+    app.session
+        .edit("a quarter of a circle", |font| {
+            let node = FontNode::new;
+            let nodes = vec![
+                node(100.0, 0.0, NodeKind::Line),
+                node(100.0, 60.0, NodeKind::OffCurve),
+                node(60.0, 100.0, NodeKind::OffCurve),
+                node(0.0, 100.0, NodeKind::Curve),
+            ];
+            for layer in &mut font.glyph_mut("A")?.layers {
+                layer.shapes = vec![Shape::Path(Path::new(false, nodes.clone()))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    let id = "fitCurve.applyStep";
+    let step = |n: u64| CommandRef::with_params(id, json!({ "step": n }));
+    let handles = |app: &GlyphCraftApp| (path(app, 0).nodes[1].y, path(app, 0).nodes[2].x);
+    choose(&mut app, []);
+    app.fire(step(8));
+    app.drain();
+    assert_eq!(handles(&app), (60.0, 60.0));
+    assert_eq!(app.status, "Fit Curve: select a curve segment first");
+    for (command, percent) in [(CommandRef::new(id), 48.0), (step(8), 74.0)] {
+        choose(&mut app, nodes(&[(0, 1)]));
+        app.fire(command);
+        app.drain();
+        assert_eq!(handles(&app), (percent, percent), "{}", app.status);
+    }
+    let mac = cfg!(target_os = "macos");
+    for (key, percent) in [("1", 48.0), ("3", 55.0), ("8", 74.0)] {
+        choose(&mut app, nodes(&[(0, 1)]));
+        let reply = call(&mut app, "ui.key", json!({"key": key, "ctrl": mac, "cmd": !mac, "alt": true, "shift": !mac}));
+        assert_eq!(reply["command"], id, "{key}");
+        assert_eq!(handles(&app), (percent, percent), "{key}: {}", app.status);
+    }
+}
