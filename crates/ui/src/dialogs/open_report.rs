@@ -8,7 +8,7 @@ use craft::ui::patterns::form_dialogs::{FormButtons, FormDialog};
 use craft::ui::runtime::env::Env;
 use egui::{Ui, Vec2, vec2};
 
-use super::report_list::{self, Line};
+use super::report_list::{self, Line, Scroll};
 use super::windows;
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
@@ -76,7 +76,7 @@ impl StackDialog for OpenReportDialog {
                 ];
                 let lines: Vec<Line> =
                     warnings.iter().enumerate().map(|(i, w)| Line::new(t.count(i + 1)).cell(WARNING, plain_text::refusal(&t, w, None))).collect();
-                let _ = report_list::show(ui, words.warnings.clone(), columns, &lines, None);
+                let _ = report_list::show(ui, words.warnings.clone(), columns, &lines, None, Scroll::Body);
                 true
             });
         (shown.accepted.is_some() || shown.closed.is_some()).then_some(DialogResult::Cancel)

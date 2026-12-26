@@ -342,7 +342,8 @@ fn the_dialogs_and_the_notice_show() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The report names at most 256 glyphs and counts the rest; the window names fewer still.
+/// The report names at most 256 glyphs and counts the rest; the window names fewer still. The items after the hundredth
+/// are shown: one of them can say how many values the report does not name.
 #[test]
 fn a_loss_says_how_many_glyphs_it_does_not_name() {
     let names = |n: usize| (0..n).map(|i| format!("g{i}")).collect::<Vec<_>>();
@@ -354,4 +355,6 @@ fn a_loss_says_how_many_glyphs_it_does_not_name() {
     assert_eq!(more(json!({"what": "keys", "entries": 101, "glyphs": names(101)})), (100, 1));
     assert_eq!(more(json!({"what": "keys", "entries": 2, "glyphs": names(2)})), (2, 0));
     assert_eq!(more(json!({"what": "keys", "entries": 1})), (0, 0));
+    assert_eq!(more(json!({"what": "values", "entries": 102, "items": names(102)})), (102, 0));
+    assert_eq!(more(json!({"what": "values", "entries": 600, "items": names(600)})), (500, 100));
 }

@@ -56,8 +56,11 @@ pub const MAX_MEMBERS: usize = 2_000;
 pub const MAX_LOSSES: usize = 500;
 /// Most glyphs, items or files one kind names in what `ui.inspect` reports.
 const MAX_DETAILS: usize = 12;
-/// Most glyphs, items or files one kind names in the window.
+/// Most glyphs or files one kind names in the window.
 const MAX_NAMED: usize = 100;
+/// Most items one kind lists in the window. The report cuts what repeats by itself and says so in an item near the end
+/// ("783 more values of ..."), which a lower limit here would hide.
+const MAX_ITEMS: usize = 500;
 
 /// The format names of the save commands that are UFOs, whose smart components can be drawn as outlines.
 const UFO_FORMATS: [&str; 3] = ["ufo", "ufoz", "designspace"];
@@ -69,7 +72,7 @@ pub struct Loss {
     pub entries: u64,
     /// The glyphs, items or files, at most [`MAX_DETAILS`] and then an ellipsis.
     pub details: String,
-    /// The same for the window, at most [`MAX_NAMED`].
+    /// The same for the window, at most [`MAX_NAMED`], or [`MAX_ITEMS`] items.
     pub named: Vec<String>,
     /// Whether each of `named` is an item, which says by itself what is lost; else they are glyphs or files.
     pub items: bool,
@@ -422,13 +425,14 @@ fn loss(entry: &Value) -> Loss {
     if names.len() > MAX_DETAILS {
         details.push_str(", …");
     }
+    let shown = if key == Some("items") { MAX_ITEMS } else { MAX_NAMED };
     Loss {
         what: entry.get("what").and_then(Value::as_str).unwrap_or_default().to_string(),
         entries: entry.get("entries").and_then(Value::as_u64).unwrap_or(0),
         details,
-        named: names.iter().take(MAX_NAMED).map(|name| (*name).to_owned()).collect(),
+        named: names.iter().take(shown).map(|name| (*name).to_owned()).collect(),
         items: key == Some("items"),
-        more: total.saturating_sub(names.len().min(MAX_NAMED)),
+        more: total.saturating_sub(names.len().min(shown)),
     }
 }
 

@@ -19,7 +19,7 @@ use egui::{Ui, Vec2, vec2};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
-use super::report_list::{self, Line};
+use super::report_list::{self, Line, Scroll};
 use super::windows;
 use crate::app::file_questions::{self, Loss, LossQuestion, Question};
 use crate::app::plain_text;
@@ -102,10 +102,13 @@ fn rows(words: &LossQuestionWords, t: &Tongue, losses: &[Loss], font: Option<&Fo
         let what = plain_text::refusal(t, &loss.what, None);
         let count = usize::try_from(loss.entries).map_or_else(|_| loss.entries.to_string(), |n| t.count(n));
         let more = (loss.more > 0).then(|| words.more.fill(&[("count", &t.count(loss.more))]));
-        if loss.items || loss.named.is_empty() {
-            out.push((number.clone(), words.counted.fill(&[("what", &what), ("count", &count)])));
+        if loss.items {
+            // No count: an item can stand for many values ("783 more values of ...").
+            out.push((number.clone(), what));
             let items = loss.named.iter().map(|item| plain_text::refusal(t, item, font)).chain(more);
             out.extend(items.enumerate().map(|(at, item)| (format!("{number}.{}", t.count(at.saturating_add(1))), item)));
+        } else if loss.named.is_empty() {
+            out.push((number, words.counted.fill(&[("what", &what), ("count", &count)])));
         } else {
             let names = loss.named.iter().cloned().chain(more).collect::<Vec<_>>().join(", ");
             out.push((number, words.named.fill(&[("what", &what), ("count", &count), ("names", &names)])));
@@ -142,18 +145,19 @@ impl StackDialog for LossDialog {
             .ok_label(ok)
             .show(ui, |ui, _, outlines| {
                 Text::new(message.clone()).show(ui);
+                Text::new(words.kept.clone()).shade(Shade::Muted).show(ui);
+                // Above the list, whose end can be far below the window's.
+                if question.smart > 0 {
+                    let label = words.outlines.fill(&[("count", &count(question.smart))]);
+                    let _ = Checkbox::new(Bind::bound(outlines)).label(label).show(ui);
+                }
                 let columns = vec![
                     ColumnSpec::new(NUMBER, words.number.clone(), ColumnWidth::Content),
                     ColumnSpec::new(WHAT, words.what.clone(), ColumnWidth::fill(1.0)),
                 ];
                 let rows = rows(&words, &t, &question.losses, font.as_deref());
                 let lines: Vec<Line> = rows.into_iter().map(|(number, text)| Line::new(number).cell(WHAT, text)).collect();
-                let _ = report_list::show(ui, words.list.clone(), columns, &lines, None);
-                if question.smart > 0 {
-                    let label = words.outlines.fill(&[("count", &count(question.smart))]);
-                    let _ = Checkbox::new(Bind::bound(outlines)).label(label).show(ui);
-                }
-                Text::new(words.kept.clone()).shade(Shade::Muted).show(ui);
+                let _ = report_list::show(ui, words.list.clone(), columns, &lines, None, Scroll::Body);
                 true
             });
         match (shown.accepted, shown.closed) {
@@ -241,7 +245,7 @@ mod tests {
             rows,
             [
                 ("1", "Keys this format has no place for (4): A, a, and 2 more"),
-                ("2", "Font information (3)"),
+                ("2", "Font information"),
                 ("2.1", "Master “Bold”: name parts"),
                 ("2.2", "metrics: different"),
                 ("2.3", "and 1 more"),

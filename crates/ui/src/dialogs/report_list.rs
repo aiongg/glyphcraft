@@ -9,8 +9,20 @@ use craft::ui::runtime::env::Label;
 use craft::ui::table::Table;
 use egui::Ui;
 
-/// Rows a report list shows before it scrolls.
+/// Rows a list that scrolls by itself shows.
 pub const LIST_ROWS: u16 = 12;
+/// Most rows a list stands with at its full height: every one of them is built in each pass.
+const MAX_WHOLE: usize = 1_000;
+
+/// What scrolls a list that is longer than its window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scroll {
+    /// The list, past [`LIST_ROWS`] rows.
+    List,
+    /// The body of the dialog around it, which scrolls: the list stands there with all its rows, up to [`MAX_WHOLE`]. A
+    /// list with a scroll of its own inside that body would seem to end where its window ends.
+    Body,
+}
 
 /// One row: the text of the first column, which names the row, and of the others.
 pub struct Line {
@@ -38,12 +50,16 @@ pub fn show(
     columns: Vec<ColumnSpec>,
     lines: &[Line],
     selection: Option<&mut Selection<usize>>,
+    scroll: Scroll,
 ) -> Option<usize> {
     let positions: Vec<usize> = (0..lines.len()).collect();
     let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(lines.get(*at).map_or_else(String::new, |l| l.text.clone())));
     let bounded = |c: &&ColumnSpec| matches!(c.width, ColumnWidth::Fill { .. }) || c.max_share.is_some();
     let wraps: Vec<ColumnKey> = columns.iter().filter(bounded).map(|c| c.key.clone()).collect();
-    let mut table = Table::<usize>::new(name, columns).max_rows(LIST_ROWS);
+    let mut table = Table::<usize>::new(name, columns);
+    if scroll == Scroll::List || lines.len() > MAX_WHOLE {
+        table = table.max_rows(LIST_ROWS);
+    }
     if let Some(selection) = selection {
         table = table.select(SelectMode::Single).selection(Bind::bound(selection));
     }
