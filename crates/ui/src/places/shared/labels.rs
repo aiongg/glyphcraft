@@ -19,7 +19,7 @@ use crate::app::models::cell_marks::label_rgb;
 use crate::app::models::font_view::COLOR_LABEL_NAMES;
 use crate::app::tongue::Tongue;
 use crate::dialogs::prefs::words::PrefsWords;
-use crate::places::tokens::Look;
+use crate::places::tokens::{Look, of_a_label};
 
 craft::ui::words! {
     /// What a glyph has beside the labels. Their own names are those of Settings ([`PrefsWords`]).
@@ -69,10 +69,7 @@ impl Marked {
         match self {
             Marked::No => None,
             Marked::Label(nth) => look.labels().get(nth).copied(),
-            Marked::Other(color) => {
-                let [r, g, b] = label_rgb(color);
-                Some(Color32::from_rgb(r, g, b))
-            }
+            Marked::Other(color) => Some(of_a_label(label_rgb(color))),
         }
     }
 }

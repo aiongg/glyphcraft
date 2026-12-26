@@ -25,7 +25,7 @@ fn glyphs() -> TestApp {
     t
 }
 
-/// Closes Properties, which has a button of its own that adds the chosen letters.
+/// Closes Properties, which has a button of its own that adds the chosen letters, and names similar glyphs.
 fn without_properties(t: &mut TestApp) {
     t.app.places.as_mut().unwrap().window.first.right.open = false;
     t.frames(3);
@@ -341,6 +341,7 @@ fn what_display_says_shows_and_is_saved() {
 #[test]
 fn font_order_is_the_order_of_the_export() {
     let mut t = glyphs();
+    without_properties(&mut t);
     display(&mut t, &["Sort by", "Font order"]);
     t.ok("ui.key", json!({"key": "Escape"}));
     t.frames(3);
@@ -1877,10 +1878,12 @@ fn the_set_with_issues_has_the_font_checked_and_shows_the_glyphs_with_a_fault() 
 fn the_line_under_the_grid_counts_the_glyphs_and_the_selected_ones() {
     let mut t = glyphs();
     press_row(&mut t, "Lowercase");
-    let h = called(&mut t, "h").pop().unwrap();
+    let h = cell(&mut t, "h").0;
     click(&mut t, &h);
     key(&mut t, "ArrowRight", json!({"shift": true}));
-    let line = called(&mut t, "2 of 26 glyphs selected").pop().unwrap();
-    click(&mut t, &line);
+    // What a label says is its value.
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let line = all["elements"].as_array().unwrap().iter().find(|e| e["value"] == "2 of 26 glyphs selected");
+    click(&mut t, line.unwrap()["id"].as_str().unwrap());
     assert_eq!(chosen(&t), ["h", "i"]);
 }

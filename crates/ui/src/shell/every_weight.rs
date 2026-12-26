@@ -142,8 +142,17 @@ const NOT_REPEATED: &[&str] = &["filter.glyphAsImage", "filter.repeatLastFilter"
 
 /// The commands that reach every weight without being asked. For `path.setCorner` Properties names the weights: a kind goes to
 /// all that have a corner there, a size to those the switch and the checks of the masters say. Paste Special has a choice for it.
-const ITSELF: &[&str] =
-    &["component.setBaseGlyph", "edit.pasteSpecial", "glyph.addComponent", "glyph.componentFromSelection", "glyph.createComposite", "path.setCorner"];
+/// `cornerComponent.decompose` goes there in the window with places ([`super::every_master::building`]); without them it changes
+/// the edited weight only, as its indices may mean other corners in another weight.
+const ITSELF: &[&str] = &[
+    "component.setBaseGlyph",
+    "cornerComponent.decompose",
+    "edit.pasteSpecial",
+    "glyph.addComponent",
+    "glyph.componentFromSelection",
+    "glyph.createComposite",
+    "path.setCorner",
+];
 
 /// The commands that move a drawing in its own width: each master has its own, so none has to match.
 const LISTS: &[&str] = &["spacing.centerInWidth"];
