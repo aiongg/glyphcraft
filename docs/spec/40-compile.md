@@ -256,7 +256,9 @@ Built by M8.7 (`crates/compile/src/layout.rs`), for static builds:
 
 - The target's entries are prepared first: the automatic entries the font has are regenerated for
   the target's glyph set unless Update Features is off (Update adds no entry at export), then the
-  instance parameters apply. Tokens, lowering and assembly follow (`glyphcraft_features`).
+  instance parameters apply. A warning names the replacements of a stored automatic feature that no
+  feature of the exported font has and Update would add (`sub f i by f_i;` stored in liga, in a font
+  without a dlig entry). Tokens, lowering and assembly follow (`glyphcraft_features`).
 - A first pass compiles `GSUB` alone and reads what the feature writers need from the code: its
   language systems, the generated features it declares and whether each holds `# Automatic Code`,
   and the classes of a `table GDEF` block.

@@ -2050,6 +2050,47 @@ fn automatic_code_is_regenerated_at_export_unless_update_features_is_off() {
     assert_eq!(substituted(&out), ["i"], "{:?}", out.warnings);
 }
 
+#[test]
+fn an_export_says_which_replacements_an_automatic_feature_lost() {
+    use glyphcraft_model::{Param, Snippet};
+    let automatic = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), automatic: true, ..Default::default() };
+    let font = |features: Vec<Snippet>| {
+        let mut f = kern_font();
+        f.add_glyph("f_i.liga", Vec::new(), 500.0).unwrap();
+        Arc::make_mut(&mut f.features).features = features;
+        f
+    };
+    let told = |f: &Font| -> Vec<String> {
+        compile_ttf(f, &Options::default()).unwrap().warnings.into_iter().filter(|w| w.contains("Update in Features")).collect()
+    };
+
+    let liga = automatic("liga", "sub f i by f_i;");
+    let lost = font(vec![liga.clone()]);
+    assert_eq!(
+        told(&lost),
+        ["the exported font lacks the replacements by `f_i` that the automatic feature `liga` has in the source; Update in Features adds them"]
+    );
+
+    // Update does not bring back `i f`, so nothing is said of it.
+    let dlig = automatic("dlig", "sub i f by f_i;");
+    let mut kept_back = lost.clone();
+    kept_back.glyph_mut("f_i").unwrap().export = false;
+    let mut removed = lost.clone();
+    Arc::make_mut(&mut removed.info).params.0.push(Param::new("Remove Features", glyphcraft_model::plist::Value::String("dlig".into())));
+    let silent = [
+        ("dlig is there", font(vec![dlig.clone(), liga.clone()])),
+        ("dlig is switched off", font(vec![Snippet { disabled: true, ..dlig }, liga.clone()])),
+        ("f_i does not export", kept_back),
+        ("dlig is removed on purpose", removed),
+        ("written another way", font(vec![automatic("liga", "lookup a {\n  sub  [f]\ti by f_i.liga ;\n} a;")])),
+        ("liga is switched off", font(vec![Snippet { disabled: true, ..liga.clone() }])),
+        ("liga is written by hand", font(vec![Snippet { automatic: false, ..liga }])),
+    ];
+    for (case, f) in &silent {
+        assert_eq!(told(f), Vec::<String>::new(), "{case}");
+    }
+}
+
 /// Corner components and smart components are drawn into the glyphs before the build, so the
 /// compiled outlines hold them (`compile.cornerComponents`, `compile.smartComponents`).
 #[test]

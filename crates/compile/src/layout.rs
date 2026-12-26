@@ -11,8 +11,9 @@
 //!
 //! 1. The entries: the automatic ones the font has regenerated for the target's glyph set
 //!    (`glyphcraft_features::auto::update`), unless the target's Update Features parameter is
-//!    off or DisableAllAutomaticBehaviour on; Update adds no entry here. Then the instance parameters (Add, Replace and Remove
-//!    Classes, Prefixes and Features).
+//!    off or DisableAllAutomaticBehaviour on; Update adds no entry here, and a warning names the
+//!    replacements the font loses by that (`lost_rules`). Then the instance parameters (Add, Replace
+//!    and Remove Classes, Prefixes and Features).
 //!    A UFO master with a feature file of its own compiles that file, a static instance the file of
 //!    the default source of its part of the discrete axes, and a variable font the masters' files
 //!    merged (`glyphcraft_features::per_master`).
@@ -242,19 +243,27 @@ pub(crate) fn writes_anew(entries: &Features, format: SourceFormat, params: &Par
 fn entries(input: &LayoutInput, font: &Font, opts: &LayoutOptions, warnings: &mut Vec<String>) -> Result<Features, CompileError> {
     let resolved = input.resolved;
     let mut entries: Features = (*font.features).clone();
+    let mut anew = None;
     if opts.regenerate_automatic
         && writes_anew(&entries, resolved.format, &resolved.params)
         && let Some(data) = input.data
     {
         let names: Vec<String> = input.order.iter().map(|g| g.name.clone()).collect();
         match glyphcraft_features::auto::AutoContext::from_font(font, data, Some(&names))
-            .and_then(|cx| glyphcraft_features::auto::refresh(&entries, &cx))
+            .and_then(|cx| glyphcraft_features::auto::refresh(&entries, &cx).map(|report| (report, cx)))
         {
-            Ok(report) => entries = report.features,
+            Ok((report, cx)) => {
+                entries = report.features;
+                anew = Some((cx, data));
+            }
             Err(e) => warnings.push(format!("the automatic feature code was compiled as stored: it could not be regenerated: {e}")),
         }
     }
-    glyphcraft_features::params::apply_instance_params(&entries, &resolved.params).map_err(|e| request_error(e.to_string()))
+    let entries = glyphcraft_features::params::apply_instance_params(&entries, &resolved.params).map_err(|e| request_error(e.to_string()))?;
+    if let Some((cx, data)) = &anew {
+        crate::lost_rules::warn(font, data, resolved, &entries, cx, warnings);
+    }
+    Ok(entries)
 }
 
 /// A tag's four bytes, padded with spaces.
