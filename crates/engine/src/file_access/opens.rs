@@ -25,6 +25,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("engine/src/image_carry.rs", 1, "compares what a write that passed check_write replaces"),
     ("engine/src/include_files.rs", 1, "opens a file that passed check_write for writing and closes it, to learn whether the system lets it"),
     ("engine/src/io.rs", 6, "stamps, the start of a source that is stamped, and what stands where a save goes"),
+    ("engine/src/io/new_ufos.rs", 1, "the names of the designspaces beside a save's file and UFOs, so that it replaces no UFO of theirs"),
     ("engine/src/macros.rs", 1, OWN),
     ("engine/src/recovery/copies.rs", 2, OWN),
     ("engine/src/recovery/store.rs", 16, OWN),
