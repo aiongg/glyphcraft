@@ -7,7 +7,7 @@
 //! - [`read_svg_painted`]: the same as the drawing looks in one colour: lines with their thickness, white taken away from
 //!   what is below it, and nothing where there is no paint.
 //! - [`shapes_to_svg`], [`bez_to_svg`]: outlines as a compact SVG document, for other apps.
-//! - [`clipboard`]: our own JSON fragment of shapes, anchors and guides, with a version field.
+//! - [`clipboard`]: our own JSON fragment of shapes with what hangs on them, anchors and guides, with a version field.
 //! - [`svg_font`]: SVG 1.1 fonts read into a document and written from one master.
 //! - [`read_eps`]: the outlines of an EPS file, from a small fixed subset of PostScript (see
 //!   [`eps`]).

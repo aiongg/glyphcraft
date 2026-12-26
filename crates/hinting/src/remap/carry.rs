@@ -248,3 +248,176 @@ pub fn add_hints(layer: &mut Layer, side: LayerSide, mut new: Vec<Hint>) -> usiz
     }
     left
 }
+
+#[cfg(test)]
+mod tests {
+    use glyphcraft_model::attach::{Attachment, CapHint, SegmentHint, attachment};
+    use glyphcraft_model::corner::{CornerHint, corner_hint};
+    use glyphcraft_model::{Component, Family, NodeKind};
+
+    use super::*;
+    use crate::{Direction, StemRef, ZoneRef};
+
+    fn path(closed: bool, points: &[(f64, f64)]) -> Shape {
+        Shape::Path(Path::new(closed, points.iter().map(|(x, y)| Node::new(*x, *y, NodeKind::Line)).collect()))
+    }
+
+    fn square() -> Shape {
+        path(true, &[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)])
+    }
+
+    fn component() -> Shape {
+        Shape::Component(Component::new("o", 0.0, 0.0))
+    }
+
+    /// Corners, caps and brushes count shapes and nodes as the file does: node `k` of a closed path is the model's `k + 1`.
+    fn corner(shape: usize, node: usize) -> Hint {
+        CornerHint::new("_corner.a", shape, node).to_hint()
+    }
+
+    fn cap(shape: usize, node: usize) -> Hint {
+        CapHint::new("_cap.a", shape, node).to_hint()
+    }
+
+    fn brush(shape: usize, node: usize) -> Hint {
+        Attachment::Brush(SegmentHint::new("_brush.a", shape, node)).to_hint()
+    }
+
+    fn on(path: usize, node: usize) -> Edge {
+        Edge::Node(NodeRef::new(path, node))
+    }
+
+    fn stem(shapes: &[Shape], origin: Edge, other: Edge) -> Hint {
+        PsHint::stem(true, origin, other).to_hint(Family::Glyphs, &NodeOrder::of_shapes(shapes))
+    }
+
+    fn instruction(shapes: &[Shape], kind: TtKind, origin: Option<NodeRef>, target: TtPoint) -> Hint {
+        let instruction = TtInstruction { origin: origin.map(TtPoint::Node), ..TtInstruction::new(kind, Direction::Vertical, target) };
+        instruction.to_hint(Family::Glyphs, &NodeOrder::of_shapes(shapes))
+    }
+
+    /// What each hint is and where: shapes and the file's nodes for what is attached, paths and the model's nodes for the others.
+    fn told(hints: &[Hint], shapes: &[Shape]) -> Vec<String> {
+        let order = NodeOrder::of_shapes(shapes);
+        let edge = |edge: &Edge| match edge {
+            Edge::Value(value) => format!("{value}"),
+            Edge::Node(r) => format!("{}.{}", r.path, r.node),
+        };
+        let one = |hint: &Hint| {
+            if let Some(corner) = corner_hint(hint).unwrap() {
+                let CornerTarget::Node { shape, node } = corner.target else { panic!("{corner:?}") };
+                return format!("corner {shape}.{node}");
+            }
+            if let Some(attachment) = attachment(hint).unwrap() {
+                let kind = if is_cap(hint) { "cap" } else { "brush" };
+                return format!("{kind} {}.{}", attachment.origin().0, attachment.origin().1);
+            }
+            if let Some(stem) = PsHint::from_hint(0, hint, &order) {
+                let stem = stem.unwrap();
+                return format!("stem {} {}", edge(&stem.origin), edge(stem.other.as_ref().unwrap()));
+            }
+            let instruction = TtInstruction::from_hint(0, hint, &order).unwrap().unwrap();
+            let TtPoint::Node(target) = instruction.target else { panic!("{instruction:?}") };
+            let kind = match instruction.kind {
+                TtKind::Stem { triple: Some(_), .. } => "triple",
+                TtKind::Stem { .. } => "single",
+                _ => "snap",
+            };
+            format!("{kind} {}.{}", target.path, target.node)
+        };
+        hints.iter().map(one).collect()
+    }
+
+    #[test]
+    fn a_whole_copy_has_all_that_hangs_on_its_nodes() {
+        // A component before the path, so that shapes and paths count differently.
+        let from = [component(), square()];
+        let to = [component(), square(), square(), component()];
+        let hints = [
+            corner(1, 2),
+            corner(0, 5),
+            brush(1, 0),
+            stem(&from, on(0, 0), on(0, 1)),
+            stem(&from, on(0, 0), Edge::Value(120.0)),
+            stem(&from, Edge::Value(0.0), Edge::Value(20.0)),
+            instruction(&from, TtKind::Snap { zone: ZoneRef::Auto }, None, TtPoint::Node(NodeRef::new(0, 3))),
+            instruction(&from, TtKind::Snap { zone: ZoneRef::Auto }, None, TtPoint::Rsb),
+        ];
+        let copies = carried(&hints, &from, &to, &[Copied::whole(1, 2), Copied::whole(0, 3)]);
+        assert_eq!(told(&copies, &to), ["corner 2.2", "corner 3.5", "brush 2.0", "stem 1.0 1.1", "stem 1.0 120", "snap 1.3"]);
+        // What was not copied, and a path that is not there.
+        let copies = carried(&[corner(0, 5), corner(7, 0), corner(1, 9)], &from, &to, &[Copied::whole(1, 2)]);
+        assert_eq!(told(&copies, &to), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_piece_has_what_keeps_its_nodes_and_segments() {
+        let from = [square()];
+        let to = [square(), path(false, &[(0.0, 100.0), (0.0, 0.0), (100.0, 0.0)])];
+        let piece = Copied { part: Some(vec![3, 0, 1]), ..Copied::whole(0, 1) };
+        // Of each kind one that goes along and one at an end of the piece, or beside it.
+        let hints = [
+            corner(0, 3),
+            corner(0, 2),
+            cap(0, 2),
+            cap(0, 0),
+            brush(0, 0),
+            brush(0, 2),
+            stem(&from, on(0, 3), on(0, 0)),
+            stem(&from, on(0, 0), on(0, 2)),
+        ];
+        let copies = carried(&hints, &from, &to, &[piece.clone()]);
+        assert_eq!(told(&copies, &to), ["corner 1.1", "cap 1.0", "brush 1.2", "stem 1.0 1.1"]);
+
+        // A triple hint of which one stem is left behind.
+        let triple = |origin: usize, target: usize| {
+            let kind = TtKind::Stem { stem: StemRef::Auto, triple: Some(0) };
+            instruction(&from, kind, Some(NodeRef::new(0, origin)), TtPoint::Node(NodeRef::new(0, target)))
+        };
+        let hints = [triple(3, 0), triple(0, 1), triple(1, 2)];
+        assert_eq!(told(&carried(&hints, &from, &to, &[piece]), &to), ["single 1.1", "single 1.2"]);
+        let to = [square(), square()];
+        assert_eq!(told(&carried(&hints, &from, &to, &[Copied::whole(0, 1)]), &to), ["triple 1.0", "triple 1.1", "triple 1.2"]);
+    }
+
+    /// On a copy that runs the other way round each stays at its node or on its segment, a curve among them.
+    #[test]
+    fn a_turned_copy_keeps_each_where_it_was_drawn() {
+        let nodes = [
+            (0.0, 0.0, NodeKind::Line),
+            (100.0, 0.0, NodeKind::Line),
+            (150.0, 50.0, NodeKind::OffCurve),
+            (150.0, 100.0, NodeKind::OffCurve),
+            (100.0, 150.0, NodeKind::Curve),
+            (0.0, 150.0, NodeKind::Line),
+        ];
+        let path = Path::new(true, nodes.iter().map(|(x, y, kind)| Node::new(*x, *y, *kind)).collect());
+        let mut turned = path.clone();
+        turned.reverse();
+        let count = path.nodes.len();
+        let point = |path: &Path, node: usize| (path.nodes[node].x as i64, path.nodes[node].y as i64);
+        // The next on-curve node, one way or the other.
+        let next =
+            |path: &Path, node: usize, step: usize| (1..=count).map(|k| (node + k * step) % count).find(|at| path.nodes[*at].on_curve()).unwrap();
+        // The nodes that what sits on `node` stands at.
+        let at = |path: &Path, kind: usize, node: usize| {
+            let mut at = match kind {
+                0 => vec![point(path, node)],
+                1 => vec![point(path, node), point(path, next(path, node, 1))],
+                _ => vec![point(path, node), point(path, next(path, node, count - 1))],
+            };
+            at.sort_unstable();
+            at
+        };
+        let shapes = [Shape::Path(path.clone()), Shape::Path(turned.clone())];
+        for node in [0, 1, 4, 5] {
+            for (kind, make) in [corner, cap, brush].into_iter().enumerate() {
+                let hint = make(0, (node + count - 1) % count);
+                let copies = carried(&[hint], &shapes, &shapes, &[Copied { turned: true, ..Copied::whole(0, 1) }]);
+                assert_eq!(copies.len(), 1);
+                let stored = told(&copies, &shapes)[0].rsplit_once("1.").unwrap().1.parse::<usize>().unwrap();
+                assert_eq!(at(&turned, kind, (stored + 1) % count), at(&path, kind, node), "kind {kind} on node {node}");
+            }
+        }
+    }
+}
