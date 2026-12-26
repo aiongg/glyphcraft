@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::target;
-use glyphcraft_model::{Font, Master, MetricDef, metric};
+use glyphcraft_model::{Font, Master, MetricDef, MetricValue, metric};
 use serde_json::{Value, json};
 
 use super::masters::targets;
@@ -51,9 +51,14 @@ impl MasterValues {
     /// Whether two masters of `font` have other values of this kind.
     pub fn differ(self, font: &Font, a: &Master, b: &Master) -> bool {
         match self {
-            MasterValues::Heights | MasterValues::Slant => self.metrics(font).any(|d| {
+            MasterValues::Heights => self.metrics(font).any(|d| {
                 let value = |m: &Master| m.metric_values.on(d.id).copied().unwrap_or_default();
                 value(a) != value(b)
+            }),
+            // A file can keep an overshoot with the angle, which nothing reads or shows.
+            MasterValues::Slant => self.metrics(font).any(|d| {
+                let angle = |m: &Master| m.metric_values.on(d.id).map_or(0.0, |v| v.pos);
+                angle(a) != angle(b)
             }),
             MasterValues::Zones => a.zones != b.zones,
             MasterValues::Stems => font.stems.iter().any(|d| {
@@ -79,9 +84,16 @@ impl MasterValues {
     /// Gives `to` the values `from` has.
     fn copy(self, font: &Font, from: &Master, to: &mut Master) {
         match self {
-            MasterValues::Heights | MasterValues::Slant => {
+            MasterValues::Heights => {
                 for d in self.metrics(font) {
                     to.metric_values.put(&font.metrics, d.id, from.metric_values.on(d.id).copied().unwrap_or_default());
+                }
+            }
+            MasterValues::Slant => {
+                for d in self.metrics(font) {
+                    let own = to.metric_values.on(d.id).copied().unwrap_or_default();
+                    let pos = from.metric_values.on(d.id).map_or(0.0, |v| v.pos);
+                    to.metric_values.put(&font.metrics, d.id, MetricValue { pos, ..own });
                 }
             }
             MasterValues::Zones => to.zones.clone_from(&from.zones),
