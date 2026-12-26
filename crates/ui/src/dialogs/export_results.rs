@@ -18,7 +18,7 @@ use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Env;
 use egui::{Ui, Vec2, vec2};
 
-use super::report_list::{self, Line, Scroll};
+use super::report_list::{self, Height, Line};
 use super::windows;
 use crate::app::export_results::{ExportResults, Group, Row, Target, reveal_msg};
 use crate::app::plain_text;
@@ -150,7 +150,7 @@ fn list(ui: &mut Ui, results: &ExportResults, selected: &mut Selection<usize>) -
                 Line::new(kind).cell(SUBJECT, row.subject.clone()).cell(MESSAGE, text_of(&t, row))
             })
             .collect();
-        let row = report_list::show(ui, words.list.clone(), columns, &lines, Some(&mut *selected), Scroll::List);
+        let row = report_list::show(ui, words.list.clone(), columns, &lines, Some(&mut *selected), Height::Rows);
         pressed = pressed.or(row).filter(|at| target(results, *at).is_some());
     });
     pressed

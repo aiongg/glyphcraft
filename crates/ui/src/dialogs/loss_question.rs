@@ -19,7 +19,7 @@ use egui::{Ui, Vec2, vec2};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
-use super::report_list::{self, Line, Scroll};
+use super::report_list::{self, Height, Line};
 use super::windows;
 use crate::app::file_questions::{self, Loss, LossQuestion, Question};
 use crate::app::plain_text;
@@ -141,12 +141,13 @@ impl StackDialog for LossDialog {
         let ok = if question.export() { words.export.clone() } else { words.save.clone() };
         let shown = FormDialog::new(words.title.clone(), Bind::bound(outlines))
             .shaped(windows::listing(ui, "lossQuestion", SIZE))
+            .collection_body(true)
             .opened(Bind::bound(open))
             .ok_label(ok)
             .show(ui, |ui, _, outlines| {
                 Text::new(message.clone()).show(ui);
                 Text::new(words.kept.clone()).shade(Shade::Muted).show(ui);
-                // Above the list, whose end can be far below the window's.
+                // Above the list, which takes the rest of the window.
                 if question.smart > 0 {
                     let label = words.outlines.fill(&[("count", &count(question.smart))]);
                     let _ = Checkbox::new(Bind::bound(outlines)).label(label).show(ui);
@@ -157,7 +158,7 @@ impl StackDialog for LossDialog {
                 ];
                 let rows = rows(&words, &t, &question.losses, font.as_deref());
                 let lines: Vec<Line> = rows.into_iter().map(|(number, text)| Line::new(number).cell(WHAT, text)).collect();
-                let _ = report_list::show(ui, words.list.clone(), columns, &lines, None, Scroll::Body);
+                let _ = report_list::show(ui, words.list.clone(), columns, &lines, None, Height::Fill);
                 true
             });
         match (shown.accepted, shown.closed) {

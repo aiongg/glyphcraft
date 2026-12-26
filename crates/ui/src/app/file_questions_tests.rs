@@ -342,6 +342,30 @@ fn the_dialogs_and_the_notice_show() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A list much longer than the window scrolls to its last row, and only the list scrolls: the sentence above it stays.
+#[test]
+fn a_long_list_of_warnings_scrolls_under_its_sentence() {
+    let mut t = TestApp::new();
+    let long = "with many words ".repeat(25);
+    let mut warnings: Vec<String> = (0..300).map(|n| format!("thing {n} {long}")).collect();
+    warnings.push("the very last one".into());
+    open_report::after_run(&mut t.app, "file.open", &json!({"viewOnly": false, "warnings": warnings}));
+    t.app.sent.push(Msg::Shell(CommandRef::with_params("file.openReport", json!({}))));
+    t.frames(5);
+    let shows = |t: &TestApp, words: &str| {
+        t.frames.texts().iter().find(|run| run.text.contains(words) && run.clip.intersects(run.rect)).map(|run| run.rect.intersect(run.clip).center())
+    };
+    let first = shows(&t, "hing 0 with").expect("the first row shows");
+    assert!(shows(&t, "gave these warnings").is_some());
+    assert!(shows(&t, "very last one").is_none());
+    for _ in 0..40 {
+        t.ok("ui.wheel", json!({"x": first.x, "y": first.y, "dy": -100}));
+        t.frames(3);
+    }
+    assert!(shows(&t, "very last one").is_some(), "the list ends with its last row");
+    assert!(shows(&t, "gave these warnings").is_some(), "the sentence stays");
+}
+
 /// The report names at most 256 glyphs and counts the rest; the window names fewer still. The items after the hundredth
 /// are shown: one of them can say how many values the report does not name.
 #[test]
