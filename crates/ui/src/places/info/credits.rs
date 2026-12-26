@@ -250,8 +250,10 @@ fn license(ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, words: &Credi
         }
         Some(License::Commercial) => {
             let mut steps = vec![json!({ "command": "font.info.set", "params": { "values": { "licenses": COMMERCIAL_LICENSE } } })];
-            // The page of the Open Font License says nothing of a font that is sold; a maker's own page stays.
-            if value(cx, "licenseURL") == OPEN_LICENSE_PAGE {
+            // The address of a font under the Open Font License is that license's, however a maker spells it, and says
+            // nothing of a font that is sold. Under another license or none, a maker's own page stays.
+            let page = value(cx, "licenseURL");
+            if page == OPEN_LICENSE_PAGE || (now == License::Open && !page.is_empty()) {
                 steps.push(json!({ "command": "font.info.removeField", "params": { "scope": "font", "keys": ["licenseURL"] } }));
             }
             fields.run(cx, LICENSE, "command.batch", json!({ "label": "Set Font Info", "steps": steps }));
