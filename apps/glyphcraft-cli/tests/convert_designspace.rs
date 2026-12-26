@@ -69,7 +69,7 @@ fn a_designspace_takes_the_master_and_instance_folders_and_the_family_name() {
     assert_eq!(code, 0, "{stderr}");
 }
 
-/// A second run replaces its own output; a UFO the output does not name is not replaced, whatever the command.
+/// A second run replaces its own output; an output under another name gets UFOs of its own.
 #[test]
 fn a_designspace_output_replaces_the_ufos_it_names_and_no_other() {
     let dir = folder("ds-again");
@@ -84,9 +84,8 @@ fn a_designspace_output_replaces_the_ufos_it_names_and_no_other() {
     let info = std::fs::read(bold.join("fontinfo.plist")).unwrap();
     let other = dir.join("Other.designspace");
     let (code, _, stderr) = cli(&["convert", src, "--to", "designspace", "-o", other.to_str().unwrap(), "--normalize"]);
-    assert_ne!(code, 0);
-    assert!(stderr.contains("Untitled-Bold.ufo") && stderr.contains("already there"), "{stderr}");
-    assert!(!other.exists());
+    assert_eq!(code, 0, "{stderr}");
+    assert!(std::fs::read_to_string(&other).unwrap().contains("filename=\"Other-Bold.ufo\""));
     assert_eq!(std::fs::read(bold.join("fontinfo.plist")).unwrap(), info);
 }
 

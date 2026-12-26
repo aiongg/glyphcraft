@@ -73,6 +73,8 @@ pub const MAX_ITEMS: usize = 10_000;
 pub struct Written {
     pub document: String,
     pub ufos: BTreeMap<String, Files>,
+    /// The file name of the UFO each master is in, in the masters' order.
+    pub files: Vec<String>,
 }
 
 struct AxisInfo {
@@ -225,8 +227,8 @@ fn place(name: &str) -> impl Iterator<Item = &str> {
     name.split('/').filter(|part| *part != ".")
 }
 
-/// [`place`] as one text.
-fn place_text(name: &str) -> String {
+/// `name` without the parts that say nothing about where the UFO is: two names of one place compare equal.
+pub fn place_text(name: &str) -> String {
     place(name).collect::<Vec<_>>().join("/")
 }
 
@@ -1129,7 +1131,52 @@ pub(crate) fn write_plain(font: &Font) -> Result<Written> {
         Some(kept) => patch_document(font, kept, &file_of, &layers)?,
         None => new_document(font, &file_of, &layers),
     };
-    Ok(Written { document, ufos })
+    let file = |(m, held): (&Master, &String)| {
+        let own = file_of.get(m.id.as_str()).filter(|_| ds_str(&m.extra, "layer").is_none());
+        own.unwrap_or(held).clone()
+    };
+    let files = font.masters.iter().zip(&held_in).map(file).collect();
+    Ok(Written { document, ufos, files })
+}
+
+/// The file name of the UFO [`write`] puts each master in, in the masters' order: of masters that share a UFO and
+/// came to differ, all but one get a UFO of their own.
+pub fn written_files(font: &Font) -> Result<Vec<String>> {
+    let held_in = holding_files(font, &master_files(font));
+    let mut mains = HashSet::new();
+    let shared = font.masters.iter().zip(&held_in).any(|(m, f)| ds_str(&m.extra, "layer").is_none() && !mains.insert(f));
+    if shared { Ok(write(font)?.files) } else { Ok(held_in) }
+}
+
+/// [`written_files`] without telling masters that share a UFO and came to differ apart.
+pub fn held_files(font: &Font) -> Vec<String> {
+    holding_files(font, &master_files(font))
+}
+
+/// Puts each master into the UFO `files` names, in the masters' order, with the other files of the UFO it was in
+/// ([`Font::files`]). A name that is the same place as the master's own stays as it is spelled.
+pub fn give_ufos(font: &mut Font, files: &[String]) {
+    let before = held_files(font);
+    if !font.files.is_empty() && before != files {
+        let old = std::mem::take(Arc::make_mut(&mut font.files));
+        let mut moved = BTreeMap::new();
+        for (path, bytes) in old.0 {
+            let of = before.iter().find_map(|f| Some((f, path.strip_prefix(f.as_str())?.strip_prefix('/')?)));
+            let Some((held, rest)) = of else {
+                moved.insert(path, bytes);
+                continue;
+            };
+            for (_, new) in before.iter().zip(files).filter(|(f, _)| *f == held) {
+                moved.insert(format!("{new}/{rest}"), bytes.clone());
+            }
+        }
+        font.files = Arc::new(FileStore(moved));
+    }
+    for (m, new) in Arc::make_mut(&mut font.masters).iter_mut().zip(files) {
+        if !ds_str(&m.extra, "filename").is_some_and(|own| same_place(own, new)) {
+            m.extra.insert(Family::Designspace, "filename", Value::String(new.as_str().into()));
+        }
+    }
 }
 
 /// `font` with a place of its own for each layer source that has none, `None` when all have one. No
@@ -1466,6 +1513,27 @@ pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
         n += 1;
     }
     name
+}
+
+/// Longest part of a UFO's file name that a document's or a master's name makes, in bytes.
+const MAX_NAME_PART: usize = 100;
+
+/// The file name, without its extension, of a UFO for master `m` of the designspace called `document`:
+/// `Document-Style` with only letters, digits, `-` and `_`.
+pub fn ufo_stem(document: &str, m: &Master) -> String {
+    let clean = |s: &str| {
+        let mut out = String::new();
+        for c in s.chars().filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_') {
+            if out.len() + c.len_utf8() > MAX_NAME_PART {
+                break;
+            }
+            out.push(c);
+        }
+        out
+    };
+    let parts = [clean(document), Some(clean(&m.name)).filter(|s| !s.is_empty()).unwrap_or_else(|| clean(&m.id))];
+    let named: Vec<&str> = parts.iter().map(String::as_str).filter(|s| !s.is_empty()).collect();
+    if named.is_empty() { "Font".to_string() } else { named.join("-") }
 }
 
 /// Moves the files `font` holds beside its UFOs ([`Font::files`]) from where a document of the
