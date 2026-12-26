@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_engine::cmd::every_master::NOTHING;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_spacing::derives_metrics_with;
@@ -280,7 +281,11 @@ fn reason(command: &str, glyph: &Glyph, (font, data): (&Font, Option<&GlyphData>
         return Why::Aligned;
     }
     let outlines = if on_outlines(command) { without_paths(layer) } else { None };
-    outlines.or_else(|| layer.shapes.is_empty().then_some(Why::Empty)).unwrap_or_else(|| said.map_or(Why::Empty, |text| Why::Said(text.to_string())))
+    outlines.or_else(|| layer.shapes.is_empty().then_some(Why::Empty)).unwrap_or_else(|| match said {
+        Some(NOTHING) => Why::NoChange,
+        Some(text) => Why::Said(text.to_string()),
+        None => Why::Empty,
+    })
 }
 
 /// What `entry` says when it comes from a command of a step that finds its glyphs, which `glyph` may not know yet; `None` for
@@ -513,17 +518,22 @@ mod tests {
         assert_eq!((changed, skipped), (2, vec![Skipped::new(&"blank".into(), Why::Empty)]));
     }
 
-    /// A master that a step put back has a reason that fits the row.
+    /// A master that a step put back, and one it found nothing to do in, have a reason that fits the row.
     #[test]
-    fn a_master_whose_nodes_might_not_pair_up_is_told_in_the_row() {
+    fn a_master_a_step_leaves_alone_is_told_in_the_row() {
         let session = testing::font();
         let font = session.font().unwrap();
-        let mut notes = Notes::default();
-        let reply = json!({"skipped": [{"glyph": "n", "layer": "m02", "name": "Bold", "why": "unsure", "reason": "it is a long story of nodes"}]});
-        notes.take("path.removeOverlap", &reply, (font, None), &testing::masters(&session), None);
-        let (_, why) = notes.left["n"].first().unwrap();
-        assert_eq!(*why, Why::Unsure);
-        assert_eq!(Skipped::new(&"n".into(), why.clone()).brief(&BatchWords::default()), "Nodes might not match");
+        for (code, said, why, brief) in [
+            ("unsure", "it is a long story of nodes", Why::Unsure, "Nodes might not match"),
+            ("refused", NOTHING, Why::NoChange, "Nothing to change"),
+        ] {
+            let mut notes = Notes::default();
+            let reply = json!({"skipped": [{"glyph": "n", "layer": "m02", "name": "Bold", "why": code, "reason": said}]});
+            notes.take("path.removeOverlap", &reply, (font, None), &testing::masters(&session), None);
+            let (_, told) = notes.left["n"].first().unwrap();
+            assert_eq!(*told, why);
+            assert_eq!(Skipped::new(&"n".into(), told.clone()).brief(&BatchWords::default()), brief);
+        }
     }
 
     #[test]
