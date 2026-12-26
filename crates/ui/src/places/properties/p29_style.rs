@@ -76,7 +76,8 @@ impl Form {
         let blend = if drawn.is_none() && !font.axes.is_empty() { cx.style_blend(style, &location) } else { Vec::new() };
         let weight = Weight { name: name.to_string(), location: location.clone(), drawn, along: 0.0, blend };
         // Without axes the style shows as the master in use.
-        let shown = |n: Arc<str>| if font.axes.is_empty() { (cx.view.get(&n), None) } else { cx.view.shown_at(&weight, &n) };
+        let there = cx.view.finished();
+        let shown = |n: Arc<str>| if font.axes.is_empty() { (there.get(&n), None) } else { there.shown_at(&weight, &n) };
         let letter = scripts::plain_letter(&doc).map(shown);
         let (ink, em) = (cx.ink, cx.view.em() as f32);
         let paint = |ui: &Ui, rect: Rect| {

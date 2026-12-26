@@ -25,6 +25,7 @@ use std::path::Path;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
+use glyphcraft_engine::DocState;
 use glyphcraft_engine::cmd::file_questions;
 use glyphcraft_engine::file_access::{self, Reader};
 use glyphcraft_engine::include_files::Waiting;
@@ -275,7 +276,7 @@ pub(super) fn names(scripts: &[Script]) -> Vec<String> {
 /// Asks about `texts`, which their documents refused before the person's `command` on the document `doc`, or on every one, and
 /// about `scripts`, which quitting loses. It takes the place of an earlier question of this kind.
 pub(super) fn ask_typed(app: &mut GlyphCraftApp, command: &CommandRef, doc: Option<u64>, texts: Vec<Unkept>, scripts: Vec<Script>) {
-    let title = app.session.documents().iter().find(|open| Some(open.id) == doc).map(|open| open.title.clone()).unwrap_or_default();
+    let title = app.session.documents().iter().find(|open| Some(open.id) == doc).map(DocState::shown_name).unwrap_or_default();
     let questions = &mut app.view.file_questions;
     questions.waiting.retain(|(_, q)| !matches!(q, Question::Typed(_)));
     if questions.waiting.len() < MAX_WAITING {
@@ -333,7 +334,7 @@ fn includes(app: &GlyphCraftApp, command: &CommandRef) -> Option<IncludesQuestio
         return None;
     }
     let files = glyphcraft_engine::include_files::waiting(&app.session, &command.params).ok().filter(|files| !files.is_empty())?;
-    Some(IncludesQuestion { command: command.clone(), doc: doc.id, title: doc.title.clone(), files })
+    Some(IncludesQuestion { command: command.clone(), doc: doc.id, title: doc.shown_name(), files })
 }
 
 /// The members of the collection a `file.open` names, when it names no `face` and there are several.
@@ -375,7 +376,7 @@ fn losses(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<LossQuestion>
     if given(command, "document").is_some_and(|d| d.as_u64() != Some(doc.id)) {
         return None;
     }
-    let (id, title) = (doc.id, doc.title.clone());
+    let (id, title) = (doc.id, doc.shown_name());
     let mut asked = Map::new();
     for key in ["version", "smartComponents", "decomposeSmartStuff"] {
         if let Some(value) = given(command, key) {
@@ -622,7 +623,7 @@ pub fn state(app: &GlyphCraftApp) -> Value {
     match app.view.file_questions.first() {
         None => json!({ "open": false, "kind": null, "waiting": waiting }),
         Some((_, Question::Typed(q))) => {
-            let title = q.doc.and_then(|id| app.session.documents().iter().find(|d| d.id == id)).map(|d| d.title.clone());
+            let title = q.doc.and_then(|id| app.session.documents().iter().find(|d| d.id == id)).map(DocState::shown_name);
             let texts: Vec<Value> = q.texts.iter().map(|t| json!({ "name": t.name, "why": t.why_told() })).collect();
             json!({
                 "open": true, "kind": "typed", "command": q.command.id, "document": title, "texts": texts, "scripts": names(&q.scripts),

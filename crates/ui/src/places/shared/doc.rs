@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::finished::Finished;
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::spacing_state::SessionSpacingExt as _;
@@ -63,8 +64,17 @@ pub struct Doc {
     pub kerning: Option<Arc<KernIndex>>,
     pub facts: Facts,
     map: Rc<Charmap>,
+    /// What [`Doc::finished`] shows, worked out once for every row of this font.
+    finished: Rc<Outcome>,
     /// The window that shows it, whose own font says which characters a name can be written with.
     pub window: OnceCell<egui::Context>,
+}
+
+/// The finished font, once somebody asked for it, and that of the state before, which it is made from.
+#[derive(Default)]
+struct Outcome {
+    now: OnceCell<Finished>,
+    before: Option<Finished>,
 }
 
 /// A row of weights, as every state of the font shares it that has the same masters, axes and styles.
@@ -145,7 +155,7 @@ impl Doc {
         let doc = session.active()?;
         let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
         let data = session.glyph_data_of(doc).ok();
-        let (title, modified) = (doc.title.clone(), doc.modified());
+        let (title, modified) = (doc.shown_name(), doc.modified());
         let (includes, files) = OWN.run(|| (session.includes_seen(doc).key, session.files_seen().number()));
         let (can_undo, can_redo) = (!doc.history.undo.is_empty(), !doc.history.redo.is_empty());
         let old = old.filter(|o| o.id == id);
@@ -182,6 +192,11 @@ impl Doc {
             None => Shared::new(weights::of(&font, space.as_deref(), beside, None)),
         };
         let kerning = session.kern_index().ok();
+        let finished = match old {
+            Some(o) if Arc::ptr_eq(&o.font, &font) && same_data(o) => Rc::clone(&o.finished),
+            Some(o) => Rc::new(Outcome { now: OnceCell::new(), before: o.finished.now.get().cloned() }),
+            None => Rc::default(),
+        };
         let facts = Facts { weights: weights.len() > 1 || !scales.is_empty() };
         Some(Rc::new(Doc {
             id,
@@ -207,8 +222,24 @@ impl Doc {
             kerning,
             facts,
             map,
+            finished,
             window: OnceCell::new(),
         }))
+    }
+
+    /// The font as its styles come out: a drawing that is left out of the interpolation gives way to what the others make
+    /// there. Itself where nothing is left out. For what shows the finished font ([`super::store::View::finished`]), never for
+    /// what one draws in or writes.
+    pub(super) fn finished(self: &Rc<Doc>) -> Rc<Doc> {
+        let Outcome { now, before } = &*self.finished;
+        match now.get_or_init(|| Finished::of(&self.font, self.data.as_ref(), before.as_ref())).font() {
+            Some(font) => {
+                let there = self.on(Shared::of(self), &self.beside, self.held.as_ref());
+                let itself = Outcome { now: OnceCell::from(Finished::itself(font)), before: None };
+                Rc::new(Doc { font: Arc::clone(font), finished: Rc::new(itself), ..there })
+            }
+            None => Rc::clone(self),
+        }
     }
 
     /// Whether the row of weights comes from the same masters, axes and styles as one of `font`.
@@ -263,6 +294,7 @@ impl Doc {
             order: Rc::clone(&self.order),
             kerning: self.kerning.clone(),
             map: Rc::clone(&self.map),
+            finished: Rc::clone(&self.finished),
             window: self.window.clone(),
         }
     }
@@ -324,6 +356,7 @@ impl Doc {
             order: Rc::default(),
             kerning: None,
             facts: Facts::default(),
+            finished: Rc::default(),
             window: OnceCell::new(),
         }
     }

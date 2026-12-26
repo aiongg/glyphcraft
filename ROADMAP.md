@@ -2086,7 +2086,7 @@ on, so the engine track, where oracles prove correctness, goes first.
     Only for a compiled font; `file.lossReport`, `strict` (M1.20). Export Results and `file.exportCheck` (M2.20). Side files
     (a UFO's `data/` and `images/`, a package's other files) survive Save As round trips within the open document, follow a
     UFO into a designspace and back, and are reported where a format leaves them out. A recovered document's file is the base
-    of External Changes (M14.24).
+    of External Changes (M14.24). A designspace saved under another name shares no UFO with the original (SAVE.2).
   - Drawing: tangents follow their line, Shift in drags, the Draw tool over undo, quadratic outlines, "in All Masters" node
     commands, attributes copied between paths and nodes, right-referenced guides (M3.45, M3.50 to M3.54, M3.57).
   - Layers and targets: menus, keys, dialogs and the Palette act on what shows or is selected; the Layers section for several

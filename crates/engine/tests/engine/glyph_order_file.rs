@@ -165,6 +165,10 @@ fn a_changed_designspace_does_not_replace_the_ufos_of_its_input() {
     std::fs::create_dir_all(d.at("elsewhere")).unwrap();
     run(&mut s, "font.reorderGlyphs", json!({"font": input, "order": ["C"], "outputDir": d.at("elsewhere")}));
     assert_eq!(std::fs::read(&lib).unwrap(), before);
+    // In place it does what it was asked to, also when a second designspace names the UFOs.
+    std::fs::copy(&input, d.at("Second.designspace")).unwrap();
+    run(&mut s, "font.reorderGlyphs", json!({"font": input, "order": ["C"], "inPlace": true}));
+    assert_ne!(std::fs::read(&lib).unwrap(), before);
 }
 
 #[test]

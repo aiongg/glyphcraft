@@ -882,7 +882,7 @@ pub(super) struct Source {
     pub(super) revision: u64,
     path: Option<PathBuf>,
     pub(super) font: Arc<Font>,
-    glyph_data: Arc<glyphcraft_model::glyphdata::GlyphData>,
+    pub(super) glyph_data: Arc<glyphcraft_model::glyphdata::GlyphData>,
     pub(super) assets: Arc<dyn glyphcraft_color::AssetStore>,
     include_texts: glyphcraft_fea::IncludeTexts,
     /// For a document, [`crate::kept_files::FilesSeen::number`] and, unless its included files are too many to follow,

@@ -271,6 +271,60 @@ fn a_request_does_not_confine_a_save_of_the_person() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A format typed into the Save As window of a UFO decides, though the window leaves the ending of its file type behind it.
+/// A file of that name is asked about by the window, opened again with the name; cancelled there, nothing is written. A file
+/// that has both endings and was chosen in the window is the one that is written.
+#[test]
+fn a_typed_ending_decides_what_save_as_writes() {
+    let dir = temp("typed");
+    let (typed, meant) = (dir.join("Copy.glyphcraft.ufo"), dir.join("Copy.glyphcraft"));
+    let saved = |path: &Path| Picked::Saved { path: path.to_path_buf(), file_type: None };
+    let (mut app, files, _) = two();
+    run(&mut app, "file.saveAs", json!({ "path": dir.join("Asked.ufo") }));
+
+    fire(&mut app, "file.saveAs", json!({}));
+    files.answer(saved(&typed)).unwrap();
+    app.drain();
+    assert_eq!(app.session.active().unwrap().path.as_deref(), Some(meant.as_path()), "{}", app.status);
+    assert!(meant.is_file() && !typed.exists());
+
+    run(&mut app, "file.saveAs", json!({ "path": dir.join("Asked.ufo"), "force": "path" }));
+    std::fs::write(&meant, "of somebody else").unwrap();
+    for replaces in [false, true] {
+        fire(&mut app, "file.saveAs", json!({}));
+        files.answer(saved(&typed)).unwrap();
+        app.drain();
+        assert_eq!((files.open(), std::fs::read(&meant).unwrap().as_slice()), (1, b"of somebody else".as_slice()), "{}", app.status);
+        let again = files.requests().pop().unwrap();
+        assert_eq!((again.file_name.as_deref(), again.directory.as_deref()), (Some("Copy.glyphcraft"), Some(dir.as_path())));
+        assert_eq!((again.suggested_extension.as_deref(), again.filters[0].extensions[0].as_str()), (Some("glyphcraft"), "glyphcraft"));
+        files.answer(if replaces { saved(&meant) } else { Picked::Cancelled }).unwrap();
+        app.drain();
+        assert!(!app.picks.waiting() && !typed.exists());
+        assert_eq!(std::fs::read(&meant).unwrap() != b"of somebody else", replaces, "{}", app.status);
+    }
+
+    run(&mut app, "file.saveAs", json!({ "path": typed }));
+    run(&mut app, "file.saveAs", json!({ "path": dir.join("Asked.ufo"), "force": "path" }));
+    fire(&mut app, "file.saveAs", json!({}));
+    files.answer(saved(&typed)).unwrap();
+    app.drain();
+    assert_eq!(app.session.active().unwrap().path.as_deref(), Some(typed.as_path()), "{}", app.status);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The bar and the questions call a document by its whole file name when the title alone names a file of another format.
+#[test]
+fn the_shown_name_tells_the_format_of_a_name_with_two_endings() {
+    let dir = temp("shown");
+    let (mut app, ..) = two();
+    for (file, shown) in [("Copy.ufo", "Copy"), ("Copy.glyphcraft.ufo", "Copy.glyphcraft.ufo"), ("Copy 1.2.ufo", "Copy 1.2")] {
+        run(&mut app, "file.saveAs", json!({ "path": dir.join(file) }));
+        assert_eq!(app.session.active().unwrap().shown_name(), shown);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A project that was closed gets nothing either.
 #[test]
 fn a_closed_project_is_named() {

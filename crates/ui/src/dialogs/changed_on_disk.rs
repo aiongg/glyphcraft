@@ -86,7 +86,7 @@ pub fn after_error(app: &mut GlyphCraftApp, command: &str, request: &Value, erro
     if params.get("document").is_none_or(Value::is_null) {
         params.insert("document".into(), json!(doc.id));
     }
-    app.view.changed_on_disk = Some(Asked { title: doc.title.clone(), params, shown: false });
+    app.view.changed_on_disk = Some(Asked { title: doc.shown_name(), params, shown: false });
     true
 }
 

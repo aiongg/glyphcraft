@@ -135,7 +135,8 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
 /// The document's title, with the view-only mark after it while Save has no format to write it back in
 /// (`open.compiledIsViewOnly`).
 fn document_title(doc: &glyphcraft_engine::DocState, words: &ChromeWords) -> String {
-    if doc.view_only() { format!("{} ({})", doc.title, words.view_only.as_str()) } else { doc.title.clone() }
+    let name = doc.shown_name();
+    if doc.view_only() { format!("{name} ({})", words.view_only.as_str()) } else { name }
 }
 
 fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {

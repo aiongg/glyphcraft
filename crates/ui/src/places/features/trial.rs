@@ -119,7 +119,8 @@ fn begin(want: Want, landing: Landing, cx: &mut PlaceCx<'_>) -> Option<()> {
     let masters: Vec<(String, f64)> = weight.blend.iter().filter(|(_, part)| part.abs() > LEAST).take(MAX_MASTERS).cloned().collect();
     let font = Arc::clone(&cx.view.doc.font);
     let app = cx.old_window();
-    let options = build_options(&app.session);
+    let mut options = build_options(&app.session);
+    options.automatic = options.automatic.aside();
     let path = app.session.active().and_then(|d| d.path.clone());
     let job = move || {
         let tried = glyphcraft_engine::guard::catch_panic(|| run(&font, path, &want, &masters, &options));

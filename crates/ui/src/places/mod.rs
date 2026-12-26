@@ -597,6 +597,8 @@ pub struct PlaceCx<'a> {
     /// The font where this place stands on the axes: made for this call, so nothing keeps `view.weight` past it.
     /// [`PlaceCx::move_to`] goes elsewhere. `view.doc` has the weights, the order of the letters and what the font has.
     pub view: View,
+    /// While `view` is the finished font ([`View::finished`]), the font one draws in.
+    drawing: Option<View>,
     /// The letter this place shows; in Edit the held one. Change it with [`PlaceCx::hold`].
     pub glyph: Arc<str>,
     /// The line whose place this is: this is Edit, or a screen that is linked beside it.
@@ -1000,8 +1002,20 @@ impl PlaceCx<'_> {
 
     /// The font at any place on its axes ([`Rows::view`]). It holds nothing: [`PlaceCx::view`] stays where it is.
     pub fn view_at(&self, stand: &Stand) -> View {
-        let (rows, View { doc, store, .. }) = (self.rows, &self.view);
-        rows.view(doc, store, stand, || doc.space())
+        let (rows, View { doc, store, .. }) = (self.rows, self.drawing.as_ref().unwrap_or(&self.view));
+        let there = rows.view(doc, store, stand, || doc.space());
+        if self.drawing.is_some() { there.finished() } else { there }
+    }
+
+    /// Shows something with the finished font ([`View::finished`]), wherever on the axes it reads it. Nothing in it goes to
+    /// another place.
+    fn finished<R>(&mut self, show: impl FnOnce(&mut Self) -> R) -> R {
+        let there = self.view.finished();
+        let own = std::mem::replace(&mut self.view, there);
+        let before = self.drawing.replace(own.clone());
+        let out = show(self);
+        (self.view, self.drawing) = (own, before);
+        out
     }
 
     /// Shows something with the font at another place on its axes than this screen has. Nothing in it goes to another place.

@@ -18,8 +18,8 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::shell::embed::CloseDecision;
-use glyphcraft_engine::Session;
 use glyphcraft_engine::file_access::Scope;
+use glyphcraft_engine::{DocState, Session};
 use serde_json::{Value, json};
 
 use super::script_texts::Waiting;
@@ -415,7 +415,7 @@ fn revision(session: &Session, item: Item) -> Option<u64> {
 
 fn title(session: &Session, item: Item) -> Option<String> {
     match item {
-        Item::Font(id) => session.documents().iter().find(|d| d.id == id).map(|d| d.title.clone()),
+        Item::Font(id) => session.documents().iter().find(|d| d.id == id).map(DocState::shown_name),
         Item::Project(id) => session.projects().iter().find(|p| p.id == id).map(|p| p.title.clone()),
     }
 }
