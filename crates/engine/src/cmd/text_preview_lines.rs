@@ -58,7 +58,8 @@ pub struct LinesAsk {
     /// draws it; `false`: as the master has it.
     pub forms: bool,
     /// At a master, a glyph whose drawing there is left out of the interpolation counts as the others make it, as a style at that
-    /// place has it ([`crate::finished`]). Goes with `forms`.
+    /// place has it ([`crate::finished`]). Goes with `forms`, and like those it gives its width alone where a glyph of the lines
+    /// does not blend: a mark on it then stands as on the drawing.
     pub finished: bool,
 }
 
