@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::finished;
+use glyphcraft_engine::finished::Finished;
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::spacing_state::SessionSpacingExt as _;
@@ -64,10 +64,17 @@ pub struct Doc {
     pub kerning: Option<Arc<KernIndex>>,
     pub facts: Facts,
     map: Rc<Charmap>,
-    /// What [`Doc::finished`] shows, worked out once for every row of this font; `None` in it where that is the font itself.
-    finished: Rc<OnceCell<Option<Arc<Font>>>>,
+    /// What [`Doc::finished`] shows, worked out once for every row of this font.
+    finished: Rc<Outcome>,
     /// The window that shows it, whose own font says which characters a name can be written with.
     pub window: OnceCell<egui::Context>,
+}
+
+/// The finished font, once somebody asked for it, and that of the state before, which it is made from.
+#[derive(Default)]
+struct Outcome {
+    now: OnceCell<Finished>,
+    before: Option<Finished>,
 }
 
 /// A row of weights, as every state of the font shares it that has the same masters, axes and styles.
@@ -185,7 +192,11 @@ impl Doc {
             None => Shared::new(weights::of(&font, space.as_deref(), beside, None)),
         };
         let kerning = session.kern_index().ok();
-        let finished = old.filter(|o| Arc::ptr_eq(&o.font, &font)).map(|o| Rc::clone(&o.finished)).unwrap_or_default();
+        let finished = match old {
+            Some(o) if Arc::ptr_eq(&o.font, &font) && same_data(o) => Rc::clone(&o.finished),
+            Some(o) => Rc::new(Outcome { now: OnceCell::new(), before: o.finished.now.get().cloned() }),
+            None => Rc::default(),
+        };
         let facts = Facts { weights: weights.len() > 1 || !scales.is_empty() };
         Some(Rc::new(Doc {
             id,
@@ -220,10 +231,12 @@ impl Doc {
     /// there. Itself where nothing is left out. For what shows the finished font ([`super::store::View::finished`]), never for
     /// what one draws in or writes.
     pub(super) fn finished(self: &Rc<Doc>) -> Rc<Doc> {
-        match self.finished.get_or_init(|| finished::finished(&self.font)) {
+        let Outcome { now, before } = &*self.finished;
+        match now.get_or_init(|| Finished::of(&self.font, self.data.as_ref(), before.as_ref())).font() {
             Some(font) => {
                 let there = self.on(Shared::of(self), &self.beside, self.held.as_ref());
-                Rc::new(Doc { font: Arc::clone(font), finished: Rc::new(OnceCell::from(None)), ..there })
+                let itself = Outcome { now: OnceCell::from(Finished::itself(font)), before: None };
+                Rc::new(Doc { font: Arc::clone(font), finished: Rc::new(itself), ..there })
             }
             None => Rc::clone(self),
         }

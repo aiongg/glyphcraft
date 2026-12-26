@@ -39,6 +39,8 @@ pub struct Shapers {
 
 struct Kept {
     master: String,
+    /// It is built of the finished font ([`View::finished`]), whose letters and anchors are others than those of the document.
+    finished: bool,
     slot: FontSlot,
     /// The last one that could be built: while the code has an error the rules work as they did.
     last: Option<Arc<PreviewShaper>>,
@@ -104,10 +106,13 @@ impl Shapers {
         let mut masters: Vec<(String, f64)> = at.blend.iter().filter(|(_, part)| part.abs() > LEAST).cloned().collect();
         masters.sort_by_key(|(id, _)| *id != out.master);
         let now = cx.now();
+        let own = cx.drawing.as_ref().filter(|drawing| !Arc::ptr_eq(&drawing.doc.font, &doc.font)).map(|_| &doc.font);
+        let finished = own.is_some();
         let app = cx.old_window();
         out.whole = true;
         for (id, part) in masters {
-            if !self.slots.iter().any(|k| k.master == id) {
+            let is_it = |k: &Kept| k.master == id && k.finished == finished;
+            if !self.slots.iter().any(is_it) {
                 // A master that is gone or has not been set for a while makes room.
                 if self.slots.len() >= MAX_MASTERS
                     && let Some(oldest) = longest_unused(self.slots.iter().map(|k| k.used), now)
@@ -122,12 +127,12 @@ impl Shapers {
                     out.whole = false;
                     continue;
                 }
-                self.slots.push(Kept { master: id.clone(), slot: FontSlot::default(), last: None, used: now });
+                self.slots.push(Kept { master: id.clone(), finished, slot: FontSlot::default(), last: None, used: now });
             }
-            let Some(kept) = self.slots.iter_mut().find(|k| k.master == id) else { continue };
+            let Some(kept) = self.slots.iter_mut().find(|k| is_it(k)) else { continue };
             kept.used = now;
             let key: FontKey = (doc.id, doc.revision, id.clone(), doc.includes);
-            let (shaper, wake) = kept.slot.step(&key, now, &app.session, &app.host);
+            let (shaper, wake) = kept.slot.step(&key, now, &app.session, &app.host, own);
             out.wake = sooner(out.wake, wake);
             if let Some(shaper) = shaper {
                 kept.last = Some(shaper);

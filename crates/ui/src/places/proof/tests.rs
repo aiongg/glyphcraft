@@ -16,7 +16,8 @@ use crate::app::APP;
 use crate::dialogs::print::{PageLayout, Paper, Style};
 use crate::places::shared::store::View;
 use crate::places::testing::{
-    choose, chord, element, found, go, keep, kept, key, masters, pick_row, pinch, press, rect, said, sides, started, steps, swipe, typed_at_the_start,
+    choose, chord, element, found, go, keep, kept, key, masters, parts, pick_row, pinch, press, rect, said, sides, started, started_with, steps,
+    swipe, typed_at_the_start,
 };
 use crate::testing::TestApp;
 
@@ -262,6 +263,8 @@ fn the_print_has_the_lines_and_columns_of_the_page() {
 fn a_drawing_that_is_left_out_is_not_in_proof() {
     let mut t = started();
     let bold = masters(&t.app.session)[1].clone();
+    // The two drawings of the test font are alike but for their width.
+    t.ok("engine.execute", json!({"command": "spacing.setLeftSidebearing", "params": {"glyphs": ["n"], "layer": bold, "value": 90}}));
     let leave = json!({"glyph": "n", "source": bold, "active": false});
     t.ok("engine.execute", json!({"command": "glyph.setSourceActive", "params": leave}));
     // Light alone is left, so the style between has its width as well.
@@ -272,25 +275,49 @@ fn a_drawing_that_is_left_out_is_not_in_proof() {
     for weight in [2, 1] {
         go(&mut t, json!({"place": "proof", "weight": weight}));
         write(&mut t, "no");
-        let mut second = None;
-        // The preview fonts of the drawings come one after the other.
-        for _ in 0..100 {
-            press(&mut t, "Print…");
-            second = t.app.printing.setup.placed.as_deref().unwrap()["sheets"][0]["lines"][0]["offsets"][1].as_f64();
-            t.ok("engine.execute", json!({"command": "file.print", "params": {"close": true}}));
-            t.frames(3);
-            if second == Some(light) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert_eq!(second, Some(light), "{weight}");
+        assert_eq!(second_stands(&mut t, light), Some(light), "{weight}");
     }
     let view = t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap();
     let bold = view.at(2);
     assert_eq!((bold.get("n").width, bold.finished().get("n").width), (width_of_n(&t, 1), light));
     let right = |view: &View| view.get("n").bounds.unwrap().x1;
+    assert_ne!(right(&bold), right(&view.at(0)));
     assert_eq!(right(&bold.finished()), right(&view.at(0)));
+}
+
+/// A mark over a letter whose drawing is left out sits where the letter that shows has its anchor, not where the drawing has it.
+#[test]
+fn a_mark_sits_on_the_letter_that_proof_shows() {
+    let mut t = started_with(parts());
+    let bold = masters(&t.app.session)[1].clone();
+    let anchor = |t: &TestApp, master: usize| {
+        let font = t.app.session.font().unwrap();
+        font.glyph("a").unwrap().layer(&font.masters[master].id).unwrap().anchors[0].x
+    };
+    let (light, drawn) = (anchor(&t, 0), anchor(&t, 1));
+    assert_ne!(light, drawn);
+    go(&mut t, json!({"place": "proof", "weight": 2}));
+    write(&mut t, "a\u{301}");
+    assert_eq!(second_stands(&mut t, drawn), Some(drawn), "Bold is drawn");
+    t.ok("engine.execute", json!({"command": "glyph.setSourceActive", "params": {"glyph": "a", "source": bold, "active": false}}));
+    assert_eq!(second_stands(&mut t, light), Some(light));
+}
+
+/// Where the second glyph of the first line stands on the printed page, once that is `there`: the preview fonts of the drawings
+/// come one after the other.
+fn second_stands(t: &mut TestApp, there: f64) -> Option<f64> {
+    let mut second = None;
+    for _ in 0..200 {
+        press(t, "Print…");
+        second = t.app.printing.setup.placed.as_deref().unwrap()["sheets"][0]["lines"][0]["offsets"][1].as_f64();
+        t.ok("engine.execute", json!({"command": "file.print", "params": {"close": true}}));
+        t.frames(3);
+        if second == Some(there) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    second
 }
 
 /// The width of n in the drawing of a master.

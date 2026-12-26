@@ -52,13 +52,24 @@ impl FontSlot {
     /// Starts a build when `key` has no font yet: at once for a document or master without one, else once `key` has
     /// been asked for since [`REBUILD_PAUSE`] seconds (each edit makes a new key). Returns the shaper to draw with
     /// (the last font built for the same document and master, even when edits have made it older than the
-    /// document; `None` while there is none) and how many seconds until a frame should look again.
-    pub fn step(&mut self, key: &FontKey, now: f64, session: &Session, host: &Host) -> (Option<Arc<PreviewShaper>>, Option<f64>) {
+    /// document; `None` while there is none) and how many seconds until a frame should look again. `finished` is what the font is
+    /// built of in the place of the document's own font, by a slot that always has one ([`glyphcraft_engine::finished`]): such
+    /// a build is not shared with those who build that of the document.
+    pub fn step(
+        &mut self,
+        key: &FontKey,
+        now: f64,
+        session: &Session,
+        host: &Host,
+        finished: Option<&Arc<Font>>,
+    ) -> (Option<Arc<PreviewShaper>>, Option<f64>) {
         self.collect();
         let mut wake = None;
         let fresh = self.built.as_ref().is_some_and(|(k, _)| k == key);
         let under_way = self.running.as_ref().is_some_and(|(k, _)| k == key);
-        let kept = (!fresh && !under_way && self.running.is_none()).then(|| session.preview_builds().get(key.0, key.1, &key.2, key.3)).flatten();
+        let kept = (finished.is_none() && !fresh && !under_way && self.running.is_none())
+            .then(|| session.preview_builds().get(key.0, key.1, &key.2, key.3))
+            .flatten();
         if let Some(kept) = kept {
             self.running = Some((key.clone(), start(host, key.clone(), Source::Kept(kept))));
             self.collect();
@@ -71,8 +82,9 @@ impl FontSlot {
             let wait = if editing { REBUILD_PAUSE - since } else { 0.0 };
             if self.running.is_none() && wait <= 0.0 {
                 if let Some(doc) = session.active() {
-                    let source =
-                        Source::Build { font: doc.font.clone(), options: Box::new(build_options(session)), builds: session.preview_builds() };
+                    let font = Arc::clone(finished.unwrap_or(&doc.font));
+                    let builds = finished.is_none().then(|| session.preview_builds());
+                    let source = Source::Build { font, options: Box::new(build_options(session)), builds };
                     self.running = Some((key.clone(), start(host, key.clone(), source)));
                     self.collect();
                 }
@@ -131,8 +143,9 @@ fn feature_dir(_path: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
 enum Source {
     /// A build of the key that is already kept: only its shaper is made.
     Kept(Arc<SharedBuild>),
-    /// The font to build the preview fonts of, and the store the build is left in for `font.features.compile`.
-    Build { font: Arc<Font>, options: Box<glyphcraft_engine::compile::Options>, builds: PreviewBuilds },
+    /// The font to build the preview fonts of, and the store the build is left in for `font.features.compile`; `None` for a
+    /// font that is not the document's.
+    Build { font: Arc<Font>, options: Box<glyphcraft_engine::compile::Options>, builds: Option<PreviewBuilds> },
 }
 
 /// The shaper of a build's full preview font, or why there is none.
@@ -146,13 +159,15 @@ fn shaper_of(result: &Result<Arc<PreviewBuild>, Arc<CompileError>>) -> FontResul
 }
 
 /// The full preview font of `key` and its shaper: from the kept build, or from a new build (one compile of the
-/// feature code, `glyphcraft_engine::feature_state::build_previews`) that is kept in turn.
+/// feature code, `glyphcraft_engine::feature_state::build_previews`) that is kept in turn when it is of the document's font.
 fn build_font(key: &FontKey, source: &Source) -> FontResult {
     match source {
         Source::Kept(kept) => shaper_of(&kept.result),
         Source::Build { font, options, builds } => {
             let result = glyphcraft_engine::feature_state::build_previews(font, &key.2, options).map(Arc::new).map_err(Arc::new);
-            builds.put(SharedBuild { doc: key.0, revision: key.1, master: key.2.clone(), includes: key.3, result: result.clone() });
+            if let Some(builds) = builds {
+                builds.put(SharedBuild { doc: key.0, revision: key.1, master: key.2.clone(), includes: key.3, result: result.clone() });
+            }
             shaper_of(&result)
         }
     }

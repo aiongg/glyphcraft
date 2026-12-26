@@ -433,6 +433,7 @@ fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bo
         ask.features = first.features.iter().filter_map(|f| feature(f)).collect();
         ask.rtl = first.text.rtl;
         ask.locale = first.text.locale().map(str::to_string);
+        ask.finished = cx.drawing.is_some();
         match cx.lines(&ask) {
             Ok(LinesNow::Ready(lines)) if lines.shaped => {
                 whole &= !lines.passing;
