@@ -46,7 +46,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::variation::normalize_value;
 use glyphcraft_model::axes::{self, Mapping};
-use glyphcraft_model::{AxisRange, Font, Master};
+use glyphcraft_model::{AxisRange, Font, Master, PerAxis};
 
 use crate::params::{self, ORIGIN, ORIGIN_BY_NAME};
 use crate::problems::number;
@@ -204,6 +204,9 @@ pub struct Designspace {
     pub(crate) narrowed: Vec<usize>,
     /// Whether the setting leaves masters out, so that the axes end at those that are left.
     pub(crate) masters_left_out: bool,
+    /// The ends the axes have because of that, where the font as a whole goes on: `(font axis, side)`, the side as the sign of
+    /// the design values past the end, seen from the origin.
+    pub(crate) cut_ends: Vec<(usize, f64)>,
     /// The axes that go with them, on which nothing varies any more: `(font axis, design value)`.
     pub(crate) unused: Vec<(usize, f64)>,
     /// The maps that were ignored for turning back.
@@ -380,10 +383,12 @@ impl Designspace {
             ds.restrict(&lite, &limits)?;
         }
         if subset {
-            ds.end_at_masters();
+            ds.end_at_masters(font, &keep);
             let held = ds.held_by_virtual_masters(font, &keep);
             ds.warnings.extend(held);
             ds.drop_unused_axes();
+            let bare = ds.gaps_left_by_masters(font, &keep);
+            ds.warnings.extend(bare);
         }
         Ok(ds)
     }
@@ -407,7 +412,7 @@ impl Designspace {
         }
         let mut read = build(&kept, &keep, None)?;
         if keep.len() != font.masters.len() {
-            read.end_at_masters();
+            read.end_at_masters(font, &keep);
         }
         let origin = read.origin().map(|m| m.index);
         let mut out = vec![stated_axes(&kept, read)];
@@ -432,9 +437,11 @@ impl Designspace {
 
     /// Ends each axis at the outermost master or virtual master, for a variable font that leaves masters out. An end stands at
     /// the user value the axis has for that source: the outermost, where its map gives several, and the default for the
-    /// origin. The default stays, and so does an end where a source stands.
-    fn end_at_masters(&mut self) {
+    /// origin. The default stays, and so does an end where a source stands. `keep` are the masters that are left, as indices
+    /// into `Font::masters`.
+    fn end_at_masters(&mut self, font: &Font, keep: &[usize]) {
         self.masters_left_out = true;
+        let gone = self.left_out(font, keep);
         for k in 0..self.axes.len() {
             let values: Vec<f64> = self.source_values(k).collect();
             let Some(a) = self.axes.get_mut(k) else { continue };
@@ -453,14 +460,31 @@ impl Designspace {
                 a.internal.maximum = sign * end;
                 a.external.maximum = if end == origin { e.default } else { a.map.user_ends(sign * end).1.min(e.maximum).max(e.default) };
             }
+            let ends = [(-1.0, if cut_low { low } else { lo }, cut_low), (1.0, if cut_high { high } else { hi }, cut_high)];
+            for (side, end, moved) in ends {
+                let past = |m: &&Master| {
+                    let v = sign * m.location.design(&font.axes, a.font_axis);
+                    side * (v - end) > 0.0 && !same(v, end)
+                };
+                if moved || gone.iter().any(past) {
+                    self.cut_ends.push((a.font_axis, side * sign));
+                }
+            }
         }
+    }
+
+    /// The masters of this part of the design that are not among `keep`, the indices of those that are left.
+    fn left_out<'a>(&self, font: &'a Font, keep: &[usize]) -> Vec<&'a Master> {
+        let gone = font.masters.iter().enumerate().filter(|(i, m)| !keep.contains(i) && self.admits_location(&m.location.in_order(&font.axes)));
+        gone.map(|(_, m)| m).collect()
     }
 
     /// What cannot end at the masters where some are left out: a virtual master further out holds the axis there, and letters
     /// without a layer of their own have no drawing to go on to. One warning for each such end that a master left out
-    /// reached past, with the instances there. `keep` are the masters that are left, as indices into `Font::masters`.
+    /// reached past, with the instances there.
     fn held_by_virtual_masters(&self, font: &Font, keep: &[usize]) -> Vec<String> {
         let mut out = Vec::new();
+        let left_out = self.left_out(font, keep);
         for (k, a) in self.axes.iter().enumerate() {
             let (lo, origin, hi) = a.oriented();
             for (side, end, user) in [(-1.0, lo, a.external.minimum), (1.0, hi, a.external.maximum)] {
@@ -471,11 +495,8 @@ impl Designspace {
                     continue;
                 }
                 let past = |v: f64| side * (at(v) - last) > 0.0 && !same(at(v), last);
-                let gone = font.masters.iter().enumerate().filter(|(i, m)| {
-                    let place = m.location.in_order(&font.axes);
-                    !keep.contains(i) && self.admits_location(&place) && past(m.location.design(&font.axes, a.font_axis))
-                });
-                let gone: Vec<&str> = gone.map(|(_, m)| font.master_label(m)).collect();
+                let gone = left_out.iter().filter(|m| past(m.location.design(&font.axes, a.font_axis)));
+                let gone: Vec<&str> = gone.map(|m| font.master_label(m)).collect();
                 if gone.is_empty() {
                     continue;
                 }
@@ -491,6 +512,41 @@ impl Designspace {
                     number(a.to_external(at(last))),
                 ));
             }
+        }
+        out
+    }
+
+    /// The sides of the origin where only masters left out differ from it on one axis alone, while others that are left hold the
+    /// axis open together with another axis: what stands there is drawn as the origin. One warning for each, with the masters
+    /// and the instances.
+    fn gaps_left_by_masters(&self, font: &Font, keep: &[usize]) -> Vec<String> {
+        let Some(origin) = self.origin() else { return Vec::new() };
+        let left_out = self.left_out(font, keep);
+        let mut out = Vec::new();
+        for (k, side) in self.gaps_from(&origin.location.0) {
+            let Some(axis) = self.axes.get(k) else { continue };
+            let there = |l: &PerAxis<f64>| {
+                self.axes.iter().zip(&origin.location.0).enumerate().all(|(j, (a, o))| {
+                    let v = l.design(&font.axes, a.font_axis);
+                    if j == k { !same(v, *o) && side * a.sign() * (v - o) > 0.0 } else { same(v, *o) }
+                })
+            };
+            let at_unused = |l: &PerAxis<f64>| self.unused.iter().all(|&(i, o)| same(l.design(&font.axes, i), o));
+            let gone = left_out.iter().filter(|m| there(&m.location) && at_unused(&m.location));
+            let gone: Vec<&str> = gone.map(|m| font.master_label(m)).collect();
+            if gone.is_empty() {
+                continue;
+            }
+            let instances = self.named_instances(font).into_iter().filter_map(|i| font.instances.get(i));
+            let instances: Vec<&str> = instances.filter(|inst| there(&inst.location)).map(|inst| inst.name.as_str()).collect();
+            let shown = if instances.is_empty() { String::new() } else { format!(", also in the instances {}", listed(&instances)) };
+            out.push(format!(
+                "without the master {}, letters without a layer of their own on the {} axis alone {} the origin are drawn as the origin `{}`{shown}; keep the master, or leave out the others on that side too",
+                listed(&gone),
+                axis.name,
+                side_label(side),
+                origin.label,
+            ));
         }
         out
     }
@@ -829,30 +885,38 @@ impl Designspace {
     /// The first axis, and the side of `o` on it ("below", "above"), where masters or virtual
     /// masters lie but none that differs from `o` on that axis alone.
     pub(crate) fn unreached_from(&self, o: &[f64]) -> Option<(&str, &'static str)> {
+        let (k, side) = self.gaps_from(o).next()?;
+        Some((self.axes.get(k)?.name.as_str(), side_label(side)))
+    }
+
+    /// Every such axis and side of the design values `o`: the axis as an index into [`Designspace::axes`], and -1 below or 1 above.
+    fn gaps_from<'a>(&'a self, o: &'a [f64]) -> impl Iterator<Item = (usize, f64)> + 'a {
         let sources: Vec<&Location> = self.masters.iter().map(|m| &m.location).chain(self.virtual_masters.iter().map(|v| &v.location)).collect();
-        for (k, a) in self.axes.iter().enumerate() {
-            let Some(&ok) = o.get(k) else { continue };
-            for (side, label) in [(-1.0, "below"), (1.0, "above")] {
-                let (mut beyond, mut alone) = (false, false);
-                for l in &sources {
-                    let here = l.0.get(k).copied().unwrap_or(ok);
-                    if same(here, ok) || a.sign() * (here - ok) * side <= 0.0 {
-                        continue;
-                    }
-                    beyond = true;
-                    alone |= l.0.iter().zip(o).enumerate().all(|(j, (v, w))| j == k || same(*v, *w));
+        let sides = self.axes.iter().enumerate().flat_map(|(k, a)| [(k, a, -1.0), (k, a, 1.0)]);
+        let gaps = sides.filter(move |&(k, a, side)| {
+            let Some(&ok) = o.get(k) else { return false };
+            let (mut beyond, mut alone) = (false, false);
+            for l in &sources {
+                let here = l.0.get(k).copied().unwrap_or(ok);
+                if same(here, ok) || a.sign() * (here - ok) * side <= 0.0 {
+                    continue;
                 }
-                if beyond && !alone {
-                    return Some((&a.name, label));
-                }
+                beyond = true;
+                alone |= l.0.iter().zip(o).enumerate().all(|(j, (v, w))| j == k || same(*v, *w));
             }
-        }
-        None
+            beyond && !alone
+        });
+        gaps.map(|(k, _, side)| (k, side))
     }
 }
 
 /// What moves the end of an axis that a virtual master holds ([`Designspace::range_place`]).
 const VIRTUAL_MASTER_PLACE: &str = "by moving the Virtual Master that reaches past it";
+
+/// A side of the origin for a message, from its sign.
+fn side_label(side: f64) -> &'static str {
+    if side < 0.0 { "below" } else { "above" }
+}
 
 /// Most names a message lists.
 const MAX_LISTED: usize = 10;
@@ -1000,6 +1064,7 @@ fn build(font: &Font, indices: &[usize], origin: Option<usize>) -> Result<Design
         pinned: Vec::new(),
         narrowed: Vec::new(),
         masters_left_out: false,
+        cut_ends: Vec::new(),
         unused: Vec::new(),
         turned_maps,
         warnings,
@@ -1205,7 +1270,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::params::{self, AxisLocationEntry, VirtualMasterEntry};
     use glyphcraft_model::plist::{Dict, Str, Value};
-    use glyphcraft_model::{Axis, Instance, Params, PerAxis, StyleClass};
+    use glyphcraft_model::{Axis, Instance, Params, StyleClass};
 
     pub(crate) fn font(axes: &[(&str, &str)], masters: &[(&str, &[f64])]) -> Font {
         let mut f = Font::new("Interp");
@@ -1630,8 +1695,8 @@ pub(crate) mod tests {
                 assert!((-1.0..=1.0).contains(&to), "{what}: {} at {to}", m.id);
             }
             // Every master in the font: the ends of the map or of the range stay.
-            f.instances = Arc::new(vec![leaving_out(&["Gone"])]);
-            assert_eq!(Designspace::for_setting(&f, 0).unwrap().axes(), whole.axes(), "{what}");
+            f.instances = Arc::new(masters.iter().map(|v| at(*v)).chain([leaving_out(&["Gone"])]).collect());
+            assert_eq!(Designspace::for_setting(&f, masters.len()).unwrap().axes(), whole.axes(), "{what}");
         }
     }
 
@@ -1730,6 +1795,62 @@ pub(crate) mod tests {
         set_origin(&mut f, "m1");
         let refused = Designspace::for_setting(&f, 0).unwrap_err().to_string();
         assert!(refused.contains("leaves out the master `ExtraLight`"), "{refused}");
+    }
+
+    /// Where a corner master holds the axis open without the master on the axis alone, the instances drawn as the origin are told.
+    #[test]
+    fn a_gap_that_a_master_left_out_leaves_is_told() {
+        let masters: [(&str, &[f64]); 5] = [
+            ("Regular", &[80.0, 100.0]),
+            ("Light", &[20.0, 100.0]),
+            ("Bold", &[200.0, 100.0]),
+            ("Wide", &[80.0, 150.0]),
+            ("Light Wide", &[20.0, 150.0]),
+        ];
+        let mut f = font(&[("Weight", "wght"), ("Width", "wdth")], &masters);
+        let at = |name: &str, v: [f64; 2]| Instance { name: name.into(), location: PerAxis::as_read(v.to_vec()), ..Default::default() };
+        let styles = [at("Thin Style", [20.0, 100.0]), at("Thin Wide Style", [20.0, 150.0]), at("Bold Style", [200.0, 100.0])];
+        let settings = [leaving_out(&["Light"]), leaving_out(&["Light", "Light Wide"]), leaving_out(&["Bold"])];
+        f.instances = Arc::new(settings.into_iter().chain(styles).collect());
+        let ds = Designspace::for_setting(&f, 0).unwrap();
+        let [warning] = ds.warnings() else { panic!("{:?}", ds.warnings()) };
+        for part in ["`Light`", "`Thin Style`;", "the Weight axis alone below", "the origin `Regular`"] {
+            assert!(warning.contains(part), "no {part} in {warning}");
+        }
+        for i in [1, 2] {
+            assert!(Designspace::for_setting(&f, i).unwrap().warnings().is_empty());
+        }
+    }
+
+    /// Only an end that has lost masters, or a part of the map, cuts off what lies past it.
+    #[test]
+    fn an_end_that_lost_nothing_cuts_nothing_off() {
+        let four: [&[f64]; 4] = [&[20.0], &[80.0], &[120.0], &[200.0]];
+        let mut f = font(&[("Weight", "wght")], &four.map(|p| ("M", p)));
+        set_origin(&mut f, "m1");
+        f.instances = Arc::new(vec![leaving_out(&["m2"]), leaving_out(&["m3"]), leaving_out(&["m0"])]);
+        let past = |v: f64| if v < 0.0 { (None, Some(-v)) } else { (Some(v), None) };
+        let cut = |f: &Font, i: usize| {
+            let ds = Designspace::for_setting(f, i).unwrap();
+            // Negative: at 10, a rule up to 10; positive: at 250, a rule from 250.
+            [-10.0, 250.0].map(|v: f64| {
+                let (min, max) = past(v);
+                let rule = glyphcraft_model::AxisRule { min, max };
+                let off = ds.is_cut_off(0, v.abs());
+                assert_eq!(off, !ds.admits_rules(&[rule]), "{v}");
+                assert_eq!(off, ds.is_past_cut(&Location(vec![v.abs()])), "{v}");
+                off
+            })
+        };
+        assert_eq!([0, 1, 2].map(|i| cut(&f, i)), [[false, false], [false, true], [true, false]]);
+        // A place within the axis is never cut off, and one past the end by the default is, however near.
+        let ds = Designspace::for_setting(&f, 2).unwrap();
+        assert_eq!([70.0, 80.0, 100.0, 200.0].map(|v| ds.is_cut_off(0, v)), [true, false, false, false]);
+        // A map past the masters on both sides, as soon as one is left out; also where it falls.
+        set_map(&mut f, &[(100.0, 5.0), (400.0, 80.0), (900.0, 300.0)]);
+        assert_eq!(cut(&f, 0), [true, true]);
+        set_map(&mut f, &[(100.0, 200.0), (400.0, 80.0), (900.0, 20.0)]);
+        assert_eq!([0, 1, 2].map(|i| cut(&f, i)), [[false, false], [false, true], [true, false]]);
     }
 
     /// A range of an alternate layer that lies past the masters that are left holds nowhere, and so does one on an axis that

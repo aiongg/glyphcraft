@@ -564,9 +564,16 @@ impl Designspace {
             && self.axes.iter().filter(|a| self.narrowed.contains(&a.font_axis)).all(|a| coordinate(a.font_axis).is_none_or(|v| a.contains(v)))
     }
 
-    /// Whether the design value `v` on font axis `i` lies past the end that leaving masters out gave the axis.
+    /// Whether the design value `v` on font axis `i` lies past an end the axis has because masters are left out.
     pub fn is_cut_off(&self, i: usize, v: f64) -> bool {
-        self.masters_left_out && self.axes.iter().any(|a| a.font_axis == i && !a.contains(v))
+        let past = |side: f64| self.axes.iter().any(|a| a.font_axis == i && !a.contains(v) && side * (v - a.internal.default) > 0.0);
+        self.cut_ends.iter().any(|&(k, side)| k == i && past(side))
+    }
+
+    /// Whether the location lies past such an end on any axis. Where the origin stands at the end its normalized value can
+    /// still be within −1 and 1.
+    pub fn is_past_cut(&self, location: &Location) -> bool {
+        self.axes.iter().zip(&location.0).any(|(a, v)| self.is_cut_off(a.font_axis, *v))
     }
 
     /// Whether the design location of an instance is on every pinned axis's value.
@@ -575,8 +582,8 @@ impl Designspace {
     }
 
     /// Whether an alternate range (one rule per font axis, an empty bound open) reaches into
-    /// this part of the designspace. Where masters are left out it has to reach an axis between those that are left: at the
-    /// end of the axis it would otherwise hold for the last master, and on an axis that is gone everywhere.
+    /// this part of the designspace. Where masters are left out it must not lie wholly past an end the axis has because of
+    /// that, nor away from the origin on an axis that is gone: it would hold for the last master, or everywhere.
     pub fn admits_rules(&self, rules: &[AxisRule]) -> bool {
         let reaches = |i: usize, lo: f64, hi: f64| {
             rules.get(i).is_none_or(|r| r.min.is_none_or(|m| m <= hi || same(m, hi)) && r.max.is_none_or(|m| m >= lo || same(m, lo)))
@@ -585,7 +592,13 @@ impl Designspace {
             && self
                 .axes
                 .iter()
-                .filter(|a| self.masters_left_out || self.narrowed.contains(&a.font_axis))
+                .filter(|a| self.narrowed.contains(&a.font_axis))
                 .all(|a| reaches(a.font_axis, a.internal.minimum.min(a.internal.maximum), a.internal.minimum.max(a.internal.maximum)))
+            && self.cut_ends.iter().all(|&(i, side)| {
+                self.axes.iter().find(|a| a.font_axis == i).is_none_or(|a| {
+                    let (lo, hi) = a.internal_span();
+                    if side < 0.0 { reaches(i, lo, f64::INFINITY) } else { reaches(i, f64::NEG_INFINITY, hi) }
+                })
+            })
     }
 }

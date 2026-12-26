@@ -122,8 +122,8 @@ pub struct NormalizedMapping {
 /// `designspace`, read as the engine's `font.setCrossAxisMappings` stores them: entries that are
 /// malformed, name none of the font's axes on a side, or come past
 /// [`MAX_CROSS_AXIS_MAPPINGS`] are skipped. A mapping that names an axis the designspace leaves
-/// out (a variable font setting dropped it) is left out with a note. Values beyond an axis range
-/// are clamped to it, as fontTools' `_add_avar` normalizes them.
+/// out (a variable font setting dropped it) is left out with a note, and so is one with a value the setting's masters no
+/// longer reach. Other values beyond an axis range are clamped to it, as fontTools' `_add_avar` normalizes them.
 pub fn cross_axis_mappings(font: &Font, designspace: &Designspace, notes: &mut Vec<String>) -> Vec<NormalizedMapping> {
     let Some(list) =
         font.info.user_data.get(fc_keys::CROSS_AXIS_MAPPINGS).and_then(PValue::as_dict).and_then(|d| d.get("mappings")).and_then(PValue::as_array)
@@ -156,7 +156,7 @@ pub fn cross_axis_mappings(font: &Font, designspace: &Designspace, notes: &mut V
 }
 
 /// One side of a stored cross-axis mapping, normalized. `Ok(None)` for a side that is malformed
-/// or names none of the font's axes; `Err(())` when it names a font axis `designspace` lacks.
+/// or names none of the font's axes; `Err(())` when it names a font axis or a place `designspace` lacks.
 fn normalized_side(font: &Font, designspace: &Designspace, filler: &Location, side: Option<&PValue>) -> Result<Option<Vec<Option<f64>>>, ()> {
     let Some(side) = side.and_then(PValue::as_dict) else { return Ok(None) };
     let mut out: Vec<Option<f64>> = vec![None; designspace.axes().len()];

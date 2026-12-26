@@ -499,6 +499,37 @@ fn a_font_without_an_end_master_is_that_of_a_family_without_it() {
     }
 }
 
+/// Where the default stands at the end of the axis, a place just past it still has a normalized value above -1. An intermediate
+/// layer there is left out with a note, as one further out is.
+#[test]
+fn an_intermediate_layer_just_past_an_end_without_its_master_is_left_out() {
+    let family = |brace: Option<f64>| {
+        let mut f = with_settings();
+        f.glyphs.remove("e");
+        let setting = Arc::make_mut(&mut f.instances).get_mut(1).unwrap();
+        setting.params = Default::default();
+        setting.params.0.push(Param::new("Disable Masters", glyphcraft_model::plist::Value::String("Thin".into())));
+        if let Some(at) = brace {
+            let mut a = f.glyph_mut("a").unwrap();
+            let mut layer = a.layers.iter().find(|l| l.id == "regular").unwrap().clone();
+            layer.id = "past".into();
+            layer.width += 40.0;
+            layer.info.attrs.coordinates = PerAxis::as_read(vec![Some(at)]);
+            a.layers.push(layer);
+        }
+        build(&f, Some(1))
+    };
+    let without = family(None);
+    let table = |v: &VariableFont, tag: &[u8; 4]| FontRef::new(&v.compiled.bytes).unwrap().table_data(Tag::new(tag)).map(|d| d.as_bytes().to_vec());
+    for at in [350.0, -200.0] {
+        let v = family(Some(at));
+        assert!(v.compiled.warnings.iter().any(|w| w.contains("lie outside the axes")), "{at}: {:?}", v.compiled.warnings);
+        for tag in [b"gvar", b"HVAR"] {
+            assert_eq!(table(&v, tag), table(&without, tag), "{at}");
+        }
+    }
+}
+
 /// `mixed` is drawn as contours, so it gets a source where its component `b` has an intermediate
 /// layer: its own contour is there what the setting's masters give, not what a disabled one draws.
 #[test]
