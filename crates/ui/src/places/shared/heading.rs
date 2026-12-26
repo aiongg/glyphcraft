@@ -113,7 +113,7 @@ mod tests {
                 // An arranged window opens with the lists of Masters, whichever view was left.
                 go(&mut t, json!({"place": "weights", "glyph": "n", "view": view}));
                 t.frames(6);
-                let dots = rect(&mut t, "No mark");
+                let dots = rect(&mut t, "No label");
                 let dots = dots.with_max_x(dots.left() + 6.0 * super::MARK);
                 let pane = t.frames.ctx.content_rect().right() - width;
                 let near = |text: &str| {
