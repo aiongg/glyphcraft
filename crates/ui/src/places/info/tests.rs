@@ -282,13 +282,17 @@ fn a_commercial_license_replaces_the_open_one_in_one_step() {
     t.ok("engine.execute", json!({"command": "font.info", "params": {"page": "credits"}}));
     t.frames(5);
     pick(&mut t, "License", "SIL Open Font License");
+    // Many fonts give an older address of the license than the one the choice writes.
+    let old = "http://scripts.sil.org/OFL";
+    t.ok("engine.execute", json!({"command": "font.info.set", "params": {"values": {"licenseURL": old}}}));
+    t.frames(3);
     pick(&mut t, "License", "Commercial");
     assert!(property(&t, "licenses").starts_with("This is a commercial font."));
     assert_eq!(property(&t, "licenseURL"), "");
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
     assert!(property(&t, "licenses").contains("SIL Open Font License"));
-    assert!(property(&t, "licenseURL").starts_with("https://"));
+    assert_eq!(property(&t, "licenseURL"), old);
 }
 
 #[test]
