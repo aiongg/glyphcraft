@@ -1835,7 +1835,8 @@ fn a_click_in_a_word_that_was_moved_takes_the_letter_under_the_pointer() {
     let paper = rect(&mut t, "Paper");
     let held = |t: &mut TestApp, x: f32| {
         t.ok("ui.click", json!({"x": x, "y": paper.top() + 60.0}));
-        t.frames(3);
+        // Two quick clicks at one place open the letter in Edit.
+        t.frames(30);
         t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"].as_str().unwrap().to_string()
     };
     // The word is h, n and o, behind the name of the weight.
