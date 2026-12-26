@@ -212,9 +212,13 @@ impl LiveBase {
     fn writes_the_same(&self, font: &Font, added: &[NewPair], options: &Options) -> Accepted {
         let Some((names, written)) = &self.automatic else { return Accepted::Yes };
         // The code lists the scripts that kern in any master. Those of a pair at the base's own place are listed, as
-        // `has_room` found them kerned there; of a pair in another master nothing is known.
+        // `has_room` found them kerned there, and so are those of the same pair in another master; of any other pair in
+        // another master nothing is known.
         let first = font.masters.first().map(|m| m.id.as_str()).filter(|id| matches!(&self.place, LivePlace::Target(Target::Master(m)) if m == id));
-        let listed = first.is_some_and(|first| added.iter().all(|pair| pair.master == first));
+        let listed = first.is_some_and(|first| {
+            let there: HashSet<(&str, &str)> = added.iter().filter(|p| p.master == first).map(|p| (p.first.as_str(), p.second.as_str())).collect();
+            added.iter().all(|p| there.contains(&(p.first.as_str(), p.second.as_str())))
+        });
         let same_pairs = listed || written.holds_for_pairs(&self.font, added);
         if same_pairs && written.holds_for_glyphs(&self.font, font) {
             return Accepted::Yes;
