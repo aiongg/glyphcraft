@@ -25,10 +25,12 @@
 //!   names another (`docs/plans/M9.md` § 7 question 3, decided: the handbook's rule). The
 //!   difference from the oracles is recorded in `docs/spec/40-compile.md` § 4a.
 //! - [`Designspace::for_setting`] applies a variable font setting: its Disable Masters list
-//!   removes masters, and when it removes any, an axis on which every remaining master and
-//!   virtual master sits at the same value is dropped.
-//! - Axis ranges cover the masters and the virtual masters; an explicit Axis Mappings parameter
-//!   (or a range the source states) widens them to its ends, as the oracles do. Instances outside
+//!   removes masters, and when it removes any, every axis ends at the outermost master or virtual
+//!   master that is left, whatever its Axis Mappings or a stated range say; the map between them, the
+//!   default and an end where a master still stands keep their values. An axis on which every
+//!   remaining master and virtual master sits at the same value is dropped.
+//! - Axis ranges cover the masters and the virtual masters; with every master in the font, an explicit
+//!   Axis Mappings parameter (or a range the source states) widens them to its ends, as the oracles do. Instances outside
 //!   the ranges are [`Placement::Outside`] (extrapolated: allowed for static instances, left out
 //!   of variable fonts).
 //! - Normalization follows the oracles: internal values are normalized against the internal
@@ -147,6 +149,14 @@ impl AxisInfo {
         let slack = SAME * (1.0 + v.abs());
         v.is_finite() && (lo - slack..=hi + slack).contains(&v)
     }
+
+    /// Whether the axis goes on past `last`, the outermost place of a drawing on one side of the origin, to its end `end` there
+    /// (both [`AxisInfo::oriented`]). A place this close to the end is at the end in the font.
+    fn goes_on(&self, last: f64, end: f64) -> bool {
+        let (lo, origin, hi) = self.oriented();
+        let side = if same(last, origin) { hi - lo } else { (end - origin).abs() };
+        (end - last).abs() * F2DOT14_ONE > 0.5 * side
+    }
 }
 
 /// A master of the designspace.
@@ -192,6 +202,10 @@ pub struct Designspace {
     pub(crate) pinned: Vec<(usize, f64)>,
     /// Font axes whose range that part narrows.
     pub(crate) narrowed: Vec<usize>,
+    /// Whether the setting leaves masters out, so that the axes end at those that are left.
+    pub(crate) masters_left_out: bool,
+    /// The axes that go with them, on which nothing varies any more: `(font axis, design value)`.
+    pub(crate) unused: Vec<(usize, f64)>,
     /// The maps that were ignored for turning back.
     turned_maps: Vec<AxisFault>,
     warnings: Vec<String>,
@@ -333,9 +347,9 @@ impl Designspace {
     /// The designspace of the variable font setting at `setting` (an index into
     /// `Font::instances` whose kind is `variable`): the region its `<axis-subsets>` and the
     /// discrete axes give it ([`crate::regions`]), where the masters its Disable Masters parameter
-    /// names, by name or id, are removed, and when any is, axes on which the remaining masters and the virtual
-    /// masters all sit at one value are dropped. The setting's Axis Mappings, when it has one,
-    /// replaces the font's.
+    /// names, by name or id, are removed. When any is, each axis ends at the outermost of the remaining masters and the
+    /// virtual masters, and axes on which these all sit at one value are dropped. The setting's Axis Mappings, when it has
+    /// one, replaces the font's.
     pub fn for_setting(font: &Font, setting: usize) -> Result<Designspace, InterpError> {
         Self::for_setting_within(font, setting, || crate::regions::setting_limits(font, setting))
     }
@@ -366,6 +380,9 @@ impl Designspace {
             ds.restrict(&lite, &limits)?;
         }
         if subset {
+            ds.end_at_masters();
+            let held = ds.held_by_virtual_masters(font, &keep);
+            ds.warnings.extend(held);
             ds.drop_unused_axes();
         }
         Ok(ds)
@@ -388,7 +405,10 @@ impl Designspace {
         if let Some(value) = instance.and_then(|i| i.params.get(params::AXIS_MAPPINGS)) {
             Arc::make_mut(&mut whole.info).params.set(params::AXIS_MAPPINGS, value.clone());
         }
-        let read = build(&kept, &keep, None)?;
+        let mut read = build(&kept, &keep, None)?;
+        if keep.len() != font.masters.len() {
+            read.end_at_masters();
+        }
         let origin = read.origin().map(|m| m.index);
         let mut out = vec![stated_axes(&kept, read)];
         for origin in [origin, None] {
@@ -404,16 +424,88 @@ impl Designspace {
         Ok(if whole_font { Vec::new() } else { out })
     }
 
+    /// The design values on axis `k` of the masters and the virtual masters.
+    fn source_values(&self, k: usize) -> impl Iterator<Item = f64> + '_ {
+        let sources = self.masters.iter().map(|m| &m.location).chain(self.virtual_masters.iter().map(|v| &v.location));
+        sources.filter_map(move |l| l.0.get(k).copied())
+    }
+
+    /// Ends each axis at the outermost master or virtual master, for a variable font that leaves masters out. An end stands at
+    /// the user value the axis has for that source: the outermost, where its map gives several, and the default for the
+    /// origin. The default stays, and so does an end where a source stands.
+    fn end_at_masters(&mut self) {
+        self.masters_left_out = true;
+        for k in 0..self.axes.len() {
+            let values: Vec<f64> = self.source_values(k).collect();
+            let Some(a) = self.axes.get_mut(k) else { continue };
+            let (sign, (lo, origin, hi)) = (a.sign(), a.oriented());
+            let low = values.iter().map(|v| sign * v).fold(origin, f64::min);
+            let high = values.iter().map(|v| sign * v).fold(origin, f64::max);
+            let (cut_low, cut_high) = (low > lo && a.goes_on(low, lo), high < hi && a.goes_on(high, hi));
+            let e = a.external;
+            if cut_low {
+                let end = end_at_origin(low, origin);
+                a.internal.minimum = sign * end;
+                a.external.minimum = if end == origin { e.default } else { a.map.user_ends(sign * end).0.max(e.minimum).min(e.default) };
+            }
+            if cut_high {
+                let end = end_at_origin(high, origin);
+                a.internal.maximum = sign * end;
+                a.external.maximum = if end == origin { e.default } else { a.map.user_ends(sign * end).1.min(e.maximum).max(e.default) };
+            }
+        }
+    }
+
+    /// What cannot end at the masters where some are left out: a virtual master further out holds the axis there, and letters
+    /// without a layer of their own have no drawing to go on to. One warning for each such end that a master left out
+    /// reached past, with the instances there. `keep` are the masters that are left, as indices into `Font::masters`.
+    fn held_by_virtual_masters(&self, font: &Font, keep: &[usize]) -> Vec<String> {
+        let mut out = Vec::new();
+        for (k, a) in self.axes.iter().enumerate() {
+            let (lo, origin, hi) = a.oriented();
+            for (side, end, user) in [(-1.0, lo, a.external.minimum), (1.0, hi, a.external.maximum)] {
+                let at = |v: f64| a.sign() * v;
+                let farther = |x: f64, y: f64| if side * (y - x) > 0.0 { y } else { x };
+                let last = self.masters.iter().filter_map(|m| m.location.0.get(k)).map(|v| at(*v)).fold(origin, farther);
+                if side * (end - last) <= 0.0 || !a.goes_on(last, end) {
+                    continue;
+                }
+                let past = |v: f64| side * (at(v) - last) > 0.0 && !same(at(v), last);
+                let gone = font.masters.iter().enumerate().filter(|(i, m)| {
+                    let place = m.location.in_order(&font.axes);
+                    !keep.contains(i) && self.admits_location(&place) && past(m.location.design(&font.axes, a.font_axis))
+                });
+                let gone: Vec<&str> = gone.map(|(_, m)| font.master_label(m)).collect();
+                if gone.is_empty() {
+                    continue;
+                }
+                let instances = self.named_instances(font).into_iter().filter_map(|i| font.instances.get(i));
+                let instances = instances.filter(|inst| past(inst.location.design(&font.axes, a.font_axis)));
+                let instances: Vec<&str> = instances.map(|inst| inst.name.as_str()).collect();
+                let shown = if instances.is_empty() { String::new() } else { format!(", also in the instances {}", listed(&instances)) };
+                out.push(format!(
+                    "without the master {}, the {} axis still goes on to {}, where a Virtual Master stands: past {}, letters without a layer of their own there have no drawing to go on to{shown}; move the Virtual Master, or keep the master",
+                    listed(&gone),
+                    a.name,
+                    number(user),
+                    number(a.to_external(at(last))),
+                ));
+            }
+        }
+        out
+    }
+
     /// Removes the axes on which every master and virtual master sits at the origin's value.
     fn drop_unused_axes(&mut self) {
         let Some(origin) = self.origin().map(|m| m.location.0.clone()) else { return };
         let used: Vec<bool> = (0..self.axes.len())
             .map(|k| {
                 let Some(&o) = origin.get(k) else { return true };
-                let differs = |l: &Location| l.0.get(k).is_some_and(|v| !same(*v, o));
-                self.masters.iter().map(|m| &m.location).chain(self.virtual_masters.iter().map(|v| &v.location)).any(differs)
+                self.source_values(k).any(|v| !same(v, o))
             })
             .collect();
+        let gone = self.axes.iter().zip(&origin).zip(&used).filter(|(_, used)| !**used);
+        self.unused = gone.map(|((a, o), _)| (a.font_axis, *o)).collect();
         self.retain_axes(&used);
     }
 
@@ -691,13 +783,17 @@ impl Designspace {
     fn range_place(&self, font: &Font, i: usize) -> &'static str {
         let Some(axis) = font.axes.get(i) else { return "in the font's Axis Mappings" };
         let own = self.setting.and_then(|s| font.instances.get(s)).and_then(|s| s.params.get(params::AXIS_MAPPINGS));
+        // Where masters are left out nothing but a source holds an end.
+        if self.masters_left_out {
+            return VIRTUAL_MASTER_PLACE;
+        }
         if self.narrowed.contains(&i) || axis.range.is_some() {
             return "in the designspace file, which states its range";
         }
         match own.and_then(glyphcraft_model::plist::Value::as_dict) {
             Some(maps) if maps.get(&axis.tag).is_some() => "in the Axis Mappings of the variable font setting",
             None if axes::mapping_parameter(font, &axis.tag).is_some_and(|p| !p.is_empty()) => "in the font's Axis Mappings",
-            _ => "by moving the Virtual Master that reaches past it",
+            _ => VIRTUAL_MASTER_PLACE,
         }
     }
 
@@ -755,6 +851,21 @@ impl Designspace {
     }
 }
 
+/// What moves the end of an axis that a virtual master holds ([`Designspace::range_place`]).
+const VIRTUAL_MASTER_PLACE: &str = "by moving the Virtual Master that reaches past it";
+
+/// Most names a message lists.
+const MAX_LISTED: usize = 10;
+
+/// `names` for a message.
+fn listed(names: &[&str]) -> String {
+    let shown = names.iter().take(MAX_LISTED).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+    match names.len().saturating_sub(MAX_LISTED) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
+}
+
 /// 1 in the 2.14 fixed numbers a font's regions are written in.
 const F2DOT14_ONE: f64 = 16_384.0;
 
@@ -772,6 +883,13 @@ fn setting_masters(font: &Font, setting: &glyphcraft_model::Instance, disabled: 
     let mut lite = font.clone();
     if keep.len() != font.masters.len() {
         lite.masters = Arc::new(keep.iter().filter_map(|&i| font.masters.get(i).cloned()).collect());
+        if let (Some(origin), None) = (axes::named_origin(font), axes::named_origin(&lite)) {
+            return Err(InterpError::BadMasterSetup(format!(
+                "{} leaves out the master `{}`, which the font names as its origin; keep it, or choose another origin",
+                params::DISABLE_MASTERS,
+                font.master_label(origin)
+            )));
+        }
     }
     if let Some(value) = setting.params.get(params::AXIS_MAPPINGS) {
         Arc::make_mut(&mut lite.info).params.set(params::AXIS_MAPPINGS, value.clone());
@@ -881,6 +999,8 @@ fn build(font: &Font, indices: &[usize], origin: Option<usize>) -> Result<Design
         setting: None,
         pinned: Vec::new(),
         narrowed: Vec::new(),
+        masters_left_out: false,
+        unused: Vec::new(),
         turned_maps,
         warnings,
     })
@@ -1437,6 +1557,176 @@ pub(crate) mod tests {
         check(&ds, &"the italics");
         assert_eq!(range(&ds.axes()[0]), [(near, near, 160.0), (350.0, 350.0, 800.0)]);
         assert_eq!(ds.to_normalized(&ds.origin().unwrap().location).unwrap(), NormLocation(vec![0.0]));
+    }
+
+    /// A variable font setting that leaves out the masters `names`.
+    fn leaving_out(names: &[&str]) -> Instance {
+        let names: Vec<String> = names.iter().map(|n| (*n).to_string()).collect();
+        let params = params::set_disabled_masters(&Params::default(), &names);
+        Instance { name: "VF".into(), kind: Some("variable".into()), params, ..Default::default() }
+    }
+
+    /// Without some of its masters a variable font ends at those that are left, whatever the map or a stated range says. In
+    /// between nothing moves: every master that is left keeps its user value, and `avar` leads there.
+    #[test]
+    fn an_axis_ends_at_the_masters_a_setting_keeps() {
+        type Ends = (f64, f64, f64);
+        const BENT: &[(f64, f64)] = &[(200.0, 20.0), (300.0, 60.0), (400.0, 80.0), (600.0, 150.0), (700.0, 200.0)];
+        const FALLS: &[(f64, f64)] = &[(300.0, 200.0), (500.0, 150.0), (700.0, 80.0), (900.0, 20.0)];
+        const FLAT: &[(f64, f64)] = &[(300.0, 40.0), (500.0, 90.0), (600.0, 90.0), (800.0, 160.0)];
+        const FOUR: &[f64] = &[20.0, 80.0, 120.0, 200.0];
+        // The user value of the master at 120, which is no point of the map.
+        const OF_120: f64 = 400.0 + 200.0 * 40.0 / 70.0;
+        // The map, the masters, the named origin, those left out, the stated range, and `fvar`.
+        type Case = (&'static str, &'static [(f64, f64)], &'static [f64], Option<&'static str>, &'static [&'static str], Option<Ends>, Ends);
+        let cases: [Case; 14] = [
+            ("the lower end", BENT, FOUR, Some("m1"), &["m0"], None, (400.0, 400.0, 700.0)),
+            ("the upper end, at no point of the map", BENT, FOUR, Some("m1"), &["m3"], None, (200.0, 400.0, OF_120)),
+            ("both ends", BENT, FOUR, Some("m1"), &["m0", "m3"], None, (400.0, 400.0, OF_120)),
+            ("two at the upper end, the origin is left there", BENT, FOUR, Some("m1"), &["m2", "m3"], None, (200.0, 400.0, 400.0)),
+            ("a middle one", BENT, FOUR, Some("m1"), &["m2"], None, (200.0, 400.0, 700.0)),
+            ("the default, which no parameter names", BENT, FOUR, None, &["m0"], None, (400.0, 400.0, 700.0)),
+            ("a map past the masters on both sides", BENT, &[80.0, 120.0, 150.0], None, &["m1"], None, (400.0, 400.0, 600.0)),
+            ("a falling map", FALLS, &[200.0, 80.0, 20.0], None, &["m2"], None, (300.0, 300.0, 700.0)),
+            ("the low end of a falling map", FALLS, &[200.0, 80.0, 20.0], Some("m1"), &["m0"], None, (700.0, 700.0, 900.0)),
+            ("up to a flat piece", FLAT, &[40.0, 90.0, 160.0], None, &["m2"], None, (300.0, 300.0, 600.0)),
+            ("the origin on a flat piece at the upper end", FLAT, &[40.0, 90.0, 160.0], Some("m1"), &["m2"], None, (300.0, 500.0, 500.0)),
+            ("the origin on a flat piece at the lower end", FLAT, &[40.0, 90.0, 160.0], Some("m1"), &["m0"], None, (500.0, 500.0, 800.0)),
+            ("a stated range", &[], &[300.0, 400.0, 900.0], Some("m1"), &["m0"], Some((300.0, 400.0, 900.0)), (400.0, 400.0, 900.0)),
+            ("neither map nor range", &[], &[200.0, 400.0, 700.0], Some("m1"), &["m2"], None, (200.0, 400.0, 400.0)),
+        ];
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        for (what, map, masters, origin, out, stated, want) in cases {
+            let places: Vec<[f64; 1]> = masters.iter().map(|v| [*v]).collect();
+            let mut f = font(&[("Weight", "wght")], &places.iter().map(|p| ("M", &p[..])).collect::<Vec<_>>());
+            if let Some(origin) = origin {
+                set_origin(&mut f, origin);
+            }
+            if !map.is_empty() {
+                set_map(&mut f, map);
+            }
+            f.axes.edit()[0].range = stated.map(|(minimum, default, maximum)| AxisRange { minimum, default, maximum });
+            let at = |design: f64| Instance { name: design.to_string(), location: PerAxis::as_read(vec![design]), ..Default::default() };
+            f.instances = Arc::new(masters.iter().map(|v| at(*v)).chain([leaving_out(out)]).collect());
+            let whole = Designspace::new(&f).unwrap();
+            let ds = Designspace::for_setting(&f, masters.len()).unwrap();
+            let a = &ds.axes()[0];
+            let external = a.external;
+            let found = [external.minimum, external.default, external.maximum];
+            assert!(found.iter().zip([want.0, want.1, want.2]).all(|(x, y)| close(*x, y)), "{what}: {found:?}, not {want:?}");
+            assert!(ds.axis_faults(&f).is_empty() && ds.warnings().iter().all(|w| w.contains("falls")), "{what}: {:?}", ds.warnings());
+            // The instances at the masters that are left, and those between them.
+            let (low, high) = a.internal_span();
+            let named: Vec<usize> = (0..masters.len()).filter(|i| (low..=high).contains(&masters[*i])).collect();
+            assert_eq!(ds.named_instances(&f), named, "{what}");
+            let avar = ds.avar_map(0).unwrap_or_else(|| vec![(-1.0, -1.0), (0.0, 0.0), (1.0, 1.0)]);
+            assert!([-1.0, 0.0, 1.0].iter().all(|end| avar.iter().any(|(k, v)| k == end && close(*v, *end))), "{what}: {avar:?}");
+            for m in ds.masters() {
+                let user = ds.to_external(&m.location).unwrap().0[0];
+                assert!(close(user, whole.to_external(&m.location).unwrap().0[0]), "{what}: {} moved to {user}", m.id);
+                let from = normalize_value(user, external.minimum, external.default, external.maximum, false).unwrap();
+                let to = ds.to_normalized(&m.location).unwrap().0[0];
+                assert!(close(axes::piecewise_linear_map(from, &avar), to), "{what}: avar leads {} from {from} past {to}", m.id);
+                assert!((-1.0..=1.0).contains(&to), "{what}: {} at {to}", m.id);
+            }
+            // Every master in the font: the ends of the map or of the range stay.
+            f.instances = Arc::new(vec![leaving_out(&["Gone"])]);
+            assert_eq!(Designspace::for_setting(&f, 0).unwrap().axes(), whole.axes(), "{what}");
+        }
+    }
+
+    /// Each setting of a font ends where its own masters do, with its own map; an axis with a single place left goes, and the
+    /// other keeps its map.
+    #[test]
+    fn each_setting_ends_at_its_own_masters_on_each_axis() {
+        let masters: [(&str, &[f64]); 4] =
+            [("Light", &[20.0, 100.0]), ("Regular", &[80.0, 100.0]), ("Bold", &[200.0, 100.0]), ("Regular Wide", &[80.0, 150.0])];
+        let mut f = font(&[("Weight", "wght"), ("Width", "wdth")], &masters);
+        set_origin(&mut f, "m1");
+        set_map(&mut f, &[(200.0, 20.0), (400.0, 80.0), (700.0, 200.0)]);
+        let mut own = leaving_out(&["Light"]);
+        own.params = params::set_axis_mappings(&own.params, "wght", &[(100.0, 20.0), (300.0, 80.0), (900.0, 200.0)]).unwrap();
+        let settings = [leaving_out(&["Light"]), leaving_out(&["Bold"]), leaving_out(&["Regular Wide"]), leaving_out(&["Light", "Bold"]), own];
+        f.instances = Arc::new(settings.to_vec());
+        let ranges = |i: usize| -> Vec<(String, (f64, f64, f64))> {
+            Designspace::for_setting(&f, i).unwrap().axes().iter().map(|a| (a.tag.clone(), range(a)[1])).collect()
+        };
+        let (weight, width) = (|r| ("wght".to_string(), r), ("wdth".to_string(), (100.0, 100.0, 150.0)));
+        assert_eq!(ranges(0), [weight((400.0, 400.0, 700.0)), width.clone()]);
+        assert_eq!(ranges(1), [weight((200.0, 400.0, 400.0)), width.clone()]);
+        assert_eq!(ranges(2), [weight((200.0, 400.0, 700.0))]);
+        assert_eq!(ranges(3), [width.clone()]);
+        assert_eq!(ranges(4), [weight((300.0, 300.0, 900.0)), width]);
+    }
+
+    /// The part of one value of a discrete axis ends at its own masters, not at those of another value.
+    #[test]
+    fn a_part_of_a_discrete_axis_ends_at_the_masters_it_keeps() {
+        let masters: [(&str, &[f64]); 6] = [
+            ("Regular", &[80.0, 0.0]),
+            ("Light", &[20.0, 0.0]),
+            ("Bold", &[200.0, 0.0]),
+            ("Italic", &[80.0, 1.0]),
+            ("Light Italic", &[20.0, 1.0]),
+            ("Bold Italic", &[200.0, 1.0]),
+        ];
+        let mut f = font(&[("Weight", "wght"), ("Italic", "ital")], &masters);
+        f.axes.edit()[1].values = vec![0.0, 1.0];
+        set_map(&mut f, &[(200.0, 20.0), (400.0, 80.0), (700.0, 200.0)]);
+        let mut italic = leaving_out(&["Light"]);
+        italic.location = PerAxis::as_read(vec![80.0, 1.0]);
+        f.instances = Arc::new(vec![leaving_out(&["Light"]), italic]);
+        let weight = |i: usize| range(&Designspace::for_setting(&f, i).unwrap().axes()[0])[1];
+        assert_eq!((weight(0), weight(1)), ((400.0, 400.0, 700.0), (200.0, 400.0, 700.0)));
+    }
+
+    /// What does not end at the masters is told, with the master left out and the instances drawn as another.
+    #[test]
+    fn an_axis_that_cannot_end_at_the_masters_is_told() {
+        let mut f = font(&[("Weight", "wght")], &[("Regular", &[80.0]), ("ExtraLight", &[20.0]), ("Bold", &[200.0])]);
+        set_map(&mut f, &[(200.0, 20.0), (400.0, 80.0), (700.0, 200.0)]);
+        let at = |name: &str, v: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![v]), ..Default::default() };
+        f.instances = Arc::new(vec![leaving_out(&["ExtraLight"]), at("Thin Style", 20.0), at("Light Style", 50.0), at("Bold Style", 200.0)]);
+        let mut held = f.clone();
+        let virtual_master = VirtualMasterEntry { coordinates: vec![("Weight".into(), 20.0)] };
+        edit_params(&mut held, |p| params::set_virtual_masters(p, &[virtual_master]).unwrap());
+        assert!(Designspace::for_setting(&f, 0).unwrap().warnings().is_empty());
+        assert!(Designspace::new(&held).unwrap().warnings().is_empty());
+        let ds = Designspace::for_setting(&held, 0).unwrap();
+        assert_eq!(range(&ds.axes()[0])[1], (200.0, 400.0, 700.0));
+        let [warning] = ds.warnings() else { panic!("{:?}", ds.warnings()) };
+        for part in ["`ExtraLight`", "`Thin Style`, `Light Style`", "goes on to 200,", "past 400,"] {
+            assert!(warning.contains(part), "no {part} in {warning}");
+        }
+        assert!(!warning.contains("Bold"), "{warning}");
+
+        // The master the font names as its origin cannot go; an id would tell nobody which it is.
+        set_origin(&mut f, "m1");
+        let refused = Designspace::for_setting(&f, 0).unwrap_err().to_string();
+        assert!(refused.contains("leaves out the master `ExtraLight`"), "{refused}");
+    }
+
+    /// A range of an alternate layer that lies past the masters that are left holds nowhere, and so does one on an axis that
+    /// goes, unless it holds where the font stands.
+    #[test]
+    fn rules_past_the_masters_that_are_left_hold_nowhere() {
+        let mut f = font(
+            &[("Weight", "wght"), ("Width", "wdth")],
+            &[("Regular", &[80.0, 100.0]), ("Light", &[20.0, 100.0]), ("Bold", &[200.0, 100.0]), ("Wide", &[80.0, 150.0])],
+        );
+        set_map(&mut f, &[(200.0, 20.0), (400.0, 80.0), (700.0, 200.0)]);
+        f.instances = Arc::new(vec![leaving_out(&["Light", "Wide"]), leaving_out(&["Bold", "Wide"]), leaving_out(&["Light", "Bold"])]);
+        let rule = |min: Option<f64>, max: Option<f64>| glyphcraft_model::AxisRule { min, max };
+        let (open, below, above) = (rule(None, None), rule(None, Some(50.0)), rule(Some(150.0), None));
+        let (narrow, wide) = (rule(None, Some(120.0)), rule(Some(120.0), None));
+        let held = |i: usize| {
+            let ds = Designspace::for_setting(&f, i).unwrap();
+            [[below, open], [above, open], [open, narrow], [open, wide]].map(|rules| ds.admits_rules(&rules))
+        };
+        assert_eq!(held(0), [false, true, true, false]);
+        assert_eq!(held(1), [true, false, true, false]);
+        assert_eq!(held(2), [false, false, true, true]);
+        assert!(Designspace::new(&f).unwrap().admits_rules(&[below, wide]));
     }
 
     #[test]

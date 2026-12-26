@@ -564,22 +564,28 @@ impl Designspace {
             && self.axes.iter().filter(|a| self.narrowed.contains(&a.font_axis)).all(|a| coordinate(a.font_axis).is_none_or(|v| a.contains(v)))
     }
 
+    /// Whether the design value `v` on font axis `i` lies past the end that leaving masters out gave the axis.
+    pub fn is_cut_off(&self, i: usize, v: f64) -> bool {
+        self.masters_left_out && self.axes.iter().any(|a| a.font_axis == i && !a.contains(v))
+    }
+
     /// Whether the design location of an instance is on every pinned axis's value.
     pub fn admits_location(&self, location: &[f64]) -> bool {
         self.pinned.iter().all(|&(i, p)| same(design_value(location, i), p))
     }
 
     /// Whether an alternate range (one rule per font axis, an empty bound open) reaches into
-    /// this part of the designspace.
+    /// this part of the designspace. Where masters are left out it has to reach an axis between those that are left: at the
+    /// end of the axis it would otherwise hold for the last master, and on an axis that is gone everywhere.
     pub fn admits_rules(&self, rules: &[AxisRule]) -> bool {
         let reaches = |i: usize, lo: f64, hi: f64| {
             rules.get(i).is_none_or(|r| r.min.is_none_or(|m| m <= hi || same(m, hi)) && r.max.is_none_or(|m| m >= lo || same(m, lo)))
         };
-        self.pinned.iter().all(|&(i, p)| reaches(i, p, p))
+        self.pinned.iter().chain(&self.unused).all(|&(i, p)| reaches(i, p, p))
             && self
                 .axes
                 .iter()
-                .filter(|a| self.narrowed.contains(&a.font_axis))
+                .filter(|a| self.masters_left_out || self.narrowed.contains(&a.font_axis))
                 .all(|a| reaches(a.font_axis, a.internal.minimum.min(a.internal.maximum), a.internal.minimum.max(a.internal.maximum)))
     }
 }
