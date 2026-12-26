@@ -64,7 +64,7 @@ impl StackDialog for OpenReportDialog {
         let OpenReportDialog { title, warnings, seen, open, .. } = self;
         let warnings = &*warnings;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(seen))
-            .shaped(windows::listing(ui, "openReport", SIZE))
+            .shaped(windows::filled_listing(ui, "openReport", SIZE))
             .collection_body(true)
             .opened(Bind::bound(open))
             .buttons(FormButtons::Close)

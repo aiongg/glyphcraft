@@ -140,7 +140,7 @@ impl StackDialog for LossDialog {
         let message = words.cannot_hold.fill(&[("title", &question.title), ("format", &format_name(&words, &t, question))]);
         let ok = if question.export() { words.export.clone() } else { words.save.clone() };
         let shown = FormDialog::new(words.title.clone(), Bind::bound(outlines))
-            .shaped(windows::listing(ui, "lossQuestion", SIZE))
+            .shaped(windows::filled_listing(ui, "lossQuestion", SIZE))
             .collection_body(true)
             .opened(Bind::bound(open))
             .ok_label(ok)
