@@ -5665,7 +5665,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Type a coordinate beyond an axis' range into the Designspace panel's field: note whether it is accepted.
 - [ ] `view.showOutlineAtLocation` (M9, docs, live): Show Outline at Location
   - Guess: A thin orange outline, off at first; the secondary reference edits the interpolated glyph itself instead of drawing it behind a layer.
-- [ ] `glyph.setSourceActive` (M9, docs, live): Use Source in Interpolation
+- [ ] `glyph.setSourceActive` (M9, docs, live): Use Between Masters
   - Guess: The inactive flag is stored in the layer's user data, so other applications and compilers that read the source use every layer.
   - Guess: The origin master's layer cannot be switched off, since every delta starts from it; the secondary reference's behaviour when the default source is switched off would settle it.
   - Guess: Alternate layers can be switched off too; a range set without an active layer does not switch anything.

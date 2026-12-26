@@ -5974,7 +5974,7 @@ guesses = [
 
 [[command]]
 id = "glyph.setSourceActive"
-label = "Use Source in Interpolation"
+label = "Use Between Masters"
 menu = []
 shortcut = ""
 kind = "engine"

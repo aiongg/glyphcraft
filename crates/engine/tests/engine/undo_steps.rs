@@ -675,7 +675,7 @@ fn a_switch_names_its_step_by_the_way_it_went() {
         ],
         [
             (source, json!({"glyph": "e", "source": "brace", "active": false}), "Leave Source Out of Interpolation"),
-            (source, json!({"glyph": "e", "source": "brace", "active": true}), "Use Source in Interpolation"),
+            (source, json!({"glyph": "e", "source": "brace", "active": true}), "Use Between Masters"),
         ],
         [
             (automatic, json!({"kind": "feature", "name": "aalt", "automatic": true}), "Turn On Automatic Update"),

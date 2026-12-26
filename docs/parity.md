@@ -1483,7 +1483,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `dialog.externalChanges` | Review External Changes… | M13 | `spec/inventory/90-secondary.toml` |
 | `file.reviewExternalChanges` | Review External Changes | M13 | `spec/inventory/90-secondary.toml` |
 | `font.buildFromConstructions` | Build Glyphs from Constructions… | M13 | `spec/inventory/90-secondary.toml` |
-| `glyph.setSourceActive` | Use Source in Interpolation | M9 | `spec/inventory/90-secondary.toml` |
+| `glyph.setSourceActive` | Use Between Masters | M9 | `spec/inventory/90-secondary.toml` |
 | `view.showSourceInfluence` | Show Source Influence | M9 | `spec/inventory/90-secondary.toml` |
 | `window.crossAxisMappings` | Cross-Axis Mappings | M13 | `spec/inventory/90-secondary.toml` |
 | `font.setCrossAxisMappings` | Set Cross-Axis Mappings | M13 | `spec/inventory/90-secondary.toml` |

@@ -16,11 +16,17 @@
 //!   An alternate layer without any bound is `[]`.
 //! - Numbers are written in their shortest form, rounded to three decimals: `90`, `90.5`.
 
+use glyphcraft_model::axes::{Mapping, mapping};
 use glyphcraft_model::{Axis, Font, Layer};
 
 /// The intermediate-layer label of `layer` (`{400}`, `{400, 100}`); `None` when it is not an
 /// intermediate layer.
 pub fn brace_label(font: &Font, layer: &Layer) -> Option<String> {
+    brace(font, layer, &[])
+}
+
+/// [`brace_label`] through the map of each axis; an axis without one keeps its design values.
+fn brace(font: &Font, layer: &Layer, maps: &[Mapping]) -> Option<String> {
     let coords = layer.info.attrs.coordinates.in_order(&font.axes);
     if coords.is_empty() {
         return None;
@@ -29,9 +35,9 @@ pub fn brace_label(font: &Font, layer: &Layer) -> Option<String> {
     // Without axes there is nothing to inherit from: show what the layer stores.
     let count = if font.axes.is_empty() { coords.len() } else { font.axes.len() };
     let parts: Vec<String> = (0..count)
-        .map(|i| match coords.get(i).copied().flatten() {
-            Some(v) => number(v),
-            None => master.map(|m| number(m.location.design(&font.axes, i))).unwrap_or_default(),
+        .map(|i| {
+            let at = coords.get(i).copied().flatten().or_else(|| master.map(|m| m.location.design(&font.axes, i)));
+            at.map(|v| number(maps.get(i).map_or(v, |map| map.to_user(v)))).unwrap_or_default()
         })
         .collect();
     Some(format!("{{{}}}", parts.join(", ")))
@@ -39,6 +45,11 @@ pub fn brace_label(font: &Font, layer: &Layer) -> Option<String> {
 
 /// The alternate-layer label of `layer` (`[600‹wg]`); `None` when it is not an alternate layer.
 pub fn bracket_label(font: &Font, layer: &Layer) -> Option<String> {
+    bracket(font, layer, &[])
+}
+
+/// [`bracket_label`] through the maps, as [`brace`].
+fn bracket(font: &Font, layer: &Layer, maps: &[Mapping]) -> Option<String> {
     let rules = layer.info.attrs.axis_rules.in_order(&font.axes);
     if rules.is_empty() {
         return None;
@@ -48,7 +59,12 @@ pub fn bracket_label(font: &Font, layer: &Layer) -> Option<String> {
         .enumerate()
         .filter_map(|(i, r)| {
             let abbr = font.axes.get(i).map_or_else(|| format!("axis{}", i.saturating_add(1)), axis_abbreviation);
-            match (r.min, r.max) {
+            let ends = match maps.get(i) {
+                Some(map) if map.falls() => (r.max.map(|v| map.to_user(v)), r.min.map(|v| map.to_user(v))),
+                Some(map) => (r.min.map(|v| map.to_user(v)), r.max.map(|v| map.to_user(v))),
+                None => (r.min, r.max),
+            };
+            match ends {
                 (Some(lo), Some(hi)) => Some(format!("{}‹{abbr}‹{}", number(lo), number(hi))),
                 (Some(lo), None) => Some(format!("{}‹{abbr}", number(lo))),
                 (None, Some(hi)) => Some(format!("{abbr}‹{}", number(hi))),
@@ -62,7 +78,11 @@ pub fn bracket_label(font: &Font, layer: &Layer) -> Option<String> {
 /// The whole label of a special layer: the bracket part, then the brace part, separated by a
 /// space when the layer is both (`[90‹wg] {400}`); `None` for a layer that is neither.
 pub fn special_label(font: &Font, layer: &Layer) -> Option<String> {
-    match (bracket_label(font, layer), brace_label(font, layer)) {
+    special(font, layer, &[])
+}
+
+fn special(font: &Font, layer: &Layer, maps: &[Mapping]) -> Option<String> {
+    match (bracket(font, layer, maps), brace(font, layer, maps)) {
         (Some(a), Some(b)) => Some(format!("{a} {b}")),
         (a, b) => a.or(b),
     }
@@ -70,8 +90,18 @@ pub fn special_label(font: &Font, layer: &Layer) -> Option<String> {
 
 /// What `layer` is called in a message: its master's name, with the label of a special layer (`Light`, `Light {400}`).
 pub fn layer_title(font: &Font, layer: &Layer) -> String {
+    title(font, layer, &[])
+}
+
+/// [`layer_title`] with the values people see on the axes ([`mapping`]) in place of the design values.
+pub fn layer_title_as_seen(font: &Font, layer: &Layer) -> String {
+    let maps: Vec<Mapping> = (0..font.axes.len()).map(|i| mapping(font, i)).collect();
+    title(font, layer, &maps)
+}
+
+fn title(font: &Font, layer: &Layer, maps: &[Mapping]) -> String {
     let master = font.masters.iter().find(|m| m.id == layer.master).map_or(layer.master.as_str(), |m| font.master_label(m));
-    match special_label(font, layer) {
+    match special(font, layer, maps) {
         Some(label) => format!("{master} {label}"),
         None => master.to_string(),
     }
