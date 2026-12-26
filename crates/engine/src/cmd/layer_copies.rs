@@ -207,7 +207,9 @@ mod tests {
     #[test]
     fn copies_of_paths_and_layers_stand_where_they_were_put() {
         let mut s = Session::with_document();
-        let n = s.font().unwrap().glyphs.first().unwrap().name.clone();
+        // A glyph of its own: the first one of a new font has paths already.
+        let n = "drawn";
+        s.execute("glyph.newGlyph", &json!({"name": n})).unwrap();
         for x in [0, 100] {
             s.execute("path.addRectangle", &json!({"glyph": n, "x": x, "y": 0, "width": 50, "height": 50})).unwrap();
         }
