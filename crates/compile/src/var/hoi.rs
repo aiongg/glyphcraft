@@ -256,7 +256,7 @@ fn plan_glyph(font: &Font, designspace: &Designspace, glyph: &Glyph, sources: &G
     let mut own: Vec<Vec<f64>> = Vec::new();
     for s in &sources.main {
         let n = designspace.to_normalized(&s.location)?.0;
-        if n.iter().all(|v| (-1.0..=1.0).contains(v)) {
+        if n.iter().all(|v| (-1.0..=1.0).contains(v)) && !designspace.is_past_cut(&s.location) {
             own.push(n);
             gs.main.push(s.clone());
         }

@@ -49,7 +49,7 @@ pub(super) fn places<'a>(designspace: &Designspace, glyphs: impl Iterator<Item =
             if out.len() >= MAX_INTERMEDIATE_LOCATIONS {
                 return Err(InterpError::LimitExceeded { what: "intermediate layer locations", limit: MAX_INTERMEDIATE_LOCATIONS }.into());
             }
-            let inside = designspace.to_normalized(&s.location)?.0.iter().all(|v| (-1.0..=1.0).contains(v));
+            let inside = designspace.to_normalized(&s.location)?.0.iter().all(|v| (-1.0..=1.0).contains(v)) && !designspace.is_past_cut(&s.location);
             index.insert(key, out.len());
             out.push(Place { location: s.location.clone(), master: s.master.clone(), glyphs: vec![g.glyph.clone()], inside });
         }
