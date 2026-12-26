@@ -272,7 +272,8 @@ fn a_request_does_not_confine_a_save_of_the_person() {
 }
 
 /// A format typed into the Save As window of a UFO decides, though the window leaves the ending of its file type behind it.
-/// A file of that name is asked about by the window, opened again with the name; cancelled there, nothing is written.
+/// A file of that name is asked about by the window, opened again with the name; cancelled there, nothing is written. A file
+/// that has both endings and was chosen in the window is the one that is written.
 #[test]
 fn a_typed_ending_decides_what_save_as_writes() {
     let dir = temp("typed");
@@ -302,6 +303,13 @@ fn a_typed_ending_decides_what_save_as_writes() {
         assert!(!app.picks.waiting() && !typed.exists());
         assert_eq!(std::fs::read(&meant).unwrap() != b"of somebody else", replaces, "{}", app.status);
     }
+
+    run(&mut app, "file.saveAs", json!({ "path": typed }));
+    run(&mut app, "file.saveAs", json!({ "path": dir.join("Asked.ufo"), "force": "path" }));
+    fire(&mut app, "file.saveAs", json!({}));
+    files.answer(saved(&typed)).unwrap();
+    app.drain();
+    assert_eq!(app.session.active().unwrap().path.as_deref(), Some(typed.as_path()), "{}", app.status);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

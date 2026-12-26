@@ -15,7 +15,7 @@
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | `glyphcraftNotice.compiled`: how many errors and warnings |
 //! | `font.features.update`: `added`, `updated`, `removed` | `glyphcraftNotice.updated`: how many entries it added, changed and removed |
 //! | `file.importFeatures`: `features`, `replaced`, `sharedTags`, `tagsLeftOut` | `glyphcraftNotice.featuresImported`: which features came in, took the place of the font's, stand twice now or stayed out |
-//! | `file.save`, `file.saveAs`: `ufosMade` | `glyphcraftNotice.madeUfos`: the UFO folders the save made |
+//! | `file.save`, `file.saveAs`: `ufosMade` | `glyphcraftNotice.madeUfos`: the UFO folders the save made, then its first warning |
 //! | `color.generateDarkPalette`: `palette`, `name` | `glyphcraftNotice.darkPalette`: the new palette's number and name |
 //! | the commands that rename glyphs: `stillUsed` | `glyphcraftNotice.stillUsed`: the old names, each with a place that keeps it, but for the entries Update writes |
 //! | any command: `formatWarnings`, else `warnings` | `glyphcraftNotice.firstWarning`: the first warning and how many follow |
@@ -302,7 +302,7 @@ fn notice(id: &str, reply: &Value) -> Option<Notice> {
         "font.features.compile" => Some(compiled(reply)),
         "font.features.update" => Some(updated(reply)),
         "file.importFeatures" => imported_features(reply),
-        "file.save" | "file.saveAs" => made_ufos(reply).or_else(|| format_warning(reply)),
+        "file.save" | "file.saveAs" => made_ufos(reply),
         "glyph.makeAlternate" => alternates(reply),
         "glyph.makeLigature" => ligature(reply),
         "font.info.pasteRows" => skipped_rows(id, reply),
@@ -478,11 +478,24 @@ fn imported_features(reply: &Value) -> Option<Notice> {
     })
 }
 
-/// `2 new UFO folders: Copy-Bold.ufo, Copy-Regular.ufo`, for a save that made some beside its designspace.
+/// `2 new UFO folders: Copy-Bold.ufo, Copy-Regular.ufo`, for a save that made some beside its designspace, then its first
+/// warning; the warning alone for one that made none.
 fn made_ufos(reply: &Value) -> Option<Notice> {
-    let names: Vec<&str> = list(reply, "ufosMade").filter_map(Value::as_str).collect();
-    let what = format!("{} new {}", names.len(), glyphcraft_model::noun(names.len(), "UFO folder", "UFO folders"));
-    (!names.is_empty()).then(|| names_notice("glyphcraftNotice.madeUfos", &what, &names))
+    let warning = format_warning(reply);
+    let names: Vec<String> = list(reply, "ufosMade").filter_map(Value::as_str).map(|name| cut(name, MAX_NAME_LEN)).collect();
+    if names.is_empty() {
+        return warning;
+    }
+    let shown: Vec<&str> = names.iter().take(MAX_NOTICE_NAMES).map(String::as_str).collect();
+    let more = names.len() > shown.len();
+    let folders = glyphcraft_model::noun(names.len(), "UFO folder", "UFO folders");
+    let mut text = format!("{} new {folders}: {}{}", names.len(), shown.join(", "), if more { ", …" } else { "" });
+    if let Some(warning) = &warning {
+        text.push_str(". ");
+        text.push_str(&warning.text);
+    }
+    let args = json!({"n": names.len(), "names": shown, "more": more, "warning": warning.as_ref().map(Notice::to_json)});
+    Some(Notice { key: "glyphcraftNotice.madeUfos", args, text })
 }
 
 /// `Added dark palette 2: Dark`.

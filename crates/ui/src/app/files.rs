@@ -324,7 +324,8 @@ pub fn chosen(answer: Picked) -> Picked {
 }
 
 /// The path a save window's answer `path` stands for ([`meant_name`]), with the type `file_type` chosen in it; `None` when
-/// it is that one, or the window had one file type or offered no name.
+/// it is that one, or the window had one file type or offered no name. A file that is there under the answered name, with
+/// an ending of the window's, is the one the person agreed to replace.
 fn meant(request: &PickRequest, path: &Path, file_type: Option<usize>) -> Option<PathBuf> {
     if request.filters.len() < 2 {
         return None;
@@ -333,6 +334,10 @@ fn meant(request: &PickRequest, path: &Path, file_type: Option<usize>) -> Option
     let chosen = file_type.and_then(|at| request.filters.get(at)).and_then(|f| f.extensions.first());
     let added = chosen.or(request.suggested_extension.as_ref())?;
     let answered = path.file_name()?.to_str()?;
+    let known = path.extension().and_then(|e| e.to_str()).is_some_and(|last| endings.iter().any(|e| e.eq_ignore_ascii_case(last)));
+    if known && std::fs::symlink_metadata(path).is_ok() {
+        return None;
+    }
     let name = meant_name(answered, request.file_name.as_deref()?, &endings, added);
     (name != answered).then(|| path.with_file_name(name))
 }
@@ -471,8 +476,8 @@ fn commands(command: &CommandRef, param: &str, fill: Fill, answer: Picked, as_an
                     _ => serde_json::Map::new(),
                 };
                 params.insert(param.into(), value);
-                // The save chooser asked before it answered with a file that is there. It did not see another name made of
-                // the answer: nothing was there, and what came meanwhile stays.
+                // The save chooser asked before it answered with a file that is there. Another name made of the answer
+                // was free, so there is nothing it could have agreed to replace.
                 if as_answered && matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     params.entry("force").or_insert_with(|| json!("path"));
                 }

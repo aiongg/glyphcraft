@@ -136,7 +136,7 @@ const SETS: [&str; 16] = [
     "set.15",
 ];
 /// The kinds of file a report is saved as, the usual one first.
-const REPORTS: [&str; 4] = ["html", "md", "txt", "json"];
+const REPORTS: [&[&str]; 4] = [&["html", "htm"], &["md", "markdown"], &["txt", "log"], &["json"]];
 /// The answer to a repair ([`Checks::answer`]).
 pub const FIXED: &str = "checks.fixed";
 /// The checks whose faults the page Line spacing of Release repairs.
@@ -565,8 +565,9 @@ impl Checks {
         let english = ChecksWords::english();
         let title = words.report.as_str().trim_end_matches('…');
         let mut request = PickRequest::save("report").title(title);
-        for kind in REPORTS {
-            request = request.filter(kind.to_ascii_uppercase(), &[kind]);
+        for endings in REPORTS {
+            let name = endings.first().map(|ending| ending.to_ascii_uppercase()).unwrap_or_default();
+            request = request.filter(name, endings);
         }
         let request = request.file_name(format!("{}.html", english.title.as_str())).suggested_extension("html");
         cx.pick(request, english.no_window.as_str(), move |path| {
