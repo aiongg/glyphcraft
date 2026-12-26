@@ -757,6 +757,8 @@ pub struct Session {
     hold: Option<(u64, Arc<Font>)>,
     /// The reply of the last commit's command ([`Session::committed`]).
     committed: Option<Value>,
+    /// Checks that take long are left out ([`Session::leave_out_checks`]), and whether one was.
+    quick: Option<bool>,
     /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
     untitled: u32,
@@ -1972,8 +1974,23 @@ impl Session {
         self.interaction.as_ref().map(|i| i.before.as_ref())
     }
 
+    /// From here on, commands leave out the checks that take long, as those of a preview do. For a copy of the font that shows
+    /// what a change will be like: what it holds is only good to keep unless [`Session::left_out_checks`].
+    pub fn leave_out_checks(&mut self) {
+        self.quick = Some(false);
+    }
+
+    /// Whether a command left out a check since [`Session::leave_out_checks`].
+    pub fn left_out_checks(&self) -> bool {
+        self.quick == Some(true)
+    }
+
     /// Whether what runs is a preview, which has to be quick: then a check that takes long is left out, and the commit makes it.
     pub(crate) fn leaves_out_checks(&mut self) -> bool {
+        if let Some(left) = &mut self.quick {
+            *left = true;
+            return true;
+        }
         match &mut self.interaction {
             Some(it) if !it.in_full => {
                 it.unchecked = true;

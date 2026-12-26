@@ -367,6 +367,8 @@ struct Outcome {
     /// How many glyphs changed or were made.
     changed: usize,
     skipped: Vec<Skipped>,
+    /// Checks were left out ([`Session::leave_out_checks`]): good to show, not to keep.
+    unchecked: bool,
 }
 
 /// A run under way.
@@ -379,6 +381,8 @@ struct Work {
     order: Rc<Order>,
     label: String,
     tries: u8,
+    /// It leaves out the checks that take long.
+    quick: bool,
 }
 
 /// What is said of a run that landed, and the glyphs to open with it.
@@ -499,18 +503,23 @@ fn work(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair]) -> Re
             |left: &Skipped| matches!(left.why.as_slice(), [(Why::NoChange, _)]) && order.recipe.steps.iter().all(|step| step.keeps(&pair.to));
         skipped.extend(left.filter(|left| !meant(left)));
     }
-    Ok(Outcome { ran, font: after, wrong, changed, skipped })
+    Ok(Outcome { ran, font: after, wrong, changed, skipped, unchecked: session.left_out_checks() })
 }
 
-/// Carries `wanted` out on a copy of the font, on a thread of its own.
-fn begin(wanted: &Wanted, tries: u8, cx: &mut PlaceCx<'_>) -> Option<Work> {
+/// Carries `wanted` out on a copy of the font, on a thread of its own; a `quick` run leaves out the checks that take long.
+fn begin(wanted: &Wanted, tries: u8, quick: bool, cx: &mut PlaceCx<'_>) -> Option<Work> {
     cx.end();
     let base = Arc::clone(&cx.view.doc.font);
     let Wanted { pairs, skipped, order, label } = wanted;
     let (some, how) = ((**pairs).clone(), (**order).clone());
-    let job = move |session: &mut Session, desk: &Desk| work(session, desk, &how, &some);
+    let job = move |session: &mut Session, desk: &Desk| {
+        if quick {
+            session.leave_out_checks();
+        }
+        work(session, desk, &how, &some)
+    };
     let running = Running::start(cx, "batch edit", job)?;
-    Some(Work { running, base, pairs: Rc::clone(pairs), skipped: Rc::clone(skipped), order: Rc::clone(order), label: label.clone(), tries })
+    Some(Work { running, base, pairs: Rc::clone(pairs), skipped: Rc::clone(skipped), order: Rc::clone(order), label: label.clone(), tries, quick })
 }
 
 /// The recipe in the file at `path`; `None` when it is something else.
@@ -1054,7 +1063,7 @@ impl Batch {
         self.last = None;
         self.begun = Some(self.set_to());
         let tried = self.trial.take(&wanted, &cx.view.doc.font).filter(|_| cx.old_window().session.interaction().is_none());
-        self.work = tried.or_else(|| begin(&wanted, 0, cx));
+        self.work = tried.or_else(|| begin(&wanted, 0, false, cx));
         // What the trial made lands in the next pass.
         if let Some(ctx) = &cx.old_window().window {
             ctx.request_repaint();
@@ -1114,10 +1123,15 @@ impl Batch {
             // The glyphs the steps found are those of the font before: one that is gone by now would be made again.
             if work.tries < TRIES && work.order.takes.is_empty() {
                 let Work { pairs, skipped, order, label, tries, .. } = work;
-                self.work = begin(&Wanted { pairs, skipped, order, label }, tries + 1, cx);
+                self.work = begin(&Wanted { pairs, skipped, order, label }, tries + 1, false, cx);
             } else {
                 cx.say(words.moved.as_str());
             }
+            return;
+        }
+        if out.unchecked {
+            let Work { pairs, skipped, order, label, tries, .. } = work;
+            self.work = begin(&Wanted { pairs, skipped, order, label }, tries, false, cx);
             return;
         }
         let skipped = work.skipped.iter().cloned().chain(std::mem::take(&mut out.skipped)).collect();

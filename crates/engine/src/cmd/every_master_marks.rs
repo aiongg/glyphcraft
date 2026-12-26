@@ -55,20 +55,6 @@ pub(super) const BY_DRAWING: &[&str] = &[
     "transform.booleanUnion",
 ];
 
-#[cfg(test)]
-thread_local! {
-    /// Keeps what isn't sure, to measure it.
-    pub(super) static TRUST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-#[cfg(test)]
-fn trusted() -> bool {
-    TRUST.get()
-}
-#[cfg(not(test))]
-fn trusted() -> bool {
-    false
-}
-
 /// The key of a mark in a node's user data.
 pub(super) const KEY: &str = "glyphcraft.sync";
 
@@ -159,8 +145,8 @@ impl Marks {
                     } else {
                         let changed = |now: &Layer, was: &Layer| now != was && !only_marks_differ(now, was);
                         let taken = changed(other, other_was);
-                        let sure = trusted() || !taken || is_sure(&self.id, (own, &ordered), (own_was, other_was));
-                        if between::tells(&self.id) && !trusted() {
+                        let sure = !taken || is_sure(&self.id, (own, &ordered), (own_was, other_was));
+                        if between::tells(&self.id) {
                             if taken || changed(own, own_was) {
                                 let pair = Pair { glyph: name.clone(), own: own.id.clone(), other: other.id.clone() };
                                 pairs.push((pair, other_was.clone(), sure));
