@@ -744,6 +744,18 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let places = reduce::places(&designspace, prepared.glyphs.iter().filter_map(|g| glyph_sources.get(&g.name)))?;
     let outside = places.iter().filter(|p| !p.inside);
     notes.extend(outside.map(|p| format!("intermediate layers at {:?} lie outside the axes of this variable font and were left out", p.location.0)));
+    let layers = prepared.glyphs.iter().flat_map(|g| &g.layers).filter(|l| !l.is_master_layer() && designspace.master(&l.master).is_some());
+    let dropped = layers.filter(|l| designspace.is_on_dropped_axis(|i| l.info.attrs.coordinates.at_place(&prepared.axes, i))).count();
+    if dropped > 0 {
+        notes.push(format!(
+            "{dropped} {left}",
+            left = glyphcraft_model::noun(
+                dropped,
+                "intermediate layer stands on an axis this variable font has not without the masters left out; it was left out too",
+                "intermediate layers stand on axes this variable font has not without the masters left out; they were left out too"
+            )
+        ));
+    }
     let mut drawn: Vec<(glyphcraft_interp::Location, Vec<String>)> =
         places.into_iter().filter(|p| p.inside).map(|p| (p.location, p.glyphs)).collect();
     let curved: Vec<glyphcraft_interp::Location> = samples.locations.iter().filter(|l| !drawn.iter().any(|(d, _)| d == *l)).cloned().collect();
