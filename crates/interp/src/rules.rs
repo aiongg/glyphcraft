@@ -28,7 +28,8 @@ impl RangeSet {
     /// The range set of a layer's `axis_rules` (parallel to `Font::axes`), matched to the
     /// designspace's axes. Refuses bounds that are not usable numbers, a minimum above its maximum
     /// and more rules than axes.
-    /// A rule on an axis a variable font setting dropped is ignored; for the whole font, a bounded
+    /// A rule on an axis a variable font setting dropped is ignored
+    /// ([`Designspace::admits_rules`] tells whether it holds there); for the whole font, a bounded
     /// rule beyond the last axis is refused (open ones are harmless and ignored).
     pub fn from_rules(designspace: &Designspace, rules: &[AxisRule]) -> Result<RangeSet, InterpError> {
         if rules.len() > MAX_AXES {

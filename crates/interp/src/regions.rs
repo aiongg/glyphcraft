@@ -558,10 +558,30 @@ impl Designspace {
 
     /// Whether something at `coordinate` (design values by font axis; `None` where it states
     /// none) belongs to this part of the designspace: on every pinned axis it states that axis's
-    /// value, and on every narrowed axis a value inside the range.
+    /// value, on every narrowed axis a value inside the range, and on every axis that went with the masters left out the
+    /// origin's.
     pub fn admits(&self, coordinate: impl Fn(usize) -> Option<f64>) -> bool {
         self.pinned.iter().all(|&(i, p)| coordinate(i).is_none_or(|v| same(v, p)))
+            && !self.is_on_dropped_axis(&coordinate)
             && self.axes.iter().filter(|a| self.narrowed.contains(&a.font_axis)).all(|a| coordinate(a.font_axis).is_none_or(|v| a.contains(v)))
+    }
+
+    /// Whether the design value `v` on font axis `i` lies past an end the axis has because masters are left out.
+    pub fn is_cut_off(&self, i: usize, v: f64) -> bool {
+        let past = |side: f64| self.axes.iter().any(|a| a.font_axis == i && !a.contains(v) && side * (v - a.internal.default) > 0.0);
+        self.cut_ends.iter().any(|&(k, side)| k == i && past(side))
+    }
+
+    /// Whether something at `coordinate` (as for [`Designspace::admits`]) stands away from the origin on an axis that went with
+    /// the masters left out: no place of this variable font is there.
+    pub fn is_on_dropped_axis(&self, coordinate: impl Fn(usize) -> Option<f64>) -> bool {
+        self.unused.iter().any(|&(i, o)| coordinate(i).is_some_and(|v| !same(v, o)))
+    }
+
+    /// Whether the location lies past such an end on any axis. Where the origin stands at the end its normalized value can
+    /// still be within −1 and 1.
+    pub fn is_past_cut(&self, location: &Location) -> bool {
+        self.axes.iter().zip(&location.0).any(|(a, v)| self.is_cut_off(a.font_axis, *v))
     }
 
     /// Whether the design location of an instance is on every pinned axis's value.
@@ -570,16 +590,23 @@ impl Designspace {
     }
 
     /// Whether an alternate range (one rule per font axis, an empty bound open) reaches into
-    /// this part of the designspace.
+    /// this part of the designspace. Where masters are left out it must not lie wholly past an end the axis has because of
+    /// that, nor away from the origin on an axis that is gone: it would hold for the last master, or everywhere.
     pub fn admits_rules(&self, rules: &[AxisRule]) -> bool {
         let reaches = |i: usize, lo: f64, hi: f64| {
             rules.get(i).is_none_or(|r| r.min.is_none_or(|m| m <= hi || same(m, hi)) && r.max.is_none_or(|m| m >= lo || same(m, lo)))
         };
-        self.pinned.iter().all(|&(i, p)| reaches(i, p, p))
+        self.pinned.iter().chain(&self.unused).all(|&(i, p)| reaches(i, p, p))
             && self
                 .axes
                 .iter()
                 .filter(|a| self.narrowed.contains(&a.font_axis))
                 .all(|a| reaches(a.font_axis, a.internal.minimum.min(a.internal.maximum), a.internal.minimum.max(a.internal.maximum)))
+            && self.cut_ends.iter().all(|&(i, side)| {
+                self.axes.iter().find(|a| a.font_axis == i).is_none_or(|a| {
+                    let (lo, hi) = a.internal_span();
+                    if side < 0.0 { reaches(i, lo, f64::INFINITY) } else { reaches(i, f64::NEG_INFINITY, hi) }
+                })
+            })
     }
 }
