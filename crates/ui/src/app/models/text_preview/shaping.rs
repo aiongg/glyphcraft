@@ -84,7 +84,11 @@ impl FontSlot {
                 if let Some(doc) = session.active() {
                     let font = Arc::clone(finished.unwrap_or(&doc.font));
                     let builds = finished.is_none().then(|| session.preview_builds());
-                    let source = Source::Build { font, options: Box::new(build_options(session)), builds };
+                    let mut options = build_options(session);
+                    if finished.is_some() {
+                        options.automatic = options.automatic.aside();
+                    }
+                    let source = Source::Build { font, options: Box::new(options), builds };
                     self.running = Some((key.clone(), start(host, key.clone(), source)));
                     self.collect();
                 }
@@ -111,6 +115,12 @@ impl FontSlot {
     /// A build is under way.
     pub fn building(&self) -> bool {
         self.running.is_some()
+    }
+
+    /// [`FontSlot::building`] for a slot that nobody may ask for its font any more: takes the result of a build that ended.
+    pub fn still_building(&mut self) -> bool {
+        self.collect();
+        self.building()
     }
 }
 

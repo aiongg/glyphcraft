@@ -14,6 +14,7 @@ use serde_json::json;
 
 use crate::app::APP;
 use crate::dialogs::print::{PageLayout, Paper, Style};
+use crate::places::proof::set::Shapers;
 use crate::places::shared::store::View;
 use crate::places::testing::{
     choose, chord, element, found, go, keep, kept, key, masters, parts, pick_row, pinch, press, rect, said, sides, started, started_with, steps,
@@ -301,6 +302,30 @@ fn a_mark_sits_on_the_letter_that_proof_shows() {
     assert_eq!(second_stands(&mut t, drawn), Some(drawn), "Bold is drawn");
     t.ok("engine.execute", json!({"command": "glyph.setSourceActive", "params": {"glyph": "a", "source": bold, "active": false}}));
     assert_eq!(second_stands(&mut t, light), Some(light));
+}
+
+/// A drawing that is left out while the first preview fonts are built has those of the finished font: builds nobody waits for
+/// any more keep no place.
+#[test]
+fn a_drawing_left_out_during_the_first_builds_has_its_preview_fonts() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    let mut shapers = Shapers::default();
+    let mut whole = |t: &mut TestApp| {
+        let mut places = t.app.places.take().unwrap();
+        places.read(&mut t.app);
+        // Medium is made of both drawings.
+        let setting = places.with(&mut t.app, false, |_, cx| cx.finished(|cx| shapers.of(cx, 1)));
+        t.app.places = Some(places);
+        setting.unwrap().whole
+    };
+    whole(&mut t);
+    t.app.session.execute("glyph.setSourceActive", &json!({"glyph": "n", "source": bold, "active": false})).unwrap();
+    let there = (0..500).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        whole(&mut t)
+    });
+    assert!(there);
 }
 
 /// Where the second glyph of the first line stands on the printed page, once that is `there`: the preview fonts of the drawings

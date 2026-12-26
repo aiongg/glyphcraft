@@ -119,7 +119,7 @@ impl Shapers {
                 {
                     self.slots.remove(oldest);
                 }
-                let building = self.slots.iter().filter(|k| k.slot.building()).count();
+                let building: usize = self.slots.iter_mut().map(|k| usize::from(k.slot.still_building())).sum();
                 if building >= AT_ONCE {
                     out.wake = sooner(out.wake, Some(TURN));
                 }
