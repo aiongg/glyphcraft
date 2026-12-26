@@ -191,6 +191,13 @@ pub fn phrase(text: &str, sample: bool) -> String {
     phrase.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The short sentence of a sample on one line, the paragraph after its headline; of a text without paragraphs the first
+/// line.
+pub fn sentence(sample: &str) -> String {
+    let short = sample.split("\n\n").nth(1).filter(|part| !part.trim().is_empty());
+    short.map_or_else(|| phrase(sample, false), |part| part.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 /// The first words of `text`, at most `most` characters.
 pub fn beginning(text: &str, most: usize) -> String {
     let mut out = String::new();
@@ -365,6 +372,17 @@ mod tests {
         assert!(phrase(STORY, true).starts_with("“Two ships"));
         assert_eq!((phrase("\nnoh  hon\n\no\n\nh", false), phrase("noh", true)), ("noh hon".to_string(), "noh".to_string()));
         assert_eq!((beginning("noh hon ooo", 8), beginning("nohhon", 3)), ("noh hon".to_string(), "noh".to_string()));
+    }
+
+    /// The sentence of a sample is short, and its beginning is good to read where a row ends within it: it opens no quotation.
+    #[test]
+    fn a_sample_has_a_short_sentence_after_its_headline() {
+        assert!(sentence(STORY).starts_with("Yvonne Tall") && sentence(STORY).ends_with("third hour."));
+        for tongue in &TONGUES {
+            let short = sentence(tongue.text);
+            assert!((12..=120).contains(&short.chars().count()) && !short.contains(['\n', '“', '«', '„']), "{}: {short}", tongue.id);
+        }
+        assert_eq!((sentence("noh  hon"), sentence("")), ("noh hon".to_string(), String::new()));
     }
 
     #[test]

@@ -1109,7 +1109,7 @@ impl Files {
         params.insert("featureNames".into(), Value::Object(tags.into_iter().map(named).collect()));
 
         let drawn = self.sample.drawn(cx);
-        let phrase = samples::phrase(&samples::first(doc, Page::Text, &drawn), true);
+        let phrase = samples::sentence(&samples::first(doc, Page::Text, &drawn));
         let family = doc.font.family_name.trim();
         let shows = family.chars().all(|c| c.is_whitespace() || drawn.letters.contains(&c)) && family.chars().nth(NAME).is_none();
         let sample = [family, phrase.as_str()].into_iter().skip(usize::from(!shows)).filter(|part| !part.is_empty()).collect::<Vec<_>>();
