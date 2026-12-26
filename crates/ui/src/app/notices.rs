@@ -85,7 +85,7 @@ craft::ui::words! {
         entries_in: count "glyphcraftNotice.featureEntriesIn" = "{n} entry added" | "{n} entries added";
         features_known: "glyphcraftNotice.featuresKnown" = "the font has all of it already";
         /// The UFO folders a save made beside its designspace.
-        made_ufos: count "glyphcraftNotice.madeUfos" = "New UFO folder: {names}" | "New UFO folders: {names}";
+        made_ufos: count "glyphcraftNotice.madeUfos" = "{n} new UFO folder: {names}" | "{n} new UFO folders: {names}";
         /// How many glyphs a written list leaves out.
         left_out: count "glyphcraftNotice.leftOutOfFile" =
             "{n} glyph left out: the file cannot hold its name" | "{n} glyphs left out: the file cannot hold their names";
@@ -465,7 +465,7 @@ fn imported_features(t: &Tongue, reply: &Value) -> Option<String> {
     Some(words.features_imported.fill(&[("list", parts.join("; ").as_str())]))
 }
 
-/// `New UFO folders: Copy-Bold.ufo, Copy-Regular.ufo`.
+/// `2 new UFO folders: Copy-Bold.ufo, Copy-Regular.ufo`.
 fn made_ufos(t: &Tongue, reply: &Value) -> Option<String> {
     let names: Vec<&str> = reply.get("ufosMade")?.as_array()?.iter().filter_map(Value::as_str).collect();
     let mut shown: Vec<&str> = names.iter().copied().take(MAX_NOTICE_NAMES).collect();
@@ -545,7 +545,7 @@ mod tests {
         let reply = json!({"selection": {}, "matched": [], "skipped": [{"glyph": "A", "layer": "m2", "reason": "Bold: paths differ"}]});
         assert_eq!(notice("path.insertNodeInAllMasters", &reply).as_deref(), Some("Add Node in All Masters: skipped A (Bold: paths differ)"));
         let made = json!({"ufosMade": ["Copy-Bold.ufo", "Copy-Regular.ufo"], "warnings": ["a warning"]});
-        assert_eq!(notice("file.save", &made).as_deref(), Some("New UFO folders: Copy-Bold.ufo, Copy-Regular.ufo. a warning"));
+        assert_eq!(notice("file.save", &made).as_deref(), Some("2 new UFO folders: Copy-Bold.ufo, Copy-Regular.ufo. a warning"));
         assert_eq!(notice("color.generateDarkPalette", &json!({"palette": 1, "name": "Dark"})).as_deref(), Some("Added dark palette 1: Dark"));
         let (none, one) = (json!({"aligned": 0}), json!({"aligned": 1}));
         let said = Some("Align Nodes to Extremes: nothing changed");

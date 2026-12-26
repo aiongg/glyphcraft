@@ -478,11 +478,11 @@ fn imported_features(reply: &Value) -> Option<Notice> {
     })
 }
 
-/// `New UFO folders: Copy-Bold.ufo, Copy-Regular.ufo`, for a save that made some beside its designspace.
+/// `2 new UFO folders: Copy-Bold.ufo, Copy-Regular.ufo`, for a save that made some beside its designspace.
 fn made_ufos(reply: &Value) -> Option<Notice> {
     let names: Vec<&str> = list(reply, "ufosMade").filter_map(Value::as_str).collect();
-    (!names.is_empty())
-        .then(|| names_notice("glyphcraftNotice.madeUfos", glyphcraft_model::noun(names.len(), "New UFO folder", "New UFO folders"), &names))
+    let what = format!("{} new {}", names.len(), glyphcraft_model::noun(names.len(), "UFO folder", "UFO folders"));
+    (!names.is_empty()).then(|| names_notice("glyphcraftNotice.madeUfos", &what, &names))
 }
 
 /// `Added dark palette 2: Dark`.
