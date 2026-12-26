@@ -3,8 +3,9 @@
 //!
 //! craft's `app::run` takes its window services before eframe's window exists, so it cannot be given the ones that list
 //! the monitors (`embed::listed_monitors`), and floating dock windows are placed against no monitor. It also keeps
-//! eframe's renderer to itself, so an app cannot name the adapter it draws with. [`run`] is the same runner over craft's
-//! public pieces with both. In craft, `app::run` would list the monitors itself and hand `make` the adapter.
+//! eframe's renderer to itself, so an app cannot name the adapter it draws with, and its `ShellApp` never sees the window,
+//! which the file panels need. [`run`] is the same runner over craft's public pieces with all three. In craft, `app::run`
+//! would list the monitors itself, hand `make` the adapter and give the window at the end of a frame.
 //!
 //! The files macOS asks the app to open (Finder, Open With, a drop on the Dock icon) and its request to quit reach
 //! [`ShellApp::opened`] as with craft's runner. The files of the command line do not: the app reads its own arguments.
@@ -45,9 +46,16 @@ pub fn last_frame(ctx: &Context) -> Option<f32> {
     ctx.data(|data| data.get_temp(Id::unique(LAST_FRAME)))
 }
 
+/// An app that shows file panels on its window.
+pub trait WindowApp: ShellApp {
+    /// The end of a frame, with the root window: here the waiting file panels show (`FilePanels::pump`). macOS shows a Save
+    /// panel as a sheet, on this window and nowhere else.
+    fn frame_ended(&mut self, window: &eframe::Frame);
+}
+
 /// Opens the root window with `icon` and runs `make`'s app until it closes, as craft's `app::run` does, with the
 /// connected monitors known. `make` gets the adapter the window draws with, `None` when the renderer reports none.
-pub fn run<A: ShellApp + 'static>(
+pub fn run<A: WindowApp + 'static>(
     mut spec: AppSpec,
     icon: Option<egui::IconData>,
     make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,
@@ -88,7 +96,7 @@ struct Driver<A> {
     requests: Requests,
 }
 
-impl<A: ShellApp> eframe::App for Driver<A> {
+impl<A: WindowApp> eframe::App for Driver<A> {
     fn raw_input_hook(&mut self, ctx: &Context, _: &mut egui::RawInput) {
         embed::before_input(ctx, |output| {
             self.app.output(output);
@@ -115,11 +123,12 @@ impl<A: ShellApp> eframe::App for Driver<A> {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         embed::before_ui(ui.ctx(), frame);
         self.app.ui(ui);
+        self.app.frame_ended(frame);
     }
 }
 
 /// Installs the runtime on eframe's context, puts the root window within reach, then builds the app with `make`.
-fn create<A: ShellApp + 'static>(
+fn create<A: WindowApp + 'static>(
     spec: AppSpec,
     requests: Requests,
     make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,

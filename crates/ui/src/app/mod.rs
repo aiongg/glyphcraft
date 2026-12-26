@@ -1535,6 +1535,15 @@ impl GlyphCraftApp {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl craft_ext::ui::shell::app::WindowApp for GlyphCraftApp {
+    fn frame_ended(&mut self, window: &eframe::Frame) {
+        if let Some(panels) = self.file_panels.as_mut() {
+            panels.pump(Some(window));
+        }
+    }
+}
+
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
         native_menu::poll(self);
@@ -1632,10 +1641,6 @@ impl ShellApp for GlyphCraftApp {
         if ui.ctx().viewport_id() == egui::ViewportId::ROOT {
             self.dialogs.modal = crate::dialogs::windows::note_modal(ui.ctx());
             crate::dialogs::windows::keep_on_screen(ui.ctx());
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(panels) = self.file_panels.as_mut() {
-            panels.pump::<eframe::Frame>(None);
         }
         self.tooltips.after_pass(ui.ctx());
         crate::control::after_ui(self, ui.ctx());
