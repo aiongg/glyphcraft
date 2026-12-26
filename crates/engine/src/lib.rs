@@ -611,6 +611,16 @@ impl DocState {
         !Arc::ptr_eq(&self.font, &self.saved)
     }
 
+    /// What a window calls the document: its title, or the whole name of its file when the title alone would name a file of
+    /// another format (`Copy.glyphcraft` for `Copy.glyphcraft.designspace`).
+    pub fn shown_name(&self) -> String {
+        let file = self.path.as_deref().filter(|p| p.file_stem().is_some_and(|stem| stem == self.title.as_str()));
+        match file.and_then(std::path::Path::file_name) {
+            Some(name) if cmd::file_picker::format_of(&self.title).is_some() => name.to_string_lossy().into_owned(),
+            _ => self.title.clone(),
+        }
+    }
+
     /// The name a new file of the document is offered under: the font's for one never saved, once it has a name, else the
     /// title. Without the characters a file name cannot have everywhere.
     pub fn file_name(&self) -> String {

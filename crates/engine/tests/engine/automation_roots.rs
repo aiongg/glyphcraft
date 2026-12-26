@@ -138,9 +138,11 @@ fn a_designspace_source_above_its_folder_is_not_written_under_roots() {
     });
     assert!(!written("zz.two"), "the UFO outside the write root was not written");
     assert!(!base.join("out/x.designspace").exists(), "a refused save writes nothing");
-    // Unconfined, the same save writes the UFO beside the designspace's folder, as designspaces expect.
-    run(&mut s, "file.saveAs", json!({"path": base.join("out/x.designspace")}));
-    assert!(written("zz.two"));
+    // Unconfined, the same save writes a UFO beside the designspace's folder, as designspaces expect, and not the original's.
+    let saved = run(&mut s, "file.saveAs", json!({"path": base.join("out/x.designspace")}));
+    let made = saved["ufosMade"][0].as_str().unwrap();
+    assert!(made.starts_with("../masters/x-") && base.join("out").join(made).join("metainfo.plist").is_file(), "{made}");
+    assert!(!written("zz.two"));
     let _ = std::fs::remove_dir_all(base);
 }
 

@@ -153,8 +153,7 @@ fn recover_after_undo(dir: &Path, from: &str, to: &str, original: &str, recorded
         let review = run(&mut s, "file.reviewExternalChanges", json!({}));
         assert_eq!((&review["changed"], &review["saveNeedsForce"]), (&json!(false), &json!(true)), "{what}: {review}");
     }
-    // The UFO of a designspace that is gone may hold something else too.
-    if original != "gone" || to == "designspace" {
+    if original != "gone" {
         assert!(s.execute("file.save", &json!({})).is_err(), "{what}");
     }
     let saved = run(&mut s, "file.save", json!({"force": true}));
@@ -163,6 +162,41 @@ fn recover_after_undo(dir: &Path, from: &str, to: &str, original: &str, recorded
     let opened = run(&mut s, "file.open", json!({"path": second}));
     assert_eq!(opened["format"], to, "{what}");
     assert!(s.font().unwrap().glyph("mine").is_none() && s.font().unwrap().glyph("A").is_some(), "{what}: the recovered work, not the old file");
+}
+
+/// With its .designspace gone, nothing says which UFOs a recovered copy has: the original's are not among them.
+#[test]
+fn a_recovered_copy_without_its_file_is_not_saved_into_the_original() {
+    let dir = folder("copy-gone");
+    std::fs::create_dir_all(&dir).unwrap();
+    let copies = dir.join("copies");
+    let (original, copy) = (dir.join("Duo.designspace"), dir.join("Copy.designspace"));
+    let mut s = Session::with_document();
+    let bold = json!({"name": "Bold", "axes": {"wght": 700}});
+    s.execute("font.axes.add", &json!({"name": "Weight"})).unwrap();
+    let id = s.execute("font.master.add", &bold).unwrap()["master"]["id"].clone();
+    s.execute("file.saveAs", &json!({"path": original})).unwrap();
+    let ufos: Vec<PathBuf> =
+        std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "ufo")).collect();
+    let state = || -> Vec<Vec<u8>> { ufos.iter().map(|ufo| std::fs::read(ufo.join("glyphs/A_.glif")).unwrap()).collect() };
+    let before = state();
+    assert_eq!(before.len(), 2);
+
+    s.recovery_start(Some(Box::new(Copies::at(&copies).unwrap())));
+    s.execute("file.saveAs", &json!({"path": copy})).unwrap();
+    s.execute("font.master.remove", &json!({"masters": [id]})).unwrap();
+    let id = s.execute("font.master.add", &bold).unwrap()["master"]["id"].clone();
+    s.execute("spacing.setWidth", &json!({"glyphs": ["A"], "value": 557, "layer": id})).unwrap();
+    copy_now(&mut s);
+    drop(s);
+    std::fs::remove_file(&copy).unwrap();
+
+    let mut s = Session::new();
+    s.recovery_start(Some(Box::new(Copies::at(&copies).unwrap())));
+    s.execute("app.recoverDocuments", &json!({"answer": "recover"})).unwrap();
+    s.execute("file.save", &json!({"force": true})).unwrap();
+    assert!(copy.is_file() && state() == before);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Recovered work is saved in the format its file has, also when the font is older than the last Save As.

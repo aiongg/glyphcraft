@@ -14,6 +14,7 @@
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | how many errors and warnings the code has |
 //! | `font.features.update`: `added`, `updated`, `removed` | how many entries it added, changed and removed |
 //! | `file.importFeatures`: `features`, `replaced`, `sharedTags`, `tagsLeftOut`, `counts` | which features came in, took the place of the font's, stand twice now or stayed out |
+//! | `file.save`, `file.saveAs`: `ufosMade` | the UFO folders the save made |
 //! | the commands that rename glyphs: `stillUsed` | the old names, each with a place that keeps it, but for the entries Update writes |
 //! | `document.compareWithFile`: `same` | that nothing differs |
 //! | `file.exportEncodingFile`, `font.exportNamelist`: `skippedCount` | how many glyphs the file leaves out |
@@ -83,6 +84,8 @@ craft::ui::words! {
         /// How many classes and pieces of shared code came in, when no feature did.
         entries_in: count "glyphcraftNotice.featureEntriesIn" = "{n} entry added" | "{n} entries added";
         features_known: "glyphcraftNotice.featuresKnown" = "the font has all of it already";
+        /// The UFO folders a save made beside its designspace.
+        made_ufos: count "glyphcraftNotice.madeUfos" = "{n} new UFO folder: {names}" | "{n} new UFO folders: {names}";
         /// How many glyphs a written list leaves out.
         left_out: count "glyphcraftNotice.leftOutOfFile" =
             "{n} glyph left out: the file cannot hold its name" | "{n} glyphs left out: the file cannot hold their names";
@@ -260,6 +263,10 @@ pub fn written(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Opti
     }
     if id == "file.importFeatures" {
         return imported_features(t, reply);
+    }
+    if matches!(id, "file.save" | "file.saveAs") {
+        let said: Vec<String> = [made_ufos(t, reply), format_warning(t, font, reply)].into_iter().flatten().collect();
+        return (!said.is_empty()).then(|| said.join(". "));
     }
     if super::menus_dynamic::runs_macro(id) {
         return named_letters(t, reply).or_else(|| format_warning(t, font, reply));
@@ -458,6 +465,17 @@ fn imported_features(t: &Tongue, reply: &Value) -> Option<String> {
     Some(words.features_imported.fill(&[("list", parts.join("; ").as_str())]))
 }
 
+/// `2 new UFO folders: Copy-Bold.ufo, Copy-Regular.ufo`.
+fn made_ufos(t: &Tongue, reply: &Value) -> Option<String> {
+    let names: Vec<&str> = reply.get("ufosMade")?.as_array()?.iter().filter_map(Value::as_str).collect();
+    let mut shown: Vec<&str> = names.iter().copied().take(MAX_NOTICE_NAMES).collect();
+    if names.len() > shown.len() {
+        shown.push("…");
+    }
+    let words = counted(t, &t.words::<ReplyNoticeWords>().made_ufos, names.len());
+    (!names.is_empty()).then(|| fmt(&words, &[("names", shown.join(", ").as_str())]))
+}
+
 /// `Added dark palette 2: Dark`.
 fn dark_palette(t: &Tongue, reply: &Value) -> Option<String> {
     let index = reply.get("palette")?.as_u64()?.to_string();
@@ -526,6 +544,8 @@ mod tests {
         assert_eq!(notice("component.setTransform", &reply).as_deref(), Some("Set Component Transform: skipped acutecomb (is locked)"));
         let reply = json!({"selection": {}, "matched": [], "skipped": [{"glyph": "A", "layer": "m2", "reason": "Bold: paths differ"}]});
         assert_eq!(notice("path.insertNodeInAllMasters", &reply).as_deref(), Some("Add Node in All Masters: skipped A (Bold: paths differ)"));
+        let made = json!({"ufosMade": ["Copy-Bold.ufo", "Copy-Regular.ufo"], "warnings": ["a warning"]});
+        assert_eq!(notice("file.save", &made).as_deref(), Some("2 new UFO folders: Copy-Bold.ufo, Copy-Regular.ufo. a warning"));
         assert_eq!(notice("color.generateDarkPalette", &json!({"palette": 1, "name": "Dark"})).as_deref(), Some("Added dark palette 1: Dark"));
         let (none, one) = (json!({"aligned": 0}), json!({"aligned": 1}));
         let said = Some("Align Nodes to Extremes: nothing changed");

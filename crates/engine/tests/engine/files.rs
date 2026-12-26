@@ -655,16 +655,17 @@ fn duo(dir: &Path) -> Session {
 }
 
 /// The first save after masters that shared a UFO came to differ, or after a master was added, gives a master a UFO
-/// of its own: one already there under that name is not replaced unless the save is forced.
+/// of its own: one already there under that name stays as it is, whatever `force` says, and the master's gets another.
 #[test]
-fn a_ufo_the_document_never_read_stops_the_save_that_would_replace_it() {
+fn a_ufo_the_document_never_read_is_not_replaced() {
     let dir = temp("foreign-ufo");
-    let (ds, versions) = (dir.join("Duo.designspace"), dir.join("versions"));
-    run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
-    for (what, taken) in [("diverged", "TestSans-Bold-2.ufo"), ("added", "TestSans-Black.ufo")] {
+    let ds = dir.join("Duo.designspace");
+    let forces = [json!({}), json!({ "force": "path" }), json!({ "force": "changed" }), json!({ "force": true })];
+    let masters = [("diverged", "TestSans-Bold-2.ufo", "Duo-Bold.ufo"), ("added", "TestSans-Black.ufo", "Duo-Black.ufo")];
+    for ((what, taken, own), force) in masters.into_iter().flat_map(|m| forces.iter().map(move |force| (m, force))) {
+        let _ = std::fs::remove_dir_all(&dir);
+        run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
         let mut s = Session::new();
-        s.set_versions_dir(Some(versions.clone()));
-        run(&mut s, "settings.set", json!({ "id": "user.useVersions", "value": true }));
         run(&mut s, "file.open", json!({ "path": ds }));
         if what == "diverged" {
             let copied = run(&mut s, "font.master.duplicate", json!({ "masters": ["m02"] }));
@@ -674,22 +675,24 @@ fn a_ufo_the_document_never_read_stops_the_save_that_would_replace_it() {
         }
         let taken = dir.join(taken);
         foreign_ufo(&taken);
-        for p in [json!({}), json!({ "force": false }), json!({ "force": "path" })] {
-            refused_for(&mut s, &dir, "file.save", p, &taken);
-        }
-        assert!(s.doc().unwrap().modified() && !versions.exists(), "{what}: no version is kept of a file that was not replaced");
-        // An empty folder holds nothing to lose.
-        std::fs::remove_dir_all(&taken).unwrap();
-        std::fs::create_dir_all(&taken).unwrap();
-        run(&mut s, "file.save", json!({}));
-        assert!(taken.join("glyphs/contents.plist").is_file(), "{what}");
-        // Now the UFO is the document's own.
+        let foreign = tree(&taken);
+        let saved = run(&mut s, "file.save", force.clone());
+        assert_eq!((&saved["ufosMade"], tree(&taken)), (&json!([own]), foreign), "{what} {force}");
+        assert!(dir.join(own).join("glyphs/contents.plist").is_file(), "{what} {force}");
+        // Now the new UFO is the document's own.
         run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 612 }));
-        run(&mut s, "file.save", json!({}));
-        // Back to two masters for the next round.
-        std::fs::remove_dir_all(&dir).unwrap();
-        run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
+        assert!(run(&mut s, "file.save", json!({})).get("ufosMade").is_none(), "{what} {force}");
     }
+    // An empty folder holds nothing to lose.
+    std::fs::remove_dir_all(&dir).unwrap();
+    run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
+    let taken = dir.join("TestSans-Black.ufo");
+    std::fs::create_dir_all(&taken).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ds }));
+    run(&mut s, "font.master.add", json!({ "name": "Black" }));
+    run(&mut s, "file.save", json!({}));
+    assert!(taken.join("glyphs/contents.plist").is_file());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -701,31 +704,22 @@ fn save_as_a_designspace_replaces_only_what_force_names() {
     std::fs::create_dir_all(&out).unwrap();
     let (ds, bold) = (out.join("Duo.designspace"), out.join("TestSans-Bold.ufo"));
 
-    // A UFO beside the new file.
+    // A UFO beside the new file stays, whatever `force` says: the new one gets another name.
     foreign_ufo(&bold);
-    let mut s = duo(&dir);
-    for p in [json!({ "path": ds }), json!({ "path": ds, "force": "path" })] {
-        refused_for(&mut s, &dir, "file.saveAs", p, &bold);
-    }
-    refused_for(&mut s, &dir, "file.save", json!({ "path": ds }), &bold);
-    assert!(s.execute("file.saveAs", &json!({ "path": ds, "force": "all" })).is_err());
-    run(&mut s, "file.saveAs", json!({ "path": ds, "force": true }));
-    assert!(std::fs::read_to_string(bold.join("glyphs/A_.glif")).unwrap().contains("width=\"700\""));
+    let own = out.join("Duo-Bold.ufo");
+    let a_of = |ufo: &Path| std::fs::read_to_string(ufo.join("glyphs/A_.glif")).unwrap();
+    assert!(duo(&dir).execute("file.saveAs", &json!({ "path": ds, "force": "all" })).is_err());
+    run(&mut duo(&dir), "file.save", json!({ "path": ds }));
+    run(&mut duo(&dir), "file.saveAs", json!({ "path": ds, "force": true }));
+    assert!(a_of(&own).contains("width=\"700\"") && a_of(&bold) == "someone else's A");
 
     // Another document over that .designspace: "path" replaces it with the UFOs it names.
     let mut s = duo(&dir);
     run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 613, "layer": "m02" }));
     refused_for(&mut s, &dir, "file.saveAs", json!({ "path": ds }), &ds);
-    let other = out.join("Other.designspace");
-    refused_for(&mut s, &dir, "file.saveAs", json!({ "path": other, "force": "path" }), &bold);
     run(&mut s, "file.saveAs", json!({ "path": ds, "force": "path" }));
-    assert!(std::fs::read_to_string(bold.join("glyphs/A_.glif")).unwrap().contains("width=\"613\""));
-
-    // A copy beside the document's own UFOs, unless another program changed them.
-    run(&mut s, "file.saveAs", json!({ "path": out.join("Copy.designspace") }));
-    std::fs::write(bold.join("glyphs/A_.glif"), "changed elsewhere, and longer or shorter than it was").unwrap();
-    let again = out.join("Again.designspace");
-    refused_for(&mut s, &dir, "file.saveAs", json!({ "path": again }), &bold);
+    assert!(a_of(&own).contains("width=\"613\"") && a_of(&bold) == "someone else's A");
+    assert!(!out.join("Duo-Bold-2.ufo").exists());
 
     // A folder of that name stops the save before the UFOs are written.
     let folder = dir.join("new/Folder.designspace");
@@ -761,7 +755,7 @@ fn a_ufo_export_replaces_only_its_own_ufos() {
 }
 
 /// A master that is deleted or renamed leaves its UFO behind: undo and the old name give it that UFO back, while
-/// nothing else changed it.
+/// nothing else changed it. One that changed stays as it is, and the master gets another.
 #[test]
 fn a_master_that_comes_back_gets_its_ufo_back() {
     let dir = temp("master-back");
@@ -784,7 +778,9 @@ fn a_master_that_comes_back_gets_its_ufo_back() {
 
     let mut s = deleted_and_saved();
     std::fs::write(bold.join("glyphs/A_.glif"), "changed elsewhere, and longer or shorter than it was").unwrap();
-    refused_for(&mut s, &dir, "file.save", json!({}), &bold);
+    let changed = tree(&bold);
+    run(&mut s, "file.save", json!({}));
+    assert!(tree(&bold) == changed && dir.join("Duo-Bold.ufo/glyphs/A_.glif").is_file());
     // An export leaves things out: it does not go over what a save wrote.
     let mut s = duo(&dir);
     let out = dir.join("saved");
@@ -799,7 +795,7 @@ fn a_master_that_comes_back_gets_its_ufo_back() {
 
 /// Replace, the answer to a file changed on disk, is about the document's files and not about another UFO in the way.
 #[test]
-fn replacing_a_changed_file_stops_at_a_ufo_that_is_not_the_documents() {
+fn replacing_a_changed_file_leaves_a_ufo_that_is_not_the_documents() {
     let dir = temp("force-changed");
     let ds = dir.join("Duo.designspace");
     run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
@@ -813,10 +809,10 @@ fn replacing_a_changed_file_stops_at_a_ufo_that_is_not_the_documents() {
     let asked = s.query("file.questions", &json!({ "command": "file.save", "params": {} })).unwrap();
     let answer = asked["questions"][0]["answers"][0]["params"].clone();
     assert_eq!(answer["force"], "changed", "{asked}");
-    refused_for(&mut s, &dir, "file.save", answer.clone(), &black);
-    std::fs::remove_dir_all(&black).unwrap();
+    let foreign = tree(&black);
     run(&mut s, "file.save", answer);
-    assert!(std::fs::read_to_string(&regular).unwrap().contains("<glyph") && black.join("metainfo.plist").is_file());
+    assert!(std::fs::read_to_string(&regular).unwrap().contains("<glyph"));
+    assert!(tree(&black) == foreign && dir.join("Duo-Black.ufo/metainfo.plist").is_file());
 
     // The .designspace is gone, and one of its UFOs is not as the document left it.
     std::fs::remove_file(&ds).unwrap();
@@ -842,8 +838,7 @@ fn a_designspace_that_cannot_be_written_leaves_no_ufos() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A UFO a save failed before it got to is not the document's: when another program makes one there, only `true`
-/// replaces it.
+/// A UFO a save failed before it got to is not the document's: when another program makes one there, it stays.
 #[test]
 fn a_ufo_a_failed_save_did_not_get_to_is_not_the_documents() {
     let dir = temp("not-reached");
@@ -867,10 +862,9 @@ fn a_ufo_a_failed_save_did_not_get_to_is_not_the_documents() {
     assert!(!zed.exists());
 
     foreign_ufo(&zed);
-    refused_for(&mut s, &dir, "file.save", json!({ "force": "changed" }), &zed);
-    std::fs::remove_dir_all(&zed).unwrap();
+    let foreign = tree(&zed);
     run(&mut s, "file.save", json!({ "force": "changed" }));
-    assert!(zed.join("metainfo.plist").is_file());
+    assert!(tree(&zed) == foreign && dir.join("Duo-Zed.ufo/metainfo.plist").is_file());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
