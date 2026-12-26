@@ -431,6 +431,74 @@ fn with_settings() -> Font {
     f
 }
 
+/// A mapped family without a master at an end of its axis gives the font of a family that never had that master: the ends, the
+/// map, the outlines, advances, metrics, kerning, `STAT` and the alternate layers.
+#[test]
+fn a_font_without_an_end_master_is_that_of_a_family_without_it() {
+    use glyphcraft_model::plist::{Number, Value};
+    const MAP: &[(f64, f64)] = &[(200.0, 100.0), (350.0, 250.0), (400.0, 400.0), (700.0, 900.0)];
+    let family = |gone: &str, map: &[(f64, f64)], alternates: Option<glyphcraft_model::AxisRule>| {
+        let mut f = with_settings();
+        f.glyphs.remove("e");
+        let info = Arc::make_mut(&mut f.info);
+        info.params = glyphcraft_interp::params::set_axis_mappings(&info.params, "wght", map).unwrap();
+        for (m, ascender) in Arc::make_mut(&mut f.masters).iter_mut().zip([700, 720, 800]) {
+            m.params.0.push(Param::new("typoAscender", Value::Number(Number::int(ascender))));
+        }
+        for (master, value) in [("thin", -10.0), ("regular", -40.0), ("black", -90.0)] {
+            Arc::make_mut(&mut f.kerning).ltr.set(master, "a", "o", value);
+        }
+        if let Some(rule) = alternates {
+            let mut a = f.glyph_mut("a").unwrap();
+            for (master, w) in [("thin", 150.0), ("regular", 250.0), ("black", 350.0)] {
+                let mut alt = layer(master, 300.0, vec![rect(w)]);
+                alt.id = format!("{master}-alt");
+                alt.info.attrs.axis_rules = PerAxis::as_read(vec![rule]);
+                a.layers.push(alt);
+            }
+        }
+        let style = |name: &str, at: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() };
+        let mut setting = Instance { name: "Part".into(), kind: Some("variable".into()), ..Instance::default() };
+        setting.params.0.push(Param::new("Disable Masters", Value::String(gone.into())));
+        let styles = [style("Thin", 100.0), style("Light", 250.0), style("Regular", 400.0), style("Semi", 650.0), style("Black", 900.0)];
+        f.instances = Arc::new([setting].into_iter().chain(styles).collect());
+        f
+    };
+    let rule = |min: Option<f64>, max: Option<f64>| Some(glyphcraft_model::AxisRule { min, max });
+    type Styles<'a> = &'a [(&'a str, f32)];
+    // The master left out, the map up to the others, alternate layers past them, and what `fvar` has.
+    let cases: [(&str, &[(f64, f64)], _, [f64; 3], Styles); 2] = [
+        ("thin", &MAP[2..], rule(None, Some(200.0)), [400.0, 400.0, 700.0], &[("Regular", 400.0), ("Semi", 550.0), ("Black", 700.0)]),
+        ("black", &MAP[..3], rule(Some(800.0), None), [200.0, 200.0, 400.0], &[("Thin", 200.0), ("Light", 350.0), ("Regular", 400.0)]),
+    ];
+    for (gone, map, alternates, range, styles) in cases {
+        let v = build(&family(gone, MAP, alternates), Some(0));
+        let mut never = family(gone, map, None);
+        Arc::make_mut(&mut never.masters).retain(|m| m.id != gone);
+        for i in 0..never.glyphs.len() {
+            never.glyphs.get_mut_at(i).unwrap().layers.retain(|l| l.master != gone);
+        }
+        let never = build(&never, Some(0));
+
+        let font = FontRef::new(&v.compiled.bytes).unwrap();
+        let axis = font.fvar().unwrap().axes().unwrap()[0];
+        assert_eq!([axis.min_value(), axis.default_value(), axis.max_value()].map(|x| x.to_f64()), range, "without {gone}");
+        let named: Vec<(String, f32)> = font
+            .named_instances()
+            .iter()
+            .map(|i| (name_text(&v.compiled.bytes, i.subfamily_name_id()).unwrap(), i.user_coords().next().unwrap()))
+            .collect();
+        assert_eq!(named.iter().map(|(n, at)| (n.as_str(), *at)).collect::<Vec<_>>(), styles, "without {gone}");
+        assert_eq!(v.compiled.glyph_order, never.compiled.glyph_order, "without {gone}");
+        let other = FontRef::new(&never.compiled.bytes).unwrap();
+        for tag in [b"fvar", b"avar", b"glyf", b"gvar", b"hmtx", b"HVAR", b"MVAR", b"GPOS", b"GSUB", b"STAT"] {
+            let table = |f: &FontRef| f.table_data(Tag::new(tag)).map(|d| d.as_bytes().to_vec());
+            assert_eq!(table(&font), table(&other), "{} without {gone}", String::from_utf8_lossy(tag));
+        }
+        assert!([b"HVAR", b"MVAR", b"GPOS"].iter().all(|tag| font.table_data(Tag::new(tag)).is_some()), "without {gone}");
+    }
+}
+
 /// `mixed` is drawn as contours, so it gets a source where its component `b` has an intermediate
 /// layer: its own contour is there what the setting's masters give, not what a disabled one draws.
 #[test]

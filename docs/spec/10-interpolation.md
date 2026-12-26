@@ -155,7 +155,12 @@ Variable font settings:
   (`variableFontSetting.wholeFontParameters`).
 - `Disable Masters` (names, or ids, separated by comma + space) removes masters from that export; axes the
   remaining masters do not vary on disappear (`variableFontSetting.disableMasters`,
-  `axes.unusedAxesDropped`). A renamed master is renamed in the list.
+  `axes.unusedAxesDropped`). A renamed master is renamed in the list. Every axis ends at the outermost
+  master or virtual master that is left, with its Axis Mappings or a stated range too: at the user value
+  the map gives that place, the default staying where it is. Named instances, alternate layers and
+  cross-axis mappings past the end are left out. Where a virtual master holds the axis open past the
+  masters that are left, the export warns, with the master left out and the instances there; leaving out
+  the master the font names as its origin is refused.
 
 Turning instances back into sources:
 

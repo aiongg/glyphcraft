@@ -147,8 +147,8 @@ pub fn cross_axis_mappings(font: &Font, designspace: &Designspace, notes: &mut V
             "{dropped} {cross}",
             cross = glyphcraft_model::noun(
                 dropped,
-                "cross-axis mapping names an axis this variable font leaves out; avar is written without it",
-                "cross-axis mappings name an axis this variable font leaves out; avar is written without them"
+                "cross-axis mapping names an axis or a place this variable font leaves out; avar is written without it",
+                "cross-axis mappings name an axis or a place this variable font leaves out; avar is written without them"
             )
         ));
     }
@@ -168,8 +168,9 @@ fn normalized_side(font: &Font, designspace: &Designspace, filler: &Location, si
         let mut location = filler.clone();
         let Some(slot) = location.0.get_mut(k) else { return Ok(None) };
         *slot = v;
-        // A mapping at a value a narrowed axis no longer reaches is left out with the pinned ones.
-        if !designspace.admits(|i| (i == font_axis).then_some(v)) {
+        // A mapping at a value a narrowed axis no longer reaches is left out with the pinned ones: at the axis's end it would
+        // move another place of the design.
+        if !designspace.admits(|i| (i == font_axis).then_some(v)) || designspace.is_cut_off(font_axis, v) {
             return Err(());
         }
         let Some(n) = designspace.to_normalized(&location).ok().and_then(|n| n.0.get(k).copied()) else { return Ok(None) };
@@ -318,6 +319,39 @@ mod tests {
             info.params.set(glyphcraft_model::axes::ORIGIN, Value::String(Str::new(format!("m{k}"))));
         }
         f
+    }
+
+    /// A cross-axis mapping at a place past the masters that are left goes; at the new end of the axis it would move the last
+    /// master.
+    #[test]
+    fn a_cross_axis_mapping_past_the_masters_that_are_left_is_left_out() {
+        let mut f = font(&[20.0, 80.0, 200.0], Some(1), &[(200, 20), (400, 80), (700, 200)]);
+        let side = |v: i64| {
+            let mut d = Dict::new();
+            d.insert("wght", Value::Number(Number::int(v)));
+            Value::Dict(d)
+        };
+        let mapping = |from: i64, to: i64| {
+            let mut d = Dict::new();
+            d.insert("input", side(from));
+            d.insert("output", side(to));
+            Value::Dict(d)
+        };
+        let items = vec![mapping(20, 50), mapping(200, 140)];
+        let mut root = Dict::new();
+        root.insert("mappings", Value::Array(glyphcraft_model::plist::Array { items, ..Default::default() }));
+        Arc::make_mut(&mut f.info).user_data.0.insert(fc_keys::CROSS_AXIS_MAPPINGS, Value::Dict(root));
+        let mut setting = glyphcraft_model::Instance { name: "VF".into(), kind: Some("variable".into()), ..Default::default() };
+        setting.params.set(glyphcraft_interp::params::DISABLE_MASTERS, Value::String(Str::new("M0")));
+        f.instances = Arc::new(vec![setting]);
+        let read = |ds: &Designspace| {
+            let mut notes = Vec::new();
+            let list = cross_axis_mappings(&f, ds, &mut notes);
+            (list.into_iter().map(|m| (m.input, m.output)).collect::<Vec<_>>(), notes.len())
+        };
+        let upper = (vec![Some(1.0)], vec![Some(0.5)]);
+        assert_eq!(read(&Designspace::new(&f).unwrap()), (vec![(vec![Some(-1.0)], vec![Some(-0.5)]), upper.clone()], 0));
+        assert_eq!(read(&Designspace::for_setting(&f, 0).unwrap()), (vec![upper], 1));
     }
 
     /// As [`designspace`], with the axis range a designspace source states.
