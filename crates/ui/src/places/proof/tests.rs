@@ -8,10 +8,13 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use egui::{Event, Modifiers, PointerButton};
 use glyphcraft_engine::file_access::AutomationRoots;
+use glyphcraft_engine::interp::InterpOptions;
+use glyphcraft_engine::interp::instance::instance_font;
 use serde_json::json;
 
 use crate::app::APP;
 use crate::dialogs::print::{PageLayout, Paper, Style};
+use crate::places::shared::store::View;
 use crate::places::testing::{
     choose, chord, element, found, go, keep, kept, key, masters, pick_row, pinch, press, rect, said, sides, started, steps, swipe, typed_at_the_start,
 };
@@ -251,6 +254,49 @@ fn the_print_has_the_lines_and_columns_of_the_page() {
             assert!(off(|line| line.1).abs() < 0.3 && off(|line| line.2).abs() < 0.3, "{page}: {shown:?} {printed:?} at {point}");
         }
     }
+}
+
+/// A drawing that is left out of the interpolation is not in what is exported, so Proof has neither its outline nor its width,
+/// at its own weight and at those beside it. Edit has the drawing.
+#[test]
+fn a_drawing_that_is_left_out_is_not_in_proof() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    let leave = json!({"glyph": "n", "source": bold, "active": false});
+    t.ok("engine.execute", json!({"command": "glyph.setSourceActive", "params": leave}));
+    // Light alone is left, so the style between has its width as well.
+    let light = width_of_n(&t, 0);
+    let made = instance_font(t.app.session.font().unwrap(), 0, &InterpOptions::default()).unwrap();
+    assert_eq!(made.glyph("n").unwrap().layers[0].width, light);
+    assert_ne!(width_of_n(&t, 1), light);
+    for weight in [2, 1] {
+        go(&mut t, json!({"place": "proof", "weight": weight}));
+        write(&mut t, "no");
+        let mut second = None;
+        // The preview fonts of the drawings come one after the other.
+        for _ in 0..100 {
+            press(&mut t, "Print…");
+            second = t.app.printing.setup.placed.as_deref().unwrap()["sheets"][0]["lines"][0]["offsets"][1].as_f64();
+            t.ok("engine.execute", json!({"command": "file.print", "params": {"close": true}}));
+            t.frames(3);
+            if second == Some(light) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(second, Some(light), "{weight}");
+    }
+    let view = t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap();
+    let bold = view.at(2);
+    assert_eq!((bold.get("n").width, bold.finished().get("n").width), (width_of_n(&t, 1), light));
+    let right = |view: &View| view.get("n").bounds.unwrap().x1;
+    assert_eq!(right(&bold.finished()), right(&view.at(0)));
+}
+
+/// The width of n in the drawing of a master.
+fn width_of_n(t: &TestApp, master: usize) -> f64 {
+    let font = t.app.session.font().unwrap();
+    font.glyph("n").unwrap().layer(&font.masters[master].id).unwrap().width
 }
 
 /// Card Q1: a press on a page shows it. The glyph table has every glyph, and prints with the cells it has.

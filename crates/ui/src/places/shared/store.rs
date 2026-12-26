@@ -13,7 +13,7 @@
 //! range too, so that every place shows the form a font has there. [`View::own`] gives the drawing of the master, for
 //! what reads or sets its numbers.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -148,6 +148,10 @@ pub struct Store {
     /// Where the weights one holds stood at the last [`Store::renew`], one for each slot.
     held: RefCell<Vec<Vec<f64>>>,
     empty: RefCell<Option<Rc<Drawn>>>,
+    /// The letters of the finished font ([`View::finished`]), whose glyphs are others than those of the document.
+    finished: OnceCell<Rc<Store>>,
+    /// In that store the finished font; `None` in the store of a document.
+    of: RefCell<Option<Arc<Font>>>,
 }
 
 impl Kept {
@@ -222,8 +226,34 @@ impl Store {
     /// was asked for at the old value of an axis goes along on it, such as the letter at the ends of another axis.
     pub fn renew(&self, session: &mut Session, held: Vec<Vec<f64>>) {
         let asked = std::mem::take(&mut *self.asked.borrow_mut());
+        if let Some(finished) = self.finished.get() {
+            finished.renew(session, held.clone());
+        }
         self.go_along(session, &asked, held);
         self.earlier.replace(asked);
+    }
+
+    /// The document is now as `doc` has it. Goes before [`Store::renew`], which makes the letters of the finished font too.
+    pub fn read(&self, doc: &Rc<Doc>) {
+        let Some(finished) = self.finished.get() else { return };
+        // Nothing showed it in the last pass: whoever shows it next brings its font along.
+        if finished.asked.borrow().is_empty() {
+            return;
+        }
+        let there = doc.finished();
+        if Rc::ptr_eq(&there, doc) {
+            // Nothing is left out any more.
+            finished.asked.take();
+            finished.earlier.take();
+        } else {
+            finished.of.replace(Some(Arc::clone(&there.font)));
+        }
+    }
+
+    /// The font whose letters it keeps.
+    fn font(&self, session: &Session) -> Option<Arc<Font>> {
+        let own = self.of.borrow().clone();
+        own.or_else(|| session.doc().ok().map(|d| Arc::clone(&d.font)))
     }
 
     /// [`Store::renew`] for a held weight that moves in the middle of a pass: what is drawn after it finds its letters, and the
@@ -232,6 +262,9 @@ impl Store {
         // They are made here with the others, but what asked for them has been drawn without them. Two places can each move
         // their weight in one pass.
         let missed = self.missed.get() || !self.wishes.borrow().is_empty();
+        if let Some(finished) = self.finished.get() {
+            finished.follow(session, held.clone());
+        }
         let mut asked = self.asked.borrow().clone();
         asked.extend(self.earlier.borrow().iter().cloned());
         self.go_along(session, &asked, held);
@@ -245,7 +278,7 @@ impl Store {
         if asked.is_empty() {
             return;
         }
-        let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return };
+        let Some(font) = self.font(session) else { return };
         {
             let kept = self.kept.borrow();
             let mut wishes = self.wishes.borrow_mut();
@@ -266,17 +299,22 @@ impl Store {
                 }
             }
         }
-        self.fulfil(session);
+        self.make(session);
     }
 
     /// Makes the letters [`View::get`] could not answer. `true` when there were any: the pass is worth running again.
     pub fn fulfil(&self, session: &mut Session) -> bool {
+        let finished = self.finished.get().is_some_and(|finished| finished.make(session));
+        self.make(session) || finished
+    }
+
+    fn make(&self, session: &mut Session) -> bool {
         let missed = self.missed.take();
         let mut wishes = std::mem::take(&mut *self.wishes.borrow_mut());
         if wishes.is_empty() {
             return missed;
         }
-        let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return missed };
+        let Some(font) = self.font(session) else { return missed };
         wishes.sort_by(|a, b| {
             a.location
                 .partial_cmp(&b.location)
@@ -394,6 +432,18 @@ impl View {
     /// The same font at another weight.
     pub fn at(&self, weight: usize) -> View {
         View { weight, ..self.clone() }
+    }
+
+    /// The font as its styles come out, at the same weight ([`Doc::finished`]): for a proof, a preview or a sample. Without a
+    /// drawing that is left out of the interpolation it is this view. One draws and writes in the other one.
+    pub fn finished(&self) -> View {
+        let doc = self.doc.finished();
+        if Rc::ptr_eq(&doc, &self.doc) {
+            return self.clone();
+        }
+        let store = self.store.finished.get_or_init(Rc::default);
+        store.of.replace(Some(Arc::clone(&doc.font)));
+        View { doc, weight: self.weight, store: Rc::clone(store) }
     }
 
     /// The letter `name`; an empty one when the font has no such glyph.

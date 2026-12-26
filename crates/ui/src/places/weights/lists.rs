@@ -284,6 +284,7 @@ impl Lists {
             Tab::Styles => &listing.styles,
             Tab::Axes => &[],
         };
+        let finished = cx.view.finished();
         for (nth, listed) in rows.iter().enumerate() {
             if let Pick::Master(id) = &listed.pick
                 && let Some(Renaming { held, .. }) = self.renaming.as_mut().filter(|one| one.id == *id)
@@ -305,7 +306,9 @@ impl Lists {
                 continue;
             }
             let on = marked == Some(&listed.pick);
-            let drawn = letter.as_ref().map(|name| cx.view.shown_at(&listed.weight, name));
+            // A style shows what comes out of the font, a master its drawing.
+            let there = if matches!(listed.pick, Pick::Style(_)) { &finished } else { &cx.view };
+            let drawn = letter.as_ref().map(|name| there.shown_at(&listed.weight, name));
             let paint = |ui: &Ui, rect: Rect| {
                 let Some((drawn, instead)) = &drawn else { return };
                 let colour = if instead.is_some() { look.pale } else { look.ink };

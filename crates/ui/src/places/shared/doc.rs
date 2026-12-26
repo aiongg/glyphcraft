@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::finished;
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::spacing_state::SessionSpacingExt as _;
@@ -63,6 +64,8 @@ pub struct Doc {
     pub kerning: Option<Arc<KernIndex>>,
     pub facts: Facts,
     map: Rc<Charmap>,
+    /// What [`Doc::finished`] shows, worked out once for every row of this font; `None` in it where that is the font itself.
+    finished: Rc<OnceCell<Option<Arc<Font>>>>,
     /// The window that shows it, whose own font says which characters a name can be written with.
     pub window: OnceCell<egui::Context>,
 }
@@ -182,6 +185,7 @@ impl Doc {
             None => Shared::new(weights::of(&font, space.as_deref(), beside, None)),
         };
         let kerning = session.kern_index().ok();
+        let finished = old.filter(|o| Arc::ptr_eq(&o.font, &font)).map(|o| Rc::clone(&o.finished)).unwrap_or_default();
         let facts = Facts { weights: weights.len() > 1 || !scales.is_empty() };
         Some(Rc::new(Doc {
             id,
@@ -207,8 +211,22 @@ impl Doc {
             kerning,
             facts,
             map,
+            finished,
             window: OnceCell::new(),
         }))
+    }
+
+    /// The font as its styles come out: a drawing that is left out of the interpolation gives way to what the others make
+    /// there. Itself where nothing is left out. For what shows the finished font ([`super::store::View::finished`]), never for
+    /// what one draws in or writes.
+    pub(super) fn finished(self: &Rc<Doc>) -> Rc<Doc> {
+        match self.finished.get_or_init(|| finished::finished(&self.font)) {
+            Some(font) => {
+                let there = self.on(Shared::of(self), &self.beside, self.held.as_ref());
+                Rc::new(Doc { font: Arc::clone(font), finished: Rc::new(OnceCell::from(None)), ..there })
+            }
+            None => Rc::clone(self),
+        }
     }
 
     /// Whether the row of weights comes from the same masters, axes and styles as one of `font`.
@@ -263,6 +281,7 @@ impl Doc {
             order: Rc::clone(&self.order),
             kerning: self.kerning.clone(),
             map: Rc::clone(&self.map),
+            finished: Rc::clone(&self.finished),
             window: self.window.clone(),
         }
     }
@@ -324,6 +343,7 @@ impl Doc {
             order: Rc::default(),
             kerning: None,
             facts: Facts::default(),
+            finished: Rc::default(),
             window: OnceCell::new(),
         }
     }

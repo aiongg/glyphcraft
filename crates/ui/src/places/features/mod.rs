@@ -454,7 +454,7 @@ impl Place for FeaturesPlace {
         let paper = ui.max_rect();
         // Large letters leave the code half of the room.
         let top = Rect::from_min_max(paper.min, pos2(paper.right(), paper.center().y));
-        let end = kit::part(ui, top, "line", egui::Layout::top_down(egui::Align::Min), |ui| self.line(ui, &model, cx));
+        let end = kit::part(ui, top, "line", egui::Layout::top_down(egui::Align::Min), |ui| cx.finished(|cx| self.line(ui, &model, cx)));
         let below = end.min(top.bottom());
         ui.painter().hline(paper.x_range(), below.round() + 0.5, egui::Stroke::new(1.0, Look::of(ui).split));
         self.entry(ui, &model, Rect::from_min_max(pos2(paper.left(), below + 1.0), paper.max), cx);

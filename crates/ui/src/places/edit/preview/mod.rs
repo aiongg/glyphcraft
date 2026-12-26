@@ -386,10 +386,13 @@ impl Preview {
             self.page.take(of, text, &doc);
         }
         let units = f64::from(points) / cx.view.em();
-        self.page.lay(f64::from((room.width() - 2.0 * gap::S).max(1.0)) / units, cx);
-        if self.pixels {
-            self.fit.follow(self.page.turn, &self.page.laid, ui.ctx(), cx);
-        }
+        // The preview shows what comes out of the font, not a drawing that is left out of it.
+        cx.finished(|cx| {
+            self.page.lay(f64::from((room.width() - 2.0 * gap::S).max(1.0)) / units, cx);
+            if self.pixels {
+                self.fit.follow(self.page.turn, &self.page.laid, ui.ctx(), cx);
+            }
+        });
 
         // Pages are laid out at another size than they show.
         let zoom = f64::from(points / UNIT);
@@ -443,7 +446,7 @@ impl Preview {
     /// The picture of so many pixels that `shown` says.
     fn draw(&self, [wide, high]: [f32; 2], shown: Shown, look: &Look, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> Option<ColorImage> {
         let Shown { from, grid, points, blur, ink, paper } = shown;
-        canvas.layers.color.begin(look, cx);
+        cx.finished(|cx| canvas.layers.color.begin(look, cx));
         let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| cx.old_window().session.files_seen());
         let sheet = Sheet {
             laid: &self.page.laid,
@@ -458,12 +461,15 @@ impl Preview {
             blur: f64::from(blur * grid),
         };
         let black = self.page.black();
-        sheet.draw(|line, letter| {
+        let picture = sheet.draw(|line, letter| {
             let weight = line.view.weight().filter(|_| !black)?;
             let master = weight.drawn.as_deref()?;
             canvas.layers.color.art().letter(&letter.name, master, assets.as_ref());
             canvas.layers.color.letters(weight)?.art(&letter.name).cloned()
-        })
+        });
+        // The canvas shows the drawings.
+        canvas.layers.color.begin(look, cx);
+        picture
     }
 
     /// Puts the picture of what shows into `room`.
