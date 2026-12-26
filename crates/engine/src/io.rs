@@ -33,6 +33,7 @@ use crate::cmd::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY};
 use crate::{EngineError, Result};
 
 mod bitmap_font;
+pub(crate) mod new_ufos;
 pub(crate) mod ufo_strikes;
 pub use bitmap_font::UNITS_PER_EM as BITMAP_FONT_UNITS_PER_EM;
 
@@ -1323,6 +1324,14 @@ fn places(path: &Path) -> Vec<Place> {
     out
 }
 
+/// Whether `a` and `b` are one file, also where the disk takes upper and lower case for the same. Two hard links to one
+/// file are two: a save to one leaves the other as it is.
+pub(crate) fn one_file(a: &Path, b: &Path) -> bool {
+    let name = |path: &Path| path.file_name().map(|n| n.to_string_lossy().to_lowercase());
+    let folder = |path: &Path| path.parent().map(resolved);
+    resolved(a) == resolved(b) || (name(a) == name(b) && folder(a) == folder(b) && places(a).iter().any(|place| places(b).contains(place)))
+}
+
 /// The files of one UFO, by path relative to it.
 type UfoFiles = BTreeMap<String, Vec<u8>>;
 
@@ -1838,13 +1847,20 @@ pub fn export_ufo_paths(font: &Font, masters: &[String], destination: &Path) -> 
 }
 
 /// The UFO folders the file of `doc` consists of: the UFO it is, or those of its designspace, which
-/// are also the ones the file on disk names.
+/// are also the ones the file on disk names. Of recovered work whose file could not be read, only those it states: a name
+/// the writer would make may be that of another font's UFO.
 pub(crate) fn own_ufos(doc: &crate::DocState) -> Vec<PathBuf> {
     let Some(path) = &doc.path else { return Vec::new() };
     match doc.file_format() {
         SourceFormat::Ufo => vec![path.clone()],
         SourceFormat::Designspace => {
-            let mut ufos = designspace_ufos(path, &doc.saved, doc.written_ufos());
+            let mut ufos: Vec<PathBuf> = if doc.recovered && doc.stamp.is_none() {
+                let dir = path.parent().unwrap_or(Path::new("."));
+                let stated = doc.saved.masters.iter().filter_map(|m| glyphcraft_io_ufo::designspace::ufo_of(&doc.saved, m));
+                stated.map(|name| dir.join(name)).collect()
+            } else {
+                designspace_ufos(path, &doc.saved, doc.written_ufos())
+            };
             ufos.extend(named_ufos(path));
             ufos
         }

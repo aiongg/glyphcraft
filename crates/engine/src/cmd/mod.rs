@@ -89,7 +89,7 @@ mod features_rules;
 mod features_rules_edit;
 pub mod features_targets;
 mod file;
-mod file_picker;
+pub mod file_picker;
 pub mod file_questions;
 mod file_versions;
 mod files_store;
