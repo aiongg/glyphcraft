@@ -365,7 +365,7 @@ fn attached_kind(d: &Dict) -> Option<TtKind> {
 
 /// Whether a stored hint is a TrueType instruction of one of the five types, attached to its
 /// points (by its keys alone).
-pub(crate) fn is_tt(hint: &Hint) -> bool {
+pub fn is_tt(hint: &Hint) -> bool {
     hint.value.as_dict().and_then(attached_kind).is_some()
 }
 
