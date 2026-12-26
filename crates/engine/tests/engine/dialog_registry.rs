@@ -188,6 +188,8 @@ const NOT_DIALOGS: &[&str] = &[
     "interp/mod.rs",
     "interp/tests.rs",
     "late_text.rs",
+    // Whose the values in a form are, for all of them.
+    "lent.rs",
     "layers_tests.rs",
     "menu_questions_tests.rs",
     "mod.rs",
