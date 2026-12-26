@@ -43,7 +43,8 @@ fn glyph(name: &str, unicode: Option<char>, width: f64, anchors: &[(&str, f64, f
 }
 
 /// Two masters and an instance between them. Latin with groups, an exception, marks above and below, a composed letter
-/// and a ligature with two parts; an unkerned Cyrillic letter; a substitution, and positioning written in the code.
+/// and a ligature with two parts, whose suffix keeps it in liga where the code is automatic (a plain f_i goes to dlig); an
+/// unkerned Cyrillic letter; a substitution, and positioning written in the code.
 fn font() -> Font {
     let mut f = Font::new("Lines");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
@@ -70,7 +71,7 @@ fn font() -> Font {
         composed,
         glyph("f", Some('f'), 300.0, &[]),
         glyph("i", Some('i'), 240.0, &[]),
-        glyph("f_i", None, 520.0, &[("top_1", 150.0, 720.0), ("top_2", 400.0, 720.0)]),
+        glyph("f_i.liga", None, 520.0, &[("top_1", 150.0, 720.0), ("top_2", 400.0, 720.0)]),
         glyph("a.alt", None, 480.0, &[("top", 240.0, 500.0)]),
         glyph("acutecomb", Some('\u{301}'), 200.0, &[("_top", 100.0, 500.0), ("top", 100.0, 700.0)]),
         glyph("dotbelowcomb", Some('\u{323}'), 200.0, &[("_bottom", 100.0, 0.0)]),
@@ -85,7 +86,7 @@ fn font() -> Font {
     }
     let feature = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), ..Snippet::default() };
     Arc::make_mut(&mut f.features).features =
-        vec![feature("liga", "sub f i by f_i;"), feature("ss01", "sub a by a.alt;"), feature("cpsp", "pos O <5 0 10 0>;")];
+        vec![feature("liga", "sub f i by f_i.liga;"), feature("ss01", "sub a by a.alt;"), feature("cpsp", "pos O <5 0 10 0>;")];
     f
 }
 
@@ -96,7 +97,7 @@ fn texts() -> Vec<LineText> {
         text("a\u{301}\u{301} a\u{323}\u{301} \u{e1}\u{301} O\u{301}V"),
         text("fi\u{301} f\u{301}i"),
         text("ГВА ВГ"),
-        LineText::Glyphs(["f_i", "acutecomb", "a.alt", "acutecomb", "A", "V"].map(String::from).to_vec()),
+        LineText::Glyphs(["f_i.liga", "acutecomb", "a.alt", "acutecomb", "A", "V"].map(String::from).to_vec()),
     ]
 }
 
@@ -181,7 +182,7 @@ const EDITS: &[Edit] = &[
     ("an anchor of a letter and of what is composed of it", false, |f| move_anchor(f, "a", "top", (13.0, 40.0))),
     ("an anchor of a mark", false, |f| move_anchor(f, "acutecomb", "_top", (-7.0, 15.0))),
     ("the anchor a mark offers a mark", false, |f| move_anchor(f, "acutecomb", "top", (3.0, 60.0))),
-    ("an anchor of a ligature's second part", false, |f| move_anchor(f, "f_i", "top_2", (20.0, -30.0))),
+    ("an anchor of a ligature's second part", false, |f| move_anchor(f, "f_i.liga", "top_2", (20.0, -30.0))),
     ("a component's place", false, |f| {
         layer(&mut f.glyphs.get_mut("aacute").unwrap(), "thin").shapes[1] = Shape::Component(Component::new("acutecomb", 170.0, 44.0));
     }),
@@ -204,7 +205,7 @@ const EDITS: &[Edit] = &[
             l.anchors.push(Anchor::new("bottom", 350.0, 0.0));
         }
     }),
-    ("a changed feature", true, |f| Arc::make_mut(&mut f.features).features[0].code = "sub a a by f_i; sub A V by O;".into()),
+    ("a changed feature", true, |f| Arc::make_mut(&mut f.features).features[0].code = "sub a a by f_i.liga; sub A V by O;".into()),
 ];
 
 /// The live line is the full build's after each edit, after a second one on top, and after undoing both.
@@ -250,7 +251,7 @@ fn a_line_follows_the_automatic_code_an_export_writes() {
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
     check(&mut s, "as opened");
-    assert_eq!(names(&mut s, "fi"), ["f_i"]);
+    assert_eq!(names(&mut s, "fi"), ["f_i.liga"]);
     let opened = builds(&s);
     for (what, _, edit) in
         EDITS.iter().filter(|(what, ..)| ["an outline", "a kerning value of groups", "a new pair in a kerned script"].contains(what))
@@ -358,7 +359,7 @@ fn until_the_next_build_a_line_stands_as_the_last_one_shaped_it() {
     }
     s.edit("a new letter, a wider one and one less", |f| {
         f.glyphs.push(glyph("T", Some('T'), 500.0, &[]));
-        for l in &mut f.glyphs.get_mut("f_i").unwrap().layers {
+        for l in &mut f.glyphs.get_mut("f_i.liga").unwrap().layers {
             l.width += 40.0;
         }
         f.glyphs.get_mut("W").unwrap().name = "W.new".into();
@@ -404,7 +405,7 @@ fn a_place_with_forms_of_its_own_is_built() {
 fn a_build_with_included_files_is_kept_until_one_changes() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-text-lines-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("more.fea"), "sub f i by f_i; # (a note)\n").unwrap();
+    std::fs::write(dir.join("more.fea"), "sub f i by f_i.liga; # (a note)\n").unwrap();
     let mut f = font();
     Arc::make_mut(&mut f.features).features[0].code = "include(more.fea);".into();
     let mut s = Session::new();
@@ -420,7 +421,7 @@ fn a_build_with_included_files_is_kept_until_one_changes() {
     widen(&mut s);
     check(&mut s, "included and a side");
     assert_eq!(builds(&s), 1);
-    std::fs::write(dir.join("more.fea"), "sub f i by f_i; sub A V by O;\n").unwrap();
+    std::fs::write(dir.join("more.fea"), "sub f i by f_i.liga; sub A V by O;\n").unwrap();
     // What another program writes counts from the next look at the disk on.
     s.look_again();
     widen(&mut s);
