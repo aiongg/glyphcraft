@@ -13,6 +13,9 @@
 //! - An axis on which the used sources all stand at the origin's place gets none: a static style does not change along it
 //!   either.
 //!
+//! This holds where the used sources stand on a grid. With a source off the grid of two or more axes the two kinds of font can
+//! differ between the drawings, since the extrapolating model divides the space in another way.
+//!
 //! Every other left-out master layer keeps its mark and shows the interpolation there, for what uses the glyph at that
 //! master: a decomposed component, the mark positions.
 //!
@@ -43,8 +46,6 @@ struct End {
     /// The last place used on the way to the end.
     last: f64,
     end: f64,
-    /// The end is the upper one in normalized coordinates.
-    upper: bool,
 }
 
 fn near(a: f64, b: f64) -> bool {
@@ -76,7 +77,7 @@ fn unreached_ends(designspace: &Designspace, used: &[Source], out: &[&Source]) -
             let master = out.iter().filter(|s| s.is_master).map(|s| on(s)).fold(last, farthest);
             let end = if near(master, span_end) { master } else { farthest(span_end, master) };
             if side * (end - last) > SAME_PLACE {
-                ends.push(End { axis, origin, last, end, upper: side * info.sign() > 0.0 });
+                ends.push(End { axis, origin, last, end });
             }
         }
     }
@@ -187,6 +188,10 @@ impl Redrawn<'_> {
     fn add(&mut self, mut layer: Layer, place: &Location, master: &str) -> Option<String> {
         let there = self.designspace.masters().iter().find(|m| same_place(&m.location, place)).map(|m| m.id.clone());
         layer.master = there.clone().unwrap_or_else(|| master.to_string());
+        // A master layer can be a color or smart layer and a source at once; any other layer with these is no source.
+        let attrs = &mut layer.info.attrs;
+        (attrs.color_palette, attrs.full_color, attrs.svg, attrs.sbix_size) = (None, false, false, None);
+        attrs.smart_poles.clear();
         if there.is_none() {
             let of_axis = |i: usize| self.designspace.axes().iter().position(|a| a.font_axis == i).and_then(|k| place.0.get(k)).copied();
             layer.info.attrs.coordinates = self.font.axes.at((0..self.font.axes.len()).map(of_axis));
@@ -202,15 +207,23 @@ impl Redrawn<'_> {
         there
     }
 
-    /// Has the used sources that stand last before an upper end of `ends` lead straight on to the drawing there: a curve is
-    /// kept by the lower layer of a span, and a static style goes straight on past the last one.
+    /// Takes the curves on the axes of `ends` off the used sources that no other used one follows there with the same values
+    /// on the other axes: the lower layer of a span keeps its curve, and a static style goes straight on past the last one.
     fn lead_straight(&mut self, used: &[Source], ends: &[End], of_set: bool) {
-        for end in ends.iter().filter(|e| e.upper) {
-            let Some(tag) = self.designspace.axes().get(end.axis).map(|a| a.tag.as_str()) else { continue };
-            for source in used.iter().filter(|s| s.location.0.get(end.axis).is_some_and(|v| near(*v, end.last))) {
-                let own = |l: &&mut Layer| l.id == source.layer_id && has_range(l) == of_set;
+        for end in ends {
+            let Some(info) = self.designspace.axes().get(end.axis) else { continue };
+            let follows = |a: &Source, b: &Source| {
+                a.location.0.iter().zip(&b.location.0).enumerate().all(
+                    |(i, (a, b))| {
+                        if i == end.axis { info.sign() * (b - a) > SAME_PLACE } else { near(*a, *b) }
+                    },
+                )
+            };
+            for source in used.iter().filter(|s| !used.iter().any(|other| follows(s, other))) {
+                // A main source that stands in for the set keeps the curves it has as one.
+                let own = |l: &&mut Layer| l.id == source.layer_id && (!of_set || has_range(l));
                 if let Some(layer) = self.glyph.layers.iter_mut().find(own) {
-                    straighten(layer, Some(tag));
+                    straighten(layer, Some(&info.tag));
                 }
             }
         }
@@ -302,7 +315,7 @@ pub(crate) fn redrawn(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
-    use glyphcraft_model::{Anchor, Instance, PerAxis};
+    use glyphcraft_model::{Anchor, HoiAxis, HoiCurve, Instance, NodeInfo, PerAxis};
 
     use super::*;
     use crate::sources::tests::{font_with, glyph, layer, master, rect};
@@ -342,6 +355,32 @@ mod tests {
         };
         assert_eq!(state("black"), (500.0, 50.0, false));
         assert_eq!(state("mid"), (325.0, 132.5, true));
+    }
+
+    /// Mid Wide has no used drawing after it in its row, though Bold stands further on in another one.
+    #[test]
+    fn a_curve_that_led_nowhere_does_not_lead_to_an_added_drawing() {
+        let curved = |id: &str| {
+            let mut l = layer(id, id, vec![rect(100.0)]);
+            let Some(Shape::Path(p)) = l.shapes.first_mut() else { panic!("no path") };
+            let curve = HoiAxis { axis: "wght".into(), curve: HoiCurve::Point { x: 1.0, y: 1.0 } };
+            p.nodes[0].info = Rare::new(NodeInfo { hoi: Hoi(vec![curve]), ..NodeInfo::default() });
+            l.info.attrs.full_color = true;
+            l
+        };
+        let places =
+            [("light", [0.0, 0.0]), ("bold", [600.0, 0.0]), ("black", [1000.0, 0.0]), ("light wide", [0.0, 100.0]), ("mid wide", [300.0, 100.0])];
+        let masters = places.iter().map(|(id, at)| master(id, id, at)).collect();
+        let layers = places.iter().map(|(id, _)| if *id == "black" { out(curved(id)) } else { curved(id) }).collect();
+        let font = font_with(&[("Weight", "wght"), ("Width", "wdth")], masters, Vec::new(), vec![glyph("g", layers)]);
+        let g = redrawn_glyph(&font).unwrap();
+        let bent = |id: &str| crate::hoi::has_curves(g.layer(id).unwrap());
+        assert_eq!(places.map(|(id, _)| bent(id)), [true, false, false, true, false]);
+        // The added drawings of a color glyph are sources too: Bold Wide and Black Wide.
+        let mut plain = font.clone();
+        plain.glyphs = glyphcraft_model::GlyphTable::from_glyphs(vec![std::sync::Arc::new(g)]);
+        let sources = GlyphSources::of(&plain, &Designspace::new(&plain).unwrap(), "g").unwrap();
+        assert_eq!(sources.main.iter().filter(|s| !s.is_master).count(), 2);
     }
 
     /// The number of places doubles with each axis a source moves on: it is counted while they are made.
