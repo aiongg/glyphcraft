@@ -569,9 +569,9 @@ fn write_document(
     let doc = s.doc()?;
     // A save under another name leaves every file of the font it is a copy of as it is.
     let elsewhere = doc.path.as_deref() != Some(path.as_path());
-    let original = if elsewhere { io::own_ufos(doc) } else { Vec::new() };
+    let copied_from = CopiedFrom::on_save(doc, &path);
     // Where writing is not allowed the save says that alone.
-    if original.iter().any(|ufo| io::one_file(ufo, &path)) && super::file_io::check_write(&path).is_ok() {
+    if elsewhere && copied_from.files().iter().any(|ufo| io::one_file(ufo, &path)) && super::file_io::check_write(&path).is_ok() {
         return Err(p.bad(format!("{} is a part of the font this is a copy of: give another name", path.display())));
     }
     let newer = doc.ext::<crate::NewerFile>().copied();
@@ -629,7 +629,6 @@ fn write_document(
             crate::assets::rebase_disk_images(font, doc.path.as_deref(), &path);
         }
     }
-    let copied_from = CopiedFrom::on_save(doc, &path);
     let mut new_ufos = (format == io::SaveFormat::Designspace).then(|| {
         if elsewhere {
             io::new_ufos::NewUfos::of_copy(&path, &copied_from.files())

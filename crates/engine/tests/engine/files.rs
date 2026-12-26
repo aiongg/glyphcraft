@@ -838,8 +838,7 @@ fn a_designspace_that_cannot_be_written_leaves_no_ufos() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A UFO a save failed before it got to is not the document's: when another program makes one there, only `true`
-/// replaces it.
+/// A UFO a save failed before it got to is not the document's: when another program makes one there, it stays.
 #[test]
 fn a_ufo_a_failed_save_did_not_get_to_is_not_the_documents() {
     let dir = temp("not-reached");
@@ -863,10 +862,9 @@ fn a_ufo_a_failed_save_did_not_get_to_is_not_the_documents() {
     assert!(!zed.exists());
 
     foreign_ufo(&zed);
-    refused_for(&mut s, &dir, "file.save", json!({ "force": "changed" }), &zed);
-    std::fs::remove_dir_all(&zed).unwrap();
+    let foreign = tree(&zed);
     run(&mut s, "file.save", json!({ "force": "changed" }));
-    assert!(zed.join("metainfo.plist").is_file());
+    assert!(tree(&zed) == foreign && dir.join("Duo-Zed.ufo/metainfo.plist").is_file());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
