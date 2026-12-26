@@ -2302,11 +2302,11 @@ fn the_bar_ends_with_the_same_buttons_for_every_tool() {
 fn snap_to_grid_is_a_setting_of_the_window() {
     let mut t = edit_of(with_text("n", 400.0));
     t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"gridSpacing": 50}}));
-    go(&mut t, json!({"place": "edit", "tool": "rectangle"}));
+    go(&mut t, json!({"place": "edit", "tool": "shapes"}));
     enter(&mut t, "Corner radius", "50");
     press(&mut t, "Snap to Outlines");
     let drawn = |t: &mut TestApp| {
-        let (from, to) = (on_screen(t, 33.0, 720.0), on_screen(t, 377.0, 963.0));
+        let (from, to) = (on_screen(t, 133.0, 120.0), on_screen(t, 277.0, 363.0));
         drag(t, egui::PointerButton::Primary, from, to);
         let font = t.app.session.font().unwrap();
         let Some(Shape::Path(path)) = font.glyph("n").unwrap().layers[0].shapes.last() else { panic!("no path") };
