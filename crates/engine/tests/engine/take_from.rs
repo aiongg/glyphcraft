@@ -8,10 +8,11 @@ use std::path::{Path as FilePath, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_engine::model::corner::CornerHint;
+use glyphcraft_engine::model::plist::{Dict, Str, Value as Plist};
 use glyphcraft_engine::model::smart::component_shapes;
 use glyphcraft_engine::model::{
     Alignment, Anchor, Axis, AxisRule, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphInfo, GlyphInfoBox, GlyphTable, Hoi, HoiAxis,
-    HoiCurve, KernGroups, Kerning, Layer, LayerAttrs, LayerInfo, LayerInfoBox, Master, PaletteEntry, PartProperty, Path, Shape, SmartPole,
+    HoiCurve, KernGroups, Kerning, Layer, LayerAttrs, LayerInfo, LayerInfoBox, Master, PaletteEntry, Param, PartProperty, Path, Shape, SmartPole,
     SmartValue,
 };
 use glyphcraft_engine::other_font::{Matched, What};
@@ -584,6 +585,49 @@ fn a_corner_comes_along_with_the_glyph_it_stands_on() {
     let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["z"]}));
     assert_eq!(reply["parts"], json!(["_corner.foot"]));
     assert_eq!(layer(&s, "_corner.foot", "bold").shapes, vec![Shape::Path(Path::rect(0.0, 0.0, 50.0, 100.0))]);
+}
+
+/// One font has optical sizes and calls its weights 20 and 80 inside; people see 400 and 700 in both.
+#[test]
+fn an_added_glyph_gets_the_drawing_of_the_weight_people_see() {
+    let bar = |masters: &[(&str, &str, f64)]| glyph_of("q", masters.iter().map(|(id, _, at)| layer_of(id, id, *at, LayerAttrs::default())).collect());
+    let plain = [("b", "Bold", 700.0), ("r", "Regular", 400.0)];
+    let sized = [("s", "6pt Regular", 6.0, 20.0), ("l", "72pt Regular", 72.0, 20.0), ("k", "72pt Bold", 72.0, 80.0)];
+    let with_sizes = |glyphs: Vec<Glyph>| {
+        let mut f = other(&[], glyphs);
+        let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
+        f.axes = vec![axis("Optical Size", "opsz"), axis("Weight", "wght")].into();
+        let master = |&(id, name, size, at): &(&str, &str, f64, f64)| Master {
+            id: id.into(),
+            name: name.into(),
+            location: f.axes.at([size, at]),
+            ..Master::default()
+        };
+        f.masters = Arc::new(sized.iter().map(master).collect());
+        let (mut points, mut maps) = (Dict::new(), Dict::new());
+        for (seen, inner) in [("400", "20"), ("700", "80")] {
+            points.insert(seen, Plist::String(Str::new(inner)));
+        }
+        maps.insert("wght", Plist::Dict(points));
+        Arc::make_mut(&mut f.info).params.0.push(Param::new("Axis Mappings", Plist::Dict(maps)));
+        f
+    };
+    let wide = |s: &Session, id: &str| {
+        let Shape::Path(path) = &s.font().unwrap().glyph("q").unwrap().layer(id).unwrap().shapes[0] else { panic!("no path") };
+        path.nodes.iter().map(|n| n.x).fold(0.0, f64::max)
+    };
+
+    let (mut s, there) = beside(other(&plain, vec![bar(&plain)]), with_sizes(Vec::new()));
+    run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["q"]}));
+    assert_eq!(["s", "l", "k"].map(|id| wide(&s, id)), [400.0, 400.0, 700.0]);
+
+    let own = [("s", "", 1.0), ("l", "", 2.0), ("k", "", 3.0)];
+    let (sizes, narrow) = (with_sizes(vec![bar(&own)]), other(&plain, Vec::new()));
+    let matched = Matched::of(&narrow, &sizes);
+    assert_eq!((matched.goes_with("b"), matched.goes_with("r")), (Some("k"), None), "two there are Regular");
+    let (mut s, there) = beside(sizes, narrow);
+    run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["q"]}));
+    assert_eq!(wide(&s, "b"), 3.0);
 }
 
 #[test]

@@ -64,6 +64,7 @@ pub mod live_lines;
 pub(crate) mod locks;
 pub mod log;
 pub mod macros;
+pub mod masters_together;
 pub mod menu_layout;
 pub mod menu_tables;
 mod module_input;

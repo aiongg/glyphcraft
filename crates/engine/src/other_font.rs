@@ -33,6 +33,7 @@ use crate::cmd::layers::{MAX_LAYERS, new_layer_id};
 use crate::cmd::merged_layers::{drop_tags, leave_out_crowded, say_on, tags_left};
 use crate::interp_cache::parts_of;
 use crate::io::Stamp;
+use crate::masters_together::{Stands, masters_for, masters_in_common};
 use crate::stated_placement::{Copies, ROUNDING};
 use crate::{EngineError, Result, Session, image_carry};
 
@@ -151,54 +152,6 @@ impl What {
     }
 }
 
-/// The drawings both fonts have, in the order of the font: by place and name, by a single name, by place, by name; a drawing alone goes
-/// with a single one, and with nothing in common the ones both fonts start from do. The id here, the id there.
-pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
-    let found = masters_in_common(now, then, false);
-    if found.is_empty()
-        && let (Ok(a), Ok(b)) = (now.default_master(), then.default_master())
-    {
-        return vec![(a.id.clone(), b.id.clone())];
-    }
-    found
-}
-
-/// The masters both fonts have, each once, in the order of `now`: by place and name, by a name each font has once, by place, by
-/// name: two fonts need not measure their places alike. The id here, the id there. An id says something only when both are one document, where it comes first: fonts that have nothing to do with each
-/// other all begin at `m01`.
-pub(crate) fn masters_in_common(now: &Font, then: &Font, one_document: bool) -> Vec<(String, String)> {
-    let axes_alike = !now.axes.is_empty() && now.axes.len() == then.axes.len() && now.axes.iter().zip(then.axes.iter()).all(|(a, b)| a.tag == b.tag);
-    let place = |a: &Master, b: &Master| {
-        axes_alike && (0..now.axes.len()).all(|i| (a.location.design(&now.axes, i) - b.location.design(&then.axes, i)).abs() < EXACT)
-    };
-    let name = |a: &Master, b: &Master| now.master_name(a).eq_ignore_ascii_case(then.master_name(b));
-    let mut used: HashSet<&str> = HashSet::new();
-    let mut found: HashMap<&str, &str> = HashMap::new();
-    let once = |a: &Master, b: &Master| {
-        name(a, b) && now.masters.iter().filter(|x| name(x, b)).count() == 1 && then.masters.iter().filter(|x| name(a, x)).count() == 1
-    };
-    for pass in usize::from(!one_document)..5 {
-        for a in now.masters.iter() {
-            if found.contains_key(a.id.as_str()) {
-                continue;
-            }
-            let fits = |b: &Master| match pass {
-                0 => a.id == b.id,
-                1 => place(a, b) && name(a, b),
-                2 => once(a, b),
-                3 => place(a, b),
-                _ => name(a, b),
-            };
-            let b = then.masters.iter().find(|b| !used.contains(b.id.as_str()) && fits(b));
-            if let Some(b) = b {
-                used.insert(b.id.as_str());
-                found.insert(a.id.as_str(), b.id.as_str());
-            }
-        }
-    }
-    now.masters.iter().filter_map(|a| found.get(a.id.as_str()).map(|b| (a.id.clone(), (*b).to_string()))).collect()
-}
-
 /// The names of the parts of `glyph`, in any drawing: its components, and the corners, caps, segments and brushes on its outlines.
 pub fn parts(glyph: &Glyph) -> impl Iterator<Item = &str> {
     glyph.layers.iter().filter(|l| l.is_master_layer()).flat_map(parts_of)
@@ -229,8 +182,11 @@ struct Besides<'g> {
 pub struct Matched<'f> {
     pub now: &'f Font,
     pub then: &'f Font,
-    /// The drawings both have ([`masters`]).
+    /// The drawings both have ([`crate::masters_together`]), in the order of the font: the id here, the id there. With nothing in common the
+    /// first one here that one there fits, else the ones both fonts start from.
     pub masters: Vec<(String, String)>,
+    /// For each master of the font the one there that it goes with ([`masters_for`]).
+    goes_with: Vec<Option<String>>,
     /// The letters both have: here and there.
     pub both: Vec<(&'f Arc<Glyph>, &'f Arc<Glyph>)>,
     pub new: Vec<&'f Arc<Glyph>>,
@@ -252,10 +208,18 @@ impl<'f> Matched<'f> {
     pub fn of(now: &'f Font, then: &'f Font) -> Matched<'f> {
         let compiled = |f: &Font| f.source.format == SourceFormat::Binary;
         let loose = compiled(now) != compiled(then);
-        let masters = masters(now, then);
+        let (here, there) = (Stands::of(now), Stands::of(then));
+        let mut masters = masters_in_common(&here, &there, false);
+        let goes_with = masters_for(&here, &there, &masters);
+        if masters.is_empty() {
+            let fits = now.masters.iter().zip(&goes_with).find_map(|(a, b)| Some((a.id.clone(), b.clone()?)));
+            let start = || Some((now.default_master().ok()?.id.clone(), then.default_master().ok()?.id.clone()));
+            masters.extend(fits.or_else(start));
+        }
         let mut out = Matched {
             now,
             then,
+            goes_with,
             axes: axes_together(now, then, &masters),
             drawn_from: OnceLock::new(),
             masters,
@@ -290,6 +254,13 @@ impl<'f> Matched<'f> {
         }
         out.gone = then.glyphs.iter().filter(|g| now.glyph(&g.name).is_none() && !taken.contains(g.name.as_str())).collect();
         out
+    }
+
+    /// The master there whose drawings the master `here` gets with a letter the font lacks; `None` when it goes with none, and gets those
+    /// of the master that font starts from.
+    pub fn goes_with(&self, here: &str) -> Option<&str> {
+        let nth = self.now.masters.iter().position(|master| master.id == here)?;
+        self.goes_with.get(nth)?.as_deref()
     }
 
     /// What the font calls the letter the other one calls `there`.
@@ -586,13 +557,14 @@ impl Matched<'_> {
         glyph.layers.iter().filter(comes).flat_map(parts_of).collect()
     }
 
-    /// The master there whose drawing of `old`, a letter the font lacks, the master `here` gets, and whether the two go together. One that
-    /// goes with none, or with one that has no drawing of it, gets the drawing of the master that font starts from, else the first one there
-    /// is.
+    /// The master there whose drawing of `old`, a letter the font lacks, the master `here` gets, and whether the two are a pair of their own
+    /// ([`Matched::masters`]). A master there can serve further ones that it fits. One that goes with none, or with one that has no drawing
+    /// of it, gets the drawing of the master that font starts from, else the first one there is.
     fn source<'g>(&self, old: &'g Glyph, here: &str) -> Option<(&'g str, bool)> {
         let of = |id: &str| old.layer(id).map(|layer| layer.id.as_str());
         let own = self.masters.iter().find(|(a, _)| a == here).and_then(|(_, there)| of(there));
-        own.map(|id| (id, true)).or_else(|| self.then.masters.iter().find_map(|master| of(&master.id)).map(|id| (id, false)))
+        let fits = || self.goes_with(here).and_then(of).map(|id| (id, false));
+        own.map(|id| (id, true)).or_else(fits).or_else(|| self.then.masters.iter().find_map(|master| of(&master.id)).map(|id| (id, false)))
     }
 
     /// The layers beside the drawings of `old`, a letter the font lacks, that come with it from a font that is no other state of this one.

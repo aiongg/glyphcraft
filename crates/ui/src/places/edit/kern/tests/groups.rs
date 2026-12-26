@@ -10,7 +10,7 @@ use glyphcraft_spacing::LINK_WITH_FIRST_MASTER;
 use serde_json::json;
 
 use super::{group_of, kern, run, started, turned};
-use crate::places::testing::{chord, drag, enter, font, found, hover, key, press, said, steps, type_into, written};
+use crate::places::testing::{chord, drag, enter, font, found, hover, key, pick_row, press, said, steps, type_into, written};
 use crate::testing::TestApp;
 
 /// n and h share their right side, and H has a group of its own; both groups are kerned with o. The tab shows the right
@@ -485,4 +485,32 @@ fn groups_and_pairs_are_copied_while_a_linked_weight_shows() {
     press(&mut t, "Copy pairs too");
     answer(&mut t, "Copy");
     assert_eq!((group_of(&t, "n").as_deref(), kern(&t, "n", "o", 0)), (Some("n"), Some(-50.0)));
+}
+
+/// Two weights of the other font stand where this one does, and neither has its name: one is picked before the pairs come.
+#[test]
+fn a_master_is_picked_where_several_go_with_the_one_that_shows() {
+    let mut t = started(font(), "n", "o");
+    let mut other = font().font().unwrap().clone();
+    let place = other.masters[0].location.clone();
+    for (master, name) in Arc::make_mut(&mut other.masters).iter_mut().zip(["Low", "High"]) {
+        (master.name, master.location) = (name.into(), place.clone());
+    }
+    let first = other.masters[0].id.clone();
+    Arc::make_mut(&mut other.kerning).ltr.set(&first, "n", "o", -50.0);
+    t.app.session.add_document(other, None).unwrap();
+    run(&mut t, "document.activate", json!({"index": 0}));
+    key(&mut t, "G", json!({}));
+    let dots = called(&mut t, "Panel Menu").into_iter().min_by(|a, b| a.left().total_cmp(&b.left())).unwrap();
+    click(&mut t, dots);
+    press(&mut t, "Copy Groups from Font…");
+    t.frames(4);
+    assert!(!reads(&t, "Choose a master"), "the groups come from the whole font");
+    press(&mut t, "Copy pairs too");
+    assert!(reads(&t, "Choose a master"));
+    answer(&mut t, "Master");
+    pick_row(&mut t, "Low");
+    assert!(!reads(&t, "Choose a master"));
+    answer(&mut t, "Copy");
+    assert_eq!(kern(&t, "n", "o", 0), Some(-50.0));
 }

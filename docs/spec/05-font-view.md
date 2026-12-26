@@ -202,7 +202,7 @@ is. `glyph.setLigatureFeature` moves one to another feature and `glyph.ligature`
 
 - Name clash on paste: the incoming glyph is renamed with the first free `.001`, `.002`, … suffix.
 - Each layer goes to the master at the same place on the same axes with the same name, else to the one of a name each
-  font has once, else to the one at the same place, else to the one of the same name.
+  font has once, else to the one at the same place where only one stands there. A place is in the numbers people see.
   Ids decide only in the document the glyphs were copied in, since every new font begins at `m01`.
   Where the fonts have no master in common, their masters go together by their order (ours).
 - Glyphs copied in a font of other units per em are scaled to the target's, in Paste Special and

@@ -7,6 +7,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_engine::cmd::groups_from;
+use glyphcraft_engine::masters_together::master_for;
 use glyphcraft_model::link::metrics_source;
 use glyphcraft_model::{Font, SourceFormat};
 use serde_json::{Map, Value, json};
@@ -30,6 +31,8 @@ craft::ui::words! {
         no_pairs: "glyphcraftCopyGroups.noPairs" = "Not from a .glyphs file";
         /// The master of the other font the pairs come from.
         master: "glyphcraftCopyGroups.master" = "Master";
+        /// Beside the buttons while no master there goes with the one that shows, and none was picked.
+        pick: "glyphcraftCopyGroups.pick" = "Choose a master";
         no_font: "glyphcraftCopyGroups.noFont" = "No other open font";
         copy: "glyphcraftCopyGroups.copy" = "Copy";
         change: count "glyphcraftCopyGroups.change" = "{n} glyph changes" | "{n} glyphs change";
@@ -88,21 +91,28 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Copying>, cx: &mut PlaceCx<'_>, w
     let glyphs_file = from.is_some_and(|(.., font)| matches!(font.source.format, SourceFormat::Glyphs | SourceFormat::GlyphsPackage));
     let pairs = state.pairs && !glyphs_file;
     let changes = from.map_or(0, |(.., font)| state.count(&into, font));
-    let off = from.is_none() || (changes == 0 && !pairs);
     // The engine writes into no master that takes its kerning from another one: what is meant is that other one. It takes
     // the groups with any master, so the first one is as good when none shows.
     let shown = cx.view.weight().and_then(|weight| weight.nearest().map(str::to_string));
     let shown = shown.or_else(|| into.masters.first().map(|master| master.id.clone()));
     let target = shown.and_then(|id| metrics_source(&into, &id));
-    // The masters with pairs of their own, and the one the pairs come from: the picked one, else that of the same name.
+    // The masters with pairs of their own, and the one the pairs come from: the picked one, else the one that goes with the master here.
     let theirs: Vec<(String, String)> = from.map_or_else(Vec::new, |(.., font)| {
         let own = font.masters.iter().filter(|master| metrics_source(font, &master.id).is_some_and(|source| source.id == master.id));
         own.map(|master| (master.id.clone(), master.name.clone())).collect()
     });
     let picked = theirs.iter().find(|(id, _)| Some(id) == state.master.as_ref());
-    let same = || theirs.iter().find(|(_, name)| target.is_some_and(|target| target.name == *name));
-    let source = picked.or_else(same).or_else(|| theirs.first()).map(|(id, _)| id.clone());
+    let fits = || {
+        let (.., font) = from.filter(|_| pairs)?;
+        let there = metrics_source(font, &master_for(&into, font, &target?.id)?)?;
+        theirs.iter().find(|(id, _)| *id == there.id)
+    };
+    let alone = || theirs.first().filter(|_| theirs.len() == 1);
+    let source = picked.or_else(fits).or_else(alone).map(|(id, _)| id.clone());
+    let unpicked = pairs && source.is_none() && !theirs.is_empty();
+    let off = from.is_none() || unpicked || (changes == 0 && !pairs);
     let beside = match from {
+        Some(_) if unpicked => own.pick.as_str().to_string(),
         Some(_) => counted(&cx.app.tongue, &own.change, changes),
         None => own.no_font.as_str().to_string(),
     };
@@ -116,9 +126,9 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Copying>, cx: &mut PlaceCx<'_>, w
                 done.from = List::new(own.font.as_str(), Some(now), &choices).show(ui, rect);
                 let why = glyphs_file.then_some(own.no_pairs.as_str());
                 done.pairs = panel::switch_off_for(ui, own.pairs.as_str(), why, Some(pairs), false);
-                if pairs && let Some(now) = source.as_ref() {
+                if pairs && !masters.is_empty() {
                     let rect = panel::row(ui, own.master.as_str());
-                    done.master = List::new(own.master.as_str(), Some(now), &masters).show(ui, rect);
+                    done.master = List::new(own.master.as_str(), source.as_ref(), &masters).show(ui, rect);
                 }
             }
         });
@@ -134,7 +144,8 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Copying>, cx: &mut PlaceCx<'_>, w
     if done.press != Some(DialogPress::Main) || off {
         state.from = done.from.or(state.from);
         state.pairs = done.pairs.unwrap_or(state.pairs);
-        state.master = done.master.or(state.master);
+        // Another font can call another master by the id that was picked.
+        state.master = done.master.or(state.master).filter(|_| done.from.is_none());
         return Some(state);
     }
     // The engine takes the other font by its place among the open ones.

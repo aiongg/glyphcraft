@@ -119,7 +119,7 @@ struct Offer {
     data: Arc<GlyphData>,
     /// The units per em it has, when the open font has others.
     scaled: Option<u16>,
-    /// The masters that go together: the id here, the id there.
+    /// The master there whose drawings a master gets, for those that go with one: the id here, the id there.
     masters: Vec<(String, String)>,
     /// The master it starts from.
     start: String,
@@ -155,10 +155,15 @@ impl Offer {
                 kinds.push((*kind, first..glyphs.len()));
             }
         }
-        let alone = into.masters.iter().filter(|master| !matched.masters.iter().any(|(here, _)| *here == master.id));
+        let mut masters: Vec<(String, String)> =
+            into.masters.iter().filter_map(|master| Some((master.id.clone(), matched.goes_with(&master.id)?.to_string()))).collect();
+        // Of a font with one master there is nothing to choose for the first master here.
+        if masters.is_empty() && font.masters.len() == 1 {
+            masters.clone_from(&matched.masters);
+        }
+        let alone = into.masters.iter().filter(|master| !masters.iter().any(|(here, _)| *here == master.id));
         let alone: Vec<&str> = alone.map(|master| into.master_name(master)).collect();
         let drawn_as = (!alone.is_empty()).then(|| (called, alone.join(", ")));
-        let masters = matched.masters.clone();
         let had = file.as_ref().map_or(font.units_per_em, |file| file.scaled.unwrap_or(font.units_per_em));
         let scaled = (had != into.units_per_em).then_some(had);
         Offer { font: Arc::clone(font), file, data, scaled, masters, start, drawn_as, glyphs, kinds }

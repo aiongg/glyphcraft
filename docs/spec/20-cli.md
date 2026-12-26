@@ -2084,7 +2084,9 @@ from the document as it was last saved. One undo step, all or nothing. What it d
   its other layers (intermediate, alternate, color), and the parts of those layers come along too.
 - Components that do not stand where automatic alignment would put them in the other font stay
   where they are.
-- Masters go together by place and name, then by place, then by name; `master` takes one of them.
+- Masters go together by their name and their values on the axes both fonts have, in the numbers people see; then by a name each font
+  has once; then by those values alone, where exactly one master fits. `master` takes one of them. An added glyph gets, at a master that
+  fits one there which already goes with another, the drawing of that one.
 - A pair gets the value it has there, or is removed where it has none. A group of the pair that no
   glyph has here goes back to the glyphs that have it there. A value for a glyph the document lacks
   is refused unless `glyphs` brings that glyph.

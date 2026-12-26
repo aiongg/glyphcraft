@@ -36,7 +36,7 @@ use super::widths::{new_glyph_layers, new_layer_width};
 use super::*;
 use crate::EngineError;
 use crate::base_groups::{blank, join};
-use crate::other_font::masters_in_common;
+use crate::masters_together::{Stand, Stands, masters_in_common, seen_places};
 use crate::params::{Params, TargetKind, kind};
 
 /// The `format` value of copied glyphs on the clipboard.
@@ -592,7 +592,22 @@ impl GlyphClip {
     /// The masters that the active font of `s` has in common with the copied one, by the rule that all of the engine goes by
     /// ([`masters_in_common`]): the id there, the id in the copy.
     pub fn masters_in_common(&self, s: &Session) -> Result<Vec<(String, String)>> {
-        Ok(masters_in_common(s.font()?, &self.font(), self.copied_from().is_active(s)))
+        let now = Stands::of(s.font()?);
+        let mut copied = self.stands();
+        // A drawing goes to one master at most, so places on some of the axes alone would leave others without any.
+        if copied.tags != now.tags {
+            copied.tags.clear();
+        }
+        Ok(masters_in_common(&now, &copied, self.copied_from().is_active(s)))
+    }
+
+    /// Where the masters stood in the font it was copied from. Text that does not say how people see their places gives the inner ones.
+    fn stands(&self) -> Stands {
+        let font = self.font();
+        let at = |m: &ClipMaster| if m.seen.is_empty() { m.location.clone() } else { m.seen.clone() };
+        let stand = |(m, master): (&ClipMaster, &Master)| Stand { id: m.id.clone(), name: font.master_name(master).to_string(), at: at(m) };
+        let masters = self.masters.iter().zip(font.masters.iter()).map(stand).collect();
+        Stands { tags: font.axes.iter().map(|axis| axis.tag.clone()).collect(), masters }
     }
 }
 
@@ -607,6 +622,9 @@ struct ClipMaster {
     /// In design coordinates, one for each axis.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     location: Vec<f64>,
+    /// The same in the numbers people see, where those are others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    seen: Vec<f64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -698,9 +716,11 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         glyph.layers.iter_mut().for_each(|l| l.leave_axes(&font.axes));
         glyphs.push(ClipGlyph { glyph, metrics });
     }
-    let clip_master = |m: &Master| {
+    let clip_master = |(m, seen): (&Master, Vec<f64>)| {
         let label = Some(font.master_label(m)).filter(|label| *label != m.name).map(str::to_string);
-        ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location: m.location.in_order(&font.axes).into_owned() }
+        let location = m.location.in_order(&font.axes).into_owned();
+        let seen = if seen == location { Vec::new() } else { seen };
+        ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location, seen }
     };
     let layers = glyphs.iter().flat_map(|copied| &copied.glyph.layers);
     let hints = layers.flat_map(|layer| hints_on(layer, LayerSide::Foreground).iter().chain(hints_on(layer, LayerSide::Background)));
@@ -710,7 +730,7 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         version: GLYPHS_VERSION,
         units_per_em: Some(font.units_per_em),
         glyphs_version: Some(paste_scale::mask_version(font)),
-        masters: font.masters.iter().map(clip_master).collect(),
+        masters: font.masters.iter().zip(seen_places(font, font.masters.iter())).map(clip_master).collect(),
         axes: Some(font.axes.iter().map(|axis| axis.tag.clone()).collect()),
         document: from.document,
         session: from.session,
