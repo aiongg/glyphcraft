@@ -14,8 +14,9 @@ use glyphcraft_features::auto;
 use glyphcraft_fontinfo::ScaleError;
 use glyphcraft_geom::variation::MAX_AXES;
 use glyphcraft_geom::{Rect, Shape as _};
+use glyphcraft_hinting::hints_on;
 use glyphcraft_interp::places::Places;
-use glyphcraft_io_svg::clipboard::{Fragment, check};
+use glyphcraft_io_svg::clipboard::{Fragment, FragmentHinting, check};
 use glyphcraft_model::glyphdata::{GlyphData, items, validate};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{
@@ -555,6 +556,9 @@ pub(super) struct GlyphClip {
     /// Its background was shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     active_background: bool,
+    /// What the TrueType instructions of the glyphs refer to in the font, for a paste of their drawing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hinting: Option<FragmentHinting>,
     pub glyphs: Vec<ClipGlyph>,
 }
 
@@ -698,6 +702,9 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         let label = Some(font.master_label(m)).filter(|label| *label != m.name).map(str::to_string);
         ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location: m.location.in_order(&font.axes).into_owned() }
     };
+    let layers = glyphs.iter().flat_map(|copied| &copied.glyph.layers);
+    let hints = layers.flat_map(|layer| hints_on(layer, LayerSide::Foreground).iter().chain(hints_on(layer, LayerSide::Background)));
+    let hinting = super::clipboard_hints::hinting_for(font, hints);
     let clip = GlyphClip {
         format: GLYPHS_FORMAT.into(),
         version: GLYPHS_VERSION,
@@ -710,6 +717,7 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         active_master: Some(active),
         active_layer: shown.map(|(layer, _)| layer.id.clone()),
         active_background: shown.is_some_and(|(_, side)| side == LayerSide::Background),
+        hinting,
         glyphs,
     };
     let text = serde_json::to_string(&clip).map_err(|e| crate::EngineError::Internal(format!("copied glyphs could not be written: {e}")))?;
@@ -786,7 +794,7 @@ pub(super) fn drawing(text: &str) -> std::result::Result<Option<(Fragment, Optio
     let Some(layer) = clip.shown(glyph) else { return Ok(Some((Fragment::default(), master))) };
     let side = if clip.active_background { LayerSide::Background } else { LayerSide::Foreground };
     let (t, fragment) = super::clipboard::whole_side(&glyph.name, layer, side);
-    let mut fragment = Fragment { units_per_em: clip.units_per_em, glyphs_version: clip.glyphs_version, ..fragment };
+    let mut fragment = Fragment { units_per_em: clip.units_per_em, glyphs_version: clip.glyphs_version, hinting: clip.hinting.clone(), ..fragment };
     check(&fragment).map_err(|e| format!("the copied glyph cannot be pasted: {e}"))?;
     // What a copy asks of a font is where its masters stand.
     if clip.axes.as_ref().is_some_and(|axes| axes.len() <= MAX_AXES) {

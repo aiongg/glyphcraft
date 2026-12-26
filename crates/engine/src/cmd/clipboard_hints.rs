@@ -201,3 +201,7 @@ pub(super) fn put(layer: &mut Layer, side: LayerSide, (first, pasted): (usize, &
     let new = carried(hints, pasted, layer.parts(side).shapes, &copied);
     add_hints(layer, side, new)
 }
+
+#[cfg(test)]
+#[path = "clipboard_hints_tests.rs"]
+mod tests;

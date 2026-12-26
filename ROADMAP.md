@@ -157,7 +157,7 @@ background) and runs the same from the window, `glyphcraft-cli run`, MCP and the
 | Path operations | Remove Overlap, union, difference and intersection, Correct Path Direction, Add and Force Extremes, Add Inflections, Tidy up Paths, Open Corner, Reconnect Nodes, Cut with Line, Convert to Cubic and to Quadratic, Round Coordinates; several also for all masters. Each layer runs under a time limit: a layer that runs out of time stays as it was and is listed as skipped |
 | Filters | `filter.apply` with the export-string syntax, `filter.list`, Repeat Last Filter, and the six built-in filters: Round Corners, Extrude, Hatch Outline, Offset Curve, Roughen, Rounded Font |
 | Strokes, masks, shape order | stroke attributes, Expand Outline (few nodes, across from those of the path), masks and shape order; the canvas draws the result and export applies it |
-| Clipboard and SVG | copy, cut and paste (our JSON fragment and SVG; the window uses the system clipboard), SVG files imported into glyphs |
+| Clipboard and SVG | copy, cut and paste (our JSON fragment, with the corners, caps, segments, brushes and hints on what is copied, and SVG; the window uses the system clipboard), SVG files imported into glyphs |
 | Guides and measuring | local and global guides, the ruler and coordinate measures, Dimensions |
 | Background, layers, masters | the background commands and Edit Background, Interpolate with Background, backup layers, layer visibility, order and names, the active layer and the tab's master |
 | Annotations | add, update, move, delete, list, select all |

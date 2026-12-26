@@ -305,6 +305,10 @@ fn foreign_newer_and_damaged_fragments_are_refused() {
         std::iter::repeat_n(r#"{"name":"a","x":0,"y":0}"#, clipboard::MAX_FRAGMENT_ANCHORS + 1).collect::<Vec<_>>().join(",")
     );
     assert!(matches!(clipboard::decode(&many), Err(ClipboardError::TooMany { what: "anchors", .. })));
+    let corner = serde_json::to_string(&CornerHint::new("_corner.a", 0, 0).to_hint()).unwrap();
+    let hints = vec![corner.as_str(); clipboard::MAX_FRAGMENT_HINTS + 1].join(",");
+    let many = format!(r#"{{"format":"glyphcraft-clipboard","version":1,"hints":[{hints}]}}"#);
+    assert!(matches!(clipboard::decode(&many), Err(ClipboardError::TooMany { what: "hints", .. })));
     // The drawings of the other masters are checked as the first one is.
     let with = |masters: &str, layers: &str| {
         format!(
