@@ -102,6 +102,7 @@ mod corpus_autospace;
 mod corpus_composition;
 mod corpus_construction;
 mod corpus_cursivy;
+mod corpus_every_master;
 mod corpus_feature_check;
 mod corpus_info_roundtrip;
 mod corpus_instance_names;
