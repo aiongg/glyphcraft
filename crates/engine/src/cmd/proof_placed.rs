@@ -2,7 +2,8 @@
 //!
 //! The caller breaks the lines and fills the columns; it gives the place of each line and the glyphs in it. So a page shown
 //! on the screen has the same lines on paper, whatever its columns, line spacing, sizes and styles. The outlines come
-//! from the document's drawings, at its masters and between them, as the window shows them; nothing is compiled.
+//! from the document's drawings, at its masters and between them, as the window shows them; nothing is compiled. A drawing that
+//! is left out of the interpolation is not printed: its glyph looks as in a style there ([`crate::finished`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -334,7 +335,8 @@ impl Placed {
     /// The pages as a PDF file, with the letters in their colors or black.
     pub(super) fn pdf(&self, p: &Params<'_>, source: &Source, color: bool) -> Result<Vec<u8>> {
         let font = &source.font;
-        let Making { letters, styles, drawn, .. } = self.letters(p, source, color)?;
+        let finished = crate::finished::finished(font, Some(&source.glyph_data)).unwrap_or_else(|| Arc::clone(font));
+        let Making { letters, styles, drawn, .. } = self.letters(p, source, &finished, color)?;
         let em = f64::from(font.units_per_em.max(1));
         let pages = self.sheets.iter().map(|sheet| page(sheet, &drawn, em)).collect();
         let pages = PlacedPages { title: self.label(font), size: self.size, letters, pages };
@@ -343,7 +345,7 @@ impl Placed {
         let mut drawing = |letter: usize, pixels_per_unit: f64| {
             let style = *styles.get(letter)?;
             if colors.as_ref().is_none_or(|(of, _)| *of != style) {
-                colors = Some((style, self.colors(source, style)?));
+                colors = Some((style, self.colors(source, &finished, style)?));
             }
             let (_, colors) = colors.as_mut()?;
             colors.drawing(&pages.letters.get(letter)?.name, pixels_per_unit)
@@ -351,24 +353,24 @@ impl Placed {
         Ok(glyphcraft_proof::write_pages(&pages, &mut drawing)?)
     }
 
-    /// The colors of the letters in the style `nth`.
-    fn colors(&self, source: &Source, nth: usize) -> Option<Letters> {
-        let font = &source.font;
-        let place = match self.styles.get(nth)? {
-            Style::Master(id) => Place::master(font, id),
-            Style::Location(location) => Place::Location(location.clone()),
+    /// The colors of the letters in the style `nth`: at a master those of `finished`.
+    fn colors(&self, source: &Source, finished: &Arc<Font>, nth: usize) -> Option<Letters> {
+        let (font, place) = match self.styles.get(nth)? {
+            Style::Master(id) => (finished, Place::master(finished, id)),
+            Style::Location(location) => (&source.font, Place::Location(location.clone())),
         };
         Some(Letters::at(Arc::clone(font), source.revision, place, Arc::clone(&source.assets)))
     }
 
-    fn letters(&self, p: &Params<'_>, source: &Source, color: bool) -> Result<Making> {
+    /// The letters of every style: at a master as `finished` has them ([`crate::finished::finished`]).
+    fn letters(&self, p: &Params<'_>, source: &Source, finished: &Arc<Font>, color: bool) -> Result<Making> {
         let font = &source.font;
         let drawn = self.used.iter().map(|_| Drawn::default()).collect();
         let mut making = Making { letters: Vec::new(), styles: Vec::new(), drawn, left: MAX_VECTOR_SEGMENTS };
         let mut blends = InterpCache::new();
         for (nth, style) in self.styles.iter().enumerate() {
             let used: Vec<(usize, &Used)> = self.used.iter().enumerate().filter(|(_, used)| used.style == nth).collect();
-            let colors = if color { self.colors(source, nth) } else { None };
+            let colors = if color { self.colors(source, finished, nth) } else { None };
             let (own, location) = match style {
                 Style::Master(id) => {
                     let Ok(master) = font.master(id) else { continue };
@@ -382,7 +384,7 @@ impl Placed {
             let (made, drawn): (Vec<_>, Vec<_>) = used.into_iter().partition(|(_, used)| own.is_none() || switches(used));
             for one in drawn {
                 if let Some(id) = own {
-                    making.draw(p, one, (font, id), colors.as_ref())?;
+                    making.draw(p, one, (finished, id), colors.as_ref())?;
                 }
             }
             for batch in made.chunks(BATCH) {
@@ -399,7 +401,7 @@ impl Placed {
                     let whole = unblended(font, view.as_deref(), &one.1.glyph.as_str().into()).is_none();
                     let there = view.as_deref().filter(|_| whole).and_then(|view| Some((view, view.masters.first()?.id.as_str())));
                     // A glyph with a part that does not blend is not drawn without that part: a master has its own drawing.
-                    if let Some(from) = there.or_else(|| own.map(|id| (&**font, id))) {
+                    if let Some(from) = there.or_else(|| own.map(|id| (&**finished, id))) {
                         making.draw(p, *one, from, colors.as_ref())?;
                     }
                 }
