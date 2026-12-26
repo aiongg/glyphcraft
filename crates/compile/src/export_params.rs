@@ -654,7 +654,7 @@ fn arabic_forms(glyphs: &mut [ResolvedGlyph], data: &OnceCell<Option<GlyphData>>
 }
 
 /// `names` for a message: the first few, then how many more.
-fn listed(names: &[&str]) -> String {
+pub(crate) fn listed(names: &[&str]) -> String {
     let shown: Vec<String> = names.iter().take(MAX_NAMED).map(|n| format!("`{n}`")).collect();
     match names.len().checked_sub(MAX_NAMED) {
         Some(more) if more > 0 => format!("{} and {more} more", shown.join(", ")),
