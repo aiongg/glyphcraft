@@ -518,9 +518,17 @@ fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Opti
 /// cap, segment or brush that cannot be fitted is left out on every master, and a
 /// smart component that cannot be drawn stays as it is, with a warning. A corner, cap, segment or
 /// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
-/// is borrowed, not copied. Callers of [`compile_resolved_from`] run [`source_filters::apply`] first,
+/// is borrowed, not copied. A glyph drawn into others that lacks a master's drawing, or has it left out, gets one from its
+/// other masters first ([`not_drawn`]). Callers of [`compile_resolved_from`] run [`source_filters::apply`] first,
 /// resolve its result prepared, and pass its result.
 pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
+    let Some(whole) = not_drawn::with_parts_drawn(font) else { return prepare_drawn(font, warnings) };
+    let drawn = if let Cow::Owned(drawn) = prepare_drawn(&whole, warnings) { Some(drawn) } else { None };
+    Cow::Owned(drawn.unwrap_or(whole))
+}
+
+/// [`prepare_source`] of a font whose missing drawings are drawn.
+pub(crate) fn prepare_drawn<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
     missing_attachment_glyphs(font, warnings);
     let (out, done) = glyphcraft_model::smart_stuff::draw_smart_stuff(font);
     warnings.extend(done.attachments.failed.into_iter().map(|e| format!("a corner, cap, segment component or brush was not fitted: {e}")));

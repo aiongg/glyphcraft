@@ -15,15 +15,23 @@
 //! Each warning is one line per master and kind, with the first [`MAX_NAMED`] glyphs. Named are the glyphs that export and
 //! what is drawn in them. A glyph without a layer in the default master cannot be interpolated at all; the compile
 //! names it elsewhere.
+//!
+//! A corner, cap, segment, brush, smart or pinned component is drawn into the paths of a glyph before that is interpolated,
+//! so what it reads must have its drawings in every master first, whatever the style ([`with_parts_drawn`]).
+//!
+//! A static font at a master that gives only its own glyphs has no others: there a glyph without a layer is not exported.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_interp::designspace::MasterInfo;
 use glyphcraft_interp::left_out::{is_sparse, past_the_used};
-use glyphcraft_interp::sources::is_inactive;
+use glyphcraft_interp::regions::sub_space_locations;
+use glyphcraft_interp::sources::{is_inactive, with_these_interpolated};
 use glyphcraft_interp::{Designspace, GlyphSources, InterpError, InterpOptions, Location, Source, instance};
-use glyphcraft_model::{Font, Glyph, GlyphTable, Shape, Target, noun};
+use glyphcraft_model::attach::used_glyph;
+use glyphcraft_model::pinned::is_redirected;
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, Shape, Target, noun};
 
 use crate::var::strokes::drawn_glyphs;
 use crate::{CompileError, Options, export_params, left_out};
@@ -171,14 +179,103 @@ fn warning(master: &str, why: Why, there: There, default: &str, names: &[String]
     }
 }
 
+fn export_layers(glyph: &Glyph) -> impl Iterator<Item = &Layer> {
+    glyph.layers.iter().filter(|l| !l.is_backup_layer())
+}
+
+/// The glyphs that hints of `layer` fit into its paths.
+fn fitted_in(layer: &Layer) -> impl Iterator<Item = &str> {
+    layer.info.hints.iter().filter_map(used_glyph).map(|(_, name)| name)
+}
+
+/// The glyphs drawn in `glyph` as components or fitted into its paths.
+fn drawn_in(glyph: &Glyph) -> impl Iterator<Item = &str> {
+    export_layers(glyph).flat_map(|l| {
+        let components = l.shapes.iter().filter_map(|s| if let Shape::Component(c) = s { Some(c.glyph.as_str()) } else { None });
+        components.chain(fitted_in(l))
+    })
+}
+
+/// The glyphs that [`glyphcraft_model::smart_stuff::draw_smart_stuff`] reads to draw them into others, and what is drawn in those.
+fn parts(font: &Font) -> HashSet<&str> {
+    let mut open: Vec<&str> = Vec::new();
+    for layer in font.glyphs.iter().flat_map(|g| export_layers(g)) {
+        open.extend(fitted_in(layer));
+        open.extend(layer.shapes.iter().filter_map(|s| {
+            let Shape::Component(c) = s else { return None };
+            let smart = || font.glyph(&c.glyph).is_some_and(|base| !base.info.parts.is_empty());
+            (smart() || is_redirected(font, c, layer)).then_some(c.glyph.as_str())
+        }));
+    }
+    let mut found = HashSet::new();
+    while let Some(name) = open.pop() {
+        if found.insert(name) {
+            open.extend(font.glyph(name).into_iter().flat_map(|g| drawn_in(g)));
+        }
+    }
+    found
+}
+
+/// `font` with the drawings that are missing or left out drawn in the glyphs that are drawn into others ([`parts`]), as
+/// the variable font has them; `None` when there are none. Where they cannot be drawn the glyph stays as it is, and the note on
+/// what could not be fitted says so.
+pub(crate) fn with_parts_drawn(font: &Font) -> Option<Font> {
+    let incomplete = |g: &Arc<Glyph>| g.layers.iter().any(is_inactive) || font.masters.iter().any(|m| g.layer(&m.id).is_none());
+    // Without axes nothing stands between the masters.
+    if font.axes.is_empty() || !font.glyphs.iter().any(incomplete) {
+        return None;
+    }
+    let parts = parts(font);
+    if !font.glyphs.iter().any(|g| parts.contains(g.name.as_str()) && incomplete(g)) {
+        return None;
+    }
+    let linear = InterpOptions { hoi: false, ..InterpOptions::default() };
+    let mut out: Option<Font> = None;
+    for place in sub_space_locations(font).ok()? {
+        let from = out.as_ref().unwrap_or(font);
+        let Ok(designspace) = Designspace::for_discrete(from, &place) else { continue };
+        if let Ok(Some(drawn)) = with_these_interpolated(from, &designspace, &linear, |name| parts.contains(name)) {
+            out = Some(drawn);
+        }
+    }
+    out
+}
+
+/// The space a static style is interpolated in.
+struct Style {
+    /// From the declared origin, at the style's values of the discrete axes.
+    declared: Designspace,
+    /// From another master, where the declared origin leaves a gap ([`Designspace::for_static`]).
+    anchored: Option<Designspace>,
+    place: Location,
+}
+
+impl Style {
+    fn of(font: &Font, index: usize) -> Option<Style> {
+        let at = font.instances.get(index)?.location.in_order(&font.axes);
+        let (space, moved) = Designspace::for_static(font, &at).ok()?;
+        let (declared, anchored) = if moved.is_some() { (Designspace::for_discrete(font, &at).ok()?, Some(space)) } else { (space, None) };
+        let place = declared.instance_location(font, index).ok()?;
+        Some(Style { declared, anchored, place })
+    }
+
+    /// What a static style at `place` has of the glyph of `sources`, which are in the declared space ([`there`]).
+    fn there(&self, font: &Font, sources: &GlyphSources, place: &Location, sparse: bool, options: &InterpOptions) -> Option<There<'_>> {
+        let starts = |space: &Designspace| space.origin().is_some_and(|o| sources.main.iter().any(|s| s.is_master && s.master == o.id));
+        // As `instance::interpolate_layer` picks between the two.
+        let space = self.anchored.as_ref().filter(|a| starts(a) || !starts(&self.declared)).unwrap_or(&self.declared);
+        let weights = instance::source_weights_in(font, space, sources, place, options).ok()?;
+        there(&self.declared, sources, &weights, place, sparse)
+    }
+}
+
 /// The glyphs whose drawing the export of `font` at `target` reads, by source name: those it exports after Export, Keep and
-/// Remove Glyphs, and what is drawn in them in any layer.
+/// Remove Glyphs, and what is drawn in them or fitted into them in any layer.
 fn read_by_export(font: &Font, target: &Target, options: &Options) -> HashSet<String> {
     let read = || -> Result<HashSet<String>, CompileError> {
         let (names, edited) = export_params::exported_set(font, font.resolve(target)?, options)?;
         Ok(left_out::reached(&names, &edited, left_out::exported(&names, &edited).collect(), |name, bases| {
-            let shapes = font.glyph(name).into_iter().flat_map(|g| &g.layers).filter(|l| !l.is_backup_layer()).flat_map(|l| &l.shapes);
-            bases.extend(shapes.filter_map(|s| if let Shape::Component(c) = s { Some(c.glyph.clone()) } else { None }));
+            bases.extend(font.glyph(name).into_iter().flat_map(|g| drawn_in(g)).map(str::to_string));
         }))
     };
     // What keeps the lists from being read stops the compile, which says so.
@@ -226,14 +323,15 @@ pub(crate) fn warn_variable(font: &Font, designspace: &Designspace, options: &Op
 /// Warns about the static instance at `index` of `font`, which is interpolated: `made` is its font. Between the masters a glyph is
 /// named with the nearest master it has no drawing for, where both there and at the instance it goes back towards the default.
 pub(crate) fn warn_static(font: &Font, made: &Font, index: usize, options: &Options, warnings: &mut Vec<String>) {
-    let Ok(designspace) = Designspace::new(font) else { return };
-    let glyphs = candidates(font, &designspace, || read_by_export(made, &Target::Instance(index), options));
+    let Some(style) = Style::of(font, index) else { return };
+    let (designspace, at) = (&style.declared, &style.place);
+    let glyphs = candidates(font, designspace, || read_by_export(made, &Target::Instance(index), options));
     let by_hand = font.instances.get(index).is_some_and(|i| i.manual_interpolation && !i.interpolation.is_empty());
     if glyphs.is_empty() || by_hand {
         return;
     }
-    let (Ok(at), Ok(options)) = (designspace.instance_location(font, index), instance::options_for(font, index)) else { return };
-    let sparse = sparse_masters(font, &designspace);
+    let Ok(options) = instance::options_for(font, index) else { return };
+    let sparse = sparse_masters(font, designspace);
     let distance = |m: &MasterInfo| -> f64 {
         let part = |((a, b), axis): ((&f64, &f64), &glyphcraft_interp::designspace::AxisInfo)| {
             let (lowest, highest) = axis.internal_span();
@@ -243,14 +341,11 @@ pub(crate) fn warn_static(font: &Font, made: &Font, index: usize, options: &Opti
     };
     let mut found = Found::default();
     for glyph in glyphs {
-        let Ok(sources) = GlyphSources::of(font, &designspace, &glyph.name) else { continue };
-        let drawn_at = |place: &Location, sparse: bool| {
-            let weights = instance::source_weights(font, &sources, place, &options).ok()?;
-            there(&designspace, &sources, &weights, place, sparse)
-        };
+        let Ok(sources) = GlyphSources::of(font, designspace, &glyph.name) else { continue };
+        let drawn_at = |place: &Location, sparse: bool| style.there(font, &sources, place, sparse, &options);
         let at_gap = |m: &MasterInfo| drawn_at(&m.location, sparse.contains(m.id.as_str()));
-        let Some(here) = drawn_at(&at, false) else { continue };
-        let mut gaps = gaps(&designspace, &sparse, glyph, &sources);
+        let Some(here) = drawn_at(at, false) else { continue };
+        let mut gaps = gaps(designspace, &sparse, glyph, &sources);
         if let Some((master, why)) = gaps.iter().find(|(m, _)| distance(m) <= SAME_PLACE) {
             found.add(master, *why, at_gap(master).unwrap_or(here), &glyph.name);
         } else if here != There::Led {
@@ -261,7 +356,7 @@ pub(crate) fn warn_static(font: &Font, made: &Font, index: usize, options: &Opti
             }
         }
     }
-    found.warn(&designspace, warnings);
+    found.warn(designspace, warnings);
 }
 
 /// `font` with a layer for each glyph drawn in it that has none for the master the static instance `target` stands at,
@@ -276,9 +371,10 @@ pub fn with_missing_drawn(font: &Font, target: &Target, options: &Options, warni
     if master.own_layer().is_some() || font.gives_only_glyphs(master) || font.glyphs.iter().all(|g| g.layer(&master.id).is_some()) {
         return Ok(None);
     }
-    let Ok(designspace) = Designspace::new(font) else { return Ok(None) };
+    let (Ok(whole), Some(style)) = (Designspace::new(font), Style::of(font, index)) else { return Ok(None) };
+    let designspace = &style.declared;
     let read = read_by_export(font, target, options);
-    let (Ok(at), Ok(options)) = (designspace.instance_location(font, index), instance::options_for(font, index)) else { return Ok(None) };
+    let (Ok(at), Ok(options)) = (whole.instance_location(font, index), instance::options_for(font, index)) else { return Ok(None) };
     let sparse = is_sparse(font, &master.id);
     let mut found = Found::default();
     let mut changed = false;
@@ -289,7 +385,7 @@ pub fn with_missing_drawn(font: &Font, target: &Target, options: &Options, warni
         if g.layer(&master.id).is_some() || !read.contains(&g.name) {
             continue;
         }
-        let Ok(sources) = GlyphSources::of(font, &designspace, &g.name) else { continue };
+        let Ok(sources) = GlyphSources::of(font, &whole, &g.name) else { continue };
         let mut layer = match instance::interpolate_layer(font, &sources, &at, &options) {
             Ok(layer) => layer,
             Err(e @ (InterpError::Cancelled | InterpError::LimitExceeded { .. })) => return Err(e.into()),
@@ -303,12 +399,12 @@ pub fn with_missing_drawn(font: &Font, target: &Target, options: &Options, warni
             *slot = Arc::new(with_layer);
         }
         changed = true;
-        let Ok(weights) = instance::source_weights(font, &sources, &at, &options) else { continue };
-        if let (Some(info), Some(there)) = (designspace.master(&master.id), there(&designspace, &sources, &weights, &at, sparse)) {
-            found.add(info, without_layer(&designspace, sparse, &sources, info), there, &g.name);
+        let Ok(sources) = GlyphSources::of(font, designspace, &g.name) else { continue };
+        if let (Some(info), Some(there)) = (designspace.master(&master.id), style.there(font, &sources, &style.place, sparse, &options)) {
+            found.add(info, without_layer(designspace, sparse, &sources, info), there, &g.name);
         }
     }
-    found.warn(&designspace, warnings);
+    found.warn(designspace, warnings);
     if !changed {
         return Ok(None);
     }

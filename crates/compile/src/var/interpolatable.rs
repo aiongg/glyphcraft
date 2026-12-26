@@ -176,7 +176,7 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     let font: &Font = with_brackets.as_ref().unwrap_or(font);
     let switches = glyphcraft_color::export::read_switches(font, &Target::Master(origin.id.clone())).unwrap_or_default();
     let split = crate::color::variable::split_layer_glyphs(font, &designspace, &switches, &mut notes)?;
-    let prepared = crate::prepare_source(split.as_ref().unwrap_or(font), &mut notes);
+    let prepared = crate::prepare_drawn(split.as_ref().unwrap_or(font), &mut notes);
     let prepared: &Font = &prepared;
     let mut glyph_sources: HashMap<String, GlyphSources> = HashMap::new();
     for g in prepared.glyphs.iter() {

@@ -187,8 +187,19 @@ pub fn has_inactive(font: &Font) -> bool {
 /// interpolation there, for what uses the glyph at that master (a decomposed component, the mark positions). Beyond
 /// them the drawings of a static style there are sources. A layer whose glyph cannot be interpolated keeps its drawing.
 pub fn with_inactive_interpolated(font: &Font, designspace: &Designspace, options: &InterpOptions) -> Result<Option<Font>, InterpError> {
+    with_these_interpolated(font, designspace, options, |_| true)
+}
+
+/// [`with_inactive_interpolated`] for the glyphs whose names `these` holds for; the others stay as they are.
+pub fn with_these_interpolated(
+    font: &Font,
+    designspace: &Designspace,
+    options: &InterpOptions,
+    these: impl Fn(&str) -> bool,
+) -> Result<Option<Font>, InterpError> {
     let sparse: Vec<bool> = designspace.masters().iter().map(|m| crate::left_out::is_sparse(font, &m.id)).collect();
-    let incomplete = |g: &Glyph| g.layers.iter().any(is_inactive) || designspace.masters().iter().any(|m| g.layer(&m.id).is_none());
+    let incomplete =
+        |g: &Glyph| (g.layers.iter().any(is_inactive) || designspace.masters().iter().any(|m| g.layer(&m.id).is_none())) && these(&g.name);
     if !font.glyphs.iter().any(|g| incomplete(g)) {
         return Ok(None);
     }
