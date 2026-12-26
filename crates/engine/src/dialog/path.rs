@@ -85,7 +85,7 @@ fn each_fields(_: &crate::Session) -> Vec<Field> {
     vec![
         Field::number("scaleX", "Horizontal", -1_000.0, 1_000.0, 100.0, "Scale across in percent; below 0 it flips").in_group("Scale"),
         Field::number("scaleY", "Vertical", -1_000.0, 1_000.0, 100.0, "Scale up and down in percent; below 0 it flips").in_group("Scale"),
-        Field::number("rotate", "Angle", -360.0, 360.0, 0.0, "Turn in degrees, counter-clockwise"),
+        Field::number("rotate", "Angle", -360.0, 360.0, 0.0, "Turn in degrees, counter-clockwise").in_group("Rotate"),
         move_by("moveX", "X", "Move to the right in font units"),
         move_by("moveY", "Y", "Move up in font units"),
     ]

@@ -390,7 +390,7 @@ impl State {
                 cx.run("path.addExtremes", chosen.clone());
             }
             if opener.clicked() {
-                cx.fire(CommandRef::with_params("path.simplify", chosen.clone()));
+                cx.run("dialog.open", json!({ "command": "path.simplify", "params": chosen }));
             }
             match rest {
                 Some(0) => {
@@ -501,7 +501,7 @@ fn picked_row(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
         }
         "each" => {
             let address = reach(&hand, cx, false);
-            cx.fire(CommandRef::with_params("transform.each", address));
+            cx.run("dialog.open", json!({ "command": "transform.each", "params": address }));
         }
         "extremes" => {
             if let Some(address) = nodes_to_align(&hand) {

@@ -4,7 +4,7 @@ use craft::behavior::dock::{DockPlacement, DockSide, PanelState, Target};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::places::testing::{chord, drag, found, go, hover, key, press, rect, scroll_to, started};
+use crate::places::testing::{chord, drag, found, go, hover, key, pick_row, press, rect, scroll_to, started, steps};
 use crate::testing::TestApp;
 use crate::testing::native::NativeApp;
 
@@ -616,6 +616,34 @@ fn the_controls_of_transform_answer_the_pointer() {
     for name in ["Rotate Clockwise", "Slant Left", "Keep proportions", "Center for Rotate, Scale, Slant and Reflect 1"] {
         assert!(answers(&mut t, name), "{name}");
     }
+}
+
+/// Transform Each and Simplify Path ask for their numbers, about what is selected, before anything changes.
+#[test]
+fn the_rows_of_transform_with_dots_open_their_dialog() {
+    let mut t = edit();
+    chord(&mut t, "a");
+    toggle(&mut t, "edit.transform");
+    let before = steps(&t);
+    let tab = rect(&mut t, "Pathfinder").center();
+    let all = t.ok("ui.elements", json!({"prefix": "Panel Menu"}));
+    let apart = |e: &Value| {
+        let side = |i: usize| e["rect"][i].as_f64().unwrap() as f32;
+        egui::pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0).distance(tab)
+    };
+    let menu = all["elements"].as_array().unwrap().iter().min_by(|a, b| apart(a).total_cmp(&apart(b))).unwrap();
+    t.ok("ui.click", json!({"element": menu["id"]}));
+    t.frames(4);
+    pick_row(&mut t, "Transform Each…");
+    let open = t.ok("ui.dialog.inspect", json!({}));
+    assert!(open["dialog"] == "dialog.transformEach" && open["params"]["glyph"] == "n", "{open}");
+    t.ok("ui.dialog.cancel", json!({}));
+    press(&mut t, "Pathfinder");
+    press(&mut t, "Simplify Path…");
+    let open = t.ok("ui.dialog.inspect", json!({}));
+    assert!(open["dialog"] == "dialog.simplifyPath" && open["params"]["glyph"] == "n", "{open}");
+    t.ok("ui.dialog.cancel", json!({}));
+    assert_eq!(steps(&t), before);
 }
 
 /// The three tabs of Transform stand in the row of the dock, choose what shows, and pull the panel out as its own tab would.
