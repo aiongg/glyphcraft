@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_fontinfo::ScaleError;
-use glyphcraft_geom::{Point, Rect, Segment, bounds, round_to_grid};
+use glyphcraft_geom::{Point, Rect, Segment, Vec2, bounds, round_to_grid};
+use glyphcraft_hinting::Copied as CopiedShape;
 use glyphcraft_io_pdf as io_pdf;
 use glyphcraft_io_svg::clipboard::{self, Fragment, FragmentGuide, FragmentShape, GuideScope as FragmentScope};
 use glyphcraft_io_svg::{
@@ -22,15 +23,16 @@ use glyphcraft_model::guide_follow::{can_place, place_x, placed_x};
 use glyphcraft_model::plist::openstep::{self, Dialect};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PlistValue};
 use glyphcraft_model::{
-    Anchor, Component, Font, Glyph, Guide, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES, MAX_NAME_LEN,
-    NodeKind, Path, Shape, Transform, metric,
+    Anchor, Component, Font, Glyph, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES,
+    MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric,
 };
 use serde_json::{Map, Value, json};
 
+use super::clipboard_hints::{self, Fitting};
 use super::clipboard_masters::{CopiedFrom, Drawn, Each, Gets, Hand, Most, Open, Others, TOO_MUCH, Taker};
 use super::common::{grid, in_range};
 use super::keep_marks::Marks;
-use super::node::{TOGETHER, is_together};
+use super::node::{TOGETHER, is_together, shift_hints};
 use super::paste_scale::{self, PasteScale};
 use super::widths::new_layer_width;
 use super::*;
@@ -196,8 +198,8 @@ fn gather(font: &Font, from: CopiedFrom, p: &Params) -> Result<Copied> {
     copied.side = t.side;
     let mut fragment =
         Fragment { units_per_em: Some(font.units_per_em), glyphs_version: Some(paste_scale::mask_version(font)), ..Fragment::default() };
-    let Picked { shapes, places, skipped } = picked(parts, &t, grid(font));
-    fragment.shapes = shapes;
+    let Picked { shapes, places, hints, skipped } = picked(r.layer, t.side, &t, grid(font));
+    (fragment.shapes, fragment.hints) = (shapes, hints);
     if !t.has_lists() {
         copied.shapes = places.keys().copied().collect();
         (fragment.anchors, fragment.guides) = beside(parts);
@@ -232,6 +234,7 @@ fn gather(font: &Font, from: CopiedFrom, p: &Params) -> Result<Copied> {
     if p.bool_or("everyMaster", false)? || is_together(p) {
         Others { masters: fragment.masters, alone } = super::clipboard_masters::others((font, from), r.glyph, r.layer, (&t, &fragment), Most::COPIED);
     }
+    fragment.hinting = clipboard_hints::hinting_for_fragment(font, &fragment);
     let too_large = |json: &std::result::Result<String, clipboard::ClipboardError>| matches!(json, Err(clipboard::ClipboardError::TooLarge { .. }));
     let mut json = clipboard::encode(&fragment);
     if too_large(&json)
@@ -278,9 +281,9 @@ pub(super) fn whole_side(glyph: &str, layer: &Layer, side: LayerSide) -> (Target
     t.side = side;
     let parts = layer.parts(side);
     // Whole shapes: nothing goes to the grid.
-    let Picked { shapes, places, .. } = picked(parts, &t, 0.0);
+    let Picked { shapes, places, hints, .. } = picked(layer, side, &t, 0.0);
     let (anchors, guides) = beside(parts);
-    let mut fragment = Fragment { shapes, anchors, guides, ..Fragment::default() };
+    let mut fragment = Fragment { shapes, anchors, guides, hints, ..Fragment::default() };
     link_guides(&mut fragment, &places);
     (t, fragment)
 }
@@ -290,13 +293,16 @@ pub(super) struct Picked {
     pub shapes: Vec<FragmentShape>,
     /// Where each whole one is in `shapes`, by its place in the layer.
     pub places: BTreeMap<usize, usize>,
+    /// What hangs on them, which counts them as `shapes` has them.
+    pub hints: Vec<Hint>,
     /// How many were left out: images and shapes the model keeps unread.
     pub skipped: usize,
 }
 
-/// What `t` names of the shapes of `parts`, in their order: those in `shapes`, and the selected pieces of the other paths; all of
+/// What `t` names of the shapes on `side` of `layer`, in their order: those in `shapes`, and the selected pieces of the other paths; all of
 /// them without a target list. `step` is the grid's.
-pub(super) fn picked(parts: LayerParts, t: &Targets, step: f64) -> Picked {
+pub(super) fn picked(layer: &Layer, side: LayerSide, t: &Targets, step: f64) -> Picked {
+    let parts = layer.parts(side);
     let whole: BTreeSet<usize> = if t.has_lists() { t.shapes.iter().copied().collect() } else { (0..parts.shapes.len()).collect() };
     let mut nodes: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for &(shape, node) in t.points.iter().filter(|(shape, _)| !whole.contains(shape)) {
@@ -308,22 +314,28 @@ pub(super) fn picked(parts: LayerParts, t: &Targets, step: f64) -> Picked {
     }
     let partial: BTreeSet<usize> = nodes.keys().chain(ends.keys()).copied().collect();
     let none = BTreeSet::new();
-    let mut out = Picked { shapes: Vec::new(), places: BTreeMap::new(), skipped: 0 };
+    let mut out = Picked { shapes: Vec::new(), places: BTreeMap::new(), hints: Vec::new(), skipped: 0 };
+    let mut copied: Vec<CopiedShape> = Vec::new();
     for &i in whole.union(&partial) {
         let Some(shape) = parts.shapes.get(i) else { continue };
         if whole.contains(&i) {
             match FragmentShape::from_shape(shape) {
                 Some(f) => {
                     out.places.insert(i, out.shapes.len());
+                    copied.push(CopiedShape::whole(i, out.shapes.len()));
                     out.shapes.push(f);
                 }
                 None => out.skipped += 1,
             }
         } else if let Shape::Path(path) = shape {
             let pieces = selected_pieces(path, nodes.get(&i).unwrap_or(&none), ends.get(&i).unwrap_or(&none), step);
-            out.shapes.extend(pieces.into_iter().map(FragmentShape::Path));
+            for (piece, part) in pieces {
+                copied.push(CopiedShape { part, ..CopiedShape::whole(i, out.shapes.len()) });
+                out.shapes.push(FragmentShape::Path(piece));
+            }
         }
     }
+    out.hints = clipboard_hints::on_copy(layer, side, &out.shapes, &copied);
     out
 }
 
@@ -349,20 +361,21 @@ fn glif_text(glyph: &str, width: f64, f: &Fragment) -> Option<String> {
 
 /// The selected part of `path`: the whole path when every on-curve node is in `nodes` or every
 /// segment is selected, else one open path per run of selected segments. A segment is selected
-/// when both its end nodes are in `nodes`, or its end node is in `ends`.
-fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>, step: f64) -> Vec<Path> {
+/// when both its end nodes are in `nodes`, or its end node is in `ends`. With each piece the nodes of `path` that its nodes are;
+/// `None` for the whole path.
+fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>, step: f64) -> Vec<(Path, Option<Vec<usize>>)> {
     let mut on_curve = path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()).map(|(i, _)| i).peekable();
     if on_curve.peek().is_some() && on_curve.all(|i| nodes.contains(&i)) {
-        return vec![path.clone()];
+        return vec![(path.clone(), None)];
     }
     let segs = path.segments();
     // A path of off-curve nodes only has no node that ends a segment.
     if segs.is_empty() && !path.nodes.is_empty() && (0..path.nodes.len()).all(|i| nodes.contains(&i)) {
-        return vec![path.clone()];
+        return vec![(path.clone(), None)];
     }
     let picked: Vec<bool> = segs.iter().map(|s| ends.contains(&s.end) || (nodes.contains(&s.start) && nodes.contains(&s.end))).collect();
     if !picked.is_empty() && picked.iter().all(|b| *b) {
-        return vec![path.clone()];
+        return vec![(path.clone(), None)];
     }
     // The pieces look as the path does there: a super-smooth node that becomes an end stands where the outline passed it.
     let marks = Marks::of([path]);
@@ -385,27 +398,26 @@ fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>,
         }
     }
     out.extend(open_path(path, &run));
-    out.iter_mut().for_each(|piece| marks.put(piece, step));
+    out.iter_mut().for_each(|(piece, _)| marks.put(piece, step));
     out
 }
 
-/// A run of consecutive segments of `path` as an open path with the path's attributes.
-fn open_path(path: &Path, run: &[&Segment]) -> Option<Path> {
+/// A run of consecutive segments of `path` as an open path with the path's attributes, and the nodes of `path` that its nodes are.
+fn open_path(path: &Path, run: &[&Segment]) -> Option<(Path, Option<Vec<usize>>)> {
     let first = run.first()?;
     let mut start = path.nodes.get(first.start)?.clone();
     start.kind = NodeKind::Line;
     start.smooth = false;
     let mut nodes = vec![start];
-    for seg in run {
-        for &h in &seg.handles {
-            nodes.push(path.nodes.get(h)?.clone());
-        }
-        nodes.push(path.nodes.get(seg.end)?.clone());
+    let mut part = vec![first.start];
+    for &at in run.iter().flat_map(|seg| seg.handles.iter().chain([&seg.end])) {
+        nodes.push(path.nodes.get(at)?.clone());
+        part.push(at);
     }
     if let Some(last) = nodes.last_mut() {
         last.smooth = false;
     }
-    Some(Path { id: Default::default(), closed: false, nodes, info: path.info.clone(), extra: path.extra.clone() })
+    Some((Path { id: Default::default(), closed: false, nodes, info: path.info.clone(), extra: path.extra.clone() }, Some(part)))
 }
 
 // ── Paste ───────────────────────────────────────────────────────────────────────────────────────
@@ -548,7 +560,7 @@ fn relink(g: &mut Guide, place: impl Fn(usize) -> Option<usize>) {
     let _ = guide_data::set_links(g, &moved);
 }
 
-/// The things a layer holds, as a fragment: outlines, components, anchors and local guides.
+/// The things a layer holds, as a fragment: outlines with what hangs on them, components, anchors and local guides.
 /// Images and shapes the model keeps unread are left out and counted in the note.
 fn layer_fragment(layer: &Layer, flavour: &'static str) -> Pasted {
     let shapes: Vec<FragmentShape> = layer.shapes.iter().filter_map(FragmentShape::from_shape).collect();
@@ -561,7 +573,9 @@ fn layer_fragment(layer: &Layer, flavour: &'static str) -> Pasted {
     let notes = (left_out > 0).then(|| {
         format!("{left_out} {images} left out", images = glyphcraft_model::noun(left_out, "image or unread shape", "images or unread shapes"))
     });
-    (Fragment { shapes, anchors: layer.anchors.clone(), guides, ..Fragment::default() }, flavour, notes)
+    let copied: Vec<CopiedShape> = kept.iter().enumerate().map(|(to, from)| CopiedShape::whole(*from, to)).collect();
+    let hints = clipboard_hints::on_copy(layer, LayerSide::Foreground, &shapes, &copied);
+    (Fragment { shapes, anchors: layer.anchors.clone(), guides, hints, ..Fragment::default() }, flavour, notes)
 }
 
 /// A pasted GLIF document's layer as a fragment.
@@ -730,12 +744,14 @@ fn scale_fragment(f: Fragment, scale: &PasteScale) -> std::result::Result<Fragme
     layer.shapes = f.shapes.into_iter().map(FragmentShape::into_shape).collect();
     layer.anchors = f.anchors;
     layer.info.guides = f.guides.into_iter().map(|g| g.guide).collect();
+    layer.info.hints = f.hints;
     scale.scaler.layer(&mut layer, "the copied drawing")?;
-    let guides = std::mem::take(&mut layer.info.guides);
+    let (guides, hints) = (std::mem::take(&mut layer.info.guides), std::mem::take(&mut layer.info.hints));
     Ok(Fragment {
         shapes: layer.shapes.iter().filter_map(FragmentShape::from_shape).collect(),
         anchors: layer.anchors,
         guides: scopes.into_iter().zip(guides).map(|(scope, guide)| FragmentGuide { scope, guide }).collect(),
+        hints,
         ..Fragment::default()
     })
 }
@@ -841,6 +857,7 @@ fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) -> bool {
         a.x = r(a.x, dx);
         a.y = r(a.y, dy);
     }
+    shift_hints(&mut f.hints, Vec2::new(dx, dy), step);
     let mut fits = true;
     for g in &mut f.guides {
         let now = placed_x(&g.guide, g.scope.into(), width);
@@ -933,7 +950,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     let mut keeps = HashSet::new();
     let takers = each.map(|each| {
         if let Some(own) = each.own {
-            (fragment.shapes, fragment.anchors) = (own.shapes, own.anchors);
+            (fragment.shapes, fragment.anchors, fragment.hints) = (own.shapes, own.anchors, own.hints);
         }
         keeps = each.keeps;
         each.others
@@ -941,6 +958,8 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     if of_glyph {
         keeps.extend(r.layer.parts(t.side).anchors.iter().map(|anchor| anchor.name.clone()));
     }
+    let mut fitting = Fitting::new(font, &t.glyph, fragment.hinting.take());
+    fragment.hints = fitting.fit(fragment.hints);
     let version = fragment.glyphs_version;
     if let Some(from) = version {
         keep_masks(&mut fragment.shapes, from, font);
@@ -958,7 +977,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     // Those that get the same shapes as the one in hand, each with the names of the anchors it lacks.
     let mut same: Vec<(String, HashSet<String>)> = Vec::new();
     for Taker { layer, gets } in takers.into_iter().flatten() {
-        let Drawn { mut shapes, anchors } = match gets {
+        let Drawn { mut shapes, anchors, hints } = match gets {
             Gets::Own(drawn) => drawn,
             Gets::Same(lacks) => {
                 same.push((layer, lacks));
@@ -972,7 +991,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(from) = version {
             keep_masks(&mut shapes, from, font);
         }
-        let own = Fragment { shapes, anchors, ..Fragment::default() };
+        let own = Fragment { shapes, anchors, hints: fitting.fit(hints), ..Fragment::default() };
         let ready = match &scale {
             Some(scale) => scale_fragment(own, scale).map_err(|e| format!("it cannot be scaled to this font's units per em: {e}")),
             None => Ok(own),
@@ -1028,17 +1047,22 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     let pasted = shape_count + fragment.anchors.len() + fragment.guides.len();
     let (local, global): (Vec<FragmentGuide>, Vec<FragmentGuide>) = fragment.guides.into_iter().partition(|g| g.scope == FragmentScope::Local);
     let shapes: Vec<Shape> = fragment.shapes.into_iter().map(FragmentShape::into_shape).collect();
-    let anchors = fragment.anchors;
+    let (anchors, hints) = (fragment.anchors, fragment.hints);
     let data = s.glyph_data().ok();
     // What each of the others gets, on a layer such as a master without one in the glyph gets, and whether it is the same as what
     // the one in hand gets.
     let mut others: Vec<(Layer, bool)> = Vec::new();
-    let made = |id: String, shapes: Vec<Shape>, anchors: Vec<Anchor>| {
+    let made = |id: String, shapes: Vec<Shape>, anchors: Vec<Anchor>, hints: Vec<Hint>| {
         let width = new_layer_width(font, data.as_deref(), &t.glyph, &id);
-        Layer { shapes, anchors, ..Layer::new(id, width) }
+        let mut layer = Layer { shapes, anchors, ..Layer::new(id, width) };
+        // Writing through an empty box would allocate one.
+        if !hints.is_empty() {
+            layer.info.hints = hints;
+        }
+        layer
     };
     for (id, own) in matched {
-        let own = made(id, own.shapes.into_iter().map(FragmentShape::into_shape).collect(), own.anchors);
+        let own = made(id, own.shapes.into_iter().map(FragmentShape::into_shape).collect(), own.anchors, own.hints);
         // The edit would be refused for all of them.
         match own.check_contents() {
             Ok(()) => others.push((own, false)),
@@ -1047,14 +1071,20 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     }
     others.extend(same.into_iter().map(|(id, lacks)| {
         let anchors = anchors.iter().chain(&kept.anchors).filter(|anchor| lacks.contains(&anchor.name)).cloned().collect();
-        (made(id, shapes.clone(), anchors), true)
+        // A master without a layer in the glyph gets the one of its own id.
+        let there = font.glyph(&t.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == id));
+        let hints = clipboard_hints::for_filled(font, there.map_or(id.as_str(), |layer| layer.master.as_str()), &hints);
+        (made(id, shapes.clone(), anchors, hints), true)
     }));
     t.layer = Some(layer_id);
     let side = t.side;
-    let (first_shape, guide_refs, took) = s.edit("Paste", |font| {
+    let mut said = fitting.said();
+    // The shapes as the hints count them, before any is turned round.
+    let pasted_shapes = if hints.is_empty() { Vec::new() } else { shapes.clone() };
+    let (first_shape, guide_refs, took, full) = s.edit("Paste", |font| {
         // Which way round a path runs is settled on the layer in hand, so that the others still match it.
         let mut turned = Vec::new();
-        let (first, mut refs) = t.edit_layer(font, |layer| {
+        let (first, mut refs, mut full) = t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(side);
             let first = add(&mut parts, shapes, anchors);
             if holes {
@@ -1074,10 +1104,11 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
                 relink(&mut g.guide, |shape| (shape < shape_count).then_some(first + shape));
                 g.guide
             }));
-            Ok((first, refs))
+            let full = clipboard_hints::put(layer, side, (first, &pasted_shapes), &hints, &turned);
+            Ok((first, refs, full))
         })?;
         let mut took = Vec::new();
-        for (Layer { id, width, shapes, anchors, .. }, filled) in others {
+        for (Layer { id, width, shapes, anchors, info, .. }, filled) in others {
             let mut glyph = font.glyph_mut(&t.glyph)?;
             if !glyph.layers.iter().any(|l| l.id == id) {
                 glyph.layers.push(Layer::new(id.as_str(), width));
@@ -1085,10 +1116,12 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == id) else { continue };
             let mut parts = layer.parts_mut(LayerSide::Foreground);
             let names: Vec<String> = anchors.iter().map(|a| a.name.clone()).collect();
+            let own = if info.hints.is_empty() { Vec::new() } else { shapes.clone() };
             let first = add(&mut parts, shapes, anchors);
             // It had as many shapes as the one in hand.
-            super::holes::turn_round(parts.shapes, &turned);
+            let turned = super::holes::turn_round(parts.shapes, &turned);
             let made: Vec<usize> = (first..parts.shapes.len()).collect();
+            full = full.saturating_add(clipboard_hints::put(layer, LayerSide::Foreground, (first, &own), &info.hints, &turned));
             let mut entry = json!({"glyph": t.glyph, "layer": id, "shapes": made, "anchors": names});
             if let Some(entry) = entry.as_object_mut().filter(|_| filled) {
                 entry.insert("filled".into(), json!(true));
@@ -1109,7 +1142,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             refs.extend((start..start + global.len()).map(|index| GuideRef { scope: GuideScope::Global, index }));
             master.guides.extend(global.into_iter().map(|g| g.guide));
         }
-        Ok((first, refs, took))
+        Ok((first, refs, took, full))
     })?;
 
     t.shapes = (first_shape..first_shape + shape_count).collect();
@@ -1133,6 +1166,14 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if let Some(scale) = &scale {
         scale.report(&mut out);
+    }
+    said.full = full;
+    let said = said.warnings();
+    if let Some(o) = out.as_object_mut().filter(|_| !said.is_empty()) {
+        match o.entry("warnings").or_insert_with(|| json!([])) {
+            Value::Array(list) => list.extend(said.into_iter().map(Value::String)),
+            other => *other = json!(said),
+        }
     }
     Ok(out)
 }

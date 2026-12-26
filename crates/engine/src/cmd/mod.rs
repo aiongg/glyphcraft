@@ -36,6 +36,7 @@ mod bitmap_view;
 mod capital_marks;
 mod cell_marks;
 mod clipboard;
+mod clipboard_hints;
 mod clipboard_masters;
 mod clipboard_route;
 mod clipboard_scale;

@@ -3,7 +3,7 @@
 //! the composites of an imported font and the clock.
 
 use glyphcraft_geom::Affine;
-pub(crate) use glyphcraft_hinting::shape_refs::{hint_shapes, move_hint_origin, move_hint_shapes as remap_hint};
+pub(crate) use glyphcraft_hinting::shape_refs::{hint_shapes, move_hint_shapes as remap_hint};
 use glyphcraft_hinting::{Renumbered, Source, Upkeep};
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::glyphdata::GlyphData;

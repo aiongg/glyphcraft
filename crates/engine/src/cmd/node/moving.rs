@@ -34,14 +34,13 @@ use std::sync::Arc;
 
 use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_geom::{Affine, Point, Vec2, round_point, round_to_grid};
-use glyphcraft_model::attach::{is_attachment, is_cap};
-use glyphcraft_model::corner::is_corner;
+use glyphcraft_hinting::{Copied, add_hints, carried, hints_on};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, place_x, placed_x};
 use glyphcraft_model::shown_metrics::glyph_slant;
 use glyphcraft_model::{
-    Component, Font, Glyph, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape,
-    Transform, hint_place,
+    Component, Font, Glyph, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape, Transform,
+    hint_place,
 };
 
 use super::matching::Plan;
@@ -568,9 +567,11 @@ pub(super) fn apply(
         let mut parts = layer.parts_mut(t.side);
         if duplicate {
             let copies = duplicate_in(&mut parts, t, &points, d, step);
-            if t.side == LayerSide::Foreground {
-                copy_attachments(&mut layer.info.hints, &copies.hosts);
-            }
+            let shapes = layer.parts(t.side).shapes;
+            let mut hints = carried(hints_on(layer, t.side), shapes, shapes, &copies.made);
+            shift_hints(&mut hints, d, step);
+            // As many as there is room for.
+            add_hints(layer, t.side, hints);
             Ok(Some(copies))
         } else {
             move_in(&mut parts, t, &points, &held, d, mode, step)?;
@@ -653,7 +654,7 @@ pub(super) fn apply_matched(
 }
 
 /// The copy of `t` repeated on the layers `plan` matched, after it was made on the edited layer: the same nodes, whole
-/// shapes and anchors, with the attachments that sit on them. Guides and annotations are copied on the edited layer only.
+/// shapes and anchors, with what hangs on them. Guides and annotations are copied on the edited layer only.
 pub(super) fn duplicate_matched(font: &mut Font, data: &GlyphData, plan: &Plan, p: &Params, t: &Targets, by: By, step: f64) -> Result<()> {
     let mut outline = t.clone();
     outline.guides.clear();
@@ -691,7 +692,14 @@ fn move_stored_hints(layer: &mut Layer, side: LayerSide, d: Vec2, step: f64) {
         LayerSide::Foreground => Some(&mut layer.info.hints),
         LayerSide::Background => layer.info.background.as_mut().map(|b| &mut b.hints),
     };
-    for hint in hints.into_iter().flatten() {
+    if let Some(hints) = hints {
+        shift_hints(hints, d, step);
+    }
+}
+
+/// Moves the numbers that `hints` are stored as.
+pub(in crate::cmd) fn shift_hints(hints: &mut [Hint], d: Vec2, step: f64) {
+    for hint in hints {
         // A move keeps every hint.
         let Ok(_) = hint_place::map(hint, Affine::translate(d), |v| Ok::<f64, Infallible>(round_to_grid(v, step)));
     }
@@ -744,63 +752,14 @@ struct Copies {
     anchors: Vec<String>,
     guides: Vec<GuideRef>,
     annotations: Vec<usize>,
-    hosts: Vec<Host>,
-}
-
-/// A copied path, for the hints that sit on it.
-struct Host {
-    /// The shape index of the original and of the copy.
-    from: usize,
-    to: usize,
-    /// For a copy of part of a path: whether the original is closed, its node count, and the
-    /// original node of each copied one.
-    part: Option<(bool, usize, Vec<usize>)>,
-}
-
-impl Host {
-    /// `hint`, an attachment with its node counted in file order, on the copy of part of a path.
-    fn part_hint(&self, hint: &Hint) -> Option<Hint> {
-        let (closed, len, nodes) = self.part.as_ref()?;
-        crate::cmd::shared::move_hint_origin(hint, &|shape, node| {
-            if shape != self.from {
-                return None;
-            }
-            // On a closed path the file's node k is the model's node k + 1, the start node last.
-            let node = if *closed { node.checked_add(1)?.checked_rem(*len)? } else { node };
-            let at = nodes.iter().position(|&n| n == node)?;
-            let (first, last) = (at == 0, at + 1 == nodes.len());
-            let kept = if is_corner(hint) {
-                !first && !last
-            } else if is_cap(hint) {
-                !last
-            } else {
-                !first
-            };
-            kept.then_some((self.to, at))
-        })
-    }
-}
-
-/// Adds copies of the corner, cap and segment components and brushes of `hints` that sit on a
-/// copied path, as far as the layer has room for hints.
-fn copy_attachments(hints: &mut Vec<Hint>, hosts: &[Host]) {
-    let whole: BTreeMap<usize, usize> = hosts.iter().filter(|h| h.part.is_none()).map(|h| (h.from, h.to)).collect();
-    let mut copies = Vec::new();
-    for hint in hints.iter().filter(|h| is_corner(h) || is_attachment(h)) {
-        match crate::cmd::shared::remap_hint(hint, &|shape| whole.get(&shape).copied()) {
-            Some(copy) if copy != *hint => copies.push(copy),
-            Some(_) => {}
-            None => copies.extend(hosts.iter().filter_map(|h| h.part_hint(hint))),
-        }
-    }
-    let room = MAX_LAYER_HINTS.saturating_sub(hints.len());
-    hints.extend(copies.into_iter().take(room));
+    /// The copied shapes and pieces of paths, for the hints that hang on them.
+    made: Vec<Copied>,
 }
 
 fn duplicate_in(parts: &mut LayerPartsMut, t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>, d: Vec2, step: f64) -> Copies {
     let first = parts.shapes.len();
     let mut new_shapes: Vec<Shape> = Vec::new();
-    let mut hosts: Vec<Host> = Vec::new();
+    let mut made: Vec<Copied> = Vec::new();
     for &s in &t.shapes {
         if let Some(shape) = parts.shapes.get(s) {
             let mut copy = shape.clone();
@@ -809,7 +768,7 @@ fn duplicate_in(parts: &mut LayerPartsMut, t: &Targets, points: &BTreeMap<usize,
             {
                 p.info.identifier = None;
             }
-            hosts.push(Host { from: s, to: first + new_shapes.len(), part: None });
+            made.push(Copied::whole(s, first + new_shapes.len()));
             new_shapes.push(copy);
         }
     }
@@ -820,17 +779,16 @@ fn duplicate_in(parts: &mut LayerPartsMut, t: &Targets, points: &BTreeMap<usize,
             if whole.info.identifier.is_some() {
                 whole.info.identifier = None;
             }
-            hosts.push(Host { from: s, to: first + new_shapes.len(), part: None });
+            made.push(Copied::whole(s, first + new_shapes.len()));
             new_shapes.push(Shape::Path(whole));
         } else {
             for (copy, nodes) in super::ops::selected_segments(path, set, step) {
-                let part = nodes.map(|nodes| (path.closed, path.nodes.len(), nodes));
-                hosts.push(Host { from: s, to: first + new_shapes.len(), part });
+                made.push(Copied { part: nodes, ..Copied::whole(s, first + new_shapes.len()) });
                 new_shapes.push(Shape::Path(copy));
             }
         }
     }
-    let mut copies = Copies { points: Vec::new(), shapes: Vec::new(), anchors: Vec::new(), guides: Vec::new(), annotations: Vec::new(), hosts };
+    let mut copies = Copies { points: Vec::new(), shapes: Vec::new(), anchors: Vec::new(), guides: Vec::new(), annotations: Vec::new(), made };
     for (k, mut shape) in new_shapes.into_iter().enumerate() {
         translate_shape(&mut shape, d, step);
         let index = first + k;
