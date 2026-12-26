@@ -78,12 +78,18 @@ impl NewUfos {
     /// Gives the UFOs of `font`, the one the save writes, their names. Masters that share a UFO and came to differ get
     /// one each here, as the save would give them.
     pub(crate) fn rename_written(&mut self, font: &mut Font) -> Result<()> {
+        let mut first = BTreeMap::new();
         for _ in 0..MAX_ROUNDS {
             let files = designspace::written_files(font)?;
             if !self.apply(font, &files)? {
                 break;
             }
+            // In a later round an old name is that of a master which came to differ, and not of the UFO it shared.
+            if first.is_empty() {
+                first = std::mem::take(&mut self.names);
+            }
         }
+        self.names.extend(first);
         Ok(())
     }
 
@@ -158,7 +164,7 @@ impl NewUfos {
             let at = places(&ufo);
             !self.taken.contains(&designspace::place_text(name).to_lowercase())
                 && !at.iter().any(|p| self.original.contains(p))
-                && (nothing || at.iter().any(|p| self.replaced.contains(p)))
+                && (nothing || at.iter().any(|p| self.replaced.contains(p) || self.own.contains(p)))
         };
         let numbered = (2..MAX_TRIES).map(|n| format!("{folder}{stem}-{n}.ufo"));
         std::iter::once(format!("{folder}{stem}.ufo"))

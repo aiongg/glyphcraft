@@ -324,6 +324,43 @@ fn a_later_save_of_a_copy_does_not_go_into_the_original() {
     }
 }
 
+/// Two sources that spell one UFO differently and came to differ get two.
+#[test]
+fn a_ufo_named_in_two_ways_is_split_in_the_copy() {
+    let dir = temp("two-names");
+    let original = duo(&dir);
+    edit_text(&original, |text| text.replace("filename=\"TestSans-Regular.ufo\"", "filename=\"./TestSans-Bold.ufo\""));
+    let mut s = open(&original);
+    let before = tree(&dir);
+    let id = s.font().unwrap().masters[0].id.clone();
+    set_in(&mut s, &id, 777);
+    let copy = dir.join("Copy.designspace");
+    run(&mut s, "file.saveAs", json!({"path": copy}));
+    unchanged(&before, &dir, "two names");
+    let names = ufos(&copy);
+    assert!(names.len() == 2 && names.iter().all(|name| name.contains("Copy-")), "{names:?}");
+    assert_eq!(widths(&open(&copy)), widths(&s));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A copy of a copy is not saved onto a UFO of the first font either; back onto its .designspace is allowed.
+#[test]
+fn a_ufo_of_an_earlier_font_is_no_target() {
+    let dir = temp("earlier");
+    let ufo = dir.join("TestSans-Regular.ufo");
+    let (first, second) = (dir.join("First.designspace"), dir.join("Second.designspace"));
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "Test Sans"}));
+    run(&mut s, "file.saveAs", json!({"path": first}));
+    let before = tree(&dir);
+    run(&mut s, "file.saveAs", json!({"path": second}));
+    let e = s.execute("file.saveAs", &json!({"path": ufo, "force": true})).unwrap_err().to_string();
+    assert!(e.contains("part of the font"), "{e}");
+    unchanged(&before, &dir, "an earlier font");
+    run(&mut s, "file.saveAs", json!({"path": first, "force": "path"}));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A designspace that is replaced takes its UFOs with it, but none that another designspace names too.
 #[test]
 fn replacing_a_designspace_keeps_the_ufos_it_shares() {
