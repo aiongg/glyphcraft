@@ -57,20 +57,51 @@ enum Needs {
     Both,
 }
 
+/// The on-curve nodes of a closed path that the copy has the other way round.
+struct Turned {
+    count: usize,
+    /// In their order.
+    on_curve: Vec<usize>,
+}
+
+impl Turned {
+    fn of(path: &Path) -> Turned {
+        let on_curve = path.nodes.iter().enumerate().filter(|(_, node)| node.on_curve()).map(|(at, _)| at).collect();
+        Turned { count: path.nodes.len(), on_curve }
+    }
+
+    /// Where node `node` is once the path runs the other way round. For a hint on the segment that ends or begins there, the node at
+    /// the other end of that segment, where it ends or begins then.
+    fn node(&self, node: usize, needs: Needs) -> Option<usize> {
+        let on = &self.on_curve;
+        let node = match needs {
+            Needs::Node | Needs::Both => node,
+            Needs::Before => *on.partition_point(|at| *at < node).checked_sub(1).and_then(|at| on.get(at)).or(on.last())?,
+            Needs::After => *on.get(on.partition_point(|at| *at <= node)).or(on.first())?,
+        };
+        // Its first on-curve node comes first, or the first one where it has none.
+        let first = on.first().copied().unwrap_or(0);
+        first.checked_add(self.count)?.checked_sub(node)?.checked_rem(self.count)
+    }
+}
+
 /// Where the copied nodes are.
 struct Places {
-    /// By shape: the shape of the copy, and whether it is turned round.
-    whole: HashMap<usize, (usize, bool)>,
+    /// By shape: the shape of the copy, and the path that was turned round for it.
+    whole: HashMap<usize, (usize, Option<Turned>)>,
     /// By shape and node: the shape and the node of the copy, and whether a segment ends and begins there.
     parts: HashMap<(usize, usize), (usize, usize, bool, bool)>,
 }
 
 impl Places {
-    fn of(copied: &[Copied]) -> Places {
+    /// Of what was `copied` from `shapes`.
+    fn of(copied: &[Copied], shapes: &[Shape]) -> Places {
         let mut places = Places { whole: HashMap::new(), parts: HashMap::new() };
         for Copied { from, to, part, turned } in copied {
             let Some(part) = part else {
-                places.whole.entry(*from).or_insert((*to, *turned));
+                let path = shapes.get(*from).filter(|_| *turned);
+                let turned = path.and_then(|shape| if let Shape::Path(path) = shape { Some(Turned::of(path)) } else { None });
+                places.whole.entry(*from).or_insert((*to, turned));
                 continue;
             };
             for (at, node) in part.iter().enumerate() {
@@ -80,10 +111,10 @@ impl Places {
         places
     }
 
-    /// The copy of node `node` of `path`, the shape at `shape`, for a hint that needs `needs` of it.
-    fn node(&self, shape: usize, path: &Path, node: usize, needs: Needs) -> Option<(usize, usize)> {
+    /// The copy of node `node` of the path at `shape`, for a hint that needs `needs` of it.
+    fn node(&self, shape: usize, node: usize, needs: Needs) -> Option<(usize, usize)> {
         if let Some((to, turned)) = self.whole.get(&shape) {
-            return Some((*to, if *turned { turned_node(path, node, needs)? } else { node }));
+            return Some((*to, turned.as_ref().map_or(Some(node), |turned| turned.node(node, needs))?));
         }
         let (to, at, ends, begins) = *self.parts.get(&(shape, node))?;
         let has = match needs {
@@ -94,23 +125,6 @@ impl Places {
         };
         has.then_some((to, at))
     }
-}
-
-/// Where node `node` of the closed `path` is once the path runs the other way round. For a hint on the segment that ends or begins
-/// there, the node at the other end of that segment, where it ends or begins then.
-fn turned_node(path: &Path, node: usize, needs: Needs) -> Option<usize> {
-    let count = path.nodes.len();
-    let on_curve = |at: &usize| path.nodes.get(*at).is_some_and(Node::on_curve);
-    let back = |k: usize| node.checked_add(count)?.checked_sub(k)?.checked_rem(count);
-    let on = |k: usize| node.checked_add(k)?.checked_rem(count);
-    let node = match needs {
-        Needs::Node | Needs::Both => node,
-        Needs::Before => (1..=count).filter_map(back).find(on_curve)?,
-        Needs::After => (1..=count).filter_map(on).find(on_curve)?,
-    };
-    // Its first on-curve node comes first, or the first one where it has none.
-    let first = path.nodes.iter().position(Node::on_curve).unwrap_or(0);
-    first.checked_add(count)?.checked_sub(node)?.checked_rem(count)
 }
 
 /// A drawing that things were copied from, the one with the copies, and where they are there.
@@ -124,7 +138,7 @@ impl Carry<'_> {
     /// The copy of the node `r`, in the model's order; `None` when it was not copied or names none.
     fn at(&self, r: NodeRef, needs: Needs) -> Option<NodeRef> {
         self.was.node(r)?;
-        let (shape, node) = self.places.node(*self.was.slots.get(r.path)?, self.was.path(r.path)?, r.node, needs)?;
+        let (shape, node) = self.places.node(*self.was.slots.get(r.path)?, r.node, needs)?;
         let r = NodeRef::new(self.now.slots.binary_search(&shape).ok()?, node);
         self.now.node(r).map(|_| r)
     }
@@ -195,12 +209,17 @@ fn drawn<'a>(shapes: &'a [Shape], hints: &'a [Hint]) -> Drawn<'a> {
 /// The copies of those of `hints`, which are on the shapes `from`, that hang on what was `copied` from them to the shapes `to`. In
 /// their order. None of a list with more than [`MAX_LAYER_HINTS`].
 pub fn carried(hints: &[Hint], from: &[Shape], to: &[Shape], copied: &[Copied]) -> Vec<Hint> {
+    carried_from(hints, from, to, copied).0
+}
+
+/// [`carried`], with the index among `hints` of the one that each is a copy of.
+pub fn carried_from(hints: &[Hint], from: &[Shape], to: &[Shape], copied: &[Copied]) -> (Vec<Hint>, Vec<usize>) {
     if hints.is_empty() || copied.is_empty() || hints.len() > MAX_LAYER_HINTS {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
-    let carry = Carry { was: drawn(from, hints), now: drawn(to, &[]), places: Places::of(copied) };
+    let carry = Carry { was: drawn(from, hints), now: drawn(to, &[]), places: Places::of(copied, from) };
     let groups = triples(&carry.was);
-    let mut out: Vec<Hint> = Vec::new();
+    let (mut out, mut sources): (Vec<Hint>, Vec<usize>) = (Vec::new(), Vec::new());
     // The places in `out` of the Stem instructions of each triple hint.
     let mut members: HashMap<u32, Vec<usize>> = HashMap::new();
     for (i, hint) in hints.iter().enumerate() {
@@ -216,16 +235,25 @@ pub fn carried(hints: &[Hint], from: &[Shape], to: &[Shape], copied: &[Copied]) 
             members.entry(*group).or_default().push(out.len());
         }
         out.push(copy);
+        sources.push(i);
     }
     for i in members.into_values().filter(|group| group.len() != 3).flatten() {
-        let Some(hint) = out.get_mut(i) else { continue };
-        let Some(Ok(mut stem)) = TtInstruction::from_hint(0, hint, &carry.now.order) else { continue };
-        if let TtKind::Stem { triple, .. } = &mut stem.kind {
-            *triple = None;
+        if let Some(hint) = out.get_mut(i) {
+            leave_triple(hint);
         }
-        *hint = stem.to_hint(hint.family, &carry.now.order);
     }
-    out
+    (out, sources)
+}
+
+/// Makes a Stem instruction that is part of a triple hint a plain one. Whether it was.
+fn leave_triple(hint: &mut Hint) -> bool {
+    // Which nodes it names plays no part here, so they may count in any order.
+    let order = NodeOrder::default();
+    let Some(Ok(mut stem)) = TtInstruction::from_hint(0, hint, &order) else { return false };
+    let TtKind::Stem { triple: triple @ Some(_), .. } = &mut stem.kind else { return false };
+    *triple = None;
+    *hint = stem.to_hint(hint.family, &order);
+    true
 }
 
 /// The hints that `side` of `layer` holds.
@@ -238,6 +266,15 @@ pub fn add_hints(layer: &mut Layer, side: LayerSide, mut new: Vec<Hint>) -> usiz
     let room = MAX_LAYER_HINTS.saturating_sub(hints(layer, side).len());
     let left = new.len().saturating_sub(room);
     new.truncate(room);
+    if left > 0 {
+        // The last triple hint may have lost a part.
+        let flagged = |hint: &Hint| leave_triple(&mut hint.clone());
+        let over = new.iter().filter(|hint| flagged(hint)).count() % 3;
+        let last = new.iter_mut().rev().filter(|hint| flagged(hint)).take(over);
+        for hint in last {
+            leave_triple(hint);
+        }
+    }
     // Writing through an empty box would allocate one.
     if new.is_empty() {
         return left;
@@ -366,7 +403,7 @@ mod tests {
             stem(&from, on(0, 3), on(0, 0)),
             stem(&from, on(0, 0), on(0, 2)),
         ];
-        let copies = carried(&hints, &from, &to, &[piece.clone()]);
+        let copies = carried(&hints, &from, &to, std::slice::from_ref(&piece));
         assert_eq!(told(&copies, &to), ["corner 1.1", "cap 1.0", "brush 1.2", "stem 1.0 1.1"]);
 
         // A triple hint of which one stem is left behind.
@@ -377,7 +414,15 @@ mod tests {
         let hints = [triple(3, 0), triple(0, 1), triple(1, 2)];
         assert_eq!(told(&carried(&hints, &from, &to, &[piece]), &to), ["single 1.1", "single 1.2"]);
         let to = [square(), square()];
-        assert_eq!(told(&carried(&hints, &from, &to, &[Copied::whole(0, 1)]), &to), ["triple 1.0", "triple 1.1", "triple 1.2"]);
+        let whole = carried(&hints, &from, &to, &[Copied::whole(0, 1)]);
+        assert_eq!(told(&whole, &to), ["triple 1.0", "triple 1.1", "triple 1.2"]);
+
+        // So has one that a full layer has room for in part.
+        let mut layer = Layer { shapes: to.to_vec(), ..Layer::new("m01", 600.0) };
+        layer.info.hints = vec![corner(0, 0); MAX_LAYER_HINTS - 5];
+        assert_eq!(add_hints(&mut layer, LayerSide::Foreground, [whole.clone(), whole].concat()), 1);
+        let last = &layer.info.hints[MAX_LAYER_HINTS - 5..];
+        assert_eq!(told(last, &to), ["triple 1.0", "triple 1.1", "triple 1.2", "single 1.0", "single 1.1"]);
     }
 
     /// On a copy that runs the other way round each stays at its node or on its segment, a curve among them.

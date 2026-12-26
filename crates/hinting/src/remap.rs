@@ -56,7 +56,7 @@ use glyphcraft_model::corner::{CornerTarget, corner_hint};
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, Glyph, Hint, Kept, Layer, LayerSide, Node, Path, Renamed, Shape, hints_before};
 
-pub use carry::{Copied, add_hints, carried, hints_on};
+pub use carry::{Copied, add_hints, carried, carried_from, hints_on};
 pub use from_file::{InFile, Instead, Source, Ways, settle_layers, settle_masters};
 
 use crate::noderef::{Syntax, put};

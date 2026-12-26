@@ -105,7 +105,7 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], everyMaster?: bool = false} → {json: string, svg: string, glif?: string, selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}"
 area = "drawing"
 milestone = "M3"
-summary = "Copies the targeted points, shapes, anchors and guides (edit.copy) and then deletes them (edit.delete), as one undo step. With `everyMaster` the copy holds the same parts of every master, as edit.copy says; as a step of command.batch with `everyMaster` they are also taken from every master that matches (crates/engine/src/cmd/every_master.rs), but all there is from the layer in hand only. More than a copy can hold is cut from that layer only, and the others are listed. Font View cuts whole glyphs and text mode cuts text (M4, M5). The handbook names Cut in the Edit menu; the data it returns is our design (clipboard format)."
+summary = "Copies the targeted points, shapes, anchors and guides (edit.copy) and then deletes them (edit.delete), as one undo step. A PostScript hint whose nodes are cut goes with them, where a deletion leaves it as numbers. With `everyMaster` the copy holds the same parts of every master, as edit.copy says; as a step of command.batch with `everyMaster` they are also taken from every master that matches (crates/engine/src/cmd/every_master.rs), but all there is from the layer in hand only. More than a copy can hold is cut from that layer only, and the others are listed. Font View cuts whole glyphs and text mode cuts text (M4, M5). The handbook names Cut in the Edit menu; the data it returns is our design (clipboard format)."
 ref = "Edit View › Duplicating Paths; Import & Export › Vector Drawing Applications"
 status = "inferred"
 guesses = [
@@ -196,7 +196,7 @@ guesses = [
   "The desktop shell passes the clipboard's PDF only when its text cannot be pasted, so readable text wins over a PDF; copying a shape from a drawing app that offers both and pasting it into the reference would settle it.",
   "A paste made while the clipboard's PDF is still being read for the previous one is dropped with a message in the status bar; pasting twice quickly from a drawing app into the reference would settle what it does.",
   "A corner, cap, segment component or brush whose glyph the font does not have is left out, with a message, instead of staying as a link to nothing; pasting a path with a corner into a font without the corner's glyph would settle it.",
-  "A pasted TrueType instruction takes the zone or stem of the same name in the other font, and finds its own when there is none or several. Delta instructions go only into a font of the same family, since they correct single pixel sizes of one design.",
+  "A pasted TrueType instruction takes the zone or stem of the same name in the other font, the one with the same number first, and finds its own when there is none, or several with other numbers. Delta instructions go only into a font of the same family, since they correct single pixel sizes of one design.",
   "Masters that the copy has nothing for, and that get the shapes of the layer in hand, get the corners, caps, segments and brushes on them; the hints and instructions go only to the masters whose hints count.",
 ]
 observe = [
