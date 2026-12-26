@@ -179,6 +179,6 @@ mod tests {
             .unwrap();
         let font = t.app.session.font().unwrap();
         let labels: Vec<String> = source_layers(font, font.glyph("o").unwrap()).into_iter().map(|l| l.label).collect();
-        assert_eq!(labels, ["Light", "Bold", "Wide (Light)", "Wide (Bold)", "Only", "Bold (Light)"]);
+        assert_eq!(labels, ["Regular", "Bold", "Wide (Regular)", "Wide (Bold)", "Only", "Bold (Regular)"]);
     }
 }

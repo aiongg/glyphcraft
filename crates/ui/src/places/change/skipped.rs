@@ -392,7 +392,8 @@ impl Notes {
             for (_, why) in notes.iter().filter(|(at, _)| at == master) {
                 let counts = match why {
                     Why::Locked | Why::NoDrawing => true,
-                    Why::Empty => !moved,
+                    // Another step may have changed it.
+                    Why::Empty | Why::NoChange => !moved,
                     Why::Told(..) | Why::Said(_) | Why::Redraw(..) => !(follows && moved),
                     _ => !follows,
                 };
@@ -533,6 +534,23 @@ mod tests {
             let (_, told) = notes.left["n"].first().unwrap();
             assert_eq!(*told, why);
             assert_eq!(Skipped::new(&"n".into(), told.clone()).brief(&BatchWords::default()), brief);
+        }
+    }
+
+    /// Remove Overlap finds nothing in a master whose paths lie side by side. That is told unless another step changed the master.
+    #[test]
+    fn a_master_without_overlaps_is_told_when_no_step_changes_it() {
+        let bold = vec![(Why::NoChange, vec!["Bold".to_string()])];
+        for (steps, told) in [
+            (vec![Step::new(Kind::Overlap, 0.0)], vec![Skipped { glyph: "n".into(), why: bold }]),
+            (vec![Step::new(Kind::Move, 20.0), Step::new(Kind::Overlap, 0.0)], Vec::new()),
+        ] {
+            let mut session = testing::font();
+            for (layer, x) in testing::masters(&session).iter().zip([100, 600]) {
+                let second = json!({"glyph": "n", "layer": layer, "x": x, "y": 100, "width": 100, "height": 100});
+                session.execute("path.addRectangle", &second).unwrap();
+            }
+            assert_eq!(run(&mut session, steps, &["n"]), (1, told));
         }
     }
 
