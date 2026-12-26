@@ -29,9 +29,10 @@
 //!   does not go by this rule: the paste adds to the layer it names, and `matchAdded` can carry that to the others.
 //! - What is neither moved nor scaled goes back to the very coordinates it was copied from, also beside the grid.
 //! - A layer that can't take its shapes where the paste puts them, as when they lie out of range there, is left alone and named.
-//! - Corner, cap and segment components, brushes and hints on a copied path are no part of a copy and don't come back.
+//! - What hangs on the copied nodes of a layer goes along with them: corner, cap and segment components, brushes, PostScript hints
+//!   and TrueType instructions ([`super::clipboard_hints`]).
 //! - An anchor that a master lacked beside other parts is lacking there after the paste too.
-//! - The parts of more than [`MAX_FRAGMENT_LAYERS`] other layers, or more than [`MAX_OTHER_PARTS`] nodes, shapes and anchors in
+//! - The parts of more than [`MAX_FRAGMENT_LAYERS`] other layers, or more than [`MAX_OTHER_PARTS`] nodes, shapes, anchors and hints in
 //!   them, are not copied. A cut that would go to all of them then stays on the layer in hand, so that nothing is taken away
 //!   that a paste could not give back. A glyph copied whole holds all its layers, and its drawing is taken from all of them, up
 //!   to 1,024 that match ([`Most::READ`]).
@@ -43,14 +44,14 @@ use glyphcraft_interp::labels::layer_title;
 use glyphcraft_io_svg::clipboard::{
     Fragment, FragmentLayer, FragmentMaster, FragmentMasters, FragmentPlace, FragmentShape, MAX_FRAGMENT_LAYERS, MAX_FRAGMENT_MASTERS,
 };
-use glyphcraft_model::{Anchor, AxisRule, Font, Glyph, Layer, LayerSide, Master};
+use glyphcraft_model::{Anchor, AxisRule, Font, Glyph, Hint, Layer, LayerSide, Master};
 
 use super::every_master::{blends_with, takers};
 use super::node::differs_from;
 use crate::Session;
 use crate::params::Targets;
 
-/// Most nodes, shapes and anchors a copy holds of the layers beside the one in hand, which are about 2.5 MB of text.
+/// Most nodes, shapes, anchors and hints a copy holds of the layers beside the one in hand, which are about 2.5 MB of text.
 pub(super) const MAX_OTHER_PARTS: usize = 50_000;
 /// Most other layers that are taken from a glyph that was copied whole.
 const MAX_READ_LAYERS: usize = 1024;
@@ -157,13 +158,13 @@ fn drawn_there(font: &Font, (glyph, layer): (&Glyph, &Layer), t: &Targets, own: 
     let mut count = 0usize;
     for other in matching {
         let parts = other.parts(LayerSide::Foreground);
-        let shapes = super::clipboard::picked(parts, t, super::common::grid(font)).shapes;
+        let super::clipboard::Picked { shapes, hints, .. } = super::clipboard::picked(other, LayerSide::Foreground, t, super::common::grid(font));
         let anchors: Vec<Anchor> = parts.anchors.iter().filter(|anchor| names.contains(anchor.name.as_str())).cloned().collect();
-        count = count.saturating_add(size(&shapes)).saturating_add(anchors.len());
+        count = count.saturating_add(size(&shapes)).saturating_add(anchors.len()).saturating_add(hints.len());
         if count > most.parts {
             return Err(TOO_MUCH.into());
         }
-        let copied = FragmentLayer { place: place_of(font, other).ok_or_else(|| LOST.to_string())?, shapes, anchors };
+        let copied = FragmentLayer { place: place_of(font, other).ok_or_else(|| LOST.to_string())?, shapes, anchors, hints };
         if !alike(&copied.shapes, &own.shapes) || !copied.is_sound() {
             return Err(format!("{} can't be copied with it", layer_title(font, other)));
         }
@@ -229,11 +230,12 @@ fn alike(a: &[FragmentShape], b: &[FragmentShape]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(same)
 }
 
-/// The shapes and anchors that one layer gets.
+/// The shapes and anchors that one layer gets, and what hangs on the shapes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Drawn {
     pub shapes: Vec<FragmentShape>,
     pub anchors: Vec<Anchor>,
+    pub hints: Vec<Hint>,
 }
 
 impl Drawn {
@@ -380,12 +382,12 @@ fn drawn_at(fragment: &Fragment, masters: &FragmentMasters, at: &FragmentPlace) 
         let same = if of_master { place.layer == at.layer } else { place.layer != place.master };
         same && same_location(&place.location, &at.location) && rules(&place.axis_rules, &at.axis_rules)
     };
-    let copied = std::iter::once((&masters.from, &fragment.shapes, &fragment.anchors));
-    let all = copied.chain(masters.layers.iter().map(|layer| (&layer.place, &layer.shapes, &layer.anchors)));
+    let copied = std::iter::once((&masters.from, &fragment.shapes, (&fragment.anchors, &fragment.hints)));
+    let all = copied.chain(masters.layers.iter().map(|layer| (&layer.place, &layer.shapes, (&layer.anchors, &layer.hints))));
     // Text from outside may say anything: what is not built as the rest would put the masters out of step.
     let found = all.filter(|(place, shapes, _)| stands(place) && alike(shapes, &fragment.shapes));
-    let (_, shapes, anchors) = found.min_by_key(|(place, ..)| (place.layer != at.layer, place.master != at.master))?;
-    Some(Drawn { shapes: shapes.clone(), anchors: anchors.clone() })
+    let (_, shapes, (anchors, hints)) = found.min_by_key(|(place, ..)| (place.layer != at.layer, place.master != at.master))?;
+    Some(Drawn { shapes: shapes.clone(), anchors: anchors.clone(), hints: hints.clone() })
 }
 
 #[cfg(test)]

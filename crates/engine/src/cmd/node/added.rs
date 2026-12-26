@@ -8,6 +8,8 @@
 //!   counts as an empty one, and gets its layer.
 //! - What is new goes to each of them as it is on the changed layer, at the same place and in the same order. Which way
 //!   round a path runs depends on what lies around it, so it is settled on the changed layer and not on each.
+//! - What hangs on a new shape goes with it: corner, cap and segment components and brushes everywhere, hints and instructions to
+//!   the masters whose hints count.
 //! - What was there stays as each layer has it. A path that was drawn on, or joined with another one, keeps the points of
 //!   each layer and gets the new ones. What the steps took away goes everywhere.
 //! - A master or intermediate layer that did not match is left alone and named, also an empty one: after the steps the
@@ -16,11 +18,13 @@
 use std::sync::Arc;
 
 use glyphcraft_geom::round_point;
+use glyphcraft_hinting::{Copied, add_hints, carried, hints_on};
 use glyphcraft_interp::labels::layer_title;
-use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Node, Path, Shape};
+use glyphcraft_model::{Font, Glyph, Hint, Layer, LayerSide, Node, Path, Shape};
 use serde_json::{Map, Value, json};
 
 use super::{Sig, signature};
+use crate::cmd::clipboard_hints::{Said, for_filled};
 use crate::cmd::common::grid;
 use crate::cmd::keep_marks::outline_place;
 use crate::cmd::widths::new_layer_width;
@@ -102,6 +106,7 @@ pub(in crate::cmd) fn before(s: &Session, p: &Params) -> Result<Option<Before>> 
 pub(in crate::cmd) fn carry(s: &mut Session, p: &Params, before: Before, reply: &mut Map<String, Value>) -> Result<()> {
     let Before { layer: edited, glyphs } = before;
     let (mut matched, mut skipped) = (Vec::new(), Vec::new());
+    let mut said = Said::default();
     let data = s.glyph_data().ok();
     for was in glyphs {
         let font = s.font()?;
@@ -114,9 +119,13 @@ pub(in crate::cmd) fn carry(s: &mut Session, p: &Params, before: Before, reply: 
         if now.shapes == old.shapes && !now.anchors.iter().any(new_anchor) {
             continue;
         }
+        let origins = origins(&old.shapes, &now.shapes, near)
+            .ok_or_else(|| p.bad("the paths have too many points to add the change to the other layers: change one layer at a time"))?;
+        // Every layer has the shapes in the order of the changed one afterwards.
+        let new = origins.iter().enumerate().filter(|(_, origin)| **origin == Origin::New).map(|(i, _)| Copied::whole(i, i));
+        let hints = carried(hints_on(now, LayerSide::Foreground), &now.shapes, &now.shapes, &new.collect::<Vec<_>>());
         let change = Change {
-            origins: origins(&old.shapes, &now.shapes, near)
-                .ok_or_else(|| p.bad("the paths have too many points to add the change to the other layers: change one layer at a time"))?,
+            origins,
             was: old.shapes.clone(),
             now: now.shapes.clone(),
             anchors: now.anchors.iter().filter(|a| new_anchor(a)).cloned().collect(),
@@ -130,11 +139,19 @@ pub(in crate::cmd) fn carry(s: &mut Session, p: &Params, before: Before, reply: 
             continue;
         }
         let shapes = signature(old.parts(LayerSide::Foreground));
-        let done = s.edit("Add to Every Master", |font| {
+        let (done, full) = s.edit("Add to Every Master", |font| {
             let widths: Vec<f64> = layers.iter().map(|id| new_layer_width(font, data.as_deref(), &was.name, id)).collect();
+            let hang: Vec<Vec<Hint>> = layers
+                .iter()
+                .map(|id| {
+                    // A master without a layer in the glyph gets the one of its own id.
+                    let there = font.glyph(&was.name).and_then(|glyph| glyph.layers.iter().find(|l| l.id == *id));
+                    for_filled(font, there.map_or(id.as_str(), |l| l.master.as_str()), &hints)
+                })
+                .collect();
             let mut glyph = font.glyph_mut(&was.name)?;
-            let mut done = Vec::new();
-            for (id, width) in layers.iter().zip(widths) {
+            let (mut done, mut full) = (Vec::new(), 0usize);
+            for ((id, width), hang) in layers.iter().zip(widths).zip(hang) {
                 if !glyph.layers.iter().any(|l| l.id == *id) {
                     glyph.layers.push(Layer::new(id.as_str(), width));
                 }
@@ -142,15 +159,21 @@ pub(in crate::cmd) fn carry(s: &mut Session, p: &Params, before: Before, reply: 
                 let layer = glyph.layers.iter_mut().find(|l| l.id == *id).filter(|l| signature(l.parts(LayerSide::Foreground)) == shapes);
                 if let Some(layer) = layer {
                     change.make(layer);
+                    full = full.saturating_add(add_hints(layer, LayerSide::Foreground, hang));
                     done.push(id.clone());
                 }
             }
-            Ok(done)
+            Ok((done, full))
         })?;
+        said.full = said.full.saturating_add(full);
         matched.extend(done.into_iter().map(|id| json!({"glyph": was.name, "layer": id})));
     }
     reply.insert("matched".into(), Value::Array(matched));
     reply.insert("skipped".into(), Value::Array(skipped));
+    let warnings = said.warnings();
+    if !warnings.is_empty() {
+        reply.insert("warnings".into(), json!(warnings));
+    }
     Ok(())
 }
 

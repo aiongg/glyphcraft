@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4807 guesses on 2211 rows (956 of them live commands).**
+**4812 guesses on 2211 rows (956 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -21,6 +21,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `edit.copy` | M3 | inferred | yes | The clipboard text is our JSON format with an SVG flavour; what the reference puts on the clipboard is not documented. |
 | `edit.copy` | M3 | inferred | yes | The GLIF flavour holds the copied outlines, components, anchors and local guides in a layer as wide as the copied one, under the glyph's name, without code points; which text the reference writes for a copied glyph is not documented. |
 | `edit.copy` | M3 | inferred | yes | With nothing selected in the open glyph, Copy in Edit View copies the whole glyph, as in Font View; no source says what the reference copies then. |
+| `edit.copy` | M3 | inferred | yes | What hangs on copied paths goes along: corner, cap and segment components, brushes, PostScript hints and TrueType instructions whose nodes are all copied. The handbook names it only for an Option-dragged copy; copying a path with a corner and a stem hint in the reference app and pasting it into another glyph would settle it. |
 | `edit.copyAttributes` | M3 | docs | yes | The attributes are the stroke's width, height, position, join, caps and cap axis, the fill flag, the fill and stroke colours, gradient, shadows and mask of a path, and the type and name of a node; no source lists them. |
 | `edit.copyAttributes` | M3 | docs | yes | The items are in the Edit menu; the release notes name only a sidebar. |
 | `edit.copyAttributes` | M3 | docs | yes | One selected node copies the node's attributes; a whole path, several nodes or a handle copy the path's. |
@@ -34,6 +35,9 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `edit.paste` | M3 | inferred | yes | When several flavours are given, JSON is read first, then GLIF, `.glyphs` text, SVG and PDF, and one that cannot be read gives way to the next; which flavour the reference prefers when a drawing app offers both SVG and PDF is not documented. |
 | `edit.paste` | M3 | inferred | yes | The desktop shell passes the clipboard's PDF only when its text cannot be pasted, so readable text wins over a PDF; copying a shape from a drawing app that offers both and pasting it into the reference would settle it. |
 | `edit.paste` | M3 | inferred | yes | A paste made while the clipboard's PDF is still being read for the previous one is dropped with a message in the status bar; pasting twice quickly from a drawing app into the reference would settle what it does. |
+| `edit.paste` | M3 | inferred | yes | A corner, cap, segment component or brush whose glyph the font does not have is left out, with a message, instead of staying as a link to nothing; pasting a path with a corner into a font without the corner's glyph would settle it. |
+| `edit.paste` | M3 | inferred | yes | A pasted TrueType instruction takes the zone or stem of the same name in the other font, the one with the same number first, and finds its own when there is none, or several with other numbers. Delta instructions go only into a font of the same family, or, without a family name, into one whose zones and stems have the same names, since they correct single pixel sizes of one design. |
+| `edit.paste` | M3 | inferred | yes | Masters that the copy has nothing for, and that get the shapes of the layer in hand, get the corners, caps, segments and brushes on them; the hints and instructions go only to the masters whose hints count. |
 | `file.close` | M0 | memory | yes | The Save, Don't Save and Cancel question and Cmd+W are recalled from the reference, not read in a source. |
 | `file.openRecent` | M4 | inferred | yes | The list holds the last ten documents opened or saved, newest first; a file that no longer exists is left out of the Start Window's list and greyed out in the submenu. Settled by observing the Start Window and the menu. |
 | `file.openRecent` | M4 | inferred | yes | The command needs an index, a path or clear; the window's submenu stands for it, and window.startWindow shows the Start Window's list. |
@@ -303,6 +307,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `duplicate.optionDrag` (behavior) | M3 | handbook | – | Alt held at mouse-down on a selection drags a copy, and Alt pressed after the drag started switches to nudge (03a question 1). |
 | `duplicate.optionDrag` (behavior) | M3 | handbook | – | Alt held at mouse-down on lone nodes, with no whole segment, path or other object to copy, moves only the selected points (selection.move mode pointsOnly), as for nodes moved with Option; observing an Option-drag of one node would settle it. |
 | `duplicate.optionDrag` (behavior) | M3 | handbook | – | A copy of part of a path keeps a corner component when both segments at its node are copied, a cap with the segment after its node, and a segment component or brush with its own segment. |
+| `duplicate.optionDrag` (behavior) | M3 | handbook | – | PostScript hints and TrueType instructions come along when all their nodes are copied; a stem stored as two numbers stays with the original. |
 | `openCorner.invisibleWhenSmall` (behavior) | M3 | handbook | – | The size test is that of glyphsLib's filter: the parts of the two segments beyond their crossing are both under half of the segment, or one is under 0.3 and the other under 0.99. |
 | `openCorner.invisibleWhenSmall` (behavior) | M3 | handbook | – | Only a loop closed by a straight segment, on the outside of a path drawn in the PostScript direction, is invisible. |
 | `openCorner.invisibleWhenSmall` (behavior) | M3 | handbook | – | A preview hides the corners an export erases, those of mirrored and nested components included, by the settings of the glyph that holds the contour. |
