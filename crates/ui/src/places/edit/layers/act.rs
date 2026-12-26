@@ -60,8 +60,9 @@ pub(super) fn lands(glyph: &Glyph, master: &str, from: &Key, to: &Key, edge: Edg
         // Into another drawing, at its end.
         (Key::Shape(a, i), Key::Version(b)) if a != b => leaves(glyph, a, *i, copy).then_some(Edge::Into),
         (Key::Shape(a, i), Key::Drawing) if a != master => leaves(glyph, a, *i, copy).then_some(Edge::Into),
-        // A layer to draw on stands under Background: the path leaves the glyph.
-        (Key::Shape(a, i), Key::Free(_)) => leaves(glyph, a, *i, copy).then_some(Edge::Into),
+        // A layer to draw on stands under Background: the path leaves the glyph. A locked one takes nothing, since one path
+        // that is not locked would unlock it.
+        (Key::Shape(a, i), Key::Free(_)) => (!is_locked(glyph, master, a, to) && leaves(glyph, a, *i, copy)).then_some(Edge::Into),
         // Under the drawing's own row a locked shape stays where it is; from a version only a path leaves.
         (Key::Shape(a, i), Key::Background | Key::Outline) => {
             let goes = if a == master { copy || !is_locked(glyph, master, a, from) } else { leaves(glyph, a, *i, copy) };
@@ -1144,7 +1145,9 @@ mod tests {
         let mut version = own.clone();
         version.id = "v".into();
         version.shapes.push(Shape::Component(Component::new("a", 0.0, 0.0)));
-        let glyph = Glyph { layers: vec![own, version], ..Glyph::new("b") };
+        let mut shut = own.clone();
+        shut.id = "k".into();
+        let glyph = Glyph { layers: vec![own, version, shut], ..Glyph::new("b") };
         let goes = |from: &str, i: usize, copy: bool| lands(&glyph, "m", &Key::Shape(from.into(), i), &Key::Background, Edge::Into, copy).is_some();
         assert_eq!([goes("m", 0, false), goes("m", 0, true)], [false, true]);
         assert_eq!([goes("v", 0, false), goes("v", 0, true), goes("v", 1, false), goes("v", 1, true)], [false, true, false, false]);
@@ -1153,5 +1156,6 @@ mod tests {
         let into = Some(Edge::Into);
         assert_eq!([onto("m", 0, false), onto("m", 0, true), onto("v", 0, true), onto("v", 1, true)], [None, into, into, None]);
         assert!(holds(&Key::Shape("m".into(), 0), &Key::Group("g".into())));
+        assert_eq!(lands(&glyph, "m", &Key::Shape("v".into(), 0), &Key::Free("k".into()), Edge::Above, true), None);
     }
 }
