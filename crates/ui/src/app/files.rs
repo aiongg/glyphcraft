@@ -33,13 +33,17 @@
 //! comes back as [`Msg::For`]. Only the commands of [`ANYWHERE`] go on without that font. A place opens a picker of its
 //! own with [`Picks::pick`], under the same rule.
 //!
-//! A chosen save name without an extension gets the offered one (the file service's extension policy).
+//! A chosen save name without an extension gets the offered one (the file service's extension policy). Where the window
+//! offered several file types, a typed ending of one of them decides, also when the window put or left the ending of
+//! the chosen type behind it ([`meant_name`]). When a file of the name made so is there, the window opens again with that name:
+//! what it asked about replacing was about the other one.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use craft::host::{Host, PickId, PickRequest, Picked};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::assets::MAX_ADD_IMAGE_FILES;
+use glyphcraft_engine::cmd::file_picker::meant_name;
 use glyphcraft_engine::cmd::import_drawings::MAX_IMPORT_FILES;
 use glyphcraft_engine::io::SaveFormat;
 use glyphcraft_engine::{DocState, Session};
@@ -319,6 +323,40 @@ pub fn chosen(answer: Picked) -> Picked {
     }
 }
 
+/// The path a save window's answer `path` stands for ([`meant_name`]), with the type `file_type` chosen in it; `None` when
+/// it is that one, or the window had one file type or offered no name.
+fn meant(request: &PickRequest, path: &Path, file_type: Option<usize>) -> Option<PathBuf> {
+    if request.filters.len() < 2 {
+        return None;
+    }
+    let endings: Vec<&str> = request.filters.iter().flat_map(|f| &f.extensions).map(String::as_str).filter(|e| !e.contains('*')).collect();
+    let chosen = file_type.and_then(|at| request.filters.get(at)).and_then(|f| f.extensions.first());
+    let added = chosen.or(request.suggested_extension.as_ref())?;
+    let answered = path.file_name()?.to_str()?;
+    let name = meant_name(answered, request.file_name.as_deref()?, &endings, added);
+    (name != answered).then(|| path.with_file_name(name))
+}
+
+/// `request` for the same window once more, with the name and the folder of `path` and the type of its ending first.
+fn once_more(request: &PickRequest, path: &Path) -> PickRequest {
+    let mut again = request.clone();
+    again.directory = path.parent().map(Path::to_path_buf);
+    again.file_name = path.file_name().map(|name| name.to_string_lossy().into_owned());
+    if let Some(ending) = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()) {
+        // The window starts with the first type, and gives the offered name the ending of the type.
+        again.filters.sort_by_key(|f| !f.extensions.contains(&ending));
+        again.suggested_extension = Some(ending);
+    }
+    again
+}
+
+/// Whether only the window can give the name `path`: something of that name is there, which it has to ask about, or the
+/// path is one of the document portal, which passes on no file but the one named in the window.
+fn needs_window(path: &Path) -> bool {
+    let parts: Vec<_> = path.iter().skip(1).take(4).map(|part| part.to_str().unwrap_or_default()).collect();
+    std::fs::symlink_metadata(path).is_ok() || matches!(parts.as_slice(), ["run", "flatpak", "doc", ..] | ["run", "user", _, "doc"])
+}
+
 /// What a picker's answer does.
 enum Then {
     /// Runs the command with the path in the parameter.
@@ -329,6 +367,7 @@ enum Then {
 
 struct Waiting {
     id: PickId,
+    request: PickRequest,
     about: Option<About>,
     then: Then,
 }
@@ -352,7 +391,7 @@ impl Picks {
         }
         let mut command = command.clone();
         let about = about(session, &mut command);
-        self.waiting.push(Waiting { id: host.files().pick(request), about, then: Then::Run(command, param, fill) });
+        self.waiting.push(Waiting { id: host.files().pick(request.clone()), request, about, then: Then::Run(command, param, fill) });
         true
     }
 
@@ -360,7 +399,7 @@ impl Picks {
     /// `no_picker` is said when none can be shown.
     pub fn pick(&mut self, host: &Host, session: &Session, request: PickRequest, no_picker: &str, then: impl Fn(PathBuf) -> Option<Msg> + 'static) {
         let then = Then::Post(Box::new(then), no_picker.to_string());
-        self.waiting.push(Waiting { id: host.files().pick(request), about: About::active(session), then });
+        self.waiting.push(Waiting { id: host.files().pick(request.clone()), request, about: About::active(session), then });
     }
 
     /// Whether a picker is still waiting for its answer.
@@ -378,14 +417,26 @@ impl Picks {
     pub fn poll(&mut self, host: &Host, settled: bool, failed: &mut Vec<String>) -> Vec<Msg> {
         let mut ready = Vec::new();
         let before = self.waiting.len();
-        self.waiting.retain(|Waiting { id, about, then }| {
+        self.waiting.retain_mut(|Waiting { id, request, about, then }| {
             if !ready.is_empty() || (about.is_some() && !settled) {
                 return true;
             }
             let Some(answer) = host.files().take_answer(*id) else { return true };
-            let answer = chosen(answer);
+            let other = match &answer {
+                Picked::Saved { path, file_type } => meant(request, path, *file_type),
+                _ => None,
+            };
+            if let Some(path) = other.as_deref().filter(|path| needs_window(path)) {
+                *request = once_more(request, path);
+                *id = host.files().pick(request.clone());
+                return true;
+            }
+            let as_answered = other.is_none();
+            let answer = other.map_or_else(|| chosen(answer), |path| Picked::Paths(vec![path]));
             let msgs: Vec<Msg> = match then {
-                Then::Run(command, param, fill) => commands(command, param, *fill, answer, failed).into_iter().map(GlyphCraftApp::route).collect(),
+                Then::Run(command, param, fill) => {
+                    commands(command, param, *fill, answer, as_answered, failed).into_iter().map(GlyphCraftApp::route).collect()
+                }
                 Then::Post(then, no_picker) => match answer {
                     Picked::Paths(paths) => paths.into_iter().next().and_then(then).into_iter().collect(),
                     Picked::Cancelled => Vec::new(),
@@ -408,8 +459,9 @@ impl Picks {
     }
 }
 
-/// `command` with what its picker answered: once, once per path, or not at all.
-fn commands(command: &CommandRef, param: &str, fill: Fill, answer: Picked, failed: &mut Vec<String>) -> Vec<CommandRef> {
+/// `command` with what its picker answered: once, once per path, or not at all. `as_answered`: the picker itself gave the
+/// path.
+fn commands(command: &CommandRef, param: &str, fill: Fill, answer: Picked, as_answered: bool, failed: &mut Vec<String>) -> Vec<CommandRef> {
     let mut ready = Vec::new();
     match answer {
         Picked::Paths(paths) => {
@@ -419,8 +471,9 @@ fn commands(command: &CommandRef, param: &str, fill: Fill, answer: Picked, faile
                     _ => serde_json::Map::new(),
                 };
                 params.insert(param.into(), value);
-                // The save chooser asked before it answered with a file that is there.
-                if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
+                // The save chooser asked before it answered with a file that is there. It did not see another name made of
+                // the answer: nothing was there, and what came meanwhile stays.
+                if as_answered && matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     params.entry("force").or_insert_with(|| json!("path"));
                 }
                 CommandRef::with_params(command.id.clone(), Value::Object(params))

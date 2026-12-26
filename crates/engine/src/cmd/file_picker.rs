@@ -31,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get File Picker Request",
             [],
             None,
-            "{command: id, params?: {…}} the file picker the command needs before it runs, or null when it runs as given (its path parameter is filled, it is not a command that asks for a file, or what it acts on is missing) → null | {param: name (the parameter the chosen path goes into), mode: \"open\" | \"openMany\" | \"save\" | \"folder\", purpose: string (pickers of one purpose share a remembered folder), title, filters: [{name, extensions: [string]}], fileName?: string (the suggested name: the document's title with its format's extension), suggestedExtension?: string (added to a chosen name without one), fill: \"one\" (the first path) | \"each\" (the command runs once per path) | \"all\" (every path, as a list)}. Save asks as Save As for a document never saved or read from a format Save cannot write back (a compiled font)",
+            "{command: id, params?: {…}} the file picker the command needs before it runs, or null when it runs as given (its path parameter is filled, it is not a command that asks for a file, or what it acts on is missing) → null | {param: name (the parameter the chosen path goes into), mode: \"open\" | \"openMany\" | \"save\" | \"folder\", purpose: string (pickers of one purpose share a remembered folder), title, filters: [{name, extensions: [string]}], fileName?: string (the suggested name: the document's title with its format's extension), suggestedExtension?: string (added to a chosen name without one), fill: \"one\" (the first path) | \"each\" (the command runs once per path) | \"all\" (every path, as a list)}. Save asks as Save As for a document never saved or read from a format Save cannot write back (a compiled font). In an answer for a save picker with several filters, an ending of theirs that was typed counts: from `Copy.glyphcraft.designspace`, where the picker added or kept its own `.designspace`, the front end makes `Copy.glyphcraft`; a name with another ending or none gets that of the chosen filter. Where a file of the name made so exists, ask again with that name: the picker's question about replacing was about the other",
             always,
             picker_request
         ),
@@ -139,6 +139,41 @@ pub fn save_extension(source: SourceFormat) -> Option<&'static str> {
 pub fn format_of(name: &str) -> Option<&'static str> {
     let extension = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
     SAVE_EXTENSIONS.into_iter().find(|e| *e == extension)
+}
+
+/// The name that is meant by `answered`, which a save window with several file types gave. `offered` is the name it opened
+/// with, `endings` are those of its file types, and `added` is the one of the type chosen, which the window puts on, or
+/// leaves on when only the part before it is typed over.
+///
+/// An ending of `endings` typed directly before the added one counts: `Copy.glyphcraft.designspace` is `Copy.glyphcraft`. A
+/// name with another ending, or none, gets `added`; an ending alone goes on the offered name. The offered name stays as it
+/// is, whatever it ends in.
+pub fn meant_name(answered: &str, offered: &str, endings: &[&str], added: &str) -> String {
+    if answered == offered {
+        return answered.to_string();
+    }
+    let own = split_ending(offered, endings).map_or(offered, |(stem, _)| stem);
+    // Windows takes these off the end of a name, and a name that ends in a dot has no ending.
+    let named = answered.trim_end_matches(['.', ' ']);
+    let Some((stem, last)) = split_ending(named, endings) else {
+        return format!("{}.{added}", if named.is_empty() { own } else { named });
+    };
+    if stem.is_empty() {
+        return format!("{own}.{last}");
+    }
+    if last.eq_ignore_ascii_case(added)
+        && stem != own
+        && let Some((before, typed)) = split_ending(stem, endings)
+    {
+        return format!("{}.{typed}", if before.is_empty() { own } else { before });
+    }
+    named.to_string()
+}
+
+/// `name` without its last ending, and that ending as `endings` spells it; `None` when it is none of them.
+fn split_ending<'n, 'e>(name: &'n str, endings: &[&'e str]) -> Option<(&'n str, &'e str)> {
+    let (stem, last) = name.rsplit_once('.')?;
+    endings.iter().find(|ending| ending.eq_ignore_ascii_case(last)).map(|ending| (stem, *ending))
 }
 
 /// Whether saving `doc` needs a file chosen first: it was never saved, or Save cannot write its
@@ -340,4 +375,44 @@ fn classify_path(s: &mut Session, raw: &Value) -> Result<Value> {
         out.insert("saveFormat".into(), json!(save));
     }
     Ok(Value::Object(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SAVE_EXTENSIONS, meant_name};
+
+    /// What a name typed into the Save As window of a designspace, or of a UFO, stands for.
+    #[test]
+    fn a_typed_ending_decides_the_format() {
+        for (answered, offered, added, meant) in [
+            // The window leaves the ending of its file type behind what is typed over the rest.
+            ("Copy.glyphcraft.designspace", "Duo.designspace", "designspace", "Copy.glyphcraft"),
+            ("Copy.GlyphCraft.DESIGNSPACE", "Duo.designspace", "designspace", "Copy.glyphcraft"),
+            ("Copy.designspace.designspace", "Duo.designspace", "designspace", "Copy.designspace"),
+            ("Font.glyphs.ufo", "Duo.ufo", "ufo", "Font.glyphs"),
+            ("Duo.glyphs.designspace", "Duo.designspace", "designspace", "Duo.glyphs"),
+            // Only the ending directly before it counts.
+            ("Copy.ufo.v2.designspace", "Duo.designspace", "designspace", "Copy.ufo.v2.designspace"),
+            ("Copy.ufo.glyphs.designspace", "Duo.designspace", "designspace", "Copy.ufo.glyphs"),
+            // The file type did not add this one: both endings were typed.
+            ("Font.glyphs.ufo", "Duo.designspace", "designspace", "Font.glyphs.ufo"),
+            ("Copy.glyphcraft", "Duo.designspace", "designspace", "Copy.glyphcraft"),
+            ("Copy.GLYPHS", "Duo.designspace", "designspace", "Copy.GLYPHS"),
+            ("Copy.designspace", "Duo.designspace", "designspace", "Copy.designspace"),
+            // The font's own name has two endings.
+            ("Duo.glyphs.designspace", "Duo.glyphs.designspace", "designspace", "Duo.glyphs.designspace"),
+            ("Duo.glyphs.ufo", "Duo.glyphs.designspace", "ufo", "Duo.glyphs.ufo"),
+            // No ending of a source format.
+            ("Font.txt", "Duo.designspace", "designspace", "Font.txt.designspace"),
+            ("Font 1.2", "Duo.designspace", "ufo", "Font 1.2.ufo"),
+            ("Font", "Duo.designspace", "designspace", "Font.designspace"),
+            ("Font.", "Duo.designspace", "designspace", "Font.designspace"),
+            // An ending and no name.
+            (".glyphcraft", "Duo.designspace", "designspace", "Duo.glyphcraft"),
+            (".glyphcraft.designspace", "Duo.designspace", "designspace", "Duo.glyphcraft"),
+            ("..", "Duo.designspace", "designspace", "Duo.designspace"),
+        ] {
+            assert_eq!(meant_name(answered, offered, &SAVE_EXTENSIONS, added), meant, "{answered} for {offered}, {added}");
+        }
+    }
 }

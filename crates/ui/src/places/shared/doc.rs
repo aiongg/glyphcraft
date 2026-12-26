@@ -145,7 +145,7 @@ impl Doc {
         let doc = session.active()?;
         let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
         let data = session.glyph_data_of(doc).ok();
-        let (title, modified) = (doc.title.clone(), doc.modified());
+        let (title, modified) = (doc.shown_name(), doc.modified());
         let (includes, files) = OWN.run(|| (session.includes_seen(doc).key, session.files_seen().number()));
         let (can_undo, can_redo) = (!doc.history.undo.is_empty(), !doc.history.redo.is_empty());
         let old = old.filter(|o| o.id == id);
