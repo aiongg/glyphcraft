@@ -8,12 +8,13 @@
 //! used stay, so undoing such an edit finds the build before it.
 //!
 //! A window does not wait for a build: [`shaper_now`] gives it back as [`Wanted`], to run on another thread, and
-//! [`shapers_before`] has what shapes the lines meanwhile.
+//! [`shapers_before`] has what shapes the lines meanwhile. While an interaction is open (a drag), it goes on with a build
+//! whose automatic feature code alone is in doubt, because a drawing changed that the code goes by, so that no step takes a build.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use glyphcraft_compile::live::{LiveBase, LivePlace, one_base};
+use glyphcraft_compile::live::{Accepted, LiveBase, LivePlace, one_base};
 use glyphcraft_compile::{CompileError, Options};
 use glyphcraft_model::{Font, Target};
 use glyphcraft_textlayout::PreviewShaper;
@@ -50,7 +51,7 @@ struct KeptBase {
     doc: u64,
     base: Arc<Base>,
     /// The last revision and included files asked about, and whether the build follows them.
-    answer: ((u64, u64), bool),
+    answer: ((u64, u64), Accepted),
 }
 
 /// What was made for some glyphs of a document's revision at a place.
@@ -61,6 +62,9 @@ struct Live {
     place: LivePlace,
     /// The glyphs it holds; `None`: every glyph.
     gids: Option<BTreeSet<u16>>,
+    /// The build it came from, where the automatic code of that may be out of date: it stands only for lines that go on with
+    /// this build. The revision does not tell, as the end of a drag leaves it as it is.
+    passing: Option<Arc<Base>>,
     made: Made,
 }
 
@@ -90,6 +94,8 @@ struct Now {
     options: Options,
     /// The files the feature code includes.
     includes: Arc<IncludesSeen>,
+    /// Lines go on with a build whose automatic code alone is in doubt.
+    goes_on: bool,
 }
 
 impl Now {
@@ -120,7 +126,8 @@ pub struct Built {
 
 /// What a look at the kept builds found.
 enum Found {
-    Made(Made),
+    /// With whether its automatic code may be out of date.
+    Made(Made, bool),
     /// It takes a build: of the first master, if there is one and it serves every place, else of the place asked for.
     Build(Option<LivePlace>),
 }
@@ -129,8 +136,8 @@ enum Found {
 /// which knows every glyph and substitution; the positions it gives are those of an earlier state of the font.
 pub fn shaper(s: &mut Session, place: &Place, shown: &mut dyn FnMut(&PreviewShaper) -> Vec<u16>) -> Result<Made> {
     for _ in 0..MAX_BUILDS {
-        match shaper_now(s, place, shown)? {
-            Ok(made) => return Ok(made),
+        match look(s, place, false, shown)? {
+            Ok((made, _)) => return Ok(made),
             Err(wanted) => {
                 let built = wanted.run()?;
                 keep_built(s, built);
@@ -140,18 +147,29 @@ pub fn shaper(s: &mut Session, place: &Place, shown: &mut dyn FnMut(&PreviewShap
     Ok(Err("its layout tables cannot be kept".into()))
 }
 
-/// [`shaper`] without building a whole font: `Err` is the build it takes.
+/// [`shaper`] without building a whole font: `Err` is the build it takes. `true` beside the shaper: its automatic feature code
+/// may be out of date, as an interaction is open on the document. Ask again once that is over, though the revision may be the same.
 pub fn shaper_now(
     s: &mut Session,
     place: &Place,
     shown: &mut dyn FnMut(&PreviewShaper) -> Vec<u16>,
-) -> Result<std::result::Result<Made, Box<Wanted>>> {
+) -> Result<std::result::Result<(Made, bool), Box<Wanted>>> {
+    let goes_on = s.interaction.as_ref().zip(s.active()).is_some_and(|(it, doc)| it.doc == doc.id);
+    look(s, place, goes_on, shown)
+}
+
+fn look(
+    s: &mut Session,
+    place: &Place,
+    goes_on: bool,
+    shown: &mut dyn FnMut(&PreviewShaper) -> Vec<u16>,
+) -> Result<std::result::Result<(Made, bool), Box<Wanted>>> {
     let options = build_options(s)?;
     let doc = s.doc()?;
-    let now = Now { doc: doc.id, revision: doc.revision, font: Arc::clone(&doc.font), options, includes: s.includes_seen(doc) };
+    let now = Now { doc: doc.id, revision: doc.revision, font: Arc::clone(&doc.font), options, includes: s.includes_seen(doc), goes_on };
     let place = live_place(place);
     Ok(match find(s, &now, &place, shown)? {
-        Found::Made(made) => Ok(made),
+        Found::Made(made, passing) => Ok((made, passing)),
         Found::Build(first) => Err(Box::new(Wanted { now, place, first })),
     })
 }
@@ -219,10 +237,10 @@ pub fn keep_built(s: &mut Session, built: Built) {
             while lines.bases.len() >= MAX_BASES {
                 lines.bases.pop_front();
             }
-            lines.bases.push_back(KeptBase { doc: built.doc, base, answer: (built.state, true) });
+            lines.bases.push_back(KeptBase { doc: built.doc, base, answer: (built.state, Accepted::Yes) });
         }
         Err(why) if state == built.state => {
-            let _ = keep(s, (built.doc, built.state), built.at, None, Err(why));
+            let _ = keep(s, (built.doc, built.state), built.at, None, None, Err(why));
         }
         Err(_) => {}
     }
@@ -230,34 +248,35 @@ pub fn keep_built(s: &mut Session, built: Built) {
 
 fn find(s: &mut Session, now: &Now, place: &LivePlace, shown: &mut dyn FnMut(&PreviewShaper) -> Vec<u16>) -> Result<Found> {
     if let Some(whole) = kept(s, now, place).find(|l| l.gids.is_none()) {
-        return Ok(Found::Made(whole.made.clone()));
+        return Ok(Found::Made(whole.made.clone(), false));
     }
     let of = (now.doc, now.state());
-    let mut tries: Vec<(LivePlace, Arc<Base>)> = Vec::new();
+    let mut tries: Vec<(LivePlace, Arc<Base>, bool)> = Vec::new();
     let mut open = None;
     if let Some(first) = now.font.masters.first().map(|m| LivePlace::Target(Target::Master(m.id.clone())))
         && first != *place
     {
         match kept_base(s, now, &first) {
-            Some(base) if base.live.serves(&now.font, place) => tries.push((first, base)),
+            Some((base, passing)) if base.live.serves(&now.font, place) => tries.push((first, base, passing)),
             Some(_) => {}
             // A build that failed at this revision would fail again.
             None if kept(s, now, &first).any(|l| l.made.is_err()) => {}
             None => open = Some(first),
         }
     }
-    if let Some(base) = kept_base(s, now, place) {
-        tries.push((place.clone(), base));
+    if let Some((base, passing)) = kept_base(s, now, place) {
+        tries.push((place.clone(), base, passing));
         open = None;
     }
-    for (at, base) in tries {
+    for (at, base, passing) in tries {
         if at == *place && base.live.is_of(&now.font) {
-            return Ok(Found::Made(keep(s, of, at, None, Ok(Arc::clone(&base.full)))));
+            return Ok(Found::Made(keep(s, of, at, None, None, Ok(Arc::clone(&base.full))), false));
         }
         let asked: BTreeSet<u16> = shown(&base.full).into_iter().collect();
-        let held = |l: &&Live| l.gids.as_ref().is_some_and(|gids| asked.is_subset(gids));
+        let held =
+            |l: &&Live| l.passing.as_ref().is_none_or(|of| Arc::ptr_eq(of, &base)) && l.gids.as_ref().is_some_and(|gids| asked.is_subset(gids));
         if let Some(live) = kept(s, now, place).find(held) {
-            return Ok(Found::Made(live.made.clone()));
+            return Ok(Found::Made(live.made.clone(), live.passing.is_some()));
         }
         // The next line of a window mostly shows glyphs of the one before it.
         let before = kept(s, now, place).filter_map(|l| l.gids.as_ref()).next_back();
@@ -274,7 +293,8 @@ fn find(s: &mut Session, now: &Now, place: &LivePlace, shown: &mut dyn FnMut(&Pr
         };
         crate::work::check()?;
         if let Some(live) = bytes.and_then(|bytes| base.full.with_bytes(Arc::from(bytes)).ok()) {
-            return Ok(Found::Made(keep(s, of, place.clone(), Some(gids), Ok(Arc::new(live)))));
+            let from = passing.then(|| Arc::clone(&base));
+            return Ok(Found::Made(keep(s, of, place.clone(), Some(gids), from, Ok(Arc::new(live))), passing));
         }
     }
     Ok(Found::Build(open))
@@ -285,19 +305,26 @@ fn kept<'a>(s: &'a mut Session, now: &'a Now, place: &'a LivePlace) -> impl Doub
     s.slot_mut::<Slot>().lines.get_mut().live.iter().filter(move |l| l.doc == now.doc && l.state == now.state() && l.place == *place)
 }
 
-fn keep(s: &mut Session, (doc, state): (u64, (u64, u64)), place: LivePlace, gids: Option<BTreeSet<u16>>, made: Made) -> Made {
+fn keep(
+    s: &mut Session,
+    (doc, state): (u64, (u64, u64)),
+    place: LivePlace,
+    gids: Option<BTreeSet<u16>>,
+    passing: Option<Arc<Base>>,
+    made: Made,
+) -> Made {
     let live = &mut s.slot_mut::<Slot>().lines.get_mut().live;
     // An older revision is not asked for again, but for an undo, which is as quick to make.
     live.retain(|l| l.doc != doc || l.state == state);
     while live.len() >= MAX_LIVE {
         live.pop_front();
     }
-    live.push_back(Live { doc, state, place, gids, made: made.clone() });
+    live.push_back(Live { doc, state, place, gids, passing, made: made.clone() });
     made
 }
 
-/// The kept build made at `at` that follows the document as it is now.
-fn kept_base(s: &mut Session, now: &Now, at: &LivePlace) -> Option<Arc<Base>> {
+/// The kept build made at `at` that follows the document as it is now, and whether its automatic code is in doubt.
+fn kept_base(s: &mut Session, now: &Now, at: &LivePlace) -> Option<(Arc<Base>, bool)> {
     let bases = &mut s.slot_mut::<Slot>().lines.get_mut().bases;
     let follows = |k: &mut KeptBase| {
         if k.doc != now.doc || k.base.live.place() != at {
@@ -306,11 +333,11 @@ fn kept_base(s: &mut Session, now: &Now, at: &LivePlace) -> Option<Arc<Base>> {
         if k.answer.0 != now.state() {
             k.answer = (now.state(), k.base.live.accepts(&now.font, &now.options, now.includes.included.as_ref()));
         }
-        k.answer.1
+        k.answer.1 == Accepted::Yes || (now.goes_on && k.answer.1 == Accepted::ButForTheCode)
     };
     let found = bases.iter_mut().rposition(follows)?;
     let kept = bases.remove(found)?;
-    let base = Arc::clone(&kept.base);
+    let found = (Arc::clone(&kept.base), kept.answer.1 == Accepted::ButForTheCode);
     bases.push_back(kept);
-    Some(base)
+    Some(found)
 }

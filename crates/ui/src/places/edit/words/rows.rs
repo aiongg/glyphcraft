@@ -180,6 +180,11 @@ impl Lines {
         let place = at.drawn.clone().map_or_else(|| Place::Location(at.location.clone()), Place::Master);
         let ask = LinesAsk::new(new.iter().map(|(_, _, items)| typed(items)).collect(), place);
         let lines = match cx.lines(&ask) {
+            Ok(LinesNow::Ready(lines)) if lines.passing => {
+                let lines = new.iter().zip(lines.lines).filter(|(_, line)| line.error.is_none());
+                self.before = lines.map(|((_, spelled, _), line)| (spelled.clone(), Rc::new(line))).collect();
+                return;
+            }
             Ok(LinesNow::Ready(lines)) => lines.lines,
             Ok(LinesNow::Building) => {
                 let lines = new.iter().zip(cx.lines_before(&ask));
