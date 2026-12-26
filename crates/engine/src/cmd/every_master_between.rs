@@ -107,6 +107,7 @@ fn far_of(s: &mut Session, before: &Arc<Font>, now: &Font, step: &Step, pairs: &
     for ((_, own), run) in runs {
         let list: Vec<&Pair> = run.iter().map(|(_, pair)| *pair).collect();
         for ((nth, pair), made) in run.iter().zip(made_halfway(s, before, step, own, &list)?) {
+            crate::work::check()?;
             let Some(blend) = both(now, pair).map(|(own, other)| halfway(own, other)) else { continue };
             let Some((made, length)) = made.as_ref().and_then(|made| Some((made, length(made)?))) else { continue };
             let Some(mut far) = between(made, &blend) else { continue };
