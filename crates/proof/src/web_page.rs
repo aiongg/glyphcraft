@@ -258,9 +258,11 @@ impl WebFont {
         text.chars().filter(|c| !is_blank(u32::from(*c))).all(|c| self.characters.binary_search(&c).is_ok())
     }
 
-    /// The first `most` letters of the font, or in a font without letters its first characters.
+    /// The first `most` letters of the font, without marks since those need a letter before them, or in a font without
+    /// letters its first characters.
     pub fn letters(&self, most: usize) -> String {
-        let letters: String = self.characters.iter().filter(|c| c.is_alphabetic()).take(most).collect();
+        let is_mark = marks();
+        let letters: String = self.characters.iter().copied().filter(|c| c.is_alphabetic() && !is_mark(*c)).take(most).collect();
         if letters.is_empty() { self.visible().take(most).collect() } else { letters }
     }
 
@@ -276,6 +278,15 @@ impl WebFont {
     /// The value of `font-variation-settings` at `at`, a value for each axis with steps.
     fn settings(&self, at: impl Iterator<Item = String>) -> String {
         variation(self.axes.iter().map(|axis| axis.tag.as_str()).zip(at))
+    }
+}
+
+/// Whether a character is a mark on the one before it. Without the data none is.
+fn marks() -> impl Fn(char) -> bool {
+    let data = GlyphData::new().ok();
+    move |c| {
+        let of = data.as_ref().map(|data| data.general_category(u32::from(c)));
+        matches!(of, Some(GeneralCategory::Mn | GeneralCategory::Mc | GeneralCategory::Me))
     }
 }
 
@@ -571,12 +582,7 @@ impl WebPage {
             );
         }
         push(&mut page, format_args!("<h2>{}</h2>\n<div class=\"f chars\" lang=\"\">", escape(&words.characters)));
-        // Without the data a mark stands alone, as every other character does.
-        let data = GlyphData::new().ok();
-        let is_mark = |c: char| {
-            let of = data.as_ref().map(|data| data.general_category(u32::from(c)));
-            matches!(of, Some(GeneralCategory::Mn | GeneralCategory::Mc | GeneralCategory::Me))
-        };
+        let is_mark = marks();
         let holds_marks = main.characters.binary_search(&'\u{A0}').is_ok();
         for c in main.visible().take(MAX_CHARACTERS) {
             let before = if holds_marks && is_mark(c) { "&nbsp;" } else { "" };
