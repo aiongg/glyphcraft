@@ -251,8 +251,17 @@ impl Layers {
         if self.renaming.as_ref() != Some(&key) {
             self.renaming = None;
         }
-        self.shape = None;
-        if keys.command {
+        let path = matches!(key, Key::Shape(..));
+        // The rows of paths are lit by what the canvas selects, so Ctrl and Shift change that.
+        if path && (keys.command || keys.shift) && self.press_shapes(cx, glyph, master, items, &key, keys.command) {
+            return;
+        }
+        self.shapes.clear();
+        if keys.command && !path {
+            // Rows held together are not what the canvas selects.
+            if self.rows.is_empty() {
+                select(cx, Selection::new());
+            }
             if let Some(at) = self.rows.iter().position(|k| *k == key) {
                 self.rows.remove(at);
             } else {
@@ -261,12 +270,14 @@ impl Layers {
             return;
         }
         if keys.shift
-            && let Some(first) = self.rows.first().cloned()
+            && !path
+            && let Some(first) = self.rows.iter().find(|k| !matches!(k, Key::Shape(..))).cloned()
         {
             let at = |k: &Key| items.iter().position(|i| i.key == *k);
             if let Some((a, b)) = at(&first).zip(at(&key)) {
                 let range = items.iter().skip(a.min(b)).take(a.abs_diff(b) + 1).map(|i| i.key.clone());
-                self.rows = std::iter::once(first.clone()).chain(range.filter(|k| *k != first)).collect();
+                let range = range.filter(|k| *k != first && !matches!(k, Key::Shape(..)));
+                self.rows = std::iter::once(first.clone()).chain(range).collect();
                 return;
             }
         }
@@ -280,7 +291,7 @@ impl Layers {
         self.led = None;
         // The drawing and its shapes are lit by what is selected on the canvas.
         self.rows = if matches!(key, Key::Drawing | Key::Shape(..)) { Vec::new() } else { vec![key.clone()] };
-        self.shape = matches!(key, Key::Shape(..)).then(|| key.clone());
+        self.shapes = path.then(|| key.clone()).into_iter().collect();
         match &key {
             Key::Drawing => {
                 edit_sketch(cx, false);
@@ -305,6 +316,39 @@ impl Layers {
             Key::Picture => crate::canvas::images::select(cx.old_window()),
             Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => select(cx, Selection::new()),
         }
+    }
+
+    /// Ctrl (`toggle`) or Shift on the row of a path or a component: the canvas selects them together. Returns whether the press
+    /// is done with: not when no shape of that drawing is lit, so that it is a press as any other.
+    fn press_shapes(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, items: &[Item], key: &Key, toggle: bool) -> bool {
+        let Key::Shape(on, _) = key else { return false };
+        // The canvas selects in one drawing, and nothing that is locked.
+        let joins = |k: &Key| matches!(k, Key::Shape(layer, _) if layer == on) && !is_locked(glyph, master, on, k);
+        let font = Arc::clone(&cx.view.doc.font);
+        let held: Vec<Key> = self.lit(cx, &font, glyph, master).into_iter().filter(|k| joins(k)).collect();
+        let Some(first) = held.first() else { return false };
+        if !joins(key) {
+            return true;
+        }
+        let next: Vec<Key> = if !toggle {
+            let from = self.shapes.first().filter(|k| held.contains(k)).unwrap_or(first).clone();
+            let at = |k: &Key| items.iter().position(|i| i.key == *k);
+            let Some((a, b)) = at(&from).zip(at(key)) else { return false };
+            let range = items.iter().skip(a.min(b)).take(a.abs_diff(b) + 1).map(|i| i.key.clone());
+            let range = range.filter(|k| *k != from && joins(k));
+            std::iter::once(from.clone()).chain(range).collect()
+        } else if held.contains(key) {
+            held.iter().filter(|k| *k != key).cloned().collect()
+        } else {
+            std::iter::once(key.clone()).chain(held.iter().cloned()).collect()
+        };
+        let picked = next.iter().filter_map(|k| if let Key::Shape(_, i) = k { Some(Picked::Shape(*i)) } else { None });
+        edit_sketch(cx, false);
+        select(cx, Selection::from_items(picked));
+        self.rows.clear();
+        (self.selected, self.led) = (None, None);
+        self.shapes = next;
+        true
     }
 
     pub(super) fn eye(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, key: &Key, on: bool) {
@@ -588,7 +632,8 @@ impl Layers {
             steps.push(step("layers.delete", json!({ "glyphs": [glyph.name], "layers": layers })));
         }
         self.rows.clear();
-        (self.selected, self.shape) = (None, None);
+        self.selected = None;
+        self.shapes.clear();
         match joined(PaneWords::english().delete_layer.as_str(), steps) {
             Some(command) if of_shapes => edit_selecting_none(cx, command),
             Some(command) => cx.edit(command),
@@ -825,7 +870,8 @@ impl Layers {
                 self.lock(cx, glyph, master, key, !is_locked(glyph, master, &canvas, key));
             }
             ("delete", _) => {
-                let keys = if self.rows.contains(key) { self.rows.clone() } else { vec![key.clone()] };
+                let held = self.pressed();
+                let keys = if held.contains(key) { held } else { vec![key.clone()] };
                 self.delete(ui, cx, glyph, master, &keys);
             }
             _ => {}

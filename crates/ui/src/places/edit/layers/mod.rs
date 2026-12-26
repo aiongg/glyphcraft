@@ -221,8 +221,9 @@ pub struct Layers {
     new: Option<special::New>,
     /// The rows that are selected, the one pressed first at the start. Empty: the drawing on the canvas is.
     rows: Vec<Key>,
-    /// The shape whose row was pressed last. The canvas selects it unless it is locked, so it is not among the rows.
-    shape: Option<Key>,
+    /// The rows of paths and components pressed last, the one a range starts from first. The canvas selects them, and they are
+    /// lit by that, so they are not among the rows. It selects no locked one: such a row is alone here.
+    shapes: Vec<Key>,
     /// The rows that a message shows, lit once their drawing is on the canvas.
     lead: Option<Lead>,
     /// While the rows of a message are lit, their layer and whether it has been on the canvas since.
@@ -280,7 +281,7 @@ impl Default for Layers {
             held: Arc::default(),
             new: None,
             rows: Vec::new(),
-            shape: None,
+            shapes: Vec::new(),
             lead: None,
             led: None,
             turned: HashSet::new(),
@@ -345,7 +346,7 @@ impl Layers {
         self.behind.leave();
         self.rows.clear();
         self.led = None;
-        self.shape = None;
+        self.shapes.clear();
         self.turned.clear();
         (self.new, self.selected, self.renaming, self.dragged, self.users) = (None, None, None, None, None);
         self.spring = None;
@@ -384,8 +385,8 @@ impl Layers {
             self.rows.retain(|row| act::layer_of(row, master).is_none_or(there));
             // A locked shape, which only its row shows as selected, gives way to what is selected on the canvas.
             let locked = |row: &Key| matches!(row, Key::Shape(..)) && act::is_locked(glyph, master, "", row);
-            if self.shape.as_ref().is_some_and(locked) && !cx.old_window().view.selected().selection.is_empty() {
-                self.shape = None;
+            if self.shapes.iter().any(locked) && !cx.old_window().view.selected().selection.is_empty() {
+                self.shapes.retain(|key| !locked(key));
             }
             // Nor do the rows a message lit stay once the canvas selects something or shows another layer: what one presses then,
             // such as the trash can, is for that.
@@ -425,7 +426,8 @@ impl Layers {
     fn follow_lead(&mut self, cx: &mut PlaceCx<'_>) {
         if let Some(lead) = self.lead.take().filter(|lead| lead.glyph == cx.glyph) {
             act::select(cx, Selection::new());
-            (self.selected, self.shape) = (None, None);
+            self.selected = None;
+            self.shapes.clear();
             self.led = Some((lead.layer.clone(), false));
             self.rows = lead.shapes.iter().map(|at| Key::Shape(lead.layer.clone(), *at)).collect();
         }
