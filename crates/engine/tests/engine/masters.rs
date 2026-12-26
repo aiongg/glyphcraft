@@ -794,3 +794,26 @@ fn a_master_gets_the_values_of_another_one_and_nothing_else() {
     refused(&mut s, "font.master.copyValues", json!({"from": "Bold", "masters": ["Regular", "Bold"]}), "come from");
     refused(&mut s, "font.master.copyValues", json!({"from": "Bold", "masters": ["Regular"], "values": ["widths"]}), "widths");
 }
+
+/// A .glyphs file keeps an overshoot with the angle. Two masters of one angle have the same slant whatever it is.
+#[test]
+fn the_overshoot_of_an_italic_angle_is_no_slant() {
+    let mut s = two_masters();
+    s.edit("angles", |font| {
+        font.set_metric_pos("m01", "italic angle", 0.0)?;
+        let angle = font.metrics.iter().find(|d| d.is_plain("italic angle")).unwrap().id;
+        for (master, over) in Arc::make_mut(&mut font.masters).iter_mut().zip([16.0, -10.0]) {
+            master.metric_values.put(&font.metrics, angle, MetricValue { pos: 0.0, over });
+        }
+        Ok(())
+    })
+    .unwrap();
+    let slant = json!({"from": "Regular", "masters": ["Bold"], "values": ["slant"]});
+    assert_eq!(run(&mut s, "font.master.copyValues", slant.clone())["values"], json!([]));
+
+    s.edit("slope", |font| Ok(font.set_metric_pos("m01", "italic angle", 12.0)?)).unwrap();
+    assert_eq!(run(&mut s, "font.master.copyValues", slant)["values"], json!(["slant"]));
+    let bold = &font(&s).masters[1];
+    let angle = font(&s).metric(bold, "italic angle").unwrap();
+    assert_eq!((angle.pos, angle.over), (12.0, -10.0));
+}
