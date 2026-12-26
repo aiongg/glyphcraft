@@ -236,6 +236,94 @@ fn a_master_that_undo_brings_back_is_not_saved_into_the_original() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Gives `A` a width in the master `id`.
+fn set_in(s: &mut Session, id: &str, value: u32) {
+    run(s, "spacing.setWidth", json!({"glyphs": ["A"], "value": value, "layer": id}));
+}
+
+/// The id of the last master called `name`.
+fn master(s: &Session, name: &str) -> String {
+    s.font().unwrap().masters.iter().rfind(|m| m.name == name).unwrap().id.clone()
+}
+
+/// The width of `A` in each master.
+fn widths(s: &Session) -> Vec<f64> {
+    let font = s.font().unwrap();
+    let a = font.glyph("A").unwrap();
+    font.masters.iter().map(|m| a.layers.iter().find(|l| l.id == m.id).unwrap().width).collect()
+}
+
+/// Copies the master called `name` and changes the copy, which shares the UFO of `name` until it is saved.
+fn split(s: &mut Session, name: &str) {
+    let id = master(s, name);
+    let made = run(s, "font.master.duplicate", json!({"masters": [id], "axes": {"wght": 800}}));
+    set_in(s, made["masters"][0]["id"].as_str().unwrap(), 555);
+}
+
+/// The writer names the UFO of a master that has none yet after the family and the master, as those of the original are.
+#[test]
+fn a_later_save_of_a_copy_does_not_go_into_the_original() {
+    type Edit = fn(&mut Session);
+    // What is done before the copy is made and after it, and whether the copy is closed and opened between.
+    let cases: [(&str, Edit, bool, Edit); 5] = [
+        ("a copied master", |_| {}, false, |s| split(s, "Bold")),
+        ("a copied master in a later session", |_| {}, true, |s| split(s, "Bold")),
+        (
+            "undo to a state with masters that shared a UFO and differ",
+            |s| {
+                split(s, "Bold");
+                let id = master(s, "Bold");
+                set_in(s, &id, 556);
+            },
+            false,
+            |s| drop(run(s, "edit.undo", json!({}))),
+        ),
+        (
+            "redo to one",
+            |s| {
+                split(s, "Bold");
+                run(s, "edit.undo", json!({}));
+            },
+            false,
+            |s| drop(run(s, "edit.redo", json!({}))),
+        ),
+        (
+            "a new master under the name of one taken out",
+            |_| {},
+            false,
+            |s| {
+                let id = master(s, "Bold");
+                run(s, "font.master.remove", json!({"masters": [id]}));
+                run(s, "font.master.add", json!({"name": "Bold", "axes": {"wght": 700}}));
+                let id = master(s, "Bold");
+                set_in(s, &id, 557);
+            },
+        ),
+    ];
+    for (what, first, reopened, then) in cases {
+        for force in [json!({}), json!({"force": true})] {
+            let what = format!("{what}, {force}");
+            let dir = temp("later");
+            let mut s = open(&duo(&dir));
+            let before = tree(&dir);
+            first(&mut s);
+            let copy = dir.join("Copy.designspace");
+            run(&mut s, "file.saveAs", json!({"path": copy}));
+            if reopened {
+                s = open(&copy);
+            }
+            then(&mut s);
+            run(&mut s, "file.save", force);
+            unchanged(&before, &dir, &what);
+            let names = ufos(&copy);
+            assert!(names.len() == s.font().unwrap().masters.len() && names.iter().all(|name| name.starts_with("Copy-")), "{what}: {names:?}");
+            assert_eq!(widths(&open(&copy)), widths(&s), "{what}");
+            assert_eq!(run(&mut s, "file.save", json!({}))["filesWritten"], 0, "{what}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+}
+
 /// A designspace that is replaced takes its UFOs with it, but none that another designspace names too.
 #[test]
 fn replacing_a_designspace_keeps_the_ufos_it_shares() {
@@ -277,6 +365,14 @@ fn a_single_ufo_and_a_designspace_copy_into_each_other() {
     run(&mut s, "file.saveAs", json!({"path": copy}));
     assert_eq!(ufos(&copy), ["TestSans-Regular-2.ufo"]);
     unchanged(&before, &dir, "to a designspace");
+
+    // Nor does a master that needs a UFO later get the original, which no designspace names.
+    let mut later = open(&copy);
+    run(&mut later, "font.axes.add", json!({"name": "Weight"}));
+    split(&mut later, "Regular");
+    run(&mut later, "file.save", json!({"force": true}));
+    assert_eq!(ufos(&copy), ["TestSans-Regular-2.ufo", "TestSans-Regular-3.ufo"]);
+    unchanged(&before, &dir, "a later save");
 
     // And from it to a UFO, but not to the one it consists of.
     let whole = tree(&dir);

@@ -1289,7 +1289,7 @@ pub(crate) enum Replace<'a> {
     /// Every one: the caller forces the save.
     All,
     /// The .designspace at the save's path and the UFOs it names, which the caller chose to replace
-    /// with it, but for UFOs another designspace names too ([`new_ufos::unshared_ufos`]), and those in the list.
+    /// with it, and those in the list.
     Named(&'a [PathBuf]),
     /// Those in the list alone.
     Own(&'a [PathBuf]),
@@ -1518,7 +1518,7 @@ impl PreparedSave {
             Replace::Own(own) => refuse_unread(&targets, own, OR_FORCE),
             Replace::Named(own) => {
                 let mut covered = own.to_vec();
-                covered.extend(new_ufos::unshared_ufos(path));
+                covered.extend(named_ufos(path));
                 covered.push(path.to_path_buf());
                 refuse_unread(&targets, &covered, "choose another folder, or move it away")
             }
@@ -1659,7 +1659,7 @@ pub(crate) fn named_ufo_files(path: &Path) -> Vec<String> {
 }
 
 /// [`named_ufo_files`], where they are.
-pub(crate) fn named_ufos(path: &Path) -> Vec<PathBuf> {
+fn named_ufos(path: &Path) -> Vec<PathBuf> {
     let dir = path.parent().unwrap_or(Path::new("."));
     named_ufo_files(path).iter().map(|name| dir.join(name)).collect()
 }

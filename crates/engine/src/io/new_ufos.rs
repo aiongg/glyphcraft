@@ -1,12 +1,15 @@
-//! The UFO folders of a designspace saved under another name.
+//! The names of the UFO folders a designspace is saved into.
 //!
-//! The copy shares no UFO with the font it is made from, nor with any other font: a UFO that would be one of the
-//! original's, or that is there already, gets a new name in the same folder, made from the copy's file name and the
-//! master's. The one exception is the designspace the copy replaces: the UFOs that it names, and no other designspace
+//! Under another name, the copy shares no UFO with the font it is made from, nor with any other font: a UFO that would be
+//! one of the original's, or that is there already, gets a new name in the same folder, made from the copy's file name and
+//! the master's. The one exception is the designspace the copy replaces: the UFOs that it names, and no other designspace
 //! beside it or beside them does, are replaced with it.
 //!
-//! The document goes on under the new names. So do the fonts of its undo steps ([`NewUfos::rename`]), or a save after an
-//! undo would write into the original again.
+//! The document goes on under the new names. So do the fonts of its undo steps ([`NewUfos::rename`]).
+//!
+//! A save under the document's own name writes into its own UFOs and no others either. It can need a name for a master
+//! that has none yet: a new one, or one that shared a UFO and came to differ. The name the writer makes from the family and
+//! the master may well be that of an original's UFO, and then it gets one like a copy's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -21,16 +24,22 @@ use crate::{EngineError, Result};
 const MAX_TRIES: usize = 10_000;
 /// Most designspaces of one folder that are looked into.
 const MAX_BESIDE: usize = 1_024;
+/// Most rounds of naming: masters that name one UFO in two ways and came to differ take a second.
+const MAX_ROUNDS: usize = 4;
 
-/// The names the UFOs of a font get when it is saved as a designspace under another name.
+/// The names the UFOs of a font get when it is saved as a designspace.
 pub(crate) struct NewUfos {
     dir: PathBuf,
-    /// The name of the copy's file, without its extension.
+    /// The name of the file, without its extension.
     title: String,
-    /// The UFOs of the font it is a copy of.
+    /// Whether the save is under another name than the document's.
+    copy: bool,
+    /// The UFOs of the fonts it is a copy of: never written, whatever the caller forces.
     original: BTreeSet<Place>,
-    /// Those of the designspace that is replaced.
+    /// Those a new name may be of: of the designspace a copy replaces, or that the document left there itself.
     replaced: BTreeSet<Place>,
+    /// Those of the document's own file, for a save under the same name.
+    own: BTreeSet<Place>,
     /// The name each UFO gets, by its old one.
     names: BTreeMap<String, String>,
     /// The names that are taken, in lower case: many disks take upper and lower case for the same.
@@ -42,35 +51,66 @@ fn places_of(ufos: &[PathBuf]) -> BTreeSet<Place> {
 }
 
 impl NewUfos {
-    /// For a save to `path` of a font whose files have the UFOs `original`.
-    pub(crate) fn new(path: &Path, original: &[PathBuf]) -> Self {
+    fn new(path: &Path, copy: bool, original: &[PathBuf], replaced: &[PathBuf], own: &[PathBuf]) -> Self {
         NewUfos {
             dir: path.parent().unwrap_or(Path::new(".")).to_path_buf(),
             title: path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            copy,
             original: places_of(original),
-            replaced: places_of(&unshared_ufos(path)),
+            replaced: places_of(replaced),
+            own: places_of(own),
             names: BTreeMap::new(),
             taken: BTreeSet::new(),
         }
     }
 
+    /// For a save to `path`, another name than the document's, of a font copied from those with the UFOs `original`.
+    pub(crate) fn of_copy(path: &Path, original: &[PathBuf]) -> Self {
+        Self::new(path, true, original, &unshared_ufos(path), &[])
+    }
+
+    /// For a save to `path`, the document's file, which consists of the UFOs `own`. Those in `known` are as the document
+    /// left them; `original` as for [`NewUfos::of_copy`].
+    pub(crate) fn of_save(path: &Path, original: &[PathBuf], known: &[PathBuf], own: &[PathBuf]) -> Self {
+        Self::new(path, false, original, known, own)
+    }
+
     /// Gives the UFOs of `font`, the one the save writes, their names. Masters that share a UFO and came to differ get
     /// one each here, as the save would give them.
     pub(crate) fn rename_written(&mut self, font: &mut Font) -> Result<()> {
-        let files = designspace::written_files(font)?;
-        self.apply(font, &files).map(|_| ())
+        for _ in 0..MAX_ROUNDS {
+            let files = designspace::written_files(font)?;
+            if !self.apply(font, &files)? {
+                break;
+            }
+        }
+        Ok(())
     }
 
-    /// Gives the UFOs of `font`, another state of the document [`NewUfos::rename_written`] renamed, the same names. A UFO
-    /// that only this state has replaces none. Whether anything got another name.
+    /// Gives the UFOs of `font`, another state of the document [`NewUfos::rename_written`] renamed, the same names. Under
+    /// another name than the document's, a UFO that only this state has replaces none. Whether anything got another name.
     pub(crate) fn rename(&mut self, font: &mut Font) -> Result<bool> {
-        self.replaced.clear();
+        if self.copy {
+            self.replaced.clear();
+        }
         let files = designspace::held_files(font);
         self.apply(font, &files)
     }
 
+    /// Refuses the save when one of `ufos`, those it is about to write, is another font's after all.
+    pub(crate) fn check(&self, ufos: &[String]) -> Result<()> {
+        match ufos.iter().find(|ufo| !self.is_free(ufo)) {
+            None => Ok(()),
+            Some(ufo) => Err(EngineError::Io(format!("{ufo} belongs to another font, so nothing was written: save under another name"))),
+        }
+    }
+
     /// Whether anything got another name.
     fn apply(&mut self, font: &mut Font, files: &[String]) -> Result<bool> {
+        // A save under the same name leaves the names as they are spelled.
+        if !self.copy && files.iter().all(|file| self.is_free(file)) {
+            return Ok(false);
+        }
         self.taken.extend(files.iter().map(|f| designspace::place_text(f).to_lowercase()));
         let new = font.masters.iter().zip(files).map(|(m, file)| self.name(file, m)).collect::<Result<Vec<String>>>()?;
         let renamed = new != files;
@@ -94,18 +134,20 @@ impl NewUfos {
         Ok(new)
     }
 
-    /// Whether the copy may have its UFO at `file`. A place that may not be written says yes, and the save refuses it:
-    /// what is there is not told.
+    /// Whether the font may have its UFO at `file`. A place that may not be written says yes, and the save refuses it:
+    /// what is there is not told. So does one of the document's own that another program changed: the save refuses or
+    /// replaces it, as the caller says.
     fn is_free(&self, file: &str) -> bool {
         let Ok(ufo) = safe_join_relative(&self.dir, file) else { return true };
         if write_allowed(&ufo).is_err() {
             return true;
         }
         let at = places(&ufo);
-        !at.iter().any(|p| self.original.contains(p)) && (!occupied(&ufo) || at.iter().any(|p| self.replaced.contains(p)))
+        let ours = |p: &Place| self.replaced.contains(p) || self.own.contains(p);
+        !at.iter().any(|p| self.original.contains(p)) && (!occupied(&ufo) || at.iter().any(ours))
     }
 
-    /// A name for the UFO of `master`, in the folder `file` is in, that nothing has but a UFO the copy replaces.
+    /// A name for the UFO of `master`, in the folder `file` is in, that nothing has but a UFO the save may replace.
     fn invent(&self, file: &str, master: &Master) -> Result<String> {
         let folder = file.rsplit_once('/').map(|(folder, _)| format!("{folder}/")).unwrap_or_default();
         let stem = designspace::ufo_stem(&self.title, master);
@@ -128,7 +170,7 @@ impl NewUfos {
 
 /// The UFOs the designspace at `path` names and no other designspace does, as far as those beside it and beside the UFOs
 /// tell.
-pub(crate) fn unshared_ufos(path: &Path) -> Vec<PathBuf> {
+fn unshared_ufos(path: &Path) -> Vec<PathBuf> {
     let mut ufos = named_ufos(path);
     if ufos.is_empty() {
         return ufos;

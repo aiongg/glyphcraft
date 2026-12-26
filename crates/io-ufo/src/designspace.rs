@@ -1143,8 +1143,10 @@ pub(crate) fn write_plain(font: &Font) -> Result<Written> {
 /// came to differ, all but one get a UFO of their own.
 pub fn written_files(font: &Font) -> Result<Vec<String>> {
     let held_in = holding_files(font, &master_files(font));
-    let mut mains = HashSet::new();
-    let shared = font.masters.iter().zip(&held_in).any(|(m, f)| ds_str(&m.extra, "layer").is_none() && !mains.insert(f));
+    let shared = {
+        let mut mains = HashSet::new();
+        font.masters.iter().zip(&held_in).any(|(m, f)| ds_str(&m.extra, "layer").is_none() && !mains.insert(f))
+    };
     if shared { Ok(write(font)?.files) } else { Ok(held_in) }
 }
 
@@ -1154,7 +1156,7 @@ pub fn held_files(font: &Font) -> Vec<String> {
 }
 
 /// Puts each master into the UFO `files` names, in the masters' order, with the other files of the UFO it was in
-/// ([`Font::files`]). A name that is the same place as the master's own stays as it is spelled.
+/// ([`Font::files`]).
 pub fn give_ufos(font: &mut Font, files: &[String]) {
     let before = held_files(font);
     if !font.files.is_empty() && before != files {
@@ -1173,7 +1175,7 @@ pub fn give_ufos(font: &mut Font, files: &[String]) {
         font.files = Arc::new(FileStore(moved));
     }
     for (m, new) in Arc::make_mut(&mut font.masters).iter_mut().zip(files) {
-        if !ds_str(&m.extra, "filename").is_some_and(|own| same_place(own, new)) {
+        if ds_str(&m.extra, "filename") != Some(new.as_str()) {
             m.extra.insert(Family::Designspace, "filename", Value::String(new.as_str().into()));
         }
     }
