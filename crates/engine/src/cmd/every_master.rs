@@ -506,6 +506,9 @@ impl Part {
     }
 }
 
+/// Why a master is left alone in which the command finds nothing to do, though it changed another one.
+pub const NOTHING: &str = "there is nothing to change";
+
 /// Why a layer gets nothing of a step that would leave it with nodes of which it isn't sure that they pair up.
 const UNSURE: &str = "it isn't sure which of its nodes would belong to those of the edited layer";
 
@@ -751,7 +754,7 @@ impl EveryMaster {
                     let parted = there(id).zip(there(&part.own)).is_some_and(|(other, own)| differs(other, own, false).is_some());
                     match reasons.get(&(part.glyph.clone(), id.clone())) {
                         Some(reason) => self.refused_one(was, &part.glyph, id, reason),
-                        None if parted && !free => self.refused_one(was, &part.glyph, id, "there is nothing to change"),
+                        None if parted && !free => self.refused_one(was, &part.glyph, id, NOTHING),
                         None => {}
                     }
                 }
