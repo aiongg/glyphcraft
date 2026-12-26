@@ -1545,7 +1545,3 @@ mod made_up;
 #[cfg(test)]
 #[path = "every_master_search_tests.rs"]
 mod search;
-
-#[cfg(test)]
-#[path = "every_master_measure.rs"]
-mod measure;

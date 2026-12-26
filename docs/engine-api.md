@@ -70,6 +70,10 @@ A drag or a dialog with a live preview is one interaction:
 3. `commit()` keeps the last preview as one undo step and one journal entry and returns whether the font changed
    (no change: no undo step). `cancel()` puts the snapshot back: the document's font is the same `Arc` as before.
 
+A preview leaves out checks that take long; `commit()` then runs the command once more with them, and `committed()` is its reply. A
+host that shows a change on a copy of the font (`detached()`) instead calls `leave_out_checks()` on the copy's session. Where
+`left_out_checks()` then says that one was left out, run the change again without that before you keep it.
+
 The interaction's document must stay the active one; closing it ends the interaction.
 
 ### Dialogs

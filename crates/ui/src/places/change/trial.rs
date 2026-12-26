@@ -1,5 +1,9 @@
 //! The run that shows what the button will do. It is the run of the button itself, on a copy of the font: what it made is
 //! what goes into the font when the button is pressed while nothing changed since ([`Trial::take`]).
+//!
+//! The first run leaves out the checks that take long, so that one sees something while a number is dragged. The nodes alone tell
+//! then whether masters still pair up, so some are shown as left alone that will change. When it left out a check or was refused,
+//! and nothing changed since, a run with all of them follows, and what that made takes its place.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -59,7 +63,8 @@ impl Trial {
     }
 
     /// Brings the copy in line with `wanted`; without it nothing would change and there is none. While one drags a number, the
-    /// run under way ends before the next one begins, so that one sees something on the way.
+    /// run under way ends before the next one begins, so that one sees something on the way. A run with all checks is stopped:
+    /// there is something to see already.
     pub fn go_on(&mut self, wanted: Option<&Wanted>, cx: &mut PlaceCx<'_>) {
         if let Some(work) = self.work.take() {
             match work.running.take() {
@@ -81,14 +86,17 @@ impl Trial {
             return;
         };
         let font = Arc::clone(&cx.view.doc.font);
-        if self.came.as_ref().is_some_and(|(work, _)| wanted.is_of(&font, work)) {
+        let came = self.came.as_ref().filter(|(work, _)| wanted.is_of(&font, work)).map(|(work, out)| work.is_final(out));
+        if came == Some(true) {
             return;
         }
+        let quick = came.is_none();
         match &self.work {
             // Of a font that is no longer there nothing is worth seeing.
             Some(work) if !Arc::ptr_eq(&work.base, &font) => work.running.desk.stop(),
+            Some(work) if !work.quick && !wanted.is_of(&font, work) => work.running.desk.stop(),
             Some(_) => {}
-            None => self.work = begin(wanted, 0, cx),
+            None => self.work = begin(wanted, 0, quick, cx),
         }
     }
 
@@ -100,9 +108,10 @@ impl Trial {
         self.copy = doc.map(|doc| Copy { session, doc });
     }
 
-    /// The run for exactly `wanted`, ended or under way.
+    /// The run for exactly `wanted`, under way, or ended with nothing left out. One under way may still turn out to have left out
+    /// checks ([`Outcome::unchecked`]).
     pub fn take(&mut self, wanted: &Wanted, font: &Arc<Font>) -> Option<Work> {
-        if let Some((work, out)) = self.came.take_if(|(work, out)| out.is_ok() && wanted.is_of(font, work)) {
+        if let Some((work, out)) = self.came.take_if(|(work, out)| out.is_ok() && work.is_final(out) && wanted.is_of(font, work)) {
             return Some(Work { running: Running::over(out), ..work });
         }
         self.work.take_if(|work| !work.running.desk.stopped() && wanted.is_of(font, work))
@@ -134,6 +143,8 @@ impl Trial {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::super::recipe::Recipe;
     use super::super::steps::{Kind, Step};
     use super::*;
@@ -152,15 +163,15 @@ mod tests {
             let masters = font.masters.iter().map(|m| m.id.clone()).collect();
             let order = Rc::new(Order { recipe, masters, sample: Vec::new(), takes: Arc::default() });
             let wanted = Wanted { pairs: Rc::new(vec![pair]), skipped: Rc::default(), order, label: String::new() };
-            let held = |trial: &mut Trial| {
+            let held = |trial: &mut Trial, quick: bool| {
                 let (running, land) = Running::held();
                 let (pairs, skipped, order) = (Rc::clone(&wanted.pairs), Rc::clone(&wanted.skipped), Rc::clone(&wanted.order));
-                trial.work = Some(Work { running, base: Arc::clone(&font), pairs, skipped, order, label: String::new(), tries: 0 });
+                trial.work = Some(Work { running, base: Arc::clone(&font), pairs, skipped, order, label: String::new(), tries: 0, quick });
                 land
             };
 
             let mut trial = Trial::default();
-            let land = held(&mut trial);
+            let land = held(&mut trial, true);
             trial.work.as_ref().unwrap().running.desk.stop();
             assert!(trial.take(&wanted, &font).is_none(), "the button takes no stopped run");
             land(Err(String::new()));
@@ -170,9 +181,34 @@ mod tests {
             trial.end();
             trial.show(&font, cx);
             assert!(trial.view().is_some());
-            held(&mut trial)(Err("no".into()));
+            held(&mut trial, false)(Err("no".into()));
             trial.go_on(Some(&wanted), cx);
             assert!(trial.view().is_none() && trial.refusal() == Some("no") && trial.work.is_none());
+
+            // One that left out checks is shown and not kept; the one with all of them follows, until something else is wanted.
+            let out =
+                |unchecked| Outcome { ran: Vec::new(), font: Arc::clone(&font), wrong: HashSet::new(), changed: 1, skipped: Vec::new(), unchecked };
+            let mut trial = Trial::default();
+            held(&mut trial, true)(Ok(out(true)));
+            trial.go_on(Some(&wanted), cx);
+            assert!(trial.view().is_some() && trial.work.as_ref().is_some_and(|work| !work.quick));
+            assert!(trial.take(&wanted, &font).is_some_and(|work| !work.quick), "the button takes the run with all checks");
+            assert!(trial.take(&wanted, &font).is_none(), "and never the one without");
+            held(&mut trial, true)(Err("no".into()));
+            trial.go_on(Some(&wanted), cx);
+            assert!(trial.work.as_ref().is_some_and(|work| !work.quick), "a refusal may be gone with the checks");
+            let _full = held(&mut trial, false);
+            let recipe = Recipe { steps: vec![Step::new(Kind::Sides, 6.0)], ..Recipe::default() };
+            let order = Rc::new(Order { recipe, ..(*wanted.order).clone() });
+            let other = Wanted { pairs: Rc::clone(&wanted.pairs), skipped: Rc::default(), order, label: String::new() };
+            trial.go_on(Some(&wanted), cx);
+            assert!(!trial.work.as_ref().unwrap().running.desk.stopped());
+            trial.go_on(Some(&other), cx);
+            assert!(trial.work.as_ref().unwrap().running.desk.stopped());
+            let mut trial = Trial::default();
+            held(&mut trial, true)(Ok(out(false)));
+            trial.go_on(Some(&wanted), cx);
+            assert!(trial.work.is_none() && trial.take(&wanted, &font).is_some());
         });
         assert!(ran.is_some());
     }
