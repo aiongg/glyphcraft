@@ -202,6 +202,40 @@ fn placed_pages_at_a_master_have_the_form_for_a_range_of_weights() {
     assert_eq!(left("black"), ["444 0 "]);
 }
 
+/// A drawing that is left out of the interpolation is not printed at its master, nor in a glyph made of it: what the other
+/// drawings give there is, as in an exported style.
+#[test]
+fn placed_pages_do_not_have_a_drawing_that_is_left_out() {
+    use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Master, Path, Shape};
+    let mut font = Font::new("Left out");
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
+    font.masters = Arc::new(vec![master("thin", 100.0), master("mid", 500.0), master("black", 900.0)]);
+    let (mut e, mut accented) = (Glyph::new("e"), Glyph::new("eacute"));
+    for (id, x) in [("thin", 111.0), ("mid", 222.0), ("black", 777.0)] {
+        let mut layer = Layer::new(id, 600.0);
+        layer.shapes.push(Shape::Path(Path::rect(x, 0.0, 50.0, 100.0)));
+        e.layers.push(layer);
+        let mut layer = Layer::new(id, 600.0);
+        layer.shapes.push(Shape::Component(Component::new("e", 0.0, 0.0)));
+        accented.layers.push(layer);
+    }
+    font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e), Arc::new(accented)]);
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    let left = |s: &mut Session, glyph: &str| {
+        let line = json!({"size": 1000, "at": [0, 1000], "glyphs": [glyph], "offsets": [0]});
+        let placed = json!({"styles": [{"master": "black"}], "sheets": [{"lines": [line]}]});
+        let r = run(s, "font.proof", json!({"document": true, "layout": "placed", "pageSize": [1000, 1000], "placed": placed}));
+        let data = base64::engine::general_purpose::STANDARD.decode(r["proofs"][0]["dataBase64"].as_str().unwrap()).unwrap();
+        let pdf = String::from_utf8_lossy(&data).into_owned();
+        ["333 0 ", "777 0 "].into_iter().filter(|x| pdf.contains(*x)).collect::<Vec<_>>()
+    };
+    assert_eq!((left(&mut s, "e"), left(&mut s, "eacute")), (vec!["777 0 "], vec!["777 0 "]));
+    run(&mut s, "glyph.setSourceActive", json!({"glyph": "e", "source": "black", "active": false}));
+    assert_eq!((left(&mut s, "e"), left(&mut s, "eacute")), (vec!["333 0 "], vec!["333 0 "]));
+}
+
 /// Pages that were set elsewhere print with every line where it was given, a glyph without a drawing as
 /// a frame; what is not a page is refused.
 #[test]

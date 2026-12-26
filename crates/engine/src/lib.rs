@@ -47,6 +47,7 @@ pub mod extensions;
 pub mod external_autohint;
 pub mod feature_state;
 pub mod file_access;
+pub mod finished;
 pub mod font_changes;
 pub mod font_record;
 pub mod glyph_data;
