@@ -60,7 +60,9 @@ fn assert_as_static(f: &Font, places: &[&[f64]], names: &[(&str, &str)], what: &
             let want = width(&single, static_name, &[]);
             for (compiled, kind) in variable.iter().zip(["glyf", "CFF2"]) {
                 let got = width(compiled, name, &coords);
-                let close = (got.0 - want.0).abs() <= 1.5 && (got.1 - want.1).abs() <= 1.5;
+                // A static font rounds `a` before `c` is made one and a half times as large.
+                let room = if *name == "c" { 2.5 } else { 1.5 };
+                let close = (got.0 - want.0).abs() <= room && (got.1 - want.1).abs() <= 1.5;
                 assert!(close, "{what}: `{name}` at {place:?} in {kind} is {got:?}, the static font has {want:?}");
             }
         }

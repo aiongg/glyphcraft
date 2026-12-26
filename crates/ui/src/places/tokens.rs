@@ -9,6 +9,9 @@ use std::cell::Cell;
 use craft::theme::sizes::{self, Preset};
 use craft::theme::{Size, TextSize, TextSizeSteps};
 use egui::{Color32, ColorImage, FontFamily, FontId, Stroke, Ui};
+use glyphcraft_model::ColorLabel;
+
+use crate::app::models::cell_marks::label_rgb;
 
 /// The tint that leaves a picture its own colors.
 pub const AS_IT_IS: Color32 = Color32::WHITE;
@@ -21,8 +24,9 @@ pub fn of_the_font([r, g, b, a]: [f64; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied(byte(r), byte(g), byte(b), byte(a))
 }
 
-/// As [`of_the_font`], for the color of a label, which is read as bytes.
-pub fn of_a_label([r, g, b]: [u8; 3]) -> Color32 {
+/// As [`of_the_font`], for the color of a label.
+pub fn of_a_label(label: ColorLabel) -> Color32 {
+    let [r, g, b] = label_rgb(label);
     Color32::from_rgb(r, g, b)
 }
 

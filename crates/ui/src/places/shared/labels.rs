@@ -15,7 +15,6 @@ use glyphcraft_engine::settings::{LABEL_NAMES, UserSettings, name_shows};
 use glyphcraft_model::{ColorLabel, Font};
 
 use crate::app::GlyphCraftApp;
-use crate::app::models::cell_marks::label_rgb;
 use crate::app::models::font_view::COLOR_LABEL_NAMES;
 use crate::app::tongue::Tongue;
 use crate::dialogs::prefs::words::PrefsWords;
@@ -69,7 +68,7 @@ impl Marked {
         match self {
             Marked::No => None,
             Marked::Label(nth) => look.labels().get(nth).copied(),
-            Marked::Other(color) => Some(of_a_label(label_rgb(color))),
+            Marked::Other(color) => Some(of_a_label(color)),
         }
     }
 }
