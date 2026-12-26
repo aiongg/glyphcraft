@@ -673,16 +673,25 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
     }
 }
 
-/// Has the nodes alone decide from here on whether masters pair up, as for a command without a check halfway. For the running test.
-fn by_nodes_alone() {
-    super::between::LIMIT.set(None);
+/// While it is there, the nodes alone decide whether masters pair up, as for a command without a check halfway.
+struct NodesAlone;
+
+impl Drop for NodesAlone {
+    fn drop(&mut self) {
+        super::between::NODES_ALONE.set(false);
+    }
+}
+
+fn by_nodes_alone() -> NodesAlone {
+    super::between::NODES_ALONE.set(true);
+    NodesAlone
 }
 
 /// Where as many nodes come out in both masters, but one more here and one less there, and the nodes alone decide, the other master
 /// is put back as it was and named.
 #[test]
 fn a_master_whose_nodes_may_not_pair_up_stays_as_it_was() {
-    by_nodes_alone();
+    let _alone = by_nodes_alone();
     let lines = |points: &[(f64, f64)]| Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
     let bars =
         |bars: &[[f64; 4]]| -> Vec<Path> { bars.iter().map(|&[x, y, w, h]| lines(&[(x, y), (x + w, y), (x + w, y + h), (x, y + h)])).collect() };
@@ -806,6 +815,25 @@ fn the_check_halfway_is_made_by_the_commit() {
     }
 }
 
+/// A session that leaves out the checks says whether it did.
+#[test]
+fn a_session_without_the_checks_says_that_it_left_one_out() {
+    let run = |id: &str, more: Value, quick: bool| {
+        let mut s = serifs(5);
+        if quick {
+            s.leave_out_checks();
+        }
+        let mut params = more;
+        (params["glyph"], params["layer"]) = (json!("n"), json!("m01"));
+        let (_, skipped, _) = every(&mut s, id, params);
+        (skipped.len(), s.left_out_checks())
+    };
+    let offset = json!({"horizontal": 10, "vertical": 10});
+    assert_eq!(run("filter.offsetCurve", offset.clone(), true), (0, true));
+    assert_eq!(run("filter.offsetCurve", offset, false), (1, false));
+    assert_eq!(run("path.reverseContours", json!({}), true), (0, false));
+}
+
 /// The result of each command is near what it draws halfway, and far from it once the nodes of a path begin elsewhere in one master.
 #[test]
 fn a_result_whose_nodes_begin_elsewhere_is_far_from_the_drawing_halfway() {
@@ -896,7 +924,7 @@ fn ink_is_lost_halfway_only_where_the_nodes_do_not_pair_up() {
 /// What an earlier step of the batch did to a master that is put back stays.
 #[test]
 fn only_what_the_step_did_is_put_back() {
-    by_nodes_alone();
+    let _alone = by_nodes_alone();
     let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
         let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
         bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
@@ -919,7 +947,7 @@ fn only_what_the_step_did_is_put_back() {
 fn a_master_that_is_put_back_keeps_what_names_its_nodes() {
     use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
     use glyphcraft_model::guide_data::{Link, links, set_links};
-    by_nodes_alone();
+    let _alone = by_nodes_alone();
     let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
         let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
         bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()

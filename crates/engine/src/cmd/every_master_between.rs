@@ -46,26 +46,22 @@ const HALFWAY: &[&str] = &[
 
 #[cfg(test)]
 thread_local! {
-    pub(super) static LIMIT: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(Some(FURTHEST)) };
+    /// The nodes alone decide for every command.
+    pub(super) static NODES_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether the drawing halfway tells whether the command `id` left the masters paired.
 pub(super) fn tells(id: &str) -> bool {
-    limit().is_some() && HALFWAY.contains(&id)
+    #[cfg(test)]
+    if NODES_ALONE.get() {
+        return false;
+    }
+    HALFWAY.contains(&id)
 }
 
 /// Whether two masters that are `far` from each other's drawing halfway ([`far`]) are drawn wrong there.
 pub(super) fn too_far(far: f64) -> bool {
-    limit().is_some_and(|limit| far > limit)
-}
-
-#[cfg(not(test))]
-fn limit() -> Option<f64> {
-    Some(FURTHEST)
-}
-#[cfg(test)]
-fn limit() -> Option<f64> {
-    LIMIT.get()
+    far > FURTHEST
 }
 
 /// A step, as it was made on the layer in hand.
@@ -136,7 +132,7 @@ fn both<'f>(font: &'f Font, pair: &Pair) -> Option<(&'f Layer, &'f Layer)> {
 }
 
 /// What `step` makes of the drawings halfway between the layers of `pairs`, which have the layer `own` in hand: made there.
-pub(super) fn made_halfway(s: &mut Session, before: &Arc<Font>, step: &Step, own: &str, pairs: &[&Pair]) -> Result<Vec<Option<Layer>>> {
+fn made_halfway(s: &mut Session, before: &Arc<Font>, step: &Step, own: &str, pairs: &[&Pair]) -> Result<Vec<Option<Layer>>> {
     let drawn = |pair: &Pair| both(before, pair).map(|(own, other)| (pair.glyph.clone(), halfway(own, other)));
     let drawings: Option<Vec<(String, Layer)>> = pairs.iter().map(|pair| drawn(pair)).collect();
     if let Some(drawings) = drawings.filter(|list| list.len() == 1 || step.params.contains_key("glyphs"))
@@ -207,7 +203,7 @@ fn made(s: &mut Session, before: &Arc<Font>, step: &Step, id: &str, drawings: Ve
 }
 
 /// `own` with each node of its paths halfway to the one at its place in `other`. A path that is built differently there stays as it is.
-pub(super) fn halfway(own: &Layer, other: &Layer) -> Layer {
+fn halfway(own: &Layer, other: &Layer) -> Layer {
     let mut out = own.clone();
     for (shape, there) in out.shapes.iter_mut().zip(&other.shapes) {
         if let (Shape::Path(path), Shape::Path(there)) = (shape, there)
@@ -233,7 +229,7 @@ pub(super) fn lost_halfway(own: &Layer, other: &Layer) -> Option<f64> {
 }
 
 /// The outlines of the closed paths of `layer`, or of the open ones; `None` when one can't be drawn.
-pub(super) fn outlines(layer: &Layer, closed: bool) -> Option<Vec<BezPath>> {
+fn outlines(layer: &Layer, closed: bool) -> Option<Vec<BezPath>> {
     let paths = layer.shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None });
     paths.filter(|path| path.closed == closed).map(|path: &Path| path.to_bez().ok()).collect()
 }
@@ -245,7 +241,7 @@ fn length(layer: &Layer) -> Option<f64> {
 }
 
 /// The area where only one of two drawings has ink, an open path drawn as a thin line, in square units.
-pub(super) fn between(a: &Layer, b: &Layer) -> Option<f64> {
+fn between(a: &Layer, b: &Layer) -> Option<f64> {
     let thin = |layer: &Layer| Some(outlines(layer, false)?.iter().flat_map(thin_line).collect::<Vec<_>>());
     Some(only_one(&outlines(a, true)?, &outlines(b, true)?)? + only_one(&thin(a)?, &thin(b)?)?)
 }
