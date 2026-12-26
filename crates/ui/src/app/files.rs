@@ -362,6 +362,9 @@ fn needs_window(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok() || matches!(parts.as_slice(), ["run", "flatpak", "doc", ..] | ["run", "user", _, "doc"])
 }
 
+/// Said after a command's name when no file window could be shown for it; the cause goes to the log.
+const NO_FILE_WINDOW: &str = "the file window could not be opened. Click the main window and try again";
+
 /// What a picker's answer does.
 enum Then {
     /// Runs the command with the path in the parameter.
@@ -504,7 +507,10 @@ fn commands(command: &CommandRef, param: &str, fill: Fill, answer: Picked, as_an
         Picked::Failed(why) => failed.push(format!("{}: {why}", command.id)),
         Picked::Contents(files) if files.len() == 1 => failed.push(format!("{}: this build cannot open a file the browser read", command.id)),
         Picked::Contents(files) => failed.push(format!("{}: this build cannot open files the browser read ({} files)", command.id, files.len())),
-        other => failed.push(format!("{}: no file picker ({other:?})", command.id)),
+        other => {
+            log::warn!("{}: no file window: {other:?}", command.id);
+            failed.push(format!("{}: {NO_FILE_WINDOW}", command.id));
+        }
     }
     ready
 }

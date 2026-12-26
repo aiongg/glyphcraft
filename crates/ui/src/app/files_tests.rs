@@ -107,6 +107,20 @@ fn every_answer_names_what_it_was_asked_about() {
     }
 }
 
+/// A file window that could not be shown is told in words, without the cause as the code writes it.
+#[test]
+fn a_file_window_that_does_not_open_is_told_in_words() {
+    for id in ["file.saveAs", "file.save", "file.open"] {
+        let (mut app, files, _) = two();
+        fire(&mut app, id, json!({}));
+        files.answer(Picked::Unavailable("no window to show the dialog on".into())).unwrap();
+        app.drain();
+        assert!(!app.picks.waiting(), "{id}");
+        assert!(app.status.contains("file window could not be opened"), "{id}: {}", app.status);
+        assert!(!app.status.contains("Unavailable") && !app.status.contains("no window to show"), "{id}: {}", app.status);
+    }
+}
+
 /// What a file is chosen for is done to the font that asked, or shown for it: with nothing in between, with another font in
 /// front, and not at all once that font was closed. No other font changes.
 #[test]

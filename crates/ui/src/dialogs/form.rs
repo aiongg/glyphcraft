@@ -1157,7 +1157,10 @@ fn take_chosen(app: &mut GlyphCraftApp, answer: Picked, key: &str, then_ok: bool
             None => Ok(()),
         },
         Picked::Cancelled => Ok(()),
-        other => Err(format!("`{key}`: no chooser ({other:?}); set the path with ui.dialog.set")),
+        other => {
+            log::warn!("`{key}`: no file window: {other:?}");
+            Err("The file window could not be opened. Type the path in the field instead".to_string())
+        }
     };
     if let Err(e) = result {
         app.status = e;
