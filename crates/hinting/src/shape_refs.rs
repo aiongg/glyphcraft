@@ -66,19 +66,6 @@ pub fn move_hint_shapes(hint: &Hint, map: &impl Fn(usize) -> Option<usize>) -> O
     Some(out)
 }
 
-/// `hint` with its `origin`, a path and a node, replaced by what `map` gives; `None` when it has
-/// no such origin, or when `map` drops it.
-pub fn move_hint_origin(hint: &Hint, map: &impl Fn(usize, usize) -> Option<(usize, usize)>) -> Option<Hint> {
-    let mut out = hint.clone();
-    let Value::Dict(d) = &mut out.value else { return None };
-    let v = d.get_mut("origin")?;
-    let old = ref_numbers(v)?;
-    let &[shape, node] = old.as_slice() else { return None };
-    let (shape, node) = map(shape, node)?;
-    write_ref(v, &old, &[shape, node]);
-    Some(out)
-}
-
 /// Writes `new` into the node reference `v`, which held `old`, in its own syntax.
 fn write_ref(v: &mut Value, old: &[usize], new: &[usize]) {
     let int = |n: usize| Value::Number(Number::int(i64::try_from(n).unwrap_or(i64::MAX)));
