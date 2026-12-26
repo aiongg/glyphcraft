@@ -383,11 +383,10 @@ impl Designspace {
             ds.restrict(&lite, &limits)?;
         }
         if subset {
-            ds.end_at_masters(font, &keep);
-            let held = ds.held_by_virtual_masters(font, &keep);
-            ds.warnings.extend(held);
+            let gone = ds.left_out(font, &keep);
+            ds.end_at_masters(font, &gone);
             ds.drop_unused_axes();
-            let bare = ds.gaps_left_by_masters(font, &keep);
+            let bare = ds.ends_without_drawing(font, &gone);
             ds.warnings.extend(bare);
         }
         Ok(ds)
@@ -412,7 +411,8 @@ impl Designspace {
         }
         let mut read = build(&kept, &keep, None)?;
         if keep.len() != font.masters.len() {
-            read.end_at_masters(font, &keep);
+            let gone = read.left_out(font, &keep);
+            read.end_at_masters(font, &gone);
         }
         let origin = read.origin().map(|m| m.index);
         let mut out = vec![stated_axes(&kept, read)];
@@ -437,11 +437,9 @@ impl Designspace {
 
     /// Ends each axis at the outermost master or virtual master, for a variable font that leaves masters out. An end stands at
     /// the user value the axis has for that source: the outermost, where its map gives several, and the default for the
-    /// origin. The default stays, and so does an end where a source stands. `keep` are the masters that are left, as indices
-    /// into `Font::masters`.
-    fn end_at_masters(&mut self, font: &Font, keep: &[usize]) {
+    /// origin. The default stays, and so does an end where a source stands. `gone` are the masters left out.
+    fn end_at_masters(&mut self, font: &Font, gone: &[&Master]) {
         self.masters_left_out = true;
-        let gone = self.left_out(font, keep);
         for k in 0..self.axes.len() {
             let values: Vec<f64> = self.source_values(k).collect();
             let Some(a) = self.axes.get_mut(k) else { continue };
@@ -475,78 +473,61 @@ impl Designspace {
 
     /// The masters of this part of the design that are not among `keep`, the indices of those that are left.
     fn left_out<'a>(&self, font: &'a Font, keep: &[usize]) -> Vec<&'a Master> {
-        let gone = font.masters.iter().enumerate().filter(|(i, m)| !keep.contains(i) && self.admits_location(&m.location.in_order(&font.axes)));
+        let here = |m: &Master| self.admits(|i| Some(m.location.design(&font.axes, i)));
+        let gone = font.masters.iter().enumerate().filter(|(i, m)| !keep.contains(i) && here(m));
         gone.map(|(_, m)| m).collect()
     }
 
-    /// What cannot end at the masters where some are left out: a virtual master further out holds the axis there, and letters
-    /// without a layer of their own have no drawing to go on to. One warning for each such end that a master left out
-    /// reached past, with the instances there.
-    fn held_by_virtual_masters(&self, font: &Font, keep: &[usize]) -> Vec<String> {
-        let mut out = Vec::new();
-        let left_out = self.left_out(font, keep);
-        for (k, a) in self.axes.iter().enumerate() {
-            let (lo, origin, hi) = a.oriented();
-            for (side, end, user) in [(-1.0, lo, a.external.minimum), (1.0, hi, a.external.maximum)] {
-                let at = |v: f64| a.sign() * v;
-                let farther = |x: f64, y: f64| if side * (y - x) > 0.0 { y } else { x };
-                let last = self.masters.iter().filter_map(|m| m.location.0.get(k)).map(|v| at(*v)).fold(origin, farther);
-                if side * (end - last) <= 0.0 || !a.goes_on(last, end) {
-                    continue;
-                }
-                let past = |v: f64| side * (at(v) - last) > 0.0 && !same(at(v), last);
-                let gone = left_out.iter().filter(|m| past(m.location.design(&font.axes, a.font_axis)));
-                let gone: Vec<&str> = gone.map(|m| font.master_label(m)).collect();
-                if gone.is_empty() {
-                    continue;
-                }
-                let instances = self.named_instances(font).into_iter().filter_map(|i| font.instances.get(i));
-                let instances = instances.filter(|inst| past(inst.location.design(&font.axes, a.font_axis)));
-                let instances: Vec<&str> = instances.map(|inst| inst.name.as_str()).collect();
-                let shown = if instances.is_empty() { String::new() } else { format!(", also in the instances {}", listed(&instances)) };
-                out.push(format!(
-                    "without the master {}, the {} axis still goes on to {}, where a Virtual Master stands: past {}, letters without a layer of their own there have no drawing to go on to{shown}; move the Virtual Master, or keep the master",
-                    listed(&gone),
-                    a.name,
-                    number(user),
-                    number(a.to_external(at(last))),
-                ));
-            }
-        }
-        out
-    }
-
-    /// The sides of the origin where only masters left out differ from it on one axis alone, while others that are left hold the
-    /// axis open together with another axis: what stands there is drawn as the origin. One warning for each, with the masters
-    /// and the instances.
-    fn gaps_left_by_masters(&self, font: &Font, keep: &[usize]) -> Vec<String> {
+    /// What cannot end at the masters that are left, with `gone` the masters left out: another source holds an axis open past
+    /// them, and letters without a layer of their own have no drawing to go on to there. That is so where only a virtual master
+    /// stands past the last master, and where past the last one that differs from the origin on the axis alone the others
+    /// differ on another axis too. One warning for each such end that a master left out reached past, with the instances there.
+    fn ends_without_drawing(&self, font: &Font, gone: &[&Master]) -> Vec<String> {
         let Some(origin) = self.origin() else { return Vec::new() };
-        let left_out = self.left_out(font, keep);
         let mut out = Vec::new();
-        for (k, side) in self.gaps_from(&origin.location.0) {
-            let Some(axis) = self.axes.get(k) else { continue };
-            let there = |l: &PerAxis<f64>| {
-                self.axes.iter().zip(&origin.location.0).enumerate().all(|(j, (a, o))| {
-                    let v = l.design(&font.axes, a.font_axis);
-                    if j == k { !same(v, *o) && side * a.sign() * (v - o) > 0.0 } else { same(v, *o) }
-                })
+        for (k, a) in self.axes.iter().enumerate() {
+            let (lo, from, hi) = a.oriented();
+            let at = |v: f64| a.sign() * v;
+            // Whether a place stands at the origin's value on every other axis, those that went included.
+            let alone = |l: &PerAxis<f64>| {
+                let others = self.axes.iter().zip(&origin.location.0).enumerate().filter(|(j, _)| *j != k).map(|(_, (b, o))| (b.font_axis, *o));
+                others.chain(self.unused.iter().copied()).all(|(i, o)| same(l.design(&font.axes, i), o))
             };
-            let at_unused = |l: &PerAxis<f64>| self.unused.iter().all(|&(i, o)| same(l.design(&font.axes, i), o));
-            let gone = left_out.iter().filter(|m| there(&m.location) && at_unused(&m.location));
-            let gone: Vec<&str> = gone.map(|m| font.master_label(m)).collect();
-            if gone.is_empty() {
-                continue;
+            let alone_here = |l: &Location| l.0.iter().zip(&origin.location.0).enumerate().all(|(j, (v, o))| j == k || same(*v, *o));
+            for (side, end, user) in [(-1.0, lo, a.external.minimum), (1.0, hi, a.external.maximum)] {
+                let farther = |x: f64, y: f64| if side * (y - x) > 0.0 { y } else { x };
+                for only_alone in [false, true] {
+                    let masters = self.masters.iter().filter(|m| !only_alone || alone_here(&m.location));
+                    let last = masters.filter_map(|m| m.location.0.get(k)).map(|v| at(*v)).fold(from, farther);
+                    if side * (end - last) <= 0.0 || !a.goes_on(last, end) {
+                        continue;
+                    }
+                    let past = |l: &PerAxis<f64>| {
+                        let v = at(l.design(&font.axes, a.font_axis));
+                        side * (v - last) > 0.0 && !same(v, last) && (!only_alone || alone(l))
+                    };
+                    let names: Vec<&str> = gone.iter().filter(|m| past(&m.location)).map(|m| font.master_label(m)).collect();
+                    if names.is_empty() {
+                        continue;
+                    }
+                    let instances = self.named_instances(font).into_iter().filter_map(|i| font.instances.get(i));
+                    let instances: Vec<&str> = instances.filter(|inst| past(&inst.location)).map(|inst| inst.name.as_str()).collect();
+                    let shown = if instances.is_empty() { String::new() } else { format!(", also in the instances {}", listed(&instances)) };
+                    let (gone, axis, last) = (listed(&names), &a.name, number(a.to_external(at(last))));
+                    out.push(if only_alone {
+                        format!(
+                            "without the master {gone}, letters without a layer of their own go back to the drawing of the origin `{}` past {last} on the {axis} axis alone{shown}: the sources there differ from it on another axis too, or are Virtual Masters; keep the master, or leave no source past {last}",
+                            origin.label
+                        )
+                    } else {
+                        format!(
+                            "without the master {gone}, the {axis} axis still goes on to {}, where a Virtual Master stands: past {last}, letters without a layer of their own there have no drawing to go on to{shown}; move the Virtual Master, or keep the master",
+                            number(user)
+                        )
+                    });
+                    break;
+                }
             }
-            let instances = self.named_instances(font).into_iter().filter_map(|i| font.instances.get(i));
-            let instances: Vec<&str> = instances.filter(|inst| there(&inst.location)).map(|inst| inst.name.as_str()).collect();
-            let shown = if instances.is_empty() { String::new() } else { format!(", also in the instances {}", listed(&instances)) };
-            out.push(format!(
-                "without the master {}, letters without a layer of their own on the {} axis alone {} the origin are drawn as the origin `{}`{shown}; keep the master, or leave out the others on that side too",
-                listed(&gone),
-                axis.name,
-                side_label(side),
-                origin.label,
-            ));
         }
         out
     }
@@ -885,38 +866,30 @@ impl Designspace {
     /// The first axis, and the side of `o` on it ("below", "above"), where masters or virtual
     /// masters lie but none that differs from `o` on that axis alone.
     pub(crate) fn unreached_from(&self, o: &[f64]) -> Option<(&str, &'static str)> {
-        let (k, side) = self.gaps_from(o).next()?;
-        Some((self.axes.get(k)?.name.as_str(), side_label(side)))
-    }
-
-    /// Every such axis and side of the design values `o`: the axis as an index into [`Designspace::axes`], and -1 below or 1 above.
-    fn gaps_from<'a>(&'a self, o: &'a [f64]) -> impl Iterator<Item = (usize, f64)> + 'a {
         let sources: Vec<&Location> = self.masters.iter().map(|m| &m.location).chain(self.virtual_masters.iter().map(|v| &v.location)).collect();
-        let sides = self.axes.iter().enumerate().flat_map(|(k, a)| [(k, a, -1.0), (k, a, 1.0)]);
-        let gaps = sides.filter(move |&(k, a, side)| {
-            let Some(&ok) = o.get(k) else { return false };
-            let (mut beyond, mut alone) = (false, false);
-            for l in &sources {
-                let here = l.0.get(k).copied().unwrap_or(ok);
-                if same(here, ok) || a.sign() * (here - ok) * side <= 0.0 {
-                    continue;
+        for (k, a) in self.axes.iter().enumerate() {
+            let Some(&ok) = o.get(k) else { continue };
+            for (side, label) in [(-1.0, "below"), (1.0, "above")] {
+                let (mut beyond, mut alone) = (false, false);
+                for l in &sources {
+                    let here = l.0.get(k).copied().unwrap_or(ok);
+                    if same(here, ok) || a.sign() * (here - ok) * side <= 0.0 {
+                        continue;
+                    }
+                    beyond = true;
+                    alone |= l.0.iter().zip(o).enumerate().all(|(j, (v, w))| j == k || same(*v, *w));
                 }
-                beyond = true;
-                alone |= l.0.iter().zip(o).enumerate().all(|(j, (v, w))| j == k || same(*v, *w));
+                if beyond && !alone {
+                    return Some((&a.name, label));
+                }
             }
-            beyond && !alone
-        });
-        gaps.map(|(k, _, side)| (k, side))
+        }
+        None
     }
 }
 
 /// What moves the end of an axis that a virtual master holds ([`Designspace::range_place`]).
 const VIRTUAL_MASTER_PLACE: &str = "by moving the Virtual Master that reaches past it";
-
-/// A side of the origin for a message, from its sign.
-fn side_label(side: f64) -> &'static str {
-    if side < 0.0 { "below" } else { "above" }
-}
 
 /// Most names a message lists.
 const MAX_LISTED: usize = 10;
@@ -1797,7 +1770,8 @@ pub(crate) mod tests {
         assert!(refused.contains("leaves out the master `ExtraLight`"), "{refused}");
     }
 
-    /// Where a corner master holds the axis open without the master on the axis alone, the instances drawn as the origin are told.
+    /// Where a corner master holds the axis open without the master on the axis alone, the instances that go back to the origin are
+    /// told.
     #[test]
     fn a_gap_that_a_master_left_out_leaves_is_told() {
         let masters: [(&str, &[f64]); 5] = [
@@ -1814,11 +1788,26 @@ pub(crate) mod tests {
         f.instances = Arc::new(settings.into_iter().chain(styles).collect());
         let ds = Designspace::for_setting(&f, 0).unwrap();
         let [warning] = ds.warnings() else { panic!("{:?}", ds.warnings()) };
-        for part in ["`Light`", "`Thin Style`;", "the Weight axis alone below", "the origin `Regular`"] {
+        for part in ["`Light`,", "`Thin Style`:", "past 80 on the Weight axis alone", "the origin `Regular`"] {
             assert!(warning.contains(part), "no {part} in {warning}");
         }
         for i in [1, 2] {
             assert!(Designspace::for_setting(&f, i).unwrap().warnings().is_empty());
+        }
+
+        // A master further in draws up to its own place only; a virtual master draws nothing.
+        let mut inner = f.clone();
+        let mut half = f.masters[1].clone();
+        (half.id, half.name, half.location) = ("half".into(), "SemiLight".into(), PerAxis::as_read(vec![50.0, 100.0]));
+        Arc::make_mut(&mut inner.masters).push(half);
+        let mut held = f.clone();
+        let virtual_master = VirtualMasterEntry { coordinates: vec![("Weight".into(), 20.0)] };
+        edit_params(&mut held, |p| params::set_virtual_masters(p, &[virtual_master]).unwrap());
+        for (f, last) in [(&inner, "past 50 on"), (&held, "past 80 on")] {
+            assert!(Designspace::new(f).unwrap().warnings().is_empty());
+            let ds = Designspace::for_setting(f, 0).unwrap();
+            let [warning] = ds.warnings() else { panic!("{:?}", ds.warnings()) };
+            assert!(warning.contains(last) && warning.contains("`Light`,") && warning.contains("`Thin Style`:"), "{warning}");
         }
     }
 

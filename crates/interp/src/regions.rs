@@ -558,9 +558,11 @@ impl Designspace {
 
     /// Whether something at `coordinate` (design values by font axis; `None` where it states
     /// none) belongs to this part of the designspace: on every pinned axis it states that axis's
-    /// value, and on every narrowed axis a value inside the range.
+    /// value, on every narrowed axis a value inside the range, and on every axis that went with the masters left out the
+    /// origin's.
     pub fn admits(&self, coordinate: impl Fn(usize) -> Option<f64>) -> bool {
         self.pinned.iter().all(|&(i, p)| coordinate(i).is_none_or(|v| same(v, p)))
+            && !self.is_on_dropped_axis(&coordinate)
             && self.axes.iter().filter(|a| self.narrowed.contains(&a.font_axis)).all(|a| coordinate(a.font_axis).is_none_or(|v| a.contains(v)))
     }
 
@@ -568,6 +570,12 @@ impl Designspace {
     pub fn is_cut_off(&self, i: usize, v: f64) -> bool {
         let past = |side: f64| self.axes.iter().any(|a| a.font_axis == i && !a.contains(v) && side * (v - a.internal.default) > 0.0);
         self.cut_ends.iter().any(|&(k, side)| k == i && past(side))
+    }
+
+    /// Whether something at `coordinate` (as for [`Designspace::admits`]) stands away from the origin on an axis that went with
+    /// the masters left out: no place of this variable font is there.
+    pub fn is_on_dropped_axis(&self, coordinate: impl Fn(usize) -> Option<f64>) -> bool {
+        self.unused.iter().any(|&(i, o)| coordinate(i).is_some_and(|v| !same(v, o)))
     }
 
     /// Whether the location lies past such an end on any axis. Where the origin stands at the end its normalized value can

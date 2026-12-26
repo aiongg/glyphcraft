@@ -160,8 +160,9 @@ Variable font settings:
   the map gives that place, the default staying where it is. Named instances, intermediate and
   alternate layers and cross-axis mappings past such an end are left out. The export warns, with the
   masters left out and the instances there, where a virtual master holds the axis open past the masters
-  that are left, and where the only masters on one side of an axis alone are left out while others hold
-  that side open together with another axis. Leaving out the master the font names as its origin is refused.
+  that are left, and where the outermost master on an axis alone is left out while others hold that side
+  open together with another axis. On an axis that goes, layers and instances away from the origin go
+  too. Leaving out the master the font names as its origin is refused.
 
 Turning instances back into sources:
 

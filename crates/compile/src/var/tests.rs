@@ -530,6 +530,43 @@ fn an_intermediate_layer_just_past_an_end_without_its_master_is_left_out() {
     }
 }
 
+/// An intermediate layer on an axis that goes with the master left out is no source: not at the place it has on the axes that
+/// stay, where it would be drawn for another style or stand on a master.
+#[test]
+fn an_intermediate_layer_on_an_axis_that_goes_is_left_out() {
+    let family = |brace: Option<[f64; 2]>| {
+        let mut f = with_settings();
+        f.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), ..Axis::default() });
+        let masters = Arc::make_mut(&mut f.masters);
+        for (m, weight) in masters.iter_mut().zip([100.0, 400.0, 900.0]) {
+            m.location = PerAxis::as_read(vec![weight, 100.0]);
+        }
+        masters.push(Master { id: "wide".into(), name: "Wide".into(), location: PerAxis::as_read(vec![100.0, 150.0]), ..Master::default() });
+        let setting = Arc::make_mut(&mut f.instances).get_mut(1).unwrap();
+        setting.params = Default::default();
+        setting.params.0.push(Param::new("Disable Masters", glyphcraft_model::plist::Value::String("Wide".into())));
+        if let Some(at) = brace {
+            let mut a = f.glyph_mut("a").unwrap();
+            let mut layer = a.layers.iter().find(|l| l.id == "thin").unwrap().clone();
+            layer.id = "wider".into();
+            layer.width += 40.0;
+            layer.info.attrs.coordinates = PerAxis::as_read(at.map(Some).to_vec());
+            a.layers.push(layer);
+        }
+        build(&f, Some(1))
+    };
+    let without = family(None);
+    let table = |v: &VariableFont, tag: &[u8; 4]| FontRef::new(&v.compiled.bytes).unwrap().table_data(Tag::new(tag)).map(|d| d.as_bytes().to_vec());
+    assert!(!without.compiled.warnings.iter().any(|w| w.contains("intermediate layer")), "{:?}", without.compiled.warnings);
+    for at in [[100.0, 150.0], [250.0, 150.0]] {
+        let v = family(Some(at));
+        assert!(v.compiled.warnings.iter().any(|w| w.starts_with("1 intermediate layer stands")), "{at:?}: {:?}", v.compiled.warnings);
+        for tag in [b"fvar", b"gvar", b"HVAR"] {
+            assert_eq!(table(&v, tag), table(&without, tag), "{at:?}");
+        }
+    }
+}
+
 /// `mixed` is drawn as contours, so it gets a source where its component `b` has an intermediate
 /// layer: its own contour is there what the setting's masters give, not what a disabled one draws.
 #[test]
