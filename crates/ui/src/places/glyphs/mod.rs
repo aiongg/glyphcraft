@@ -214,7 +214,7 @@ craft::ui::words! {
         open: "glyphcraftGlyphs.open" = "Open in Edit";
         space: "glyphcraftGlyphs.space" = "Open in Spacing";
         kern: "glyphcraftGlyphs.kern" = "Open in Kerning";
-        mark: "glyphcraftGlyphs.mark" = "Mark";
+        mark: "glyphcraftGlyphs.mark" = "Label";
         rename: "glyphcraftGlyphs.rename" = "Rename…";
         duplicate: "glyphcraftGlyphs.duplicate" = "Duplicate";
         /// Another form of the letter, in a stylistic set.

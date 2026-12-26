@@ -24,7 +24,7 @@ use crate::places::tokens::{Look, of_a_label};
 craft::ui::words! {
     /// What a glyph has beside the labels. Their own names are those of Settings ([`PrefsWords`]).
     pub struct LabelWords {
-        none: "glyphcraftLabels.none" = "No mark";
+        none: "glyphcraftLabels.none" = "No label";
         /// A color that is none of the numbered ones.
         other: "glyphcraftLabels.other" = "Another color";
     }

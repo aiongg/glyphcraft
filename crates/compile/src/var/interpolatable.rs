@@ -93,6 +93,9 @@ pub fn master_sources(font: &Font) -> Result<Vec<MasterSource>, CompileError> {
 
 fn master_sources_at(font: &Font, at: &[f64]) -> Result<Vec<MasterSource>, CompileError> {
     let designspace = designspace(font, at)?;
+    let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
+    let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear)?;
+    let font: &Font = drawn.as_ref().unwrap_or(font);
     let mut sources = Vec::new();
     // A glyph that does not export adds its places to the composites it is drawn into.
     let bases = |g: &glyphcraft_model::Glyph| -> Vec<String> {
@@ -159,7 +162,7 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     // As in the variable compile: an inactive master layer is drawn as its glyph interpolates
     // there, also where another glyph uses it as a component.
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
-    let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear);
+    let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear)?;
     let font: &Font = drawn.as_ref().unwrap_or(font);
     let renamed = crate::export_params::renamed_masters(font, &origin.id, options, &mut notes)?;
     let font: &Font = renamed.as_ref().unwrap_or(font);

@@ -45,6 +45,7 @@ pub mod hoi;
 pub mod instance;
 pub mod kern_groups;
 pub mod labels;
+pub mod left_out;
 pub mod mapping;
 pub mod marks;
 pub mod missing;
