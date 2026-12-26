@@ -11,11 +11,14 @@
 //!  "guides": [{"scope": "local", "guide": {"x": 0, "y": 500}}]}
 //! ```
 //!
-//! Shapes, anchors and guides are written as the native file writes them. Empty lists are left
+//! Shapes, anchors, guides and hints are written as the native file writes them. Empty lists are left
 //! out. `unitsPerEm` is that of the font they were copied from, so that a paste into a font of
 //! another size can scale them; text without it is pasted as it is. A reader takes the versions
 //! up to its own and refuses newer ones; fields it does not know are ignored. Pasted text is untrusted: [`decode`] caps its size and its counts and checks every
 //! number before the engine sees it.
+//!
+//! `hints` is optional: the PostScript hints, TrueType instructions, corner, cap and segment components and brushes that hang on the
+//! shapes, with these counted from 0. `hinting` says what their zone and stem numbers mean ([`FragmentHinting`]).
 //!
 //! `masters` is optional ([`FragmentMasters`]): the same parts as the other masters of the glyph draw them, with the masters of
 //! that font, so that a paste into a font with the same ones can give each its own. `shapes` is what a reader without it pastes.
@@ -29,7 +32,9 @@
 //!              "layers": [{"place": {"layer": "m02", "master": "m02", "location": [700]}, "shapes": […], "anchors": […]}]}}
 //! ```
 
-use glyphcraft_model::{Anchor, AxisRule, Component, Guide, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape};
+use glyphcraft_model::{
+    Anchor, AxisRule, Component, Guide, Hint, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_LAYER_HINTS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape,
+};
 use serde::{Deserialize, Serialize};
 
 /// The `format` value that marks our fragment.
@@ -46,6 +51,8 @@ pub const MAX_FRAGMENT_NODES: usize = MAX_OUTLINE_ELEMENTS;
 pub const MAX_FRAGMENT_ANCHORS: usize = 4096;
 /// Most guides one fragment may hold.
 pub const MAX_FRAGMENT_GUIDES: usize = MAX_LAYER_GUIDES;
+/// Most hints one drawing of a fragment may hold.
+pub const MAX_FRAGMENT_HINTS: usize = MAX_LAYER_HINTS;
 /// Most layers beside its own whose drawing one fragment may hold.
 pub const MAX_FRAGMENT_LAYERS: usize = 64;
 /// Most masters one fragment may name.
@@ -124,6 +131,10 @@ pub struct Fragment {
     pub shapes: Vec<FragmentShape>,
     pub anchors: Vec<Anchor>,
     pub guides: Vec<FragmentGuide>,
+    /// What hangs on the shapes, which it counts as `shapes` has them. Not checked: one can name a shape or a node that is not there.
+    pub hints: Vec<Hint>,
+    /// What the TrueType instructions among the hints refer to in the source font.
+    pub hinting: Option<FragmentHinting>,
     /// The units per em of the source font, as the text states it: not checked, and `None` when
     /// it states none.
     pub units_per_em: Option<u16>,
@@ -132,6 +143,18 @@ pub struct Fragment {
     pub glyphs_version: Option<u32>,
     /// The same parts as the other layers of the source glyph draw them.
     pub masters: Option<FragmentMasters>,
+}
+
+/// What TrueType instructions say of the font they are from by number alone: its zones and stems, by what a person calls them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FragmentHinting {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub family: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stems: Vec<String>,
 }
 
 /// The shapes and anchors of a fragment as the other layers of the source glyph draw them, and where these layers stand.
@@ -189,12 +212,15 @@ pub struct FragmentLayer {
     pub shapes: Vec<FragmentShape>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub anchors: Vec<Anchor>,
+    /// What hangs on `shapes`, as [`Fragment::hints`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hints: Vec<Hint>,
 }
 
 impl FragmentLayer {
     /// Whether [`decode`] takes the layer.
     pub fn is_sound(&self) -> bool {
-        check_parts(&self.shapes, &self.anchors, &mut 0).is_ok()
+        check_parts(&self.shapes, &self.anchors, &self.hints, &mut 0).is_ok()
     }
 }
 
@@ -223,6 +249,10 @@ struct WireOut<'a> {
     anchors: &'a [Anchor],
     #[serde(skip_serializing_if = "empty")]
     guides: &'a [FragmentGuide],
+    #[serde(skip_serializing_if = "empty")]
+    hints: &'a [Hint],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hinting: Option<&'a FragmentHinting>,
     #[serde(skip_serializing_if = "Option::is_none")]
     masters: Option<&'a FragmentMasters>,
 }
@@ -251,6 +281,10 @@ struct WireIn {
     #[serde(default)]
     guides: Vec<FragmentGuide>,
     #[serde(default)]
+    hints: Vec<Hint>,
+    #[serde(default)]
+    hinting: Option<FragmentHinting>,
+    #[serde(default)]
     masters: Option<FragmentMasters>,
 }
 
@@ -264,6 +298,8 @@ pub fn encode(fragment: &Fragment) -> Result<String, ClipboardError> {
         shapes: &fragment.shapes,
         anchors: &fragment.anchors,
         guides: &fragment.guides,
+        hints: &fragment.hints,
+        hinting: fragment.hinting.as_ref(),
         masters: fragment.masters.as_ref(),
     };
     let text = serde_json::to_string(&wire).map_err(|e| ClipboardError::Encode(e.to_string()))?;
@@ -297,6 +333,8 @@ pub fn decode(text: &str) -> Result<Fragment, ClipboardError> {
         shapes: wire.shapes,
         anchors: wire.anchors,
         guides: wire.guides,
+        hints: wire.hints,
+        hinting: wire.hinting,
         units_per_em: wire.units_per_em,
         glyphs_version: wire.glyphs_version,
         masters: wire.masters,
@@ -315,7 +353,7 @@ pub fn looks_like_fragment(text: &str) -> bool {
 pub fn check(f: &Fragment) -> Result<(), ClipboardError> {
     // The nodes of all layers count together.
     let mut nodes = 0usize;
-    check_parts(&f.shapes, &f.anchors, &mut nodes)?;
+    check_parts(&f.shapes, &f.anchors, &f.hints, &mut nodes)?;
     if f.guides.len() > MAX_FRAGMENT_GUIDES {
         return Err(too_many("guides", MAX_FRAGMENT_GUIDES));
     }
@@ -334,16 +372,19 @@ pub fn check(f: &Fragment) -> Result<(), ClipboardError> {
     if masters.layers.len() > MAX_FRAGMENT_LAYERS {
         return Err(too_many("layers", MAX_FRAGMENT_LAYERS));
     }
-    masters.layers.iter().try_for_each(|layer| check_parts(&layer.shapes, &layer.anchors, &mut nodes))
+    masters.layers.iter().try_for_each(|layer| check_parts(&layer.shapes, &layer.anchors, &layer.hints, &mut nodes))
 }
 
 /// Checks what one layer draws, and adds its nodes to `nodes`.
-fn check_parts(shapes: &[FragmentShape], anchors: &[Anchor], nodes: &mut usize) -> Result<(), ClipboardError> {
+fn check_parts(shapes: &[FragmentShape], anchors: &[Anchor], hints: &[Hint], nodes: &mut usize) -> Result<(), ClipboardError> {
     if shapes.len() > MAX_FRAGMENT_SHAPES {
         return Err(too_many("shapes", MAX_FRAGMENT_SHAPES));
     }
     if anchors.len() > MAX_FRAGMENT_ANCHORS {
         return Err(too_many("anchors", MAX_FRAGMENT_ANCHORS));
+    }
+    if hints.len() > MAX_FRAGMENT_HINTS {
+        return Err(too_many("hints", MAX_FRAGMENT_HINTS));
     }
     for shape in shapes {
         match shape {

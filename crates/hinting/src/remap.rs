@@ -43,6 +43,7 @@
 //! references right. Rows: `hinting.ps.manual.linkOnDrop` (links survive edits), `hinting.ps.masters.transferByNodeLink`,
 //! `hinting.tt.export.overlapRemovalMovesHints` (the editor half).
 
+mod carry;
 mod from_file;
 
 use std::borrow::Cow;
@@ -55,6 +56,7 @@ use glyphcraft_model::corner::{CornerTarget, corner_hint};
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, Glyph, Hint, Kept, Layer, LayerSide, Node, Path, Renamed, Shape, hints_before};
 
+pub use carry::{Copied, add_hints, carried, hints_on};
 pub use from_file::{InFile, Instead, Source, Ways, settle_layers, settle_masters};
 
 use crate::noderef::{Syntax, put};

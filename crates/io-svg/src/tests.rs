@@ -1,8 +1,11 @@
 use glyphcraft_geom::{BezPath, Rect};
+use glyphcraft_model::attach::CapHint;
+use glyphcraft_model::corner::CornerHint;
 use glyphcraft_model::{Anchor, Component, Dimension, Guide, Node, NodeKind, Path, Shape};
 
 use crate::clipboard::{
-    self, ClipboardError, Fragment, FragmentGuide, FragmentLayer, FragmentMaster, FragmentMasters, FragmentPlace, FragmentShape, GuideScope,
+    self, ClipboardError, Fragment, FragmentGuide, FragmentHinting, FragmentLayer, FragmentMaster, FragmentMasters, FragmentPlace, FragmentShape,
+    GuideScope,
 };
 use crate::{Placement, SvgError, bez_to_svg, glyph_name_for_file, looks_like_svg, read_svg, read_svg_painted, shapes_to_svg};
 
@@ -244,12 +247,15 @@ fn sample_fragment() -> Fragment {
             place: place("m02", 700.0),
             shapes: vec![FragmentShape::Path(path.clone()), FragmentShape::Component(Component::new("acutecomb", 150.0, 0.0))],
             anchors: vec![Anchor::new("top", 280.0, 700.0)],
+            hints: vec![CornerHint::new("_corner.slab", 0, 2).to_hint()],
         }],
     };
     Fragment {
         shapes: vec![FragmentShape::Path(path), FragmentShape::Component(Component::new("acutecomb", 120.0, 0.0))],
         anchors: vec![Anchor::new("top", 250.0, 700.0)],
         guides: vec![FragmentGuide { scope: GuideScope::Local, guide: guide.clone() }, FragmentGuide { scope: GuideScope::Global, guide }],
+        hints: vec![CornerHint::new("_corner.serif", 0, 1).to_hint(), CapHint::new("_cap.round", 0, 0).to_hint()],
+        hinting: Some(FragmentHinting { family: "Test".into(), zones: vec!["baseline".into()], stems: Vec::new() }),
         units_per_em: Some(2048),
         glyphs_version: Some(4),
         masters: Some(masters),
