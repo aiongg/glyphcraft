@@ -55,12 +55,13 @@ fn shaped(s: &Session, script: &[u8; 4], direction: Direction, features: &[Featu
 
 /// A rename leaves the stored automatic code as it is, so it names a glyph the font no longer has. An export writes the
 /// code anew, and the editor compiles what an export writes: neither, once that is turned off.
+/// The ligatures carry `.liga`, without which their rules go to dlig, which is off by default.
 #[test]
 fn after_a_rename_the_editor_shapes_as_an_export_does() {
-    let mut s = updated(&[("f_i", None), ("t_t.liga", None)]);
+    let mut s = updated(&[("f_i.liga", None), ("t_t.liga", None)]);
     let stored = Arc::clone(&s.doc().unwrap().font.features);
     let liga = stored.features.iter().find(|e| e.name == "liga").unwrap().code.clone();
-    let line = liga.lines().position(|l| l.contains("sub f i by f_i;")).unwrap() + 1;
+    let line = liga.lines().position(|l| l.contains("sub f i by f_i.liga;")).unwrap() + 1;
     s.execute("glyph.rename", &json!({"glyph": "f", "newName": "eff"})).unwrap();
     let r = s.execute("font.features.compile", &json!({"targets": "all"})).unwrap();
     assert_eq!((&r["ok"], &r["preview"]), (&json!(true), &json!(true)), "{r}");
