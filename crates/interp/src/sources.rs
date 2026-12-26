@@ -45,7 +45,7 @@ use glyphcraft_model::sources::is_start;
 use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
 
 use crate::designspace::{Designspace, Location, MasterInfo, variable_settings};
-use crate::instance::{InterpOptions, interpolate_layer_in};
+use crate::instance::InterpOptions;
 use crate::labels::layer_title;
 use crate::regions::{self, SettingLimits, has_discrete_axes};
 use crate::rules::RangeSet;
@@ -182,41 +182,31 @@ pub fn has_inactive(font: &Font) -> bool {
     font.glyphs.iter().any(|g| g.layers.iter().any(is_inactive))
 }
 
-/// `font` with the drawing of every inactive master layer replaced by the interpolation of the
-/// glyph's other sources there; `None` when nothing is inactive. The layers stay marked, so they
-/// are still no sources of their own glyphs; what uses a glyph at a master (a decomposed
-/// component, the mark positions) then uses the interpolated drawing. A layer whose glyph cannot
-/// be interpolated keeps its drawing.
-pub fn with_inactive_interpolated(font: &Font, designspace: &Designspace, options: &InterpOptions) -> Option<Font> {
+/// `font` with the inactive drawings a variable font needs drawn from the glyph's other sources ([`crate::left_out`]);
+/// `None` when that changes nothing. A master layer inside the places those reach stays marked and shows the
+/// interpolation there, for what uses the glyph at that master (a decomposed component, the mark positions). Beyond
+/// them the drawings of a static style there are sources. A layer whose glyph cannot be interpolated keeps its drawing.
+pub fn with_inactive_interpolated(font: &Font, designspace: &Designspace, options: &InterpOptions) -> Result<Option<Font>, InterpError> {
     if !has_inactive(font) {
-        return None;
+        return Ok(None);
     }
     let mut changed = false;
-    let glyphs = font
-        .glyphs
-        .iter()
-        .map(|g| {
-            if !g.layers.iter().any(is_inactive) {
-                return Arc::clone(g);
-            }
-            let Ok(sources) = GlyphSources::of(font, designspace, &g.name) else { return Arc::clone(g) };
-            let mut out = Glyph::clone(g);
-            for s in sources.inactive.iter().filter(|s| s.is_master) {
-                let Some(layer) = out.layers.iter_mut().find(|l| l.id == s.layer_id && l.is_master_layer()) else { continue };
-                let Ok(new) = interpolate_layer_in(font, designspace, &sources, &s.location, options) else { continue };
-                layer.width = new.width;
-                layer.shapes = new.shapes;
-                layer.anchors = new.anchors;
-                layer.info.vert_width = new.info.vert_width;
-                layer.info.vert_origin = new.info.vert_origin;
-                changed = true;
-            }
-            Arc::new(out)
-        })
-        .collect();
+    let mut glyphs = Vec::with_capacity(font.glyphs.len());
+    for g in font.glyphs.iter() {
+        let sources = g.layers.iter().any(is_inactive).then(|| GlyphSources::of(font, designspace, &g.name).ok()).flatten();
+        let new = match &sources {
+            Some(sources) => crate::left_out::redrawn(font, designspace, g, sources, options)?,
+            None => None,
+        };
+        changed |= new.is_some();
+        glyphs.push(new.map_or_else(|| Arc::clone(g), Arc::new));
+    }
+    if !changed {
+        return Ok(None);
+    }
     let mut out = font.clone();
     out.glyphs = GlyphTable::from_glyphs(glyphs);
-    changed.then_some(out)
+    Ok(Some(out))
 }
 
 impl GlyphSources {
@@ -377,7 +367,7 @@ fn push_limited(sources: &mut Vec<Source>, source: Source) -> Result<(), InterpE
 }
 
 /// The bits of a coordinate, with −0 and 0 the same.
-fn bits(v: f64) -> u64 {
+pub(crate) fn bits(v: f64) -> u64 {
     if v == 0.0 { 0 } else { v.to_bits() }
 }
 
@@ -666,18 +656,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn inactive_master_layers_draw_the_interpolation() {
-        let mut black = layer("black", "black", vec![rect(900.0)]);
-        set_inactive(&mut black, true);
-        let g = glyph("g", vec![layer("thin", "thin", vec![rect(100.0)]), at(layer("thin", "brace", vec![rect(200.0)]), &[Some(500.0)]), black]);
-        let font = two_masters(vec![g]);
+    fn a_font_without_inactive_layers_is_not_redrawn() {
+        let font = two_masters(vec![glyph("g", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)])])]);
         let ds = Designspace::new(&font).unwrap();
-        let filled = with_inactive_interpolated(&font, &ds, &InterpOptions::default()).unwrap();
-        let g = filled.glyph("g").unwrap();
-        let black = g.layers.iter().find(|l| l.id == "black").unwrap();
-        assert!(is_inactive(black), "still no source");
-        assert_ne!(black.shapes, vec![rect(900.0)], "the inactive drawing is gone");
-        assert!(with_inactive_interpolated(&two_masters(Vec::new()), &ds, &InterpOptions::default()).is_none());
+        assert!(with_inactive_interpolated(&font, &ds, &InterpOptions::default()).unwrap().is_none());
     }
 
     #[test]
