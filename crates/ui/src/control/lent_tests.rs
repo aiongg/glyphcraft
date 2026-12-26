@@ -13,6 +13,7 @@ use super::scope_tests::{Folders, Who, press, press_at};
 use super::{SETTLES, persons};
 use crate::app::console::CONSOLE_COMMAND;
 use crate::dialogs::form;
+use crate::places::testing::element;
 use crate::testing::TestApp;
 
 /// A folder that a request put into the export dialog gets no files when the person presses Write, also once the agent has
@@ -51,7 +52,8 @@ fn typed(folders: &Folders, text: &str) -> TestApp {
     folders.confine(&mut t);
     t.ok("engine.execute", json!({"command": "dialog.actions", "params": {}}));
     t.frames(4);
-    t.ok("ui.click", json!({"element": "Name or path"}));
+    let field = element(&mut t, "Name or path");
+    t.ok("ui.click", json!({"element": field}));
     t.ok("ui.text", json!({"text": text}));
     t.frames(2 * SETTLES as usize);
     t

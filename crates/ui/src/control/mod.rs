@@ -955,8 +955,12 @@ fn run_pressed(app: &mut GlyphCraftApp) {
         // What was posted before is for whoever acted, and what is left of it would run with these rights.
         let own = app.control.scope();
         if run_sent(app, &own) {
+            // A save would wait until the window has said so, and its refusal would come without the reason: one that waits
+            // already runs before these, and one among them runs at once.
+            within(app, &scope, GlyphCraftApp::drain);
             let before = app.status.clone();
             app.sent.extend(msgs);
+            within(app, &scope, GlyphCraftApp::drain);
             run_sent(app, &scope);
             if app.status != before && (file_access::is_refusal(&app.status) || app.status.contains(PERSONS_ALONE)) {
                 let said = format!("{}. {why}", app.status);
