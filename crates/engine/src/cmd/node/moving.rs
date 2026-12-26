@@ -16,9 +16,10 @@
 //! smooth ([`keep_both_smooth`]). Where a smooth node lies between two such handles, the node
 //! slides onto the line between them, so a move does not run on round the path.
 //!
-//! `duplicate` copies the corner, cap and segment components and the brushes that sit on what it
-//! copies: on a whole path all of them, on part of one those whose node keeps the segments they
-//! need (a corner both, a cap the one after it, the others the one before it).
+//! `duplicate` copies what hangs on the nodes it copies, on either side of the layer: the corner, cap
+//! and segment components, the brushes, the PostScript hints and the TrueType instructions
+//! ([`glyphcraft_hinting::carried`]). On part of a path a component or brush needs its segments too (a
+//! corner both, a cap the one after its node, the others the one before it).
 //!
 //! A move along the slant ([`By`]) adds to the way sideways what the slant of each layer's master gives for the way up or
 //! down. What it adds goes by the height at which the lowest moved thing of the layer stands, so many small steps add up to

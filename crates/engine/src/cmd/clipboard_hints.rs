@@ -8,8 +8,9 @@
 //! - A corner, cap, segment or brush of a glyph that the font does not have is left out, and so is one that would be part of its own
 //!   glyph.
 //! - A TrueType instruction names a zone and a stem by number. The copy says what these are called, and the paste takes the one of
-//!   that name; where there is none, or several, the instruction finds its own.
+//!   that name, the one with the same number first; where there is none, or several with other numbers, the instruction finds its own.
 //! - Delta instructions correct single pixel sizes of one design, so they stay behind when the font is of another family.
+//! - Nothing of this is asked when both are called the same in the font, as in the one it was copied from.
 //! - What a layer has no room for is left out.
 //!
 //! The reply says what was left out or changed (`warnings`), once for all masters.
@@ -17,7 +18,9 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_hinting::settings::{is_hint_master, main_master};
-use glyphcraft_hinting::{Copied, HintSettings, NodeOrder, StemRef, TtInstruction, TtKind, ZoneRef, add_hints, carried, hints_on, tt};
+use glyphcraft_hinting::{
+    Copied, Edge, HintSettings, NodeOrder, PsHint, StemRef, TtInstruction, TtKind, ZoneRef, add_hints, carried, carried_from, hints_on, tt,
+};
 use glyphcraft_io_svg::clipboard::{Fragment, FragmentHinting, FragmentShape};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_LAYER_HINTS, Shape};
@@ -28,13 +31,14 @@ const MAX_NAMED: usize = 5;
 const MAX_SHOWN: usize = 60;
 
 /// What hangs on those shapes of `side` of `layer` that were copied to `shapes`, on the copies.
-pub(super) fn on_copy(layer: &Layer, side: LayerSide, shapes: &[FragmentShape], copied: &[Copied]) -> Vec<Hint> {
+/// With the index of each in the layer.
+pub(super) fn on_copy(layer: &Layer, side: LayerSide, shapes: &[FragmentShape], copied: &[Copied]) -> (Vec<Hint>, Vec<usize>) {
     let hints = hints_on(layer, side);
     if hints.is_empty() {
-        return Vec::new();
+        return Default::default();
     }
     let to: Vec<Shape> = shapes.iter().cloned().map(FragmentShape::into_shape).collect();
-    carried(hints, layer.parts(side).shapes, &to, copied)
+    carried_from(hints, layer.parts(side).shapes, &to, copied)
 }
 
 /// What the zones and stems of `font` are called, for a copy that holds `hints`; `None` when none of them is a TrueType
@@ -73,7 +77,8 @@ fn same_name(at: usize, from: &[String], here: &[String]) -> Option<usize> {
 pub(super) struct Fitting<'a> {
     font: &'a Font,
     glyph: &'a str,
-    from: FragmentHinting,
+    /// `None` for text that says nothing of it.
+    from: Option<FragmentHinting>,
     /// Read when an instruction asks for it.
     here: Option<FragmentHinting>,
     said: Said,
@@ -88,13 +93,15 @@ pub(super) struct Said {
     itself: bool,
     renumbered: bool,
     deltas: bool,
+    /// The text did not say what font it is from.
+    unnamed: bool,
     /// How many hints the layers had no room for.
     pub full: usize,
 }
 
 impl<'a> Fitting<'a> {
     pub fn new(font: &'a Font, glyph: &'a str, from: Option<FragmentHinting>) -> Self {
-        Fitting { font, glyph, from: from.unwrap_or_default(), here: None, said: Said::default() }
+        Fitting { font, glyph, said: Said { unnamed: from.is_none(), ..Said::default() }, from, here: None }
     }
 
     pub fn fit(&mut self, hints: Vec<Hint>) -> Vec<Hint> {
@@ -121,14 +128,19 @@ impl<'a> Fitting<'a> {
         let order = NodeOrder::default();
         let Some(Ok(mut instruction)) = TtInstruction::from_hint(0, &hint, &order) else { return Some(hint) };
         let here = self.here.get_or_insert_with(|| hinting_of(self.font));
+        if self.from.as_ref() == Some(&*here) {
+            return Some(hint);
+        }
+        let unknown = FragmentHinting::default();
+        let from = self.from.as_ref().unwrap_or(&unknown);
         let changed = match &mut instruction.kind {
-            TtKind::Delta { .. } if self.from.family != here.family || self.from.family.is_empty() => {
+            TtKind::Delta { .. } if from.family != here.family || from.family.is_empty() => {
                 self.said.deltas = true;
                 return None;
             }
             TtKind::Snap { zone } => match zone {
                 ZoneRef::Index(at) => {
-                    let now = same_name(*at, &self.from.zones, &here.zones);
+                    let now = same_name(*at, &from.zones, &here.zones);
                     let same = now == Some(*at);
                     self.said.renumbered |= now.is_none();
                     *zone = now.map_or(ZoneRef::Auto, ZoneRef::Index);
@@ -138,7 +150,7 @@ impl<'a> Fitting<'a> {
             },
             TtKind::Stem { stem, .. } => match stem {
                 StemRef::Index(at) => {
-                    let now = same_name(*at, &self.from.stems, &here.stems);
+                    let now = same_name(*at, &from.stems, &here.stems);
                     let same = now == Some(*at);
                     self.said.renumbered |= now.is_none();
                     *stem = now.map_or(StemRef::Auto, StemRef::Index);
@@ -168,10 +180,18 @@ impl Said {
             out.push("Pasted without the corners, caps, segments and brushes that use this glyph itself".into());
         }
         if self.renumbered {
-            out.push("Pasted TrueType instructions whose zone or stem this font does not have now find their own".into());
+            out.push(if self.unnamed {
+                "Pasted TrueType instructions now find their own zone or stem: the text does not say what these are called".into()
+            } else {
+                "Pasted TrueType instructions whose zone or stem this font does not have now find their own".into()
+            });
         }
         if self.deltas {
-            out.push("Pasted without the Delta instructions: they are for the pixel sizes of another font".into());
+            out.push(if self.unnamed {
+                "Pasted without the Delta instructions: the text does not say what font they are for".into()
+            } else {
+                "Pasted without the Delta instructions: they are for the pixel sizes of another font".into()
+            });
         }
         if self.full > 0 {
             let hints = glyphcraft_model::noun(self.full, "hint", "hints");
@@ -179,6 +199,12 @@ impl Said {
         }
         out
     }
+}
+
+/// Whether a PostScript hint has numbers alone.
+pub(super) fn is_loose(hint: &Hint) -> bool {
+    let Some(Ok(stem)) = PsHint::from_hint(0, hint, &NodeOrder::default()) else { return false };
+    std::iter::once(&stem.origin).chain(&stem.other).all(|edge| matches!(edge, Edge::Value(_)))
 }
 
 /// Those of `hints`, which hang on shapes that one layer of `font` got, that go with the same shapes to a layer of `master`.

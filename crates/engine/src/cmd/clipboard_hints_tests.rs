@@ -183,7 +183,47 @@ fn a_filled_master_gets_the_corners_and_caps() {
 
 #[test]
 fn a_cut_path_comes_back_with_what_hung_on_it() {
+    // In both masters, however often, in one step each.
     let mut s = font();
+    let sorted = |s: &Session, layer: &str| {
+        let mut hints = hang(s, "n", layer);
+        hints.sort();
+        hints
+    };
+    let before = ["m01", "m02"].map(|layer| sorted(&s, layer));
+    for _ in 0..2 {
+        let steps = json!([{"command": "edit.cut", "params": {"glyph": "n", "layer": "m01", "shapes": [1]}}]);
+        let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
+        assert_eq!(["m01", "m02"].map(|layer| hang(&s, "n", layer)), [["stem 0 20"], ["stem 0 20"]]);
+        paste(&mut s, "n", &reply["results"][0]["json"], json!({}));
+        assert_eq!(["m01", "m02"].map(|layer| sorted(&s, layer)), before);
+    }
+
+    // A stem that also names a path that stays keeps its other end, and so does the glyph all of it on Undo.
+    let mut s = font();
+    s.edit("a second path", |font| {
+        let mut glyph = font.glyph_mut("n")?;
+        let layer = &mut glyph.layers[0];
+        layer.shapes.push(rectangle(300.0, 0.0, 50.0, 500.0));
+        let order = NodeOrder::of_shapes(&layer.shapes);
+        let (here, there) = (Edge::Node(NodeRef::new(0, 2)), Edge::Node(NodeRef::new(1, 0)));
+        layer.info.hints.push(PsHint::stem(true, here, there).to_hint(Family::Glyphs, &order));
+        Ok(())
+    })
+    .unwrap();
+    let whole = glyph(&s, "n");
+    s.execute("edit.cut", &json!({"glyph": "n", "layer": "m01", "shapes": [1]})).unwrap();
+    assert_eq!(hang(&s, "n", "m01"), ["stem 0 20", "stem 500 0.0"]);
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert!(glyph(&s, "n") == whole, "one step");
+
+    // In a font without a name, on one layer.
+    let mut s = font();
+    s.edit("no name", |font| {
+        font.family_name.clear();
+        Ok(())
+    })
+    .unwrap();
     let mut before = hang(&s, "n", "m01");
     let text = s.execute("edit.cut", &json!({"glyph": "n", "layer": "m01", "shapes": [1]})).unwrap()["json"].clone();
     assert_eq!(hang(&s, "n", "m01"), ["stem 0 20"]);
@@ -236,7 +276,7 @@ fn another_font_gets_what_it_can_use_and_says_the_rest() {
     let mut from = font();
     let text = both(&mut from);
     let mut s = font();
-    s.execute("glyph.removeGlyph", &json!({"glyphs": ["_corner.a", "_cap.a"]})).unwrap();
+    s.execute("glyph.removeGlyph", &json!({"glyphs": ["_corner.a", "_cap.a"], "components": "remove"})).unwrap();
     s.edit("another font", |font| {
         (font.family_name, font.units_per_em) = ("Other".into(), 2000);
         let zones = openstep::parse_value("({name = baseline; position = 0; size = -20;}, {name = xHeight; position = 1000; size = 20;})").unwrap();

@@ -11,7 +11,8 @@ use std::sync::Arc;
 use base64::Engine as _;
 use glyphcraft_fontinfo::ScaleError;
 use glyphcraft_geom::{Point, Rect, Segment, Vec2, bounds, round_to_grid};
-use glyphcraft_hinting::Copied as CopiedShape;
+use glyphcraft_hinting::ps::is_ps;
+use glyphcraft_hinting::{Copied as CopiedShape, hints_on};
 use glyphcraft_io_pdf as io_pdf;
 use glyphcraft_io_svg::clipboard::{self, Fragment, FragmentGuide, FragmentShape, GuideScope as FragmentScope};
 use glyphcraft_io_svg::{
@@ -24,7 +25,7 @@ use glyphcraft_model::plist::openstep::{self, Dialect};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PlistValue};
 use glyphcraft_model::{
     Anchor, Component, Font, Glyph, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES,
-    MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric,
+    MAX_NAME_LEN, NodeKind, Path, Shape, ShapeId, Transform, metric,
 };
 use serde_json::{Map, Value, json};
 
@@ -68,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Cut",
             ["Edit"],
             Some("Cmd+X"),
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], everyMaster?: bool (default false)} copies the targets as edit.copy does, then deletes them with edit.delete, as one undo step. Without a target list it cuts what edit.copy copies. `everyMaster: true` puts the same into `json` as with edit.copy, and still takes the targets from this layer only; as a step of command.batch with `everyMaster` the cut also takes them from each layer that matches, as edit.delete does there, and all there is from the layer it names only. A locked glyph refuses it, and so do `corners`, `caps`, `segmentComponents` and `brushes`: attachments are copied, not cut → {json: string, svg: string, glif?: string, selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}] (the other layers, as a step of command.batch with `everyMaster`)}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], everyMaster?: bool (default false)} copies the targets as edit.copy does, then deletes them with edit.delete, as one undo step; a PostScript hint that goes along with its nodes is removed too, where a deletion leaves it as numbers. Without a target list it cuts what edit.copy copies. `everyMaster: true` puts the same into `json` as with edit.copy, and still takes the targets from this layer only; as a step of command.batch with `everyMaster` the cut also takes them from each layer that matches, as edit.delete does there, and all there is from the layer it names only. A locked glyph refuses it, and so do `corners`, `caps`, `segmentComponents` and `brushes`: attachments are copied, not cut → {json: string, svg: string, glif?: string, selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}] (the other layers, as a step of command.batch with `everyMaster`)}",
             has_doc,
             cut
         ).own_text(const { &["glif", "json", "svg"] })
@@ -164,15 +165,18 @@ fn cut(s: &mut Session, p: &Value) -> Result<Value> {
             targets.insert("matchLayers".into(), json!(TOGETHER));
         }
     }
-    let revision = s.doc()?.revision;
-    let deleted = s.execute("edit.delete", &targets)?;
-    // edit.delete made the undo step; it is this command's, so it carries this command's name.
-    if s.batch_is_idle()
-        && s.doc()?.revision != revision
-        && let Some(step) = s.doc_mut()?.history.undo.last_mut()
-    {
-        step.label = "Cut".into();
-    }
+    let deleted = s.one_step("Cut", |s| {
+        let font = s.font()?;
+        let (t, step) = (Targets::parse(&p)?, grid(font));
+        let r = t.resolve(font)?;
+        let mut layers = vec![r.layer.id.clone()];
+        let was = r.glyph.clone();
+        let deleted = s.execute("edit.delete", &targets)?;
+        let matched = deleted.get("matched").and_then(Value::as_array).into_iter().flatten();
+        layers.extend(matched.filter_map(|entry| entry.get("layer")?.as_str()).map(str::to_string));
+        take_loose_stems(s, &was, &layers, &t, step)?;
+        Ok(deleted)
+    })?;
     let selection =
         deleted.get("selection").cloned().unwrap_or_else(|| Targets::new("edit.cut", c.targets.glyph.clone(), c.targets.layer.clone()).to_json());
     let mut out = json!({"json": c.json, "svg": c.svg, "selection": selection});
@@ -189,6 +193,41 @@ fn cut(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(out)
 }
 
+/// Removes the PostScript hints that a cut took along from those `layers` of the glyph, which was `was`. Where its nodes are deleted
+/// a hint stays as numbers, and the paste brings it back on the nodes: both would be there.
+fn take_loose_stems(s: &mut Session, was: &Glyph, layers: &[String], t: &Targets, step: f64) -> Result<()> {
+    let mut taken: Vec<(&str, HashSet<ShapeId>)> = Vec::new();
+    for layer in was.layers.iter().filter(|layer| layers.contains(&layer.id)) {
+        let hints = hints_on(layer, t.side);
+        if !hints.iter().any(is_ps) {
+            continue;
+        }
+        let hung = picked(layer, t.side, t, step).hung;
+        let ids = hung.iter().filter_map(|at| hints.get(*at)).filter(|hint| is_ps(hint)).map(|hint| hint.id);
+        taken.push((layer.id.as_str(), ids.filter(|id| !id.is_none()).collect()));
+    }
+    taken.retain(|(_, ids)| !ids.is_empty());
+    if taken.is_empty() {
+        return Ok(());
+    }
+    s.edit("Cut", |font| {
+        let mut glyph = font.glyph_mut(&was.name)?;
+        for (id, ids) in &taken {
+            let Some(layer) = glyph.layers.iter_mut().find(|layer| layer.id == *id) else { continue };
+            let stays = |hint: &Hint| !(ids.contains(&hint.id) && clipboard_hints::is_loose(hint));
+            match t.side {
+                LayerSide::Foreground => layer.info.hints.retain(stays),
+                LayerSide::Background => {
+                    if let Some(background) = layer.info.background.as_mut() {
+                        background.hints.retain(stays);
+                    }
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
 /// The targets of `p` as a clipboard fragment and its two flavours. `from` names the document that `font` is in.
 fn gather(font: &Font, from: CopiedFrom, p: &Params) -> Result<Copied> {
     let t = Targets::parse(p)?;
@@ -198,7 +237,7 @@ fn gather(font: &Font, from: CopiedFrom, p: &Params) -> Result<Copied> {
     copied.side = t.side;
     let mut fragment =
         Fragment { units_per_em: Some(font.units_per_em), glyphs_version: Some(paste_scale::mask_version(font)), ..Fragment::default() };
-    let Picked { shapes, places, hints, skipped } = picked(r.layer, t.side, &t, grid(font));
+    let Picked { shapes, places, hints, skipped, .. } = picked(r.layer, t.side, &t, grid(font));
     (fragment.shapes, fragment.hints) = (shapes, hints);
     if !t.has_lists() {
         copied.shapes = places.keys().copied().collect();
@@ -295,6 +334,8 @@ pub(super) struct Picked {
     pub places: BTreeMap<usize, usize>,
     /// What hangs on them, which counts them as `shapes` has them.
     pub hints: Vec<Hint>,
+    /// Which ones of the layer these are, by their index there.
+    pub hung: Vec<usize>,
     /// How many were left out: images and shapes the model keeps unread.
     pub skipped: usize,
 }
@@ -314,7 +355,7 @@ pub(super) fn picked(layer: &Layer, side: LayerSide, t: &Targets, step: f64) -> 
     }
     let partial: BTreeSet<usize> = nodes.keys().chain(ends.keys()).copied().collect();
     let none = BTreeSet::new();
-    let mut out = Picked { shapes: Vec::new(), places: BTreeMap::new(), hints: Vec::new(), skipped: 0 };
+    let mut out = Picked { shapes: Vec::new(), places: BTreeMap::new(), hints: Vec::new(), hung: Vec::new(), skipped: 0 };
     let mut copied: Vec<CopiedShape> = Vec::new();
     for &i in whole.union(&partial) {
         let Some(shape) = parts.shapes.get(i) else { continue };
@@ -335,7 +376,7 @@ pub(super) fn picked(layer: &Layer, side: LayerSide, t: &Targets, step: f64) -> 
             }
         }
     }
-    out.hints = clipboard_hints::on_copy(layer, side, &out.shapes, &copied);
+    (out.hints, out.hung) = clipboard_hints::on_copy(layer, side, &out.shapes, &copied);
     out
 }
 
@@ -574,7 +615,7 @@ fn layer_fragment(layer: &Layer, flavour: &'static str) -> Pasted {
         format!("{left_out} {images} left out", images = glyphcraft_model::noun(left_out, "image or unread shape", "images or unread shapes"))
     });
     let copied: Vec<CopiedShape> = kept.iter().enumerate().map(|(to, from)| CopiedShape::whole(*from, to)).collect();
-    let hints = clipboard_hints::on_copy(layer, LayerSide::Foreground, &shapes, &copied);
+    let (hints, _) = clipboard_hints::on_copy(layer, LayerSide::Foreground, &shapes, &copied);
     (Fragment { shapes, anchors: layer.anchors.clone(), guides, hints, ..Fragment::default() }, flavour, notes)
 }
 
@@ -1171,7 +1212,8 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     let said = said.warnings();
     if let Some(o) = out.as_object_mut().filter(|_| !said.is_empty()) {
         match o.entry("warnings").or_insert_with(|| json!([])) {
-            Value::Array(list) => list.extend(said.into_iter().map(Value::String)),
+            // First, since the window shows the first one: what is missing counts for more than what kept its size.
+            Value::Array(list) => drop(list.splice(0..0, said.into_iter().map(Value::String))),
             other => *other = json!(said),
         }
     }
