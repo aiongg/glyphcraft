@@ -159,7 +159,8 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     notes.extend(designspace.warnings().iter().cloned().chain(designspace.origin_gap()));
     notes.extend(designspace.past_masters(font).into_iter().map(|(_, warning)| warning));
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
-    // As in the variable compile: an inactive master layer is drawn as its glyph interpolates
+    crate::not_drawn::warn_variable(font, &designspace, &mut notes);
+    // As in the variable compile: an inactive or missing master layer is drawn as its glyph interpolates
     // there, also where another glyph uses it as a component.
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear)?;

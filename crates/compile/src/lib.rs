@@ -72,6 +72,7 @@ mod marks;
 mod marks_located;
 pub mod math;
 pub mod names;
+pub mod not_drawn;
 pub mod order;
 pub mod outline;
 pub mod overlapping;
@@ -566,7 +567,8 @@ fn missing_attachment_glyphs(font: &Font, warnings: &mut Vec<String>) {
 /// are the font [`glyphcraft_interp::instance::instance_font`] makes at the instance, which
 /// resolves at `target` like any instance at a master. The prepared font is interpolated after
 /// corners and smart components are drawn into every master. A glyph that cannot be interpolated
-/// refuses the instance only when the export with `options` needs it ([`left_out`]).
+/// refuses the instance only when the export with `options` needs it ([`left_out`]). At a master, a
+/// glyph without a layer for it is interpolated alone ([`not_drawn`]).
 pub fn sources_at<'a>(
     font: &'a Font,
     target: &Target,
@@ -584,13 +586,22 @@ pub(crate) fn sources_with<'a>(
     asked: Option<&str>,
     warnings: &mut Vec<String>,
 ) -> Result<(Cow<'a, Font>, Cow<'a, Font>), CompileError> {
+    let Some(index) = needs_instance_font(font, target) else {
+        return Ok(match not_drawn::with_missing_drawn(font, target, warnings)? {
+            Some(filled) => {
+                let drawn = prepare_source(&filled, warnings).into_owned();
+                (Cow::Owned(filled), Cow::Owned(drawn))
+            }
+            None => (Cow::Borrowed(font), prepare_source(font, warnings)),
+        });
+    };
     let prepared = prepare_source(font, warnings);
-    let Some(index) = needs_instance_font(font, target) else { return Ok((Cow::Borrowed(font), prepared)) };
     let own = match &prepared {
         Cow::Borrowed(_) => None,
         Cow::Owned(p) => Some(p),
     };
     let (source, drawn) = left_out::instance_pair(font, own, index, options, asked, warnings)?;
+    not_drawn::warn_static(font, index, warnings);
     let drawn = drawn.unwrap_or_else(|| source.clone());
     Ok((Cow::Owned(source), Cow::Owned(drawn)))
 }

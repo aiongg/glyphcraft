@@ -154,7 +154,8 @@ pub(crate) struct JobFonts<'f> {
 /// one master: the parameters of the font, of the master and of the instance apply. The master is
 /// the one the instance sits at, as for an instance the compiler does not interpolate; away from
 /// the masters it is the interpolated one (the origin master, its numbers interpolated). Without a
-/// step it is the font the compiler makes, unchanged.
+/// step it is the font the compiler makes, unchanged. At a master, a glyph without a layer for it is drawn first
+/// (`glyphcraft_compile::not_drawn`).
 ///
 /// The inner error is one of interpolating the instance.
 pub(crate) fn job_fonts<'f>(
@@ -180,12 +181,22 @@ pub(crate) fn job_fonts<'f>(
         });
         return Ok(Ok(stepped.unwrap_or(JobFonts { source, drawn })));
     }
-    Ok(Ok(match run_steps(font, None, None, job, ctx, warnings)? {
+    let filled = match glyphcraft_compile::not_drawn::with_missing_drawn(font, &job.target, warnings) {
+        Ok(filled) => filled,
+        Err(e) => return Ok(Err(e)),
+    };
+    Ok(Ok(match run_steps(filled.as_ref().unwrap_or(font), None, None, job, ctx, warnings)? {
         Some(Stepped { source, .. }) => {
             let drawn = glyphcraft_compile::prepare_source(&source, warnings).into_owned();
             JobFonts { source: Cow::Owned(source), drawn: Cow::Owned(drawn) }
         }
-        None => JobFonts { source: Cow::Borrowed(font), drawn: Cow::Borrowed(prepared) },
+        None => match filled {
+            Some(source) => {
+                let drawn = glyphcraft_compile::prepare_source(&source, warnings).into_owned();
+                JobFonts { source: Cow::Owned(source), drawn: Cow::Owned(drawn) }
+            }
+            None => JobFonts { source: Cow::Borrowed(font), drawn: Cow::Borrowed(prepared) },
+        },
     }))
 }
 

@@ -302,10 +302,20 @@ pub fn source_weights(font: &Font, sources: &GlyphSources, location: &Location, 
         Some((_, sources, location)) => (sources, location),
         None => (sources.clone(), location.clone()),
     };
-    let sources = &sources;
+    source_weights_in(font, &designspace, &sources, &location, options)
+}
+
+/// [`source_weights`] in `designspace`, whose axes `sources` and `location` have.
+pub fn source_weights_in(
+    font: &Font,
+    designspace: &Designspace,
+    sources: &GlyphSources,
+    location: &Location,
+    options: &InterpOptions,
+) -> Result<Vec<(String, f64)>, InterpError> {
     let glyph = font.glyph(&sources.glyph).ok_or_else(|| InterpError::UnknownGlyph(sources.glyph.clone()))?;
-    let at = At { x: location, y: None };
-    let (layers, _, weights) = glyph_inputs(&designspace, glyph, sources, &at, None, options, &mut ModelCache::new())?;
+    let at = At { x: location.clone(), y: None };
+    let (layers, _, weights) = glyph_inputs(designspace, glyph, sources, &at, None, options, &mut ModelCache::new())?;
     Ok(layers.iter().map(|l| l.id.clone()).zip(weights.x).collect())
 }
 

@@ -2,6 +2,9 @@
 //!
 //! Row: `glyph.setSourceActive`.
 //!
+//! A drawing that is missing, where the glyph has no layer for a master, counts as one that is left out. A master that is a
+//! layer of a UFO ([`is_sparse`]) holds a few glyphs on purpose: there none is missing.
+//!
 //! A static style beyond the last drawing a glyph uses is extrapolated from the ones it uses. A variable font cannot
 //! extrapolate: there its outlines go back to the origin's towards the end of the axis. So a glyph whose left-out
 //! drawings lie beyond the ones it uses gets drawings at that end, as a static style there has them, and they count as
@@ -17,20 +20,31 @@
 //! differ between the drawings, since the extrapolating model divides the space in another way.
 //!
 //! Every other left-out master layer keeps its mark and shows the interpolation there, for what uses the glyph at that
-//! master: a decomposed component, the mark positions.
+//! master: a decomposed component, the mark positions. For the same use a missing one becomes a layer with that mark.
 //!
 //! [`AlternateSet::sources`]: crate::AlternateSet::sources
 
 use std::collections::HashSet;
 
 use glyphcraft_model::alternates::{has_range, normal_layer};
-use glyphcraft_model::{Font, Glyph, Hoi, Layer, Rare, Shape};
+use glyphcraft_model::{Family, Font, Glyph, Hoi, Layer, Master, Rare, Shape};
 
 use crate::InterpError;
-use crate::designspace::{Designspace, Location};
+use crate::designspace::{Designspace, Location, MasterInfo};
 use crate::instance::{InterpOptions, interpolate_layer_in};
 use crate::rules::RangeSet;
 use crate::sources::{GlyphSources, Source, bits, range_box, set_inactive};
+
+/// Whether the master `id` is a layer of a UFO, which holds only the glyphs that need a drawing there.
+pub fn is_sparse(font: &Font, id: &str) -> bool {
+    let of_layer = |m: &Master| m.extra.get(Family::Designspace, "layer").is_some() || m.own_layer().is_some() || font.gives_only_glyphs(m);
+    font.masters.iter().any(|m| m.id == id && of_layer(m))
+}
+
+/// The masters that `glyph` has no layer for and should have.
+pub(crate) fn missing<'d>(designspace: &'d Designspace, sparse: &[bool], glyph: &Glyph) -> impl Iterator<Item = &'d MasterInfo> {
+    designspace.masters().iter().zip(sparse).filter(|(m, sparse)| !**sparse && glyph.layer(&m.id).is_none()).map(|(m, _)| m)
+}
 
 /// Most drawings one glyph gets beyond the ones it uses, for its main sources and for each alternate set.
 pub const MAX_ADDED_DRAWINGS: usize = 256;
@@ -230,18 +244,22 @@ impl Redrawn<'_> {
     }
 }
 
-/// `glyph`, some sources of which are left out, with the drawings of the module's rules; `None` when nothing changes.
+/// `glyph`, some sources of which are left out or `missing`, with the drawings of the module's rules; `None` when nothing
+/// changes.
 pub(crate) fn redrawn(
     font: &Font,
     designspace: &Designspace,
     glyph: &Glyph,
     sources: &GlyphSources,
+    missing: &[&MasterInfo],
     options: &InterpOptions,
 ) -> Result<Option<Glyph>, InterpError> {
     let layer_of = |s: &Source| glyph.layers.iter().find(|l| l.id == s.layer_id);
     let is_main = |s: &Source| s.is_master && normal_layer(glyph, &s.master).is_some_and(|l| l.id == s.layer_id);
     let ranged = |s: &Source| layer_of(s).is_some_and(has_range);
-    let main_out: Vec<&Source> = sources.inactive.iter().filter(|s| is_main(s) || !ranged(s)).collect();
+    let no_layer = |m: &&MasterInfo| Source { layer_id: String::new(), master: m.id.clone(), location: m.location.clone(), is_master: true };
+    let missing: Vec<Source> = missing.iter().map(no_layer).collect();
+    let main_out: Vec<&Source> = sources.inactive.iter().filter(|s| is_main(s) || !ranged(s)).chain(&missing).collect();
     let draw = |used: &[Source], place: &Location| drawing(font, designspace, &glyph.name, used, place, options);
 
     let mut out = Redrawn { font, designspace, glyph: glyph.clone(), added: 0 };
@@ -252,11 +270,26 @@ pub(crate) fn redrawn(
     let mut places = added_places(&sources.main, &ends)?;
     for source in main_out.iter().filter(|s| s.is_master) {
         let at = places.iter().position(|(place, _)| same_place(place, &source.location));
+        let has_layer = !source.layer_id.is_empty();
+        if !has_layer && at.is_some() {
+            // It is drawn with the other places below.
+            continue;
+        }
         let new = match draw(&sources.main, &source.location) {
             Ok(Some(new)) => new,
             Err(e) if at.is_some() => return Err(e),
             _ => continue,
         };
+        if !has_layer {
+            out.add(new, &source.location, &source.master);
+            if let Some(layer) = out.glyph.layers.last_mut() {
+                layer.id.clone_from(&source.master);
+                layer.master.clone_from(&source.master);
+                set_inactive(layer, true);
+            }
+            changed = true;
+            continue;
+        }
         let Some(layer) = out.glyph.layers.iter_mut().find(|l| l.id == source.layer_id) else { continue };
         redraw(layer, new);
         changed = true;
@@ -292,7 +325,7 @@ pub(crate) fn redrawn(
             own.and_then(|rules| RangeSet::from_rules(designspace, &rules).ok())
                 .is_some_and(|ranges| range_box(designspace, &ranges) == range_box(designspace, &set.ranges))
         };
-        let set_out: Vec<&Source> = sources.inactive.iter().filter(|s| is_main(s) || same_ranges(s)).collect();
+        let set_out: Vec<&Source> = sources.inactive.iter().filter(|s| is_main(s) || same_ranges(s)).chain(&missing).collect();
         let ends = unreached_ends(designspace, &set.sources, &set_out);
         let mut places = added_places(&set.sources, &ends)?;
         // Where a master has a source again, that one would stand in for the set.

@@ -35,7 +35,7 @@ struct Edit {
 
 /// The names of the exported glyphs of `font` (those not in `left_out`) and of every glyph they
 /// take as a component in a layer that is not a backup.
-pub(super) fn drawn_glyphs(font: &Font, left_out: &HashSet<String>) -> HashSet<String> {
+pub(crate) fn drawn_glyphs(font: &Font, left_out: &HashSet<String>) -> HashSet<String> {
     let mut used: HashSet<String> = font.glyphs.iter().filter(|g| g.export && !left_out.contains(&g.name)).map(|g| g.name.clone()).collect();
     let mut todo: Vec<String> = used.iter().cloned().collect();
     while let Some(name) = todo.pop() {

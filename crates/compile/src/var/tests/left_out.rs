@@ -2,7 +2,7 @@
 //! last drawing it uses.
 
 use glyphcraft_interp::sources::set_inactive;
-use glyphcraft_model::{Anchor, AxisRule, Target};
+use glyphcraft_model::{Anchor, AxisRule, Family, Target};
 
 use super::*;
 use crate::var::interpolatable::{compile_masters, master_sources};
@@ -187,4 +187,106 @@ fn interpolatable_masters_and_anchors_go_on_too() {
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(&f, &space, &options).unwrap().unwrap();
     let top = drawn.glyph("a").unwrap().layer("Black").unwrap().anchors[0].x;
     assert!((top - 130.0).abs() < 1e-6, "{top}");
+}
+
+/// The warnings about drawings that are missing or not in use: of the variable font, and of a static font at `place`.
+fn said(f: &Font, place: &[f64]) -> [Vec<String>; 2] {
+    let mut with_style = f.clone();
+    with_style.instances = Arc::new(vec![Instance { name: "Here".into(), location: PerAxis::as_read(place.to_vec()), ..Instance::default() }]);
+    let variable = build(f, None).compiled.warnings;
+    let single = crate::compile(&with_style, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap().warnings;
+    [variable, single].map(|all| all.into_iter().filter(|w| w.contains("for master") || w.contains("origin master")).collect())
+}
+
+/// Without a drawing at a master, both kinds of font draw the same there and halfway to the others, and neither goes back to the
+/// default in silence.
+#[test]
+fn a_glyph_without_a_drawing_at_a_master_is_drawn_alike_and_named() {
+    let one: [Drawn; 3] = [("Light", &[100.0], 100.0), ("Medium", &[400.0], 200.0), ("Bold", &[700.0], 500.0)];
+    let two: [Drawn; 6] = [
+        ("Light", &[100.0, 100.0], 100.0),
+        ("Medium", &[400.0, 100.0], 200.0),
+        ("Bold", &[700.0, 100.0], 500.0),
+        ("Light Cond", &[100.0, 50.0], 60.0),
+        ("Medium Cond", &[400.0, 50.0], 130.0),
+        ("Bold Cond", &[700.0, 50.0], 300.0),
+    ];
+    let corners = [two[0], two[2], two[3], two[5]];
+    let led = |master: &str| format!("1 glyph has no layer for master `{master}` and is drawn from its other masters: a");
+    let as_light =
+        |why: &str| format!("1 glyph has no {why} for master `Bold` and is drawn there as in `Light`, since no other drawing leads there: a");
+    let (gone, not_used) = (Some(as_light("layer")), Some(as_light("drawing in use")));
+    // What is said of a missing layer and of a drawing left out.
+    let rows: [(&str, &[Drawn], &str, Option<String>, Option<String>); 9] = [
+        ("one axis, end", &one, "Bold", Some(led("Bold")), None),
+        ("one axis, middle", &one, "Medium", Some(led("Medium")), None),
+        ("one axis, default", &one, "Light", None, None),
+        ("two masters, end", &[one[0], one[2]], "Bold", gone.clone(), not_used.clone()),
+        ("two axes, end, Bold Cond leads elsewhere", &two, "Bold", gone.clone(), not_used.clone()),
+        ("two axes, corners only", &corners, "Bold", gone, not_used),
+        ("two axes, far corner", &corners, "Bold Cond", Some(led("Bold Cond")), None),
+        ("two axes, middle", &two, "Medium", Some(led("Medium")), None),
+        ("two axes, default", &two, "Light", None, None),
+    ];
+    for (what, masters, master, of_missing, of_left_out) in rows {
+        let axes = masters[0].1.len();
+        let tags = &["wght", "wdth"][..axes];
+        let place = masters.iter().find(|m| m.0 == master).unwrap().1;
+        // Each master, and halfway between each two of them.
+        let mut halfway: Vec<Vec<f64>> =
+            masters.iter().flat_map(|a| masters.iter().map(|b| a.1.iter().zip(b.1).map(|(a, b)| f64::midpoint(*a, *b)).collect())).collect();
+        halfway.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        halfway.dedup();
+        let places: Vec<&[f64]> = halfway.iter().map(Vec::as_slice).collect();
+
+        let whole = font(tags, masters);
+        assert_eq!(said(&whole, place), [vec![], vec![]], "{what}: nothing is missing");
+
+        let mut f = whole.clone();
+        leave_out(&mut f, &[master]);
+        assert_as_static(&f, &places, &ALL, &format!("{what}, left out"));
+        let expected: Vec<String> = of_left_out.into_iter().collect();
+        assert_eq!(said(&f, place), [expected.clone(), expected], "{what}, left out");
+
+        let mut f = whole;
+        f.glyph_mut("a").unwrap().layers.retain(|l| l.id != master);
+        if let Some(expected) = of_missing {
+            assert_as_static(&f, &places, &ALL, &format!("{what}, missing"));
+            assert_eq!(said(&f, place), [vec![expected.clone()], vec![expected]], "{what}, missing");
+        } else {
+            // Nothing can be interpolated without the default: the glyph is empty there, and both fonts say so.
+            f.glyphs.remove("c");
+            f.glyphs.remove("d");
+            for warnings in said(&f, place) {
+                assert!(warnings.iter().any(|w| w.contains("written empty, without a layer for master `Light`: a")), "{what}: {warnings:?}");
+            }
+        }
+    }
+
+    // A style on the way to Bold goes back too, and says so.
+    let mut f = font(&["wght", "wdth"], &two);
+    leave_out(&mut f, &["Bold"]);
+    let back = "1 glyph has no drawing in use for master `Bold` and goes back towards the default, `Light`, since no other drawing leads there: a";
+    assert_eq!(said(&f, &[550.0, 100.0])[1], [back]);
+    assert!(said(&f, &[250.0, 100.0])[1].is_empty(), "before Medium nothing does");
+}
+
+/// A master that is a layer of a UFO has only the glyphs that need one: none is missing. Past the last drawing in use a glyph
+/// goes back to the default all the same.
+#[test]
+fn a_sparse_master_is_named_only_where_glyphs_go_back() {
+    let masters: [Drawn; 3] = [("Light", &[100.0], 100.0), ("Medium", &[400.0], 200.0), ("Bold", &[700.0], 500.0)];
+    let without = |master: &str| {
+        let mut f = font(&["wght"], &masters);
+        for m in Arc::make_mut(&mut f.masters).iter_mut().filter(|m| m.id == master) {
+            m.extra.insert(Family::Designspace, "layer", glyphcraft_model::plist::Value::String("extra".into()));
+        }
+        f.glyph_mut("a").unwrap().layers.retain(|l| l.id != master);
+        f.glyphs.remove("c");
+        f.glyphs.remove("d");
+        said(&f, &[250.0])[0].clone()
+    };
+    assert!(without("Medium").is_empty());
+    let back = "1 glyph has no drawing in use for master `Bold` and is drawn there as in `Light`, since no other drawing leads there: a";
+    assert_eq!(without("Bold"), [back]);
 }
