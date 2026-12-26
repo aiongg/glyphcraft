@@ -10,7 +10,8 @@
 //! - A TrueType instruction names a zone and a stem by number. The copy says what these are called, and the paste takes the one of
 //!   that name, the one with the same number first; where there is none, or several with other numbers, the instruction finds its own.
 //! - Delta instructions correct single pixel sizes of one design, so they stay behind when the font is of another family.
-//! - Nothing of this is asked when both are called the same in the font, as in the one it was copied from.
+//! - Where the font has the family name, the zone names and the stem names that the copy gives, as in the font it is from,
+//!   instructions stay as they are.
 //! - What a layer has no room for is left out.
 //!
 //! The reply says what was left out or changed (`warnings`), once for all masters.

@@ -22,7 +22,7 @@ use std::collections::HashMap;
 
 use glyphcraft_model::attach::is_cap;
 use glyphcraft_model::corner::{CornerTarget, is_corner};
-use glyphcraft_model::{Hint, Layer, LayerSide, Node, Path, Shape};
+use glyphcraft_model::{Hint, Layer, LayerSide, Path, Shape};
 
 use super::{Attached, Drawn, Next, hints, slots, triples, with_origin};
 use crate::{Edge, MAX_LAYER_HINTS, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint};
@@ -290,7 +290,7 @@ pub fn add_hints(layer: &mut Layer, side: LayerSide, mut new: Vec<Hint>) -> usiz
 mod tests {
     use glyphcraft_model::attach::{Attachment, CapHint, SegmentHint, attachment};
     use glyphcraft_model::corner::{CornerHint, corner_hint};
-    use glyphcraft_model::{Component, Family, NodeKind};
+    use glyphcraft_model::{Component, Family, Node, NodeKind};
 
     use super::*;
     use crate::{Direction, StemRef, ZoneRef};
