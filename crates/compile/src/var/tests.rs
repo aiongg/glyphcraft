@@ -19,6 +19,7 @@ use super::*;
 
 mod feature_axes;
 mod interpolatable;
+mod left_out;
 mod locations;
 mod strokes;
 mod super_smooth;

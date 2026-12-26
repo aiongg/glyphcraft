@@ -1,0 +1,188 @@
+//! A glyph with left-out drawings is drawn in a variable font as in the static ones (`glyph.setSourceActive`), also past the
+//! last drawing it uses.
+
+use glyphcraft_interp::sources::set_inactive;
+use glyphcraft_model::{Anchor, AxisRule, Target};
+
+use super::*;
+use crate::var::interpolatable::{compile_masters, master_sources};
+
+/// A master: its id and name, its place and how wide its `a` is.
+type Drawn<'a> = (&'a str, &'a [f64], f64);
+
+/// `a`, a rectangle; `c`, `a` one and a half times as large, which is decomposed; `d`, `a` moved, which stays a component.
+/// The first master is the origin.
+fn font(tags: &[&str], masters: &[Drawn]) -> Font {
+    let mut f = Font::new("Left Out");
+    f.axes = tags.iter().map(|t| Axis { name: (*t).into(), tag: (*t).into(), ..Axis::default() }).collect::<Vec<_>>().into();
+    let master = |(id, at, _): &Drawn| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(at.to_vec()), ..Master::default() };
+    f.masters = Arc::new(masters.iter().map(master).collect());
+    let layers = |shape: &dyn Fn(f64) -> Shape| -> Vec<Layer> { masters.iter().map(|(id, _, w)| layer(id, w + 200.0, vec![shape(*w)])).collect() };
+    let glyphs = vec![
+        glyph("a", 0x61, layers(&rect)),
+        glyph("c", 0x63, layers(&|_| scaled("a", 1.5))),
+        glyph("d", 0x64, layers(&|w| Shape::Component(Component::new("a", w / 10.0, 0.0)))),
+    ];
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    f
+}
+
+fn leave_out(f: &mut Font, layers: &[&str]) {
+    for layer in f.glyph_mut("a").unwrap().layers.iter_mut().filter(|l| layers.contains(&l.id.as_str())) {
+        set_inactive(layer, true);
+    }
+}
+
+/// The right side of the outline of `name` and its advance.
+fn width(compiled: &crate::Compiled, name: &str, coords: &[(&str, f32)]) -> (f32, f32) {
+    let font = FontRef::new(&compiled.bytes).unwrap();
+    let gid = GlyphId::new(compiled.glyph_order.iter().position(|g| g == name).unwrap() as u32);
+    let location = font.axes().location(coords.iter().copied());
+    let mut pen = Bounds::default();
+    font.outline_glyphs().get(gid).unwrap().draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut pen).unwrap();
+    (pen.0.unwrap().2, font.glyph_metrics(Size::unscaled(), &location).advance_width(gid).unwrap())
+}
+
+/// Compares both kinds of variable font with a static font at each of `places`. `names` are the glyph in the variable font
+/// and in the static one.
+fn assert_as_static(f: &Font, places: &[&[f64]], names: &[(&str, &str)], what: &str) {
+    let mut with_styles = f.clone();
+    let style = |at: &&[f64]| Instance { name: format!("At {at:?}"), location: PerAxis::as_read(at.to_vec()), ..Instance::default() };
+    with_styles.instances = Arc::new(places.iter().map(style).collect());
+    let variable = [VarFlavour::TrueType, VarFlavour::Cff2].map(|flavour| {
+        let options = VariableOptions { flavour, ..VariableOptions::default() };
+        compile_variable(f, None, &Options::default(), &options).unwrap().compiled
+    });
+    for (i, place) in places.iter().enumerate() {
+        let single = crate::compile(&with_styles, &Target::Instance(i), Flavour::TrueType, &Options::default()).unwrap();
+        let coords: Vec<(&str, f32)> = f.axes.iter().zip(place.iter()).map(|(a, v)| (a.tag.as_str(), *v as f32)).collect();
+        for (name, static_name) in names {
+            let want = width(&single, static_name, &[]);
+            for (compiled, kind) in variable.iter().zip(["glyf", "CFF2"]) {
+                let got = width(compiled, name, &coords);
+                let close = (got.0 - want.0).abs() <= 1.5 && (got.1 - want.1).abs() <= 1.5;
+                assert!(close, "{what}: `{name}` at {place:?} in {kind} is {got:?}, the static font has {want:?}");
+            }
+        }
+    }
+}
+
+const ALL: [(&str, &str); 3] = [("a", "a"), ("c", "c"), ("d", "d")];
+
+#[test]
+fn one_axis_goes_on_past_the_last_used_drawing_at_both_ends() {
+    // The origin stands between the others.
+    let masters: [Drawn; 4] = [("Book", &[400.0], 200.0), ("Thin", &[100.0], 100.0), ("Bold", &[700.0], 260.0), ("Black", &[900.0], 500.0)];
+    let places: [&[f64]; 7] = [&[100.0], &[250.0], &[400.0], &[550.0], &[700.0], &[800.0], &[900.0]];
+    for left_out in [&["Black"][..], &["Thin"], &["Bold"], &["Bold", "Black"], &["Thin", "Black"], &["Thin", "Bold", "Black"]] {
+        let mut f = font(&["wght"], &masters);
+        leave_out(&mut f, left_out);
+        assert_as_static(&f, &places, &ALL, &format!("without {left_out:?}"));
+    }
+
+    // Bold goes on from Book to Black: 60 more for 300 units, so 40 more for the last 200.
+    let mut f = font(&["wght"], &masters);
+    leave_out(&mut f, &["Black"]);
+    assert_eq!(width(&build(&f, None).compiled, "a", &[("wght", 900.0)]), (300.0, 500.0));
+
+    // An intermediate drawing is the last used one, and one at the end is left out too.
+    let brace = |id: &str, at: f64, w: f64| {
+        let mut l = layer("Black", w + 200.0, vec![rect(w)]);
+        l.id = id.into();
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(at)]);
+        l
+    };
+    f.glyph_mut("a").unwrap().layers.extend([brace("used", 800.0, 350.0), brace("other", 850.0, 900.0)]);
+    leave_out(&mut f, &["other"]);
+    assert_as_static(&f, &places, &ALL, "an intermediate drawing before the end");
+}
+
+#[test]
+fn two_axes_go_on_past_the_last_used_drawing_where_no_master_stands() {
+    let masters: [Drawn; 6] = [
+        ("Light", &[100.0, 100.0], 100.0),
+        ("Medium", &[400.0, 100.0], 200.0),
+        ("Black", &[900.0, 100.0], 700.0),
+        ("Light Wide", &[100.0, 200.0], 180.0),
+        ("Medium Wide", &[400.0, 200.0], 330.0),
+        ("Black Wide", &[900.0, 200.0], 900.0),
+    ];
+    let places: [&[f64]; 7] = [&[100.0, 200.0], &[400.0, 150.0], &[650.0, 100.0], &[650.0, 150.0], &[900.0, 100.0], &[900.0, 150.0], &[900.0, 200.0]];
+    // Without the last master nothing is drawn at the far corner, where Medium Wide leads.
+    for (masters, left_out) in [(&masters[..], &["Black", "Black Wide"][..]), (&masters[..5], &["Black"][..]), (&masters[..], &["Black Wide"][..])] {
+        let mut f = font(&["wght", "wdth"], masters);
+        leave_out(&mut f, left_out);
+        assert_as_static(&f, &places, &ALL, &format!("{} masters without {left_out:?}", masters.len()));
+    }
+}
+
+#[test]
+fn an_alternate_shape_goes_on_from_its_own_drawings() {
+    let masters: [Drawn; 3] = [("Light", &[100.0], 100.0), ("Medium", &[400.0], 200.0), ("Black", &[900.0], 700.0)];
+    let places: [&[f64]; 4] = [&[600.0], &[700.0], &[800.0], &[900.0]];
+    // The alternate drawing at Black is left out, or was never made.
+    for drawn in [true, false] {
+        let mut f = font(&["wght"], &masters);
+        {
+            let mut a = f.glyph_mut("a").unwrap();
+            for (master, w) in [("Light", 20.0), ("Medium", 60.0), ("Black", 650.0)].into_iter().filter(|(m, _)| drawn || *m != "Black") {
+                let mut l = layer(master, w + 200.0, vec![rect(w)]);
+                l.id = format!("{master} alternate");
+                l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
+                a.layers.push(l);
+            }
+        }
+        leave_out(&mut f, &["Black", "Black alternate"]);
+        assert_as_static(&f, &places, &[("a.BRACKET.varAlt01", "a")], &format!("alternate drawing at Black: {drawn}"));
+        assert_as_static(&f, &[&[250.0], &[590.0]], &[("a", "a")], "below the range");
+    }
+}
+
+/// A curve is kept by the drawing before a span. Past the last used drawing a static font has no span, so nothing bends.
+#[test]
+fn a_curve_towards_a_left_out_drawing_does_not_bend() {
+    let masters: [Drawn; 3] = [("Light", &[100.0], 100.0), ("Medium", &[400.0], 200.0), ("Black", &[900.0], 700.0)];
+    let mut f = font(&["wght"], &masters);
+    for l in &mut f.glyph_mut("a").unwrap().layers {
+        for shape in &mut l.shapes {
+            let Shape::Path(p) = shape else { continue };
+            for n in p.nodes.iter_mut().filter(|n| n.x > 0.0) {
+                let point = HoiCurve::Point { x: n.x + 150.0, y: n.y };
+                n.info =
+                    Rare::new(glyphcraft_model::NodeInfo { hoi: Hoi(vec![HoiAxis { axis: "wght".into(), curve: point }]), ..Default::default() });
+            }
+        }
+    }
+    leave_out(&mut f, &["Black"]);
+    assert_as_static(&f, &[&[250.0], &[400.0], &[525.0], &[650.0], &[900.0]], &[("a", "a")], "curves");
+}
+
+/// The anchors of the left-out drawing do not count: the mark positions go on with the outline.
+#[test]
+fn interpolatable_masters_and_anchors_go_on_too() {
+    let masters: [Drawn; 5] = [
+        ("Light", &[100.0, 100.0], 100.0),
+        ("Medium", &[400.0, 100.0], 200.0),
+        ("Black", &[900.0, 100.0], 700.0),
+        ("Light Wide", &[100.0, 200.0], 180.0),
+        ("Medium Wide", &[400.0, 200.0], 330.0),
+    ];
+    let mut f = font(&["wght", "wdth"], &masters);
+    for (l, x) in f.glyph_mut("a").unwrap().layers.iter_mut().zip([50.0, 80.0, 600.0, 90.0, 130.0]) {
+        l.anchors.push(Anchor::new("top", x, 700.0));
+    }
+    leave_out(&mut f, &["Black"]);
+    let fonts = compile_masters(&f, Flavour::TrueType, &Options::default()).unwrap();
+    let black = fonts.iter().find(|m| m.source.master == "Black" && m.source.intermediate.is_none()).unwrap();
+    // 100 more for 300 units, so 167 more for the last 500.
+    assert_eq!(width(&black.compiled, "a", &[]), (367.0, 567.0));
+    // The far corner has no master, so it is a font of its own, and the list made before the build has it too.
+    assert_eq!(fonts.len(), 6);
+    assert_eq!(fonts.iter().map(|m| m.source.clone()).collect::<Vec<_>>(), master_sources(&f).unwrap());
+
+    let space = glyphcraft_interp::Designspace::new(&f).unwrap();
+    let options = glyphcraft_interp::InterpOptions::default();
+    let drawn = glyphcraft_interp::sources::with_inactive_interpolated(&f, &space, &options).unwrap().unwrap();
+    let top = drawn.glyph("a").unwrap().layer("Black").unwrap().anchors[0].x;
+    assert!((top - 130.0).abs() < 1e-6, "{top}");
+}

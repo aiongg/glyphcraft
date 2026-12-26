@@ -116,7 +116,7 @@ impl AxisInfo {
     }
 
     /// +1 when internal values rise with external ones, −1 when they fall.
-    fn sign(&self) -> f64 {
+    pub(crate) fn sign(&self) -> f64 {
         if self.internal.minimum > self.internal.maximum { -1.0 } else { 1.0 }
     }
 
