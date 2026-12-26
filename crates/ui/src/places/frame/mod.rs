@@ -912,6 +912,8 @@ impl Places {
             Some(view) => view,
             None => View { doc: Rc::clone(&self.nothing), weight: 0, store: Rc::clone(&self.store) },
         };
+        // Proof shows what comes out of the font, and nothing is drawn in it.
+        let (view, drawing) = if place == super::proof::DEF.id { (view.finished(), Some(view)) } else { (view, None) };
         let active = self.on_second == second;
         let other = self.other(second);
         let id = self.slot(second)?.id;
@@ -930,6 +932,7 @@ impl Places {
                 slot: id,
                 second,
                 view,
+                drawing,
                 glyph,
                 line,
                 at,
@@ -1261,7 +1264,12 @@ fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
     places.noted.poll(app, ui.ctx());
     timing::time("read", || places.read(app));
     field::shows(ui.ctx(), places.doc.as_ref().map(|doc| doc.id));
-    timing::time("renew", || places.store.renew(&mut app.session, places.held_places(&app.view.state)));
+    timing::time("renew", || {
+        if let Some(doc) = &places.doc {
+            places.store.read(doc);
+        }
+        places.store.renew(&mut app.session, places.held_places(&app.view.state));
+    });
     // What a place says of a command it asked for stands in the place of the command's own notice; a failure is said as the
     // window words it.
     if app.status_failed {

@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use glyphcraft_features::evaluate::script_tags;
 use glyphcraft_interp::InterpError;
+use glyphcraft_interp::sources::has_inactive;
 use glyphcraft_model::alternates::switches_at;
 use glyphcraft_model::{Font, Glyph, GlyphTable};
 use glyphcraft_textlayout::shaping::{FeatureSetting, Tag};
@@ -21,6 +22,7 @@ use super::preview_line::{Place, place};
 use super::text_preview::features_of;
 use super::*;
 use crate::EngineError;
+use crate::finished::is_left_out_at;
 use crate::interp_cache::{SessionInterpExt as _, unblended};
 use crate::live_lines::Wanted;
 use crate::params::Params;
@@ -55,12 +57,16 @@ pub struct LinesAsk {
     /// At a master, a glyph with another form for a range of weights that holds there counts as that form, as the window
     /// draws it; `false`: as the master has it.
     pub forms: bool,
+    /// At a master, a glyph whose drawing there is left out of the interpolation counts as the others make it, as a style at that
+    /// place has it ([`crate::finished`]). Goes with `forms`, and like those it gives its width alone where a glyph of the lines
+    /// does not blend: a mark on it then stands as on the drawing.
+    pub finished: bool,
 }
 
 impl LinesAsk {
     /// `lines` at `place` with the default features, in the forms a font has there.
     pub fn new(lines: Vec<LineText>, place: Place) -> Self {
-        Self { lines, place, script: None, language: None, locale: None, features: Vec::new(), rtl: None, forms: true }
+        Self { lines, place, script: None, language: None, locale: None, features: Vec::new(), rtl: None, forms: true, finished: false }
     }
 }
 
@@ -228,7 +234,8 @@ impl<'a> Shape<'a> {
 
     /// What takes another form at the master of the ask than the master has it, among the glyphs `lines` show: those a
     /// feature put there too. A window draws a glyph by the same rule ([`switches_at`]): made at the location, and as the
-    /// master has it when it, or a part of it, cannot be made.
+    /// master has it when it, or a part of it, cannot be made. For the finished font that goes for one whose drawing is left
+    /// out as well.
     fn forms(&self, s: &mut Session, lines: &[StringLine]) -> Result<Option<Forms>> {
         let Place::Master(id) = &self.ask.place else { return Ok(None) };
         let Ok(master) = self.font.master(id) else { return Ok(None) };
@@ -237,7 +244,9 @@ impl<'a> Shape<'a> {
         }
         let location: Vec<f64> = (0..self.font.axes.len()).map(|i| master.location.design(&self.font.axes, i)).collect();
         let names: BTreeSet<Arc<str>> = names_of(lines).into_iter().flatten().collect();
-        let switches = |name: &&Arc<str>| self.font.glyph(name).is_some_and(|glyph| switches_at(&self.font, glyph, &location));
+        let finished = self.ask.finished && has_inactive(&self.font);
+        let other_form = |glyph: &Glyph| switches_at(&self.font, glyph, &location) || (finished && is_left_out_at(&self.font, glyph, id));
+        let switches = |name: &&Arc<str>| self.font.glyph(name).is_some_and(|glyph| other_form(glyph));
         let other: Vec<&Arc<str>> = names.iter().filter(switches).collect();
         if other.is_empty() {
             return Ok(None);
@@ -463,6 +472,7 @@ pub(super) fn query(s: &mut Session, p: &Params) -> Result<Value> {
         features: features_of(p)?,
         rtl,
         forms: false,
+        finished: false,
     };
     Ok(self::lines(s, &ask)?.json())
 }

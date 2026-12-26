@@ -1,15 +1,20 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::rc::Rc;
+
 use craft::behavior::kurbo::{Rect as Area, Shape as _};
 use egui::Color32;
 use serde_json::json;
 
-use super::page::{Break, breaks};
+use super::page::{Break, Of, Page, UNIT, breaks};
 use super::picture::Sheet;
+use crate::places::PlaceCx;
+use crate::places::edit::axes_tests::pass;
 use crate::places::edit::lay::{Laid, Letter, Line};
+use crate::places::edit::texts::Text;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::store::{Drawn, View};
-use crate::places::testing::{chord, go, key, press, window};
+use crate::places::testing::{chord, go, key, masters, press, window};
 use crate::testing::TestApp;
 
 /// Edit with "hoho" typed on its canvas, and the panel open.
@@ -54,6 +59,35 @@ fn the_preview_follows_the_line_until_one_chooses_otherwise() {
     let styles = font.masters.len() + font.instances.len();
     assert_eq!(shows(&mut t).matches("hoho").count(), styles, "the line once for each style");
     assert_eq!(t.app.session.active().unwrap().revision, revision);
+}
+
+/// A letter whose drawing is left out has the room of the style in the panel, and the next letter stands after it. The canvas
+/// has the drawing.
+#[test]
+fn the_letter_after_a_left_out_drawing_stands_as_in_the_style() {
+    let mut t = open();
+    t.app.line_work.at_once = true;
+    let bold = masters(&t.app.session)[1].clone();
+    t.ok("engine.execute", json!({"command": "glyph.setSourceActive", "params": {"glyph": "h", "source": bold, "active": false}}));
+    let (light, bold) = pass(&mut t, |cx| {
+        let width = |id: &str| cx.view.doc.font.glyph("h").unwrap().layer(id).unwrap().width;
+        (width(&masters(&cx.app.session)[0]), width(&bold))
+    });
+    let second = pass(&mut t, |cx| {
+        let stand = cx.view.doc.weights.iter().find(|weight| weight.name == "Bold").unwrap().stand();
+        let text = || Text::new(cx.view.doc.items("ho", 9), stand.clone(), UNIT);
+        let (drawn, style) = (text(), text());
+        let doc = Rc::clone(&cx.view.doc);
+        let at = |text: Text, cx: &mut PlaceCx<'_>| {
+            let mut page = Page::default();
+            page.take(Of::default(), Some(text), &doc);
+            page.lay(10_000.0, cx);
+            page.laid.lines[0].letters[1].x
+        };
+        [at(drawn, cx), cx.finished(|cx| at(style, cx))]
+    });
+    assert_ne!(light, bold);
+    assert_eq!(second, [bold, light]);
 }
 
 /// A long line ends at the last space that fits, a long word before the letter that does not.

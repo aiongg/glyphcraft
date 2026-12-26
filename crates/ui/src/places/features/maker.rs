@@ -481,7 +481,8 @@ impl Rules {
         match (&command, &self.want) {
             (Err(lack), _) => says.0 = words.lack(lack),
             (Ok(_), Some(want)) => {
-                if let Some(wake) = self.trials.step(want, cx) {
+                // The line beside the code shows it, with the letters of the finished font.
+                if let Some(wake) = cx.finished(|cx| self.trials.step(want, cx)) {
                     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wake.clamp(0.01, 1.0)));
                 }
                 match self.trials.of(want).map(|t| &t.said) {

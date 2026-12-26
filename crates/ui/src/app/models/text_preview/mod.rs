@@ -334,7 +334,7 @@ pub fn project(models: &mut TextPreviewModels, cx: &mut ProjectCx<'_>, host: &Ho
     // The preview font, and the widths shaped through it that lines break on.
     let includes = cx.session.active().map_or(0, |d| cx.session.includes_seen(d).key);
     let font_key: FontKey = (doc.0, doc.1, master.clone(), includes);
-    let (shaper, wake) = cache.font.step(&font_key, cache.now, cx.session, host);
+    let (shaper, wake) = cache.font.step(&font_key, cache.now, cx.session, host, None);
     let color_wake = match cx.session.font() {
         Ok(font) => cache.color.step(font, state.style.as_deref(), &master, doc, cache.now, cx.session, host),
         Err(_) => None,
