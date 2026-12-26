@@ -21,6 +21,11 @@ pub fn of_the_font([r, g, b, a]: [f64; 4]) -> Color32 {
     Color32::from_rgba_unmultiplied(byte(r), byte(g), byte(b), byte(a))
 }
 
+/// As [`of_the_font`], for the color of a label, which is read as bytes.
+pub fn of_a_label([r, g, b]: [u8; 3]) -> Color32 {
+    Color32::from_rgb(r, g, b)
+}
+
 /// A picture that was drawn, for a texture: its pixels as red, green, blue and alpha, the colors multiplied by alpha.
 pub fn drawn_picture(size: [usize; 2], pixels: &[u8]) -> ColorImage {
     ColorImage::from_rgba_premultiplied(size, pixels)
