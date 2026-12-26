@@ -241,6 +241,11 @@ nothing made of that answer, and asks again in the next pass, which comes by its
 (`crates/ui/src/shell/line_work.rs`). An edit during a build is safe: the build is used only where it follows the font as
 it is by then.
 
+Where automatic feature code goes by drawings (figures with `.lf` forms), an edit of such a drawing takes a build. While an
+interaction is open on the document, `lines_now` goes on with the build it has instead, with the advances, kerning and
+marks as they are now, and says so: `passing`. Keep nothing made of such lines and ask again: once the interaction is
+over they take one build, though the font may be the one they were made for. `lines` and the query never do this.
+
 - Ask once for everything shown at one place on the axes: at most 2,000 lines of at most 1,000 items, 20,000 together.
   A line is a string or a list of glyph names. The place is a `master`, an `instance` or a `location` (internal
   coordinates; a missing axis stands at the origin master).
