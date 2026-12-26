@@ -33,6 +33,7 @@ use crate::cmd::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY};
 use crate::{EngineError, Result};
 
 mod bitmap_font;
+pub(crate) mod new_ufos;
 pub(crate) mod ufo_strikes;
 pub use bitmap_font::UNITS_PER_EM as BITMAP_FONT_UNITS_PER_EM;
 
@@ -1288,7 +1289,7 @@ pub(crate) enum Replace<'a> {
     /// Every one: the caller forces the save.
     All,
     /// The .designspace at the save's path and the UFOs it names, which the caller chose to replace
-    /// with it, and those in the list.
+    /// with it, but for UFOs another designspace names too ([`new_ufos::unshared_ufos`]), and those in the list.
     Named(&'a [PathBuf]),
     /// Those in the list alone.
     Own(&'a [PathBuf]),
@@ -1321,6 +1322,14 @@ fn places(path: &Path) -> Vec<Place> {
     }
     out.push(Place::At(at));
     out
+}
+
+/// Whether `a` and `b` are one file, also where the disk takes upper and lower case for the same. Two hard links to one
+/// file are two: a save to one leaves the other as it is.
+pub(crate) fn one_file(a: &Path, b: &Path) -> bool {
+    let name = |path: &Path| path.file_name().map(|n| n.to_string_lossy().to_lowercase());
+    let folder = |path: &Path| path.parent().map(resolved);
+    resolved(a) == resolved(b) || (name(a) == name(b) && folder(a) == folder(b) && places(a).iter().any(|place| places(b).contains(place)))
 }
 
 /// The files of one UFO, by path relative to it.
@@ -1509,7 +1518,7 @@ impl PreparedSave {
             Replace::Own(own) => refuse_unread(&targets, own, OR_FORCE),
             Replace::Named(own) => {
                 let mut covered = own.to_vec();
-                covered.extend(named_ufos(path));
+                covered.extend(new_ufos::unshared_ufos(path));
                 covered.push(path.to_path_buf());
                 refuse_unread(&targets, &covered, "choose another folder, or move it away")
             }
@@ -1650,7 +1659,7 @@ pub(crate) fn named_ufo_files(path: &Path) -> Vec<String> {
 }
 
 /// [`named_ufo_files`], where they are.
-fn named_ufos(path: &Path) -> Vec<PathBuf> {
+pub(crate) fn named_ufos(path: &Path) -> Vec<PathBuf> {
     let dir = path.parent().unwrap_or(Path::new("."));
     named_ufo_files(path).iter().map(|name| dir.join(name)).collect()
 }

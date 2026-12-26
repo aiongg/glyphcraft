@@ -108,7 +108,7 @@ fn no_output_replaces_a_file_the_run_reads() {
         &["woff", "compress", "a/Font.ttf", "--metadata", "meta.xml", "-o", "meta.xml"],
         &["tables", "copy", "a/Font.ttf", "b/Font.ttf", "head", "-o", "b/../a/Font.ttf"],
         &["convert", "Font.glyphcraft", "./Font.glyphcraft"],
-        &["convert", "ds/In.designspace", "ds/Out.designspace"],
+        &["convert", "ds/In.designspace", "ds/../ds/In.designspace"],
     ] {
         let ran = cli(&dir, line);
         assert_ne!(ran.code, 0, "{line:?}");

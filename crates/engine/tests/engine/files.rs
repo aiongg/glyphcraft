@@ -701,31 +701,22 @@ fn save_as_a_designspace_replaces_only_what_force_names() {
     std::fs::create_dir_all(&out).unwrap();
     let (ds, bold) = (out.join("Duo.designspace"), out.join("TestSans-Bold.ufo"));
 
-    // A UFO beside the new file.
+    // A UFO beside the new file stays, whatever `force` says: the new one gets another name.
     foreign_ufo(&bold);
-    let mut s = duo(&dir);
-    for p in [json!({ "path": ds }), json!({ "path": ds, "force": "path" })] {
-        refused_for(&mut s, &dir, "file.saveAs", p, &bold);
-    }
-    refused_for(&mut s, &dir, "file.save", json!({ "path": ds }), &bold);
-    assert!(s.execute("file.saveAs", &json!({ "path": ds, "force": "all" })).is_err());
-    run(&mut s, "file.saveAs", json!({ "path": ds, "force": true }));
-    assert!(std::fs::read_to_string(bold.join("glyphs/A_.glif")).unwrap().contains("width=\"700\""));
+    let own = out.join("Duo-Bold.ufo");
+    let a_of = |ufo: &Path| std::fs::read_to_string(ufo.join("glyphs/A_.glif")).unwrap();
+    assert!(duo(&dir).execute("file.saveAs", &json!({ "path": ds, "force": "all" })).is_err());
+    run(&mut duo(&dir), "file.save", json!({ "path": ds }));
+    run(&mut duo(&dir), "file.saveAs", json!({ "path": ds, "force": true }));
+    assert!(a_of(&own).contains("width=\"700\"") && a_of(&bold) == "someone else's A");
 
     // Another document over that .designspace: "path" replaces it with the UFOs it names.
     let mut s = duo(&dir);
     run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 613, "layer": "m02" }));
     refused_for(&mut s, &dir, "file.saveAs", json!({ "path": ds }), &ds);
-    let other = out.join("Other.designspace");
-    refused_for(&mut s, &dir, "file.saveAs", json!({ "path": other, "force": "path" }), &bold);
     run(&mut s, "file.saveAs", json!({ "path": ds, "force": "path" }));
-    assert!(std::fs::read_to_string(bold.join("glyphs/A_.glif")).unwrap().contains("width=\"613\""));
-
-    // A copy beside the document's own UFOs, unless another program changed them.
-    run(&mut s, "file.saveAs", json!({ "path": out.join("Copy.designspace") }));
-    std::fs::write(bold.join("glyphs/A_.glif"), "changed elsewhere, and longer or shorter than it was").unwrap();
-    let again = out.join("Again.designspace");
-    refused_for(&mut s, &dir, "file.saveAs", json!({ "path": again }), &bold);
+    assert!(a_of(&own).contains("width=\"613\"") && a_of(&bold) == "someone else's A");
+    assert!(!out.join("Duo-Bold-2.ufo").exists());
 
     // A folder of that name stops the save before the UFOs are written.
     let folder = dir.join("new/Folder.designspace");
