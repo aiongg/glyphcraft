@@ -44,7 +44,7 @@ fn letters_dented_between_two_masters_stay_as_they_were() {
         let expected: Vec<(&str, &str)> = stay.iter().map(|&layer| (layer, "unsure")).collect();
         assert_eq!(skipped, expected, "{name} by {by}");
         let (old, new) = (before.glyph(name).unwrap(), s.font().unwrap().glyph(name).unwrap());
-        for master in &before.masters {
+        for master in before.masters.iter() {
             let same = old.layer(&master.id).unwrap().shapes == new.layer(&master.id).unwrap().shapes;
             assert_eq!(same, stay.contains(&master.id.as_str()), "{name} by {by}, {}", master.id);
         }
