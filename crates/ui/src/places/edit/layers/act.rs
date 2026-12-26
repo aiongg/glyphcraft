@@ -312,6 +312,7 @@ impl Layers {
             Key::Outline => {
                 select_layer(cx, glyph, master);
                 edit_sketch(cx, true);
+                select(cx, Selection::new());
             }
             Key::Picture => crate::canvas::images::select(cx.old_window()),
             Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => select(cx, Selection::new()),

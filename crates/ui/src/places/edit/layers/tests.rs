@@ -1536,6 +1536,12 @@ fn ctrl_and_shift_on_path_rows_select_on_the_canvas() {
     t.frames(4);
     tap(&mut t, "Delete Layer");
     assert_eq!(layers(&t)[0].shapes.len(), 1);
+    // Nor does the row of a version: the trash can takes the path that is selected in it.
+    choose(&mut t, "old");
+    t.app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Shape(0)]));
+    t.frames(4);
+    tap(&mut t, "Delete Layer");
+    assert_eq!(paths(&t), (1, 0));
 }
 
 #[test]

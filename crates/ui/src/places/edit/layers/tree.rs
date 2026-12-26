@@ -563,6 +563,10 @@ impl Layers {
                         }
                     } else if !self.rows.contains(&item.key) {
                         self.rows = vec![item.key.clone()];
+                        // The menu of the drawing's row is for what the canvas selects. Another row takes the selection's place.
+                        if item.key != Key::Drawing && !cx.old_window().view.selected().selection.is_empty() {
+                            super::act::select(cx, glyphcraft_tools::Selection::new());
+                        }
                     }
                     used::picks(ui.ctx(), Thing::of(self.pressed()));
                 }
@@ -637,7 +641,7 @@ impl Layers {
         ui.ctx().request_repaint();
     }
 
-    /// The rows pressed last, else the shape: the canvas lights that one, once it shows its drawing.
+    /// The rows pressed last, else those of paths: the canvas lights these, once it shows their drawing.
     pub(super) fn pressed(&self) -> Vec<Key> {
         if self.rows.is_empty() { self.shapes.clone() } else { self.rows.clone() }
     }
@@ -660,7 +664,8 @@ impl Layers {
         if !self.rows.is_empty() {
             return self.rows.clone();
         }
-        if !shapes.is_empty() {
+        // What is selected in the sketch is none of the drawing's paths.
+        if !shapes.is_empty() && !cx.old_window().view.edits_background() {
             return shapes.into_iter().map(|s| Key::Shape(shown.clone(), s)).collect();
         }
         if let Some(key) = self.shapes.first()

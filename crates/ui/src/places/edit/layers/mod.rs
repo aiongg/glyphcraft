@@ -383,6 +383,17 @@ impl Layers {
         if let Some((glyph, master)) = font.glyph(&cx.glyph).zip(drawn.as_deref()) {
             let there = |id: &str| id == master || glyph.layers.iter().any(|l| l.id == id && l.master == master);
             self.rows.retain(|row| act::layer_of(row, master).is_none_or(there));
+            // Once the canvas selects something no other row stays lit, since the trash can takes what is lit. The row of what
+            // is selected in stays where it has no rows of its own for paths.
+            if !cx.old_window().view.selected().selection.is_empty() {
+                let on = shown(&font, cx, glyph);
+                let sketch = cx.old_window().view.edits_background();
+                self.rows.retain(|row| match row {
+                    Key::Free(id) | Key::Special(id) | Key::Color(id) => on.as_ref() == Some(id),
+                    Key::Outline => sketch,
+                    _ => false,
+                });
+            }
             // A locked shape, which only its row shows as selected, gives way to what is selected on the canvas.
             let locked = |row: &Key| matches!(row, Key::Shape(..)) && act::is_locked(glyph, master, "", row);
             if self.shapes.iter().any(locked) && !cx.old_window().view.selected().selection.is_empty() {
