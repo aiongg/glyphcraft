@@ -320,7 +320,8 @@ Erase Open Corners and Extrude on 100 letters each of Newsreader, Oswald and Int
 - The check takes 8 to 10 ms for a pair of masters (median; at worst 70 ms). Offset Curve on all of Newsreader took 10.7 s instead of
   4.8 s, on all of Oswald 3.5 s instead of 1.5 s. So a live preview leaves the check out and goes by the nodes alone, and what is kept has had it.
 
-`cargo nextest run -p glyphcraft-engine every_master` runs the tests, among them an I with serifs of five bars that has to be caught.
+`cargo nextest run -p glyphcraft-engine every_master` runs the tests, among them an I with serifs of five bars that has to be caught
+and, where Newsreader is fetched, its letters `c`, `Q` and `comma`, which Offset Curve dents between some of the masters.
 
 ## Corpora
 
@@ -338,7 +339,7 @@ cargo xtask corpus --fetch    # download at the pinned commits (about 400 MB)
 | `fonttools` (`Tests/`) | feature files with expected output (compared by the same test), designspaces with expected tables (`crates/oracle/tests/varlib_expected.rs`), variation-model cases, subset and merge fixtures |
 | `oswald` | one real variable family in `.glyphs`: the first whole-family comparison |
 | `inter` | a large real family in package form: performance budgets, round-trip stress and the shape check of path operations (`cargo xtask overlap --check`) |
-| `newsreader` | a real serif family in UFO form, 18 masters with an optical size axis: the shape check of path operations alone (the tests that read every source under `corpus/` leave it out) |
+| `newsreader` | a real serif family in UFO form, 18 masters with an optical size axis: the shape check of path operations and three letters for the commands on every master (the tests that read every source under `corpus/` leave it out) |
 | `glyphssdk` | the format documents' own sample files for versions 2 and 3, single file and package |
 | `markow`, `glyphspack`, `glyphs-mcp`, `openplotfont` | the only version 4 files: one real family, one font as file and package, small documents and packages (16 files in all) |
 | `ufo2ft` (`tests/`) | ported tests of static instances, kerning, mark, cursive and `GDEF` writers, filters |
