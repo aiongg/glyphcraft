@@ -1538,16 +1538,10 @@ impl GlyphCraftApp {
 #[cfg(not(target_arch = "wasm32"))]
 impl craft_ext::ui::shell::app::WindowApp for GlyphCraftApp {
     fn frame_ended(&mut self, window: &eframe::Frame) {
-        let (Some(panels), Some(ctx)) = (self.file_panels.as_mut(), self.window.as_ref()) else { return };
-        // Where the system shows no panel on `window`, the app's own file chooser opens on the main window.
-        let opened = craft::ui::shell::WindowDialogs::of(ctx, &craft::ui::runtime::env::WindowKey::main()).with(|host| {
-            let before = host.openings().len();
-            panels.pump_with(host, Some(window));
-            host.openings().len() > before
-        });
-        // The dialogs of this frame are drawn already.
-        if opened {
-            ctx.request_repaint();
+        // Not `pump_with`: craft's own chooser, which it opens where no panel shows, saves over a file it does not list
+        // without asking.
+        if let Some(panels) = self.file_panels.as_mut() {
+            panels.pump(Some(window));
         }
     }
 }

@@ -363,7 +363,7 @@ fn needs_window(path: &Path) -> bool {
 }
 
 /// Said after a command's name when no file window could be shown for it; the cause goes to the log.
-const NO_FILE_WINDOW: &str = "the file window could not be opened. Click the main window and try again";
+const NO_FILE_WINDOW: &str = "the file window could not be opened. Try again";
 
 /// What a picker's answer does.
 enum Then {
