@@ -24,7 +24,7 @@ const MAX_AT_ONCE: usize = 6;
 /// Lines asked for in a pass.
 #[derive(Clone, Debug, PartialEq)]
 pub enum LinesNow {
-    /// As the font has them now.
+    /// As the font has them now, but for [`Lines::passing`].
     Ready(Lines),
     /// A font is being built for them. The place draws its plain letters, keeps nothing it made of this answer, and
     /// asks again in the next pass.

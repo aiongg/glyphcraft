@@ -435,6 +435,7 @@ fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bo
         ask.locale = first.text.locale().map(str::to_string);
         match cx.lines(&ask) {
             Ok(LinesNow::Ready(lines)) if lines.shaped => {
+                whole &= !lines.passing;
                 for (i, line) in same.iter().zip(lines.lines) {
                     if let Some(slot) = out.get_mut(*i) {
                         *slot = Some(line).filter(|l| l.error.is_none());

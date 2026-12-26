@@ -207,6 +207,7 @@ impl Forms {
                 let ask = LinesAsk { locale: urdu.then(|| "ur".to_string()), rtl: Some(to_left), ..LinesAsk::new(texts, place.clone()) };
                 match cx.lines(&ask) {
                     Ok(LinesNow::Building) => return false,
+                    Ok(LinesNow::Ready(reply)) if reply.passing => return false,
                     Ok(LinesNow::Ready(reply)) if reply.shaped => {
                         let known = some.iter().zip(&reply.lines).filter_map(|(line, got)| Some(((*line).clone(), glyphs_of(got, circle)?)));
                         shaped.extend(known);

@@ -17,9 +17,10 @@
 //!
 //! Every doubt is answered with a full build: `accepts` says no and `font_for` gives `None` where the new font could be
 //! written differently. The automatic feature code is an export's ([`crate::automatic`]), and a base is no good once an
-//! export writes another. What a base cannot follow at all, so that every edit of a glyph or of the kerning takes a build:
-//! code with tokens, which read the drawings, contextual marks and optical bounds, the glyph lists of the export
-//! parameters, and the source filters that change drawings.
+//! export writes another; where only that is in doubt, `accepts` says so ([`Accepted::ButForTheCode`]). What a base cannot
+//! follow at all, so that every edit of a glyph or of the kerning takes a build: code with tokens, which read the
+//! drawings, contextual marks and optical bounds, the glyph lists of the export parameters, and the source filters that
+//! change drawings.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -54,6 +55,16 @@ pub enum LivePlace {
     Target(Target),
     /// Internal coordinates, one per axis.
     Location(Vec<f64>),
+}
+
+/// How a full build of a font stands to a base ([`LiveBase::accepts`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Accepted {
+    /// It differs only in what [`LiveBase::font_for`] remakes.
+    Yes,
+    /// It may have other automatic feature code beside that: a drawing the generators measure is another one.
+    ButForTheCode,
+    No,
 }
 
 /// The files the feature code includes, as they are on disk or changed in the document.
@@ -171,46 +182,50 @@ impl LiveBase {
     }
 
     /// Whether a full build of `font` with `options` differs from this one only in what [`LiveBase::font_for`] remakes.
-    pub fn accepts(&self, font: &Font, options: &Options, included: Option<&Included>) -> bool {
+    pub fn accepts(&self, font: &Font, options: &Options, included: Option<&Included>) -> Accepted {
         // The check of included files is the caller's own.
         let options_same = self.options.glyph_data == options.glyph_data && self.options.feature_dir == options.feature_dir;
         let files_same = included.is_some() && self.included.as_ref() == included;
         if !options_same || !files_same || !same_settings(&self.font, font) {
-            return false;
+            return Accepted::No;
         }
-        let Some(parts) = &self.parts else { return same_glyphs(&self.font, font) && same(&self.font.kerning, &font.kerning) };
+        let Some(parts) = &self.parts else {
+            let is_same = same_glyphs(&self.font, font) && same(&self.font.kerning, &font.kerning);
+            return if is_same { Accepted::Yes } else { Accepted::No };
+        };
         let (before, now) = (self.font.glyphs.as_arcs(), font.glyphs.as_arcs());
         if before.len() != now.len() || !before.iter().zip(now).all(|(a, b)| Arc::ptr_eq(a, b) || same_structure(a, b)) {
-            return false;
+            return Accepted::No;
         }
         let mut added = Vec::new();
         if !same(&self.font.kerning, &font.kerning) {
-            let Some(pairs) = new_pairs(&self.font.kerning, &font.kerning).filter(|_| parts.inputs.kern_scripts.is_some()) else { return false };
-            if !self.has_room(font, &pairs) {
-                return false;
-            }
+            let pairs = new_pairs(&self.font.kerning, &font.kerning).filter(|_| parts.inputs.kern_scripts.is_some());
+            let Some(pairs) = pairs.filter(|pairs| self.has_room(font, pairs)) else { return Accepted::No };
             added = pairs;
         }
         self.writes_the_same(font, &added, options)
     }
 
     /// Whether an export of `font`, whose structure is the base's and which kerns the pairs `added` more, for which the
-    /// base has room, writes the automatic feature code as it stands in the base. Nothing is written to find out: `false`
-    /// where that would take it, and the build that follows writes the code.
-    fn writes_the_same(&self, font: &Font, added: &[NewPair], options: &Options) -> bool {
-        let Some((names, written)) = &self.automatic else { return true };
+    /// base has room, writes the automatic feature code as it stands in the base. Nothing is written to find out: where
+    /// that would take it, the answer is not `Yes`, and the build that follows writes the code.
+    fn writes_the_same(&self, font: &Font, added: &[NewPair], options: &Options) -> Accepted {
+        let Some((names, written)) = &self.automatic else { return Accepted::Yes };
         // The code lists the scripts that kern in any master. Those of a pair at the base's own place are listed, as
         // `has_room` found them kerned there; of a pair in another master nothing is known.
         let first = font.masters.first().map(|m| m.id.as_str()).filter(|id| matches!(&self.place, LivePlace::Target(Target::Master(m)) if m == id));
         let listed = first.is_some_and(|first| added.iter().all(|pair| pair.master == first));
-        if (listed || written.holds_for_pairs(&self.font, added)) && written.holds_for_glyphs(&self.font, font) {
-            return true;
+        let same_pairs = listed || written.holds_for_pairs(&self.font, added);
+        if same_pairs && written.holds_for_glyphs(&self.font, font) {
+            return Accepted::Yes;
         }
-        if !matches!(self.place, LivePlace::Target(Target::Master(_))) {
-            return false;
+        if matches!(self.place, LivePlace::Target(Target::Master(_)))
+            && let Some(data) = crate::compile_glyph_data(options)
+            && options.automatic.known(font, &data, Some(names)).flatten().is_some_and(|now| now.features == written.features)
+        {
+            return Accepted::Yes;
         }
-        let Some(data) = crate::compile_glyph_data(options) else { return false };
-        options.automatic.known(font, &data, Some(names)).flatten().is_some_and(|now| now.features == written.features)
+        if same_pairs { Accepted::ButForTheCode } else { Accepted::No }
     }
 
     /// Whether [`LiveBase::font_for`] can be asked for `place`, the base's own or another: nothing in the font says that
