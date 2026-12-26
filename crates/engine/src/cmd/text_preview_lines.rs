@@ -11,7 +11,7 @@ use std::sync::Arc;
 use glyphcraft_features::evaluate::script_tags;
 use glyphcraft_interp::InterpError;
 use glyphcraft_model::alternates::switches_at;
-use glyphcraft_model::{Font, GlyphTable};
+use glyphcraft_model::{Font, Glyph, GlyphTable};
 use glyphcraft_textlayout::shaping::{FeatureSetting, Tag};
 use glyphcraft_textlayout::strings::{self, AnchorAt, Held, Look, MAX_STRING_ITEMS, Reach, Shown, StringGlyph, StringLine};
 use glyphcraft_textlayout::{Charmap, PreviewShaper, opentype_language, tag};
@@ -71,6 +71,9 @@ pub struct Lines {
     /// The lines are shaped; `false`: one glyph per item side by side, and `message` says why.
     pub shaped: bool,
     pub message: Option<String>,
+    /// From [`lines_now`] while an interaction is open: the automatic feature code they are shaped with may be out of date. Keep
+    /// nothing made of them, and ask again; the font may be the same when the interaction is over.
+    pub passing: bool,
     pub lines: Vec<StringLine>,
 }
 
@@ -89,10 +92,13 @@ pub fn lines(s: &mut Session, ask: &LinesAsk) -> Result<Lines> {
 pub fn lines_now(s: &mut Session, ask: &LinesAsk) -> Result<std::result::Result<Lines, Box<Wanted>>> {
     let shape = Shape::of(s, ask)?;
     match crate::live_lines::shaper_now(s, &ask.place, &mut |finder| gids_of(&shape.lines(finder, &|_| None), finder))? {
-        Ok(made) => match shape.taken(s, made)? {
-            Taken::Lines(lines) => Ok(Ok(lines)),
-            Taken::At(ask) => lines_now(s, &ask),
-        },
+        Ok((made, passing)) => {
+            let lines = match shape.taken(s, made)? {
+                Taken::Lines(lines) => Ok(lines),
+                Taken::At(ask) => lines_now(s, &ask)?,
+            };
+            Ok(lines.map(|lines| Lines { passing: passing || lines.passing, ..lines }))
+        }
         Err(wanted) => Ok(Err(wanted)),
     }
 }
@@ -101,7 +107,7 @@ pub fn lines_now(s: &mut Session, ask: &LinesAsk) -> Result<std::result::Result<
 /// at the widths they have now. `None` for a line with a glyph or a character that the font or that build lacks.
 pub fn lines_before(s: &mut Session, ask: &LinesAsk) -> Result<Vec<Option<StringLine>>> {
     let shape = Shape::of(s, ask)?;
-    let items = plain_names(&shape.font, &ask.lines);
+    let items = plain_names(s, &shape.font, &ask.lines);
     let mut out: Vec<Option<StringLine>> = ask.lines.iter().map(|_| None).collect();
     for (shaper, held) in crate::live_lines::shapers_before(s, &ask.place) {
         let there = |name: &Arc<str>| {
@@ -271,10 +277,10 @@ impl<'a> Shape<'a> {
         let shaper = match made {
             Ok(shaper) => shaper,
             Err(why) => {
-                let names = plain_names(&self.font, &ask.lines);
+                let names = plain_names(s, &self.font, &ask.lines);
                 let dress = Dress::of(s, &ask.place, &names)?;
                 let lines = names.iter().map(|line| plain_line(line, &dress, units_per_em, ask.rtl)).collect();
-                return Ok(Lines { units_per_em, shaped: false, message: Some(format!("The text is not shaped: {why}")), lines });
+                return Ok(Lines { units_per_em, shaped: false, message: Some(format!("The text is not shaped: {why}")), passing: false, lines });
             }
         };
         let mut lines = self.lines(&shaper, &|gid| shaper.glyph_name(gid).and_then(|name| widths.get(name.as_ref())).copied());
@@ -283,7 +289,7 @@ impl<'a> Shape<'a> {
             strings::hold(line, &|name| dress.anchors(name));
         }
         let message = lines.iter().find_map(|l| l.error.clone()).or_else(|| self.marks_left_out(&shaper, &lines, &dress));
-        Ok(Lines { units_per_em, shaped: true, message, lines })
+        Ok(Lines { units_per_em, shaped: true, message, passing: false, lines })
     }
 }
 
@@ -326,9 +332,24 @@ fn names_of(lines: &[StringLine]) -> Vec<Option<Arc<str>>> {
     shown.filter(|n| seen.insert(Arc::clone(n))).map(|n| Some(Arc::clone(n))).collect()
 }
 
+/// The characters of the font last asked about, and the glyphs they were read from. A window lays its lines out without a
+/// shaper of the font in every frame until a build is done.
+#[derive(Default)]
+struct Letters(Option<(GlyphTable, Arc<Charmap>)>);
+
+fn charmap(s: &mut Session, font: &Font) -> Arc<Charmap> {
+    let same = |(a, b): (&Arc<Glyph>, &Arc<Glyph>)| Arc::ptr_eq(a, b) || (a.name == b.name && a.unicodes == b.unicodes && a.export == b.export);
+    let kept = &mut s.slot_mut::<Letters>().0;
+    let now = font.glyphs.as_arcs();
+    let known = kept.take().filter(|(of, _)| of.len() == now.len() && of.as_arcs().iter().zip(now).all(same));
+    let map = known.map_or_else(|| Arc::new(Charmap::new(font)), |(_, map)| map);
+    *kept = Some((font.glyphs.clone(), Arc::clone(&map)));
+    map
+}
+
 /// The glyph of each item of each line by its code point or name.
-fn plain_names(font: &Font, lines: &[LineText]) -> Vec<Vec<Option<Arc<str>>>> {
-    let map = Charmap::new(font);
+fn plain_names(s: &mut Session, font: &Font, lines: &[LineText]) -> Vec<Vec<Option<Arc<str>>>> {
+    let map = charmap(s, font);
     let of = |line: &LineText| match line {
         LineText::Text(text) => text.chars().map(|c| map.glyph(c).cloned()).collect(),
         LineText::Glyphs(names) => names.iter().map(|n| font.glyphs.get(n).map(|g| Arc::from(g.name.as_str()))).collect(),

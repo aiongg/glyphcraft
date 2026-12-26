@@ -11,8 +11,8 @@ use std::time::Instant;
 use glyphcraft_compile::preview::{PreviewKind, instance_layout_font_of, layout_font_with};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::preview_line::Place;
-use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, lines, lines_before, lines_now};
-use glyphcraft_engine::live_lines::builds;
+use glyphcraft_engine::cmd::text_preview_lines::{LineText, Lines, LinesAsk, lines, lines_before, lines_now};
+use glyphcraft_engine::live_lines::{builds, keep_built};
 use glyphcraft_engine::model::plist::Value;
 use glyphcraft_engine::model::{
     Anchor, Axis, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, Master, PartProperty, Path, Shape, SmartPole, SmartValue, Snippet,
@@ -20,6 +20,7 @@ use glyphcraft_engine::model::{
 };
 use glyphcraft_engine::prelude::*;
 use glyphcraft_engine::preview_shapers::{build_options, shaper_of};
+use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::strings::{Look, Reach, Shown, StringGlyph, StringLine, shape_string};
 use serde_json::json;
 
@@ -315,6 +316,67 @@ fn a_window_asks_for_lines_without_writing_the_automatic_code() {
     let live = lines(&mut s, &ask).unwrap();
     assert!(written(&s) > opened);
     assert_eq!(places_of(&live.lines), places_of(&from_a_full_build(&s, &place, &texts())));
+}
+
+/// While a figure is dragged whose drawing the automatic code goes by, its lines go on with the code there is, at the
+/// widths of now, and no step takes a build. The end of the drag takes one, though the font stays as the last step left it.
+#[test]
+fn a_drag_of_a_measured_figure_takes_one_build_at_its_end() {
+    let mut f = font();
+    let lnum = Snippet { name: "lnum".into(), code: "sub zero.osf by zero.lf;\n".into(), automatic: true, ..Snippet::default() };
+    Arc::make_mut(&mut f.features).features.push(lnum);
+    // The plain zero is drawn like the lining one, so lnum leaves it alone.
+    for (name, unicode, width) in [("zero", Some('0'), 540.0), ("zero.lf", None, 540.0), ("zero.tf", None, 600.0), ("zero.osf", None, 500.0)] {
+        f.glyphs.push(glyph(name, unicode, width, &[]));
+    }
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let texts = vec![LineText::Text("0".into()), LineText::Glyphs(vec!["zero.lf".into()])];
+    let mut ask = LinesAsk::new(texts, Place::Master("thin".into()));
+    ask.features = vec![FeatureSetting { tag: glyphcraft_textlayout::tag("lnum").unwrap(), value: 1, range: None }];
+    let zero = |lines: &Lines| name_of(&lines.lines[0].glyphs[0].shown);
+    assert_eq!(zero(&lines(&mut s, &ask).unwrap()), "zero");
+    let opened = builds(&s);
+    let written = |s: &Session| s.automatic_code_of(s.doc().unwrap()).count();
+    let at_first = written(&s);
+
+    let drag = |s: &mut Session| {
+        s.begin("Move Node").unwrap();
+        for step in 1..=5 {
+            let width = 540.0 + 10.0 * f64::from(step);
+            let steps = json!([
+                {"command": "path.addRectangle", "params": {"glyph": "zero.lf", "layer": "thin", "x": 30, "y": 600, "width": 40, "height": 10 * step}},
+                {"command": "spacing.setWidth", "params": {"glyphs": ["zero.lf"], "layer": "thin", "value": width}},
+            ]);
+            s.preview("command.batch", &json!({"steps": steps})).unwrap();
+            let Ok(now) = lines_now(s, &ask).unwrap() else { panic!("step {step} takes a build") };
+            assert!(now.passing);
+            assert_eq!((zero(&now).as_str(), now.lines[1].glyphs[0].advance), ("zero", width));
+        }
+    };
+    drag(&mut s);
+    assert_eq!((builds(&s), written(&s)), (opened, at_first));
+    let revision = s.doc().unwrap().revision;
+    assert!(s.commit().unwrap());
+    assert_eq!(s.doc().unwrap().revision, revision, "the revision does not say that the drag is over");
+    let Err(wanted) = lines_now(&mut s, &ask).unwrap() else { panic!("the code was not looked at again") };
+    let built = wanted.run().unwrap();
+    keep_built(&mut s, built);
+    let Ok(after) = lines_now(&mut s, &ask).unwrap() else { panic!("a second build") };
+    assert_eq!(zero(&after), "zero.tf", "drawn like no other, the plain zero is an oldstyle one");
+    let mut fresh = Session::new();
+    fresh.add_document(Font::clone(&s.doc().unwrap().font), None).unwrap();
+    assert_eq!(after, lines(&mut fresh, &ask).unwrap());
+
+    // A drag taken back and an undo find the build of the font they give back.
+    s.execute("edit.undo", &json!({})).unwrap();
+    for _ in 0..2 {
+        let Ok(before) = lines_now(&mut s, &ask).unwrap() else { panic!("the first build is still there") };
+        assert_eq!((zero(&before).as_str(), before.passing), ("zero", false));
+        drag(&mut s);
+        s.cancel().unwrap();
+    }
+    assert_eq!(builds(&s), opened + 1);
 }
 
 /// The language systems that automatic code lists are those of the scripts that kern in any master. A line of the first
