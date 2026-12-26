@@ -335,7 +335,7 @@ impl Placed {
     /// The pages as a PDF file, with the letters in their colors or black.
     pub(super) fn pdf(&self, p: &Params<'_>, source: &Source, color: bool) -> Result<Vec<u8>> {
         let font = &source.font;
-        let finished = crate::finished::finished(font).unwrap_or_else(|| Arc::clone(font));
+        let finished = crate::finished::finished(font, Some(&source.glyph_data)).unwrap_or_else(|| Arc::clone(font));
         let Making { letters, styles, drawn, .. } = self.letters(p, source, &finished, color)?;
         let em = f64::from(font.units_per_em.max(1));
         let pages = self.sheets.iter().map(|sheet| page(sheet, &drawn, em)).collect();

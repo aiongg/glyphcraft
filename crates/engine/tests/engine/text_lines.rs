@@ -807,6 +807,25 @@ fn a_letter_a_feature_puts_in_has_the_width_of_its_form_for_a_range() {
     assert_eq!(widths(&mut s, &black), row(1100.0, 640.0), "beside a letter that cannot be made");
 }
 
+/// A line of the finished font has a glyph whose drawing is left out as a style there does: its width, so that the next one stands
+/// where it does in the style, and the marks on it. A line of the drawings has the drawing.
+#[test]
+fn a_line_of_the_finished_font_stands_as_in_the_style() {
+    let mut s = Session::new();
+    s.add_document(font(), None).unwrap();
+    s.execute("glyph.setSourceActive", &json!({"glyph": "a", "source": "black", "active": false})).unwrap();
+    let ask = |place: Place, finished: bool| LinesAsk { finished, ..LinesAsk::new(vec![LineText::Text("a\u{323}V\u{e1}V".into())], place) };
+    let black = || Place::Master("black".into());
+    let drawn = lines(&mut s, &ask(black(), false)).unwrap().lines;
+    let style = lines(&mut s, &ask(Place::Location(vec![900.0]), false)).unwrap().lines;
+    let finished = lines(&mut s, &ask(black(), true)).unwrap().lines;
+    let v = |lines: &[StringLine]| lines[0].glyphs.iter().find(|g| name_of(&g.shown) == "V").unwrap().x;
+    assert_eq!((v(&drawn), v(&finished)), (580.0, 500.0));
+    assert_eq!(places_of(&finished), places_of(&style));
+    let thin = |s: &mut Session, finished: bool| places_of(&lines(s, &ask(Place::Master("thin".into()), finished)).unwrap().lines);
+    assert_eq!(thin(&mut s, true), thin(&mut s, false), "nothing is left out there");
+}
+
 /// Marks sit on a letter at the anchors of what is drawn there, in the shaped line and in the glyphs alike: a pinned part
 /// passes on those of its own layer, a smart one those at its value, and an ordinary one beside them those of its glyph,
 /// which has a drawing between the masters. So do one drawn at a location and one of a glyph with properties but no layers
