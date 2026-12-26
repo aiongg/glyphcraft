@@ -465,9 +465,9 @@ fn a_font_without_an_end_master_is_that_of_a_family_without_it() {
         f
     };
     let rule = |min: Option<f64>, max: Option<f64>| Some(glyphcraft_model::AxisRule { min, max });
-    type Styles<'a> = &'a [(&'a str, f32)];
+    type Case<'a> = (&'a str, &'a [(f64, f64)], Option<glyphcraft_model::AxisRule>, [f64; 3], &'a [(&'a str, f32)]);
     // The master left out, the map up to the others, alternate layers past them, and what `fvar` has.
-    let cases: [(&str, &[(f64, f64)], _, [f64; 3], Styles); 2] = [
+    let cases: [Case; 2] = [
         ("thin", &MAP[2..], rule(None, Some(200.0)), [400.0, 400.0, 700.0], &[("Regular", 400.0), ("Semi", 550.0), ("Black", 700.0)]),
         ("black", &MAP[..3], rule(Some(800.0), None), [200.0, 200.0, 400.0], &[("Thin", 200.0), ("Light", 350.0), ("Regular", 400.0)]),
     ];

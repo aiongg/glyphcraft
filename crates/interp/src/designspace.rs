@@ -1719,7 +1719,7 @@ pub(crate) mod tests {
         assert_eq!(ranges(0), [weight((400.0, 400.0, 700.0)), width.clone()]);
         assert_eq!(ranges(1), [weight((200.0, 400.0, 400.0)), width.clone()]);
         assert_eq!(ranges(2), [weight((200.0, 400.0, 700.0))]);
-        assert_eq!(ranges(3), [width.clone()]);
+        assert_eq!(ranges(3), std::slice::from_ref(&width));
         assert_eq!(ranges(4), [weight((300.0, 300.0, 900.0)), width]);
     }
 
