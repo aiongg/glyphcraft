@@ -62,6 +62,8 @@ const CLOSE_TAB: &str = "view.closeTab";
 const PANEL_MIN: Vec2 = vec2(200.0, 140.0);
 /// The least the window of a list may be made, in points.
 const LISTING_MIN: Vec2 = vec2(360.0, 280.0);
+/// The least size of a dialog whose list takes what its texts leave ([`filled_listing`]): below it, no row of the list may show.
+const FILLED_LISTING_MIN: Vec2 = vec2(360.0, 340.0);
 /// Where a tool window's corner stands in the main window at first, as shares of its width and height.
 const TOOL_CORNER: Vec2 = vec2(0.24, 0.16);
 
@@ -125,6 +127,12 @@ pub fn listing<'a>(ui: &Ui, name: &str, size: Vec2) -> Box<dyn FnOnce(Dialog<'a>
     }
     let key = prepare(ui.ctx(), name, None, true);
     Box::new(move |dialog| sized(dialog).remember(key).viewport())
+}
+
+/// [`listing`] for a dialog with a `collection_body`, whose list takes what the texts above it leave: they need room too.
+pub fn filled_listing<'a>(ui: &Ui, name: &str, size: Vec2) -> Box<dyn FnOnce(Dialog<'a>) -> Dialog<'a> + 'a> {
+    let listing = listing(ui, name, size);
+    Box::new(move |dialog| listing(dialog).overlay(|overlay| overlay.min_size(FILLED_LISTING_MIN)))
 }
 
 /// A short question in a window of its own.

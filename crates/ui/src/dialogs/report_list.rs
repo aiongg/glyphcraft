@@ -9,8 +9,18 @@ use craft::ui::runtime::env::Label;
 use craft::ui::table::Table;
 use egui::Ui;
 
-/// Rows a report list shows before it scrolls.
+/// Rows a list of [`Height::Rows`] shows before it scrolls.
 pub const LIST_ROWS: u16 = 12;
+
+/// How high a report list is. It scrolls its rows by itself in both cases.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Height {
+    /// As its rows, at most [`LIST_ROWS`] of them.
+    Rows,
+    /// What the texts above it leave of the dialog. The dialog has a `collection_body`: a body that scrolled too would
+    /// hide where the list ends.
+    Fill,
+}
 
 /// One row: the text of the first column, which names the row, and of the others.
 pub struct Line {
@@ -38,12 +48,16 @@ pub fn show(
     columns: Vec<ColumnSpec>,
     lines: &[Line],
     selection: Option<&mut Selection<usize>>,
+    height: Height,
 ) -> Option<usize> {
     let positions: Vec<usize> = (0..lines.len()).collect();
     let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(lines.get(*at).map_or_else(String::new, |l| l.text.clone())));
     let bounded = |c: &&ColumnSpec| matches!(c.width, ColumnWidth::Fill { .. }) || c.max_share.is_some();
     let wraps: Vec<ColumnKey> = columns.iter().filter(bounded).map(|c| c.key.clone()).collect();
-    let mut table = Table::<usize>::new(name, columns).max_rows(LIST_ROWS);
+    let mut table = Table::<usize>::new(name, columns);
+    if height == Height::Rows {
+        table = table.max_rows(LIST_ROWS);
+    }
     if let Some(selection) = selection {
         table = table.select(SelectMode::Single).selection(Bind::bound(selection));
     }
