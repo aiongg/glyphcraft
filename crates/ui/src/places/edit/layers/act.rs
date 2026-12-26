@@ -303,11 +303,15 @@ impl Layers {
                 select(cx, Selection::new());
             }
             Key::Shape(layer, i) => {
+                let font = Arc::clone(&cx.view.doc.font);
+                // Showing another drawing drops what is selected, so there the path is selected in a later pass.
+                let later = cx.old_window().view.edits_background() || shown(&font, cx, glyph).is_some_and(|on| on != *layer);
                 edit_sketch(cx, false);
                 select_layer(cx, glyph, layer);
                 // A locked one is lit here alone: the canvas selects nothing that is locked.
-                let free = !is_locked(glyph, master, layer, &key);
-                select(cx, Selection::from_items(free.then_some(Picked::Shape(*i))));
+                let free = (!is_locked(glyph, master, layer, &key)).then_some(*i);
+                self.pick = free.filter(|_| later).map(|i| (Arc::clone(&cx.glyph), layer.clone(), i));
+                select(cx, Selection::from_items(free.filter(|_| !later).map(Picked::Shape)));
             }
             Key::Outline => {
                 select_layer(cx, glyph, master);
@@ -316,6 +320,20 @@ impl Layers {
             }
             Key::Picture => crate::canvas::images::select(cx.old_window()),
             Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => select(cx, Selection::new()),
+        }
+    }
+
+    /// Selects the path whose row was pressed while the canvas showed another drawing, once it shows that of the path.
+    pub(super) fn follow_pick(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        let Some((name, layer, shape)) = &self.pick else { return };
+        let font = Arc::clone(&cx.view.doc.font);
+        let glyph = font.glyph(name).filter(|_| *name == cx.glyph);
+        if !cx.old_window().view.edits_background() && glyph.and_then(|g| shown(&font, cx, g)).as_ref() == Some(layer) {
+            select(cx, Selection::from_items([Picked::Shape(*shape)]));
+            self.pick = None;
+        } else if glyph.is_none() || ui.input(|i| i.pointer.any_pressed()) {
+            // One goes on with something else before the drawing shows.
+            self.pick = None;
         }
     }
 

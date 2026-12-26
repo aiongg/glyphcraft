@@ -1545,6 +1545,19 @@ fn ctrl_and_shift_on_path_rows_select_on_the_canvas() {
 }
 
 #[test]
+fn the_first_press_on_a_path_of_another_drawing_selects_it() {
+    let mut t = with_a_version();
+    unfold(&mut t, "old");
+    let at = lines(&mut t, "Path 1")[1].center();
+    t.ok("ui.click", json!({"x": at.x, "y": at.y}));
+    t.frames(6);
+    assert!(t.app.view.selected().selection.shapes.contains(&0));
+    // So the trash can takes the path, not the version.
+    tap(&mut t, "Delete Layer");
+    assert_eq!(paths(&t), (2, 0));
+}
+
+#[test]
 fn with_alt_a_drag_copies() {
     let mut t = with_a_version();
     let done = steps(&t);

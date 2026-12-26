@@ -224,6 +224,8 @@ pub struct Layers {
     /// The rows of paths and components pressed last, the one a range starts from first. The canvas selects them, and they are
     /// lit by that, so they are not among the rows. It selects no locked one: such a row is alone here.
     shapes: Vec<Key>,
+    /// A path pressed in a drawing the canvas did not show: the glyph, the layer and the shape to select once it does.
+    pick: Option<(Arc<str>, String, usize)>,
     /// The rows that a message shows, lit once their drawing is on the canvas.
     lead: Option<Lead>,
     /// While the rows of a message are lit, their layer and whether it has been on the canvas since.
@@ -282,6 +284,7 @@ impl Default for Layers {
             new: None,
             rows: Vec::new(),
             shapes: Vec::new(),
+            pick: None,
             lead: None,
             led: None,
             turned: HashSet::new(),
@@ -347,6 +350,7 @@ impl Layers {
         self.rows.clear();
         self.led = None;
         self.shapes.clear();
+        self.pick = None;
         self.turned.clear();
         (self.new, self.selected, self.renaming, self.dragged, self.users) = (None, None, None, None, None);
         self.spring = None;
@@ -361,6 +365,7 @@ impl Layers {
     /// Once at the beginning of a pass of Edit, whether the panel is open or not.
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
+        self.follow_pick(ui, cx);
         self.trace.pass();
         self.show_wanted(ui, cx);
         self.behind.look(OWN.run(|| cx.app.session.files_seen()));
