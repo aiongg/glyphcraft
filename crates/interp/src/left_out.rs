@@ -3,7 +3,8 @@
 //! Row: `glyph.setSourceActive`.
 //!
 //! A drawing that is missing, where the glyph has no layer for a master, counts as one that is left out. A master that is a
-//! layer of a UFO ([`is_sparse`]) holds a few glyphs on purpose: there none is missing.
+//! layer of a UFO ([`is_sparse`]) holds a few glyphs on purpose: there one is missing only where the master lies beyond the
+//! drawings the glyph uses ([`past_the_used`]).
 //!
 //! A static style beyond the last drawing a glyph uses is extrapolated from the ones it uses. A variable font cannot
 //! extrapolate: there its outlines go back to the origin's towards the end of the axis. So a glyph whose left-out
@@ -41,9 +42,19 @@ pub fn is_sparse(font: &Font, id: &str) -> bool {
     font.masters.iter().any(|m| m.id == id && of_layer(m))
 }
 
-/// The masters that `glyph` has no layer for and should have.
-pub(crate) fn missing<'d>(designspace: &'d Designspace, sparse: &[bool], glyph: &Glyph) -> impl Iterator<Item = &'d MasterInfo> {
-    designspace.masters().iter().zip(sparse).filter(|(m, sparse)| !**sparse && glyph.layer(&m.id).is_none()).map(|(m, _)| m)
+/// The masters that `glyph`, whose sources are `sources`, has no layer for and should have. `sparse` says of each master of
+/// `designspace` whether it is one ([`is_sparse`]).
+pub(crate) fn missing<'d>(designspace: &'d Designspace, sparse: &[bool], glyph: &Glyph, sources: &GlyphSources) -> Vec<&'d MasterInfo> {
+    let without = designspace.masters().iter().zip(sparse).filter(|(m, _)| glyph.layer(&m.id).is_none());
+    without.filter(|(m, sparse)| !**sparse || past_the_used(designspace, sources, &m.location)).map(|(m, _)| m).collect()
+}
+
+/// Whether `place` lies beyond the drawings that `sources`, or one of its alternate sets, uses on an axis along which they
+/// change: a static style goes on past them there.
+pub fn past_the_used(designspace: &Designspace, sources: &GlyphSources, place: &Location) -> bool {
+    let there = Source { layer_id: String::new(), master: String::new(), location: place.clone(), is_master: true };
+    let past = |used: &[Source]| !unreached_ends(designspace, used, &[&there]).is_empty();
+    past(&sources.main) || sources.alternates.iter().any(|set| past(&set.sources))
 }
 
 /// Most drawings one glyph gets beyond the ones it uses, for its main sources and for each alternate set.

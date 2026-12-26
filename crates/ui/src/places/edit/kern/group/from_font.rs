@@ -87,7 +87,12 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Copying>, cx: &mut PlaceCx<'_>, w
     let others: Vec<(u64, String, Arc<Font>)> = others.map(|doc| (doc.id, doc.title.clone(), Arc::clone(&doc.font))).collect();
     // The one that was picked may have been closed since.
     let from = others.iter().find(|(id, ..)| Some(*id) == state.from).or_else(|| others.first());
-    state.from = from.map(|(id, ..)| *id);
+    let now = from.map(|(id, ..)| *id);
+    // Another font can call another master by the id that was picked.
+    if state.from != now {
+        state.master = None;
+    }
+    state.from = now;
     let glyphs_file = from.is_some_and(|(.., font)| matches!(font.source.format, SourceFormat::Glyphs | SourceFormat::GlyphsPackage));
     let pairs = state.pairs && !glyphs_file;
     let changes = from.map_or(0, |(.., font)| state.count(&into, font));
@@ -144,7 +149,6 @@ pub(super) fn show(ui: &mut Ui, mut state: Box<Copying>, cx: &mut PlaceCx<'_>, w
     if done.press != Some(DialogPress::Main) || off {
         state.from = done.from.or(state.from);
         state.pairs = done.pairs.unwrap_or(state.pairs);
-        // Another font can call another master by the id that was picked.
         state.master = done.master.or(state.master).filter(|_| done.from.is_none());
         return Some(state);
     }

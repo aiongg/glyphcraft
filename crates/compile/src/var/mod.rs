@@ -679,7 +679,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     // Layers left out of interpolation are no sources of their glyph; where another glyph draws
     // it at that master, its interpolated drawing stands in.
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
-    crate::not_drawn::warn_variable(font, &designspace, &mut notes);
+    crate::not_drawn::warn_variable(font, &designspace, options, &mut notes);
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear)?;
     let font: &Font = drawn.as_ref().unwrap_or(font);
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;

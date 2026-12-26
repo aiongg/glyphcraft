@@ -181,7 +181,7 @@ pub(crate) fn job_fonts<'f>(
         });
         return Ok(Ok(stepped.unwrap_or(JobFonts { source, drawn })));
     }
-    let filled = match glyphcraft_compile::not_drawn::with_missing_drawn(font, &job.target, warnings) {
+    let filled = match glyphcraft_compile::not_drawn::with_missing_drawn(font, &job.target, options, warnings) {
         Ok(filled) => filled,
         Err(e) => return Ok(Err(e)),
     };

@@ -271,22 +271,24 @@ fn a_glyph_without_a_drawing_at_a_master_is_drawn_alike_and_named() {
     assert!(said(&f, &[250.0, 100.0])[1].is_empty(), "before Medium nothing does");
 }
 
-/// A master that is a layer of a UFO has only the glyphs that need one: none is missing. Past the last drawing in use a glyph
-/// goes back to the default all the same.
+/// A master that is a layer of a UFO has only the glyphs that need one: none is missing between two others. At the end of the
+/// axis both kinds of font draw the glyph from its other masters. A glyph with one drawing does not change, as it was meant.
 #[test]
-fn a_sparse_master_is_named_only_where_glyphs_go_back() {
+fn a_sparse_master_at_the_end_of_an_axis_counts_as_any_other() {
     let masters: [Drawn; 3] = [("Light", &[100.0], 100.0), ("Medium", &[400.0], 200.0), ("Bold", &[700.0], 500.0)];
-    let without = |master: &str| {
-        let mut f = font(&["wght"], &masters);
+    let without = |masters: &[Drawn], master: &str| {
+        let mut f = font(&["wght"], masters);
         for m in Arc::make_mut(&mut f.masters).iter_mut().filter(|m| m.id == master) {
             m.extra.insert(Family::Designspace, "layer", glyphcraft_model::plist::Value::String("extra".into()));
         }
         f.glyph_mut("a").unwrap().layers.retain(|l| l.id != master);
         f.glyphs.remove("c");
         f.glyphs.remove("d");
-        said(&f, &[250.0])[0].clone()
+        assert_as_static(&f, &[&[250.0], &[400.0], &[550.0], &[700.0]], &[("a", "a")], master);
+        said(&f, &[700.0])
     };
-    assert!(without("Medium").is_empty());
-    let back = "1 glyph has no drawing in use for master `Bold` and is drawn there as in `Light`, since no other drawing leads there: a";
-    assert_eq!(without("Bold"), [back]);
+    assert_eq!(without(&masters, "Medium"), [Vec::<String>::new(), Vec::new()]);
+    let led = "1 glyph has no layer for master `Bold` and is drawn from its other masters: a".to_string();
+    assert_eq!(without(&masters, "Bold"), [vec![led.clone()], vec![led]]);
+    assert_eq!(without(&[masters[0], masters[2]], "Bold"), [Vec::<String>::new(), Vec::new()]);
 }

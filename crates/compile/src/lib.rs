@@ -587,7 +587,7 @@ pub(crate) fn sources_with<'a>(
     warnings: &mut Vec<String>,
 ) -> Result<(Cow<'a, Font>, Cow<'a, Font>), CompileError> {
     let Some(index) = needs_instance_font(font, target) else {
-        return Ok(match not_drawn::with_missing_drawn(font, target, warnings)? {
+        return Ok(match not_drawn::with_missing_drawn(font, target, options, warnings)? {
             Some(filled) => {
                 let drawn = prepare_source(&filled, warnings).into_owned();
                 (Cow::Owned(filled), Cow::Owned(drawn))
@@ -601,7 +601,7 @@ pub(crate) fn sources_with<'a>(
         Cow::Owned(p) => Some(p),
     };
     let (source, drawn) = left_out::instance_pair(font, own, index, options, asked, warnings)?;
-    not_drawn::warn_static(font, index, warnings);
+    not_drawn::warn_static(font, &source, index, options, warnings);
     let drawn = drawn.unwrap_or_else(|| source.clone());
     Ok((Cow::Owned(source), Cow::Owned(drawn)))
 }
