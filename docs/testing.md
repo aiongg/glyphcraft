@@ -304,6 +304,24 @@ the fonts can be checked with other readers (fontTools' `TTFont(...).ensureDecom
 - **The reference app itself**, where the owner can run it: export from both, compare as above.
   This is the only oracle for the editor's own export decisions (`docs/clean-room.md` › Observation).
 
+### Commands on every master
+
+A command that works out on each drawing how many nodes there are can give two masters nodes that don't belong together, which
+distorts the weights between them. For seven commands the engine makes the step on the drawing halfway between the two as well and
+compares the shapes (`crates/engine/src/cmd/every_master_between.rs`); a master that is further off than the limit gets back what it
+had. The limit comes from a measurement in December 2026 with Offset Curve, Remove Overlap, Subtract, Intersect, Round Corners,
+Erase Open Corners and Extrude on 100 letters each of Newsreader, Oswald and Inter:
+
+- Of 5,692 results 41 (0.7 %) were put back. Looking at the nodes alone, as is done for every other command, put back 434, of which
+  376 were fine.
+- Of results whose nodes were moved on purpose 91 % were caught, for Extrude alone 75 %.
+- Two masters that don't pair up before the command are not looked at: 4 results over the limit were kept for this reason, all in
+  `less` of Newsreader.
+- The check takes 8 to 10 ms for a pair of masters (median; at worst 70 ms). Offset Curve on all of Newsreader took 10.7 s instead of
+  4.8 s, on all of Oswald 3.5 s instead of 1.5 s. So a live preview leaves the check out and goes by the nodes alone, and what is kept has had it.
+
+`cargo nextest run -p glyphcraft-engine every_master` runs the tests, among them an I with serifs of five bars that has to be caught.
+
 ## Corpora
 
 Real fonts are never committed (`docs/decisions/0006-fonts-in-the-repository.md`). They are pinned
