@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4899 guesses on 2226 rows (968 of them live commands).**
+**4900 guesses on 2226 rows (968 of them live commands).**
 
 ## `00-app-basics.toml`
 

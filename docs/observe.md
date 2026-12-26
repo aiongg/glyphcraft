@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1920 rows to check: 3900 guesses and 1259 observe steps.**
+**1920 rows to check: 3901 guesses and 1259 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -5306,6 +5306,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Add a Filter parameter to the font (not the setting), export a variable font, and note whether its outlines are filtered.
 - [ ] `variableFontSetting.disableMasters` (behavior, M9, handbook): A Disable Masters parameter on a variable font setting lists master names…
   - Guess: A name that is not a master is ignored and reported as a warning instead of refusing the export; settle by naming a missing master in the reference app and exporting.
+  - Guess: Axis Mappings that reach past the masters that are left do not hold the axis open; settle by giving F1 Axis Mappings and a third master at an end, leaving that master out and reading `fvar`.
   - Observe: In F1 (two masters), add Disable Masters naming Black on a variable font setting and export it: read `fvar` and note the axis range and named instances.
 - [ ] `compatibility.rules` (behavior, M9, handbook): Two layers of a glyph can interpolate only when they match in:…
   - Guess: Layers that match as stored are also compared with corners, caps, segment components and brushes fitted as an export fits them, and a difference names one of them: one only that layer has at its place, else one on the differing path. Layers whose stored shapes differ are reported as stored, even where fitting would even them out. Settle with a corner on one master only.
