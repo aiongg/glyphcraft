@@ -1635,6 +1635,32 @@ pub(crate) mod tests {
         }
     }
 
+    /// Where the map comes from Axis Location parameters, the axis ends at the ones of the masters that are left, also when an
+    /// instance past them has one of its own.
+    #[test]
+    fn axis_locations_end_the_axis_at_the_masters_a_setting_keeps() {
+        let mut f = font(&[("Weight", "wght")], &[("Regular", &[0.0]), ("Medium", &[8.0]), ("Bold", &[10.0])]);
+        let placed = |p: &Params, user: f64| params::set_axis_location(p, &[AxisLocationEntry { axis: "Weight".into(), location: user }]).unwrap();
+        for (m, user) in Arc::make_mut(&mut f.masters).iter_mut().zip([400.0, 500.0, 700.0]) {
+            m.params = placed(&m.params, user);
+        }
+        let at = |v: f64, user: f64| Instance {
+            name: v.to_string(),
+            location: PerAxis::as_read(vec![v]),
+            params: placed(&Params::default(), user),
+            ..Default::default()
+        };
+        let settings = [leaving_out(&["Bold"]), leaving_out(&["Medium"]), leaving_out(&["Regular"])];
+        f.instances = Arc::new([at(4.0, 450.0), at(8.5, 600.0), at(10.0, 700.0)].into_iter().chain(settings).collect());
+        let found = |i: usize| {
+            let ds = Designspace::for_setting(&f, i).unwrap();
+            (range(&ds.axes()[0]), ds.named_instances(&f))
+        };
+        assert_eq!(found(3), ([(0.0, 0.0, 8.0), (400.0, 400.0, 500.0)], vec![0]));
+        assert_eq!(found(4), ([(0.0, 0.0, 10.0), (400.0, 400.0, 700.0)], vec![0, 1, 2]));
+        assert_eq!(found(5), ([(8.0, 8.0, 10.0), (500.0, 500.0, 700.0)], vec![1, 2]));
+    }
+
     /// Each setting of a font ends where its own masters do, with its own map; an axis with a single place left goes, and the
     /// other keeps its map.
     #[test]
