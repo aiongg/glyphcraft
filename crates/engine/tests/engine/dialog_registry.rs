@@ -203,6 +203,8 @@ const NOT_DIALOGS: &[&str] = &[
     "prefs/table.rs",
     "prefs/tests.rs",
     "prefs/words.rs",
+    // The templates are the window's own: `places.proofTemplate` with a name keeps one without the dialog.
+    "proof_templates.rs",
     "report_list.rs",
     "rule_tree.rs",
     "scope.rs",
