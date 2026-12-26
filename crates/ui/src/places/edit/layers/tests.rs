@@ -1486,6 +1486,22 @@ fn a_path_dragged_to_another_version_moves_there() {
 }
 
 #[test]
+fn a_path_dragged_to_a_layer_to_draw_on_moves_there() {
+    let mut t = with_a_version();
+    press(&mut t, "New Layer");
+    t.frames(6);
+    let drawn = |t: &TestApp| layers(t).into_iter().find(is_drawing_layer).unwrap().shapes;
+    let new = layers(&t)[0].shapes[1].clone();
+    let done = steps(&t);
+    let (from, onto) = (row(&mut t, "Path 2").center(), row(&mut t, "Layer 1").center());
+    drop_at(&mut t, from, onto);
+    assert_eq!((layers(&t)[0].shapes.len(), drawn(&t), steps(&t)), (1, vec![new], done + 1));
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!((layers(&t)[0].shapes.len(), drawn(&t).len()), (2, 0));
+}
+
+#[test]
 fn with_alt_a_drag_copies() {
     let mut t = with_a_version();
     let done = steps(&t);

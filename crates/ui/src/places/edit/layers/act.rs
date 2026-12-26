@@ -60,6 +60,8 @@ pub(super) fn lands(glyph: &Glyph, master: &str, from: &Key, to: &Key, edge: Edg
         // Into another drawing, at its end.
         (Key::Shape(a, i), Key::Version(b)) if a != b => leaves(glyph, a, *i, copy).then_some(Edge::Into),
         (Key::Shape(a, i), Key::Drawing) if a != master => leaves(glyph, a, *i, copy).then_some(Edge::Into),
+        // A layer to draw on stands under Background: the path leaves the glyph.
+        (Key::Shape(a, i), Key::Free(_)) => leaves(glyph, a, *i, copy).then_some(Edge::Into),
         // Under the drawing's own row a locked shape stays where it is; from a version only a path leaves.
         (Key::Shape(a, i), Key::Background | Key::Outline) => {
             let goes = if a == master { copy || !is_locked(glyph, master, a, from) } else { leaves(glyph, a, *i, copy) };
@@ -76,7 +78,8 @@ pub(super) fn lands(glyph: &Glyph, master: &str, from: &Key, to: &Key, edge: Edg
 pub(super) fn holds(from: &Key, to: &Key) -> bool {
     matches!(
         (from, to),
-        (Key::Shape(..), Key::Drawing | Key::Version(_) | Key::Background) | (Key::Free(_) | Key::Behind(_), Key::Group(_) | Key::Background)
+        (Key::Shape(..), Key::Drawing | Key::Version(_) | Key::Background | Key::Group(_))
+            | (Key::Free(_) | Key::Behind(_), Key::Group(_) | Key::Background)
     )
 }
 
@@ -496,6 +499,7 @@ impl Layers {
             }
             (Key::Shape(id, i), Key::Version(onto)) => carry_shape(cx, glyph, id, *i, onto, "foreground", None, copy),
             (Key::Shape(id, i), Key::Drawing) => carry_shape(cx, glyph, id, *i, master, "foreground", None, copy),
+            (Key::Shape(id, i), Key::Free(onto)) => carry_shape(cx, glyph, id, *i, onto, "foreground", None, copy),
             (Key::Shape(id, i), Key::Background | Key::Outline) if id == master => {
                 let mut steps = across(glyph, id, false, &[*i]);
                 // The first step puts it there, the second takes it away here.
@@ -1144,5 +1148,10 @@ mod tests {
         let goes = |from: &str, i: usize, copy: bool| lands(&glyph, "m", &Key::Shape(from.into(), i), &Key::Background, Edge::Into, copy).is_some();
         assert_eq!([goes("m", 0, false), goes("m", 0, true)], [false, true]);
         assert_eq!([goes("v", 0, false), goes("v", 0, true), goes("v", 1, false), goes("v", 1, true)], [false, true, false, false]);
+        // A layer to draw on takes the same paths, and no component. A closed group opens for them.
+        let onto = |from: &str, i: usize, copy: bool| lands(&glyph, "m", &Key::Shape(from.into(), i), &Key::Free("f".into()), Edge::Above, copy);
+        let into = Some(Edge::Into);
+        assert_eq!([onto("m", 0, false), onto("m", 0, true), onto("v", 0, true), onto("v", 1, true)], [None, into, into, None]);
+        assert!(holds(&Key::Shape("m".into(), 0), &Key::Group("g".into())));
     }
 }

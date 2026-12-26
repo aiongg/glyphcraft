@@ -68,6 +68,10 @@ const AT_ONCE: &[&str] = &["path.addNodesAtLine", "path.convertNodes", "path.con
 /// nodes and segments, a segment at the same share of its length, not along the same line.
 const CUTS: &[&str] = &["edit.delete", "path.cutWithLine", "path.deleteAndBreak", "path.erase", "path.openAtLine"];
 
+/// The steps that put shapes somewhere else in a glyph. An `edit.delete` of the same shapes after one of them makes the two a
+/// move.
+const PUTS: &[&str] = &["layers.copyShapes", "path.addSelectionToBackground"];
+
 /// They say nothing while the masters that matched still do: what they change is seen at once.
 const QUIET: &[&str] = &[
     "path.addNodesAtLine",
@@ -169,6 +173,7 @@ craft::ui::words! {
         decomposed: "glyphcraftEveryMaster.decomposed" = "Glyph decomposed";
         part_decomposed: "glyphcraftEveryMaster.partDecomposed" = "Component decomposed";
         deleted: "glyphcraftEveryMaster.deleted" = "Deleted";
+        moved: "glyphcraftEveryMaster.moved" = "Moved";
         taken: "glyphcraftEveryMaster.taken" = "Cut";
         pasted: "glyphcraftEveryMaster.pasted" = "Pasted";
         flipped: "glyphcraftEveryMaster.flipped" = "Flipped";
@@ -647,9 +652,23 @@ fn unavailable(t: &Tongue, (before, font): (&Font, &Font), glyph: &str, own: &st
     Some(full(t, &t.words::<MissingWords>().missing(&names)))
 }
 
+/// Whether `command` takes shapes away only to have them elsewhere. It deletes nothing, so it is not called a deletion, and it
+/// is not offered for all masters: its second step alone would take the shapes out of the others.
+fn moves(command: &CommandRef) -> bool {
+    let all = steps(command);
+    all.iter().enumerate().any(|(at, (id, taken))| {
+        *id == "edit.delete"
+            && all
+                .iter()
+                .take(at)
+                .any(|(put, from)| PUTS.contains(put) && ["glyph", "layer", "shapes"].into_iter().all(|key| from.get(key) == taken.get(key)))
+    })
+}
+
 /// What the history calls `command` when it was kept to one master: "Decompose Glyph in Regular Only".
 pub fn step_name(font: &Font, command: &CommandRef) -> Option<String> {
-    let (id, params, label) = first_building(command)?;
+    // A move keeps the name of its batch.
+    let (id, params, label) = first_building(command).filter(|_| !moves(command))?;
     let master = font.masters.iter().find(|m| kept(params) && Some(m.id.as_str()) == layer_in(params)).filter(|_| font.masters.len() > 1)?;
     let name = crate::app::names::label(id, label);
     Some(format!("{} {}", name.trim_end_matches('…'), only_in(font.master_label(master))))
@@ -751,7 +770,8 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
         return locked.or_else(|| all_right(t, font, (id, params), &names, alone, &replies)).or_else(unchanged);
     }
     let words = t.words::<EveryMasterWords>();
-    let done = done(t, id, label);
+    let moved = moves(asked);
+    let done = if moved { words.moved.as_str().to_string() } else { done(t, id, label) };
     // It puts right what is wrong: a glyph, or the master in use, that has nothing to be put right is not left out.
     let each_way = goes(id, params) == Some(Goes::EachWay);
     if total < 2 {
@@ -766,6 +786,10 @@ fn done_in(t: &Tongue, (before, font): (&Font, &Font), doc: Option<&Doc>, open: 
             return Some(Told::new(one, None));
         };
         let said = unavailable(t, (before, font), apart, own).map_or_else(|| one.clone(), |lost| and_then(t, &one, &lost));
+        if moved {
+            let undo = (said != one).then(|| (words.undo.as_str().to_string(), vec![CommandRef::new("edit.undo")]));
+            return Some(Told::new(said, undo));
+        }
         if id == PASTE && !glyphcraft_engine::cmd::every_master::pastes_into_others(before, &all_layers(params), open) {
             return Some(Told::new(said, None));
         }

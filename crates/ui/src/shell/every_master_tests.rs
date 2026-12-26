@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::{ONLY, Open, for_chosen, keep, left_out, message, offered};
 use crate::app::Msg;
 use crate::app::clipboard::{PasteKind, paste_msg};
+use crate::app::targets::BATCH;
 use crate::places::testing::{font, go, masters, said, steps};
 use crate::testing::TestApp;
 
@@ -278,6 +279,25 @@ fn the_message_counts_masters_for_one_glyph_and_glyphs_for_several() {
     t.frames(2);
     run(&mut t, CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": ["n", "o"], "layer": "m01"})));
     assert_eq!(said(&mut t), "Flipped in 1 of 2 glyphs, 3 masters. Bold doesn’t match: n.");
+}
+
+/// A path put elsewhere is not said to be deleted, and nothing offers to take it out of the other masters.
+#[test]
+fn a_move_in_one_master_is_said_to_be_a_move() {
+    let mut t = opened();
+    let before = n(&t);
+    let on = json!({"glyph": "n", "layer": "m01", "side": "foreground", "shapes": [0]});
+    let mut taken = on.clone();
+    taken["matchLayers"] = json!(false);
+    let steps = json!([{"command": "path.addSelectionToBackground", "params": on}, {"command": "edit.delete", "params": taken}]);
+    run(&mut t, CommandRef::with_params(BATCH, json!({"label": "Move to Background", "steps": steps})));
+    assert_eq!(said(&mut t), "Moved in Regular only. Medium is unavailable.");
+    let label = t.app.session.active().unwrap().history.undo.last().unwrap().label.to_string();
+    assert_eq!(label, "Move to Background");
+    let offers = t.ok("ui.elements", json!({"limit": 2000}))["elements"].to_string();
+    assert!(!offers.contains("Delete in All Masters"), "{offers}");
+    crate::places::testing::press(&mut t, "Undo");
+    assert!(changed(&before, &n(&t)).is_empty());
 }
 
 /// A long list ends with a number, and the button opens Glyphs at that master with all of them selected.
