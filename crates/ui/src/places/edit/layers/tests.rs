@@ -1502,6 +1502,43 @@ fn a_path_dragged_to_a_layer_to_draw_on_moves_there() {
 }
 
 #[test]
+fn ctrl_and_shift_on_path_rows_select_on_the_canvas() {
+    let mut t = with_a_version();
+    let picked = |t: &TestApp| {
+        let mut shapes: Vec<usize> = t.app.view.selected().selection.shapes.iter().copied().collect();
+        shapes.sort_unstable();
+        shapes
+    };
+    let with = |t: &mut TestApp, keys: Modifiers, name: &str| {
+        let at = row(t, name).center();
+        t.frames.hold(keys);
+        drop_at(t, at, at);
+        t.frames.hold(Modifiers::NONE);
+        t.frames(30);
+    };
+    choose(&mut t, "Path 1");
+    with(&mut t, Modifiers::SHIFT, "Path 2");
+    assert_eq!(picked(&t), [0, 1]);
+    with(&mut t, Modifiers::COMMAND, "Path 1");
+    assert_eq!(picked(&t), [1]);
+    with(&mut t, Modifiers::COMMAND, "Path 1");
+    assert_eq!(picked(&t), [0, 1]);
+    // The key takes all that is lit.
+    key(&mut t, "Delete", json!({}));
+    t.frames(6);
+    assert_eq!(layers(&t)[0].shapes.len(), 0);
+    chord(&mut t, "z");
+    t.frames(30);
+    // No row stays lit once the canvas selects something else.
+    choose(&mut t, "Path 1");
+    with(&mut t, Modifiers::COMMAND, "Path 2");
+    t.app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Shape(0)]));
+    t.frames(4);
+    tap(&mut t, "Delete Layer");
+    assert_eq!(layers(&t)[0].shapes.len(), 1);
+}
+
+#[test]
 fn with_alt_a_drag_copies() {
     let mut t = with_a_version();
     let done = steps(&t);

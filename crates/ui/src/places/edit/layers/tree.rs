@@ -554,7 +554,14 @@ impl Layers {
                     done.push((item.key.clone(), item.renames, turn));
                 }
                 if response.secondary_clicked() {
-                    if !self.rows.contains(&item.key) {
+                    if matches!(item.key, Key::Shape(..)) {
+                        // What is lit is picked. Another row is pressed first, so that the canvas selects it.
+                        if !lit.contains(&item.key) {
+                            done.push((item.key.clone(), item.renames, LayerTurn::Press(Default::default())));
+                        } else if self.rows.is_empty() {
+                            self.shapes = lit.clone();
+                        }
+                    } else if !self.rows.contains(&item.key) {
                         self.rows = vec![item.key.clone()];
                     }
                     used::picks(ui.ctx(), Thing::of(self.pressed()));
@@ -631,8 +638,8 @@ impl Layers {
     }
 
     /// The rows pressed last, else the shape: the canvas lights that one, once it shows its drawing.
-    fn pressed(&self) -> Vec<Key> {
-        if self.rows.is_empty() { self.shape.iter().cloned().collect() } else { self.rows.clone() }
+    pub(super) fn pressed(&self) -> Vec<Key> {
+        if self.rows.is_empty() { self.shapes.clone() } else { self.rows.clone() }
     }
 
     /// The rows one pressed in the panel, which the key Delete is for, while they are `lit`.
@@ -656,7 +663,7 @@ impl Layers {
         if !shapes.is_empty() {
             return shapes.into_iter().map(|s| Key::Shape(shown.clone(), s)).collect();
         }
-        if let Some(key) = &self.shape
+        if let Some(key) = self.shapes.first()
             && matches!(key, Key::Shape(on, _) if *on == shown)
             && super::act::is_locked(glyph, master, &shown, key)
         {
