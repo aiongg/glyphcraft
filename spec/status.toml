@@ -37,7 +37,7 @@
 "1.1.7" = { engine = "complete", window = "none", old_window = "complete" }
 "1.1.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: ⌘X, ⌘C and ⌘V work, also into another letter; another master and the drag with ⌥⇧ not tried" }
 "1.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Return and a double click work; dragging not tried" }
-"1.2.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Only between two curves; refused where a curve runs into a straight stem" }
+"1.2.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Larger: between a line and a curve, where the drawn nodes stay and the font gets a smoothed course" }
 "1.2.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: a node taken out with Alt and with Shift works; adding one in all masters not tried" }
 "1.2.4" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: ⌥⇧ click and TrueType curves not tried" }
 "1.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -72,7 +72,7 @@
 "2.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the box scales and turns, Rotate and Scale work; several letters and all masters not tried" }
 "2.2.2" = { engine = "complete", window = "partial", old_window = "complete" }
 "2.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first. Window: tried on one letter; Take Stems from the Drawing works" }
-"2.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Waits for the engine: the way that keeps the sidebearings, and a letter with too thin a part stays as it was and is named" }
+"2.3.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: not tried since the engine keeps the sidebearings and names a letter with too thin a part" }
 "2.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x. Window: Condense / Extend works for several letters in all masters" }
 "2.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "x-height in Font Info stays" }
