@@ -37,6 +37,7 @@ pub mod import_drawings;
 pub mod make_component;
 mod missing_anchors;
 pub mod overlay;
+pub mod part_list;
 pub mod preview;
 pub mod preview_compare;
 pub mod preview_line;
