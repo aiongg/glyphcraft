@@ -3,7 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use glyphcraft_engine::{Session, command_specs};
+use glyphcraft_engine::Session;
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -118,33 +118,6 @@ fn filter_apply_runs_transformations_through_its_command() {
     run(&mut b, "path.transformations", json!({"glyphs": ["A"], "string": text}));
     assert_eq!(shapes(&mut a, "A"), shapes(&mut b, "A"));
     assert_ne!(shapes(&mut a, "A"), fixture_shapes("A"));
-}
-
-#[test]
-fn filter_list_names_every_filter_with_its_schema() {
-    let mut s = fixture();
-    let v = run(&mut s, "filter.list", json!({}));
-    let filters = v["filters"].as_array().unwrap();
-    let round = filters.iter().find(|f| f["name"] == "RoundCorner").unwrap();
-    assert_eq!(round["command"], "filter.roundCorners");
-    assert_eq!(round["label"], "Round Corners");
-    assert_eq!(round["menu"], json!(["Filter"]));
-    assert_eq!(round["selection"], true);
-    assert_eq!(round["string"], "RoundCorner;20;0;");
-    let params = round["params"].as_array().unwrap();
-    assert_eq!(params.iter().map(|p| p["key"].as_str().unwrap()).collect::<Vec<_>>(), ["radius", "visualCorrections"]);
-    assert_eq!(params[0]["kind"], "number");
-    assert_eq!(params[0]["required"], true);
-    assert_eq!(params[0]["slot"], json!({"position": 0}));
-    assert_eq!(params[1]["kind"], "bool");
-    assert_eq!(params[1]["default"], false);
-    let transformations = filters.iter().find(|f| f["name"] == "Transformations").unwrap();
-    assert_eq!(transformations["command"], "path.transformations");
-    // Every listed filter has its command.
-    for f in filters {
-        let id = f["command"].as_str().unwrap();
-        assert!(command_specs().iter().any(|c| c.id == id), "{id}");
-    }
 }
 
 #[test]

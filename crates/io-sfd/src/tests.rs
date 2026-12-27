@@ -474,7 +474,7 @@ fn sfd_a_glyph_repeated_across_classes_of_one_table_keeps_its_first_class() {
 
 #[test]
 #[ignore = "long: runs with the full command sweep (docs/testing.md)"]
-fn sfd_class_kerning_that_expands_beyond_the_work_limit_is_refused() {
+fn sfd_class_kerning_that_expands_beyond_the_work_limit_is_refused_long() {
     // The first table groups every glyph; each later table lists them again in one class,
     // where they kern by name: 810,000 writes per table, below the pair limit.
     let n = 900;
