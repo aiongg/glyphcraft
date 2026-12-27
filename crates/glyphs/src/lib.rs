@@ -2,10 +2,12 @@
 #![forbid(unsafe_code)]
 
 mod drop;
+mod filing;
 mod foot;
 mod grid;
 mod keys;
 mod menu;
+mod other_filters;
 mod review;
 mod rows;
 mod shown;
@@ -15,7 +17,7 @@ mod table;
 use std::collections::BTreeSet;
 
 use egui::Rect;
-use glyphcraft_kit::controls::{ask_paste, words_in};
+use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::{Cx, Front, Look, Overview, Part, Ui, View, size};
 use glyphcraft_widgets::{Asked, acting};
 
@@ -207,9 +209,7 @@ impl Glyphs {
     fn rename_field(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
         let Some((old, new)) = &mut self.renaming else { return };
         let taken = new != old && cx.font().is_some_and(|font| font.glyph(new).is_some());
-        let field = egui::TextEdit::singleline(new).id(egui::Id::unique("glyph.rename")).font(egui::FontId::proportional(size::SMALL));
-        let field = field.background_color(Look::of(ui).pane).text_color(Look::of(ui).text);
-        let field = ui.put(rect.expand2(egui::vec2(0.0, 2.0)), field);
+        let ended = field_in_place(ui, rect.expand2(egui::vec2(0.0, 2.0)), "Name", new);
         if taken {
             let look = Look::of(ui);
             let under = rect.translate(egui::vec2(0.0, rect.height() + 3.0));
@@ -219,29 +219,20 @@ impl Glyphs {
             painter.rect_filled(at.expand(3.0), size::RADIUS, look.pane);
             painter.galley(at.min, galley, look.bad);
         }
-        let (enter, escape) = ui.input(|input| (input.key_pressed(egui::Key::Enter), input.key_pressed(egui::Key::Escape)));
-        if !(field.lost_focus() || enter || escape) {
-            if !field.has_focus() {
-                field.request_focus();
-            }
-            return;
-        }
-        if taken && enter {
-            field.request_focus();
-            return;
-        }
+        // Return on a name that is taken leaves the field open, to change it.
+        let Some(ended) = ended.filter(|ended| !(taken && *ended == Typed::Entered)) else { return };
         let (old, new) = (std::mem::take(old), new.trim().to_owned());
         self.renaming = None;
-        if escape || taken || new.is_empty() || new == old {
+        if ended == Typed::Left || taken || new.is_empty() || new == old {
             return;
         }
         cx.work(move |session, desk, stand| {
-            let answer = match session.execute("glyph.rename", &glyphcraft_kit::json!({ "glyph": old, "newName": new })) {
+            let answer = match session.execute("glyph.rename", &glyphcraft_kit::json!({ "glyph": old, "newName": new, "updateFeatureCode": true })) {
                 Ok(answer) => answer,
                 Err(e) => return Some(e.to_string()),
             };
             // A typed code such as `uni0041` becomes the usual name.
-            let name = answer.get("name").and_then(|name| name.as_str()).map_or(new, str::to_owned);
+            let name = answer.get("glyph").and_then(|name| name.as_str()).map_or(new, str::to_owned);
             if stand.picked.remove(&old) {
                 stand.picked.insert(name.clone());
             }

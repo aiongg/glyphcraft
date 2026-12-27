@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::attach::{Attachment, CapHint, SegmentHint};
+use glyphcraft_engine::model::attach::{Attachment, CapHint, SegmentHint, attachment};
 use glyphcraft_engine::model::corner::CornerHint;
 use glyphcraft_engine::model::*;
 use serde_json::{Value, json};
@@ -78,12 +78,12 @@ fn font() -> Font {
 
     let corners = CornerHint::new("_corner.one", 0, 0).to_hint();
     add(&mut font, "corner_host", [rect(300.0, 500.0), rect(400.0, 500.0)], &[], Some(corners));
-    let cap = Attachment::Cap(CapHint::new("_cap.flag", 0, 1)).to_hint();
+    let cap = Attachment::Cap(CapHint { place: 40.0, ..CapHint::new("_cap.flag", 0, 1) }).to_hint();
     add(&mut font, "cap_host", [rect(80.0, 700.0), rect(120.0, 700.0)], &[], Some(cap));
     let stroke = |w: f64| lines(false, &[(0.0, 0.0), (w, 0.0)]);
     let segment = Attachment::Segment(SegmentHint::new("_segment.wave", 0, 1)).to_hint();
     add(&mut font, "segment_host", [stroke(400.0), stroke(500.0)], &[], Some(segment));
-    let brush = Attachment::Brush(SegmentHint::new("_brush.arrow", 0, 1)).to_hint();
+    let brush = Attachment::Brush(SegmentHint { copies: Some(3), ..SegmentHint::new("_brush.arrow", 0, 1) }).to_hint();
     add(&mut font, "brush_host", [stroke(300.0), stroke(350.0)], &[], Some(brush));
 
     add_smart(&mut font);
@@ -165,6 +165,9 @@ fn an_export_holds_the_outlines_the_compile_draws() {
     for name in ["corner_host", "cap_host", "segment_host", "brush_host"] {
         assert_eq!(layer(name).info.hints.len(), 1, "{name}");
     }
+    let kept = |name: &str| attachment(&layer(name).info.hints[0]).unwrap().unwrap();
+    assert!(matches!(kept("cap_host"), Attachment::Cap(c) if c.place == 40.0), "{:?}", kept("cap_host"));
+    assert!(matches!(kept("brush_host"), Attachment::Brush(b) if b.copies == Some(3)), "{:?}", kept("brush_host"));
     for name in ["smart_host", "pin_host"] {
         assert!(matches!(layer(name).shapes[..], [Shape::Component(_)]), "{name}");
     }

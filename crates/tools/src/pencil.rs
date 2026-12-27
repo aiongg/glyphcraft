@@ -2,8 +2,7 @@
 //! § 5).
 //!
 //! The stroke's samples are fitted with cubic curves, within one screen point unless the options bar says smoother or closer
-//! ([`glyphcraft_geom::fit::fit_polyline`]), so the path follows the hand closely and has many
-//! nodes. A stroke that ends where it began, within the hit tolerance, gives a closed path. On
+//! ([`Drawn`]): sharp turns stay corners, and the extremes get nodes. A stroke that ends where it began, within the hit tolerance, gives a closed path. On
 //! release one `path.addPath` adds the path: one undo step.
 //!
 //! A stroke that begins on the end of an open path continues that path: the new piece is joined to it with

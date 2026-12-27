@@ -7,7 +7,7 @@
 //! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres | component scales, rotations and slants, interpolation timings |
 //! | component offsets | metrics keys, italic angles, smart-component values |
 //! | anchors, layer and master guides (their positions, thickness and markers) | guide angles and magnetism (screen points) |
-//! | hint positions and widths (`place`) | hint node references, the width that names a ghost hint's kind |
+//! | hint positions and widths (`place`), the place of a cap along the stem | hint node references, the width that names a ghost hint's kind |
 //! | annotation positions and widths | number values (`Font::numbers`) |
 //! | placed images (position and size) | image crops (in image pixels) |
 //! | advance widths, vertical widths and origins | percentages and ratios |
@@ -44,6 +44,7 @@ use std::cell::{Cell, OnceCell};
 use std::sync::Arc;
 
 use glyphcraft_geom::{Affine, grid_step, round_to_grid};
+use glyphcraft_model::attach::map_cap_place;
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::{
     Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, Params, RawShape, ShapeAttrs, Transform, UserData, cid,
@@ -756,7 +757,9 @@ impl Change for Scaling<'_> {
 
     fn hint(&mut self, at: PartAt, hint: &mut Hint) -> Result<bool, ScaleError> {
         let what = self.what(at.side);
-        hint_place::map(hint, Affine::scale(self.scaler.factor), |v| self.scaler.within(round_to_grid(v, self.scaler.grid), what))
+        let factor = self.scaler.factor;
+        map_cap_place(hint, |v| self.scaler.within(round_to_grid(v * factor, self.scaler.grid), what))?;
+        hint_place::map(hint, Affine::scale(factor), |v| self.scaler.within(round_to_grid(v, self.scaler.grid), what))
     }
 
     fn annotation(&mut self, at: PartAt, note: NoteMut<'_>) -> Result<(), ScaleError> {
@@ -958,7 +961,8 @@ mod tests {
         let mut place = glyphcraft_plist::Dict::new();
         place.insert("place", Value::String(Str::new("{10, 21}")));
         let hint = Hint::new(glyphcraft_model::Family::Glyphs, Value::Dict(place));
-        font.glyph_mut("A").unwrap().layer_mut("m01").unwrap().info.hints.push(hint);
+        let cap = glyphcraft_model::attach::CapHint { place: 15.0, ..glyphcraft_model::attach::CapHint::new("_cap.a", 0, 0) };
+        font.glyph_mut("A").unwrap().layer_mut("m01").unwrap().info.hints.extend([hint, cap.to_hint()]);
         let big = scale_font(&font, 2000).unwrap();
         assert_eq!(big.info.params.get("typoAscender"), Some(&Value::Number(Number::int(200))));
         assert_eq!(big.info.params.get("Scale to UPM"), Some(&Value::Number(Number::int(2048))));
@@ -970,6 +974,8 @@ mod tests {
         assert_eq!(text("capHeight"), Some("tall"));
         let h = &big.glyph("A").unwrap().layer("m01").unwrap().info.hints[0];
         assert_eq!(h.value.as_dict().unwrap().get("place").and_then(Value::as_str), Some("{20, 42}"));
+        let cap = &big.glyph("A").unwrap().layer("m01").unwrap().info.hints[1];
+        assert_eq!(glyphcraft_model::attach::cap_hint(cap).unwrap().unwrap().place, 30.0);
     }
 
     #[test]

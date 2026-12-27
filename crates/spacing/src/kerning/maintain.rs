@@ -30,7 +30,7 @@ pub enum MaintainError {
     SameName,
     #[error("no glyph and no pair uses the {side} group `{name}`")]
     NoGroup { side: &'static str, name: String },
-    #[error("the {side} group `{name}` exists already; renaming onto it would merge two groups")]
+    #[error("the {side} group `{name}` exists already; `merge` makes one group of the two")]
     GroupExists { side: &'static str, name: String },
     #[error("master `{master}` has no pair {first} {second}")]
     NoPair { master: String, first: String, second: String },

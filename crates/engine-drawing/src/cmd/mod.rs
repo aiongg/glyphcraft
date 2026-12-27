@@ -21,6 +21,7 @@ pub mod drawn_shape;
 pub mod filter;
 pub mod find_outline;
 pub mod fit_curve;
+pub mod freehand;
 pub mod geometry_helpers;
 pub mod make_shape;
 pub mod mirror_attached;
