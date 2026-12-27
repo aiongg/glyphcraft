@@ -126,14 +126,22 @@ fn places(font: &Font, axis: usize) -> Vec<f64> {
     places
 }
 
-/// `count` places at the same distance from each other, from the first of `places` to the last.
+/// Whether an axis goes from one whole number to another.
+fn whole(places: impl IntoIterator<Item = f64>) -> bool {
+    places.into_iter().all(|place| (place - place.round()).abs() < 1e-6)
+}
+
+/// `count` places at the same distance from each other, from the first of `places` to the last; whole numbers when both ends are.
 fn spaced(places: &[f64], count: usize) -> Vec<f64> {
     let (Some(first), Some(last)) = (places.first().copied(), places.last().copied()) else { return vec![0.0] };
     if count < 2 || first == last {
         return vec![first];
     }
     let step = (last - first) / (count.saturating_sub(1)) as f64;
-    (0..count).map(|at| ((first + step * at as f64) * 1000.0).round() / 1000.0).collect()
+    let fine = if whole([first, last]) { 1.0 } else { 1000.0 };
+    let mut steps: Vec<f64> = (0..count).map(|at| ((first + step * at as f64) * fine).round() / fine).collect();
+    steps.dedup();
+    steps
 }
 
 /// The name, weight class and width class of a place: from the numbers users see.
@@ -141,7 +149,11 @@ fn called(font: &Font, place: &[f64]) -> (String, u16, usize) {
     let (mut weight, mut width) = (400u16, 5usize);
     let (mut first, mut middle, mut last, mut rest) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for ((at, axis), design) in font.axes.iter().enumerate().zip(place) {
-        let seen = axes::mapping(font, at).to_user(*design);
+        let mapping = axes::mapping(font, at);
+        let seen = mapping.to_user(*design);
+        let masters = places(font, at);
+        let ends = masters.first().into_iter().chain(masters.last()).map(|end| mapping.to_user(*end));
+        let number = if whole(ends) { seen.round() } else { (seen * 10.0).round() / 10.0 };
         match axis.tag.as_str() {
             "wght" => {
                 weight = seen.round().clamp(1.0, 1000.0) as u16;
@@ -155,9 +167,9 @@ fn called(font: &Font, place: &[f64]) -> (String, u16, usize) {
                     middle.push((*name).to_owned());
                 }
             }
-            "opsz" => first.push(format!("{}pt", (seen * 10.0).round() / 10.0)),
+            "opsz" => first.push(format!("{number}pt")),
             "ital" | "slnt" => rest.extend((seen != 0.0).then(|| "Italic".to_owned())),
-            _ => middle.push(format!("{} {}", axis.name, (seen * 10.0).round() / 10.0)),
+            _ => middle.push(format!("{} {number}", axis.name)),
         }
     }
     if last.is_empty() && middle.is_empty() && rest.is_empty() {
