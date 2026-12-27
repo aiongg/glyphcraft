@@ -58,7 +58,7 @@ impl<'a> Target<'a> {
         match self {
             Target::Glyphs { glyphs, master } => json!({"glyphs": glyphs, "layer": master}),
             Target::Letter { glyph, master, chosen, .. } => {
-                let mut params = json!({"glyph": glyph, "layer": master});
+                let mut params = json!({"glyph": glyph, "layer": master, "side": side(cx)});
                 if *chosen && let Some((tab, map)) = cx.tab().zip(params.as_object_mut()) {
                     let selection = &tab.selection;
                     let mut put = |key: &str, empty: bool, list: Value| {
@@ -76,6 +76,11 @@ impl<'a> Target<'a> {
             }
         }
     }
+}
+
+/// Which drawing of the layer is being worked on.
+pub fn side(cx: &Cx<'_>) -> &'static str {
+    if cx.in_background() { "background" } else { "foreground" }
 }
 
 /// `params` with the members of `more`.

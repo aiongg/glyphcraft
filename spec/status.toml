@@ -93,7 +93,7 @@
 "5.1.5" = { engine = "partial", window = "partial", old_window = "partial", missing = "Capitals that already have the accent keep it until rebuilt" }
 "5.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "The i keeps its dot; accents are exported 600 wide; no message about missing anchors" }
 "5.1.7" = { engine = "complete", window = "none", old_window = "mostly" }
-"5.2.1" = { engine = "complete", window = "partial", old_window = "complete", missing = "Window: only Paste Special › As Components works" }
+"5.2.1" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Add Component not tried in the last build" }
 "5.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: from the right-click menu not tried" }
 "5.2.3" = { engine = "complete", window = "none", old_window = "partial" }
 "5.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
@@ -181,7 +181,7 @@
 "9.2.9" = { engine = "mostly", window = "none", old_window = "none" }
 
 "10.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"10.1.2" = { engine = "partial", window = "partial", old_window = "partial", missing = "No search by reading; no plain words such as small a" }
+"10.1.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: no search by a Chinese or Japanese reading" }
 "10.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Missing parts are not added, so Ccaron stays empty" }
 "10.1.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Counts are wrong for empty glyphs" }
@@ -206,31 +206,31 @@
 "11.1" = { engine = "partial", window = "mostly", old_window = "mostly", missing = "Larger: what is typed, cut and pasted in a line has no Undo" }
 "11.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: no Home and End" }
 "11.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Replaces the whole text, without Undo" }
-"11.4" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Writing at the cursor with the Text tool was not tried" }
+"11.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Writing at the cursor with the Text tool was not tried" }
 "11.5" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: tried with one placeholder; /Placeholder in a list of texts not built" }
 "11.6" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: Space not tried; the strip shows color letters without their colors" }
 "11.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edit text shows unjoined forms by command; no automatic direction there" }
 "11.8" = { engine = "partial", window = "none", old_window = "none", missing = "Vertical export and column order open" }
 "11.9" = { engine = "partial", window = "partial", old_window = "none", missing = "A tab holds one text: no name, no several lines. Window: not kept in the font" }
 
-"12.1.1" = { engine = "partial", window = "mostly", old_window = "mostly", missing = "Commands only show and hide panels, they don't place them. Window: tried only on Linux with X11" }
-"12.1.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: Numbers at Letter doesn't put the bar under the open letter" }
-"12.1.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "No other key for keyboards without a backslash" }
-"12.1.4" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Tried only on Linux with X11" }
+"12.1.1" = { engine = "partial", window = "complete", old_window = "mostly", missing = "Commands only show and hide panels, they don't place them" }
+"12.1.2" = { engine = "mostly", window = "complete", old_window = "mostly" }
+"12.1.3" = { engine = "complete", window = "complete", old_window = "complete" }
+"12.1.4" = { engine = "partial", window = "complete", old_window = "partial" }
 "12.1.5" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: wheel, pinch and the Zoom tool not tried" }
-"12.1.6" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Tried only on Linux with X11; a window saved on a screen that is gone not tried; fonts of one collection share their tabs" }
-"12.1.7" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: History goes back to a step and marks the saved one; no earlier versions" }
+"12.1.6" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Fonts of one collection share their tabs" }
+"12.1.7" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Waits for the engine: in a letter the list shows the steps of the whole font, those of other letters pale" }
 "12.1.8" = { engine = "none", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
 "12.2.1" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: no DesignCraft key set" }
 "12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "12.2.3" = { engine = "partial", window = "none", old_window = "none", missing = "No translation comes with the app" }
-"12.2.4" = { engine = "partial", window = "none", old_window = "partial", missing = "No colors for fill and grid" }
+"12.2.4" = { engine = "partial", window = "none", old_window = "partial", missing = "Larger: Settings has no fields for the colors and sizes yet; the window follows them" }
 "12.2.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No handbook in the app" }
 "12.2.6" = { engine = "none", window = "partial", old_window = "none", missing = "Only by the row, not by itself; no test versions; opens the download page. Not tried with a newer version, as there is none yet" }
-"12.2.7" = { engine = "partial", window = "partial", old_window = "none", missing = "The report is shown and can be copied; nothing is sent, and there is no field for name and email" }
+"12.2.7" = { engine = "partial", window = "mostly", old_window = "none", missing = "Copy Report and Open Issue Page not tried" }
 "12.2.8" = { engine = "complete", window = "none", old_window = "mostly" }
 "12.2.9" = { engine = "n/a", window = "none", old_window = "none" }
-"12.2.10" = { engine = "none", window = "none" }
+"12.2.10" = { engine = "none", window = "none", missing = "Larger: Settings has no fields for the three yet; the window follows them" }
 
 "13.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: no check of the family name online" }
 "13.1.2" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: colored marks beside the spot; the sentence under the pointer and the click not tried; an open end the Pen just made is marked too" }
@@ -246,10 +246,10 @@
 
 "14.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "New fonts have no figures or punctuation" }
 "14.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
-"14.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly" }
-"14.1.4" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Window: tried with one kept version, on Linux" }
-"14.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Very large font: no copy was written, and saving ran out of memory" }
-"14.1.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: tried only on Linux" }
+"14.1.3" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Saving a very large font runs out of memory" }
+"14.1.4" = { engine = "mostly", window = "complete", old_window = "partial" }
+"14.1.5" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Very large font: no copy was written, and saving ran out of memory" }
+"14.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.7" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise. Window: tried with one SVG file at a time, without the real file window" }
 "14.1.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: import tried with one file of metrics; a text file, only the selected letters and the export not tried" }
 "14.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A missing space glyph is not added; no button that shows the files" }
@@ -295,14 +295,14 @@
 "18.2" = { window = "mostly", missing = "Sidebar: Components and the app's own filters; review ring; dialogs it opens" }
 
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
-"19.1.2" = { window = "mostly", missing = "Tried only on Linux" }
-"19.1.3" = { window = "mostly", missing = "No component, background or older version in the path" }
+"19.1.2" = { window = "complete" }
+"19.1.3" = { window = "mostly", missing = "Larger: a component and an older version don't open in place" }
 "19.1.4" = { window = "partial", missing = "The keys held while drawing not tried, except ⇧ with the Pen" }
 "19.1.5" = { window = "mostly", missing = "Several of its panels aren't built" }
 "19.1.6" = { window = "mostly", missing = "Never seen in a narrow window with the strip open" }
 "19.1.7" = { window = "complete" }
 "19.1.8" = { window = "mostly", missing = "No palette for color letters; from right to left, letters that the masters can't make and typing beside it not tried" }
-"19.1.9" = { window = "none" }
+"19.1.9" = { window = "mostly", missing = "Larger: when a glyph is used comes from its name, not from the features of the font" }
 "19.2.1" = { window = "complete" }
 "19.2.2" = { window = "mostly", missing = "After Undo of Subtract the selection is that of the result" }
 "19.2.3" = { window = "partial", missing = "Serifs; context kerning; the numbers under the letter; components and anchors not tried; the fields of a guide and a note are there, changing them not tried" }
@@ -318,7 +318,7 @@
 "20.1.5" = { window = "mostly", missing = "Scale Kerning… is gray; no context in the rows" }
 "20.1.6" = { window = "mostly", missing = "Shapes can't be hidden" }
 "20.1.7" = { window = "complete" }
-"20.1.8" = { window = "mostly", missing = "No choice of palette for color letters" }
+"20.1.8" = { window = "complete" }
 "20.1.9" = { window = "mostly", missing = "A clicked center needs the Rotate or Scale tool" }
 "20.2.1" = { window = "mostly", missing = "Similar glyphs are looked for only when Find is pressed" }
 "20.2.2" = { window = "complete" }
@@ -397,6 +397,8 @@
 "23.2.11" = { window = "mostly", missing = "Background, Left, Right, Links and Kerning Groups not tried" }
 "23.2.12" = { window = "complete" }
 "23.2.13" = { window = "mostly", missing = "No rule for To Review and Reviewed: the engine has no such marks (10.2.8)" }
+"23.2.14" = { window = "complete" }
+"23.2.15" = { window = "mostly", missing = "Not tried in the last build" }
 "23.3.1" = { window = "none" }
 "23.3.2" = { window = "mostly", missing = "Waits for the engine: a locked letter that is built from a selected one stops the whole change" }
 "23.3.3" = { window = "mostly", missing = "Waits for the engine: without a selection fraction bars are spaced like figures and lose their negative sides" }
@@ -430,7 +432,7 @@
 "23.6.1" = { window = "mostly", missing = "Larger: a sentence says what changes; there is no picture" }
 "23.6.2" = { window = "complete" }
 "23.7.1" = { window = "mostly", missing = "All copies get one answer" }
-"23.7.2" = { window = "partial", missing = "Copy Report instead of Send Report: where a report goes is not decided. Copying not tried" }
+"23.7.2" = { window = "mostly", missing = "Copy Report and Open Issue Page not tried" }
 "23.7.3" = { window = "partial", missing = "Tried only without a newer version" }
 "23.7.4" = { window = "mostly", missing = "Tried only on Linux with X11" }
 "23.7.5" = { window = "mostly", missing = "Tried only on Linux with X11" }
@@ -443,15 +445,15 @@
 "23.8.4" = { window = "none" }
 
 "24.1" = { window = "mostly", missing = "A font without letters shows a page icon; not tried on a Mac" }
-"24.2" = { window = "mostly", missing = "Tried only on Linux" }
+"24.2" = { window = "complete" }
 "24.3" = { window = "mostly" }
-"24.4" = { window = "mostly", missing = "The drawing tools aren't gray" }
-"24.5" = { window = "mostly", missing = "Transform on the whole letter not tried" }
+"24.4" = { window = "complete" }
+"24.5" = { window = "complete" }
 "24.6" = { window = "partial", missing = "Numbers of the group in a letter work; several glyphs or masters not tried" }
 "24.7" = { window = "partial", missing = "Red bar and one sentence over the letter; nothing in the preview strip" }
 "24.8" = { window = "none" }
 "24.9" = { window = "mostly", missing = "The settings count, but the Settings window isn't built; light or dark by the setting not tried" }
 "24.10" = { window = "mostly", missing = "Never tried with many masters or tabs" }
-"24.11" = { window = "mostly", missing = "No other key for keyboards without a backslash" }
+"24.11" = { window = "complete" }
 "24.12" = { window = "none" }
 "24.13" = { window = "partial", missing = "Never tried on Windows" }
