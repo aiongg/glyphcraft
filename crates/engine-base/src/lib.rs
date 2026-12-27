@@ -319,6 +319,7 @@ fn push_numbered(
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
         doc.history.undo.drain(..extra);
+        doc.history.dropped = doc.history.dropped.saturating_add(extra);
     }
     doc.history.redo.clear();
     let (undo, redo) = doc.history.trim_to(budget);
@@ -414,6 +415,8 @@ pub struct HistoryEntry {
 pub struct History {
     pub undo: Vec<HistoryEntry>,
     pub redo: Vec<HistoryEntry>,
+    /// How many of the oldest undo steps were given up, for their number or for memory.
+    pub dropped: usize,
 }
 
 impl History {
@@ -455,6 +458,7 @@ impl History {
             undo += 1;
         }
         self.undo.drain(..undo);
+        self.dropped = self.dropped.saturating_add(undo);
         (undo, redo)
     }
 }

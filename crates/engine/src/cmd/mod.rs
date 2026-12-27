@@ -89,6 +89,7 @@ use glyphcraft_engine_glyphs::cmd::glyph_info;
 use glyphcraft_engine_glyphs::cmd::glyph_menu;
 use glyphcraft_engine_glyphs::cmd::glyph_order;
 use glyphcraft_engine_glyphs::cmd::glyph_properties;
+use glyphcraft_engine_glyphs::cmd::glyph_find;
 use glyphcraft_engine_glyphs::cmd::glyph_search;
 use glyphcraft_engine_glyphs::cmd::glyph_set;
 pub use glyphcraft_engine_glyphs::cmd::glyph_sources;
@@ -445,6 +446,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     font_view::specs,
     font_view_rows::specs,
     new_document::specs,
+    glyph_find::specs,
     glyph_search::specs,
     glyph_data_file::specs,
     text::specs,

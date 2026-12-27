@@ -1,7 +1,8 @@
-//! 23.7.2 Report Crash: after Recover Work at the next start. The report is shown and can be copied; the app sends nothing.
+//! 23.7.2 Report Crash: after Recover Work at the next start. The report is shown and can be copied, and the page where a
+//! person writes about a fault can be opened. The app sends nothing, and the address of that page holds nothing of the report.
 
 use craft::ui::sections::{DialogRole, FooterButton};
-use egui::{Label, RichText, ScrollArea, Ui};
+use egui::{Label, OpenUrl, RichText, ScrollArea, Ui};
 use glyphcraft_kit::engine::crash::Report;
 use glyphcraft_kit::{Look, gap, size};
 
@@ -11,6 +12,8 @@ use crate::asking::{Given, dialog, paragraph};
 /// The most of a report that is shown and copied, in characters.
 const MOST: usize = 3000;
 const HIGH: f32 = 220.0;
+/// The empty page for a new issue of the project.
+const ISSUE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new");
 
 /// The report as it is shown and copied. The name of the person's own folder is left out of it.
 fn words(report: &Report) -> String {
@@ -34,7 +37,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         return;
     };
     let text = words(&report);
-    let buttons = vec![FooterButton::new("Delete Report", DialogRole::Other), FooterButton::new("Copy Report", DialogRole::Other)];
+    let buttons = ["Delete Report", "Copy Report", "Open Issue Page"].map(|label| FooterButton::new(label, DialogRole::Other)).to_vec();
     let given = dialog(ui, "Report Crash", buttons, |ui| {
         paragraph(ui, "The app crashed the last time. This is the report:");
         ui.add_space(gap::S);
@@ -42,14 +45,20 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             ui.add(Label::new(RichText::new(&text).monospace().size(size::SMALL).color(Look::of(ui).quiet)).wrap());
         });
         ui.add_space(gap::S);
-        paragraph(ui, "The app sends nothing. The report stays on this computer until you delete it.");
+        paragraph(ui, "The app sends nothing. To tell us, copy the report and paste it into a new issue on GitHub.");
+        ui.add_space(gap::S);
+        paragraph(ui, "Issues are public, and the report can contain the name of a file or font.");
     });
     let discard = match given {
         Given::Nothing => return,
         Given::Closed => false,
         Given::Button(0) => true,
-        Given::Button(_) => {
+        Given::Button(1) => {
             app.ctx.copy_text(text);
+            return;
+        }
+        Given::Button(_) => {
+            app.ctx.open_url(OpenUrl::new_tab(ISSUE));
             return;
         }
     };

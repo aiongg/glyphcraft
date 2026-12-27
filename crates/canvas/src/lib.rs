@@ -161,6 +161,8 @@ struct Canvas {
     guides: Vec<glyphcraft_widgets::Asked>,
     /// Where the text cursor stood in the last frame, to follow it when it moves.
     caret: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Caret)>,
+    /// The open letter of the last frame.
+    open: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Place)>,
     /// The lines of the last frame.
     before: std::sync::Weak<Plan>,
     /// The pass whose keys and clicks were taken: the dock may draw the page several times in one.
@@ -256,6 +258,18 @@ impl Part for Canvas {
                 camera = camera::at_start(camera, x);
             }
         }
+        // A letter that was put into the line, not clicked in it, can stand outside the window.
+        let open = tab.open_place().map(|place| (tab.id, place));
+        let other_lines = self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan));
+        if caret.is_none()
+            && open != self.open
+            && other_lines
+            && self.open.is_some_and(|(id, _)| id == tab.id)
+            && let Some((row, letter)) = open.and_then(|(_, place)| plan.letter(place))
+        {
+            camera = camera::showing(camera, (letter.left(), row.top, letter.left() + letter.advance, row.bottom));
+        }
+        self.open = open;
         self.before = std::sync::Arc::downgrade(&plan);
         self.caret = caret;
         let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
@@ -312,6 +326,9 @@ impl Part for Canvas {
         glyphcraft_kit::theme::as_window(ui, foot, |ui| {
             foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features, &mut self.strip.styled)
         });
+        if let Some((row, letter)) = tab.open_place().filter(|_| tab.view() == View::Letter).and_then(|place| plan.letter(place)) {
+            glyphcraft_kit::cx::set_letter_foot(ui, page.screen(letter.x + letter.advance / 2.0, row.bottom));
+        }
         let before = tab.camera;
         if before != Some(camera) {
             // What a click did to the camera in this frame counts more.
