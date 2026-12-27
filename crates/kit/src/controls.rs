@@ -43,6 +43,11 @@ pub fn button(ui: &mut Ui, label: &str) -> bool {
     Button::new(label.to_owned()).show(ui).clicked()
 }
 
+/// A button that is gray while it can't be used. `true` when it was pressed.
+pub fn button_if(ui: &mut Ui, label: &str, enabled: bool) -> bool {
+    Button::new(label.to_owned()).enabled(enabled).show(ui).clicked()
+}
+
 /// A button that is only an icon; `tip` names it.
 pub fn icon_button(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> bool {
     icon_control(ui, icon, tip, enabled).clicked()
@@ -96,19 +101,28 @@ pub enum Slide {
     Set(f64),
 }
 
-/// A slider with its number; `label` stands above it.
+/// A slider with its number; `label` stands above it. While it is dragged it keeps its own value: `value`, read from the
+/// font, lags a frame behind the drag, and the slider would take that for a change from elsewhere and give the drag up.
 pub fn slider(ui: &mut Ui, label: &str, value: f64, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
-    let field = SliderField::new(label.to_owned(), Bind::given(value), range).enabled(enabled).id_salt(label.to_owned());
+    let id = ui.scope_id().with((label, "dragged"));
+    let dragged = ui.data(|data| data.get_temp::<f64>(id));
+    let field = SliderField::new(label.to_owned(), Bind::given(dragged.unwrap_or(value)), range).enabled(enabled).id_salt(label.to_owned());
     let mut asks = Vec::new();
     for event in field.show(ui).edit.events.iter() {
         match event {
             EditEvent::Begin { .. } => asks.push(Slide::Begin),
-            EditEvent::Update { value, .. } => asks.push(Slide::To(*value)),
+            EditEvent::Update { value, .. } => {
+                ui.data_mut(|data| data.insert_temp(id, *value));
+                asks.push(Slide::To(*value));
+            }
             EditEvent::Commit { after, .. } => asks.extend([Slide::To(*after), Slide::End]),
             EditEvent::Cancel { .. } => asks.push(Slide::Cancel),
             EditEvent::Set { after, .. } => asks.push(Slide::Set(*after)),
             _ => {}
         }
+    }
+    if !ui.input(|input| input.pointer.any_down()) {
+        ui.data_mut(|data| data.remove_temp::<f64>(id));
     }
     asks
 }
@@ -133,6 +147,38 @@ pub fn search(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f
 
 pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {
     Checkbox::new(Bind::given(on)).label(label.to_owned()).id_salt(label.to_owned()).show(ui).events.committed().copied()
+}
+
+/// A field that stands in the place of a name while it is changed, with the focus in it. `Some(true)` once what was typed
+/// is entered (Return, or a click elsewhere), `Some(false)` when Esc gave it up.
+pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> {
+    // craft draws a section once only to measure it, with everything disabled; a field drawn there gives up the focus.
+    if !ui.is_enabled() {
+        return None;
+    }
+    let escape = !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() || ui.input(|input| input.key_pressed(egui::Key::Escape));
+    let look = Look::of(ui);
+    let field = egui::TextEdit::singleline(name)
+        .id(ui.scope_id().with("rename"))
+        .font(FontId::proportional(size::WORDS))
+        .text_color(look.text)
+        .background_color(look.paper);
+    let field = ui
+        .scope(|ui| {
+            ui.visuals_mut().selection.bg_fill = look.soft;
+            ui.put(rect, field)
+        })
+        .inner;
+    if escape {
+        return Some(false);
+    }
+    if field.lost_focus() {
+        return Some(true);
+    }
+    if !field.has_focus() {
+        field.request_focus();
+    }
+    None
 }
 
 /// A menu of choices; gives the place of the one picked.

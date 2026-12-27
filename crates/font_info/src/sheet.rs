@@ -43,6 +43,11 @@ impl Hand {
         });
     }
 
+    /// Says why something that was entered can't be used.
+    pub fn say(&self, words: &str) {
+        words.clone_into(&mut self.0.borrow_mut());
+    }
+
     pub fn said(&self) -> String {
         self.0.borrow().clone()
     }
@@ -192,7 +197,7 @@ impl Sheet {
         self.focus = Some((key.to_owned(), Cursor::default()));
     }
 
-    fn edit(&self, cx: &Cx<'_>, hand: &Hand, about: &Value, row: Row<'_>, edit: &Value) {
+    pub fn edit(&self, cx: &Cx<'_>, hand: &Hand, about: &Value, row: Row<'_>, edit: &Value) {
         let of = json!({"kind": if row.is_field() { "field" } else { "param" }, "key": row.key(), "occurrence": row.occurrence()});
         hand.run(cx, "font.info.editRow", with(about, &[("row", of), ("edit", edit.clone())]));
     }
