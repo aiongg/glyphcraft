@@ -70,6 +70,7 @@ pub use glyphcraft_engine_features::cmd::features_io;
 use glyphcraft_engine_features::cmd::features_rules;
 use glyphcraft_engine_features::cmd::features_rules_edit;
 pub use glyphcraft_engine_features::cmd::features_targets;
+pub use glyphcraft_engine_features::cmd::kern_from_code;
 use glyphcraft_engine_glyphs::cmd::edit_view_input;
 use glyphcraft_engine_glyphs::cmd::edit_view_text;
 use glyphcraft_engine_spacing::cmd::edit_view_layout;
@@ -89,6 +90,7 @@ use glyphcraft_engine_glyphs::cmd::glyph_info;
 use glyphcraft_engine_glyphs::cmd::glyph_menu;
 use glyphcraft_engine_glyphs::cmd::glyph_order;
 use glyphcraft_engine_glyphs::cmd::glyph_properties;
+use glyphcraft_engine_glyphs::cmd::glyph_find;
 use glyphcraft_engine_glyphs::cmd::glyph_search;
 use glyphcraft_engine_glyphs::cmd::glyph_set;
 pub use glyphcraft_engine_glyphs::cmd::glyph_sources;
@@ -445,6 +447,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     font_view::specs,
     font_view_rows::specs,
     new_document::specs,
+    glyph_find::specs,
     glyph_search::specs,
     glyph_data_file::specs,
     text::specs,
@@ -489,6 +492,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     anchor_context::specs,
     anchor::specs,
     features_io::specs,
+    kern_from_code::specs,
     features_rules::specs,
     features_rules_edit::specs,
     features_dots::specs,

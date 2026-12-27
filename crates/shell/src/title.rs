@@ -7,6 +7,7 @@ use craft::ui::menu::Menu;
 use craft::ui::shell::{Title, TitleBar};
 use egui::{Align, FontId, Id, Layout, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, words_in};
+use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Look, gap, icons, size};
 
 use crate::app::App;
@@ -34,7 +35,7 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
             |ui, _| {
                 from = ui.max_rect().left();
                 if !cfg!(target_os = "macos") {
-                    from = MenuBarUi::new(&menu).show(ui).titles.right();
+                    from = timed("title: the menus", || MenuBarUi::new(&menu).show(ui)).titles.right();
                 }
             },
             |ui, body| {
@@ -49,7 +50,7 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
                     if icon_button(ui, "info", "Font Info", true) {
                         cx.open("22.1");
                     }
-                    workspace_menu(ui, &workspace, &rows);
+                    timed("title: the workspace", || workspace_menu(ui, &workspace, &rows));
                 });
             },
         );

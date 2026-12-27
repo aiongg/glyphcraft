@@ -98,7 +98,7 @@ impl Asking {
             "losses" => {
                 paragraph(ui, &format!("This format can’t keep everything in “{name}”:"));
                 for loss in list(&self.question, "losses") {
-                    paragraph(ui, &format!("•  {}", text(loss, "what")));
+                    paragraph(ui, &format!("•  {}", lost(loss)));
                 }
                 if self.question.get("smartComponents").and_then(Value::as_u64).unwrap_or(0) > 0
                     && let Some(on) = controls::check(ui, SHAPES, self.shapes)
@@ -122,6 +122,27 @@ impl Asking {
                 }
             }
         }
+    }
+}
+
+/// One line of what a format can't keep, in the words of the window, with the first letters it is about.
+fn lost(loss: &Value) -> String {
+    const FEW: usize = 3;
+    let what = text(loss, "what");
+    let words = if let Some(kept) = what.strip_suffix(", kept in the glyph lib, which other UFO tools ignore") {
+        format!("{kept}, which other apps don’t read in a UFO")
+    } else if what.starts_with("keys read from that format") {
+        "data of another app, which this format has no place for".to_owned()
+    } else {
+        what.to_owned()
+    };
+    let glyphs: Vec<&str> = list(loss, "glyphs").iter().filter_map(Value::as_str).collect();
+    let all = loss.get("glyphCount").and_then(Value::as_u64).map_or(glyphs.len(), |count| usize::try_from(count).unwrap_or(usize::MAX));
+    let named = glyphs.iter().take(FEW).copied().collect::<Vec<_>>().join(", ");
+    match all.saturating_sub(FEW) {
+        _ if glyphs.is_empty() => words,
+        0 => format!("{words}: {named}"),
+        more => format!("{words}: {named} and {more} more"),
     }
 }
 

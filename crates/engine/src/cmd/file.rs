@@ -97,7 +97,8 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     match p.opt_str("glyphs")? {
         None | Some("letters") => {}
         Some("none") => {
-            let letters: Vec<String> = font.glyphs.iter().map(|glyph| glyph.name.clone()).filter(|name| name != ".notdef" && name != "space").collect();
+            let letters: Vec<String> =
+                font.glyphs.iter().map(|glyph| glyph.name.clone()).filter(|name| name != ".notdef" && name != "space").collect();
             for name in letters {
                 font.remove_glyph(&name)?;
             }
@@ -105,6 +106,7 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => return Err(p.bad("`glyphs` is letters or none")),
     }
     both_spaces(&mut font)?;
+    glyphcraft_engine_masters::cmd::font_fields::created_now(s, &mut font);
     s.add_document(font, None)?;
     let doc = s.doc()?;
     Ok(json!({ "title": doc.title, "glyphs": doc.font.glyphs.len() }))

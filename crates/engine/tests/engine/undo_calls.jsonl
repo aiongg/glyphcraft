@@ -523,6 +523,7 @@
 {"run":["kerning.setPairs",{"add":-1,"query":{"kind":"group","side":"left"}}],"on":"kern"}
 {"run":["kerning.setRightGroup",{"glyphs":["T"],"group":"T"}]}
 {"run":["kerning.setTopGroup",{"glyphs":["a"],"group":"top.a"}]}
+{"run":["kerning.takeFromCode",{}],"after":[["font.features.addFeature",{"tag":"kern","code":"pos A V -10;"}]]}
 {"run":["kerning.verticalFromHorizontal",{}],"after":[["kerning.setPair",{"direction":"vertical","left":"X","right":"Y","value":10}]]}
 {"run":["layer.convertToColor",{"add":true,"glyph":"E","layer":"m01"}]}
 {"run":["layer.convertToColorPalette",{"add":true,"glyph":"E","layer":"m01"}],"on":"image","after":[["colorPalette.addPalette",{}],["colorPalette.addColor",{"color":"#ff0000"}]]}
