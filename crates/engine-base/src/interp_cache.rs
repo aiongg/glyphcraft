@@ -219,9 +219,9 @@ impl InterpCache {
 
     /// The compatibility of `glyph`.
     ///
-    /// A glyph whose sources cannot be read (two at one location, for one) cannot interpolate:
+    /// A glyph whose sources cannot be read (two of its own layers at one location, for one) cannot interpolate:
     /// it is incompatible, with no mismatch to show, as `interpolation.checkCompatibility`
-    /// reports it. An unknown glyph and a font without a usable designspace are errors.
+    /// reports it. Masters that sit at one location are no fault of the glyph: its drawings are compared. An unknown glyph and a font without a usable designspace are errors.
     pub fn compat(&mut self, font: &Arc<Font>, revision: u64, glyph: &str) -> Result<Arc<Compat>, InterpError> {
         self.sync(font, revision);
         if let Some(c) = self.compat.get(glyph) {
@@ -239,7 +239,8 @@ impl InterpCache {
                     self.sources.insert(glyph.to_string(), Arc::clone(&s));
                     Some(s)
                 }
-                Err(_) => None,
+                // Not kept: nothing can be interpolated from masters that sit at one location.
+                Err(_) => GlyphSources::to_compare(font, &ds, glyph).ok().map(Arc::new),
             },
         };
         let result = match sources {
@@ -350,7 +351,7 @@ impl InterpCache {
             line.push_str(&format!("; and {more} more"));
         }
         if c.first_mismatch.is_empty() {
-            let unread = self.designspace_of(font).ok().and_then(|ds| GlyphSources::of(font, &ds, glyph).err());
+            let unread = self.designspace_of(font).ok().and_then(|ds| GlyphSources::to_compare(font, &ds, glyph).err());
             line = unread.map_or_else(|| "one of its layers cannot be read".to_string(), |e| e.to_string());
         }
         let line: Arc<str> = line.into();
