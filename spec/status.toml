@@ -188,7 +188,7 @@
 "10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
 "10.1.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Your own feature code changes only when asked, and the window doesn't ask" }
 "10.1.8" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't say where your own feature code still names the glyph" }
-"10.1.9" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Entering a free code was not tried" }
+"10.1.9" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Entering a free code was not tried" }
 "10.1.10" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.1.11" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
@@ -199,8 +199,8 @@
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
 "10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
 "10.2.8" = { engine = "none", window = "none", old_window = "none", missing = "No marks To Review and Reviewed; only color labels set by hand" }
-"10.3.1" = { engine = "partial", window = "none", old_window = "partial", missing = "Base glyphs of components stay behind; no Keep Existing; missing masters not named" }
-"10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed; one command ignores the glyph list" }
+"10.3.1" = { engine = "mostly", window = "none", old_window = "partial", missing = "No Keep Existing" }
+"10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
 "11.1" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Window: no selected text, no cut or copy; size of a line can’t be set" }
@@ -249,7 +249,7 @@
 "14.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "14.1.4" = { engine = "mostly", window = "partial", old_window = "partial", missing = "No versions are kept until you switch it on; the window has only Revert" }
 "14.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Very large font: no copy was written, and saving ran out of memory" }
-"14.1.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A moved or deleted file is made again at the old place without asking" }
+"14.1.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Save says that the file is gone instead of asking where to" }
 "14.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise" }
 "14.1.8" = { engine = "mostly", window = "none", old_window = "mostly" }
 "14.2.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A missing space glyph is not added; Autohint is off at the start" }
@@ -288,7 +288,7 @@
 "17.1.4" = { engine = "none", window = "none", old_window = "none", missing = "Python scripts do not run" }
 "17.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No extensions come with the app and there is no public list" }
 "17.2.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "After switching off, agents are told the app is not running" }
-"17.2.2" = { engine = "mostly", window = "n/a", old_window = "n/a", missing = "Saving to a .ttf name writes our own format without a warning" }
+"17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs need run with command ids, no command of their own" }
 
 "18.1" = { window = "partial", missing = "Group members, measurement line and accents of an anchor built, not tried; no picture, stem numbers, hints, gradient handles or stroke middle line" }
@@ -311,7 +311,7 @@
 "19.3.3" = { window = "partial", missing = "Tried: Select with nodes, handles, curves, frame, selection box, anchors and guides, each one step of Undo. Not tried: the keys held while dragging, the Pen" }
 "19.3.4" = { window = "partial", missing = "Wheel with Alt and the frame of the Zoom tool are built, not tried; no files dragged in, lines are not moved" }
 
-"20.1.1" = { window = "partial", missing = "The palettes work; the part for the selected shape only says to select one, until color layers can be opened" }
+"20.1.1" = { window = "partial", missing = "The palettes work. Fill, gradient, stroke color and opacity of the shapes selected in a color drawing are built, not tried" }
 "20.1.2" = { window = "mostly", missing = "Unequal handles can't be set one by one; no mark for the step a curve is on" }
 "20.1.3" = { window = "partial", missing = "Search, the menu of which glyphs and writing with the Text tool are built, not tried" }
 "20.1.4" = { window = "mostly", missing = "Steps of an agent aren't marked; in a letter all steps are listed, those of other letters pale, since there is one Undo for the whole font; taking a step back again was not tried" }
