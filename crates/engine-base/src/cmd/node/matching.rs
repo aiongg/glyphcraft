@@ -104,6 +104,7 @@ const MOVES: &[&str] = &[
     "capComponent.setScale",
     "component.disableAutomaticAlignment",
     "component.enableAutomaticAlignment",
+    "component.sameChange",
     "component.setInstanceLocation",
     "component.setTransform",
     "cornerComponent.setScale",
