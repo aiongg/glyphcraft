@@ -228,7 +228,7 @@ fn run_specs() -> Vec<CommandSpec> {
             "Run Audit",
             [],
             None,
-            "{target?: \"document\" | path | [paths] (default the open document; several files or a folder of compiled fonts are also one family), profile?: id (default the document's default profile, else the application's, else universal), checks?: [id | prefix*], exclude?: [id | prefix*], groups?: [group], scope?: [\"source\" | \"binary\" | \"family\"], glyphs?: [names, indexes, first-last ranges, /CID] (entries that match nothing are warned about), glyphFile?: path (the same entries in a file), configFile?: path (a configuration file of the reference checker, TOML or YAML: explicit_checks and exclude_checks, used when the call gives no checks or exclude; overrides of severities; thresholds in tables named by check id; shaping.test_directory; skip_network; other keys are warned about), masters?: [ids] (only layers and results of those masters), layers?: [ids], minSeverity?: \"info\" | \"warn\" | \"fail\", config?: {checkId: {threshold: number}}, values?: {name: value} (project values for this run, over the source's own: vendorId, defaultUrl…), maxResults?: count = 100, includePassed?: bool = false, includeIgnored?: bool = false, network?: bool = false, all?: bool = false} runs the checks of every scope and changes nothing: layer checks on every layer of the selected glyphs except backup layers (or the layers in `layers`), glyph and source checks on the source, binary checks on each compiled font (a source's exporting instances and variable font are compiled in memory as TrueType, and the static instances also as CFF when a selected check needs CFF outlines; their results name the source field behind a compiled value), family checks on two or more fonts. Turned-on check modules (none in safe mode) run next to the built-in checks of their scope (layers, the source, each compiled font, or the family), under any profile that has checks of that scope unless the profile excludes them; a profile's checks, exclude and overrides may name them. Their results have the check id check.plugin.<module>.<name>, group plugin and no fix, and a module that fails is listed once in checks with status error and a message. On a compiled font the outline checks read the decoded file and checks that need source data are skipped. A check whose preconditions do not hold, or that had nothing to read, is skipped with the reason. A reference checker id, current or old, stands for the checks that carry out what it checks, and like there a part of one selects every id that holds it. A pattern that matches no check is an error. A capped check with more than maxResults results in one font, those minSeverity, masters and the ignore list leave, gives one info result with the count instead, whatever minSeverity is. Results on the source's ignore list are counted in summary.ignored and listed only with includeIgnored. A run on the open document is kept for audit.results and audit.fix, and the last run on one path (of the eight last audited) for audit.results with that target; the next run on the open document reuses the layer-check results of each glyph that has not changed since, when the glyphs its components reach, the rest of the font, the layer checks and their settings have not changed either (all: true examines every glyph again). A result's fix gives the audit.fix call that carries it out: {results: [id]} on the open document, {target, profile, checks, glyphs, layers} on a source file, {target, profile, checks} on one compiled font file or, for a result about several of them, on all the compiled files of the run. Every run has a new runId, which audit.results, audit.fix and audit.export take to make sure the kept run is still that one → {schema, tool, runId, target: {kind, path, fonts: [{id, name, path, instance, format}]}, document?: {title, revision}, profile, config, summary: {fail, warn, info, passed, skipped, ignored, errors, truncated}, checks: [{id, status, results, reason?, message?}], results: [{id, check, code, severity, message, location: {font, glyph, master, layer, shapes?, points?, segments?, point?, bounds?, table?, field?, sourceField?, instance?, fonts?, masters?}, data, fix: {available, id?, safe?, description?, command?, params?, via?}, ignored, stale}], warnings?: [text]}",
+            "{target?: \"document\" | path | [paths] (default the open document; several files or a folder of compiled fonts are also one family), profile?: id (default the document's default profile, else the application's, else universal), checks?: [id | prefix*], exclude?: [id | prefix*], groups?: [group], scope?: [\"source\" | \"binary\" | \"family\"], glyphs?: [names, indexes, first-last ranges, /CID] (entries that match nothing are warned about), glyphFile?: path (the same entries in a file), configFile?: path (a configuration file of the reference checker, TOML or YAML: explicit_checks and exclude_checks, used when the call gives no checks or exclude; overrides of severities; thresholds in tables named by check id; shaping.test_directory; skip_network; other keys are warned about), masters?: [ids] (only layers and results of those masters), layers?: [ids], minSeverity?: \"info\" | \"warn\" | \"fail\", config?: {checkId: {threshold: number}}, values?: {name: value} (project values for this run, over the source's own: vendorId, defaultUrl…), maxResults?: count = 100, includePassed?: bool = false, includeIgnored?: bool = false, network?: bool = false, all?: bool = false} runs the checks of every scope and changes nothing: layer checks on every layer of the selected glyphs except backup layers (or the layers in `layers`), glyph and source checks on the source, binary checks on each compiled font (a source's exporting instances and variable font are compiled in memory as TrueType, and the static instances also as CFF when a selected check needs CFF outlines; their results name the source field behind a compiled value), family checks on two or more fonts. Turned-on check modules (none in safe mode) run next to the built-in checks of their scope (layers, the source, each compiled font, or the family), under any profile that has checks of that scope unless the profile excludes them; a profile's checks, exclude and overrides may name them. Their results have the check id check.plugin.<module>.<name>, group plugin and no fix, and a module that fails is listed once in checks with status error and a message. On a compiled font the outline checks read the decoded file and checks that need source data are skipped. A check whose preconditions do not hold, or that had nothing to read, is skipped with the reason. A reference checker id, current or old, stands for the checks that carry out what it checks, and like there a part of one selects every id that holds it. A pattern that matches no check is an error. A capped check with more than maxResults results in one font, those minSeverity, masters and the ignore list leave, gives one info result with the count instead, whatever minSeverity is. Results on the source's ignore list are counted in summary.ignored and listed only with includeIgnored. A run on the open document is kept for audit.results and audit.fix, and the last run on one path (of the eight last audited) for audit.results with that target; the next run on the open document reuses the layer-check results of each glyph that has not changed since, when the glyphs its components reach, the rest of the font, the layer checks and their settings have not changed either (all: true examines every glyph again). A result's fix gives the audit.fix call that carries it out: {results: [id]} on the open document, {target, profile, checks, glyphs, layers} on a source file, {target, profile, checks} on one compiled font file or, for a result about several of them, on all the compiled files of the run. Every run has a new runId, which audit.results, audit.fix and audit.export take to make sure the kept run is still that one → {schema, tool, runId, target: {kind, path, fonts: [{id, name, path, instance, format}]}, document?: {title, revision}, profile, config, summary: {fail, warn, info, passed, skipped, ignored, errors, truncated}, checks: [{id, status, results, reason?, message?}], results: [{id, check, code, severity, message, location: {font, glyph, master, layer, shapes?, points?, segments?, point?, bounds?, table?, field?, sourceField?, instance?, fonts?, masters?}, data, fix: {available, id?, safe?, description?, command?, params?, via?}, ignored, ignoredReason?, ignoredDate?, stale}], warnings?: [text]}",
             always,
             run
         )
@@ -632,6 +632,8 @@ pub struct Hit {
     master: String,
     /// On the target source's ignore list.
     ignored: bool,
+    /// The reason and the date of its entry there.
+    why: Option<Box<(Option<String>, Option<String>)>>,
 }
 
 /// What one run found.
@@ -852,7 +854,7 @@ fn hit_of(f: Finding, font: usize, place: Option<&Places>) -> Hit {
         .and_then(|p| p.layers.get(&(f.location.glyph.clone(), f.location.layer.clone())))
         .cloned()
         .unwrap_or_else(|| (0, f.location.master.clone().unwrap_or_default()));
-    Hit { finding: f, font, glyph, layer, master, ignored: false }
+    Hit { finding: f, font, glyph, layer, master, ignored: false, why: None }
 }
 
 /// Runs the layer checks of `run` on the open document only: what `audit.fix` repairs and
@@ -1405,7 +1407,7 @@ fn result_json(hit: &Hit, id: &str, ids: &[String], how: FixParams, profile: &st
         }
     }
     let data = serde_json::to_value(&f.data).map_err(|e| EngineError::Internal(e.to_string()))?;
-    Ok(json!({
+    let mut out = json!({
         "id": id,
         "check": f.check,
         "code": f.code,
@@ -1416,7 +1418,21 @@ fn result_json(hit: &Hit, id: &str, ids: &[String], how: FixParams, profile: &st
         "fix": fix_json(f, id, how, profile),
         "ignored": hit.ignored,
         "stale": false,
-    }))
+    });
+    if let (Some(o), Some(why)) = (out.as_object_mut(), &hit.why) {
+        say_why(o, why.0.as_deref(), why.1.as_deref());
+    }
+    Ok(out)
+}
+
+/// Writes why and since when a result is ignored, in place of what it said before.
+fn say_why(result: &mut Map<String, Value>, reason: Option<&str>, date: Option<&str>) {
+    for (key, value) in [("ignoredReason", reason), ("ignoredDate", date)] {
+        match value {
+            Some(value) => result.insert(key.into(), json!(value)),
+            None => result.remove(key),
+        };
+    }
 }
 
 /// Why a check did not run when nothing recorded a reason: the selection left it no layer, glyph or
@@ -1769,21 +1785,23 @@ fn results(s: &mut Session, v: &Value) -> Result<Value> {
     let list = made.get("results").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
     let place = |r: &Value| (text_at(r, "/check").to_string(), text_at(r, "/location/glyph").to_string());
     let severity_of = |r: &Value| Severity::parse(text_at(r, "/severity")).unwrap_or(Severity::Info);
+    // Whether a result is on the list, and the entry of the document's own list.
     let on_list = |r: &Value| match kept {
         KeptResults::Document(..) => {
             let (check, glyph) = (text_at(r, "/check"), text_at(r, "/location/glyph"));
             let master = r.pointer("/location/master").and_then(Value::as_str);
             let location = r.get("location").and_then(Value::as_object).map(super::audit_profiles::result_location).unwrap_or_default();
-            ignore.is_ignored(check, (!glyph.is_empty()).then_some(glyph), master, &location)
+            let entry = ignore.entry(check, (!glyph.is_empty()).then_some(glyph), master, &location);
+            (entry.is_some(), entry)
         }
-        KeptResults::File(_) => r.get("ignored").and_then(Value::as_bool).unwrap_or(false),
+        KeptResults::File(_) => (r.get("ignored").and_then(Value::as_bool).unwrap_or(false), None),
     };
     // A check stands as its results do, also those the call does not ask for.
     let mut found = Found::new();
     let mut ignored_of = Vec::with_capacity(list.len());
     for r in list {
         let ignored = on_list(r);
-        if !ignored {
+        if !ignored.0 {
             checks_run::count(&mut found, text_at(r, "/check"), severity_of(r));
         }
         ignored_of.push(ignored);
@@ -1794,7 +1812,7 @@ fn results(s: &mut Session, v: &Value) -> Result<Value> {
     let mut changed: HashMap<String, bool> = HashMap::new();
     let mut listed = Vec::new();
     let (mut counts, mut stale_count) = ([0usize; 3], 0usize);
-    for (mut r, ignored) in list.iter().cloned().zip(ignored_of) {
+    for (mut r, (ignored, entry)) in list.iter().cloned().zip(ignored_of) {
         let (check, glyph) = place(&r);
         let (check, severity) = (check.as_str(), severity_of(&r));
         let available = r.pointer("/fix/available").and_then(Value::as_bool).unwrap_or(false);
@@ -1808,6 +1826,9 @@ fn results(s: &mut Session, v: &Value) -> Result<Value> {
         }
         if let Some(o) = r.as_object_mut() {
             o.insert("ignored".into(), json!(ignored));
+            if matches!(kept, KeptResults::Document(..)) {
+                say_why(o, entry.and_then(|e| e.reason.as_deref()), entry.and_then(|e| e.date.as_deref()));
+            }
         }
         if ignored {
             ignored_count += 1;
