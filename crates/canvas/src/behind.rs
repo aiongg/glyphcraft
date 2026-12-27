@@ -1,0 +1,118 @@
+//! What lies behind the open letter: the ground of its box, zones and heights, guides, the background and the other drawings
+//! whose eye is open in Layers.
+
+use std::sync::OnceLock;
+
+use egui::{Align2, Color32, FontId, Painter, Rect, Stroke, Vec2, pos2, vec2};
+use glyphcraft_kit::engine::cmd::guide::out_of_scope;
+use glyphcraft_kit::engine::model::Guide;
+use glyphcraft_kit::engine::model::glyphdata::GlyphData;
+use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
+use glyphcraft_kit::engine::model::shown_metrics::shown_metrics;
+use glyphcraft_kit::{View, gap, icons, size};
+use glyphcraft_tools::{GuideRef, GuideScope, Selection};
+
+use crate::open::Open;
+use crate::{BACKGROUND, GUIDES, METRICS};
+
+/// What is known of glyphs by their names, for guides that show in some letters only.
+static DATA: OnceLock<Option<GlyphData>> = OnceLock::new();
+
+/// From this height of the em on the heights say their numbers.
+const ROOMY: f64 = 380.0;
+/// The dot by which a guide is moved.
+const DOT: f32 = 3.0;
+
+/// The pale ground of the box: from 0 to the width, from the lowest height to the highest. It lies under all letters.
+pub(crate) fn ground(painter: &Painter, open: &Open<'_>) {
+    let heights = shown_metrics(&open.doc.font, open.master, open.glyph, None);
+    let y = |pick: fn(f64, f64) -> f64| heights.iter().map(|metric| metric.y).reduce(pick);
+    if let Some((low, high)) = y(f64::min).zip(y(f64::max)) {
+        let ground = Rect::from_two_pos(open.at(0.0, high), open.at(open.layer.width, low));
+        painter.rect_filled(ground, 0.0, open.page.look.soft.gamma_multiply(0.6));
+    }
+}
+
+pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
+    let (cx, look) = (open.page.cx, &open.page.look);
+    let font = &open.doc.font;
+    let heights = shown_metrics(font, open.master, open.glyph, None);
+    let (left, right) = (open.origin.x, open.at(open.layer.width, 0.0).x);
+    let roomy = open.page.em(open.row) > ROOMY;
+    let sides = left.min(right)..=left.max(right);
+    if cx.is_on(METRICS) {
+        for zone in font.alignment_zones(open.master) {
+            let band = Rect::from_two_pos(pos2(*sides.start(), open.at(0.0, zone.pos).y), pos2(*sides.end(), open.at(0.0, zone.pos + zone.size).y));
+            painter.rect_filled(band, 0.0, look.hold.gamma_multiply(0.07));
+        }
+        for metric in &heights {
+            let y = open.at(0.0, metric.y).y;
+            painter.hline(sides.clone(), y, Stroke::new(1.0, look.hold.gamma_multiply(0.18)));
+            // The numbers of the heights only where there is room for them.
+            if roomy {
+                let words = format!("{}", metric.y.round());
+                painter.text(pos2(*sides.start() + gap::XS, y - 1.0), Align2::LEFT_BOTTOM, words, FontId::proportional(size::SMALL), look.quiet);
+            }
+        }
+    }
+    if cx.is_on(GUIDES) {
+        guides(painter, open, selection);
+    }
+    if cx.is_on(BACKGROUND)
+        && let Some(path) = cx.letters.background(open.doc, &open.glyph.name, &open.layer.id)
+    {
+        let faint = look.marks.get(1).map_or(look.bad, |red| red.gamma_multiply(0.6));
+        painter.extend(open.lines(&path, Stroke::new(1.0, faint)));
+    }
+    for other in open.glyph.layers.iter().filter(|other| other.info.visible && other.id != open.layer.id) {
+        if let Some(path) = cx.letters.outline(open.doc, &open.glyph.name, &other.id) {
+            painter.extend(open.lines(&path, Stroke::new(1.0, look.dot)));
+        }
+    }
+}
+
+/// Those of the letter are blue, those of the master red. While whole lines show they end with the line one works in.
+fn guides(painter: &Painter, open: &Open<'_>, selection: &Selection) {
+    let (page, look) = (open.page, &open.page.look);
+    let row = Rect::from_x_y_ranges(page.room.x_range(), page.screen(0.0, open.row.top).y..=page.screen(0.0, open.row.bottom).y);
+    let large = page.cx.tab().is_some_and(|tab| tab.view() == View::Letter);
+    let room = if large { page.room } else { page.room.intersect(row) };
+    let painter = painter.with_clip_rect(painter.clip_rect().intersect(room));
+    // A guide may be for some letters only.
+    let limited = open.master.guides.iter().any(|guide| guide.filter.is_some());
+    let data = if limited { DATA.get_or_init(|| GlyphData::new().ok()).as_ref() } else { None };
+    let hidden = data.map_or_else(Vec::new, |data| out_of_scope(&open.doc.font, data, open.glyph, open.master));
+    let global = open.master.guides.iter().enumerate().filter(|(index, _)| !hidden.contains(index));
+    let global = global.map(|(index, guide)| (GuideScope::Global, Holder::Master, look.bad, index, guide));
+    let local = open.layer.info.guides.iter().enumerate().map(|(index, guide)| (GuideScope::Local, Holder::Layer, look.hold, index, guide));
+    for (scope, holder, color, index, guide) in global.chain(local) {
+        let chosen = selection.guides.contains(&GuideRef { scope, index });
+        line(&painter, open, guide, placed_x(guide, holder, open.layer.width), color, chosen);
+    }
+}
+
+fn line(painter: &Painter, open: &Open<'_>, guide: &Guide, x: f64, color: Color32, chosen: bool) {
+    let at = open.at(x, guide.y);
+    let (sin, cos) = (guide.angle.to_radians() as f32).sin_cos();
+    let along = vec2(cos, -sin);
+    let room = painter.clip_rect();
+    // Long enough to cross the whole room, wherever its dot is.
+    let reach = at.distance(room.center()) + room.size().length();
+    if !(reach.is_finite() && reach < 1e6 && along.length() > 0.5) {
+        return;
+    }
+    let color = if chosen { color } else { color.gamma_multiply(0.6) };
+    painter.line_segment([at - along * reach, at + along * reach], Stroke::new(if chosen { 1.5 } else { 1.0 }, color));
+    if guide.locked {
+        painter.rect_filled(Rect::from_center_size(at, Vec2::splat(14.0)), 3.0, open.page.look.paper);
+        icons::paint(painter, at, "lock", 12.0, color);
+    } else if chosen {
+        painter.circle_filled(at, DOT + 1.0, color);
+    } else {
+        painter.circle(at, DOT, open.page.look.paper, Stroke::new(1.0, color));
+    }
+    if let Some(name) = guide.name.as_deref().filter(|name| !name.is_empty()) {
+        let name: String = name.chars().take(60).collect();
+        painter.text(at + vec2(gap::S, -2.0), Align2::LEFT_BOTTOM, name, FontId::proportional(size::SMALL), color);
+    }
+}

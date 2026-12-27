@@ -12,14 +12,15 @@
 //! it. Add Other Font's checkbox words are the open font's reference, `/` and the master's id: `ui.dialog.set {field:
 //! "sources", value: ["document:2/m01"]}` ticks the master `m01` of the font `document:2`.
 
-use crate::cmd::masters::MASTER_ICONS;
-use crate::{Session, doc_ref};
 use glyphcraft_model::{MAX_NAME_LEN, metric};
 use serde_json::{Map, Value, json};
 
 use super::super::fields::{Field, Kind, MAX_CHOICES};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::no_link;
+use crate::cmd::masters::MASTER_ICONS;
+use crate::doc_ref;
+use glyphcraft_engine_base::Session;
 
 /// The metric categories with their menu labels, in the menu's order.
 pub const METRIC_CATEGORIES: [(&str, &str); 10] = [

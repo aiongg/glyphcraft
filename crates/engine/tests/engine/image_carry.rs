@@ -618,7 +618,7 @@ fn a_detached_document_reads_the_images_its_window_reads() {
     ufo(&path, &plain(0));
     let mut s = open(&path);
     let traced = |s: &mut Session| {
-        let mut away = s.detached().unwrap().session();
+        let mut away = glyphcraft_engine::Session::from(s.detached().unwrap().session());
         let [here, there] = [s, &mut away].map(|s| run(s, "image.getTracedOutline", json!({"glyph": "a"})));
         assert_eq!(here, there);
         (here["contours"].as_u64(), here["reason"].as_str().map(str::to_string))

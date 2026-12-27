@@ -304,7 +304,7 @@ impl Asked<'_> {
             return Ok(Vec::new());
         }
         // The steps after this one are asked about the font as it was.
-        let mut copy = self.session.detached().map_err(|e| e.to_string())?.session();
+        let mut copy = glyphcraft_engine::Session::from(self.session.detached().map_err(|e| e.to_string())?.session());
         let reply = self.desk.run(&mut copy, "component.replaceInGlyphs", &json!({ "from": step.from, "to": step.part, "glyphs": users }))?;
         let goes: HashSet<&str> = list(&reply, "glyphs").filter_map(Value::as_str).collect();
         let reasons: HashMap<&str, &str> =

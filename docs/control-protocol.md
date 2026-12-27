@@ -858,7 +858,7 @@ and a `kind`:
 | `selection` | `glyph`, `layer`, `master`, `nodes`, `paths`, `anchors`, `components`, `guides`, `hints`, `total` | the edit selection differs after an `edit.*` request (headless); the counts are by kind, `total` counts every item |
 
 The engine session keeps the same ring for headless hosts (`Session::events`, `Session::clear_events`,
-`Session::record_error` in `crates/engine/src/events.rs`), fed by every top-level command that is not a read-only
+`Session::record_error` in `crates/engine-base/src/events.rs`), fed by every top-level command that is not a read-only
 query, interactions (begun, previewed, committed, cancelled), and the documents found opened, saved, closed or made active, and the settings,
 extensions, glyph data and view switches found changed, before and after each of them and when the ring is read; `dialog` events stay the window's. A host records `tool` and `selection` events with `Session::record_host_event`, whose `HostEvent`
 kinds are a closed list; the headless tool driver (`crates/editing/src/driver.rs`) records them after each request. MCP's `list_events` tool reads it headless.
