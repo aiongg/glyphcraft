@@ -1,21 +1,12 @@
-//! 10.2.3 Filters in the sidebar: dragging them into folders and into another order, and copying them from another open font.
-
-use std::cell::RefCell;
-use std::rc::Rc;
+//! 10.2.3 Filters in the sidebar: dragging them into folders and into another order.
 
 use egui::{Rect, Response, Stroke, StrokeKind};
-use glyphcraft_glyphquery::Filter;
-use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, font_filters};
-use glyphcraft_kit::engine::{BaseSession, Result};
-use glyphcraft_kit::menu::{menu_row, submenu};
 use glyphcraft_kit::{Cx, Look, Ui, json, plain, size};
 
 /// The section of the filters kept on this computer.
 const COMPUTER: &str = "filters";
 /// The part of a folder's row, at its top and at its foot, that means beside it and not into it.
 const EDGE: f32 = 0.25;
-/// How deep folders are followed when filters are copied.
-const DEPTH: usize = 16;
 
 /// A row a filter can be dropped at.
 struct Place {
@@ -34,18 +25,11 @@ struct Target {
     into: bool,
 }
 
-/// The filters of one other font.
-struct Other {
-    font: String,
-    filters: Vec<Filter>,
-}
-
 #[derive(Default)]
 pub(crate) struct Filing {
     dragged: Option<String>,
     let_go: bool,
     places: Vec<Place>,
-    others: Rc<RefCell<Vec<Other>>>,
 }
 
 /// The folder a path lies in; a section counts as one.
@@ -136,74 +120,4 @@ impl Filing {
         });
         ui.ctx().request_repaint();
     }
-
-    /// Reads which filters the other open fonts have, for the menu that opens now.
-    pub(crate) fn look_around(&self, cx: &Cx<'_>) {
-        let (others, own) = (Rc::clone(&self.others), cx.doc().map(|doc| doc.id));
-        cx.work(move |session, _, _| {
-            let found = session.documents().iter().filter(|doc| Some(doc.id) != own);
-            let found = found.map(|doc| Other { font: doc.shown_name(), filters: font_filters(&doc.font) });
-            *others.borrow_mut() = found.filter(|other| !other.filters.is_empty()).collect();
-            None
-        });
-    }
-
-    /// The row *Copy from Other Font…*: the open fonts that have filters, and under each of them its filters.
-    pub(crate) fn others_menu(&self, ui: &mut Ui, cx: &Cx<'_>, label: &str) {
-        let others = self.others.borrow();
-        submenu(ui, label, |ui| {
-            if others.is_empty() {
-                menu_row(ui, "No other open font has filters", false);
-            }
-            for other in others.iter() {
-                submenu(ui, &other.font, |ui| {
-                    if other.filters.len() > 1 && menu_row(ui, "All Filters", true) {
-                        copy(cx, other.filters.clone());
-                    }
-                    for filter in &other.filters {
-                        if menu_row(ui, filter.name(), true) {
-                            copy(cx, vec![filter.clone()]);
-                        }
-                    }
-                });
-            }
-        });
-    }
-}
-
-/// Adds the filters to the font in one step. One whose name the font has already is left out, and the app says so.
-fn copy(cx: &Cx<'_>, filters: Vec<Filter>) {
-    cx.work(move |session, _, _| {
-        let own: Vec<String> = session.font().map(font_filters).unwrap_or_default().iter().map(|filter| filter.name().to_owned()).collect();
-        let (there, new): (Vec<Filter>, Vec<Filter>) = filters.into_iter().partition(|filter| own.iter().any(|name| name == filter.name()));
-        if !new.is_empty()
-            && let Err(e) = session.one_step("Copy Filters", |session| new.iter().try_for_each(|filter| add(session, filter, FONT_FILTERS, DEPTH)))
-        {
-            return Some(plain(&e));
-        }
-        match there.as_slice() {
-            [] => None,
-            [one] => Some(format!("The font already has a filter called “{}”", one.name())),
-            many => Some(format!("{} filters are left out: the font already has filters with their names", many.len())),
-        }
-    });
-}
-
-fn add(session: &mut BaseSession, filter: &Filter, folder: &str, depth: usize) -> Result<()> {
-    match filter {
-        Filter::Smart { name, rules } => {
-            session.execute("fontView.addSmartFilter", &json!({ "name": name, "rules": rules, "folder": folder }))?;
-        }
-        Filter::List { name, glyphs } => {
-            session.execute("fontView.addListFilter", &json!({ "name": name, "glyphs": glyphs, "folder": folder }))?;
-        }
-        Filter::Folder { name, children } => {
-            session.execute("fontView.addFilterFolder", &json!({ "name": name, "parent": folder }))?;
-            let folder = format!("{folder}/{name}");
-            for child in children.iter().take_while(|_| depth > 0) {
-                add(session, child, &folder, depth - 1)?;
-            }
-        }
-    }
-    Ok(())
 }

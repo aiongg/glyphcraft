@@ -260,6 +260,14 @@ fn token_glyphs(source: &Font, resolved: &Resolved, options: &Options) -> Vec<St
     found
 }
 
+/// The first glyph with a component of `name`: an exported one if there is any.
+pub fn built_from<'a>(font: &'a Font, name: &str) -> Option<&'a str> {
+    let uses = |g: &glyphcraft_model::Glyph| g.layers.iter().any(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(c) if c.glyph == name)));
+    let mut users = font.glyphs.iter().filter(|g| uses(g)).peekable();
+    let first = users.peek().map(|g| g.name.as_str());
+    users.find(|g| g.export).map(|g| g.name.as_str()).or(first)
+}
+
 #[cfg(test)]
 #[path = "left_out_tests.rs"]
 mod tests;

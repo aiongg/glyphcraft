@@ -101,8 +101,9 @@ Destinations:
   - AFM File: for other editors; cannot hold group kerning or metrics keys
     (`export.afmIsLossy`).
 - GlyphCraft's Metrics File is kerning-text (`kerning-text` in 30-formats.toml). The dialog writes
-  the pairs of every direction, the groups on four sides, and the horizontal and vertical metrics
-  with their keys; the command writes one direction unless told `all`.
+  the pairs of every direction, the groups on four sides, and the horizontal and vertical metrics;
+  the command writes one direction unless told `all`. The metrics keys are in the file only with
+  `links`.
 
 ## 2. Source formats and saving
 
@@ -184,6 +185,10 @@ add formats (`open.compiledFormats`).
   (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`). Quadratic paths are editable
   but cannot be drawn new; Path › Convert › Convert to Cubic converts selected paths, layers or
   glyphs.
+- CFF: outlines stay cubic. A static font keeps the fractions of a unit its charstrings hold; a
+  variable font's outlines are rounded half up to whole units at every master
+  (`open.compiledIsLossy`, `cff2.open`). A font with a FontMatrix other than one over its units per
+  em is drawn through that matrix, and coordinates lose their fractions.
 - Layout: features are rebuilt into Font Info › Features where possible; a lookup shared by
   several features goes into a prefix named `Prefix` (`open.reconstructsFeatures`). Kerning and
   kerning groups mostly survive, contextual kerning does not (`open.kerningMostlyPreserved`).
@@ -308,6 +313,9 @@ Other rules:
 
 - An imported value that contradicts automatic alignment switches alignment off for those
   components, unless Keep Aligned Components is ticked (`import.metricsBreaksAutoAlignment`).
+- A file without metrics keys leaves the keys of the font alone. A key that no longer gives the
+  imported value is removed, and the reply names its glyph (`unlinked`). A file with keys sets them
+  as they stand.
 - The modes concern the horizontal metrics. A kerning-text file's vertical metrics lines set the
   vertical width, vertical origin and vertical keys as they stand, after the horizontal values
   (our choice, in the guesses of `file.importMetrics`).

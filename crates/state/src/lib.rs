@@ -4,7 +4,7 @@
 //! The windows of a font share its [`Desk`]; which tab a window shows is the window's own ([`Front`]).
 #![forbid(unsafe_code)]
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use glyphcraft_tools::ShapeId;
 
@@ -52,6 +52,8 @@ pub struct Desk {
     next: u64,
     /// The shapes of the letters that are hidden from sight, as the engine has them.
     pub hidden: HashSet<ShapeId>,
+    /// The masters drawn as thin outlines behind the open letter, whichever letter that is.
+    pub compared: BTreeSet<String>,
     /// The id of the font's first master, which a line without one shows.
     pub first_master: Option<String>,
 }
@@ -364,6 +366,14 @@ pub struct Overview {
     pub tags: Vec<String>,
     /// Only the glyphs marked To Review.
     pub to_review: bool,
+    /// Only the glyphs whose sides were never set in the master shown.
+    pub unspaced: bool,
+    /// Only the glyphs changed since the last save.
+    pub changed: bool,
+    /// Only the components of this kind, as `glyph.listComponents` names it, in its order.
+    pub components: Option<String>,
+    /// The order of the components: by name, not the most useful first.
+    pub components_by_name: bool,
     pub search: String,
     /// The one thing that is searched, `name`, `unicode` or `note`; all of them while `None`.
     pub field: Option<&'static str>,
@@ -372,4 +382,18 @@ pub struct Overview {
     /// A menu row the view carries out when it draws, because it takes the clipboard or the cursor: `edit.copy`,
     /// `edit.find-glyph`.
     pub wish: Option<&'static str>,
+}
+
+impl Overview {
+    /// Lets go of everything selected in the sidebar. What is searched stays.
+    pub fn show_all(&mut self) {
+        self.entries.clear();
+        self.tags.clear();
+        (self.to_review, self.unspaced, self.changed, self.components) = (false, false, false, None);
+    }
+
+    /// Whether nothing in the sidebar is selected but *All*.
+    pub fn shows_all(&self) -> bool {
+        self.entries.is_empty() && self.tags.is_empty() && !(self.to_review || self.unspaced || self.changed) && self.components.is_none()
+    }
 }

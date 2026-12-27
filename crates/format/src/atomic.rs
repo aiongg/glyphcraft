@@ -70,6 +70,16 @@ fn divert(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, FormatE
     Ok(size)
 }
 
+/// Whether `name` is one that only the partial file of an atomic write has: `.{file}.{process}-{number}.craft_tmp`.
+pub fn is_partial_name(name: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    name.strip_prefix('.')
+        .and_then(|rest| rest.strip_suffix(".craft_tmp"))
+        .and_then(|rest| rest.rsplit_once('.'))
+        .and_then(|(_, tail)| tail.split_once('-'))
+        .is_some_and(|(process, number)| digits(process) && digits(number))
+}
+
 /// Removes the partial files that writes of a killed process left in the folder `dir` itself more than [`LEFT_BEHIND`] ago:
 /// plain files with a name only such a write gives. What cannot be read or removed stays.
 #[cfg(not(target_arch = "wasm32"))]

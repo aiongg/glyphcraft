@@ -360,7 +360,7 @@ fn write_document(
             font.source.compressed = compress;
         }
     }
-    let warnings = super::designspace_layout::apply(p, &mut font, format)?;
+    let mut warnings = super::designspace_layout::apply(p, &mut font, format)?;
     // A UFO names its images by file name inside its own images folder, where `prepare` puts them.
     if !format.is_ufo() {
         crate::assets::rebase_image_paths(&mut font, doc.path.as_deref(), &path);
@@ -443,14 +443,23 @@ fn write_document(
     let folder = path.parent().unwrap_or(std::path::Path::new("."));
     let made: Vec<String> = ufos.iter().filter(|ufo| !io::occupied(&folder.join(ufo))).cloned().collect();
     let one_file = writes.is_empty() && save.is_one_file();
+    let mut without_copy = None;
     let outcome = super::file_io::save_together(one_file, || {
         crate::image_carry::write(&writes, &mut carried)?;
-        save.write_keeping(&path, &mut || s.recovery_before_save())
+        save.write_keeping(&path, &mut || {
+            let to = elsewhere.then(|| crate::recovery::SaveTo {
+                path: path.clone(),
+                format: format.source(),
+                font: Arc::new(layered.as_ref().unwrap_or(&font).clone()),
+            });
+            without_copy = s.recovery_before_save(to);
+        })
     });
     let mut saved = match outcome {
         Ok(saved) => saved,
         Err(failed) => {
             carried.remove();
+            s.recovery_save_failed();
             // Where not everything could be put back, some of the UFOs may be this save's: the next one asks before it
             // writes over them, as over the document's other files.
             let held = glyphcraft_format::output::diverted(&path);
@@ -473,6 +482,9 @@ fn write_document(
             return Err(failed.error);
         }
     };
+    if let Some(why) = without_copy {
+        warnings.push(format!("no safety copy could be made before the save: {why}"));
+    }
     saved.losses.extend(left_out);
     saved.losses.extend(smart.dropped);
     saved.losses.extend(smart.losses);

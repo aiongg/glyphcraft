@@ -895,11 +895,25 @@ pub struct Recording {
     pub left_out: usize,
     /// Whose steps these are: the one who began, or the person once a step of theirs is among them.
     pub reader: Reader,
+    /// For each of `steps`, in their order, the undo step it made.
+    held: Vec<Held>,
+    /// The place of the last change of an undo step that was looked at ([`crate::DocState::step_changes`]).
+    seen: u64,
+}
+
+/// The undo step a recorded step made.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Held {
+    /// `None` for a step that changed nothing in a font: undo can't take it back.
+    step: Option<u64>,
+    undone: bool,
+    /// It ran as part of a batch, which makes its undo step when it ends.
+    waits: bool,
 }
 
 impl Recording {
     pub fn new() -> Self {
-        Recording { reader: Reader::here(), ..Self::default() }
+        Recording { reader: Reader::here(), seen: crate::undo_steps::next_number(), ..Self::default() }
     }
 
     /// Whether `command` can be a recorded step.
@@ -925,15 +939,72 @@ impl Recording {
         self.bytes = bytes;
         let params = if params.is_null() { Value::Object(Map::new()) } else { params.clone() };
         self.steps.push(Step { command: command.to_string(), params });
+        self.held.push(Held::default());
         if self.steps.len() >= MAX_RECORDED_STEPS {
             self.full = true;
         }
     }
 
-    /// The recorded steps as a macro titled `title`.
+    /// Follows what happened to the undo steps of `docs` since the last call: the steps recorded from place `from` on
+    /// made the new ones, unless a batch still runs (`in_batch`). A recorded step is left out while its undo step is undone.
+    pub(crate) fn follow(&mut self, docs: &[crate::DocState], from: usize, in_batch: bool) {
+        use crate::undo_steps::StepChange;
+        if in_batch {
+            self.held.iter_mut().skip(from).for_each(|h| h.waits = true);
+            return;
+        }
+        let mut undone: HashMap<u64, bool> = HashMap::new();
+        let mut seen = self.seen;
+        for doc in docs {
+            for (place, change) in doc.step_changes(self.seen) {
+                seen = seen.max(*place);
+                let new = self.held.iter_mut().skip(from);
+                match *change {
+                    // The first one: undoing only a later one leaves a part of what the command did.
+                    StepChange::Made(step) => new.filter(|h| h.step.is_none()).for_each(|h| h.step = Some(step)),
+                    // The command took back a step of its own, and may make another.
+                    StepChange::Withdrawn(step) => {
+                        new.filter(|h| h.step == Some(step)).for_each(|h| h.step = None);
+                        undone.insert(step, true);
+                    }
+                    StepChange::Undone(step) => {
+                        undone.insert(step, true);
+                    }
+                    StepChange::Redone(step) => {
+                        undone.insert(step, false);
+                    }
+                    // The steps between are in no list any more.
+                    StepChange::FoldedInto(into) => {
+                        let gone = |step: u64| step > into && !docs.iter().any(|d| d.history.has_step(step));
+                        self.held.iter_mut().filter(|h| !h.undone && h.step.is_some_and(gone)).for_each(|h| h.step = Some(into));
+                    }
+                }
+            }
+        }
+        self.seen = seen;
+        if !undone.is_empty() {
+            for h in &mut self.held {
+                if let Some(now) = h.step.and_then(|step| undone.get(&step)) {
+                    h.undone = *now;
+                }
+            }
+        }
+    }
+
+    /// Where the steps of a batch that has just ended begin; they wait for its undo step.
+    pub(crate) fn batch_ended(&mut self) -> usize {
+        let from = self.held.iter().rposition(|h| !h.waits).map_or(0, |at| at.saturating_add(1));
+        self.held.iter_mut().skip(from).for_each(|h| h.waits = false);
+        from
+    }
+
+    /// The recorded steps that are not undone, as a macro titled `title`.
     pub fn finish(self, title: &str) -> Macro {
-        let chosen = uses_chosen(&self.steps);
-        Macro { title: title.to_string(), steps: self.steps, chosen, ..Macro::default() }
+        let mut held = self.held.iter();
+        let mut steps = self.steps;
+        steps.retain(|_| held.next().is_none_or(|h| !h.undone));
+        let chosen = uses_chosen(&steps);
+        Macro { title: title.to_string(), steps, chosen, ..Macro::default() }
     }
 }
 
