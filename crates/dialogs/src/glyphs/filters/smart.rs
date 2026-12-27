@@ -18,7 +18,7 @@ use glyphcraft_widgets::{Asked, form};
 
 use super::super::path;
 use super::rules::{ABOUT, About, Line, Lines, Reads, What, about, number_in, number_ops, number_rule};
-use super::{LETTER, Named, strip};
+use super::{LETTER, Named, sentence, strip};
 
 /// The height of a rule, and how far the rules of a group stand in from it.
 const RULE: f32 = size::CONTROL + gap::XS;
@@ -157,7 +157,7 @@ impl Smart {
         let problem = if self.rules.lines.iter().any(empty) {
             Problem::Waiting
         } else {
-            RuleTree::from_json(&tree.to_json()).map_or_else(|e| Problem::Wrong(e.to_string()), |_| Problem::None)
+            RuleTree::from_json(&tree.to_json()).map_or_else(|e| Problem::Wrong(sentence(&e)), |_| Problem::None)
         };
         self.checked = Some((tree, problem));
     }

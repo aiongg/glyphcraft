@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Rect, Sense, vec2};
-use glyphcraft_glyphquery::{Filter, check_filter_name, filter_at};
+use glyphcraft_glyphquery::{Filter, QueryError, check_filter_name, filter_at};
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, font_filters, stored_filters};
 use glyphcraft_kit::engine::{DocState, Session};
@@ -108,7 +108,7 @@ impl Named {
         } else if self.taken.iter().any(|taken| taken == name) {
             Some("Another filter has this name".to_owned())
         } else {
-            check_filter_name(name).err().map(|e| e.to_string())
+            check_filter_name(name).err().map(|e| sentence(&e))
         }
     }
 
@@ -177,6 +177,13 @@ fn strip(ui: &mut Ui, cx: &Cx<'_>, glyphs: &[String]) {
         let place = Rect::from_min_size(rect.min + vec2(at as f32 * LETTER, 0.0), vec2(LETTER, LETTER));
         picture(ui, place.shrink(2.0), cx.letters, doc, name, master, character);
     }
+}
+
+/// Why the engine refuses a name, a text or a rule.
+fn sentence(error: &QueryError) -> String {
+    let words = error.to_string();
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
 /// `count` glyphs, in words.
