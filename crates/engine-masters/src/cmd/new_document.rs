@@ -293,8 +293,9 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
     let mut font = Font::new(family);
     let scripts = picks.iter().map(|pick| pick.script.as_str()).chain(languages.iter().map(|l| l.script.as_str()));
     super::metric_defs::script_defaults(&mut font, scripts);
-    // New's starting glyph set gives way to the sets', but its drawn .notdef stays, first.
+    // New's starting glyph set gives way to the sets', but its drawn .notdef stays, first, and the space keeps its width.
     let notdef = font.glyph(".notdef").cloned();
+    let space = font.glyph("space").map(|g| g.layers.clone());
     font.glyphs.retain(|_| false);
     let mut names: HashSet<String> = notdef.iter().map(|g| g.name.clone()).collect();
     let mut codes: HashSet<u32> = HashSet::new();
@@ -315,7 +316,10 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let mut g = Glyph::new(name.as_str());
         g.unicodes = code.into_iter().collect();
-        g.layers = super::widths::new_glyph_layers(&font, Some(&data), &name, &g.unicodes);
+        g.layers = match &space {
+            Some(space) if code == Some(0x20) => space.clone(),
+            _ => super::widths::new_glyph_layers(&font, Some(&data), &name, &g.unicodes),
+        };
         if let Err(e) = font.check_glyph(&g) {
             skip(&name, e.to_string());
             continue;
@@ -341,7 +345,10 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
         s.settings_mut().set_reserved(Reserved::ChooserPicks, &picks)?;
     }
     let languages = languages.iter().map(|l| format!("{}/{}", l.script, l.id)).collect();
-    s.settings_mut().set_reserved(Reserved::NewFont, &Choice { scripts: picks, languages })?;
+    // A text alone, such as the letters New starts with, leaves the last choice as it is.
+    if !picks.is_empty() || !languages.is_empty() {
+        s.settings_mut().set_reserved(Reserved::NewFont, &Choice { scripts: picks, languages })?;
+    }
     let title = s.doc()?.title.clone();
     let ids: Vec<&str> = chosen.iter().map(|g| g.id.as_str()).collect();
     Ok(json!({ "title": title, "glyphs": count, "sets": ids, "skipped": skipped }))
