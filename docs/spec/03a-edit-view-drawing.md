@@ -742,13 +742,15 @@ an interpolated layer blend the strokes of matching paths before the outline is 
 | Width, position | Weighted as horizontal coordinates |
 | Height | Weighted as vertical coordinates. A master without a height counts its width. Written when a master states one, or when the two directions' weights give a height other than the width |
 | Node widths | Weighted as horizontal coordinates, when some master gives the node its own. A master that does not counts the path's |
+| Width points | Place and widths weighted as horizontal coordinates. A master without any on a segment counts the widths its stroke has at the others' points. With different numbers of points the heaviest master's stay |
 | Master without a stroke on the path | Width 0; its position is that of the heaviest stroked master |
 | Join, caps, fill, mask | The heaviest master's |
 | Expression that is not a number | The heaviest master's value |
 | Limits | Widths from 0 to 10,000; height within a factor of 100 of the width; position from −100 % to 100 % |
 
-The export report of an instance names the glyphs whose masters disagree on having a stroke or on
-a join, cap, fill or mask, those with such an expression, and those whose width comes out as 0.
+The export report of an instance names the glyphs whose masters disagree on having a stroke, on a
+join, cap, fill or mask or on the number of width points of a segment, those with such an
+expression, and those whose width comes out as 0.
 Values are not rounded.
 
 **In variable and interpolatable fonts** (`stroke.variableFonts`,
@@ -760,6 +762,8 @@ built that way is refused:
 
 - a mask whose results have different points (mask results with the same points are used);
 - a stroke on some sources only, or on different paths;
+- different numbers of width points on a segment, when more than one source has some there and the
+  united outlines differ;
 - joins, caps or fill that differ, when the united outlines differ in points. When they happen to
   have the same points they are used as they are, with a warning.
 
@@ -826,6 +830,31 @@ Local overrides along a stroked path (`penPoints.overrideStrokeLocally`).
   along the segment; "in" governs the approach, "out" the departure (`penPoints.progression`).
 - Open paths: end nodes keep path settings by default. Closed paths: one pen point overrides the
   whole path; two or more are needed for modulation (`penPoints.openVersusClosedPaths`).
+
+How GlyphCraft does it (`crates/model/src/width_points.rs`; the choices are ours, no source shows
+how the reference works them out):
+
+- A point has a width on each side of the path, as a node has (`path.setNodeWidths`): together its
+  width and its position across. It has no height, angle or progression yet.
+- It stands at a parameter of its segment and moves along with the segment. `path.addPenPoint`
+  puts it there, `path.setPenPoint` moves it as far as its neighbours and sets its widths,
+  `path.removePenPoints` removes it, and the query `path.penPoints` lists the points with their
+  places and the edges of the stroke there.
+- From a node through the points to the next node the widths change evenly with the parameter. A
+  node without widths of its own keeps the path's, on a closed path too, so one point changes only
+  its own segment.
+- Up to 16 points on a segment, at least 0.001 of its parameter apart and away from the nodes.
+- For the stroke outline the path is cut at its points. The drawing, Expand Outline, Decompose and
+  every export read the same cut path (`crates/compile/src/thickness.rs`). As with node widths, the
+  pen is round and the stroke height is not used.
+- Turning a path round and mirroring it keep left and right as node widths do. Points of
+  a segment that is cut or fitted anew go to the segment that passes them, and a node added on a
+  segment whose widths vary gets the widths there (`crates/engine-base/src/cmd/keep_widths.rs`).
+- Scaling the font scales their widths; `transform.scale` leaves them, like the stroke's width.
+- With `matchLayers` a point is added, moved or removed on the matching masters too, in the same
+  order along the segment; widths stay each master's own.
+- Stored on the node that ends the segment, in its user data: `com.glyphcraft.widthPoints`, an array
+  of `{at, left, right}`. Every source format keeps it; other apps do not draw it.
 
 ## 18. Compositing and masks
 

@@ -1,12 +1,14 @@
 //! Stroke values between masters: the second half of [`crate::instance`]'s layer combination
 //! (row `stroke.interpolates`, `docs/spec/03a-edit-view-drawing.md` § 17).
 //!
-//! The width, height and position of matching paths and their nodes' own widths interpolate.
+//! The width, height and position of matching paths, their nodes' own widths and their width points
+//! interpolate.
 //! Joins, caps, fill and masks are choices, not numbers, and stay the heaviest master's.
 
 use glyphcraft_geom::Affine;
 use glyphcraft_model::node_width::{self, MAX_NODE_WIDTH};
 use glyphcraft_model::stroke_scale::{path_pen, set_path_pen};
+use glyphcraft_model::width_points::{self, WidthPoint};
 use glyphcraft_model::{Dimension, Family, Layer, Node, Path, Shape, ShapeAttrs};
 
 /// The largest factor between a stroke's width and height the outline builder accepts
@@ -16,7 +18,8 @@ const MAX_PEN_RATIO: f64 = 100.0;
 /// What an instance's report says about one glyph's strokes and anchors.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Issues {
-    /// The masters disagree on having a stroke, or on a join, cap, fill or mask.
+    /// The masters disagree on having a stroke, on a join, cap, fill or mask, or on the number of
+    /// width points on a segment.
     pub differ: bool,
     /// A width, height or position is an expression that is not a number.
     pub expression: bool,
@@ -62,7 +65,9 @@ fn mask(shape: &Shape) -> (Option<u8>, Option<&str>) {
 ///
 /// A master without a stroke on a path counts as width 0 there, and takes the position of the
 /// heaviest stroked master. A height a master leaves out is its width. A node without its own
-/// widths has its path's. A value that is an expression keeps what `out` has.
+/// widths has its path's. A master without width points on a segment has the widths of its stroke
+/// at the others' points; where two have different numbers of points, `out` keeps its own. A value
+/// that is an expression keeps what `out` has.
 pub(crate) fn blend(layers: &[&Layer], wx: &[f64], wy: &[f64], out: &mut Layer, issues: &mut Issues) {
     let active: Vec<(&Layer, f64, f64)> =
         layers.iter().zip(wx).zip(wy).map(|((l, &x), &y)| (*l, x, y)).filter(|(_, x, y)| *x != 0.0 || *y != 0.0).collect();
@@ -171,6 +176,43 @@ fn blend_path(sources: &[Source<'_>], out: &mut Path, issues: &mut Issues) {
             issues.expression = true;
         }
     }
+    issues.differ |= !blend_points(sources, out);
+}
+
+/// Writes the interpolated width points into `out`. `false` when the masters have different numbers
+/// of them on a segment.
+fn blend_points(sources: &[Source<'_>], out: &mut Path) -> bool {
+    let paths: Vec<&Path> = sources.iter().map(|(p, ..)| *p).collect();
+    if !paths.iter().any(|p| p.nodes.iter().any(width_points::stated)) {
+        return true;
+    }
+    let made = match width_points::matched(&paths) {
+        Ok(made) => made,
+        Err(_) => return false,
+    };
+    let paths = made.as_ref().map_or(paths, |made| made.iter().collect());
+    let ends = |path: &Path| -> Vec<usize> { width_points::runs(path).iter().map(|run| run.end).collect() };
+    let there: Vec<Vec<usize>> = paths.iter().map(|p| ends(p)).collect();
+    for (k, end) in ends(out).into_iter().enumerate() {
+        let points_of = |(path, ends): (&&Path, &Vec<usize>)| ends.get(k).and_then(|i| path.nodes.get(*i)).map(width_points::get);
+        let lists: Vec<Vec<WidthPoint>> = paths.iter().zip(&there).map(|of| points_of(of).unwrap_or_default()).collect();
+        let mut points = vec![WidthPoint { at: 0.0, sides: [0.0; 2] }; lists.first().map_or(0, Vec::len)];
+        for ((_, x, _), list) in sources.iter().zip(&lists) {
+            for (sum, p) in points.iter_mut().zip(list) {
+                let ([left, right], [l, r]) = (sum.sides, p.sides);
+                *sum = WidthPoint { at: sum.at + x * p.at, sides: [left + x * l, right + x * r] };
+            }
+        }
+        for p in &mut points {
+            *p = WidthPoint { at: snap(p.at), sides: p.sides.map(|v| snap(v).clamp(0.0, MAX_NODE_WIDTH)) };
+        }
+        width_points::keep_order(&mut points);
+        if let Some(node) = out.nodes.get_mut(end) {
+            // Finite widths within the limits, in order, are always accepted.
+            let _ = width_points::set(node, &points);
+        }
+    }
+    true
 }
 
 #[cfg(test)]
@@ -178,6 +220,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
     use glyphcraft_model::node_width;
+    use glyphcraft_model::width_points::{self, WidthPoint};
     use glyphcraft_model::{Dimension, Font, Instance, Path, PerAxis, Shape, ShapeAttrs};
 
     use crate::instance::{InterpOptions, instance_font_with_notes, interpolate_layer};
@@ -292,6 +335,25 @@ mod tests {
         let (p, _) = at(500.0, thin, width(80.0));
         assert_eq!(node_width::get(&p.nodes[1]), Some([20.0, 35.0]));
         assert_eq!(node_width::get(&p.nodes[0]), None, "no master gives this node widths");
+    }
+
+    #[test]
+    fn width_points_interpolate_and_a_master_without_any_has_its_strokes_widths() {
+        let points = |p: &Path| width_points::get(&p.nodes[2]).iter().map(|p| (p.at, p.sides)).collect::<Vec<_>>();
+        let with = |stroke: f64, list: &'static [(f64, [f64; 2])]| {
+            move |p: &mut Path| {
+                width(stroke)(p);
+                let list: Vec<WidthPoint> = list.iter().map(|&(at, sides)| WidthPoint { at, sides }).collect();
+                width_points::set(&mut p.nodes[2], &list).unwrap();
+            }
+        };
+        let (p, notes) = at(300.0, with(20.0, &[(0.2, [30.0, 10.0])]), with(80.0, &[(0.6, [70.0, 50.0])]));
+        assert_eq!((points(&p), notes.len()), (vec![(0.3, [40.0, 20.0])], 0), "{notes:?}");
+        let (p, notes) = at(500.0, with(20.0, &[(0.2, [30.0, 10.0])]), width(80.0));
+        assert_eq!((points(&p), notes.len()), (vec![(0.2, [35.0, 25.0])], 0), "{notes:?}");
+        let (p, notes) = at(300.0, with(20.0, &[(0.2, [30.0, 10.0])]), with(80.0, &[(0.3, [1.0, 1.0]), (0.6, [1.0, 1.0])]));
+        assert_eq!(points(&p), [(0.2, [30.0, 10.0])]);
+        assert!(notes.len() == 1 && notes[0].contains("width points"), "{notes:?}");
     }
 
     #[test]

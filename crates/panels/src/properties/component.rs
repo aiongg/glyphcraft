@@ -82,7 +82,7 @@ impl Components {
         }
         let (low, high) = (min.min(max), min.max(max));
         let one = <[Value; 1]>::try_from(params.clone()).ok();
-        for slide in slider(ui, name, value.unwrap_or(low), low..=high.max(low + 1.0), low < high) {
+        for slide in slider(ui, name, value, low..=high.max(low + 1.0), low < high) {
             let live = |live| cx.ask(Ask::Live(live));
             match (&one, slide) {
                 (_, Slide::Set(value)) => all(value),
