@@ -1,6 +1,7 @@
 //! 20.1.4 History: the steps of the font, the newest on top, and those taken back above them. A click goes to the font as
 //! it was after that step. In an open letter it lists the steps of that letter, and a click leaves all other letters alone.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use egui::{Align2, FontId, ScrollArea, pos2, vec2};
@@ -122,9 +123,12 @@ impl History {
             let label = entry.label.to_string();
             self.steps.push(Step { label, what: what(entry.whole), away: 1, taken_back: true, saved: false, of_font: true });
         }
+        // Such as a kerning value: a change of the font that belongs to this letter.
+        let undo = cx.doc().into_iter().flat_map(|doc| &doc.history.undo);
+        let made_here: HashSet<u64> = undo.filter(|entry| entry.made_in.is_some()).map(|entry| entry.step).collect();
         let done = list("steps");
         for (at, step) in done.iter().filter(|step| !is(step, "takenBack")).enumerate() {
-            let what = what(is(step, "whole"));
+            let what = what(is(step, "whole") && !step["step"].as_u64().is_some_and(|step| made_here.contains(&step)));
             self.steps.push(Step { label: label(step), what, away: at, taken_back: false, saved: false, of_font: false });
         }
         self.dropped = if done.len() < MOST { answer["dropped"].as_u64().unwrap_or(0) } else { 0 };
