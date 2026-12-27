@@ -1,6 +1,5 @@
 //! `cmd::format_warnings` of `glyphcraft_engine_base`, with the commands installed.
 
-use glyphcraft_engine::Session;
 use glyphcraft_engine_base::cmd::format_warnings::*;
 use glyphcraft_model::Family;
 use glyphcraft_model::Font;

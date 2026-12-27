@@ -1304,9 +1304,8 @@ impl Drop for Scratch {
 mod tests {
     use super::*;
     use glyphcraft_engine::Session;
-    use glyphcraft_model::PerAxis;
     use glyphcraft_model::Family;
-    use glyphcraft_model::plist::xml;
+    use glyphcraft_model::PerAxis;
 
     /// The rows and flags of an entry add up with the font's, also in a UFO, where a master's list stands by itself.
     #[test]
