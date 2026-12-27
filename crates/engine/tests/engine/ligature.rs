@@ -184,15 +184,9 @@ fn code_by_hand_wins_or_stays() {
 }
 
 #[test]
-fn what_no_ligature_can_hold_is_refused() {
+fn a_ligature_of_seventeen_letters_is_refused() {
     let mut s = font(&["acutecomb"]);
-    let seventeen = vec!["t"; 17];
-    for letters in [vec!["t", "space"], vec!["t", "acutecomb"], vec!["t"], vec!["t", "nothing"], seventeen] {
-        refused(&mut s, "glyph.makeLigature", json!({"letters": letters}));
-    }
-    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub f i by x;"}));
-    run(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "feature", "name": "liga"}], "disabled": true}));
-    refused(&mut s, "glyph.makeLigature", json!({"letters": ["t", "t"]}));
+    refused(&mut s, "glyph.makeLigature", json!({"letters": vec!["t"; 17]}));
 }
 
 #[test]

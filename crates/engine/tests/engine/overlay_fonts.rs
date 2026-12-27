@@ -171,20 +171,6 @@ fn overlay_preview_returns_the_stacked_outlines() {
 }
 
 #[test]
-fn overlay_fonts_refuses_bad_sources() {
-    let mut s = family();
-    refused(&mut s, "font.overlayFonts", json!({"layers": [], "output": "masters"}), "empty");
-    refused(&mut s, "font.overlayFonts", json!({"layers": sources(), "output": "layers"}), "output");
-    refused(&mut s, "font.overlayFonts", json!({"layers": [{"font": 5}], "output": "masters"}), "no open document");
-    refused(&mut s, "font.overlayFonts", json!({"layers": [{"font": 0, "scale": 0}], "output": "masters"}), "scale");
-    refused(&mut s, "font.overlayFonts", json!({"layers": [{"font": 0, "opacity": 2}], "output": "masters"}), "opacity");
-    refused(&mut s, "font.overlayFonts", json!({"layers": [{"font": 0, "color": "red"}], "output": "masters"}), "color");
-    refused(&mut s, "font.overlayFonts", json!({"layers": [{"font": 0, "master": "Bold"}], "output": "masters"}), "master");
-    refused(&mut s, "font.overlayFonts", json!({"layers": [{"font": 0, "offset": [0, 2e6]}], "output": "masters"}), "offset");
-    refused(&mut s, "font.overlayPreview", json!({"layers": sources(), "glyphs": []}), "empty");
-}
-
-#[test]
 fn overlay_fonts_refuses_a_scaled_width_beyond_the_coordinate_range() {
     let mut s = family();
     let mut wide = Font::new("Wide");

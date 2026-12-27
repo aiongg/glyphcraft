@@ -13,7 +13,7 @@ use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form::{LABEL, row, section_plus, warn};
 use glyphcraft_widgets::side_list::{self, Did, Item};
-use glyphcraft_widgets::{Answer, Asked};
+use glyphcraft_widgets::{Answer, Asked, NameButton};
 
 use crate::carry::Came;
 use crate::other_glyphs::{self, Offer};
@@ -65,6 +65,8 @@ pub struct Masters {
     next: Next,
     /// The search for the instance that becomes a master.
     instances: Finder,
+    /// The search for the glyph that is the icon of a master.
+    icon: NameButton,
     /// The masters of the other open fonts, asked for and then on show, each with what the command calls it.
     others: Others,
     other_masters: Vec<Other>,
@@ -84,6 +86,7 @@ impl Masters {
             chosen: Vec::new(),
             next: Next::default(),
             instances: Finder::default(),
+            icon: NameButton::default(),
             others: Others::default(),
             other_masters: Vec::new(),
             before: None,
@@ -230,7 +233,7 @@ impl Masters {
             if let Some(name) = Row::find(answer, "general", "name") {
                 self.sheet.field(ui, cx, hand, answer, "Name", name, None);
             }
-            icon_row(ui, cx, hand, of, &masters);
+            icon_row(ui, cx, hand, of, &masters, &mut self.icon);
             let angle = Row::all(answer, "metrics").into_iter().find(|line| line.is("angle"));
             row(ui, "Italic Angle", |ui| {
                 let now = angle.map_or(Some(0.0), |line| line.number("position"));
@@ -260,7 +263,7 @@ impl Masters {
         let rare: Vec<Row<'_>> = Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())).collect();
         if !rare.is_empty() {
             add |= list_plus(ui, "Custom Parameters", rare.len(), "Add an entry", |ui| {
-                rare.iter().for_each(|entry| self.sheet.entry(ui, cx, hand, answer, *entry));
+                self.sheet.entries(ui, cx, hand, answer, rare.iter().copied());
             });
         }
         if add {
@@ -457,12 +460,13 @@ pub fn icon_of<'a>(font: &model::Font, master: &'a Master) -> &'a str {
     master.icon.as_deref().filter(|icon| font.glyph(icon).is_some()).unwrap_or("n")
 }
 
-fn icon_row(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, masters: &[&Master]) {
+fn icon_row(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, masters: &[&Master], finder: &mut NameButton) {
     let (Some(doc), Some(font), Some(first)) = (cx.doc(), cx.font(), masters.first()) else { return };
     let icon = icon_of(font, first);
     let same = masters.iter().all(|master| icon_of(font, master) == icon);
     row(ui, "Icon", |ui| {
-        if let Some(glyph) = Line::new("Glyph", if same { Some(icon) } else { None }).show(ui, 140.0) {
+        let typed = Line::new("Glyph", if same { Some(icon) } else { None }).show(ui, 140.0);
+        if let Some(glyph) = finder.show(ui, cx, true).or(typed) {
             let glyph = glyph.trim();
             let glyph = if glyph.is_empty() { "n" } else { glyph };
             hand.run(cx, "font.master.set", json!({"masters": of, "icon": glyph}));

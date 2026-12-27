@@ -47,9 +47,9 @@ impl Kept {
     /// Drops the shapes that this revision of the font may have changed. A drag of a node changes one glyph many times a
     /// second, while hundreds of others are seen.
     fn follow(&mut self, doc: &DocState) {
-        let changed = self.font.as_ref().and_then(|before| changed(before, &doc.font));
+        let before = self.font.replace(Arc::clone(&doc.font));
+        let changed = before.as_ref().and_then(|before| changed(before, &doc.font));
         self.revision = doc.revision;
-        self.font = Some(Arc::clone(&doc.font));
         let Some(changed) = changed else {
             self.paths.clear();
             self.meshes.clear();
@@ -59,8 +59,11 @@ impl Kept {
             return;
         }
         let mut known = HashMap::new();
-        self.paths.retain(|(glyph, _), _| !touched(&doc.font, &changed, &mut known, glyph, 0));
-        self.meshes.retain(|(glyph, ..), _| !touched(&doc.font, &changed, &mut known, glyph, 0));
+        let kept = kept_layers(before.as_deref(), &doc.font, &changed);
+        let mut stays =
+            |glyph: &str, layer: &str| kept.contains(&(glyph, layer.trim_end_matches('\n'))) || !touched(&doc.font, &changed, &mut known, glyph, 0);
+        self.paths.retain(|(glyph, layer), _| stays(glyph, layer));
+        self.meshes.retain(|(glyph, layer, ..), _| stays(glyph, layer));
     }
 }
 
@@ -81,6 +84,18 @@ fn changed(before: &Font, now: &Font) -> Option<HashSet<String>> {
         changed.insert(now.name.to_string());
     }
     same.then_some(changed)
+}
+
+/// The layers of the changed glyphs that are as they were, by glyph and id: a drag changes one of them. Those with
+/// components aren't among them, as what they are made of may have changed.
+fn kept_layers<'a>(before: Option<&'a Font>, now: &'a Font, changed: &HashSet<String>) -> HashSet<(&'a str, &'a str)> {
+    let pairs = changed.iter().filter_map(|name| Some((before?.glyph(name)?, now.glyph(name)?)));
+    let same =
+        pairs.flat_map(|(before, now)| now.layers.iter().filter(|layer| before.layers.contains(layer)).map(|layer| (now.name.as_str(), layer)));
+    let components = |shapes: &[Shape]| shapes.iter().any(|shape| matches!(shape, Shape::Component(_)));
+    same.filter(|(_, layer)| !components(&layer.shapes) && !layer.info.background.as_ref().is_some_and(|behind| components(&behind.shapes)))
+        .map(|(glyph, layer)| (glyph, layer.id.as_str()))
+        .collect()
 }
 
 /// Whether a glyph changed, or one of its components did.

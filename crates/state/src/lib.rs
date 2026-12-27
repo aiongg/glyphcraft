@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod kept;
+mod past;
 mod tab;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -58,6 +59,13 @@ impl Desk {
 
     pub fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
         self.tabs.iter_mut().find(|tab| tab.id == id)
+    }
+
+    /// Says which step of the font is its newest: what is typed from now on came after it.
+    pub fn stamp(&mut self, font_step: u64) {
+        for tab in &mut self.tabs {
+            tab.font_step = font_step;
+        }
     }
 
     /// Moves a line to the end of another tab.
@@ -172,7 +180,7 @@ impl Desk {
     /// Follows a renamed glyph in every line.
     pub fn renamed(&mut self, old: &str, new: &str) {
         let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));
-        for letter in open.flat_map(|tab| &mut tab.lines).flat_map(|line| &mut line.letters) {
+        for letter in open.flat_map(Tab::every_letter) {
             if letter == old {
                 *letter = new.to_owned();
             }
@@ -182,7 +190,7 @@ impl Desk {
     /// Follows glyphs that were all renamed at once, in every line; `now` gives a glyph's new name.
     pub fn follow<'a>(&mut self, now: impl Fn(&str) -> Option<&'a str>) {
         let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));
-        for letter in open.flat_map(|tab| &mut tab.lines).flat_map(|line| &mut line.letters) {
+        for letter in open.flat_map(Tab::every_letter) {
             if let Some(name) = now(letter) {
                 *letter = name.to_owned();
             }
@@ -280,6 +288,18 @@ pub struct Stand {
     pub steps: Vec<serde_json::Value>,
     /// What *Copy Attributes* took.
     pub attributes: Option<String>,
+    /// The pairs selected in the panel Kerning, for the dialogs about kerning.
+    pub pairs: KernPairs,
+}
+
+/// Kerning pairs of a font, each side as the commands spell it: a glyph's name or `@group`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KernPairs {
+    /// The font, as [`Stand::pairs`] stays when another one is opened.
+    pub font: u64,
+    /// `ltr`, `rtl` or `vertical`.
+    pub direction: &'static str,
+    pub sides: Vec<(String, String)>,
 }
 
 /// Why what was entered in a field wasn't taken.

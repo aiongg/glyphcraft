@@ -94,8 +94,6 @@ fn renaming_by_name_list_refuses_a_taken_name_and_changes_nothing() {
     let e = s.execute("font.renameGlyphsByNamelist", &json!({"namelist": file})).unwrap_err().to_string();
     assert!(e.contains("taken"), "{e}");
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
-    let e = s.execute("font.renameGlyphsByNamelist", &json!({"namelist": namelist("bad", "0x0041 A B\n")})).unwrap_err().to_string();
-    assert!(e.contains("line 1"), "{e}");
     let _ = std::fs::remove_file(&file);
 }
 

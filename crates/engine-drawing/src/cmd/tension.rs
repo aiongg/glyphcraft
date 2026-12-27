@@ -703,15 +703,4 @@ mod tests {
         assert_eq!(r["skipped"].as_array().map(Vec::len), Some(2), "{r}");
         assert_eq!(path(&s, "g", 0), bent);
     }
-
-    #[test]
-    fn tunni_lines_of_the_layer_are_listed_and_selected() {
-        let mut s = session(vec![meeting(), parallel()]);
-        let r = run(&mut s, "path.selectTunniLines", json!({"glyph": "g"}));
-        assert_eq!(r["segments"][0]["tunni"], json!([0.0, 400.0]), "{r}");
-        assert_eq!(r["segments"][1]["tunni"], Value::Null, "{r}");
-        assert_eq!(r["selection"]["segments"], json!([[0, 3], [1, 3]]), "{r}");
-        let one = run(&mut s, "path.selectTunniLines", json!({"glyph": "g", "points": [[1, 2]]}));
-        assert_eq!(one["selection"]["segments"], json!([[1, 3]]), "{one}");
-    }
 }

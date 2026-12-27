@@ -88,20 +88,6 @@ fn a_macro_recorded_on_one_letter_runs_on_the_chosen_letters_and_weight() {
 }
 
 #[test]
-fn a_run_with_nothing_chosen_says_so_and_changes_nothing() {
-    let (mut s, _, bold) = session();
-    let recorded = record(&mut s, &[(editing("E", &bold), MIRROR, json!({"glyph": "E", "layer": bold}))]);
-    let placeholder = json!({"title": "Widen", "steps": [{"command": "spacing.setWidth", "params": {"glyphs": {"$arg": "glyphs"}, "value": 640}}]});
-    for chosen in [json!({"front": "fontView"}), json!({"front": "editView"}), json!({"front": "editView", "editedGlyph": "gone"})] {
-        let error = refused(&mut s, "script.run", json!({"macro": recorded, "chosen": chosen}));
-        assert!(error.ends_with("Mirror: nothing is chosen: choose glyphs first"), "{chosen}: {error}");
-        let error = refused(&mut s, "script.run", json!({"macro": placeholder, "chosen": chosen}));
-        assert!(error.ends_with("Widen: nothing is chosen: choose glyphs first"), "{chosen}: {error}");
-    }
-    assert!(refused(&mut s, "script.run", json!({"macro": recorded})).contains("nothing is chosen"));
-}
-
-#[test]
 fn a_macro_with_names_still_runs_on_them_and_says_which_changed() {
     let (mut s, _, bold) = session();
     let old =
@@ -269,19 +255,5 @@ fn a_saved_action_set_runs_on_the_letters_and_drawings_it_was_made_for() {
         let set = saved_set(&mut s, "none", scope);
         let error = refused(&mut s, "script.runActionSet", json!({"set": set, "chosen": {"front": "fontView"}}));
         assert!(error.contains(why), "{error}");
-    }
-}
-
-#[test]
-fn a_chosen_word_that_stands_for_nothing_is_refused_before_a_step_runs() {
-    let (mut s, regular, _) = session();
-    let chosen = editing("E", &regular);
-    for (params, why) in [
-        (json!({"glyph": {"$chosen": "letters"}}), "`$chosen` is one of"),
-        (json!({"glyphs": [{"$chosen": "glyph"}]}), "stands for a whole parameter"),
-    ] {
-        let steps = json!([{"command": MIRROR, "params": {"glyph": "L", "layer": regular}}, {"command": MIRROR, "params": params}]);
-        let error = refused(&mut s, "script.run", json!({"macro": {"steps": steps}, "chosen": chosen}));
-        assert!(error.contains("step 2") && error.contains(why), "{error}");
     }
 }

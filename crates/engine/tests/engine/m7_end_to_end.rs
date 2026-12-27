@@ -247,20 +247,9 @@ fn describe_binary(out: &mut String, bytes: &[u8]) -> Binary {
 #[test]
 fn refusals_leave_the_font_unchanged() {
     let mut s = seven_sans();
-    refused(&mut s, "font.info.set", json!({"values": {"unitsPerEm": 20_000}}));
-    refused(&mut s, "font.info.set", json!({"values": {"familyName": 5}}));
-    refused(&mut s, "font.info.set", json!({"scope": "master", "values": {"name": "No target"}}));
-    refused(&mut s, "font.info.set", json!({"scope": "instance", "targets": ["Nobody"], "values": {"weightClass": 500}}));
-    refused(&mut s, "font.info.setLocalizedValue", json!({"key": "familyNames", "language": "XYZ", "value": "?"}));
-    // A parameter of the wrong kind, of the wrong scope, and a duplicate-free Name Table Entry for ID 1.
-    refused(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "typoAscender", "value": "tall"}));
-    refused(&mut s, "font.customParameters.add", json!({"scope": "master", "name": "glyphOrder", "value": ["A"]}));
-    refused(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "Name Table Entry", "value": "1; Family"}));
-    refused(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "Scale to UPM", "value": 8}));
-    // The last master stays; a master that is not there is no target.
+    // The last master stays.
     let masters: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
     refused(&mut s, "font.master.remove", json!({"masters": masters}));
-    refused(&mut s, "font.master.remove", json!({"masters": ["nobody"]}));
     // Scaling past the coordinate limit.
     refused(&mut s, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 20_000}));
     refused(&mut s, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 0}));

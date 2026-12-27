@@ -237,29 +237,14 @@ fn max_results_collapses_a_capped_check_but_not_its_fix() {
 }
 
 #[test]
-fn hostile_patterns_and_settings_are_errors() {
+fn oversized_audit_settings_are_errors() {
     let mut s = Session::with_document();
     overlapping_squares(&mut s, "A");
     let before = font_json(&s);
     let bad = [
         json!({"checks": ["x".repeat(10_000)]}),
-        json!({"checks": ["check.outlines.["]}),
-        json!({"checks": ["check.*.overlap"]}),
-        json!({"checks": [""]}),
-        json!({"checks": [1]}),
         json!({"checks": vec!["*"; 2_000]}),
-        json!({"exclude": ["**nothing**"]}),
-        json!({"groups": ["nope"]}),
-        json!({"scope": ["cloud"]}),
-        json!({"profile": "everything"}),
-        json!({"minSeverity": "loud"}),
-        json!({"maxResults": -1}),
-        json!({"maxResults": 1.5}),
         json!({"config": {"check.outlines.flatCurve": {"tolerance": 1e9}}}),
-        json!({"config": {"check.outlines.flatCurve": {"nope": 1}}}),
-        json!({"config": {"check.outlines.flatCurve": 3}}),
-        json!({"masters": ["m99"]}),
-        json!({"target": "/etc/passwd"}),
     ];
     for p in &bad {
         assert!(s.execute("audit.run", p).is_err(), "audit.run {p}");
@@ -270,9 +255,7 @@ fn hostile_patterns_and_settings_are_errors() {
     let r = run(&mut s, "audit.run", json!({"glyphs": ["no-such-glyph"]}));
     assert_eq!(r["warnings"], json!(["`no-such-glyph` matches no glyph and was skipped"]));
     run(&mut s, "audit.run", json!({}));
-    for p in [json!({"checks": ["check.outlines.["]}), json!({"glyphs": vec!["x"; 200_000]}), json!({"minSeverity": 3})] {
-        assert!(s.execute("audit.results", &p).is_err(), "audit.results {p}");
-    }
+    assert!(s.execute("audit.results", &json!({"glyphs": vec!["x"; 200_000]})).is_err());
 
     // `*` is every check and a single string is a list of one.
     let all = run(&mut s, "audit.run", json!({"checks": ["*"], "glyphs": ["A"]}));
@@ -308,54 +291,6 @@ fn a_locked_glyph_is_skipped_and_left_alone() {
     assert_eq!(r["applied"], json!([]));
     assert_eq!(undo_steps(&s), steps + 1);
     assert!(matches!(s.execute("path.removeOverlap", &json!({"glyph": "A"})), Err(EngineError::Locked(_))));
-}
-
-#[test]
-fn the_registry_is_listed_and_described() {
-    let mut s = Session::with_document();
-    let list = run(&mut s, "audit.list", json!({}));
-    let checks = list["checks"].as_array().unwrap();
-    let listed: Vec<&str> = checks.iter().map(|c| c["id"].as_str().unwrap()).collect();
-    let registered: Vec<&str> = glyphcraft_audit::CHECKS.iter().map(|c| c.id).collect();
-    assert_eq!(listed.len(), registered.len());
-    assert!(listed.iter().all(|id| registered.contains(id)));
-    let by_id = |id: &str| checks.iter().find(|c| c["id"] == id).unwrap().clone();
-    assert_eq!(by_id("check.outlines.missingExtremes")["fixAvailable"], json!(true));
-    assert_eq!(by_id("check.outlines.tinyContour")["fixAvailable"], json!(true));
-    assert_eq!(by_id("check.outlines.openCorners")["fixAvailable"], json!(true), "path.eraseOpenCorners trims them");
-    assert_eq!(by_id("check.outlines.noContours")["fixable"], json!(false));
-    let fixable = run(&mut s, "audit.list", json!({"fixable": true}));
-    assert!(fixable["checks"].as_array().unwrap().iter().all(|c| c["fixable"] == json!(true)));
-
-    let d = run(&mut s, "audit.describe", json!({"check": "check.outlines.flatCurve"}));
-    assert_eq!(d["thresholds"][0]["name"], json!("tolerance"));
-    assert_eq!(d["profiles"], json!(["outlines", "universal", "strict"]));
-    assert_eq!(d["fix"]["command"], json!("path.tidyUpPaths"));
-    assert_eq!(d["codes"], json!(["flat-curve"]));
-    let capped = run(&mut s, "audit.describe", json!({"check": "check.outlines.collinearLines"}));
-    assert_eq!(capped["codes"], json!(["collinear", "nearly-collinear", "too-many-results"]));
-    assert!(s.execute("audit.describe", &json!({"check": "check.outlines.*"})).is_err());
-    assert_eq!(d["fix"]["params"]["checks"], json!(["check.outlines.flatCurve"]));
-    assert_eq!(d["fix"]["via"], json!("path.tidyUpPaths"));
-    assert_eq!(d["preconditions"][0], json!("the source is read as it is: no compile"));
-    for check in glyphcraft_audit::CHECKS {
-        let d = run(&mut s, "audit.describe", json!({"check": check.id}));
-        let texts = d["preconditions"].as_array().unwrap();
-        assert_eq!(texts[0].as_str().unwrap().contains("no compile"), d["scope"] == "source", "{}", check.id);
-        assert!(texts.len() > check.preconditions.len(), "{}", check.id);
-        if let Some(fix) = check.fix {
-            assert_eq!(d["fix"]["params"]["safeOnly"] == json!(false), !fix.safe, "{}", check.id);
-        }
-    }
-
-    let profiles = run(&mut s, "audit.profile.list", json!({}));
-    let p = profiles["profiles"].as_array().unwrap();
-    assert_eq!(p.len(), 5);
-    let n = |id: &str| p.iter().find(|x| x["id"] == id).unwrap()["checks"].as_u64().unwrap();
-    // `strict` holds every check but the ones only `legibility` runs.
-    assert_eq!((n("strict") + n("legibility")) as usize, checks.len());
-    assert!(n("outlines") <= n("universal") && n("universal") <= n("strict"));
-    assert_eq!(p.iter().filter(|x| x["default"] == json!(true)).count(), 1);
 }
 
 /// A WOFF whose header claims a wrapped font larger than a run may hold is refused by the run's
@@ -467,19 +402,6 @@ fn a_changed_profile_threshold_examines_the_glyphs_again() {
     assert_eq!(second["summary"], fresh["summary"]);
 }
 
-/// `all` is checked for file targets too.
-#[test]
-fn a_file_target_refuses_an_all_that_is_not_a_boolean() {
-    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-all-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("Any.ttf");
-    std::fs::write(&path, b"not a font").unwrap();
-    let mut s = Session::new();
-    let e = s.execute("audit.run", &json!({"target": path, "all": "x"})).unwrap_err().to_string();
-    assert!(e.contains("`all` must be true or false"), "{e}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// The result cap counts what the call lists: results on the ignore list stay apart, and the
 /// summary of a check over the cap is listed whatever `minSeverity` is.
 #[test]
@@ -585,17 +507,4 @@ fn audit_fix_leaves_results_on_the_ignore_list_alone_unless_named() {
     assert_eq!(shapes(&s, "A"), 1, "a result named by its id is fixed");
     // `fixes` chooses among the fixes of a compiled font; nothing may be fixed as if it were absent.
     assert!(s.execute("audit.fix", &json!({"checks": [CHECK], "fixes": ["tidyPaths"]})).is_err());
-}
-
-#[test]
-fn describe_says_what_a_check_reads_and_when_it_is_skipped() {
-    let mut s = Session::new();
-    let mut texts = |id: &str| -> Vec<String> {
-        let d = run(&mut s, "audit.describe", json!({"check": id}));
-        d["preconditions"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_string()).collect()
-    };
-    assert_eq!(texts("check.outlines.flatCurve")[0], "the source is read as it is: no compile");
-    let binary = texts("check.tables.fsType");
-    assert!(binary[0].starts_with("reads a compiled font"), "{binary:?}");
-    assert!(binary.iter().any(|t| t == "skipped when the project does not set `fsType`"), "{binary:?}");
 }

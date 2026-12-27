@@ -17,9 +17,12 @@ pub struct ShellRow {
 }
 
 /// The control bar stands below the page.
+pub const HIDE_PANELS: &str = "window.hide-panels";
 pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
 /// The row that quits.
 pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
+pub const UNDO: &str = "edit.undo";
+pub const REDO: &str = "edit.redo";
 /// The rows of the clipboard, which go to the window with the keys.
 pub const CUT: &str = "edit.cut";
 pub const COPY: &str = "edit.copy";
@@ -58,6 +61,32 @@ fn ticked(checked: bool) -> RowState {
 fn run(app: &mut App, command: &str) {
     if let Err(e) = app.execute(command, &json!({})) {
         app.window.say = e;
+    }
+}
+
+fn font_can_redo(app: &App) -> bool {
+    app.doc().is_some_and(|doc| !doc.history.redo.is_empty())
+}
+
+/// Whether Undo or Redo is about what was typed: the cursor stands in a line, and nothing in the font changed after it.
+pub fn of_text(app: &App, row: &str) -> bool {
+    app.window.stand.tool == Tool::Text
+        && app.apart().is_none()
+        && tab(app).is_some_and(|tab| match row {
+            UNDO => tab.can_undo(app.font_step()),
+            REDO => tab.can_redo(app.font_step(), font_can_redo(app)),
+            _ => false,
+        })
+}
+
+/// One step of the text, else one of the font.
+fn step(app: &mut App, row: &str, of_tab: fn(&mut Tab) -> bool) {
+    let mut done = false;
+    if of_text(app, row) {
+        change_tab(app, |tab| done = of_tab(tab));
+    }
+    if !done {
+        run(app, row);
     }
 }
 
@@ -123,8 +152,12 @@ static ROWS: &[ShellRow] = &[
             }
         },
     },
-    ShellRow { row: "edit.undo", state: |app| when(app.doc().is_some_and(|doc| !doc.history.undo.is_empty())), run: |app| run(app, "edit.undo") },
-    ShellRow { row: "edit.redo", state: |app| when(app.doc().is_some_and(|doc| !doc.history.redo.is_empty())), run: |app| run(app, "edit.redo") },
+    ShellRow {
+        row: UNDO,
+        state: |app| when(of_text(app, UNDO) || app.doc().is_some_and(|doc| !doc.history.undo.is_empty())),
+        run: |app| step(app, UNDO, Tab::undo),
+    },
+    ShellRow { row: REDO, state: |app| when(of_text(app, REDO) || font_can_redo(app)), run: |app| step(app, REDO, Tab::redo) },
     ShellRow {
         row: "edit.new-line",
         state: |app| when(tab(app).is_some()),
@@ -189,7 +222,7 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: DELETE_WORKSPACE, state: |_| when(false), run: |_| {} },
     ShellRow { row: "window.control-bar.above-the-tabs", state: |app| ticked(!app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, false) },
     ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, true) },
-    ShellRow { row: "window.hide-panels", state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
+    ShellRow { row: HIDE_PANELS, state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
 ];
 
 /// Why a row of the shell is gray when it is.
@@ -204,6 +237,17 @@ pub fn needs(id: &str) -> Option<&'static str> {
         "edit.new-line" => "Open a tab first",
         "edit.show-all-masters" => "Needs an open letter and a font with several masters",
         DELETE_WORKSPACE => "You have no workspace of your own",
+        "edit.cut" | "edit.copy" | "edit.deselect-all" => "Select something first",
+        "edit.paste" | "edit.delete" | "edit.paste-after" | "edit.add-placeholder" => "Open a letter first",
+        "view.zoom-to-selection" => "Select something in the open letter first",
+        "view.zoom-in" | "view.zoom-out" | "view.zoom-to-letter" | "view.actual-size" => "Open a tab first",
+        "glyph.delete-glyph" => "Select glyphs in the Glyphs view first",
+        "glyph.duplicate"
+        | "glyph.update-glyph-info"
+        | "glyph.create-composite"
+        | "glyph.decompose"
+        | "glyph.set-anchors"
+        | "glyph.reset-anchors" => "Open a letter or select glyphs first",
         _ => return None,
     })
 }

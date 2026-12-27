@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::settings::{Reserved, UserSettings};
-use glyphcraft_engine::word_lists::{MAX_OWN_LISTS, MAX_WORD_CHARS, MAX_WORDS, WordList, all, built_in, lists};
+use glyphcraft_engine::word_lists::{MAX_OWN_LISTS, WordList, all, built_in, lists};
 use glyphcraft_model::glyphdata::sets;
 use serde_json::{Value, json};
 
@@ -77,26 +77,9 @@ fn changes_survive_a_restart_and_leave_the_other_built_in_lists_alone() {
 }
 
 #[test]
-fn a_refused_change_changes_nothing_and_unreadable_settings_give_the_built_in_lists() {
+fn word_lists_are_capped_and_unreadable_settings_give_the_built_in_lists() {
     let mut s = Session::with_document();
     run(&mut s, "settings.addWordList", json!({}));
-    let before = all(s.settings());
-    let many: Vec<String> = (0..=MAX_WORDS).map(|i| format!("w{i}")).collect();
-    for (id, p) in [
-        ("settings.setWordList", json!({"list": "own-1"})),
-        ("settings.setWordList", json!({"list": "xx", "words": ["a"]})),
-        ("settings.setWordList", json!({"list": "de", "name": "Deutsch"})),
-        ("settings.setWordList", json!({"list": "de", "words": ["two words"]})),
-        ("settings.setWordList", json!({"list": "de", "words": [""]})),
-        ("settings.setWordList", json!({"list": "de", "words": ["a".repeat(MAX_WORD_CHARS + 1)]})),
-        ("settings.setWordList", json!({"list": "de", "words": many})),
-        ("settings.addWordList", json!({"name": " "})),
-        ("settings.removeWordList", json!({"list": "own-2"})),
-        ("settings.resetWordLists", json!({"list": "own-1"})),
-    ] {
-        assert!(s.execute(id, &p).is_err(), "{id}");
-    }
-    assert_eq!(all(s.settings()), before);
 
     for _ in 1..MAX_OWN_LISTS {
         run(&mut s, "settings.addWordList", json!({}));

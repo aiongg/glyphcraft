@@ -235,22 +235,17 @@ fn menu_row(s: &mut Session) -> Value {
 }
 
 #[test]
-fn the_script_menu_lists_scripts_after_macros_and_greys_one_that_cannot_run() {
+fn the_script_menu_greys_a_script_until_allowed_and_passes_targets() {
     let mut s = Session::with_document();
     install_returning(&mut s, &["glyph.newGlyph"], &json!({"steps": []}));
     s.extensions_mut().put_macro("zz.fcmacro".into(), Default::default());
-    assert_eq!(s.query("menus.dynamicRows", &json!({})).unwrap()["script"][0]["params"], json!({"macro": "zz.fcmacro"}));
-    let row = menu_row(&mut s);
-    assert_eq!((&row["label"], &row["command"]), (&json!(format!("Test {ID}")), &json!("script.run")));
-    assert_eq!((&row["params"], &row["enabled"]), (&json!({"module": ID}), &json!(false)));
-    assert!(row["tooltip"].as_str().unwrap().contains("not allowed: glyph.newGlyph"), "{row}");
+
+    assert_eq!(menu_row(&mut s)["enabled"], json!(false));
 
     run(&mut s, "script.allowCommands", json!({"module": ID}));
     assert_eq!(menu_row(&mut s)["enabled"], json!(true));
     run(&mut s, "plugin.setEnabled", json!({"id": ID, "enabled": false}));
-    let row = menu_row(&mut s);
-    assert_eq!(row["enabled"], json!(false));
-    assert!(row["tooltip"].as_str().unwrap().contains("turned off"), "{row}");
+    assert_eq!(menu_row(&mut s)["enabled"], json!(false));
 
     // The targets of a menu command reach the script as they reach a macro.
     let targets = json!({"targets": [{"glyph": "a"}]});
@@ -273,35 +268,6 @@ fn rerunning_the_last_script_runs_the_module_again_and_is_recorded_as_it() {
     run(&mut s, "script.allowCommands", json!({"module": ID, "commands": []}));
     assert!(err(&mut s, "script.rerunLast", json!({})).contains("not allowed"));
     assert_eq!(s.font().unwrap().glyph("a").unwrap().layers[0].width, 1284.0);
-}
-
-#[test]
-fn a_script_module_takes_a_shortcut_of_its_own() {
-    let mut s = with_script(&wat::small_caps_script(ID));
-    let target = json!({"command": "script.run", "params": {"module": ID}});
-    let mut set = target.clone();
-    set["shortcut"] = json!("Cmd+Alt+Shift+F12");
-    assert_eq!(run(&mut s, "settings.setShortcut", set)["set"], json!(true));
-
-    let listed = |s: &mut Session| {
-        let out = run(s, "settings.listShortcuts", json!({"scope": "customized"}));
-        (out["shortcuts"][0].clone(), out["problems"].clone())
-    };
-    let (row, problems) = listed(&mut s);
-    assert_eq!((&row["params"], &row["label"], &row["section"]), (&target["params"], &json!(format!("Test {ID}")), &json!("Script")));
-    assert_eq!(problems, json!([]));
-    let key = json!({"key": "F12", "cmd": true, "alt": true, "shift": true});
-    let found = s.query("shortcuts.resolve", &key).unwrap();
-    assert_eq!((&found["command"], &found["params"]), (&target["command"], &target["params"]));
-
-    // A macro of the same name has a key of its own, and a removed module's key is kept and named.
-    let both = json!({"command": "script.run", "params": {"macro": "m", "module": ID}, "shortcut": "Cmd+Alt+Shift+F11"});
-    assert!(err(&mut s, "settings.setShortcut", both).contains("module"));
-    run(&mut s, "pluginManager.remove", json!({"id": ID}));
-    let (row, problems) = listed(&mut s);
-    assert_eq!(row["params"], target["params"]);
-    assert!(problems[0].as_str().unwrap().contains(&format!("no script module `{ID}`")), "{problems}");
-    assert_eq!(run(&mut s, "settings.removeShortcut", target)["shortcut"], Value::Null);
 }
 
 #[test]

@@ -26,6 +26,7 @@ use glyphcraft_cff::BoundsPen;
 use glyphcraft_components::align::{aligned_components_cached, derives_width_cached};
 use glyphcraft_geom::{PathSeg, Point};
 use glyphcraft_glyphdata::is_blank;
+use glyphcraft_model::Review;
 use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, Shape};
 
 use regex::{Regex, RegexBuilder};
@@ -262,6 +263,12 @@ pub enum Attr {
     HasBackgroundImage,
     /// The glyph is not in the environment's incompatible set (`Env::with_incompatible`).
     MasterCompatible,
+    /// The glyph is marked To Review.
+    ToReview,
+    /// The glyph is marked Reviewed.
+    Reviewed,
+    /// The glyph has a note.
+    HasNote,
     /// When the glyph was last changed, compared as a date.
     LastChange,
     /// The glyph is a corner component: its name begins with `_corner.`.
@@ -369,6 +376,8 @@ pub enum LayerAttr {
     MaxX,
     MinY,
     MaxY,
+    /// From the lowest to the highest point of the outline; none for an empty layer.
+    Height,
     /// The left side bearing: the left bound.
     Lsb,
     /// The right side bearing: the width less the right bound.
@@ -399,6 +408,9 @@ const PATHS: &[(&str, Attr)] = &[
     ("subCategory", Attr::SubCategory),
     ("script", Attr::Script),
     ("note", Attr::Note),
+    ("toReview", Attr::ToReview),
+    ("reviewed", Attr::Reviewed),
+    ("hasNote", Attr::HasNote),
     ("case", Attr::Case),
     ("direction", Attr::Direction),
     ("tags", Attr::Tags),
@@ -476,6 +488,7 @@ const PATHS: &[(&str, Attr)] = &[
     ("layer.maxX", Attr::Layer(LayerAttr::MaxX)),
     ("layer.minY", Attr::Layer(LayerAttr::MinY)),
     ("layer.maxY", Attr::Layer(LayerAttr::MaxY)),
+    ("layer.height", Attr::Layer(LayerAttr::Height)),
     ("layer.LSB", Attr::Layer(LayerAttr::Lsb)),
     ("layer.RSB", Attr::Layer(LayerAttr::Rsb)),
 ];
@@ -551,6 +564,9 @@ impl Attr {
             | Attr::MetricsKeysInvalid
             | Attr::HasBackgroundImage
             | Attr::MasterCompatible
+            | Attr::ToReview
+            | Attr::Reviewed
+            | Attr::HasNote
             | Attr::IsCornerGlyph
             | Attr::IsBlank
             | Attr::HasKerningGroups
@@ -981,6 +997,9 @@ impl Test {
                 Val::Bool(g.layers.iter().any(|l| l.info.image.is_some() || l.info.background.as_ref().is_some_and(|b| b.image.is_some())))
             }
             Attr::MasterCompatible => Val::Bool(!env.is_incompatible(&g.name)),
+            Attr::ToReview => Val::Bool(g.info.review() == Some(Review::ToReview)),
+            Attr::Reviewed => Val::Bool(g.info.review() == Some(Review::Reviewed)),
+            Attr::HasNote => Val::Bool(!g.info.note.is_empty()),
             Attr::LastChange => Val::Date(g.info.last_change.as_deref().and_then(date_key)),
             Attr::IsCornerGlyph => Val::Bool(g.name.starts_with("_corner.")),
             // The glyph data counts .notdef among the separators, but it is drawn.
@@ -1030,6 +1049,7 @@ impl Test {
                     L::MinY => bound(1),
                     L::MaxX => bound(2),
                     L::MaxY => bound(3),
+                    L::Height => Val::Num(s.bounds(env).map(|[_, min_y, _, max_y]| max_y - min_y)),
                     L::Rsb => Val::Num(layer.zip(s.bounds(env)).map(|(l, [_, _, max_x, _])| l.width - max_x)),
                     L::AnchorX(n) => Val::Num(anchor(n).map(|(x, _)| x)),
                     L::AnchorY(n) => Val::Num(anchor(n).map(|(_, y)| y)),

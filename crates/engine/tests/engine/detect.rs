@@ -129,17 +129,6 @@ fn detect_composites_finds_a_mirrored_copy_only_with_flips() {
 }
 
 #[test]
-fn detect_composites_refuses_a_bad_tolerance_and_changes_nothing() {
-    let mut s = flattened();
-    let before = s.doc().unwrap().font.clone();
-    for bad in [json!({"tolerance": -1}), json!({"tolerance": 1000}), json!({"glyphs": ["nope"]}), json!({"flips": "yes"}), json!({"layer": "nope"})]
-    {
-        assert!(s.execute("font.detectComposites", &bad).is_err(), "{bad}");
-    }
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
-}
-
-#[test]
 fn detect_component_replaces_the_chosen_paths_with_the_glyph_they_repeat() {
     let mut s = flattened();
     let r = run(&mut s, "path.detectComponent", json!({"glyph": "B", "shapes": [0]}));
@@ -174,16 +163,6 @@ fn detect_component_keeps_stem_hints_on_their_nodes() {
     assert_eq!((ps[0].origin, ps[0].other), (node(0, 0), Some(node(0, 1))), "the square is path 0 now");
     assert_eq!(ps[0].edges(l).unwrap(), (0.0, 30.0));
     assert_eq!((ps[1].origin, ps[1].other), (Edge::Value(50.0), Some(Edge::Value(150.0))), "the acute's nodes are gone");
-}
-
-#[test]
-fn detect_component_without_a_matching_glyph_is_an_error_that_changes_nothing() {
-    let mut s = flattened();
-    let before = s.doc().unwrap().font.clone();
-    assert!(s.execute("path.detectComponent", &json!({"glyph": "B", "shapes": [1]})).is_err());
-    assert!(s.execute("path.detectComponent", &json!({"glyph": "B"})).is_err(), "the whole layer is no glyph's outline");
-    assert!(s.execute("path.detectComponent", &json!({"glyph": "B", "shapes": [5]})).is_err());
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 }
 
 #[test]

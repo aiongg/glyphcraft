@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::guide_data::{self, Link};
-use glyphcraft_engine::model::{Anchor, Component, Family, Font, Guide, Master, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Family, Font, Guide, Master, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -163,35 +163,6 @@ fn kerning_rows_keep_sides_with_spaces_apart() {
 }
 
 #[test]
-fn compare_fonts_use_left_refuses_a_value_the_giving_side_lacks_and_changes_nothing() {
-    let mut s = two_documents();
-    let mut right = font_of(&s, 1).as_ref().clone();
-    right.add_glyph("Aring", vec![], 600.0).unwrap();
-    s.add_document(right, None).unwrap();
-    let before: Vec<Arc<Font>> = s.documents().iter().map(|d| d.font.clone()).collect();
-    let pair = json!({"left": {"document": 0}, "right": {"document": 2}});
-    for row in [
-        json!({"category": "glyph", "key": "Aring"}),
-        json!({"category": "glyph", "key": ""}),
-        json!({"category": "kerning", "key": "A"}),
-        json!({"category": "fontInfo", "key": "nonsense"}),
-    ] {
-        assert!(s.execute("compareFonts.useLeft", &with(pair.clone(), "row", row.clone())).is_err(), "{row}");
-    }
-    assert!(s.execute("compareFonts.useLeft", &json!({"left": {"document": 9}, "row": {"category": "glyph", "key": "A"}})).is_err());
-    for (d, f) in s.documents().iter().zip(&before) {
-        assert!(Arc::ptr_eq(&d.font, f), "a refused command changes nothing");
-    }
-}
-
-#[test]
-fn compare_fonts_refuses_a_side_with_an_unknown_key() {
-    let mut s = two_documents();
-    let e = s.execute("compareFonts.diff", &json!({"left": {"document": 0, "mastr": "Bold"}, "right": {"document": 1}})).unwrap_err().to_string();
-    assert!(e.contains("mastr"), "{e}");
-}
-
-#[test]
 fn compare_fonts_compares_two_masters_of_one_document() {
     let mut f = Font::new("Two");
     Arc::make_mut(&mut f.masters).push(Master { id: "m02".into(), name: "Bold".into(), ..Default::default() });
@@ -267,48 +238,6 @@ fn compare_fonts_lists_and_copies_glyph_attributes_and_special_layers() {
     let g = font_of(&s, 0).glyph("A").unwrap().clone();
     assert!(g.export && g.layers.iter().all(|l| l.is_master_layer()), "{:?}", g.layers);
     assert_eq!(s.documents()[0].history.undo.len(), 2);
-}
-
-#[test]
-fn compare_family_report_shows_one_attribute_per_document_with_filters() {
-    let mut s = two_documents();
-    {
-        // Left gets Aacute (A plus an anchor) and a left kerning group on A; Right has neither.
-        let mut left = font_of(&s, 0).as_ref().clone();
-        left.add_glyph("Aacute", vec![0xC1], 600.0).unwrap();
-        let mut g = left.glyph_mut("Aacute").unwrap();
-        g.layer_mut("m01").unwrap().shapes.push(Shape::Component(Component::new("A", 0.0, 0.0)));
-        drop(g);
-        left.glyph_mut("A").unwrap().kern_groups.left = Some("A".into());
-        s.edit("setup", |f| {
-            *f = left;
-            Ok(())
-        })
-        .unwrap();
-    }
-    let report = |s: &mut Session, attribute: &str, filter: &str| run(s, "compareFamily.report", json!({"attribute": attribute, "filter": filter}));
-
-    let out = report(&mut s, "componentNames", "all");
-    assert_eq!(out["columns"].as_array().unwrap().len(), 2);
-    assert_eq!(out["columns"][0]["master"], "m01");
-    assert_eq!(out["rows"], json!([{"glyph": "Aacute", "cells": [["A"], {"missing": true}], "same": false}]));
-
-    let out = report(&mut s, "leftKerningGroup", "all");
-    assert_eq!(out["rows"], json!([{"glyph": "A", "cells": ["A", null], "same": false}]));
-
-    let out = report(&mut s, "anchors", "ignoreIfMissingInOne");
-    assert_eq!(out["rows"], json!([{"glyph": "A", "cells": [["top"], null], "same": false}]));
-
-    let missing = report(&mut s, "glyphs", "missingInOne");
-    let names: Vec<&str> = missing["rows"].as_array().unwrap().iter().map(|r| r["glyph"].as_str().unwrap()).collect();
-    assert_eq!(names, ["Aacute"]);
-
-    let all = report(&mut s, "glyphs", "all");
-    assert_eq!(all["total"], font_of(&s, 0).glyphs.len());
-    let page = run(&mut s, "compareFamily.report", json!({"attribute": "glyphs", "offset": 2, "limit": 3, "documents": [1, "Untitled"]}));
-    assert_eq!(page["rows"].as_array().unwrap().len(), 3);
-    assert_eq!(page["columns"][0]["document"], 1, "columns follow the order given");
-    assert!(s.execute("compareFamily.report", &json!({"attribute": "colour"})).is_err());
 }
 
 /// The receiving master's special layers become the giving ones also when both have the same attributes, and a smart

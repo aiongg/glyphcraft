@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use glyphcraft_compile::hinted_instance_font;
+use glyphcraft_compile::{hinted_instance_font, hinted_instance_font_with_gaps};
 use glyphcraft_fontinfo::target;
 use glyphcraft_fontinfo::warnings::own_family;
 use glyphcraft_interp::InterpOptions;
 use glyphcraft_interp::instance::options_for;
-use glyphcraft_model::Font;
+use glyphcraft_model::{ColorLabel, Font};
 
 use super::*;
 use crate::EngineError;
@@ -34,11 +34,43 @@ pub fn interp_error(p: &Params, e: glyphcraft_interp::InterpError) -> EngineErro
 /// after the instance and the instance as its only export. `round_kerning`: its kerning in whole
 /// units.
 pub fn generated_font(p: &Params, font: &Font, index: usize, round_kerning: bool) -> Result<(Font, Vec<String>)> {
+    generated(p, font, index, round_kerning, hinted_instance_font)
+}
+
+const RED: ColorLabel = ColorLabel::Index(0);
+const GAP_NOTE: &str = "Empty, because the drawing didn\u{2019}t match between the masters.";
+
+/// [`generated_font`] where a glyph that cannot be interpolated is empty, with a red label and a line in its note, and the
+/// names of these glyphs.
+pub fn generated_font_with_gaps(p: &Params, font: &Font, index: usize) -> Result<(Font, Vec<String>, Vec<String>)> {
+    let mut empty = Vec::new();
+    let (mut out, notes) = generated(p, font, index, true, |font, index, options| {
+        let (out, notes, gaps) = hinted_instance_font_with_gaps(font, index, options)?;
+        empty = gaps;
+        Ok((out, notes))
+    })?;
+    for name in &empty {
+        if let Some(mut glyph) = out.glyphs.get_mut(name) {
+            let info = &mut glyph.info;
+            info.color = Some(RED);
+            info.note = if info.note.is_empty() { GAP_NOTE.to_owned() } else { format!("{}\n{GAP_NOTE}", info.note) };
+        }
+    }
+    Ok((out, notes, empty))
+}
+
+fn generated(
+    p: &Params,
+    font: &Font,
+    index: usize,
+    round_kerning: bool,
+    interpolate: impl FnOnce(&Font, usize, &InterpOptions) -> std::result::Result<(Font, Vec<String>), glyphcraft_interp::InterpError>,
+) -> Result<(Font, Vec<String>)> {
     let inst = font.instances.get(index).ok_or_else(|| p.bad(format!("there is no instance #{index}")))?;
     let options = InterpOptions { round_kerning, ..options_for(font, index).map_err(|e| interp_error(p, e))? };
     // A glyph's image is that of its heaviest master, whose UFO may not be the one the instance keeps.
     let keyed = crate::image_carry::keyed(font);
-    let (mut out, mut notes) = hinted_instance_font(keyed.as_ref().unwrap_or(font), index, &options).map_err(|e| interp_error(p, e))?;
+    let (mut out, mut notes) = interpolate(keyed.as_ref().unwrap_or(font), index, &options).map_err(|e| interp_error(p, e))?;
     if keyed.is_some() {
         crate::image_carry::settle(&mut out, &font.files);
     }

@@ -1,4 +1,6 @@
 //! Parts of `glyphcraft_engine_base` tested through commands, which that crate does not know.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod detached;
 mod doc_ref;
