@@ -29,7 +29,7 @@ fn at(t: &TestApp, glyph: &str, name: &str, master: usize) -> Option<(f64, f64)>
 
 /// A mark drawn in both weights, with the anchor it sits by.
 fn mark(t: &mut TestApp, name: &str, by: &str) {
-    run(t, "glyph.addGlyphs", json!({"text": name}));
+    run(t, "glyph.newGlyph", json!({"name": name}));
     for layer in masters(&t.app.session) {
         run(t, "path.addRectangle", json!({"glyph": name, "layer": layer, "x": 60, "y": 540, "width": 80, "height": 80}));
     }

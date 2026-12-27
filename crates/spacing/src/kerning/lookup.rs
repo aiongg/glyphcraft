@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Font, Glyph, Kerning, Master, side_group};
 
+use super::contexts::{Contexts, Contextual};
 use super::sides::{GroupSide, Side, facing};
 use super::{Direction, Position};
 use crate::link::metrics_source;
@@ -131,6 +132,7 @@ pub struct KernIndex {
     /// Master id and the id of the master whose kerning it shows.
     sources: Vec<(String, String)>,
     tables: Vec<MasterPairs>,
+    contexts: Contexts,
     members: HashMap<(GroupSide, u32), Vec<u32>>,
 }
 
@@ -208,6 +210,7 @@ impl KernIndex {
                 }
             }
         }
+        let contexts = Contexts::new(font, &side_key, &|name| glyph_ids.get(name).map(|id| *id as usize));
         let sources =
             font.masters.iter().map(|m| (m.id.clone(), metrics_source(font, &m.id).map_or_else(|| m.id.clone(), |s| s.id.clone()))).collect();
         KernIndex {
@@ -220,8 +223,14 @@ impl KernIndex {
             glyph_groups,
             sources,
             tables,
+            contexts,
             members,
         }
+    }
+
+    /// Whether a kerning context can apply in some text ([`Table::contextual`]).
+    pub fn has_contexts(&self) -> bool {
+        !self.contexts.is_empty()
     }
 
     /// Whether this index still describes `font`: the same kerning and masters, and the same
@@ -293,6 +302,23 @@ impl<'a> Table<'a> {
     /// The stored pair that applies between the glyphs with ids `first` and `second`.
     pub fn lookup(&self, first: usize, second: usize) -> Option<Applied<'a>> {
         self.steps(first, second)?.into_iter().find_map(|(a, b, step)| self.entry(a?, b?, step))
+    }
+
+    /// The kerning context that applies between the glyphs with ids `first` and `second`, whose value
+    /// then counts in place of the pair's. `before` and `after` give the glyph at a distance from the pair, 0 for the
+    /// one beside it. `None` outside left-to-right text, and where the ordinary kerning counts.
+    pub fn contextual(
+        &self,
+        first: usize,
+        second: usize,
+        before: &dyn Fn(usize) -> Option<usize>,
+        after: &dyn Fn(usize) -> Option<usize>,
+    ) -> Option<Contextual<'a>> {
+        if self.direction != Direction::Ltr || self.index.contexts.is_empty() {
+            return None;
+        }
+        let keys = self.steps(first, second)?.into_iter().filter_map(|(a, b, _)| Some((a?, b?)));
+        self.index.contexts.find(self.master, keys, before, after)
     }
 
     /// The stored pair that `step` finds between the glyphs with ids `first` and `second`, whether

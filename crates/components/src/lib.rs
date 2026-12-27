@@ -38,6 +38,7 @@ pub mod error;
 pub mod expressions;
 mod figures;
 pub mod first_places;
+pub mod forms;
 pub mod index;
 pub mod marks;
 pub mod metrics;

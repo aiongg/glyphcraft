@@ -524,7 +524,7 @@ fn a_mark_the_features_leave_apart_is_a_row() {
     let run = |t: &mut TestApp, command: &str, params: Value| {
         t.ok("engine.execute", json!({"command": command, "params": params}));
     };
-    run(&mut t, "glyph.addGlyphs", json!({"text": "acutecomb"}));
+    run(&mut t, "glyph.newGlyph", json!({"name": "acutecomb"}));
     for layer in crate::places::testing::masters(&t.app.session) {
         run(&mut t, "path.addRectangle", json!({"glyph": "acutecomb", "layer": layer, "x": 60, "y": 540, "width": 80, "height": 80}));
         for (glyph, name) in [("acutecomb", "_top"), ("n", "top")] {

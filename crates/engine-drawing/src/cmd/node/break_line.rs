@@ -7,6 +7,7 @@
 use glyphcraft_geom::{CutAxis, CutPlace, LineCrossing, Segment, carry_cut, line_crossings};
 
 use super::super::keep_marks::Marks;
+use super::super::pathops::{components_crossed, with_warning};
 use super::*;
 
 /// Most places one line may cross.
@@ -63,6 +64,7 @@ fn at_line(s: &mut Session, v: &Value, command: &'static str, label: &str, opens
         return Err(p.bad("give `from` and `to`, the ends of the line"));
     };
     let step = grid(s.font()?);
+    let warning = components_crossed(s.font()?, &t, from, to)?;
     let plan = Plan::of(s.font()?, &p, &t)?;
     // The crossings by shape, for its nodes as `tidy` puts them.
     let mut places: BTreeMap<usize, Vec<Place>> = BTreeMap::new();
@@ -93,7 +95,7 @@ fn at_line(s: &mut Session, v: &Value, command: &'static str, label: &str, opens
         return Err(p.bad(format!("the line crosses more than {MOST} segments")));
     }
     if places.is_empty() {
-        return Ok(with_matched(json!({ "changed": false, "selection": none_selected(&t).to_json() }), plan));
+        return Ok(with_warning(with_matched(json!({ "changed": false, "selection": none_selected(&t).to_json() }), plan), warning));
     }
     let carried = match &plan {
         Some(plan) => {
@@ -111,7 +113,7 @@ fn at_line(s: &mut Session, v: &Value, command: &'static str, label: &str, opens
     })?;
     let mut sel = none_selected(&t);
     sel.points = points;
-    Ok(with_matched(json!({ "changed": true, "selection": sel.to_json() }), plan))
+    Ok(with_warning(with_matched(json!({ "changed": true, "selection": sel.to_json() }), plan), warning))
 }
 
 /// The `places` where `line` crosses the paths of the first shapes, for the second ones, which have the same nodes

@@ -814,7 +814,7 @@ pub fn build_with(
                     Ok(made) => made,
                     // Every format has the same code, so no file of this font is made yet.
                     Err(e @ EngineError::Compile(glyphcraft_compile::CompileError::Features(_))) if files.is_empty() => {
-                        report.skipped.push(skip_failed(job, &e.to_string()));
+                        report.skipped.push(skip_failed(job, &super::export_check::told(whole, job, &e)));
                         code_error.get_or_insert(e);
                         continue 'jobs;
                     }
@@ -1114,6 +1114,10 @@ impl Stage {
         for (tmp, target) in &self.staged {
             if target.is_dir() {
                 return Err(EngineError::Io(format!("cannot write {}: a folder has that name", target.display())));
+            }
+            // Moving a file over it would replace it all the same.
+            if !output::diverted(target) && std::fs::metadata(target).is_ok_and(|m| m.permissions().readonly()) {
+                return Err(EngineError::Io(format!("cannot write {}: the file is write-protected", target.display())));
             }
             if !output::diverted(target) && !tmp.is_file() {
                 return Err(EngineError::Io(format!("cannot write {}: its temporary file is gone", target.display())));

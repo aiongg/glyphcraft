@@ -46,7 +46,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Plan Reveal of Audit Result",
             [],
             None,
-            "{result: result id (of the open document's kept run), runId?: id (refused unless the kept run is that one)} what revealing the result opens, without opening anything: for a glyph result the glyph, the layer (the result's layer, else its master's layer; null when neither exists any more), the selection of the nodes it names, the end node of each segment it names and its shapes (every node of a path it names when it names no node; components and other shapes as shape indices), and the rect [x, y, width, height] that shows its bounds (else its point) with half their size again around them and at least 200 units each way. A stale result gets no selection and no rect. A result with a source field gives the Font Info tab that holds it (font, masters, exports or features). A compiled-table result without a source field is refused: its value is made when the font is compiled → {result, runId, document: id, documentIndex, stale, kind: \"glyph\" | \"fontInfo\", glyph, layer, selection: {nodes: [[shape, node]], shapes: [index]} | null, rect: [x, y, w, h] | null, field?, tab?}",
+            "{result: result id (of the open document's kept run), runId?: id (refused unless the kept run is that one)} what revealing the result opens, without opening anything: for a glyph result the glyph, the layer (the result's layer, else its master's layer; null when neither exists any more), the selection of the nodes it names, the end node of each segment it names and its shapes (every node of a path it names when it names no node; components and other shapes as shape indices), and the rect [x, y, width, height] that shows its bounds (else its point) with half their size again around them and at least 200 units each way. A stale result gets no selection and no rect. A result on a kerning pair gives the pair and its master. Any other result gives the Font Info tab where it is put right (font, masters, exports or features) with the source field, master, instance and feature it names; for a compiled table, the tab with the values the table is made of. The one line that counts the results of a capped check is refused → {result, runId, document: id, documentIndex, stale, kind: \"glyph\" | \"kerning\" | \"fontInfo\", glyph, layer, selection: {nodes: [[shape, node]], shapes: [index]} | null, rect: [x, y, w, h] | null, pair?: [left, right], tab?, field?, master?: id, instance?: name, feature?: tag}",
             has_doc,
             reveal_plan
         ),
@@ -342,6 +342,48 @@ fn font_info_tab(field: &str) -> &'static str {
     }
 }
 
+/// The Font Info tab with the values a compiled `table` is made of.
+fn table_tab(table: &str) -> Option<&'static str> {
+    match table.trim_end() {
+        "GSUB" | "GPOS" | "GDEF" | "BASE" => Some("features"),
+        "name" | "OS/2" | "head" | "post" | "fvar" | "avar" | "STAT" => Some("font"),
+        "hhea" | "vhea" | "CFF" | "CFF2" | "cvt" | "prep" | "gasp" => Some("masters"),
+        _ => None,
+    }
+}
+
+/// Where a result that names no glyph is put right: its kerning pair, or its place in Font Info.
+/// `None` for a check that only counts its results.
+fn font_place(raw: &Value) -> Option<Map<String, Value>> {
+    if text_at(raw, "/code") == Some("too-many-results") {
+        return None;
+    }
+    let text = |key: &str| text_at(raw, &format!("/location/{key}")).filter(|t| !t.is_empty());
+    let mut out = Map::new();
+    for key in ["master", "instance", "feature"] {
+        if let Some(value) = text(key) {
+            out.insert(key.into(), json!(value));
+        }
+    }
+    if let Some(pair) = raw.pointer("/location/pair").filter(|v| v.is_array()) {
+        out.insert("kind".into(), json!("kerning"));
+        out.insert("pair".into(), pair.clone());
+        return Some(out);
+    }
+    let tab = match text("sourceField") {
+        Some(field) => {
+            out.insert("field".into(), json!(field));
+            font_info_tab(field)
+        }
+        None if text("feature").is_some() => "features",
+        None if text("master").is_some() => "masters",
+        None => text("table").and_then(table_tab).unwrap_or(if text("instance").is_some() { "exports" } else { "font" }),
+    };
+    out.insert("kind".into(), json!("fontInfo"));
+    out.insert("tab".into(), json!(tab));
+    Some(out)
+}
+
 fn reveal_plan(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("audit.revealPlan", v)?;
     let id = p.str("result")?;
@@ -373,16 +415,10 @@ fn reveal_plan(s: &mut Session, v: &Value) -> Result<Value> {
         out.insert("layer".into(), json!(layer.map(|l| l.id.as_str())));
         out.insert("selection".into(), picked.map_or(Value::Null, |(nodes, shapes)| json!({"nodes": nodes, "shapes": shapes})));
         out.insert("rect".into(), json!(rect));
-    } else if let Some(field) = text("/location/sourceField") {
-        out.insert("kind".into(), json!("fontInfo"));
-        out.insert("glyph".into(), Value::Null);
-        out.insert("layer".into(), Value::Null);
-        out.insert("selection".into(), Value::Null);
-        out.insert("rect".into(), Value::Null);
-        out.insert("field".into(), json!(field));
-        out.insert("tab".into(), json!(font_info_tab(field)));
     } else {
-        return Err(p.bad(format!("result `{id}` names no glyph and no Font Info field: its value is made when the font is compiled")));
+        let empty = ["glyph", "layer", "selection", "rect"].map(|key| (key.to_string(), Value::Null));
+        out.extend(empty);
+        out.extend(font_place(raw).ok_or_else(|| p.bad(format!("result `{id}` is about the whole font and has no one place to open")))?);
     }
     Ok(Value::Object(out))
 }

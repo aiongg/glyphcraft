@@ -437,3 +437,36 @@ fn metrics_commit_value_follows_the_keys_and_derivation_of_the_field() {
     let r = commit(&mut s, "", "left");
     assert_eq!((r["value"].as_f64(), r["shown"].as_str()), (Some(40.0), Some("=n")));
 }
+
+/// A linked side follows the glyph it names, through a chain and in every master, in the same undo step; a side that a
+/// file brought out of line and a locked glyph stay.
+#[test]
+fn linked_metrics_follow_by_themselves() {
+    let mut s = session();
+    let left = |s: &mut Session, glyph: &str, layer: &str| get(s, glyph, layer)["left"].as_f64().unwrap();
+    // A key typed on one layer holds for all masters.
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["o"], "value": "=n"}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["a"], "value": "=o+5"}));
+    assert_eq!((left(&mut s, "o", "m01"), left(&mut s, "o", "m02"), left(&mut s, "a", "m02")), (50.0, 60.0, 65.0));
+
+    let before = font_arc(&s);
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 77}));
+    assert_eq!((left(&mut s, "o", "m01"), left(&mut s, "a", "m01"), left(&mut s, "o", "m02")), (77.0, 82.0, 60.0));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(font_arc(&s).same_as(&before), "one undo step");
+
+    // An unknown name changes neither the value nor the link.
+    let e = s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["o"], "value": "=nosuch"})).unwrap_err().to_string();
+    assert!(e.contains("nosuch"), "{e}");
+    assert!(font_arc(&s).same_as(&before));
+
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["o"], "locked": true}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 90}));
+    assert_eq!(left(&mut s, "o", "m01"), 50.0, "a locked glyph keeps its metrics");
+
+    // Out of line since the file was opened, and nothing it reads changed.
+    let mut s = session();
+    set_key(&mut s, "o", None, "left", "=n");
+    run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["n"], "value": 33}));
+    assert_eq!(left(&mut s, "o", "m01"), 40.0);
+}

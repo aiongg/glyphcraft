@@ -9,7 +9,7 @@ use glyphcraft_kit::{Cx, Ui, Value, gap, json};
 use glyphcraft_widgets::{GlyphCell, Signs};
 
 use crate::shown::List;
-use crate::{Glyphs, Show};
+use crate::{Glyphs, Show, review};
 
 /// From this side on a cell has its name.
 const NAMED: f32 = 56.0;
@@ -78,7 +78,7 @@ impl Glyphs {
     }
 
     /// The marks of the glyphs seen, by name.
-    fn marks(&mut self, ui: &Ui, cx: &Cx<'_>, names: &[&str], master: &str) -> HashMap<String, Value> {
+    pub(crate) fn marks(&mut self, ui: &Ui, cx: &Cx<'_>, names: &[&str], master: &str) -> HashMap<String, Value> {
         let params = json!({ "glyphs": names, "master": master });
         let Some(answer) = self.marks.get(ui, cx, "glyphs.cellMarks", &params) else { return HashMap::new() };
         // Comparing the masters is done a piece at a time.
@@ -125,6 +125,7 @@ impl Glyphs {
         let mut signs = Signs::of(doc, glyph, master);
         if let Some(mark) = mark {
             signs.mismatch = mark.get("compat").and_then(Value::as_str) == Some("differs");
+            signs.to_review = review::is_to_review(mark);
             let badges = mark.get("badges").and_then(Value::as_array);
             signs.wrong = badges.into_iter().flatten().any(|badge| badge.as_str() == Some("outOfSyncMetrics")).then_some(OUT_OF_SYNC);
         }

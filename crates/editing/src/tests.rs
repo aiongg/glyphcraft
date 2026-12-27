@@ -313,7 +313,7 @@ fn a_mark_names_its_node_on_the_edited_layer() {
         Shape::Path(Path::new(true, nodes))
     };
     let mut s = Session::with_document();
-    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     run(&mut s, "font.master.add", json!({"name": "Bold", "axes": {"wght": 700}}));
     let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
     s.edit("paths", |font| {

@@ -138,7 +138,7 @@ fn an_arrangement_is_kept_under_a_name_and_comes_back() {
 fn escape_leads_back_only_in_the_slot_one_came_from() {
     for (arranged, presses, leads) in [(false, 1, "marks"), (true, 3, "edit")] {
         let mut t = window();
-        t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "acutecomb"}}));
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "acutecomb"}}));
         for (glyph, anchor) in [("acutecomb", "_top"), ("n", "top")] {
             for layer in masters(&t.app.session) {
                 let params = json!({"glyph": glyph, "layer": layer, "name": anchor, "x": 100, "y": 500});
@@ -984,7 +984,7 @@ enum Asks {
 fn every_place_that_leads_to_drawing_opens_the_letter_in_edit_and_escape_leads_back() {
     let mut t = window();
     let run = |t: &mut TestApp, command: &str, params: Value| t.ok("engine.execute", json!({"command": command, "params": params}));
-    run(&mut t, "glyph.addGlyphs", json!({"text": "acutecomb"}));
+    run(&mut t, "glyph.newGlyph", json!({"name": "acutecomb"}));
     for layer in masters(&t.app.session) {
         let mark = json!({"glyph": "acutecomb", "layer": layer, "x": 60, "y": 540, "width": 80, "height": 80});
         run(&mut t, "path.addRectangle", mark);

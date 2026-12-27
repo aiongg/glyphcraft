@@ -2,6 +2,7 @@
 //! already, and the question 23.4.8 when the code has kerning.
 
 use std::cell::RefCell;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,6 +23,9 @@ const LISTED: usize = 12;
 /// Most rules that stay in the code shown, and the most letters of one.
 const RULES: usize = 5;
 const LONGEST: usize = 100;
+/// Rules on one page of `font.features.rules`, which is also the most that one command removes, and the most pages read of an entry.
+const PAGE: usize = 1_000;
+const PAGES: usize = 20;
 
 /// Where the code comes from.
 pub enum Source {
@@ -176,23 +180,32 @@ fn add(session: &mut BaseSession, source: &Source, replace: bool) -> glyphcraft_
 /// what the person should know of it, and the kerning in the code, when some of it can become pairs.
 fn take_in(session: &mut Session, source: &Source, replace: bool) -> Result<(String, Option<Kerning>), String> {
     let label = if matches!(source, Source::File(_)) { "Import Features" } else { "Paste Features" };
-    let answer = session.one_step(label, |session| {
-        let answer = add(session, source, replace)?;
-        if replace {
-            for (kind, from, to) in renamed(&answer) {
-                take_place(session, kind, from, to)?;
-            }
-            if let Source::Text(_) = source {
-                for tag in list(&answer, "sharedTags").filter_map(Value::as_str) {
-                    let new = list(&answer, "entries").filter(|entry| entry.get("name").and_then(Value::as_str) == Some(tag)).count();
-                    take_feature_place(session, tag, new)?;
+    let (answer, left_out) = session
+        .one_step(label, |session| {
+            let had = session.font()?.features.features.len();
+            let answer = add(session, source, replace)?;
+            let mut left_out = Vec::new();
+            if replace {
+                for (kind, from, to) in renamed(&answer) {
+                    take_place(session, kind, from, to)?;
                 }
+                if let Source::Text(_) = source {
+                    for tag in list(&answer, "sharedTags").filter_map(Value::as_str) {
+                        let new = list(&answer, "entries").filter(|entry| entry.get("name").and_then(Value::as_str) == Some(tag)).count();
+                        take_feature_place(session, tag, new)?;
+                    }
+                }
+            } else {
+                left_out = leave_known_rules_out(session, had);
             }
-        }
-        Ok(answer)
-    });
-    let answer = answer.map_err(|e| plain(&e))?;
+            Ok((answer, left_out))
+        })
+        .map_err(|e| plain(&e))?;
     let mut lines = told(&answer);
+    if !left_out.is_empty() {
+        let names = some_of(left_out.iter().map(String::as_str), left_out.len());
+        lines.push(format!("Rules that the app writes itself did not come in twice: {names}."));
+    }
     if !list(&answer, "features").any(|tag| tag == "kern") {
         return Ok((lines.join("\n"), None));
     }
@@ -249,6 +262,85 @@ fn take_feature_place(session: &mut BaseSession, tag: &str, new: usize) -> glyph
         }
     }
     Ok(())
+}
+
+/// The rules of a feature that only replace letters, each with its number. What they say is told by their text and by all that
+/// decides where they hold. `None` when there are too many to compare.
+fn rules_of(session: &mut BaseSession, tag: &str, index: usize) -> glyphcraft_kit::engine::Result<Option<Vec<(String, String)>>> {
+    let mut rules = Vec::new();
+    for page in 0..PAGES {
+        let asked = json!({
+            "kind": "feature", "name": tag, "index": index, "from": page * PAGE, "limit": PAGE, "glyphs": 0,
+            "kinds": ["single", "ligature", "multiple", "alternates"],
+        });
+        let answer = session.query("font.features.rules", &asked)?;
+        for rule in list(&answer, "rules") {
+            let (Some(id), Some(text)) = (rule.get("id").and_then(Value::as_str), rule.get("text").and_then(Value::as_str)) else { continue };
+            // A named lookup can be used by other features, and a text that was cut says too little.
+            if rule.get("lookup").is_some_and(|name| !name.is_null()) || text.ends_with('…') {
+                continue;
+            }
+            let place = ["script", "languages", "flags", "condition", "build"].map(|key| rule.get(key).map(Value::to_string).unwrap_or_default());
+            let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            rules.push((id.to_owned(), format!("{words}\n{}", place.join("\n"))));
+        }
+        if answer.get("next").is_none_or(Value::is_null) {
+            return Ok(Some(rules));
+        }
+    }
+    Ok(None)
+}
+
+/// Takes out of the features from place `had` on, which just came in, the rules that a feature written by the app has too.
+/// Gives the features it changed. One whose code can't do without them stays as it came.
+fn leave_known_rules_out(session: &mut BaseSession, had: usize) -> Vec<String> {
+    let Ok(font) = session.font() else { return Vec::new() };
+    let on = font.features.features.iter().enumerate().filter(|(_, entry)| !entry.disabled);
+    let (old, new): (Vec<_>, Vec<_>) = on.map(|(at, entry)| (at, entry.name.clone(), entry.automatic)).partition(|(at, ..)| *at < had);
+    let mut written: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (at, tag, _) in old.into_iter().filter(|(_, _, automatic)| *automatic) {
+        written.entry(tag).or_default().push(at);
+    }
+    let mut changed = Vec::new();
+    // From the last to the first, as one that is left empty goes.
+    for (at, tag, _) in new.into_iter().rev() {
+        let Some(places) = written.get(&tag) else { continue };
+        if leave_out(session, &tag, places, at).unwrap_or(false) {
+            changed.push(tag);
+        }
+    }
+    changed.reverse();
+    changed.dedup();
+    changed
+}
+
+/// Takes the rules of the features at `places` out of the one at `at`, all of the name `tag`. Gives whether there were any.
+fn leave_out(session: &mut BaseSession, tag: &str, places: &[usize], at: usize) -> glyphcraft_kit::engine::Result<bool> {
+    let mut known = HashSet::new();
+    for place in places {
+        known.extend(rules_of(session, tag, *place)?.into_iter().flatten().map(|(_, says)| says));
+    }
+    let Some(rules) = rules_of(session, tag, at)? else { return Ok(false) };
+    let twice: Vec<String> = rules.into_iter().filter(|(_, says)| known.contains(says)).map(|(id, _)| id).collect();
+    for ids in twice.chunks(PAGE) {
+        session.execute("font.features.removeRules", &json!({"ids": ids, "takeOver": true}))?;
+    }
+    let left = session.font()?.features.features.get(at).filter(|entry| entry.name == tag);
+    if !twice.is_empty() && left.is_some_and(|entry| entry.labels.is_empty() && says_nothing(&entry.code)) {
+        session.execute("font.features.remove", &json!({"entries": [{"kind": "feature", "name": tag, "index": at}]}))?;
+    }
+    Ok(!twice.is_empty())
+}
+
+/// Whether feature code has only comments and lines that say for what the rules after them are.
+fn says_nothing(code: &str) -> bool {
+    code.lines().map(str::trim).all(|line| {
+        let first = line.split(|c: char| c.is_whitespace() || c == ';').next().unwrap_or_default();
+        // More than one statement in a line could be a rule.
+        line.is_empty()
+            || line.starts_with('#')
+            || (matches!(first, "script" | "language" | "lookupflag") && line.matches(';').count() == 1 && line.ends_with(';'))
+    })
 }
 
 fn some_of<'a>(names: impl Iterator<Item = &'a str>, count: usize) -> String {

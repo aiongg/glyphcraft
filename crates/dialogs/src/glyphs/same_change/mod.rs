@@ -12,7 +12,7 @@ use glyphcraft_geom::Shape as _;
 use glyphcraft_kit::controls::{check, fresh, words_in};
 use glyphcraft_kit::engine::{BaseSession, EngineError};
 use glyphcraft_kit::letters::fill;
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, plain, size};
+use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, json, plain, size};
 use glyphcraft_widgets::changed_component::{ChangedComponent, changed_component};
 use glyphcraft_widgets::{Beside, form};
 
@@ -28,8 +28,8 @@ pub struct SameChange {
     worked: Beside<Vec<Other>>,
     /// What is seen, the font and the state of it that was worked out.
     seen: Option<(u64, u64, Rc<Result<Vec<Other>, String>>)>,
-    /// The glyphs that were unticked.
-    left_out: BTreeSet<String>,
+    /// The glyphs whose box was clicked: it differs from how it starts, which is ticked unless the glyph is reviewed.
+    turned: BTreeSet<String>,
     /// ⌥ is held.
     every_master: bool,
     frame: Frame,
@@ -72,7 +72,7 @@ impl SameChange {
     }
 
     fn is_ticked(&self, other: &Other) -> bool {
-        other.problem.is_none() && !self.left_out.contains(&other.name)
+        other.problem.is_none() && other.reviewed == self.turned.contains(&other.name)
     }
 
     /// The box for all, and how many are ticked.
@@ -83,7 +83,8 @@ impl SameChange {
         let (left, right) = rect.split_left_right_at_x(rect.center().x);
         let mut left = ui.new_child(UiBuilder::new().max_rect(left).id_salt("all"));
         if check(&mut left, "All", can > 0 && ticked == can).is_some() && fresh(ui) {
-            self.left_out = if ticked == can { all.iter().map(|other| other.name.clone()).collect() } else { BTreeSet::new() };
+            let on = ticked != can;
+            self.turned = all.iter().filter(|other| other.reviewed == on).map(|other| other.name.clone()).collect();
         }
         let count = format!("{ticked} of {}", all.len());
         words_in(ui, right, &count, FontId::proportional(size::SMALL), Look::of(ui).quiet, Align2::RIGHT_CENTER);
@@ -121,7 +122,8 @@ impl SameChange {
         response.on_hover_ui(|ui| {
             let character = other.character.filter(|c| !c.is_control() && !c.is_whitespace()).map(|c| format!("  {c}")).unwrap_or_default();
             let problem = other.problem.as_ref().map(|problem| format!(": {problem}")).unwrap_or_default();
-            ui.label(format!("{}{character}{problem}", other.name));
+            let reviewed = if other.reviewed { ", reviewed" } else { "" };
+            ui.label(format!("{}{character}{reviewed}{problem}", other.name));
         });
         clicked
     }
@@ -145,8 +147,8 @@ impl SameChange {
             }
         });
         if let Some(name) = clicked.filter(|_| fresh(ui)) {
-            if !self.left_out.remove(name) {
-                self.left_out.insert(name.clone());
+            if !self.turned.remove(name) {
+                self.turned.insert(name.clone());
             }
             ui.ctx().request_repaint();
         }
@@ -222,7 +224,7 @@ impl Part for SameChange {
 }
 
 /// Makes the change in these glyphs. In every master: the one that was made there in the first glyph, else the one of the
-/// master one sees, which the first glyph gets there too.
+/// master one sees, which the first glyph gets there too. The glyphs are then to review; the first one was changed by hand.
 fn make(session: &mut BaseSession, source: &ChangedComponent, glyphs: &[(String, usize)], every_master: bool) -> Result<(), EngineError> {
     let data = session.glyph_data()?;
     let font = session.font()?;
@@ -241,9 +243,15 @@ fn make(session: &mut BaseSession, source: &ChangedComponent, glyphs: &[(String,
             }
         }
     }
+    let mut changed = BTreeSet::new();
     for (name, master, at, change) in jobs {
         // What can't be changed was gray in the list. In another master it stays as it is.
-        let _ = change.make(session, &data, &name, &master, at);
+        if change.make(session, &data, &name, &master, at).is_ok() && name != source.glyph {
+            changed.insert(name);
+        }
+    }
+    if !changed.is_empty() {
+        session.execute("glyph.setReview", &json!({ "glyphs": changed, "review": "toReview" }))?;
     }
     Ok(())
 }
