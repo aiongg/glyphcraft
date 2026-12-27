@@ -146,7 +146,7 @@ impl Sidebar {
         let mut end = ui.new_child(egui::UiBuilder::new().max_rect(end).id_salt(&item.path));
         match item.path.as_str() {
             "languages" => {
-                if icon_button(&mut end, "plus", "Add Languages", true) {
+                if icon_button(&mut end, "plus", "Add Glyph Sets", true) {
                     cx.open("23.2.3");
                 }
             }

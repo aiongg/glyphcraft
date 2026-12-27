@@ -75,8 +75,8 @@ impl TakeIn {
     }
 }
 
-/// Writes the features that are on for the master in view, with their classes.
-pub fn export(cx: &Cx<'_>, hand: &Hand) {
+/// Writes the features that are on for the master in view, with their classes, and with `kerning` its pairs.
+pub fn export(cx: &Cx<'_>, hand: &Hand, kerning: bool) {
     let Some(font) = cx.font() else { return };
     let master = cx.master().map(str::to_owned);
     let shown = font.masters.iter().find(|m| Some(m.id.as_str()) == master.as_deref()).map(|m| m.name.as_str()).unwrap_or_default();
@@ -86,7 +86,7 @@ pub fn export(cx: &Cx<'_>, hand: &Hand) {
         FilePick { saves: true, title: "Export".to_owned(), kinds: vec![(TITLE.to_owned(), ENDINGS.to_vec())], name: Some(format!("{name}.fea")) };
     let hand = hand.clone();
     cx.pick(pick, move |session, path| {
-        let mut params = json!({"path": path});
+        let mut params = json!({"path": path, "kerning": kerning});
         if let (Some(params), Some(master)) = (params.as_object_mut(), master) {
             params.insert("master".to_owned(), json!(master));
         }

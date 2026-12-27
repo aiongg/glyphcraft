@@ -30,6 +30,13 @@ pub fn paint(ui: &Ui, square: Rect, units_per_em: u16, width: f64, outline: &Bez
     fill(&ui.painter().with_clip_rect(ui.clip_rect().intersect(square)), outline, at, scale, colour);
 }
 
+/// Fills a glyph as `layer` of it shows it into the box of a picture. It is filled once and kept until it changes.
+pub fn paint_glyph(ui: &Ui, cx: &Cx<'_>, square: Rect, width: f64, glyph: &str, layer: &str, colour: Color32) {
+    let Some(doc) = cx.doc().filter(|_| ui.is_rect_visible(square)) else { return };
+    let (at, scale) = placed(square, doc.font.units_per_em, width);
+    cx.letters.paint(&ui.painter().with_clip_rect(ui.clip_rect().intersect(square)), doc, glyph, layer, at, scale, colour);
+}
+
 /// The colors of a color drawing in the box of a picture. False when `layer` is none.
 pub fn paint_color(ui: &Ui, cx: &Cx<'_>, square: Rect, units_per_em: u16, glyph: &Glyph, layer: &Layer) -> bool {
     if !ui.is_rect_visible(square) {

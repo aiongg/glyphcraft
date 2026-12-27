@@ -37,6 +37,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         return;
     };
     let text = words(&report);
+    let copied = app.services.copied;
     let buttons = ["Delete Report", "Copy Report", "Open Issue Page"].map(|label| FooterButton::new(label, DialogRole::Other)).to_vec();
     let given = dialog(ui, "Report Crash", buttons, |ui| {
         paragraph(ui, "The app crashed the last time. This is the report:");
@@ -45,7 +46,14 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             ui.add(Label::new(RichText::new(&text).monospace().size(size::SMALL).color(Look::of(ui).quiet)).wrap());
         });
         ui.add_space(gap::S);
-        paragraph(ui, "The app sends nothing. To tell us, copy the report and paste it into a new issue on GitHub.");
+        paragraph(
+            ui,
+            if copied {
+                "The report is copied. To tell us, open the issue page and paste it there."
+            } else {
+                "The app sends nothing. To tell us, copy the report and paste it into a new issue on GitHub."
+            },
+        );
         ui.add_space(gap::S);
         paragraph(ui, "Issues are public, and the report can contain the name of a file or font.");
     });
@@ -55,6 +63,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         Given::Button(0) => true,
         Given::Button(1) => {
             app.ctx.copy_text(text);
+            app.services.copied = true;
             return;
         }
         Given::Button(_) => {

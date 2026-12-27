@@ -137,9 +137,9 @@ details = [
 
 [[group.f]]
 id = "23.2.3"
-name = "Add Languages"
-what = "Which languages stand in the sidebar."
-how = "Glyphs › sidebar › *Languages › +*"
+name = "Add Glyph Sets"
+what = "Which scripts, languages and character sets stand in the sidebar."
+how = "Glyphs › sidebar › *Glyph Sets › +*"
 when = "v1"
 ref = "Glyphs"
 serves = ["10.1.5"]
@@ -153,8 +153,8 @@ rows = [
 [[group.f]]
 id = "23.2.4"
 name = "Missing Glyphs"
-what = "What the font lacks for this language, with pictures."
-how = "Glyphs › sidebar › right-click a language › *Missing Glyphs…*"
+what = "What the font lacks for this glyph set, with pictures."
+how = "Glyphs › sidebar › right-click a glyph set › *Missing Glyphs…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["10.1.5", "5.1.1"]

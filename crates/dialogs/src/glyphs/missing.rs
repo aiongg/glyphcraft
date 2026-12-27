@@ -13,7 +13,7 @@ use glyphcraft_kit::message::{self, Tone};
 use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, gap, json, size};
 use glyphcraft_widgets::form;
 
-use super::{bring_in, names, path, sidebar_languages};
+use super::{bring_in, names, path, sidebar_sets};
 
 /// The least width of a cell, the least height of its picture, and the height of the name under it.
 const CELL: f32 = 72.0;
@@ -73,7 +73,7 @@ fn label(entries: &[Value], wanted: &str) -> Option<String> {
 impl Found {
     fn read(session: &mut Session, entry: &str) -> Result<Found, EngineError> {
         let answer = session.query("fontView.listMissingGlyphs", &json!({ "entry": entry }))?;
-        let label = label(&sidebar_languages(session)?, entry).unwrap_or_default();
+        let label = label(&sidebar_sets(session)?, entry).unwrap_or_default();
         let data = session.glyph_data()?;
         let glyph = |name: String| {
             let code = data.lookup(&name, &[]).unicode.map(|unicode| unicode.value);
@@ -169,8 +169,8 @@ impl Part for Missing {
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         if language(cx).is_none() {
-            let words = "Select a language in the sidebar of the Glyphs view.";
-            if message::strip(ui, Tone::Plain, words, Some("Add Languages…")) && fresh(ui) {
+            let words = "Select a glyph set in the sidebar of the Glyphs view.";
+            if message::strip(ui, Tone::Plain, words, Some("Add Glyph Sets…")) && fresh(ui) {
                 cx.close("23.2.4");
                 cx.open("23.2.3");
             }

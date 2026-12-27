@@ -335,6 +335,7 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
     }
     super::file::both_spaces(&mut font)?;
     let count = font.glyphs.len();
+    super::font_fields::created_now(s, &mut font);
     s.add_document(font, None)?;
     if !picks.is_empty() {
         s.settings_mut().set_reserved(Reserved::ChooserPicks, &picks)?;
