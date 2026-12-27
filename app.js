@@ -1,105 +1,137 @@
 'use strict';
-const $ = s => document.querySelector(s), main = $('#main'), q = $('#q'), kind = $('#kind');
-let D, byArea;
-const LIMIT = 200;
-const STATUS = { built: 'Built', window: 'Window only', partial: 'Partly built', missing: 'Not built' };
-const state = $('#state');
+const $ = s => document.querySelector(s), GRADES = ['complete', 'mostly', 'partial', 'none'];
+const picks = { when: $('#when'), engine: $('#engine'), window: $('#window') }, q = $('#q');
+const cards = [], byId = new Map();   // card: { f, area, node, text, details }
+const AT = { letter: 'in the letter', line: 'in the line', glyphs: 'in the Glyphs view', select: 'with the Select tool', pen: 'with the Pen', page: 'on the page', box: 'in the window', field: 'in the field', code: 'in the code' };
 
 function el(tag, props, ...kids) {
   const e = Object.assign(document.createElement(tag), props);
-  e.append(...kids.filter(k => k != null));
+  e.append(...kids.flat().filter(k => k != null && k !== false));
   return e;
 }
-// Text with `code` spans.
-const rich = t => t.split('`').map((s, i) => i % 2 ? el('code', {}, s) : s);
-const n = x => x.toLocaleString('en');
-const plural = c => `${n(c)} feature${c === 1 ? '' : 's'}`;
-
-function feature(f, showArea) {
-  const d = el('details', { className: 'f' }), a = byArea.get(f.area);
-  d.append(el('summary', {}, f.name, el('small', {}, showArea ? `${a.name} · ${f.kind}` : f.kind),
-    f.status === 'built' ? null : el('span', { className: 'tag ' + f.status }, STATUS[f.status])));
-  d.addEventListener('toggle', () => {
-    if (!d.open || d.children.length > 1) return;
-    const link = el('a', { href: `#/feature/${f.id}` }, 'Link to this feature');
-    d.append(el('div', {}, el('p', {}, ...rich(f.text)),
-      el('p', {}, el('span', { className: 'tag ' + f.status }, STATUS[f.status]), f.gap ? ' ' + f.gap : ''),
-      f.menu ? el('p', { className: 'muted' }, 'Menu: ' + f.menu) : null,
-      f.keys ? el('p', { className: 'muted' }, 'Shortcut: ', el('kbd', {}, f.keys)) : null, el('p', {}, link)));
-  });
-  return d;
-}
-
-function tally(list) { const c = { built: 0, window: 0, partial: 0, missing: 0 }; for (const f of list) c[f.status]++; return c; }
-function bar(list) {
-  const c = tally(list), b = el('div', { className: 'bar' });
-  for (const s in c) if (c[s]) { const i = el('i', { className: s }); i.style.flexGrow = c[s]; b.append(i); }
-  return b;
-}
-const words = list => Object.entries(tally(list)).filter(([s, k]) => k && s !== 'built').map(([s, k]) => `${n(k)} ${STATUS[s].toLowerCase()}`).join(' · ');
-
-function overview(list) {
-  const of = new Map(D.areas.map(a => [a.key, []])); for (const f of list) of.get(f.area).push(f);
-  const c = tally(list);
-  main.append(el('h1', {}, plural(list.length)), bar(list), el('ul', { className: 'key' }, ...Object.entries(STATUS).filter(([s]) => c[s]).map(([s, w]) =>
-    el('li', {}, el('i', { className: s }), `${w} ${n(c[s])}`))),
-    el('p', { className: 'muted' }, 'Window only: panels, menus and view switches that belong to today’s window.'),
-    el('p', { className: 'muted' }, 'The status comes from work records. When 44 features recorded as complete were tried out, 10 turned out to lack something, so “built” does not mean finished in every detail.'));
-  main.append(el('ul', { className: 'areas' }, ...D.areas.filter(a => of.get(a.key).length).map(a => {
-    const fs = of.get(a.key);
-    return el('li', {}, el('a', { href: `#/area/${a.key}` }, el('strong', {}, a.name, el('span', {}, n(fs.length))), bar(fs),
-      el('small', {}, words(fs) || 'All built')));
-  })));
-}
-
-function area(key, list, openId) {
-  const a = byArea.get(key); list = list.filter(f => f.area === key);
-  main.append(el('p', {}, el('a', { href: '#/' }, 'All areas')), el('h1', {}, a.name),
-    el('p', { className: 'muted' }, `${plural(list.length)}${a.about ? ': ' + a.about : ''}`), bar(list), el('p', { className: 'muted' }, words(list) || 'All built'));
-  const groups = new Map(); for (const f of list) groups.has(f.group) ? groups.get(f.group).push(f) : groups.set(f.group, [f]);
-  const order = [...groups].sort((x, y) => (x[0] === 'Other') - (y[0] === 'Other') || y[1].length - x[1].length);
-  let target;
-  for (const [name, fs] of order) {
-    const g = el('details', { className: 'group' }, el('summary', {}, el('h2', {}, name), el('span', {}, [n(fs.length), words(fs)].filter(Boolean).join(' · '))));
-    for (const f of fs) { const d = feature(f); if (f.id === openId) { d.open = g.open = true; target = d; } g.append(d); }
-    main.append(g);
+const to = (id, ...text) => el('a', { href: '#' + id }, ...text);
+// Text with `code`, **bold**, *italic* and numbers of other entries.
+function rich(s) {
+  const out = []; let at = 0;
+  for (const m of s.matchAll(/`([^`]+)`|\*\*(.+?)\*\*|\*([^*]+)\*|(?<![\d.])\d{1,2}\.\d{1,2}(?:\.\d{1,2})?(?![\d.]*\d)/g)) {
+    const link = !m[1] && !m[2] && !m[3]; if (link && !byId.has(m[0])) continue;
+    out.push(s.slice(at, m.index), link ? to(m[0], m[0]) : m[1] ? el('code', {}, m[1]) : el(m[2] ? 'strong' : 'em', {}, rich(m[2] || m[3])));
+    at = m.index + m[0].length;
   }
-  return target;
+  out.push(s.slice(at)); return out;
+}
+const num = n => el('span', { className: 'num' }, n);
+const tag = (what, grade) => grade && el('span', { className: 'tag ' + grade }, grade === 'n/a' ? `${what}: nothing to do` : `${what}: ${grade}`);
+const fold = (title, body) => el('details', { className: 'fold' }, el('summary', {}, title), body);
+// Names in some sub-groups are short ("Masters", "Path"): those are shown with the title of the sub-group.
+const SHORT = ['19.2', '19.3', '20.2', '22.1'];
+const full = c => (SHORT.includes(c.group.n) ? c.group.title + ' › ' : '') + c.f.name;
+const names = ids => el('ul', { className: 'links' }, ids.map(i => el('li', {}, to(i, num(i), full(byId.get(i))))));
+const list = (kind, items) => el(kind, {}, items.map(x => el('li', {}, rich(x))));
+
+function row(r) {
+  if (r.line) return el('li', { className: 'sep', ariaHidden: 'true' });
+  const li = el('li', { className: r.heading ? 'sect' : '' }, rich(r.heading || r.label),
+    r.key && el('kbd', {}, r.key), r.at && el('small', {}, ' ' + (AT[r.at] || r.at)), r.when && el('small', {}, ' · later'),
+    r.note && el('small', {}, ' · ', rich(r.note)), r.system && el('small', {}, ' · expected by macOS or Windows'),
+    r.serves && r.serves.map(i => { const a = to(i, i); a.className = 'to'; a.title = full(byId.get(i)); return a; }));
+  if (r.level) li.style.setProperty('--l', r.level);
+  return li;
 }
 
-function results(text, list) {
-  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = [];
-  for (const f of list) {
-    const name = f.name.toLowerCase(), all = `${name} ${f.group} ${f.text} ${f.menu || ''}`.toLowerCase();
-    if (words.every(w => all.includes(w))) hit.push([words.every(w => name.includes(w)) ? 0 : 1, f]);
+function card(c) {
+  const { f, area } = c, how = f.how;
+  const kids = [
+    el('h4', {}, to(f.id, num(f.id), full(c))),
+    el('div', { className: 'tags' }, f.when !== 'v1' && el('span', { className: 'tag' }, f.when === 'later' ? 'later' : 'not planned'), tag('Engine', f.engine), tag('Window', f.window), f.old && el('span', { className: 'tag ' + f.old }, 'Old window: ' + f.old)),
+    el('p', {}, rich(f.what)),
+    how && (Array.isArray(how) ? [el('p', { className: 'lab' }, 'How'), list('ol', how)] : el('p', {}, el('span', { className: 'lab' }, 'How'), rich(how))),
+    f.key && el('p', {}, el('span', { className: 'lab' }, 'Key'), el('kbd', {}, f.key)),
+    f.buttons && el('p', {}, el('span', { className: 'lab' }, 'Buttons'), rich(f.buttons)),
+    el('p', {}, el('span', { className: 'lab' }, 'When'), f.when === 'v1' ? 'v1' : f.when === 'later' ? 'later' : 'not planned'),
+    f.missing && el('p', {}, el('span', { className: 'lab' }, 'Still missing'), rich(f.missing)),
+    f.ref && el('p', {}, el('span', { className: 'lab' }, 'Ref'), rich(f.ref)), f.fix && el('p', {}, el('span', { className: 'lab' }, 'Fix'), rich(f.fix)), f.why && el('p', {}, el('span', { className: 'lab' }, 'Why not'), rich(f.why)),
+    f.rows && fold(`Contents · ${f.rows.filter(r => r.label).length}`, el('ul', { className: 'rows' }, f.rows.map(row))),
+    f.details && (c.details = fold(`Details · ${f.details.length}`, list('ul', f.details))),
+    f.open && fold(`Open questions · ${f.open.length}`, el('ul', {}, f.open.map(([a, b]) => el('li', {}, rich(a), ' ', el('em', {}, 'Suggestion: ', rich(b)))))),
+    f.serves && fold(`Features here · ${f.serves.length}`, names(f.serves)),
+    f.needs && fold(`Where in the window · ${f.needs.length}`, names(f.needs)),
+  ];
+  return el('article', { className: 'f', id: f.id }, ...kids);
+}
+
+function meter(what, k, fs) {
+  const n = {}; for (const g of GRADES) n[g] = 0;
+  for (const f of fs) if (f[k] in n) n[f[k]]++;
+  const all = GRADES.reduce((s, g) => s + n[g], 0); if (!all) return null;
+  const b = el('div', { className: 'bar', role: 'img', ariaLabel: `${what}: ` + GRADES.filter(g => n[g]).map(g => `${n[g]} ${g}`).join(', ') });
+  for (const g of GRADES) if (n[g]) { const i = el('i', { className: g, title: `${n[g]} ${g}` }); i.style.flexGrow = n[g]; b.append(i); }
+  return el('div', { className: 'm' }, el('span', {}, what), b, el('span', {}, `${n.complete} of ${all}`, el('span', {}, ' complete')));
+}
+const meters = fs => [meter('Engine', 'engine', fs), meter('Window', 'window', fs)];
+
+function area(a) {
+  const fs = a.groups.flatMap(g => g.f), v1 = fs.filter(f => f.when === 'v1'), later = fs.filter(f => f.when === 'later').length;
+  const body = el('div', {}, a.intro && el('p', { className: 'muted' }, rich(a.intro)));
+  for (const g of a.groups) {
+    const s = el('section', {}, a.groups.length > 1 && el('h3', {}, num(g.n), g.title));
+    for (const f of g.f) { const c = byId.get(f.id); c.node = card(c); s.append(c.node); }
+    body.append(s);
   }
-  hit.sort((a, b) => a[0] - b[0]);
-  main.append(el('h1', {}, plural(hit.length)), el('p', { className: 'muted' }, (text ? `matching “${text}”` : STATUS[state.value]) + (hit.length > LIMIT ? `, the first ${LIMIT} shown` : '')));
-  if (hit.length) main.append(el('section', { className: 'group' }, ...hit.slice(0, LIMIT).map(h => feature(h[1], true))));
+  return el('details', { className: 'area', id: 'area-' + a.n },
+    el('summary', {}, el('h2', {}, num(a.n), el('span', {}, a.name), el('small', {}, `${v1.length} v1${later ? ` · ${later} later` : ''}`)), ...meters(v1)), body);
 }
 
-function show() {
-  const [, view, arg] = location.hash.split('/'), text = q.value.trim();
-  const list = D.features.filter(f => (!kind.value || f.kind === kind.value) && (!state.value || f.status === state.value));
-  main.replaceChildren(); let target;
-  if (text || (state.value && state.value !== 'built' && view !== 'area' && view !== 'feature')) results(text, list);
-  else if (view === 'area' && byArea.has(arg)) area(arg, list);
-  else if (view === 'feature' && D.features.some(f => f.id === arg)) {
-    target = area(D.features.find(f => f.id === arg).area, D.features, arg);
-  } else overview(list);
-  target ? target.scrollIntoView({ block: 'center' }) : scrollTo(0, 0);
+const text = (f, g) => [f.id, SHORT.includes(g.n) && g.title, f.name, f.what, f.how, f.key, f.missing, f.buttons].flat().filter(Boolean).join(' ').toLowerCase();
+const lines = f => [...(f.details || []), ...(f.rows || []).map(r => [r.label || r.heading, r.key, r.note].filter(Boolean).join(' · '))];
+const inside = f => lines(f).join(' ').toLowerCase();
+
+function filter() {
+  const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean), number = /^\d+(\.\d+)*\.?$/.test(q.value.trim()) && q.value.trim();
+  for (const k in picks) picks[k].classList.toggle('on', !!picks[k].value);
+  const active = words.length || Object.values(picks).some(p => p.value); let n = 0;
+  for (const c of cards) {
+    const f = c.f;
+    let ok = Object.entries(picks).every(([k, p]) => !p.value || f[k] === p.value), deep = false;
+    if (ok && number) ok = f.id === number || f.id.startsWith(number.replace(/\.?$/, '.'));
+    else if (ok && words.length) { ok = words.every(w => c.text.includes(w)); if (!ok) ok = deep = words.every(w => c.text.includes(w) || c.inside.includes(w)); }
+    c.node.hidden = !ok; if (ok) n++;
+    c.node.querySelector('.hit')?.remove();
+    if (deep) {   // the word stands in a fold only: show the line
+      const line = lines(f).find(x => words.some(w => !c.text.includes(w) && x.toLowerCase().includes(w)));
+      if (line) c.node.append(el('p', { className: 'hit' }, el('span', { className: 'lab' }, f.rows ? 'Contents' : 'Details'), rich(line)));
+    }
+  }
+  for (const s of document.querySelectorAll('.area section')) s.hidden = ![...s.querySelectorAll('.f')].some(x => !x.hidden);
+  for (const a of document.querySelectorAll('.area')) { a.hidden = ![...a.querySelectorAll('.f')].some(x => !x.hidden); if (active) a.open = true; else a.open = false; }
+  for (const h of document.querySelectorAll('#areas > h1')) h.hidden = !!active;
+  document.body.classList.toggle('filtering', !!active); $('#top').hidden = !!active; $('#found').hidden = !active;
+  $('#found').replaceChildren(n === 1 ? '1 entry found' : `${n} entries found`);
 }
 
-fetch('features.json').then(r => { if (!r.ok) throw Error(r.status); return r.json(); }).then(d => {
-  D = d; byArea = new Map(d.areas.map(a => [a.key, a]));
-  for (const k of [...new Set(d.features.map(f => f.kind))].sort()) kind.append(el('option', {}, k));
-  $('#foot').textContent = `Feature list of ${d.date}.`;
-  let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(show, 150); });
-  for (const s in STATUS) state.append(el('option', { value: s }, STATUS[s]));
-  kind.addEventListener('change', show); state.addEventListener('change', show);
-  $('#search').addEventListener('submit', e => { e.preventDefault(); show(); q.blur(); });
-  addEventListener('hashchange', () => { q.value = ''; show(); });
-  $('.brand').addEventListener('click', () => { q.value = ''; kind.value = state.value = ''; if (location.hash === '#/') show(); });
-  show();
-}).catch(() => { main.textContent = 'The feature list did not load. Reload the page to try again.'; });
+function go() {
+  const c = byId.get(decodeURIComponent(location.hash.slice(1)));
+  document.querySelector('.f.at')?.classList.remove('at');
+  if (!c) return;
+  if (c.node.hidden || !$('#found').hidden) { q.value = ''; for (const k in picks) picks[k].value = ''; filter(); }
+  c.node.closest('.area').open = true; c.node.classList.add('at'); c.node.scrollIntoView();
+}
+
+fetch('features.json').then(r => r.json()).then(D => {
+  for (const a of D.areas) for (const g of a.groups) for (const f of g.f) { const c = { f, area: a, group: g, text: text(f, g), inside: inside(f) }; cards.push(c); byId.set(f.id, c); }
+  const all = D.areas.filter(a => !a.part).flatMap(a => a.groups.flatMap(g => g.f)), parts = D.areas.filter(a => a.part).flatMap(a => a.groups.flatMap(g => g.f));
+  const box = (title, fs, note) => el('div', { className: 'total' }, el('h2', {}, title, ' ', el('small', {}, note)), ...meters(fs));
+  const pick = (fs, w) => fs.filter(f => f.when === w);
+  $('#top').append(box('v1', pick(all, 'v1'), `${pick(all, 'v1').length} features`), box('Later', pick(all, 'later'), `${pick(all, 'later').length} features`),
+    el('ul', { className: 'key' }, GRADES.map(g => el('li', {}, el('i', { className: g }), { complete: 'complete', mostly: 'mostly: small details missing', partial: 'partial: only part of it works', none: 'none' }[g]))),
+    el('p', { className: 'muted' }, el('strong', {}, 'Engine: '), 'the app can do it through commands. ', el('strong', {}, 'Window: '), 'a person can do it with mouse and keys. The window is being built new, so it starts at none. The number beside a bar counts what is complete.'));
+  for (const g of GRADES) for (const k of ['engine', 'window']) picks[k].append(el('option', { value: g }, `${k === 'engine' ? 'Engine' : 'Window'}: ${g}`));
+  if (D.private) picks.when.append(el('option', { value: 'no' }, 'Not planned'));
+  $('#areas').replaceChildren(el('h1', {}, 'Features'), ...D.areas.filter(a => !a.part).map(area),
+    el('h1', {}, 'Parts of the window ', el('small', {}, `${parts.length} parts, each with the features it is for`)), ...D.areas.filter(a => a.part).map(area));
+  const change = () => { filter(); scrollTo(0, 0); };
+  q.oninput = change; for (const k in picks) picks[k].onchange = change;
+  $('#search').onsubmit = e => { e.preventDefault(); q.blur(); };
+  addEventListener('hashchange', go); go();
+  document.querySelector('.brand').onclick = e => { e.preventDefault(); history.pushState(null, '', location.pathname); q.value = ''; for (const k in picks) picks[k].value = ''; filter(); scrollTo(0, 0); };
+}).catch(e => { $('#areas').textContent = 'The list could not be loaded. ' + e.message; });

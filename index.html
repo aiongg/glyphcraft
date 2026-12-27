@@ -10,15 +10,19 @@
 </head>
 <body>
 <header>
-  <a class="brand" href="#/">GlyphCraft <span>features</span></a>
+  <a class="brand" href="#">GlyphCraft <span>features</span></a>
   <form role="search" id="search">
-    <input id="q" type="search" placeholder="Search features" aria-label="Search features" autocomplete="off" enterkeyhint="search">
-    <select id="kind" aria-label="Kind of feature"><option value="">All kinds</option></select>
-    <select id="state" aria-label="Status"><option value="">Any status</option></select>
+    <input id="q" type="search" placeholder="Word or number" aria-label="Search by word or number" autocomplete="off" enterkeyhint="search">
+    <select id="when" aria-label="Version"><option value="">v1 and later</option><option value="v1">v1 only</option><option value="later">Later only</option></select>
+    <select id="engine" aria-label="Engine"><option value="">Engine: any</option></select>
+    <select id="window" aria-label="Window"><option value="">Window: any</option></select>
   </form>
 </header>
-<main id="main" tabindex="-1"><p>Loading…</p></main>
-<footer id="foot"></footer>
+<main id="main" tabindex="-1">
+  <section id="top"></section>
+  <p id="found" role="status" hidden></p>
+  <div id="areas"><p>Loading…</p></div>
+</main>
 <script src="app.js"></script>
 </body>
 </html>
