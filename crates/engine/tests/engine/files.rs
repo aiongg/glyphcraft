@@ -876,10 +876,10 @@ fn a_package_save_that_fails_halfway_puts_every_file_back() {
     run(&mut s, "glyph.newGlyph", json!({ "name": "A.alt" }));
     run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 640 }));
 
-    let failed = |s: &mut Session, what: &str| {
+    let failed = |s: &mut Session, what: &str, why: &str| {
         let before = tree(&dir);
         let e = s.execute("file.saveAs", &json!({ "path": pkg, "version": 2, "force": true })).unwrap_err().to_string();
-        assert!(e.contains("put back as they were"), "{what}: {e}");
+        assert!(e.contains(why), "{what}: {e}");
         assert_eq!(tree(&dir), before, "{what}");
         assert_eq!(s.font().unwrap().source.glyphs_version, Some(3), "{what}");
     };
@@ -888,7 +888,7 @@ fn a_package_save_that_fails_halfway_puts_every_file_back() {
     std::fs::rename(&b, &aside).unwrap();
     std::fs::create_dir(&b).unwrap();
     std::fs::write(b.join("in the way"), "x").unwrap();
-    failed(&mut s, "in the middle");
+    failed(&mut s, "in the middle", "put back as they were");
     std::fs::remove_dir_all(&b).unwrap();
     std::fs::rename(&aside, &b).unwrap();
 
@@ -900,7 +900,8 @@ fn a_package_save_that_fails_halfway_puts_every_file_back() {
         mode(0o555);
         // Root may write any folder.
         if std::fs::write(glyphs.join("probe"), b"").is_err() {
-            failed(&mut s, "a folder that takes nothing");
+            // All files are written beside their places first, so nothing was changed yet.
+            failed(&mut s, "a folder that takes nothing", "is not writable");
         } else {
             std::fs::remove_file(glyphs.join("probe")).unwrap();
         }

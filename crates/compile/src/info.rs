@@ -899,6 +899,9 @@ pub struct StyleFamily {
     pub linked: String,
     /// The style-linked family the style's name and its Bold and Italic flags give where nothing else states one.
     pub by_name: String,
+    /// The style-linked family of the style alone, when it is linked to no other: its name without the words Bold and
+    /// Italic that its flags say.
+    pub own: String,
     /// The style-linked family that a regular of the style's name has.
     pub as_regular: String,
     /// Whether the style is neither the bold nor the italic of its style-linked family.
@@ -929,6 +932,7 @@ pub fn style_family(font: &Font, index: usize) -> Option<StyleFamily> {
     let named = |bold, italic| linked_family(&linked.family, &linked_base(&linked.style, bold, italic, None));
     Some(StyleFamily {
         by_name: named(flags.is_bold, flags.is_italic),
+        own: linked_family(&linked.family, &linked_style_words(&linked.style, flags.is_bold, flags.is_italic)),
         as_regular: named(false, false),
         regular: linked.flags.is_empty(),
         linked: linked.map_family.clone(),

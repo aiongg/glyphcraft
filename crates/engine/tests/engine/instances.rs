@@ -298,7 +298,7 @@ fn font_instance_style_name_warnings() {
     let out = run(&mut s, "font.instance.set", json!({"instances": ["Bold"], "styleName": "Extra Condensed Bold"}));
     let w = warnings(&out);
     assert_eq!(w.len(), 1, "{w:?}");
-    assert!(w[0].contains("postscriptFontName"), "{w:?}");
+    assert!(w[0].contains("PostScript Name"), "{w:?}");
     // Outside ASCII: warned, not refused.
     let out = run(&mut s, "font.instance.add", json!({"styleName": "Grâce"}));
     let w = warnings(&out);
@@ -576,7 +576,8 @@ fn links_between_styles_follow_a_new_name_and_go_with_a_removed_style() {
             "a style is removed",
             vec![LIGHT, ("Heavy", true, true, Some("Light")), ("Light Bold", true, false, Some("Light")), ("Slanted", false, true, Some("Display"))],
             remove(json!([0])),
-            vec![("Heavy", false, true, None), ("Light Bold", true, false, None), ("Slanted", false, true, Some("Display"))],
+            // An italic without a link would be the italic of Regular.
+            vec![("Heavy", false, true, Some("Heavy")), ("Light Bold", true, false, None), ("Slanted", false, true, Some("Display"))],
         ),
         (
             "one of two styles of the name is removed",
@@ -697,13 +698,13 @@ fn a_new_name_keeps_the_style_linked_families_of_an_export() {
             vec![],
         ),
         (
-            "a link to Regular is none where the name says more",
+            "a link to Regular is one, whatever the name says",
             both,
             "Fam",
             vec![REGULAR, LIGHT, ("", "Light Italic", false, true, Some("Regular"))],
             (0, "Book"),
-            vec!["Fam Book", "Fam Light", "Fam Light"],
-            vec![],
+            vec!["Fam Book", "Fam Light", "Fam Book"],
+            vec![2],
         ),
         (
             "the italic of a light whose link says Regular",
@@ -711,8 +712,8 @@ fn a_new_name_keeps_the_style_linked_families_of_an_export() {
             "Fam",
             vec![REGULAR, LIGHT, ("", "Light Italic", false, true, Some("Regular"))],
             (1, "Thin"),
-            vec!["Fam", "Fam Thin", "Fam Thin"],
-            vec![2],
+            vec!["Fam", "Fam Thin", "Fam"],
+            vec![],
         ),
         (
             "a regular that gets the name Regular",
@@ -753,6 +754,15 @@ fn a_new_name_keeps_the_style_linked_families_of_an_export() {
         ),
         ("a bold alone", both, "Fam", vec![REGULAR, ("", "Light Bold", true, false, None)], (1, "Thin Bold"), vec!["Fam", "Fam Thin"], vec![]),
         (
+            "a bold alone whose new name doesn't say that it is one",
+            both,
+            "Fam",
+            vec![REGULAR, BOLD, ("", "Light Bold", true, false, None)],
+            (2, "Heavy"),
+            vec!["Fam", "Fam", "Fam Heavy"],
+            vec![],
+        ),
+        (
             "nothing to keep",
             both,
             "Fam",
@@ -781,7 +791,7 @@ fn a_new_name_keeps_the_style_linked_families_of_an_export() {
         ),
         (
             "a bold with a name of its own, without a family name",
-            designspace,
+            both,
             "Untitled",
             vec![REGULAR, BOLD],
             (1, "Heavy"),
@@ -829,8 +839,8 @@ fn member((family, name, is_bold, is_italic, link): &Member) -> Instance {
     inst
 }
 
-/// A bold that Link Style alone cannot link to Regular stays its bold through names, a new family name and a new
-/// link, and what an edit says of a style stands.
+/// A bold whose name doesn't say so stays the bold of Regular through names, a new family name and a new link, and what
+/// an edit says of a style stands.
 #[test]
 fn a_bold_of_regular_keeps_its_place_until_an_edit_gives_it_another() {
     let families = |s: &mut Session| slots(s).into_iter().map(|x| x.0).collect::<Vec<_>>();
@@ -843,23 +853,21 @@ fn a_bold_of_regular_keeps_its_place_until_an_edit_gives_it_another() {
 
     let mut s = started();
     set(&mut s, json!({"instances": [1], "styleName": "Heavy"}));
-    assert_eq!(member_of(&mut s, 1), ("Heavy".to_string(), json!("Regular")));
+    assert_eq!(member_of(&mut s, 1), ("Heavy".to_string(), Value::Null));
     assert_eq!(families(&mut s), ["Test Sans", "Test Sans", "Test Sans Light"]);
     run(&mut s, "font.info.set", json!({"scope": "font", "values": {"familyName": "Fam"}}));
     assert_eq!(families(&mut s), ["Fam", "Fam", "Fam Light"], "a new family name");
     set(&mut s, json!({"instances": [0], "styleName": "Book"}));
     assert_eq!(member_of(&mut s, 1), ("Heavy".to_string(), json!("Book")));
-    assert_eq!(families(&mut s), ["Fam Book", "Fam Book", "Fam Light"], "Link Style is enough again");
+    assert_eq!(families(&mut s), ["Fam Book", "Fam Book", "Fam Light"], "a new name of the regular");
     set(&mut s, json!({"instances": [0], "styleName": "Regular"}));
     assert_eq!(families(&mut s), ["Fam", "Fam", "Fam Light"]);
     set(&mut s, json!({"instances": [1], "linkStyle": "Light"}));
     assert_eq!(families(&mut s), ["Fam", "Fam Light", "Fam Light"], "a link given later");
 
-    for (said, family) in [
-        (json!({"linkStyle": "Light"}), "Test Sans Light"),
-        (json!({"linkStyle": ""}), "Test Sans Heavy"),
-        (json!({"isBold": false}), "Test Sans Heavy"),
-    ] {
+    for (said, family) in
+        [(json!({"linkStyle": "Light"}), "Test Sans Light"), (json!({"linkStyle": ""}), "Test Sans"), (json!({"isBold": false}), "Test Sans Heavy")]
+    {
         let mut s = started();
         let mut params = json!({"instances": [1], "styleName": "Heavy"});
         params.as_object_mut().unwrap().extend(said.as_object().unwrap().clone());
@@ -875,8 +883,8 @@ fn a_bold_of_regular_keeps_its_place_until_an_edit_gives_it_another() {
     assert_eq!(families(&mut s), ["Test Sans", "Test Sans", "Test Sans Light"]);
 }
 
-/// The family name of a new font, or an empty one, is never written into a style: where Link Style is not enough,
-/// a warning says so.
+/// The family name of a new font, or an empty one, is never written into a style. Where a style can't stay in its family
+/// without that, a warning says so.
 #[test]
 fn no_style_states_a_family_the_font_has_no_name_for() {
     let place = |s: &Session| {
@@ -884,8 +892,7 @@ fn no_style_states_a_family_the_font_has_no_name_for() {
         let stated = inst.properties.get("styleMapFamilyNames").is_some() || inst.params.get("styleMapFamilyName").is_some();
         (inst.link_style.clone(), stated)
     };
-    let linked = (Some("Regular".to_string()), false);
-    let warned = |out: &Value| out["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("`Heavy` no longer exports"));
+    let warned = |out: &Value| out["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("no longer exports"));
     let started = |family: &str| {
         let mut s = font(vec![instance("Regular"), Instance { is_bold: true, ..instance("Bold") }]);
         s.edit("Source", |font| {
@@ -897,17 +904,22 @@ fn no_style_states_a_family_the_font_has_no_name_for() {
     };
     let heavy = json!({"instances": [1], "styleName": "Heavy"});
     // No document has a name of blanks alone: the model refuses it, and a file that states one is read as unnamed.
-    for family in ["", "Untitled", " Untitled "] {
+    for family in ["", "Untitled", " Untitled ", "Fam"] {
         let mut s = started(family);
         let out = run(&mut s, "font.instance.set", heavy.clone());
-        assert_eq!(place(&s), linked, "`{family}`");
-        assert!(warned(&out), "`{family}`: {out}");
+        assert_eq!((place(&s), warned(&out)), ((None, false), false), "`{family}`: {out}");
     }
+    // A style that is neither bold nor italic is in the family of Regular only where a field says it.
     let mut s = started("Fam");
-    let out = run(&mut s, "font.instance.set", heavy);
-    assert_eq!((place(&s).1, warned(&out)), (true, false));
+    s.edit("Medium", |font| {
+        let medium = &mut Arc::make_mut(&mut font.instances)[1];
+        (medium.name, medium.is_bold) = ("Medium".into(), false);
+        medium.properties.set("styleMapFamilyNames", "Fam", true);
+        Ok(())
+    })
+    .unwrap();
     let out = run(&mut s, "font.info.set", json!({"scope": "font", "values": {"familyName": "Untitled"}}));
-    assert_eq!((place(&s), warned(&out)), (linked, true));
+    assert_eq!((place(&s), warned(&out)), ((Some("Regular".to_string()), false), true));
 }
 
 /// Regular, a bold called `bold` and Light in a `.glyphs` document of the family `family`. With `stated` the bold states
@@ -1019,9 +1031,7 @@ fn a_family_name_given_in_any_way_keeps_the_style_linked_families() {
 fn a_merge_keeps_the_style_linked_families_unless_it_takes_everything() {
     let dir = temp_dir("family-merges");
     // A bold that kept the old family, as a program leaves it that knows nothing of the field.
-    let mut stale = opened(three("Test Sans", "Bold", false));
-    rename(&mut stale, "Bold", "Heavy");
-    let document = stale.font().unwrap().clone();
+    let document = three("Test Sans", "Heavy", true);
     let mut other = document.clone();
     other.family_name = "Port".into();
     other.version_major = 7;
@@ -1101,18 +1111,32 @@ fn a_merge_keeps_the_style_linked_families_unless_it_takes_everything() {
     assert_eq!(families(&mut s), ["Port Book", "Port Book", "Port Light"]);
 }
 
-/// The copy of a style that a field links to another one is a style of its own: its family has no second bold.
+/// The copy of a style that is linked to another one is a style of its own: its family has no second bold or italic.
 #[test]
 fn a_copy_of_a_linked_style_is_a_style_of_its_own() {
-    let mut s = opened(three("Test Sans", "Bold", false));
-    rename(&mut s, "Bold", "Heavy");
     let path = temp_dir("linked-copies").join("Heavy.glyphcraft");
-    run(&mut s, "file.saveAs", json!({"path": path}));
+    let mut stated = three("Test Sans", "Heavy", true);
+    Arc::make_mut(&mut stated.instances)[1].link_style = Some("Regular".into());
+    run(&mut opened(stated), "file.saveAs", json!({"path": path}));
+
+    // No field says it: a bold whose name doesn't say so is the bold of Regular.
+    let mut s = opened(three("Test Sans", "Heavy", false));
     run(&mut s, "font.instance.duplicate", json!({"instances": ["Heavy"]}));
     assert_eq!(names(&mut s), ["Regular", "Heavy", "Heavy copy", "Light"]);
     let made = slots(&mut s);
     assert_eq!(groups(&made), [vec![0, 1], vec![0, 1], vec![2], vec![3]]);
     assert_eq!((made[2].0.as_str(), made[2].1.as_str()), ("Test Sans Heavy copy", "Regular"));
+
+    // An italic stays one.
+    for link in [None, Some("Light")] {
+        let mut font = three("Test Sans", "Slanted", false);
+        let slanted = &mut Arc::make_mut(&mut font.instances)[1];
+        (slanted.is_bold, slanted.is_italic, slanted.link_style) = (false, true, link.map(str::to_string));
+        let mut s = opened(font);
+        run(&mut s, "font.instance.duplicate", json!({"instances": ["Slanted"]}));
+        let copy = &slots(&mut s)[2];
+        assert_eq!((copy.0.as_str(), copy.1.as_str()), ("Test Sans Slanted copy", "Italic"), "{link:?}");
+    }
 
     // A project's copies keep the name.
     let mut s = Session::new();

@@ -395,7 +395,7 @@ fn the_gate_compares_the_outlines_of_a_component_that_does_not_export() {
     build(&f, None);
     f.glyph_mut("o").unwrap().layers[1].shapes.push(rect(10.0));
     let err = compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap_err();
-    assert!(matches!(&err, CompileError::Incompatible(names) if names == "o"), "{err}");
+    assert!(matches!(&err, CompileError::Incompatible(names) if names == "o (left out, but d is built from it)"), "{err}");
 }
 
 #[test]
