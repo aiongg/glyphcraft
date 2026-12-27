@@ -6,7 +6,7 @@ use glyphcraft_kit::engine::model::attach::{is_brush, is_cap, is_segment};
 use glyphcraft_kit::engine::model::corner::is_corner;
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::{Cx, Look, Ui, gap, icons, json, size};
-use glyphcraft_widgets::shape_menu::{ShapeMenu, What};
+use glyphcraft_widgets::shape_menu::{ShapeMenu, What, set_hidden};
 
 use super::{Here, Target, row_icon};
 use crate::picture;
@@ -156,12 +156,7 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
     if hidden || ui.rect_contains_pointer(response.rect) {
         let (icon, tip, colour) = if hidden { ("eye-off", "Show", look.text) } else { ("eye", "Hide", look.quiet) };
         if row_icon(ui, sight, index, icon, tip, colour) {
-            cx.run("view.setShapeHidden", json!({"glyph": here.glyph.name, "layer": here.open, "shapes": [index], "hidden": !hidden}));
-            // What isn't seen is not selected.
-            cx.change_tab(move |tab| {
-                tab.selection.shapes.remove(&index);
-                tab.selection.points.retain(|&(shape, _)| shape != index);
-            });
+            set_hidden(cx, index, !hidden);
         }
     }
     if !hidden && response.clicked() && fresh(ui) {

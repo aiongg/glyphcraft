@@ -5,6 +5,7 @@ use glyphcraft_kit::controls::{list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::cmd::layers_rows::{ColorEntry, LayerRow};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
+use glyphcraft_widgets::acting::{any, chosen};
 
 use super::editor::Editor;
 use super::{Act, Here, Layers, Target, row_icon};
@@ -16,6 +17,7 @@ const INDENT: f32 = 14.0;
 pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, panel: &mut Layers, acts: &mut Vec<Act>) {
     let Some(font) = cx.font() else { return };
     let several = font.masters.len() > 1;
+    let many = several_glyphs(cx, here);
     for master in font.masters.iter() {
         let own = here.and_then(|here| here.layer(&master.id));
         let chosen =
@@ -42,18 +44,18 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, panel: &mu
         if response.clicked() {
             acts.push(Act::Master(master.id.clone()));
         }
-        let Some(here) = here else { continue };
-        if let Some(layer) = own {
-            let elsewhere = here.master != master.id;
+        if own.is_some() || many {
+            let there = many || here.is_some_and(|here| here.layer(here.master).is_some());
             context_menu(ui, &response, "Row in Layers", |ui| {
-                if menu_row(ui, "Copy to This Master", elsewhere && here.layer(here.master).is_some()) {
-                    acts.push(Act::CopyHere(layer.id.clone()));
+                if menu_row(ui, "Copy to This Master", there && cx.master() != Some(&master.id)) {
+                    acts.push(Act::CopyHere(master.id.clone()));
                 }
                 if menu_row(ui, "Calculate from Other Masters", several) {
-                    acts.push(Act::Calculate(layer.id.clone()));
+                    acts.push(Act::Calculate(master.id.clone()));
                 }
             });
         }
+        let Some(here) = here else { continue };
         for row in here.rows.iter().filter(|row| row.master == master.id && !row.is_master()) {
             drawing(ui, cx, here, row, panel, acts);
         }
@@ -63,6 +65,14 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, panel: &mu
     }
     if let Some(here) = here {
         axes(ui, here, panel, acts);
+    }
+}
+
+/// Whether the rows of the masters are about the glyphs that are selected, and not about the one in hand alone.
+pub(super) fn several_glyphs(cx: &Cx<'_>, here: Option<&Here<'_>>) -> bool {
+    match here {
+        Some(_) => chosen(cx).len() > 1,
+        None => any(cx),
     }
 }
 
