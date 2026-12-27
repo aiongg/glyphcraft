@@ -20,7 +20,7 @@
 //! # Build Kerning Groups
 //! How far the sides of two glyphs differ is measured in `autokern/shapes.rs`. In glyph order each
 //! glyph joins the group whose members all lie within `maxDifference` (the closest such group), else
-//! starts one; only glyphs of the same kind are compared. A glyph that is a copy of another one among them
+//! starts one; only glyphs of the same kind are compared. A glyph that is built from another one with nothing but marks added
 //! (`autokern/copies.rs`), or another one with a stroke through it that hardly reaches out on that side
 //! (`autokern/strokes.rs`), is not compared and joins the group of that one.
 
@@ -34,7 +34,7 @@ pub use self::auto::auto_kern;
 pub use self::auto::default_round;
 pub use self::copies::copy_of;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Line, ParamCurve, ParamCurveExtrema, PathSeg, Point, Rect, Shape as _};
@@ -100,7 +100,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Build Kerning Groups…",
             ["Font", "Kerning"],
             None,
-            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). Glyphs of a script without these heights, and all glyphs of a master that has none, are compared over their whole height, each script for itself. In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. A glyph that in every master is only another of the glyphs as a component, neither scaled, turned nor raised, joins the group of that one instead. So does, on each side for itself, a Latin, Greek, Cyrillic, Armenian or Coptic letter that by its ink is in every master another of the glyphs with one straight stroke through it (ø, đ, Ł), where the stroke reaches out over that one by at most maxDifference; with more than 3000 such letters none is looked for. Apart from copies, lowercase and capitals with figures are never mixed, nor sides where an Arabic form joins the next letter with free ones. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Where the depth is too small to tell sides apart by maxDifference, no group is made. Locked glyphs are skipped → {groups: {left?: [{name, glyphs}], right?: [{name, glyphs}]}, glyphs: [names changed], skipped: [{glyph, side?, reason}]}",
+            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). Glyphs of a script without these heights, and all glyphs of a master that has none, are compared over their whole height, each script for itself. In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. A glyph that in every master is built from a letter, neither scaled, turned nor raised, with nothing but marks added joins the group of that letter instead, on each side where the marks reach out over it by at most maxDifference; of glyphs built from a letter that is not among them, the later ones join the first. Where that letter has a group already, the glyph joins that one. So does, on each side for itself, a Latin, Greek, Cyrillic, Armenian or Coptic letter that by its ink is in every master another of the glyphs with one straight stroke through it (ø, đ, Ł), where the stroke reaches out over that one by at most maxDifference; with more than 3000 such letters none is looked for. Scripts are never mixed, nor lowercase with capitals, nor letters with figures. A side where an Arabic form joins the next letter gets no group. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Where the depth is too small to tell sides apart by maxDifference, no group is made. Locked glyphs are skipped → {groups: {left?: [{name, glyphs, joins?: true (a group that is there already; glyphs are those that join it)}], right?: [the same]}, glyphs: [names changed], skipped: [{glyph, side?, reason}], updated?, stillUsed? (feature code that names a group that went, as for kerning.renameGroup)}",
             has_doc,
             build_groups
         )
@@ -677,6 +677,9 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
     for side in &sides {
         let mut comparisons = 0usize;
         let mut candidates: Vec<Candidate> = Vec::new();
+        let mut built = copies::Built { font, data: &data, side: *side, most: max_difference, kinds: HashMap::new() };
+        // The letters that join the group their letter has already.
+        let mut joining: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         crate::work::plan(usable.len());
         for (name, kind) in &usable {
             crate::work::check()?;
@@ -685,9 +688,17 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
                 skipped.push(json!({"glyph": name, "side": side.name(), "reason": format!("it keeps its {} group `{existing}`", side.name())}));
                 continue;
             }
+            if kind.is_joined(*side) {
+                skipped.push(json!({"glyph": name, "side": side.name(), "reason": "it joins the next letter on this side, which needs no kerning"}));
+                continue;
+            }
+            if !replace && let Some(group) = built.group_of_letter(name, kind) {
+                joining.entry(group).or_default().push(name.as_str());
+                continue;
+            }
             candidates.push(Candidate::of(&shapes, name, kind, *side));
         }
-        let copied = copies::originals(font, &candidates, *side);
+        let copied = built.originals(&candidates);
         let struck = strokes::places(&bases, &candidates, *side, max_difference);
         let steps: Vec<Option<usize>> = copied.into_iter().zip(struck).map(|(copy, letter)| copy.or(letter)).collect();
         let originals = copies::ends(&steps);
@@ -770,10 +781,15 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
             }
             list.push(json!({"name": name, "glyphs": names}));
         }
+        for (group, names) in joining {
+            assign.extend(names.iter().map(|g| (g.to_string(), *side, group.to_string())));
+            list.push(json!({"name": group, "glyphs": names, "joins": true}));
+        }
         groups_json.insert(side.name().to_string(), Value::Array(list));
     }
     let mut changed: Vec<String> = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
+    let mut uses = Map::new();
     if apply && !assign.is_empty() {
         s.edit("Build Kerning Groups", |font| {
             let before = font.clone();
@@ -788,10 +804,18 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
             // With `replaceExisting` a new group can have the name of an old one, and with it the pairs that name it.
-            sides.iter().try_for_each(|side| keep_own_values(p.command(), font, &before, *side, &Along::Nothing))
+            sides.iter().try_for_each(|side| {
+                keep_own_values(p.command(), font, &before, *side, &Along::Nothing)?;
+                rename_code::tell(&mut uses, &rename_code::kerning_groups(p.command(), font, &before, *side, None)?);
+                Ok(())
+            })
         })?;
     }
-    Ok(json!({"groups": groups_json, "glyphs": changed, "skipped": skipped}))
+    let mut out = uses;
+    out.insert("groups".into(), json!(groups_json));
+    out.insert("glyphs".into(), json!(changed));
+    out.insert("skipped".into(), json!(skipped));
+    Ok(Value::Object(out))
 }
 
 // ── Remove Pairs ───────────────────────────────────────────────────────────────────────────────
