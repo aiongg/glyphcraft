@@ -8,9 +8,12 @@ use std::sync::Arc;
 
 use craft::behavior::placement::Defaults;
 use craft::theme::ModeChoice;
-use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandRef, Fired, ModalRule, Scope};
+use craft::ui::runtime::commands::{
+    AppCatalog, Binding, CommandDef, CommandInput, CommandRef, CommandSet as _, EditCommands, Fired, ModalRule, Scope,
+};
 use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
+use craft::ui::shell::RecentView;
 use craft::ui::shell::app::{AppSpec, ShellApp};
 use craft::ui::shell::embed::CloseDecision;
 use craft_ext::ui::shell::app::WindowApp;
@@ -20,17 +23,19 @@ use glyphcraft_kit::engine::font_changes::ChangeKind;
 use glyphcraft_kit::engine::settings::MAX_RECENT_DOCUMENTS;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Registry, json, list, theme};
+use glyphcraft_kit::{Ask, Cx, Registry, RowDef, json, list, theme};
 use glyphcraft_state::{Desk, Stand, Tool};
 
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
 use crate::control::Control;
 use crate::files::Files;
+use crate::kept::Kept;
 use crate::recent::Recent;
 use crate::services::Services;
 use crate::window::Window;
 use crate::windows::Windows;
+use crate::workspaces::{MAX_OWN, Workspaces};
 use crate::{folder, menus, native, rows, surfaces, tools, windows};
 
 /// The application id, which a Linux desktop matches with the installed `.desktop` file.
@@ -66,8 +71,20 @@ pub fn run(options: Options, registry: Registry) -> Result<(), String> {
     if rootless {
         spec = spec.windowless_root();
     }
-    craft_ext::ui::shell::app::run(spec, None, move |ctx, _| App::open(ctx, options, registry, Windows::new(rootless, size.into())))
+    let folder = folder::find(options.settings.clone());
+    let (kept, workspaces, view) = Kept::open(folder.as_deref());
+    spec = spec.placement(kept.places());
+    let kept = Before { folder, kept, workspaces, view };
+    craft_ext::ui::shell::app::run(spec, None, move |ctx, _| App::open(ctx, options, registry, Windows::new(rootless, size.into()), kept))
         .map_err(|e| e.to_string())
+}
+
+/// What an earlier run left.
+struct Before {
+    folder: Option<PathBuf>,
+    kept: Kept,
+    workspaces: Workspaces,
+    view: RecentView,
 }
 
 pub struct App {
@@ -98,21 +115,23 @@ pub struct App {
     /// The fonts opened last.
     pub(crate) recent: Recent,
     pub(crate) services: Services,
+    pub(crate) workspaces: Workspaces,
+    pub(crate) kept: Kept,
     /// How often a font was changed.
     changes: u64,
 }
 
 impl App {
-    fn open(ctx: &egui::Context, options: Options, registry: Registry, mut windows: Windows) -> App {
+    fn open(ctx: &egui::Context, options: Options, registry: Registry, mut windows: Windows, kept: Before) -> App {
+        let Before { folder, kept, workspaces, view } = kept;
         let mut root = theme::dress(RootEnv::default());
         if let Some(dark) = options.dark {
             root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
         }
-        let first = Window::new(windows.number(), None, &registry);
+        let first = Window::new(windows.number(), None, &registry, &workspaces);
         windows.order.push(first.id);
         let mut session = Session::new();
         session.report_font_changes();
-        let folder = folder::find(options.settings);
         let (services, problem) = Services::open(&mut session, folder.as_deref(), ctx);
         let mut app = App {
             session,
@@ -132,14 +151,17 @@ impl App {
             asking: Vec::new(),
             closing: None,
             gone: false,
-            recent: Recent::new(folder.as_deref()),
+            recent: Recent::new(folder.as_deref(), view),
             services,
+            workspaces,
+            kept,
             changes: 0,
         };
         app.window.say = problem;
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
         if let Some(file) = options.file {
             app.open_file(&file);
+            app.asked_for_font();
         }
         app.settle();
         menus::refresh(&mut app);
@@ -265,9 +287,17 @@ impl App {
             if let Some(path) = self.recent.files.get(at).map(|file| file.path.clone()) {
                 self.open_recent(&path);
             }
-        } else if let Some(def) = self.registry.rows.iter().find(|def| def.row == id).copied() {
+        } else if let Some(at) = id.strip_prefix(rows::OWN_WORKSPACE).and_then(|at| at.parse().ok()) {
+            self.choose_own_workspace(at);
+        } else if let Some(at) = id.strip_prefix(rows::DELETE_OWN).and_then(|at| at.parse().ok()) {
+            self.ask_delete_workspace(at);
+        } else if self.registry.rows.iter().any(|def| def.row == id) {
+            // The Glyphs view and a tab may each have a row of the same name: the one that can be used now counts.
+            let defs: Vec<RowDef> = self.registry.rows.iter().filter(|def| def.row == id).copied().collect();
+            // What a row leaves for a part is carried out when that is drawn next.
+            self.ctx.request_repaint();
             self.with_cx(|cx| {
-                if (def.state)(cx).enabled {
+                if let Some(def) = defs.iter().find(|def| (def.state)(cx).enabled) {
                     (def.run)(cx);
                 }
             });
@@ -282,16 +312,21 @@ impl App {
 
     fn take_fired(&mut self, fired: Vec<Fired>) {
         for fired in fired {
-            // craft takes the words out of the input for the row Paste. They go back there, where the part with the keys
-            // reads them: the row would ask the system for them again, which presses the row again.
-            if fired.command.id == rows::PASTE
-                && let Some(words) = fired.pasted.and_then(|pasted| pasted.text)
-            {
-                self.window.pasted = Some(words);
-                self.ctx.request_repaint();
+            if self.kept_apart(&fired) {
                 continue;
             }
-            self.act(|app| app.run_row(&fired.command.id));
+            // craft takes the words out of the input for the row Paste. They go back there, where the page reads them: the
+            // row would ask the system for them again, which presses the row again.
+            if fired.command.id == rows::PASTE
+                && let Some(words) = fired.pasted.as_ref().and_then(|pasted| pasted.text.as_deref())
+                && let Some(at) = self.window.viewport
+            {
+                self.clip_to(at, rows::PASTE, Some(words));
+                continue;
+            }
+            // craft has a command of its own for this key, with another id than the row; the others share theirs.
+            let id = if fired.command.id == EditCommands::SelectAll.id() { "edit.select-all" } else { &*fired.command.id };
+            self.act(|app| app.run_row(id));
         }
     }
 }
@@ -314,6 +349,11 @@ fn keys() -> CommandInput {
     defs.extend((0..MAX_RECENT_DOCUMENTS).map(|at| {
         CommandDef::new(CommandRef::new(format!("{}{at}", rows::OPEN_RECENT)), "Open Recent", Scope::app()).with_modal(ModalRule::InDialogs)
     }));
+    for (start, name) in [(rows::OWN_WORKSPACE, "Workspace"), (rows::DELETE_OWN, "Delete Workspace")] {
+        defs.extend(
+            (0..MAX_OWN).map(|at| CommandDef::new(CommandRef::new(format!("{start}{at}")), name, Scope::app()).with_modal(ModalRule::InDialogs)),
+        );
+    }
     for tool in Tool::ALL {
         let name = format!("{tool:?}");
         defs.push(CommandDef::new(tools::command(tool), name, tools::SCOPE.scope().unwrap_or_else(Scope::app)));
@@ -350,6 +390,7 @@ impl ShellApp for App {
             self.end();
         }
         self.take_picked();
+        self.reopen_next();
         self.settle();
         if let Some(mut control) = self.control.take() {
             control.answer(self, ctx);
@@ -400,6 +441,7 @@ impl ShellApp for App {
         }
         for path in requests.iter().flat_map(menus::files_of) {
             self.file_command(self.whose(), "file.open", json!({ "path": path }));
+            self.asked_for_font();
         }
     }
 }

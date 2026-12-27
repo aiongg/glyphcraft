@@ -78,11 +78,15 @@ impl App {
         self.services.watch.tick(&self.session, &self.ctx, now, focused);
         self.look_at_changed();
         let watch = (focused && self.window.font.is_some()).then(|| Duration::from_secs_f64(EVERY));
-        tick.next.into_iter().chain(watch).min().and_then(|wait| Instant::now().checked_add(wait))
+        let next = tick.next.into_iter().chain(watch).min().and_then(|wait| Instant::now().checked_add(wait));
+        next.into_iter().chain(self.keep()).min()
     }
 
     /// Ends the services: every question about unsaved work is answered, so no copy is needed any more.
     pub(crate) fn end_services(&mut self) {
+        if self.services.host.is_some() {
+            self.keep_at_end();
+        }
         if let Some(problem) = self.services.host.take().and_then(|host| host.finish(&mut self.session)) {
             log::warn!("{problem:?}");
         }
@@ -94,9 +98,14 @@ impl App {
         }
     }
 
+    /// Whether a question or a file window waits for an answer.
+    pub(crate) fn waits(&self) -> bool {
+        self.asks() || self.services.recover || self.services.changed.is_some() || self.session.interaction().is_some()
+    }
+
     /// Whether something else is asked at the moment.
     fn asks(&self) -> bool {
-        self.gone || self.closing.is_some() || !self.asking.is_empty() || self.files.is_open()
+        self.gone || self.workspaces.asks() || self.closing.is_some() || !self.asking.is_empty() || self.files.is_open()
     }
 
     /// Reads what another program changed in a file, once nothing is in the way of asking about it.

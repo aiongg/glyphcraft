@@ -75,7 +75,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, overlays: &[Overlay], at: &dyn Fn(
     }
 }
 
-/// What a click would do, beside the pointer: add a node, take it out, close the path, go on from its end.
+/// What a click would do, beside the pointer: add a node, take it out, close the path, open it, go on from its end.
 fn sign(ui: &Ui, at: Pos2, sign: Sign, ink: egui::Color32) {
     const HALF: f32 = 3.5;
     let (painter, stroke) = (ui.painter(), Stroke::new(1.5, ink));
@@ -86,6 +86,11 @@ fn sign(ui: &Ui, at: Pos2, sign: Sign, ink: egui::Color32) {
         }
         Sign::Minus => _ = painter.hline(at.x - HALF..=at.x + HALF, at.y, stroke),
         Sign::Circle => _ = painter.circle_stroke(at, HALF, stroke),
+        // A circle with a gap at the right.
+        Sign::Gap => {
+            let around = (1..=11).map(|step| at + egui::Vec2::angled(std::f32::consts::TAU * step as f32 / 12.0) * HALF).collect();
+            painter.line(around, stroke);
+        }
         Sign::Slash => _ = painter.line_segment([at + vec2(-HALF, HALF), at + vec2(HALF, -HALF)], stroke),
         Sign::Lie | Sign::Stand => {}
     }

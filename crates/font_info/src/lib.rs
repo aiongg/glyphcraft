@@ -5,6 +5,7 @@
 
 mod add_instances;
 mod axis_mappings;
+mod carry;
 mod code;
 mod entries;
 mod exports;
@@ -19,6 +20,7 @@ mod other_glyphs;
 mod scale;
 mod sheet;
 mod sync_metrics;
+mod take_in;
 
 use craft::ui::choice::Segmented;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _};
@@ -35,6 +37,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.4.3", || Box::<other_glyphs::OtherGlyphs>::default()),
     PartDef::new("23.4.4", || Box::<scale::Scale>::default()),
     PartDef::new("23.4.5", || Box::<sync_metrics::SyncMetrics>::default()),
+    PartDef::new("23.4.6", || Box::<take_in::AlreadyThere>::default()),
     PartDef::new("23.4.7", || Box::<features::ReplaceCode>::default()),
 ];
 

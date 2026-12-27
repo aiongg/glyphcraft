@@ -14,6 +14,7 @@ use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
 use glyphcraft_kit::{Cx, Look, Room, controls, gap, size, skeleton as skeletons};
 
+use crate::apart;
 use crate::app::{App, Split};
 
 /// The size a window opens with.
@@ -157,12 +158,14 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             }
             // The scope makes the window one that can take Undo.
             let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
+                apart::hand_over(ui, &mut window.clips);
                 undo(body, &cx);
                 undo_unfocused(ui, &cx);
                 egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
                     window.parts.show(ui, surface.id, registry, &cx);
                 });
+                apart::keep(ui, &mut window.clips);
             });
         },
     );
@@ -192,11 +195,16 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     };
     let shown = shown.buttons(footer).close_on_enter(buttons.iter().any(|(_, strong, ready)| *strong && *ready)).show(ui, |ui, body| {
         window.viewports.insert(surface.id, ui.ctx().viewport_id());
+        if pressed(ui) {
+            window.part_in_front = Some(surface.id);
+        }
+        apart::hand_over(ui, &mut window.clips);
         undo(body, &cx);
         if let Room::Wide(width) = room {
             ui.set_width(width);
         }
         window.parts.show(ui, surface.id, registry, &cx);
+        apart::keep(ui, &mut window.clips);
     });
     if let Some((label, ..)) = shown.picked.and_then(|at| buttons.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));

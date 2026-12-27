@@ -14,3 +14,5 @@ workspace = true
 glyphcraft-kit.workspace = true
 glyphcraft-widgets.workspace = true
 egui.workspace = true
+craft = { workspace = true, features = ["ui", "color-ui"] }
+kurbo.workspace = true
