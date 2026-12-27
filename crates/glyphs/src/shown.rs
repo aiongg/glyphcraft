@@ -7,6 +7,8 @@ use std::sync::Arc;
 use glyphcraft_kit::{Cx, Overview, Ui, Value, json};
 use glyphcraft_widgets::Asked;
 
+use crate::review;
+
 #[derive(Default)]
 pub(crate) struct List {
     pub names: Vec<String>,
@@ -46,10 +48,11 @@ pub(crate) fn query(overview: &Overview, master: &str) -> Value {
         }
         map.insert("search".into(), search);
     }
-    if !overview.tags.is_empty()
+    let tags = overview.tags.iter().map(|tag| json!({ "property": "tags", "op": "is", "value": tag }));
+    let rules: Vec<Value> = tags.chain(overview.to_review.then(review::rule)).collect();
+    if !rules.is_empty()
         && let Some(map) = query.as_object_mut()
     {
-        let rules: Vec<Value> = overview.tags.iter().map(|tag| json!({ "property": "tags", "op": "is", "value": tag })).collect();
         map.insert("rules".into(), json!({ "all": rules }));
     }
     query
