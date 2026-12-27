@@ -188,7 +188,7 @@
 "10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
 "10.1.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Your own feature code changes only when asked, and the window doesn't ask" }
 "10.1.8" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't say where your own feature code still names the glyph" }
-"10.1.9" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Entering a free code was not tried" }
+"10.1.9" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Entering a free code was not tried" }
 "10.1.10" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.1.11" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
