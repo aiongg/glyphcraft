@@ -133,11 +133,15 @@ pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> 
     wide(ui, width, |ui| field.show(ui)).events.committed().cloned()
 }
 
-/// A search field: what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
+/// A search field: `name` says what it finds and stands in it while it is empty, what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
 /// when the words changed.
 pub fn search(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f32) -> bool {
     let before = words.clone();
-    let mut field = TextField::search(name.to_owned(), Bind::bound(&mut *words)).sizing(Sizing::FillWidth).limit(256).id_salt(name.to_owned());
+    let mut field = TextField::search(name.to_owned(), Bind::bound(&mut *words))
+        .placeholder(name.to_owned())
+        .sizing(Sizing::FillWidth)
+        .limit(256)
+        .id_salt(name.to_owned());
     if focus {
         field = field.request_focus(FocusRequest::Take);
     }
@@ -189,8 +193,65 @@ pub fn pick(ui: &mut Ui, name: &str, now: usize, choices: &[String], width: f32)
 }
 
 /// A section of a panel with its heading; it can be folded.
-pub fn section(ui: &mut Ui, heading: &str, mut add: impl FnMut(&mut Ui)) {
-    let _ = Section::new(heading.to_owned()).id_salt(heading.to_owned()).show(ui, |ui, _| add(ui));
+pub fn section(ui: &mut Ui, heading: &str, add: impl FnMut(&mut Ui)) {
+    let _ = Heading::new(heading).show(ui, add);
+}
+
+/// The heading of a section that also says how many things lie in it, and has buttons at its end.
+pub struct Heading<'a> {
+    name: &'a str,
+    count: Option<usize>,
+    buttons: &'a [HeadingButton<'a>],
+}
+
+/// A button at the end of a heading: its icon, what it does, and whether it can be pressed.
+pub type HeadingButton<'a> = (&'a str, &'a str, bool);
+
+impl<'a> Heading<'a> {
+    /// From the start of a section to its title, past the arrow that folds it.
+    const TITLE: f32 = 12.0;
+    /// How much wider the bold title is than the same words in the normal weight.
+    const BOLD: f32 = 1.06;
+
+    pub fn new(name: &'a str) -> Heading<'a> {
+        Heading { name, count: None, buttons: &[] }
+    }
+
+    /// Stands beside the title, in gray; nothing for 0.
+    pub fn count(self, count: usize) -> Self {
+        Heading { count: Some(count).filter(|count| *count > 0), ..self }
+    }
+
+    pub fn buttons(self, buttons: &'a [HeadingButton<'a>]) -> Self {
+        Heading { buttons, ..self }
+    }
+
+    /// Shows the section with what `add` puts into it; gives the place of the button that was pressed.
+    pub fn show(self, ui: &mut Ui, mut add: impl FnMut(&mut Ui)) -> Option<usize> {
+        let mut pressed = None;
+        let mut section = Section::new(self.name.to_owned()).id_salt(self.name.to_owned());
+        if self.count.is_some() || !self.buttons.is_empty() {
+            let (left, painter) = (ui.max_rect().left(), ui.painter().clone());
+            let (name, count, buttons) = (self.name, self.count, self.buttons);
+            let pressed = &mut pressed;
+            section = section.controls(move |ui, _| {
+                let mut middle = ui.max_rect().center().y;
+                for (at, (icon, tip, enabled)) in buttons.iter().enumerate() {
+                    if icon_button(ui, icon, tip, *enabled) {
+                        *pressed = Some(at);
+                    }
+                    middle = ui.min_rect().center().y;
+                }
+                let Some(count) = count else { return };
+                let font = FontId::proportional(size::WORDS);
+                let color = Look::of(ui).quiet;
+                let title = painter.layout_no_wrap(name.to_owned(), font.clone(), color).size().x * Self::BOLD;
+                painter.text(egui::pos2(left + Self::TITLE + title + gap::S, middle), Align2::LEFT_CENTER, count, font, color);
+            });
+        }
+        let _ = section.show(ui, |ui, _| add(ui));
+        pressed
+    }
 }
 
 /// A row of a panel: its name at the left, the field after it.

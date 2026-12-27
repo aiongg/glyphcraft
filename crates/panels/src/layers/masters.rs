@@ -8,6 +8,7 @@ use glyphcraft_kit::{Cx, Look, Ui, gap, icons, size};
 
 use super::editor::Editor;
 use super::{Act, Here, Layers, Target, row_icon};
+use crate::picture;
 
 /// How far a drawing stands to the right of its master.
 const INDENT: f32 = 14.0;
@@ -18,7 +19,7 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, panel: &mu
     for master in font.masters.iter() {
         let own = here.and_then(|here| here.layer(&master.id));
         let chosen = panel.picked.is_none() && cx.master() == Some(&master.id);
-        let (rect, response) = list_row(ui, &master.id, chosen, size::CONTROL);
+        let (rect, response) = list_row(ui, &master.id, chosen, picture::ROW);
         let look = Look::of(ui);
         if let Some(layer) = own {
             if cx.master() == Some(&master.id) {
@@ -30,7 +31,13 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, panel: &mu
             }
         }
         let colour = if cx.master() == Some(&master.id) { look.text } else { look.quiet };
-        words(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), &master.name, colour);
+        let mut left = rect.left() + size::ICON + gap::S;
+        if let Some((doc, here)) = cx.doc().zip(here).filter(|_| own.is_some()) {
+            let square = picture::frame(ui, rect.with_min_x(left));
+            cx.letters.paint_in(ui.painter(), doc, &here.glyph.name, &master.id, square, look.ink);
+            left = square.right() + gap::S;
+        }
+        words(ui, rect.with_min_x(left), &master.name, colour);
         if response.clicked() {
             acts.push(Act::Master(master.id.clone()));
         }
@@ -88,11 +95,18 @@ fn name_of(row: &LayerRow) -> String {
 fn drawing(ui: &mut Ui, here: &Here<'_>, row: &LayerRow, panel: &mut Layers, acts: &mut Vec<Act>) {
     let target = Target::Layer(row.id.clone());
     let chosen = panel.picked.as_ref() == Some(&target);
-    let (rect, response) = list_row(ui, &row.id, chosen, size::CONTROL);
+    let (rect, response) = list_row(ui, &row.id, chosen, picture::ROW);
     let look = Look::of(ui);
     let inside = rect.with_min_x(rect.left() + INDENT);
     eye(ui, inside, &row.id, row.visible, acts);
-    let text = inside.with_min_x(inside.left() + size::ICON + gap::S);
+    let mut text = inside.with_min_x(inside.left() + size::ICON + gap::S);
+    if let Some(layer) = here.layer(&row.id) {
+        let square = picture::frame(ui, text);
+        if let Ok(outline) = here.font.layer_outline_of(here.glyph, layer) {
+            picture::paint(ui, square, here.font.units_per_em, layer.width, &outline, look.ink);
+        }
+        text = text.with_min_x(square.right() + gap::S);
+    }
     let renaming = matches!(&panel.editor, Some(Editor::Name { layer, .. }) if *layer == row.id);
     if renaming {
         if let Some(Editor::Name { name, .. }) = &mut panel.editor
