@@ -12,7 +12,9 @@
 //! | `rows` | the menu rows the shell carries out itself |
 //! | `surfaces` | windows and dialogs |
 //! | `windows` | a window for each font, and more of the same one |
-//! | `start` | the window without a font |
+//! | `start`, `recent` | the window without a font, and the fonts opened last |
+//! | `folder` | where all of it is kept from one run to the next |
+//! | `services`, `watch` | settings, copies of unsaved work, files another program changes |
 //! | `files`, `asking`, `closing` | opening and saving, and what is asked before |
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
 #![forbid(unsafe_code)]
@@ -24,15 +26,19 @@ mod closing;
 mod control;
 mod dock;
 mod files;
+mod folder;
 mod menus;
 mod native;
 mod path;
+mod recent;
 mod rows;
+mod services;
 mod start;
 mod surfaces;
 mod tabs;
 mod title;
 mod tools;
+mod watch;
 mod window;
 mod windows;
 

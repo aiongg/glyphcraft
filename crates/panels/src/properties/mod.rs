@@ -6,8 +6,8 @@ mod glyph;
 mod line;
 mod path;
 
-use egui::{Align2, FontId, Rect, ScrollArea, Sense, pos2, vec2};
-use glyphcraft_kit::controls::{pick, section, words, words_in};
+use egui::{Rect, ScrollArea, Sense, pos2, vec2};
+use glyphcraft_kit::controls::{pick, section, words};
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, gap, list, size};
 use glyphcraft_widgets::fields::SEVERAL;
@@ -19,8 +19,6 @@ const GLYPH: &str = "20.2.1";
 const LINE: &str = "20.2.2";
 const PATH: &str = "20.2.3";
 const COMPONENT: &str = "20.2.4";
-/// The room of a code at the right of the letter's name.
-const CODE: f32 = 56.0;
 
 #[derive(Default)]
 pub struct Properties {
@@ -66,7 +64,7 @@ impl Part for Properties {
     }
 }
 
-/// The letter one works in, at the top: its picture, its name and its code.
+/// The letter one works in, at the top: its picture and its name.
 fn head(ui: &mut Ui, cx: &Cx<'_>) {
     let Some(doc) = cx.doc() else { return };
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), picture::ROW + gap::S), Sense::hover());
@@ -83,9 +81,7 @@ fn head(ui: &mut Ui, cx: &Cx<'_>) {
     let square = picture::frame(ui, inner);
     cx.letters.paint_in(ui.painter(), doc, &glyph.name, master, square, look.ink);
     let text = Rect::from_min_max(pos2(square.right() + gap::S, inner.top()), inner.max);
-    let code = glyph.unicodes.first().map(|code| format!("U+{code:04X}")).unwrap_or_default();
-    words(ui, text.with_max_x(text.right() - CODE), &glyph.name, look.text);
-    words_in(ui, text, &code, FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
+    words(ui, text, &glyph.name, look.text);
 }
 
 /// What the section is for, by the tool and by what is selected in the open letter.
