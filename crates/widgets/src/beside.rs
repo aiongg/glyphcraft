@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+use egui::ViewportId;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, Ui};
 
@@ -50,23 +51,22 @@ impl<T: Send + 'static> Beside<T> {
         if slot.running.is_none() && slot.done.as_ref().is_none_or(|(key, _)| *key != now) {
             let (send, receive) = channel();
             slot.running = Some((now.clone(), receive));
-            // A thread doesn't know which window it works for.
-            let (font, ctx, window) = (doc.id, ui.ctx().clone(), ui.ctx().viewport_id());
+            let (font, ctx) = (doc.id, ui.ctx().clone());
             cx.work(move |session, _, _| {
                 let away = session.detached_from(font);
                 let begun = away.map_err(|e| e.to_string()).and_then(|away| {
                     let send = send.clone();
                     let ctx = ctx.clone();
                     let begun = std::thread::Builder::new().name("beside the window".to_owned()).spawn(move || {
-                        // The window may be closed by now.
+                        // The window may be closed by now: with the root every window that is left is drawn.
                         let _ = send.send(work(&mut Session::from(away.session())));
-                        ctx.request_repaint_of(window);
+                        ctx.request_repaint_of(ViewportId::ROOT);
                     });
                     begun.map(|_| ()).map_err(|e| e.to_string())
                 });
                 if let Err(e) = begun {
                     let _ = send.send(Err(e));
-                    ctx.request_repaint_of(window);
+                    ctx.request_repaint_of(ViewportId::ROOT);
                 }
                 None
             });
