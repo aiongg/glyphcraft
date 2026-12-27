@@ -238,6 +238,10 @@ fn desktop(options: glyphcraft_ui::Options) -> glyphcraft_ui::Options {
             user_files::settings_dir().as_deref(),
             glyphcraft_engine::recovery::settings_dir_is_own(None),
         )
+        .unwrap_or_else(|why| {
+            eprintln!("glyphcraft: {why}");
+            None
+        })
         .map(|copies| Box::new(copies) as Box<dyn glyphcraft_ui::app::recovery::RecoveryHost>),
         user_store: Some(Box::new(user_files::UserFiles::in_settings_folder())),
         opener: glyphcraft_ui::Opener::system(),
