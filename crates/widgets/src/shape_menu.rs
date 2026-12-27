@@ -118,6 +118,8 @@ pub enum Act {
     /// These glyphs in a new tab.
     Open(Vec<String>),
     Dialog(&'static str),
+    /// The filter window with this row of the menu Filter.
+    Filter(&'static str),
     /// Copy Attributes.
     Take(Value),
     /// The color labels, for these glyphs.
@@ -270,6 +272,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             // Only a global guide has one.
             right.item("guide.makeLocal").and_then(|_| line(row.label, Some(Act::Dialog("23.1.6"))))
         }
+        "trace" => line(row.label, (!is_locked(font, glyph)).then_some(Act::Filter("filter.trace"))),
         "create-component-from-selection" => line(row.label, Some(Act::Dialog("23.2.8"))),
         "same-change-in-other-glyphs" => line(row.label, changed_component(cx).map(|_| Act::Dialog("23.2.7"))),
         "copy-attributes" => line(row.label, Some(Act::Take(right.targets(None)))),
@@ -411,6 +414,11 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
         Act::Run(command, params) => cx.run(command, params.clone()),
         Act::Open(names) => open(cx, names.clone(), right.master.clone()),
         Act::Dialog(id) => cx.open(id),
+        Act::Filter(row) => {
+            let row = *row;
+            cx.desk(move |_, stand| stand.filter = Some(row));
+            cx.open("23.1.1");
+        }
         Act::Take(question) => {
             let question = question.clone();
             cx.work(move |session, _, stand| match session.query("edit.copyAttributes", &question) {
