@@ -106,14 +106,15 @@ pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection) {
             continue;
         }
         let bounds = kurbo::Shape::bounding_box(&path);
-        let corner = open.at(bounds.x0, bounds.y1);
+        // At the right: the numbers of the heights stand at the left.
+        let corner = open.at(bounds.x1, bounds.y1);
         if !(corner.x.is_finite() && corner.y.is_finite()) {
             continue;
         }
         let color = if chosen { look.hold } else { look.text };
         let galley = painter.layout_no_wrap(own.glyph.chars().take(60).collect(), FontId::proportional(size::SMALL), color);
         // Above the handles of the box around it, and in sight while the shape is.
-        let place = Align2::LEFT_BOTTOM.anchor_size(corner - vec2(0.0, 12.0), galley.size());
+        let place = Align2::RIGHT_BOTTOM.anchor_size(corner - vec2(0.0, 12.0), galley.size());
         let low = room.top() + gap::S;
         let place = if place.top() < low { place.translate(vec2(0.0, low - place.top())) } else { place };
         if taken.iter().any(|other| other.intersects(place)) {
