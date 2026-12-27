@@ -53,7 +53,7 @@
 "1.3.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.5" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: the arrow keys left the opposite handle where it was; repaired, not tried" }
 "1.3.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't work for backgrounds. Window: the message about a master drawn differently not tried" }
-"1.3.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a click on another shape ends the focus" }
+"1.3.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.8" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: lock and unlock in the rows of Layers are built, not tried" }
 "1.3.9" = { engine = "none", window = "partial", old_window = "none", missing = "One Undo for the whole font; in one letter it undoes another" }
 "1.4.1" = { engine = "complete", window = "complete", old_window = "mostly" }
