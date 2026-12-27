@@ -6,6 +6,7 @@
 //! | [`form`] | rows with a name at the left, sections with a **+** in their heading, a sentence under a field |
 //! | [`fields`] | fields for words and numbers that can show a value from elsewhere in gray, or several values |
 //! | [`finder`] | the search behind a **+**: names at the left, what the chosen one does at the right |
+//! | [`grip`] | rows of a form that are dragged to another place |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
 #![forbid(unsafe_code)]
@@ -14,6 +15,7 @@ pub mod asked;
 pub mod fields;
 pub mod finder;
 pub mod form;
+pub mod grip;
 pub mod side_list;
 
-pub use asked::Asked;
+pub use asked::{Answer, Asked};
