@@ -108,12 +108,12 @@ impl GlyphCell<'_> {
         let character = self.glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
         if let Some(character) = character.filter(|_| empty) {
             let font = FontId::proportional(letter.height() * 0.6);
-            ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, font, look.line);
+            ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, font, look.pale);
         } else {
             cx.letters.paint_in(ui.painter(), doc, name, master, letter.shrink(3.0), look.ink);
         }
         let small = FontId::proportional(size::SMALL);
-        let name_color = if self.chosen { look.text } else { look.quiet };
+        let name_color = if self.chosen { look.hold } else { look.quiet };
         let lines = self.named.then_some((name.as_str(), name_color)).into_iter().chain(self.more.iter().map(|more| (more.as_str(), look.quiet)));
         for (nth, (words, color)) in lines.enumerate() {
             let line = Rect::from_min_size(below.min + vec2(3.0, LINE * nth as f32), vec2(below.width() - 6.0, LINE));
