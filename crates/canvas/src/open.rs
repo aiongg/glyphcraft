@@ -108,10 +108,13 @@ impl<'a> Open<'a> {
 
 /// `layer` with an empty path in the place of each hidden shape.
 fn without(mut layer: Layer, hidden: &HashSet<ShapeId>) -> Layer {
-    for shape in layer.shapes.iter_mut().filter(|shape| hidden.contains(&shape.id())) {
-        *shape = model::Shape::Path(model::Path::new(false, Vec::new()));
-    }
+    layer.shapes.iter_mut().filter(|shape| hidden.contains(&shape.id())).for_each(clear);
     layer
+}
+
+/// Puts an empty path in the place of a shape: the others keep their numbers, by which serifs and brushes name them.
+pub(crate) fn clear(shape: &mut model::Shape) {
+    *shape = model::Shape::Path(model::Path::new(false, Vec::new()));
 }
 
 pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
