@@ -22,6 +22,7 @@ const LINE: &str = "20.2.2";
 const PATH: &str = "20.2.3";
 const COMPONENT: &str = "20.2.4";
 const ATTACHED: &str = "20.2.5";
+const PICTURE: &str = "20.2.6";
 
 #[derive(Default)]
 pub struct Properties {
@@ -39,6 +40,7 @@ enum About<'a> {
     Component(component::Chosen<'a>),
     /// A serif, stroke end or brush picked in Layers.
     Attached,
+    Picture,
 }
 
 impl Part for Properties {
@@ -53,13 +55,14 @@ impl Part for Properties {
             About::Path(_) => PATH,
             About::Component(_) => COMPONENT,
             About::Attached => ATTACHED,
+            About::Picture => PICTURE,
         };
         let Some(entry) = list::entry(number) else { return };
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // The scroll bar lies over the right edge.
             ui.set_max_width((ui.available_width() - gap::S - gap::XS).max(size::CONTROL));
             head(ui, cx);
-            if !matches!(about, About::Attached) {
+            if !matches!(about, About::Attached | About::Picture) {
                 section(ui, &entry.name, |ui| {
                     ui.spacing_mut().item_spacing.y = gap::S;
                     match &about {
@@ -67,7 +70,7 @@ impl Part for Properties {
                         About::Line => line::show(ui, cx),
                         About::Path(chosen) => path::show(ui, cx, chosen),
                         About::Component(chosen) => self.component.show(ui, cx, chosen),
-                        About::Attached => {}
+                        About::Attached | About::Picture => {}
                     }
                 });
             }
@@ -77,7 +80,7 @@ impl Part for Properties {
 }
 
 impl Properties {
-    /// What stands under the section: what sits on the selected nodes, and the picture while nothing is selected.
+    /// What stands under the section: what sits on the selected nodes, and the picture, selected or beside the glyph.
     fn below(&mut self, ui: &mut Ui, cx: &Cx<'_>, about: &About<'_>) {
         let Some(tab) = cx.tab() else { return };
         let Some((glyph, layer)) = tab.open_letter().zip(cx.layer()) else { return };
@@ -91,6 +94,7 @@ impl Properties {
                 let hints: Vec<usize> = selection.hints.iter().copied().collect();
                 self.attached.show(ui, cx, glyph, layer, &hints, &[]);
             }
+            About::Picture => self.image.show(ui, cx, glyph, layer),
             About::Glyph if selection.is_empty() => self.image.show(ui, cx, glyph, layer),
             _ => {}
         }
@@ -132,6 +136,9 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
     });
     let Some((glyph, layer)) = open else { return About::Glyph };
     let selection = &tab.selection;
+    if cx.stand.picture && selection.is_empty() && layer.info.image.is_some() {
+        return About::Picture;
+    }
     let chosen = || selection.shapes.iter().copied().chain(selection.points.iter().map(|point| point.0));
     let mut paths: Vec<usize> = chosen().filter(|at| matches!(layer.shapes.get(*at), Some(Shape::Path(_)))).collect();
     paths.sort_unstable();

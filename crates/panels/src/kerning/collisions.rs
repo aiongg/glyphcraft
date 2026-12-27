@@ -107,7 +107,7 @@ impl Collisions {
             && let Some(pair) = found.pairs.get(at)
         {
             self.chosen = Some(at);
-            self.line.show(cx, [pair.left.clone(), pair.right.clone()]);
+            self.line.show(cx, vec![pair.left.clone(), pair.right.clone()], 1);
         }
         ui.add_space(gap::S);
         let chosen = self.chosen.and_then(|at| found.pairs.get(at));

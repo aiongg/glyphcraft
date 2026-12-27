@@ -13,7 +13,7 @@ struct Put {
     tab: TabId,
     line: usize,
     at: usize,
-    names: [String; 2],
+    names: Vec<String>,
 }
 
 /// The place of the pair a list has put into the line.
@@ -21,8 +21,9 @@ struct Put {
 pub struct InLine(Rc<RefCell<Option<Put>>>);
 
 impl InLine {
-    /// Shows the glyphs `names` side by side in the line, with the cursor between them. Nothing in the Glyphs view.
-    pub fn show(&self, cx: &Cx<'_>, names: [String; 2]) {
+    /// Shows the glyphs `names` side by side in the line, with the cursor before the one at `cursor`. Nothing in the Glyphs
+    /// view.
+    pub fn show(&self, cx: &Cx<'_>, names: Vec<String>, cursor: usize) {
         if cx.tab().is_none() {
             return;
         }
@@ -31,45 +32,39 @@ impl InLine {
             let Front::Tab(id) = stand.front else { return };
             let Some(tab) = desk.tab_mut(id) else { return };
             let before = cell.borrow_mut().take();
-            *cell.borrow_mut() = put(tab, id, before, names);
+            *cell.borrow_mut() = put(tab, id, before, names, cursor);
         });
     }
 }
 
 /// Gives the place to remember, `None` when the line had the pair already and nothing was put there.
-fn put(tab: &mut Tab, id: TabId, before: Option<Put>, names: [String; 2]) -> Option<Put> {
+fn put(tab: &mut Tab, id: TabId, before: Option<Put>, names: Vec<String>, cursor: usize) -> Option<Put> {
     let line = tab.line_now();
     let letters = &tab.lines().get(line)?.letters;
-    let holds = |at: usize, pair: &[String; 2]| letters.get(at..at.saturating_add(2)) == Some(&pair[..]);
+    let holds = |at: usize, pair: &[String]| letters.get(at..at.saturating_add(pair.len())) == Some(pair);
     // The pair shown before gives its place, where it is still there.
-    let old = before.filter(|old| old.tab == id && old.line == line && holds(old.at, &old.names)).map(|old| old.at);
+    let old = before.filter(|old| old.tab == id && old.line == line && holds(old.at, &old.names));
     let there = (0..letters.len()).find(|at| holds(*at, &names));
     let open = tab.open_place().filter(|open| open.line == line).map(|open| open.letter.saturating_add(1));
-    let cursor = Some(tab.caret()).filter(|caret| caret.line == line).map(|caret| caret.at);
+    let caret = Some(tab.caret()).filter(|caret| caret.line == line).map(|caret| caret.at);
     let end = letters.len();
-    let (at, ours) = match (old, there) {
-        (Some(at), _) => (at, true),
+    let (at, ours) = match (&old, there) {
+        (Some(old), _) => (old.at, true),
         (None, Some(at)) => (at, false),
-        (None, None) => (open.or(cursor).unwrap_or(end).min(end), true),
+        (None, None) => (open.or(caret).unwrap_or(end).min(end), true),
     };
     if ours {
         tab.as_one(|tab| {
             let row = tab.line_mut(line)?;
-            let pair = names.clone();
-            if old.is_some() {
-                for (slot, name) in row.letters.iter_mut().skip(at).zip(pair) {
-                    *slot = name;
-                }
-            } else {
-                let after = row.letters.split_off(at.min(row.letters.len()));
-                row.letters.extend(pair);
-                row.letters.extend(after);
-            }
+            let old = old.map_or(0, |old| old.names.len());
+            let mut after = row.letters.split_off(at.min(row.letters.len()));
+            row.letters.extend(names.iter().cloned());
+            row.letters.extend(after.split_off(old.min(after.len())));
             tab.selection.clear();
             Some(())
         })?;
     }
-    let second = at.saturating_add(1);
+    let second = at.saturating_add(cursor);
     tab.open_at(Place { line, letter: second });
     tab.set_caret(Caret { line, at: second });
     ours.then_some(Put { tab: id, line, at, names })
