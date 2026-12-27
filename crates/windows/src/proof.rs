@@ -3,10 +3,12 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine as _;
 use egui::{Align, Color32, ColorImage, Layout, Rect, Sense, TextureHandle, TextureOptions, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, button_if, check, icon_button, pick, text};
+use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::layout::{LENGTH_RANGE, Options, layout};
@@ -373,6 +375,9 @@ impl Proof {
                 // Paper is white in every appearance.
                 ui.painter().rect_filled(page, 0.0, Color32::WHITE);
                 ui.painter().image(texture.id(), page, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                if let Some((request, _)) = &self.asked {
+                    labels(ui, request, self.page, page);
+                }
             }
             Some(Err(why)) => {
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, why, egui::FontId::proportional(size::WORDS), look.quiet);
@@ -390,6 +395,26 @@ impl Proof {
                 self.page = self.page.saturating_add(1);
             }
         });
+    }
+}
+
+/// The labels of a sheet of set lines, over its picture: the picture leaves out text in the fonts every PDF viewer has.
+fn labels(ui: &Ui, request: &Value, at: usize, page: Rect) {
+    let Some(wide) = request.pointer("/pageSize/0").and_then(Value::as_f64).filter(|wide| *wide > 0.0) else { return };
+    let Some(all) = request.pointer(&format!("/placed/sheets/{at}/labels")).and_then(Value::as_array) else { return };
+    let scale = f64::from(page.width()) / wide;
+    for one in all {
+        let number = |pointer: &str| one.pointer(pointer).and_then(Value::as_f64);
+        let (Some(words), Some(high), Some(x), Some(y)) =
+            (one.get("text").and_then(Value::as_str), number("/size"), number("/at/0"), number("/at/1"))
+        else {
+            continue;
+        };
+        let high = (high * scale) as f32;
+        // The place is on the baseline, about a fifth of the size above the bottom of the words.
+        let place = page.min + vec2((x * scale) as f32, (y * scale) as f32 + high * 0.2);
+        let align = if one.get("middle").and_then(Value::as_bool) == Some(true) { egui::Align2::CENTER_BOTTOM } else { egui::Align2::LEFT_BOTTOM };
+        ui.painter().text(place, align, words, egui::FontId::proportional(high), Color32::from_gray(100));
     }
 }
 
@@ -467,12 +492,36 @@ fn choose(cx: &Cx<'_>, other: Rc<RefCell<Option<PathBuf>>>) {
 fn make(cx: &Cx<'_>, told: Rc<RefCell<Told>>, request: Value) {
     told.borrow_mut().words.clear();
     cx.work(move |session, _, _| {
-        let made = session.query("font.proof", &request).map_err(|e| plain(&e)).and_then(|reply| made(&reply));
+        let made = match request.get("fonts") {
+            Some(_) => beside(session, request.clone()),
+            None => session.query("font.proof", &request).map_err(|e| plain(&e)).and_then(|reply| made(&reply)),
+        };
         let mut told = told.borrow_mut();
         told.count = told.count.wrapping_add(1);
         told.made = Some(made);
         None
     });
+}
+
+/// The pages of several fonts. The engine writes them beside the fonts unless it gets a file, so they go through one of
+/// their own, which is removed again.
+fn beside(session: &mut Session, mut request: Value) -> Result<Made, String> {
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    if cfg!(target_arch = "wasm32") {
+        return Err("Fonts side by side cannot be shown in the browser.".to_owned());
+    }
+    let at = MADE.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("glyphcraft-proof-{}-{at}.pdf", std::process::id()));
+    if let Some(map) = request.as_object_mut() {
+        map.insert("output".to_owned(), json!(path));
+    }
+    let reply = session.query("font.proof", &request).map_err(|e| plain(&e));
+    let pdf = std::fs::read(&path);
+    let _ = std::fs::remove_file(&path);
+    let reply = reply?;
+    let pdf = pdf.map_err(|e| format!("The pages cannot be read: {e}"))?;
+    let pages = reply.pointer("/proofs/0/pages").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+    Ok(Made { pdf, pages })
 }
 
 /// The pages in an answer of `font.proof`.
