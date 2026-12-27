@@ -15,7 +15,8 @@
 //! `H`, `O` and `V`) as they are spaced, then those of the glyphs in `references`; they keep their
 //! spacing. `area` moves the whole group so a straight side gets that white. A group without
 //! controls takes the other group's; a master without any is spaced by the area model, which needs
-//! `area`.
+//! `area`. An arm or a tail, as f, J and Q have ([`ARM_SHARE`]), may reach past the advance; a serif
+//! or a spur outside the band may not.
 //!
 //! Model `area`: a side's white has two parts, the distance from the advance edge to the side's
 //! extreme, and the mean depth of the clipped profile inside it, which counts `weight` times. The
@@ -98,6 +99,11 @@ const FIGURES: [&str; 10] = ["zero", "one", "two", "three", "four", "five", "six
 const FIGURE_ENDINGS: [&str; 2] = ["superior", "inferior"];
 const FIGURES_OF_ONE_WIDTH: usize = 3;
 
+/// How far a part outside the band reaches past the ink inside it, at least, as a share of the width of that ink, for it to
+/// be an arm or a tail that hangs over the next letter. In eleven fonts most of f, j and J are above it, half of Q, and hardly
+/// a serif of b, h, k or q.
+const ARM_SHARE: f64 = 0.2;
+
 pub fn specs() -> Vec<CommandSpec> {
     let g: &'static [TargetKind] = &[TargetKind::Glyphs];
     vec![
@@ -106,7 +112,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Auto Space",
             ["Glyph"],
             None,
-            "{glyphs?: [names] (default: every exported letter and figure but fraction bars, joined letters and glyphs whose ink reaches far past both edges, which are listed in `skipped`), masters?: [master ids] (default: every master), method?: 'optical' | 'tight' | 'custom' (default: the setting spacing.autoSpaceMethod, optical unless set), model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbors in units, twice `area` (give one of the two), distance?: units added to each sidebearing (optical, default 0, minus is tighter; not with `area` or `separation`): a difference from what n, or H for capitals and figures, has in each master, those glyphs and the references moving along; a master with none of n, o, v, H, O and V is left out and listed in `skipped`, percentOfUpm?: both sidebearings in percent of the em (custom; default: the setting spacing.autoSpacePercent, 5 unless set), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom), keepComposites?: bool (default false), keepBuilt?: bool (default false)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. With `keepComposites`, components placed by hand that show a changed glyph are moved back by as much, so that the glyphs holding them keep their drawing. With `keepBuilt`, layers made of components alone are skipped. Sidebearings are whole units. Tabular figures keep their width and share the change between their sides: those with a name such as `one.tf`, and without `glyphs` all sets of figures that have one width. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {method: the method used, glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
+            "{glyphs?: [names] (default: every exported letter and figure but fraction bars, joined letters and glyphs whose ink reaches far past both edges, which are listed in `skipped`), masters?: [master ids] (default: every master), method?: 'optical' | 'tight' | 'custom' (default: the setting spacing.autoSpaceMethod, optical unless set), model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbors in units, twice `area` (give one of the two), distance?: units added to each sidebearing (optical, default 0, minus is tighter; not with `area` or `separation`): a difference from what n, or H for capitals and figures, has in each master, those glyphs and the references moving along; a master with none of n, o, v, H, O and V is left out and listed in `skipped`, percentOfUpm?: both sidebearings in percent of the em (custom; default: the setting spacing.autoSpacePercent, 5 unless set), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom), keepComposites?: bool (default false), keepBuilt?: bool (default false)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, either way up, corrected for the difference, and lets an arm or a tail such as that of f and J reach past the width; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. With `keepComposites`, components placed by hand that show a changed glyph are moved back by as much, so that the glyphs holding them keep their drawing. With `keepBuilt`, layers made of components alone are skipped. Sidebearings are whole units. Tabular figures keep their width and share the change between their sides: those with a name such as `one.tf`, and without `glyphs` all sets of figures that have one width. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {method: the method used, glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
             has_doc,
             auto_space
         )
@@ -403,7 +409,7 @@ struct MasterSpacing {
     models: Option<[GroupModel; 2]>,
 }
 
-/// A side of a control glyph: its clipped profile, the white outside its extreme, and how far the
+/// A side of a control glyph: its profile, the white outside its extreme, and how far the
 /// glyph's bounds reach past it.
 struct ControlSide {
     side: Side,
@@ -477,7 +483,7 @@ impl MasterSpacing {
                 Side::Left => (x, x - bounds.x0),
                 Side::Right => (l.width - x, bounds.x1 - x),
             };
-            sides.push(ControlSide { side: p.side, profile: profile::clip_depth(&p, self.depth), white, overhang });
+            sides.push(ControlSide { side: p.side, profile: p, white, overhang });
         }
         Ok(sides)
     }
@@ -525,7 +531,7 @@ impl MasterSpacing {
             let mut sides = Vec::new();
             for name in names {
                 for c in self.control_sides(font, m, group, name, opts.step)? {
-                    if let Some(d) = profile::mean_depth(&c.profile) {
+                    if let Some(d) = profile::mean_depth(&profile::clip_depth(&c.profile, self.depth)) {
                         sides.push((c.white, d));
                     }
                 }
@@ -569,13 +575,15 @@ struct Plan {
     classes: [Option<String>; 2],
 }
 
-/// The white the model wants outside the extreme of each side, and the control sides taken.
+/// The white the model wants outside the extreme of each side, and the control sides taken. The glyph's bounds reach
+/// `overhangs` past the ink in the band, which is `body` wide.
 fn optical_whites(
     ms: &MasterSpacing,
     group: usize,
     glyph: &str,
     (left, right): (&profile::SideProfile, &profile::SideProfile),
     overhangs: [f64; 2],
+    body: f64,
 ) -> std::result::Result<([f64; 2], [Option<String>; 2]), String> {
     const NO_INK: &str = "it has no ink between the band's heights";
     let model = ms.models.as_ref().and_then(|g| g.get(group)).ok_or("no model")?;
@@ -588,7 +596,8 @@ fn optical_whites(
             }
             GroupModel::Classes { model, shift } => {
                 let shape = SideShape::new(p, ms.depth).ok_or(NO_INK)?;
-                let found = model.predict(glyph, p.side, &shape, overhang).ok_or("its spacing is not a number")?;
+                let found =
+                    model.predict(glyph, p.side, &shape, (overhang <= ARM_SHARE * body).then_some(overhang)).ok_or("its spacing is not a number")?;
                 *white = found.white + shift;
                 *class = Some(format!("{} {}", found.control.glyph, if found.control.side == Side::Left { "left" } else { "right" }));
             }
@@ -645,7 +654,7 @@ fn plan_layer(
             };
             // The outline's bounds may reach past the band's extremes (an ascender, a descender).
             let (past_left, past_right) = (el - b.x0, b.x1 - er);
-            let ([wl, wr], found) = optical_whites(ms, group, &g.name, (&left, &right), [past_left, past_right])?;
+            let ([wl, wr], found) = optical_whites(ms, group, &g.name, (&left, &right), [past_left, past_right], er - el)?;
             classes = found;
             ((b.x0, l.width - b.x1), (wl - past_left, wr - past_right))
         }
