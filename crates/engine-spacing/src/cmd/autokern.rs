@@ -25,6 +25,7 @@
 //! (`autokern/strokes.rs`), is not compared and joins the group of that one.
 
 pub mod auto;
+pub mod built;
 pub mod copies;
 pub mod shapes;
 pub mod similar;
@@ -100,7 +101,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Build Kerning Groups…",
             ["Font", "Kerning"],
             None,
-            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). Glyphs of a script without these heights, and all glyphs of a master that has none, are compared over their whole height, each script for itself. In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. A glyph that in every master is built from a letter, neither scaled, turned nor raised, with nothing but marks added joins the group of that letter instead, on each side where the marks reach out over it by at most maxDifference; of glyphs built from a letter that is not among them, the later ones join the first. Where that letter has a group already, the glyph joins that one. So does, on each side for itself, a Latin, Greek, Cyrillic, Armenian or Coptic letter that by its ink is in every master another of the glyphs with one straight stroke through it (ø, đ, Ł), where the stroke reaches out over that one by at most maxDifference; with more than 3000 such letters none is looked for. Scripts are never mixed, nor lowercase with capitals, nor letters with figures. A side where an Arabic form joins the next letter gets no group. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Where the depth is too small to tell sides apart by maxDifference, no group is made. Locked glyphs are skipped → {groups: {left?: [{name, glyphs, joins?: true (a group that is there already; glyphs are those that join it)}], right?: [the same]}, glyphs: [names changed], skipped: [{glyph, side?, reason}], updated?, stillUsed? (feature code that names a group that went, as for kerning.renameGroup)}",
+            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), toExisting?: bool (default false; true: a glyph without a group can join one that others keep, as with new ones, and a letter built from another one, by its components or in Unicode, goes with that one where their sides differ by at most maxDifference), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). Glyphs of a script without these heights, and all glyphs of a master that has none, are compared over their whole height, each script for itself. In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. A glyph that in every master is built from a letter, neither scaled, turned nor raised, with nothing but marks added joins the group of that letter instead, on each side where the marks reach out over it by at most maxDifference; of glyphs built from a letter that is not among them, the later ones join the first. Where that letter has a group already, the glyph joins that one. So does, on each side for itself, a Latin, Greek, Cyrillic, Armenian or Coptic letter that by its ink is in every master another of the glyphs with one straight stroke through it (ø, đ, Ł), where the stroke reaches out over that one by at most maxDifference; with more than 3000 such letters none is looked for. Scripts are never mixed, nor lowercase with capitals, nor letters with figures. A side where an Arabic form joins the next letter gets no group. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Where the depth is too small to tell sides apart by maxDifference, no group is made. Locked glyphs are skipped → {groups: {left?: [{name, glyphs, exists?: true (a group that is there already; glyphs are those that join it), from?: {glyph: the one it is built from} (with toExisting)}], right?: [the same]}, glyphs: [names changed], skipped: [{glyph, side?, reason}], updated?, stillUsed? (feature code that names a group that went, as for kerning.renameGroup)}",
             has_doc,
             build_groups
         )
@@ -630,6 +631,7 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
         Some(other) => return Err(p.bad(format!("`side` must be \"left\", \"right\" or \"both\", got `{other}`"))),
     };
     let replace = p.bool_or("replaceExisting", false)?;
+    let join = p.bool_or("toExisting", false)? && !replace;
     let apply = p.bool_or("apply", false)?;
     let step = opt_in(&p, "step", profile::MIN_PROFILE_STEP..=MAX_COORDINATE)?.unwrap_or(DEFAULT_STEP);
     let (depth, share) = clipping(&p, GROUP_DEPTH_SHARE)?;
@@ -680,19 +682,27 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
         let mut built = copies::Built { font, data: &data, side: *side, most: max_difference, kinds: HashMap::new() };
         // The letters that join the group their letter has already.
         let mut joining: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        // The groups that glyphs keep, by the place of the glyph, when others can join them.
+        let mut held: HashMap<usize, String> = HashMap::new();
         crate::work::plan(usable.len());
         for (name, kind) in &usable {
             crate::work::check()?;
             crate::work::advance(1, "glyph profiles");
             if !replace && let Some(existing) = font.glyph(name).and_then(|g| side.of(&g.kern_groups)) {
                 skipped.push(json!({"glyph": name, "side": side.name(), "reason": format!("it keeps its {} group `{existing}`", side.name())}));
-                continue;
+                if !join || kind.is_joined(*side) {
+                    continue;
+                }
+                held.insert(candidates.len(), existing.to_string());
             }
             if kind.is_joined(*side) {
                 skipped.push(json!({"glyph": name, "side": side.name(), "reason": "it joins the next letter on this side, which needs no kerning"}));
                 continue;
             }
-            if !replace && let Some(group) = built.group_of_letter(name, kind) {
+            if !replace
+                && !join
+                && let Some(group) = built.group_of_letter(name, kind)
+            {
                 joining.entry(group).or_default().push(name.as_str());
                 continue;
             }
@@ -700,15 +710,33 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let copied = built.originals(&candidates);
         let struck = strokes::places(&bases, &candidates, *side, max_difference);
-        let steps: Vec<Option<usize>> = copied.into_iter().zip(struck).map(|(copy, letter)| copy.or(letter)).collect();
+        let mut steps: Vec<Option<usize>> = copied.into_iter().zip(struck).map(|(copy, letter)| copy.or(letter)).collect();
+        if join {
+            let built = built::letters(font, &data, &candidates, *side, &depths, max_difference);
+            for (i, (step, built)) in steps.iter_mut().zip(built).enumerate() {
+                *step = if held.contains_key(&i) { None } else { step.or(built) };
+            }
+        }
         let originals = copies::ends(&steps);
         // Clusters of candidate indices, in glyph order.
         let mut clusters: Vec<(&Kind, Vec<usize>)> = Vec::new();
+        // The first clusters are the groups there are, in the order of their first glyph.
+        let mut kept: Vec<&str> = Vec::new();
+        for (ci, cand) in candidates.iter().enumerate() {
+            let Some(group) = held.get(&ci) else { continue };
+            match kept.iter().position(|one| one == group).and_then(|k| clusters.get_mut(k)) {
+                Some((_, members)) => members.push(ci),
+                None => {
+                    kept.push(group);
+                    clusters.push((&cand.kind, vec![ci]));
+                }
+            }
+        }
         crate::work::plan(candidates.len());
         for (ci, cand) in candidates.iter().enumerate() {
             crate::work::check()?;
             crate::work::advance(1, "grouping");
-            if originals.get(ci).is_some_and(Option::is_some) {
+            if held.contains_key(&ci) || originals.get(ci).is_some_and(Option::is_some) {
                 continue;
             }
             let mut best: Option<(f64, usize)> = None;
@@ -749,6 +777,20 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
         for (_, members) in &mut clusters {
             members.sort_unstable();
         }
+        let from = |members: &[usize]| -> Map<String, Value> {
+            let name = |i: usize| candidates.get(i).map(|c| c.name.as_str());
+            let known = members.iter().filter_map(|i| Some((name(*i)?.to_string(), json!(name(originals.get(*i).copied().flatten()?)?))));
+            known.collect()
+        };
+        let mut list = Vec::new();
+        for (name, (_, members)) in kept.iter().zip(clusters.drain(..kept.len())) {
+            let new: Vec<usize> = members.into_iter().filter(|i| !held.contains_key(i)).collect();
+            let names: Vec<&str> = new.iter().filter_map(|i| candidates.get(*i)).map(|c| c.name.as_str()).collect();
+            assign.extend(names.iter().map(|g| (g.to_string(), *side, name.to_string())));
+            if !names.is_empty() {
+                list.push(json!({"name": name, "glyphs": names, "exists": true, "from": from(&new)}));
+            }
+        }
         clusters.sort_by_key(|(_, members)| members.first().copied());
         let grouped: HashSet<&str> = clusters
             .iter()
@@ -758,7 +800,6 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
         // Names held by glyphs that keep their group on this side.
         let mut taken: HashSet<String> =
             font.glyphs.iter().filter(|g| !grouped.contains(g.name.as_str())).filter_map(|g| side.of(&g.kern_groups).map(str::to_string)).collect();
-        let mut list = Vec::new();
         for (_, members) in clusters.iter().filter(|(_, m)| m.len() > 1) {
             let names: Vec<&str> = members.iter().filter_map(|i| candidates.get(*i)).map(|c| c.name.as_str()).collect();
             let Some(seed) = names.first() else { continue };
@@ -779,11 +820,15 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
             for g in &names {
                 assign.push((g.to_string(), *side, name.clone()));
             }
-            list.push(json!({"name": name, "glyphs": names}));
+            let mut told = json!({"name": name, "glyphs": names});
+            if let Some(told) = told.as_object_mut().filter(|_| join) {
+                told.insert("from".into(), json!(from(members)));
+            }
+            list.push(told);
         }
         for (group, names) in joining {
             assign.extend(names.iter().map(|g| (g.to_string(), *side, group.to_string())));
-            list.push(json!({"name": group, "glyphs": names, "joins": true}));
+            list.push(json!({"name": group, "glyphs": names, "exists": true}));
         }
         groups_json.insert(side.name().to_string(), Value::Array(list));
     }

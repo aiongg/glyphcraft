@@ -213,3 +213,55 @@ fn locks_follow_the_pair_that_applies() {
     group(&mut g, "T", GroupSide::Right, "Y");
     assert!(!index.is_current(&g));
 }
+
+#[test]
+fn tidy_keeps_what_applies_between_every_two_glyphs() {
+    let mut f = Font::new("Tidy");
+    for name in ["o", "ograve", "oacute"] {
+        group(&mut f, name, GroupSide::Right, "o");
+    }
+    for name in ["v", "w"] {
+        group(&mut f, name, GroupSide::Left, "v");
+    }
+    f.add_glyph("T", vec![], 500.0).unwrap();
+    f.add_glyph("x", vec![], 500.0).unwrap();
+    let ltr = Direction::Ltr;
+    // Covered by the group; an exception; three letters that share a value with v, one of which differs with w.
+    set(&mut f, ltr, "@MMK_L_o", "T", -50.0);
+    set(&mut f, ltr, "ograve", "T", -50.0);
+    set(&mut f, ltr, "oacute", "T", -20.0);
+    for (first, value) in [("o", -10.0), ("ograve", -10.0), ("oacute", -10.0)] {
+        set(&mut f, ltr, first, "v", value);
+    }
+    set(&mut f, ltr, "o", "w", -10.0);
+    set(&mut f, ltr, "ograve", "w", -10.0);
+    set(&mut f, ltr, "oacute", "w", -15.0);
+    // Small: gone, and one that keeps the group's value away.
+    set(&mut f, ltr, "x", "T", 2.0);
+    set(&mut f, ltr, "o", "T", 1.0);
+    // Only one of the letters has a value with x, so the group gets none.
+    set(&mut f, ltr, "o", "x", -30.0);
+    set(&mut f, ltr, "gone", "T", -5.0);
+
+    let every = |f: &Font| -> Vec<f64> {
+        let index = KernIndex::new(f);
+        let names: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
+        let value = |a: &String, b: &String| index.lookup(ltr, "m01", a, b).unwrap().map_or(0.0, |applied| applied.value);
+        names.iter().flat_map(|a| names.iter().map(move |b| (a, b))).map(|(a, b)| value(a, b)).collect()
+    };
+    let before = every(&f);
+    let wanted = Tidy { missing: true, covered: true, up_to: None };
+    let done = tidy(&mut f, &["m01".to_string()], &Direction::ALL, &wanted).unwrap();
+    assert_eq!(every(&f), before);
+    let made: Vec<(String, String, f64)> = done[0].made.iter().map(|p| (p.first.command(), p.second.command(), p.value)).collect();
+    assert_eq!(made, [("@o".to_string(), "@v".to_string(), -10.0)]);
+    let mut left: Vec<(String, String)> =
+        pairs::stored_pairs(&f, ltr, "m01").iter().map(|p| (Side::from_stored(p.first).command(), Side::from_stored(p.second).command())).collect();
+    left.sort();
+    let want = [("@o", "@v"), ("@o", "T"), ("o", "T"), ("o", "x"), ("oacute", "T"), ("oacute", "w"), ("x", "T")];
+    assert_eq!(left, want.map(|(a, b)| (a.to_string(), b.to_string())));
+
+    let small = tidy(&mut f, &["m01".to_string()], &[ltr], &Tidy { up_to: Some(3.0), ..Tidy::default() }).unwrap();
+    let gone: Vec<String> = small[0].gone.iter().map(|(p, _)| p.first.command()).collect();
+    assert_eq!(gone, ["x"], "the exception o T keeps the value of the group away");
+}

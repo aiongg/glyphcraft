@@ -33,7 +33,7 @@
 //!   the paths' own nodes go with the nodes; one on a node that lies inside the outline is left
 //!   out, and so is a corner on two segments that do not cross or whose outline cannot be told.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use glyphcraft_geom::{Affine, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveNearest, PathSeg, Point, QuadBez, Vec2};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
@@ -59,6 +59,61 @@ pub(crate) const ADDED_NODE_COST: usize = MAX_CORNER_WORK / MAX_OUTLINE_ELEMENTS
 pub(crate) fn reading_cost(glyph: &Glyph) -> usize {
     let nodes = |s: &Shape| if let Shape::Path(p) = s { p.nodes.len() + 1 } else { 1 };
     glyph.layers.iter().map(|l| l.shapes.iter().map(nodes).sum::<usize>() + 1).sum()
+}
+
+/// The nodes of `layer`, as shape and node index, whose corner reaches past the end of a side of the node, alone or with
+/// the corner at the other end of that side. Fitting such a corner spoils the outline. Corners on extra nodes are not
+/// measured, nor are those past [`MAX_CORNER_WORK`].
+pub fn overreaching(font: &Font, layer: &Layer) -> Vec<(usize, usize)> {
+    /// How far past the end of a side a corner may reach, in font units.
+    const SLACK: f64 = 0.5;
+    let shapes = resolved_shapes(&layer.shapes);
+    // Per node with a corner: how far it reaches back along the side that arrives, and on along the side that leaves.
+    let mut reaches: HashMap<(usize, usize), (f64, f64)> = HashMap::new();
+    let mut work = 0usize;
+    for hint in layer.info.hints.iter().filter_map(|h| corner_hint(h).ok().flatten()) {
+        let CornerTarget::Node { shape, node } = hint.target else { continue };
+        let Some(Shape::Path(path)) = shapes.get(shape) else { continue };
+        let len = path.nodes.len();
+        if node >= len {
+            continue;
+        }
+        let at = if path.closed { (node + 1) % len } else { node };
+        let Some(glyph) = font.glyph(&hint.name) else { continue };
+        if charge(&mut work, reading_cost(glyph)).is_err() {
+            break;
+        }
+        let Ok(mut component) = CornerComponent::new(glyph, &layer.master, hint.scale) else { continue };
+        component.apply_transform(Affine::scale_non_uniform(component.scale.x, component.scale.y));
+        let (start, end) = (component.first_point(), component.end_point());
+        let (on, back) = if hint.is_flipped() { (start.y, end.x) } else { (end.x, start.y) };
+        reaches.insert((shape, at), (back.abs(), on.abs()));
+    }
+    let mut out: Vec<(usize, usize)> = reaches
+        .iter()
+        .filter(|&(&(shape, at), &(back, on))| {
+            let Some(Shape::Path(path)) = shapes.get(shape) else { return false };
+            let len = path.nodes.len();
+            // The next node on the curve, going `step` nodes at a time.
+            let neighbour = |step: usize| {
+                let mut i = at;
+                (0..len).find_map(|_| {
+                    i = (i + step) % len;
+                    path.nodes.get(i).filter(|n| n.on_curve()).map(|_| i)
+                })
+            };
+            // What the corner at the other end of a side takes of it.
+            let taken = |i: Option<usize>| i.and_then(|i| reaches.get(&(shape, i))).copied().unwrap_or_default();
+            let too_far = |side: Option<PathSeg>, reach: f64, other: f64| {
+                side.is_some_and(|side| !degenerate(side) && reach > 0.0 && reach + other > side.arclen(1e-6) + SLACK)
+            };
+            too_far(previous_segment(&path.nodes, at), back, taken(neighbour(len.saturating_sub(1))).1)
+                || too_far(next_segment(&path.nodes, at), on, taken(neighbour(1)).0)
+        })
+        .map(|(&node, _)| node)
+        .collect();
+    out.sort_unstable();
+    out
 }
 
 /// How a corner follows a diagonal stem (the hint's `options`).
