@@ -86,6 +86,7 @@ use std::sync::Arc;
 
 use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
 use glyphcraft_model::pinned::{LocationError, LocationSources, MAX_LOCATION_SOURCES, intermediate_location, is_outline_layer, is_redirected};
+use glyphcraft_model::stroke_scale::is_restroked;
 use glyphcraft_model::{Anchor, Axes, Component, Font, FontInfo, Glyph, Layer, Master, Shape, param_flag, smart};
 
 use crate::align::{Kind as AlignKind, in_range, kind_of};
@@ -225,15 +226,16 @@ pub fn effective_anchors_of_layers(font: &Font, data: Option<&GlyphData>, wanted
     LayerAnchors { anchors, failed: run.failed }
 }
 
-/// Whether a layer of `glyph` has a smart component or one that is drawn from another layer than its own master's. Such a
-/// component needs the layers of its base glyph, and a font at one location has only one of each glyph.
+/// Whether a layer of `glyph` has a smart component, one that is drawn from another layer than its own master's, or one whose
+/// strokes keep their thickness. Such a component needs the layers of its base glyph, and a font at one location has only one
+/// of each glyph.
 pub fn needs_layers(font: &Font, glyph: &Glyph) -> bool {
     glyph.layers.iter().any(|l| l.shapes.iter().any(|s| shape_needs_layers(font, l, s)))
 }
 
 fn shape_needs_layers(font: &Font, layer: &Layer, shape: &Shape) -> bool {
     let Shape::Component(c) = shape else { return false };
-    font.glyph(&c.glyph).is_some_and(|base| !base.info.parts.is_empty()) || is_redirected(font, c, layer)
+    font.glyph(&c.glyph).is_some_and(|base| !base.info.parts.is_empty()) || is_redirected(font, c, layer) || is_restroked(font, c)
 }
 
 /// The layer of its base glyph a component is drawn from.
@@ -283,7 +285,7 @@ fn parts_of<'a>(font: &'a Font, layer: &'a Layer, draws_left: &mut usize) -> BTr
     parts
 }
 
-/// The indices of the smart and redirected components of `layers`, when every layer has the same components: of the same
+/// The indices of the smart and redirected components of `layers`, and of those drawn as paths for their strokes, when every layer has the same components: of the same
 /// glyphs in the same places, and a redirected one drawn from the same layer in all of them. One drawn at a location is
 /// not among them unless it is smart: propagation does not read the location.
 fn same_parts(font: &Font, layers: &[&Layer], draws_left: &mut usize) -> Option<HashSet<usize>> {
@@ -298,11 +300,12 @@ fn same_parts(font: &Font, layers: &[&Layer], draws_left: &mut usize) -> Option<
     let all_same =
         others.iter().map(|l| parts_of(font, l, draws_left)).all(|p| p.len() == wanted.len() && wanted.iter().zip(&p).all(|(a, b)| same(a, b)));
     let from_a_layer = |i: &usize, p: &Part| redirected.contains(i) && !matches!(p.from, DrawnFrom::Location(_));
-    all_same.then(|| wanted.iter().filter(|(i, p)| p.smart || from_a_layer(i, p)).map(|(i, _)| *i).collect())
+    let as_paths = |i: &usize| layers.iter().any(|l| matches!(l.shapes.get(*i), Some(Shape::Component(c)) if is_restroked(font, c)));
+    all_same.then(|| wanted.iter().filter(|(i, p)| p.smart || from_a_layer(i, p) || as_paths(i)).map(|(i, _)| *i).collect())
 }
 
-/// Writes into the glyphs `hosts` of `to` the anchors that smart components and components drawn from another layer pass
-/// on to them in `font`, for a font that is interpolated: at one location such a component has the one layer its base
+/// Writes into the glyphs `hosts` of `to` the anchors that smart components, components drawn from another layer and those
+/// drawn as paths for their strokes pass on to them in `font`, for a font that is interpolated: at one location such a component has the one layer its base
 /// glyph has there, and passes on that one's anchors. The other components pass theirs on at the location, where their
 /// base glyphs can have drawings of their own.
 ///

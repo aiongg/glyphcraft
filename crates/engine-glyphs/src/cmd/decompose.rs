@@ -8,7 +8,8 @@
 //! fitted in ([`glyphcraft_model::attach::fit_layer`]), moved by the component's transform. A contour
 //! under a mirroring transform is reversed, as export decomposition reverses it, and so are the
 //! contours of a component with the Reverse Paths attribute; a component that stays takes the
-//! attribute on. Decomposed shapes take the component's place in the layer's shape order, and the
+//! attribute on. A stroke stays a stroke, as thick as it was drawn ([`glyphcraft_model::stroke_scale`]);
+//! where a width and a height cannot say how thick, it becomes its outline. Decomposed shapes take the component's place in the layer's shape order, and the
 //! layer's hints are renumbered so they keep pointing at the same nodes.
 //!
 //! A locked component named by its index is refused; a command given a whole layer or many glyphs
@@ -24,15 +25,15 @@
 
 use std::collections::BTreeSet;
 
+use glyphcraft_compile::thickness::outline_of_pen;
 use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, base_layer, effective_anchors_with};
 use glyphcraft_geom::Affine;
 use glyphcraft_hinting::{RemapMode, RemapReport, remap_layer};
 use glyphcraft_model::ORIGIN_ANCHOR;
 use glyphcraft_model::corner::{self, CornerTarget};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{
-    Anchor, Component, Font, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Shape, Transform, smart,
-};
+use glyphcraft_model::stroke_scale::{has_strokes, place_stroke, turn_stroked};
+use glyphcraft_model::{Anchor, Component, Font, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Shape, smart};
 use serde_json::{Value, json};
 
 use super::common::{LOCKED, Outcome, Scope, components_by_lock, in_range, locked_component, report_locked, scope};
@@ -254,6 +255,7 @@ impl<'f, 'b> Expander<'f, 'b> {
         out: &mut Vec<Shape>,
     ) -> std::result::Result<(), String> {
         let affine = within.map_or(Affine::IDENTITY, Component::affine);
+        let pen = within.map_or(Affine::IDENTITY, Component::stroke_pen);
         match shape {
             Shape::Path(path) => {
                 self.charge(path.nodes.len())?;
@@ -264,22 +266,34 @@ impl<'f, 'b> Expander<'f, 'b> {
                 if !path.nodes.iter().all(|n| in_range(n.x) && in_range(n.y)) {
                     return Err(format!("decomposing puts points beyond ±{MAX_COORDINATE}"));
                 }
+                place_stroke(&mut path, pen);
                 if (affine.determinant() < 0.0) != within.is_some_and(Component::is_reversed) {
-                    path.reverse();
+                    turn_stroked(&mut path);
                 }
-                out.push(Shape::Path(path));
+                match outline_of_pen(&path)? {
+                    Some(paths) => {
+                        for path in paths {
+                            self.charge(path.nodes.len())?;
+                            out.push(Shape::Path(path));
+                        }
+                    }
+                    None => out.push(Shape::Path(path)),
+                }
             }
             Shape::Component(inner) => {
                 let mut inner = inner.clone();
                 if affine != Affine::IDENTITY {
-                    inner.transform = Transform::Matrix((affine * inner.affine()).as_coeffs());
+                    inner.take_out_of(affine, pen);
                 }
                 if let Some(outer) = within {
                     inner.reverse_within(outer);
                 }
-                if self.nested {
+                // No share of the scale says how thick the strokes in it are drawn, so they are taken out of it too.
+                let restroked = inner.has_own_pen() && has_strokes(self.font, &inner.glyph);
+                if self.nested || restroked {
                     self.component(&inner, context, depth + 1, out)?;
                 } else {
+                    inner.drop_own_pen();
                     // The lock held it in its own glyph; here it is part of what was decomposed.
                     if inner.info.locked {
                         inner.info.locked = false;
