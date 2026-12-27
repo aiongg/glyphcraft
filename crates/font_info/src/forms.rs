@@ -159,7 +159,8 @@ impl Forms {
                 ui.interact(place(at + 1), ui.scope_id().with(at), Sense::hover()).on_hover_text(names.join(", "));
             }
         });
-        ui.painter().hline(rect.x_range(), rect.bottom(), look.rule());
+        let end = (rect.left() + NAME + CELL * (table.columns.len() + 1) as f32 - self.slid).min(rect.right());
+        ui.painter().hline(rect.left()..=end, rect.bottom(), look.rule());
     }
 
     #[allow(clippy::too_many_arguments)]

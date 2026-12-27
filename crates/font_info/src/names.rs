@@ -95,12 +95,14 @@ impl Names {
         self.cursor.take_if(|(_, cursor)| cursor.granted());
         let cursor = self.cursor.as_ref().filter(|(field, _)| what == What::Variant(*field)).map(|(_, cursor)| cursor.clone());
         let mut speak = false;
-        row(ui, label, |ui| {
-            let width = ui.available_width() - size::CONTROL - gap::S;
-            if let Some(text) = Line::new(label, Some(main)).cursor(cursor).show(ui, width).filter(|text| text != main) {
-                *run = set(key, what, MAIN, text.trim());
-            }
-            speak = icon_button(ui, "language", "Add a language", true);
+        ui.push_id(label, |ui| {
+            row(ui, label, |ui| {
+                let width = ui.available_width() - size::CONTROL - gap::S;
+                if let Some(text) = Line::new(label, Some(main)).cursor(cursor).show(ui, width).filter(|text| text != main) {
+                    *run = set(key, what, MAIN, text.trim());
+                }
+                speak = icon_button(ui, "language", "Add a language", true);
+            });
         });
         for (tag, text) in all.iter().filter(|(tag, _)| *tag != MAIN) {
             let language = languages::name(tag);
