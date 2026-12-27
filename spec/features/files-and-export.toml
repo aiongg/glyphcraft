@@ -20,6 +20,7 @@ details = [
   "The last choice is ticked again next time.",
   "The new glyphs are empty, each with a pale letter as a guide.",
   "One master, Regular, with 1000 units per em. Empty glyphs are 600 wide.",
+  "Han characters, kana and Hangul start as wide as the em, 1000 in such a font, with sidebearings 0.",
   "The font is untitled until it has a family name. The first ⌘S asks where to save it.",
   "Also from the start screen: *New Font*.",
 ]
@@ -200,13 +201,13 @@ when = "v1"
 ref = "Glyphs"
 fix = "In Glyphs, we saw no message after a successful export."
 details = [
-  "One file for each active instance in *Font Info › Exports*. Without any instance, one file from the first master.",
+  "One file for each active instance in *Font Info › Exports* with *Static Fonts* ticked. Without any instance, one file from the first master.",
   "OTF keeps your curves and dissolves components. TTF converts the curves very closely and keeps components.",
   "Tick several formats at once. WOFF2 and WOFF are for the web, WOFF for old browsers.",
   "*Remove Overlap* and *Autohint* are on at the start. Your drawings stay as they are.",
   "The folder is filled in, at first the folder of your font. *(ours)*",
   "Files are named like `Matilda-Bold.otf`. A file of the same name is replaced without asking.",
-  "Afterwards a message says how many files were written, with a button that shows them. *(ours)*",
+  "Afterwards a report lists each file with its messages, also when all went well. A button shows the files. *(ours)*",
   "If a file fails, no file is replaced and none is added. *(ours)*",
   "⌥⌘E exports all open fonts, each with its last settings.",
   "**In the file, letters:** outlines, widths and sides, characters, glyph names; heights for vertical text if the font has them.",
@@ -234,7 +235,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "One file from all masters. TrueType curves, or PostScript curves (CFF2) by choice. TTF, WOFF or WOFF2.",
-  "The active instances in *Exports* appear by name in the font menus of other apps.",
+  "The active instances in *Exports* with *Variable Font* ticked appear by name in the font menus of other apps.",
   "Apps with variable font support offer every position between the masters.",
   "Names on the axes come from your instances. You can also set them in *Font Info › Font*.",
   "Apps without variable fonts show only the default style: the first master, unless you set another.",
@@ -266,7 +267,7 @@ details = [
   "A click opens the letter, or the line of code. All letters open in the same tab, as in *Checks*.",
   "All problems are listed at once, for the formats and instances you ticked.",
   "A letter that isn’t exported counts only if an exported one uses it as a component.",
-  "Problems that appear only while writing are listed afterwards.",
+  "Problems that appear only while writing stand in the report afterwards, each at its file.",
   "The full check of the drawings is *Font › Check*.",
 ]
 open = [

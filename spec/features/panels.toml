@@ -62,7 +62,7 @@ details = [
 rows = [
   { label = "Search", serves = ["10.1.2"], note = "the name field" },
   { label = "Which glyphs", serves = ["10.1.1", "10.2.3"], note = "menu: *All*, a category, a script, a filter; the languages of a script are in the Glyphs view" },
-  { label = "Small cells", serves = ["10.1.1", "11.4", "10.2.7"], note = "with the same signs as the Glyphs view; double-click puts the glyph at the cursor, or in place of the open letter" },
+  { label = "Small cells", serves = ["10.1.1", "11.4", "10.2.7"], note = "with the same signs and headings as the Glyphs view; double-click puts the glyph at the cursor, or in place of the open letter" },
 ]
 
 [[group.f]]
@@ -105,8 +105,9 @@ rows = [
   { label = "Show All Glyphs", serves = ["6.2.5"], note = "every pair that a group row covers" },
   { label = "−", serves = ["6.2.5"], note = "delete; with ⌥ in all masters" },
   { heading = "Groups", serves = ["6.2.2"] },
-  { label = "Left and right", serves = ["6.2.2"], note = "every side has its own groups" },
-  { label = "Groups list", serves = ["6.2.2"], note = "with their letters; double-click the name to rename, drag a letter in" },
+  { label = "Left and Right", serves = ["6.2.2"], note = "every side has its own groups" },
+  { label = "Groups list", serves = ["6.2.2"], note = "a short list, each with its glyphs" },
+  { label = "Kerning Groups…", serves = ["6.2.2"], note = "a button; opens the window with the chosen group in view" },
   { heading = "Collisions", serves = ["6.2.6"] },
   { label = "Smallest Distance", serves = ["6.2.6"], note = "0 at the start" },
   { label = "Pairs that touch", serves = ["6.2.6"] },
