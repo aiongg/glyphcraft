@@ -5,6 +5,7 @@
 
 mod add_instances;
 mod axis_mappings;
+mod carry;
 mod code;
 mod entries;
 mod exports;

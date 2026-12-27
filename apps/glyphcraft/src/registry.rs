@@ -5,7 +5,7 @@ use glyphcraft_kit::Registry;
 use glyphcraft_kit::list;
 
 /// The rows with a check mark that are on in a new window.
-const ON_AT_START: &[&str] = &["view.show-metrics", "view.show-guides", "view.show-background"];
+const ON_AT_START: &[&str] = &["view.show-metrics", "view.show-guides", "view.show-background", "view.show-notes"];
 
 pub fn registry() -> Registry {
     let mut registry = Registry {
@@ -21,6 +21,7 @@ pub fn registry() -> Registry {
     registry.parts.extend(glyphcraft_dialogs::PARTS);
     registry.bars.extend(glyphcraft_bars::BARS);
     registry.rows.extend(glyphcraft_canvas::ROWS);
+    registry.rows.extend(glyphcraft_canvas::edit::ROWS);
     registry.rows.extend(glyphcraft_glyphs::ROWS);
     for row in registry.rows.iter().map(|def| def.row).chain(registry.on_at_start.iter().copied()) {
         if !list::rows().contains_key(row) {
