@@ -117,7 +117,7 @@ use serde_json::{Value, json};
 
 use font_changes::{ChangeKind, FontChange};
 use glyph_renames::{GlyphRenames, SinceSaved};
-use locks::{Lock, PathRule};
+use locks::{Lock, PathRule, Reach};
 use undo_steps::StepChange;
 
 /// The extension traits through which the command areas reach their state on a [`Session`] or a
@@ -609,10 +609,11 @@ impl DocState {
         io::stamp_with(self.path.as_deref()?, &self.saved, self.file_format(), self.written_ufos())
     }
 
-    /// Whether the document's file was read or written here and is there no more: it was moved, renamed or deleted, or its
-    /// drive is gone. Never for a request that may not know what became of it.
+    /// Whether the document's file was read or written here, or is the one of recovered work, and is there no more: it was moved,
+    /// renamed or deleted, or its drive is gone. Never for a request that may not know what became of it.
     pub fn file_is_gone(&self) -> bool {
-        self.stamp.is_some() && self.tells_of_files() && self.stamp_now().is_none()
+        let known = self.stamp.is_some() || (self.recovered && self.path.is_some());
+        known && self.tells_of_files() && self.stamp_now().is_none()
     }
 
     /// The files and folders [`DocState::stamp_now`] looks at, the document's own first; none without a file.
@@ -714,6 +715,7 @@ pub struct Session {
     hold: Option<(u64, Arc<Font>)>,
     /// What the running command may do to locked paths ([`locks::path_rule`]), and the glyphs it had to leave alone for one.
     path_rule: PathRule,
+    path_reach: Reach,
     held_glyphs: Vec<String>,
     /// The reply of the last commit's command ([`Session::committed`]).
     committed: Option<Value>,
@@ -1048,7 +1050,7 @@ impl Session {
         let mut told = Told::default();
         let out = f(&mut next, &mut told)?;
         let Told { renames, mut done, mut upkeep, stands, lock } = told;
-        for name in locks::changed_paths(&next, &doc.font, self.path_rule) {
+        for name in locks::changed_paths(&next, &doc.font, self.path_rule, &self.path_reach) {
             if self.path_rule == PathRule::Refuse {
                 return Err(EngineError::Interaction(format!("glyph `{name}`: {}", locks::LOCKED_PATH)));
             }
@@ -1678,11 +1680,13 @@ impl Session {
     /// command runs by that of the command.
     fn run_spec(&mut self, spec: &CommandSpec, params: &Value) -> Result<Value> {
         let own = self.depth <= 1 || self.batch.is_some();
-        let rule = if own { locks::path_rule(spec.id, params) } else { self.path_rule };
-        let outer = (std::mem::replace(&mut self.path_rule, rule), std::mem::take(&mut self.held_glyphs));
+        let outer = (self.path_rule, self.path_reach.clone(), std::mem::take(&mut self.held_glyphs));
+        if own {
+            (self.path_rule, self.path_reach) = (locks::path_rule(spec.id, params), locks::reach(spec.id, params));
+        }
         let out = cmd::off_grid::run(spec.id, params, || (spec.run)(self, params));
-        self.path_rule = outer.0;
-        let held = std::mem::replace(&mut self.held_glyphs, outer.1);
+        (self.path_rule, self.path_reach) = (outer.0, outer.1);
+        let held = std::mem::replace(&mut self.held_glyphs, outer.2);
         out.map(|reply| locks::list_held(reply, &held))
     }
 
@@ -1749,6 +1753,7 @@ impl Session {
         });
         self.depth = 0;
         self.path_rule = PathRule::default();
+        self.path_reach = Reach::default();
         self.held_glyphs.clear();
         if glyphcraft_format::written::mark() != files {
             self.wrote_files();

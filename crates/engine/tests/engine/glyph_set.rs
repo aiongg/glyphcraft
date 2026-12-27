@@ -163,6 +163,26 @@ fn pasted_composites_draw_the_target_fonts_glyphs() {
         assert_eq!(target.font().unwrap(), &before, "one step");
     }
 
+    // Without it, or in a letter of the font, a base glyph comes along or is named.
+    let both = run(&mut source, "edit.copy", json!({"glyphs": ["xacute", "acutecomb"]}));
+    let r = run(&mut target, "edit.pasteSpecial", json!({"mode": "selected", "targets": ["a"], "json": both["json"]}));
+    assert_eq!(strings(&r["baseGlyphs"]), ["acutecomb", "stroke"], "{r}");
+    run(&mut target, "edit.undo", json!({}));
+    let r = run(&mut target, "edit.pasteSpecial", json!({"mode": "sameName", "parts": ["width"], "json": copied["json"]}));
+    assert_eq!(strings(&r["baseGlyphs"]), ["acutecomb", "stroke"], "{r}");
+    run(&mut target, "edit.undo", json!({}));
+    let mut old: Value = serde_json::from_str(copied["json"].as_str().unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("parts").unwrap();
+    for (command, params) in [
+        ("edit.pasteSpecial", json!({"mode": "sameName", "json": old.to_string()})),
+        ("edit.paste", json!({"glyph": "a", "intoGlyph": true, "json": copied["json"]})),
+    ] {
+        let r = run(&mut target, command, params);
+        assert!(r["warnings"].to_string().contains("`acutecomb`"), "{command}: {r}");
+        run(&mut target, "edit.undo", json!({}));
+    }
+    assert_eq!(target.font().unwrap(), &before);
+
     // The code point of another glyph stays with it.
     run(&mut target, "glyph.newGlyph", json!({"name": "mark", "unicodes": ["0301"]}));
     let r = run(&mut target, "edit.paste", json!({"json": copied["json"]}));
