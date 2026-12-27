@@ -12,6 +12,9 @@ use glyphcraft_widgets::form;
 
 use super::wrong_name;
 
+/// The room for what is said under the field: two lines.
+const NOTES: f32 = 38.0;
+
 #[derive(Default)]
 pub struct NewPart {
     /// What is typed; the suggested name until then.
@@ -91,16 +94,35 @@ fn question(cx: &Cx<'_>) -> Result<Value, &'static str> {
     Ok(json!({ "glyph": glyph, "layer": layer, "points": tab.selection.points, "shapes": tab.selection.shapes }))
 }
 
-/// Names as a list in a sentence.
-fn listed(names: &[String]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.clone(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
-    }
-}
-
 impl NewPart {
+    /// What there is to say about the selection and the name, under the field.
+    fn notes(&self, ui: &mut Ui, cx: &Cx<'_>, refused: Option<String>) {
+        let quiet = Look::of(ui).quiet;
+        let (Some(plan), Some(font)) = (&self.plan, cx.font()) else {
+            if let Some(why) = refused {
+                form::warn(ui, &why);
+            }
+            return;
+        };
+        let typed = self.typed();
+        if let Some(wrong) = Some(typed).filter(|typed| !typed.is_empty()).and_then(|typed| plan.wrong(font, typed)) {
+            form::warn(ui, &wrong);
+            return;
+        }
+        match (typed == plan.name && !plan.created, plan.linked) {
+            (true, _) => form::note(ui, "This glyph draws the same and is used.", quiet),
+            (false, 0) => {}
+            (false, 1) => form::note(ui, "1 equal shape is replaced too.", quiet),
+            (false, count) => form::note(ui, &format!("{count} equal shapes are replaced too."), quiet),
+        }
+        match &*plan.unlike {
+            [] => {}
+            [one] => form::warn(ui, &format!("{one} doesn’t match and stays as it is.")),
+            [one, other] => form::warn(ui, &format!("{one} and {other} don’t match and stay as they are.")),
+            several => form::warn(ui, &format!("{} masters don’t match and stay as they are.", several.len())),
+        }
+    }
+
     fn typed(&self) -> &str {
         self.name.as_deref().unwrap_or_default().trim()
     }
@@ -126,29 +148,11 @@ impl Part for NewPart {
         if self.name.is_some() || !words.is_empty() {
             self.name = Some(words);
         }
-        let quiet = Look::of(ui).quiet;
-        let (Some(plan), Some(font)) = (&self.plan, cx.font()) else {
-            if let Some(why) = asked.err().map(str::to_owned).or_else(|| self.asked.refused()) {
-                form::warn(ui, &why);
-            }
-            return;
-        };
-        let typed = self.typed();
-        if let Some(wrong) = Some(typed).filter(|typed| !typed.is_empty()).and_then(|typed| plan.wrong(font, typed)) {
-            form::warn(ui, &wrong);
-        } else if typed == plan.name && !plan.created {
-            form::note(ui, "A glyph that draws the same. It is used, and no new one is made.", quiet);
-        }
-        match plan.linked {
-            0 => {}
-            1 => form::note(ui, "1 equal shape is replaced too.", quiet),
-            count => form::note(ui, &format!("{count} equal shapes are replaced too."), quiet),
-        }
-        match &*plan.unlike {
-            [] => {}
-            [one] => form::warn(ui, &format!("{one} doesn’t match and stays as it is.")),
-            several => form::warn(ui, &format!("{} don’t match and stay as they are.", listed(several))),
-        }
+        let refused = asked.err().map(str::to_owned).or_else(|| self.asked.refused());
+        // The dialog doesn't grow once it is open.
+        let top = ui.cursor().top();
+        self.notes(ui, cx, refused);
+        ui.add_space((NOTES - (ui.cursor().top() - top)).max(0.0));
     }
 
     fn ready(&self, button: &str, cx: &Cx<'_>) -> bool {

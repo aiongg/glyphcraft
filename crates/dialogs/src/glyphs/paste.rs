@@ -6,13 +6,14 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use egui::{Align, Align2, Event, FontId, Layout, RichText, Sense, vec2};
-use glyphcraft_kit::controls::{check, fresh, segments, words_in};
+use egui::{Align, Align2, Event, FontId, Label, Layout, RichText, Sense, vec2};
+use glyphcraft_kit::controls::{check, fresh, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Room;
 use glyphcraft_kit::{Cx, Front, Look, Part, Ui, Value, gap, json, plain, size};
 use glyphcraft_widgets::acting::{PASTE_SPECIAL as COMMAND, targets};
+use glyphcraft_widgets::choose::radios;
 use glyphcraft_widgets::form;
 
 use super::{character, names, picture};
@@ -32,6 +33,8 @@ const PARTS: [(&str, &str); 9] = [
     ("Glyph Properties", "properties"),
     ("Kerning Groups", "kerningGroups"),
 ];
+/// The most warnings that are shown.
+const WARNINGS: usize = 3;
 /// How many of them stand in a row.
 const COLUMNS: usize = 3;
 
@@ -57,6 +60,8 @@ struct Preview {
     changed: usize,
     new: usize,
     out: usize,
+    /// What else the engine says, such as which masters have no partner.
+    warnings: Vec<String>,
     problem: Option<String>,
 }
 
@@ -86,6 +91,12 @@ impl Default for Paste {
     }
 }
 
+/// Words of the engine with a capital in front.
+fn sentence(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
 /// The names of the copied glyphs in a text; none if it is something else.
 fn copied_names(text: &str) -> Vec<String> {
     let Ok(clip) = text.parse::<Value>() else { return Vec::new() };
@@ -105,7 +116,9 @@ impl Preview {
             Err(e) => return Preview { problem: Some(plain(&e)), ..Preview::default() },
         };
         let Some(font) = copy.active().map(|doc| &doc.font) else { return Preview::default() };
-        let (changed, new) = (names(&answer, "glyphs"), names(&answer, "added"));
+        let (changed, mut new) = (names(&answer, "glyphs"), names(&answer, "added"));
+        // Those the pasted ones are built with come along.
+        new.extend(names(&answer, "baseGlyphs"));
         let row = |name: &String, note: &str| Row { name: name.clone(), character: character(font, name), note: note.to_owned(), wrong: false };
         let mut rows: Vec<Row> = changed.iter().map(|name| row(name, "")).chain(new.iter().map(|name| row(name, "new"))).collect();
         let places: HashMap<String, usize> = rows.iter().enumerate().map(|(at, row)| (row.name.clone(), at)).collect();
@@ -122,7 +135,8 @@ impl Preview {
             }
         }
         rows.sort_by_key(|row| !row.wrong);
-        Preview { rows, changed: changed.len(), new: new.len(), out, copy: Some(copy), ..Preview::default() }
+        let warnings = names(&answer, "warnings").iter().take(WARNINGS).map(|said| sentence(said)).collect();
+        Preview { rows, warnings, changed: changed.len(), new: new.len(), out, copy: Some(copy), ..Preview::default() }
     }
 
     fn count(&self) -> String {
@@ -247,9 +261,7 @@ impl Part for Paste {
         self.read(ui, cx);
         let look = Look::of(ui);
         form::row(ui, "Onto", |ui| {
-            let width = ui.available_width();
-            let choices = ["Glyphs of the Same Name", "Selected Glyphs"];
-            if let Some(at) = segments(ui, "Onto", usize::from(self.wish.selected), &choices, width) {
+            if let Some(at) = radios(ui, "Onto", usize::from(self.wish.selected), &["Glyphs of the Same Name", "Selected Glyphs"]) {
                 self.wish.selected = at == 1;
                 // A glyph can't be a component of itself.
                 self.wish.components &= self.wish.selected;
@@ -290,6 +302,9 @@ impl Part for Paste {
             return;
         }
         ui.label(RichText::new(preview.count()).size(size::SMALL).color(look.quiet));
+        for warning in &preview.warnings {
+            ui.add(Label::new(RichText::new(warning).size(size::SMALL).color(look.warn)).wrap());
+        }
         let drawn = preview.copy.as_ref().and_then(|copy| copy.active()).zip(cx.master());
         let (list, height) = form::listing(ui, ROW, preview.rows.len());
         list.show_rows(ui, height, preview.rows.len(), |ui, shown| {
