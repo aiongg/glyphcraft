@@ -260,7 +260,7 @@ impl Masters {
         let rare: Vec<Row<'_>> = Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())).collect();
         if !rare.is_empty() {
             add |= list_plus(ui, "Custom Parameters", rare.len(), "Add an entry", |ui| {
-                rare.iter().for_each(|entry| self.sheet.entry(ui, cx, hand, answer, *entry));
+                self.sheet.entries(ui, cx, hand, answer, rare.iter().copied());
             });
         }
         if add {
