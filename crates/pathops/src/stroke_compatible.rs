@@ -61,6 +61,18 @@ pub fn stroke_outlines_compatible(sources: &[StrokeSource<'_>]) -> Result<Vec<Ve
     if sources.len() > MAX_STROKE_SOURCES {
         return Err(invalid(format!("a stroke is built for at most {MAX_STROKE_SOURCES} sources at once, got {}", sources.len())));
     }
+    if sources.iter().any(|s| s.style.pen.is_some()) {
+        let mut moved = Vec::with_capacity(sources.len());
+        for source in sources {
+            source.style.check()?;
+            let (into, back, style) = source.style.without_pen().unwrap_or((Affine::IDENTITY, Affine::IDENTITY, source.style));
+            moved.push((into * source.path, back, style));
+        }
+        let plain: Vec<StrokeSource<'_>> =
+            moved.iter().zip(sources).map(|((path, _, style), source)| StrokeSource { path, style: *style, widths: source.widths }).collect();
+        let drawn = stroke_outlines_compatible(&plain)?;
+        return Ok(drawn.into_iter().zip(&moved).map(|(paths, (_, back, _))| paths.into_iter().map(|p| *back * p).collect()).collect());
+    }
     let variable = sources.iter().any(|s| s.widths.iter().any(Option::is_some));
     let mut parsed = Vec::with_capacity(sources.len());
     let mut total = 0usize;
