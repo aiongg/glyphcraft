@@ -7,7 +7,7 @@ use std::rc::Rc;
 use craft::ui::contract::{Bind, ShowContainer as _};
 use craft::ui::dialog::Dialog;
 use craft::ui::sections::{DialogRole, FooterButton};
-use egui::{Align, Align2, Event, FontId, Key, Layout, ScrollArea, Sense, Ui, pos2, vec2};
+use egui::{Align, Align2, Event, FontId, Key, Layout, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, check, icon_button, list_row, search, segments, words, words_in};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, gap, json, plain, size};
 use glyphcraft_widgets::{Asked, asked, form};
