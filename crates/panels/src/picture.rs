@@ -1,0 +1,30 @@
+//! Small pictures of a letter, for the head of Properties and the rows of Layers: its drawing in a box, or one of its shapes
+//! in ink over the rest of the letter in a pale tone.
+
+use egui::{Color32, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use glyphcraft_kit::letters::{BezPath, fill};
+use glyphcraft_kit::{Look, size};
+
+/// The height of a row that has a picture.
+pub const ROW: f32 = 28.0;
+/// The width of a picture.
+pub const WIDTH: f32 = 26.0;
+
+/// Draws the box of a picture at the left end of `room` and gives its place.
+pub fn frame(ui: &Ui, room: Rect) -> Rect {
+    let square = Rect::from_min_size(pos2(room.left(), room.top() + 2.0), vec2(WIDTH, room.height() - 4.0));
+    let look = Look::of(ui);
+    ui.painter().rect_filled(square, size::RADIUS, look.paper);
+    ui.painter().rect_stroke(square, size::RADIUS, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+    square
+}
+
+/// Fills `outline`, of a drawing `width` units wide, into the box of a picture.
+pub fn paint(ui: &Ui, square: Rect, units_per_em: u16, width: f64, outline: &BezPath, colour: Color32) {
+    if !ui.is_rect_visible(square) {
+        return;
+    }
+    let scale = square.height() / (f32::from(units_per_em.max(1)) * 1.25);
+    let at = pos2(square.center().x - width as f32 * scale / 2.0, square.top() + square.height() * 0.74);
+    fill(&ui.painter().with_clip_rect(ui.clip_rect().intersect(square)), outline, at, scale, colour);
+}
