@@ -100,18 +100,17 @@ fn end_of(here: &Here<'_>, row: &LayerRow) -> Option<String> {
     Some(ends.collect::<Vec<_>>().join(", ")).filter(|ends| !ends.is_empty())
 }
 
-/// What a drawing's row says.
+/// What a drawing's row says: its place, its range and its color, as far as it has them, else its name.
 fn name_of(row: &LayerRow) -> String {
-    if let Some(label) = &row.brace {
-        return label.clone();
-    }
-    if let Some(label) = &row.bracket {
-        return label.clone();
-    }
-    match &row.color {
-        Some(ColorEntry::Svg { .. }) => "SVG".to_owned(),
-        Some(ColorEntry::Palette { label, .. } | ColorEntry::Full { label } | ColorEntry::IColor { label, .. }) => label.clone(),
-        None => row.name.clone(),
+    let color = row.color.as_ref().map(|color| match color {
+        ColorEntry::Svg { .. } => "SVG",
+        ColorEntry::Palette { label, .. } | ColorEntry::Full { label } | ColorEntry::IColor { label, .. } => label.as_str(),
+    });
+    let said: Vec<&str> = [row.brace.as_deref(), row.bracket.as_deref(), color].into_iter().flatten().collect();
+    match said.as_slice() {
+        [] if row.name.trim().is_empty() => "No Name".to_owned(),
+        [] => row.name.clone(),
+        said => said.join(" "),
     }
 }
 
@@ -182,7 +181,7 @@ fn drawing(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, row: &LayerRow, panel: &mu
         {
             acts.push(Act::Edit(editor));
         }
-        if end.is_none() && row.color.is_none() {
+        if end.is_none() && (version || row.brace.is_some() || row.bracket.is_some()) {
             for (label, width) in [("Calculate Again", false), ("Calculate Width Again", true)] {
                 if menu_row(ui, label, here.font.masters.len() > 1) {
                     acts.push(Act::Calculate { layer: row.id.clone(), width, version });
@@ -206,7 +205,13 @@ fn drawing(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, row: &LayerRow, panel: &mu
 /// under the row.
 fn kinds(ui: &mut Ui, here: &Here<'_>, row: &LayerRow, acts: &mut Vec<Act>) {
     let axes = !here.font.axes.is_empty();
-    let colored = matches!(row.color, Some(ColorEntry::Full { .. }));
+    let color = match row.color {
+        Some(ColorEntry::Palette { .. }) => "Color Palette",
+        Some(ColorEntry::IColor { .. }) => "iColor",
+        Some(ColorEntry::Svg { .. }) => "SVG",
+        Some(ColorEntry::Full { .. }) | None => "Color",
+    };
+    let colored = row.color.is_some();
     // A master has one color drawing.
     let taken =
         here.rows.iter().any(|other| other.id != row.id && other.master == row.master && matches!(other.color, Some(ColorEntry::Full { .. })));
@@ -222,7 +227,7 @@ fn kinds(ui: &mut Ui, here: &Here<'_>, row: &LayerRow, acts: &mut Vec<Act>) {
             None => Act::Edit(Editor::switch(here, Some(&row.id))),
         });
     }
-    if (colored || !taken) && menu_check(ui, "Color", Some(colored)) {
+    if (colored || !taken) && menu_check(ui, color, Some(colored)) {
         acts.push(Act::Color(row.id.clone(), !colored));
     }
 }
