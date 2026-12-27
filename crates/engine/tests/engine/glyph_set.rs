@@ -137,21 +137,48 @@ fn add_glyphs_builds_recipes_and_composes_database_composites() {
 }
 
 /// `fontView.paste.componentsRelink`: components of pasted glyphs name glyphs, so they draw the
-/// target font's glyphs; a name the target lacks stays as it is until the glyph is added.
+/// target font's glyphs; those it lacks come along, with what they are drawn with themselves.
 #[test]
 fn pasted_composites_draw_the_target_fonts_glyphs() {
     let mut source = Session::with_document();
     run(&mut source, "glyph.addGlyphs", json!({"text": "acutecomb x+acutecomb=xacute"}));
+    run(&mut source, "glyph.newGlyph", json!({"name": "stroke"}));
+    run(&mut source, "path.addRectangle", json!({"glyph": "stroke", "x": 0, "y": 600, "width": 40, "height": 90}));
+    run(&mut source, "glyph.addComponent", json!({"glyph": "acutecomb", "component": "stroke"}));
     run(&mut source, "path.addRectangle", json!({"glyph": "x", "x": 0, "y": 0, "width": 100, "height": 100}));
     let copied = run(&mut source, "edit.copy", json!({"glyphs": ["xacute"]}));
     let mut target = Session::with_document();
     run(&mut target, "path.addRectangle", json!({"glyph": "x", "x": 50, "y": 0, "width": 300, "height": 500}));
-    run(&mut target, "edit.paste", json!({"json": copied["json"]}));
-    assert_eq!(components(&target, "xacute"), ["x", "acutecomb"]);
-    assert!(target.font().unwrap().outline("xacute", "m01").is_err(), "acutecomb is not in the target yet");
-    run(&mut target, "glyph.addGlyphs", json!({"text": "acutecomb"}));
-    let font = target.font().unwrap();
-    assert_eq!(font.outline("xacute", "m01").unwrap(), font.outline("x", "m01").unwrap(), "the target's x");
+    let before = target.font().unwrap().clone();
+    for (command, more) in [("edit.paste", json!({})), ("edit.pasteSpecial", json!({"mode": "sameName"}))] {
+        let mut params = more;
+        params["json"] = copied["json"].clone();
+        let r = run(&mut target, command, params);
+        assert_eq!(strings(&r["baseGlyphs"]), ["acutecomb", "stroke"], "{command}: {r}");
+        assert!(r.get("warnings").is_none(), "{command}: {r}");
+        assert_eq!(components(&target, "xacute"), ["x", "acutecomb"]);
+        assert_eq!((xs(&target, "x"), xs(&target, "stroke")), ((vec![50.0, 350.0, 350.0, 50.0], 600.0), xs(&source, "stroke")), "the target's own x");
+        assert!(target.font().unwrap().outline("xacute", "m01").is_ok());
+        run(&mut target, "edit.undo", json!({}));
+        assert_eq!(target.font().unwrap(), &before, "one step");
+    }
+
+    // The code point of another glyph stays with it.
+    run(&mut target, "glyph.newGlyph", json!({"name": "mark", "unicodes": ["0301"]}));
+    let r = run(&mut target, "edit.paste", json!({"json": copied["json"]}));
+    assert!(glyph(&target, "acutecomb").unicodes.is_empty());
+    assert!(r["warnings"].to_string().contains("`mark`"), "{r}");
+}
+
+/// A master without a partner in the other font is named, on either side.
+#[test]
+fn pasting_names_the_masters_without_a_partner() {
+    let mut source = weights(&[("a", "Light", 100.0), ("b", "Regular", 400.0), ("c", "Poster", 900.0)]);
+    let copied = run(&mut source, "edit.copy", json!({"glyphs": ["A"]}));
+    let mut target = weights(&[("a", "Light", 100.0), ("b", "Regular", 400.0), ("d", "Bold", 700.0)]);
+    let r = run(&mut target, "edit.paste", json!({"json": copied["json"]}));
+    let said = r["warnings"].to_string();
+    assert!(said.contains("`Poster`") && said.contains("`Bold`") && !said.contains("`Regular`"), "{r}");
 }
 
 #[test]

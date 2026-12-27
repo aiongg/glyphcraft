@@ -206,8 +206,11 @@ is. `glyph.setLigatureFeature` moves one to another feature and `glyph.ligature`
 - Glyphs copied in a font of other units per em are scaled to the target's, in Paste Special and
   Paste After too, unless `scale` is false (`docs/spec/07-import-export.md`, GlyphCraft's
   clipboard).
-- Components are re-pointed by name at the target font's glyphs. A missing base leaves an
-  unresolved component drawn as the *no base glyph* triangle.
+- Components are re-pointed by name at the target font's glyphs. A base glyph the target lacks comes
+  along, and so do corners, caps and brushes, with what they are drawn with (ours); one the target has stays
+  as it is. A component whose base is in neither font is drawn as the *no base glyph* triangle.
+- A code point that a glyph of the target has stays with that glyph, and a master without a partner in the
+  other font is named (ours).
 
 `edit.pasteSpecial` (Cmd+Alt+V; shown in the Edit menu while Option is held; panel
 `dialog.pasteSpecial`):
