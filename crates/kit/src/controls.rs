@@ -28,18 +28,20 @@ pub fn fresh(ui: &Ui) -> bool {
 /// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. A tooltip doesn't count:
 /// one shows over each tool that was just clicked. craft takes the key out of `ui.input`, so nobody finds it there.
 pub fn escape(ui: &Ui) -> bool {
-    use craft::ui::runtime::{keys, overlay};
-    let ctx = ui.ctx();
-    fresh(ui) && !keys::escape_places(ctx).is_empty() && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Keys)
+    !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() && keys_free(ui)
+}
+
+/// Whether a menu or a dialog lies over what is being drawn. A window of the system beside the first one is itself a layer
+/// that takes keys (`OpenFilter::Keys`): only what stands above the content counts.
+fn under_another(ctx: &Context) -> bool {
+    use craft::ui::runtime::overlay;
+    !overlay::open_popups(ctx).is_empty() || overlay::covered_by_modal(ctx)
 }
 
 /// Whether the keys that are pressed are for what lies in the window: no field takes them and no menu or dialog is
 /// open over it. As [`fresh`], it is `false` when a frame is drawn again.
 pub fn keys_free(ui: &Ui) -> bool {
-    use craft::ui::runtime::overlay;
-    let ctx = ui.ctx();
-    // Font Info and a dialog are layers that take keys themselves: only what stands above the content counts.
-    fresh(ui) && !ctx.egui_wants_keyboard_input() && overlay::open_popups(ctx).is_empty() && !overlay::covered_by_modal(ctx)
+    fresh(ui) && !ui.ctx().egui_wants_keyboard_input() && !under_another(ui.ctx())
 }
 
 /// Asks for the text of the clipboard, as a menu row Paste does: the window gets it as `Event::Paste` in its next frame.
@@ -62,14 +64,13 @@ fn paste_key() -> Id {
 /// The keys belong to the page unless a field, a list or a slider takes them: a button that was clicked, or that gets the
 /// keyboard back when its menu closes, gives it up. Who goes from one control to the next with Tab keeps it. Once a frame.
 pub fn free_keys(ui: &Ui) {
-    use craft::ui::runtime::overlay;
     let ctx = ui.ctx();
     let walks = egui::Id::unique(("glyphcraft.walks-with-tab", ctx.viewport_id()));
     let (tab, press) = ui.input(|input| (input.key_pressed(egui::Key::Tab), input.pointer.any_pressed()));
     if tab || press {
         ctx.data_mut(|data| data.insert_temp(walks, tab));
     }
-    if ctx.data(|data| data.get_temp(walks)).unwrap_or(false) || ctx.text_edit_focused() || overlay::any_open(ctx, overlay::OpenFilter::Keys) {
+    if ctx.data(|data| data.get_temp(walks)).unwrap_or(false) || ctx.text_edit_focused() || under_another(ctx) {
         return;
     }
     ctx.memory_mut(|memory| {

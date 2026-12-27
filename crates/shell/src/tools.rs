@@ -146,7 +146,7 @@ pub fn command(tool: Tool) -> CommandRef {
     CommandRef::new(format!("tool.{}", format!("{tool:?}").to_lowercase()))
 }
 
-/// Changes the tool. From the Text tool the letter at the cursor opens; to it the cursor stands before the open letter.
+/// Changes the tool. From the Text tool the letter at the cursor opens; to it the cursor stands behind the open letter.
 pub fn choose(app: &mut App, tool: Tool) {
     let before = std::mem::replace(&mut app.window.stand.tool, tool);
     let Front::Tab(id) = app.window.stand.front else { return };
