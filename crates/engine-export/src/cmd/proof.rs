@@ -1124,7 +1124,6 @@ fn page_paths(base: &Path, count: usize) -> Vec<PathBuf> {
 mod tests {
     use super::*;
     use glyphcraft_engine::Session;
-    use glyphcraft_model::Font;
 
     /// A kept build stands while the files it was made from do, for the person and for a request confined to a folder apart.
     #[test]

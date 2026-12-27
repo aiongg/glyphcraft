@@ -1370,6 +1370,7 @@ mod stray_handle_tests {
 mod refused_save_tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    use crate::Session;
 
     /// A step of a script or a batch runs without the rollback of the command around it, so a refused Save As itself
     /// leaves the document as it was.

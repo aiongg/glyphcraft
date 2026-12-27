@@ -9,15 +9,11 @@ use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{menu_check, menu_color, menu_line, menu_row, submenu};
 use glyphcraft_kit::{Cx, Ui, Value, json};
 use glyphcraft_widgets::acting::{targets, users};
-use glyphcraft_widgets::glyph_cell::label_color;
+use glyphcraft_widgets::glyph_cell::{COLORS, label_color};
 
 use crate::rows::delete;
 use crate::shown::List;
 use crate::{Glyphs, open};
-
-/// The names of the twelve color labels, in the order of their numbers.
-const COLORS: [&str; 12] =
-    ["Red", "Orange", "Brown", "Yellow", "Light Green", "Dark Green", "Cyan", "Blue", "Purple", "Pink", "Light Gray", "Dark Gray"];
 
 /// The rows of the menu, read once: each reading keeps the ids it makes.
 fn rows() -> &'static [Node] {

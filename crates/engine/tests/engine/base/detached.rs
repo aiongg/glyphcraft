@@ -1,7 +1,7 @@
 //! `detached` of `glyphcraft_engine_base`, with the commands installed.
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine_base::detached::*;
+
 use glyphcraft_model::Font;
 
 use serde_json::json;
