@@ -548,7 +548,7 @@ fn selected(cx: &Cx<'_>) -> Vec<String> {
 
 /// A list at the left, the choices at the right.
 fn columns(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
-    let height = ui.available_height();
+    let height = ui.available_height().max(0.0);
     let width = ui.available_width();
     let first = (width * 0.42).floor();
     ui.horizontal_top(|ui| {
