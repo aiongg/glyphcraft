@@ -28,6 +28,7 @@ mod blocks;
 pub mod build;
 pub mod custom;
 mod data;
+mod han;
 pub mod items;
 mod names;
 mod order;
