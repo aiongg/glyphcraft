@@ -12,14 +12,13 @@ use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Layer, LayerSide};
-use glyphcraft_kit::state::Tab;
 use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value, json, plain};
 use glyphcraft_tools::annotate::{handle, hits};
 use glyphcraft_tools::hit::{Hit, hit_test};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, Scene, Selection, View, side_view};
 
 use crate::edit::Letter;
-use crate::menu::Right;
+use crate::menu::Clicked;
 use crate::naming::Naming;
 use crate::notes::{Writing, enter};
 use crate::{BACKGROUND, GUIDES, HINTS, NOTES, Page};
@@ -50,11 +49,11 @@ pub(crate) struct Hand {
     /// The press that ended the typing is still down: the tools hear nothing of it.
     pub deaf: bool,
     /// What was right-clicked last, for its menu.
-    pub right: Option<Right>,
+    pub right: Option<Clicked>,
     /// The name of an anchor that is being typed.
     pub naming: Option<Naming>,
-    /// What Copy Attributes took.
-    pub attributes: Option<String>,
+    /// The next paste is *Paste After*.
+    after: bool,
     /// What Copy and Cut put on the clipboard.
     copied: Option<String>,
 }
@@ -69,6 +68,8 @@ enum Did {
     Space(bool, Modifiers),
     /// A row of the menu Edit.
     Row(&'static str),
+    /// The steps of a row of a right-click menu.
+    Steps(Vec<Value>),
     Paste(String),
 }
 
@@ -114,7 +115,9 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         return;
     }
     // A row of the context menu works with the Hand and Zoom tools too.
-    let wished = cx.stand.wish.filter(|_| cx.tool() != Tool::Text).map(|_| "select");
+    let wish = cx.stand.wish.filter(|wish| wish.starts_with("edit."));
+    let wished = wish.is_some() || !cx.stand.steps.is_empty();
+    let wished = (wished && cx.tool() != Tool::Text).then_some("select");
     let (Some(tool), Some(tab)) = (id_of(cx.tool(), cx.stand.note).or(wished), cx.tab()) else { return };
     let Some((row, letter)) = tab.open_place().and_then(|place| page.plan.letter(place)) else { return };
     let origin = page.screen(letter.x, letter.baseline);
@@ -125,14 +128,22 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     if !typing && !ui.ctx().egui_wants_keyboard_input() {
         keys(ui, held.borrow().busy, &mut did);
     }
-    if let Some(row) = cx.stand.wish {
+    if let Some(row) = wish {
         cx.desk(|_, stand| stand.wish = None);
         match row {
+            "edit.paste-after" => {
+                held.borrow_mut().after = true;
+                ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste);
+            }
             "edit.paste" => ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste),
             // The tools know what the key takes out: a node, the last one drawn, a note.
             "edit.delete" => did.push(Did::Key(Key::Backspace, Modifiers::NONE)),
             row => did.push(Did::Row(row)),
         }
+    }
+    if !cx.stand.steps.is_empty() {
+        cx.desk(|_, stand| stand.steps.clear());
+        did.push(Did::Steps(cx.stand.steps.clone()));
     }
     let fresh = held.borrow().given.is_none_or(|given| given != tool && given != NOTE_SELECT);
     if did.is_empty() && !fresh {
@@ -193,7 +204,7 @@ impl Hand {
     }
 
     /// Carries out a row of the context menu: commands of the engine, and those about the selection and the focus.
-    pub fn steps(&mut self, session: &mut Session, tab: &mut Tab, steps: &[Value]) -> Option<String> {
+    fn steps(&mut self, session: &mut Session, steps: &[Value]) -> Option<String> {
         let mut said = None;
         for step in steps {
             let (Some(id), params) = (step.get("command").and_then(Value::as_str), step.get("params").cloned().unwrap_or_default()) else { continue };
@@ -216,9 +227,6 @@ impl Hand {
                 }
             }
         }
-        let report = self.tools.report(session, Vec::new());
-        (self.overlays, self.focus) = (report.overlays, report.focus);
-        tab.selection = report.selection;
         said
     }
 
@@ -313,6 +321,10 @@ impl Hand {
                     }
                     report
                 }
+                Did::Steps(steps) => {
+                    said = self.steps(session, &steps).or(said);
+                    continue;
+                }
                 Did::Row("edit.select-all") if tool.starts_with("annotation") => {
                     self.tools.key(session, KeyEvent::press(Key::Char('a'), Modifiers::CMD)).map(|(report, _)| report)
                 }
@@ -332,7 +344,8 @@ impl Hand {
                 }
                 Did::Paste(text) => {
                     let now = self.tools.selection().clone();
-                    letter.paste(session, &now, &text).map(|selection| self.tools.set_selection(session, selection.unwrap_or(now)))
+                    let after = std::mem::take(&mut self.after);
+                    letter.paste(session, &now, &text, after).map(|selection| self.tools.set_selection(session, selection.unwrap_or(now)))
                 }
                 Did::Space(on, mods) => {
                     let event = if on { KeyEvent::press(Key::Space, mods) } else { KeyEvent::release(Key::Space, mods) };

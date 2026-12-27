@@ -14,6 +14,7 @@
 //! | [`color_rows`] | the rows of the menu Color Label |
 //! | [`color_paint`] | a color drawing as it looks: fills, gradients and strokes |
 //! | [`color_pick`] | the color picker at a swatch |
+//! | [`composite`] | building letters of their parts |
 //! | [`nine`] | the nine points of a box |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
@@ -29,6 +30,7 @@ pub mod choose;
 pub mod color_paint;
 pub mod color_pick;
 pub mod color_rows;
+pub mod composite;
 pub mod fields;
 pub mod finder;
 pub mod form;
@@ -36,6 +38,7 @@ pub mod glyph_cell;
 pub mod grip;
 pub mod keyed;
 pub mod nine;
+pub mod shape_menu;
 pub mod side_list;
 
 pub use asked::{Answer, Asked};

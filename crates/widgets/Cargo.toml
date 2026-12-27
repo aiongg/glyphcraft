@@ -16,5 +16,6 @@ glyphcraft-engine-core.workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-render.workspace = true
 glyphcraft-kit.workspace = true
+glyphcraft-tools.workspace = true
 egui.workspace = true
 craft = { workspace = true, features = ["ui", "color-ui"] }
