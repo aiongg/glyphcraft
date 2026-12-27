@@ -121,7 +121,7 @@ impl Part for CompareFonts {
                         pos2(rect.left() + rect.width() * to - gap::S, rect.bottom()),
                     )
                 };
-                words(ui, part(0.0, 0.34), row.get("label").and_then(Value::as_str).unwrap_or_default(), look.text);
+                words(ui, part(0.0, 0.34), label_of(row.get("label").and_then(Value::as_str).unwrap_or_default()), look.text);
                 // What differs in a glyph says more than its two summaries.
                 let differences = row.get("differences").map(said_of);
                 if let Some(differences) = differences.filter(|words| !words.is_empty()) {
@@ -248,6 +248,22 @@ impl Part for CompareFamily {
     }
 }
 
+/// The name of a Font Info field as Font Info has it; other names stand as they are.
+fn label_of(label: &str) -> &str {
+    match label {
+        "copyrights" => "Copyright",
+        "designers" => "Designer",
+        "designerURL" => "Designer URL",
+        "licenses" => "License",
+        "licenseURL" => "License URL",
+        "manufacturers" => "Manufacturer",
+        "manufacturerURL" => "Manufacturer URL",
+        "trademarks" => "Trademark",
+        "vendorID" => "Vendor ID",
+        other => other,
+    }
+}
+
 /// A value of a reply as it is read: a list with commas, nothing as a dash.
 fn said_of(value: &Value) -> String {
     match value {
@@ -255,6 +271,14 @@ fn said_of(value: &Value) -> String {
         Value::String(words) => words.clone(),
         Value::Array(all) => all.iter().take(40).map(said_of).collect::<Vec<_>>().join(", "),
         Value::Object(map) if map.get("missing").and_then(Value::as_bool) == Some(true) => "missing".to_owned(),
+        // A text of Font Info: one for all languages, or one per language.
+        Value::Object(map) if map.contains_key("single") => map.get("single").map_or_else(|| "–".to_owned(), said_of),
+        Value::Object(map) if map.contains_key("localized") => {
+            let first = map.get("localized").and_then(Value::as_array).and_then(|all| all.first());
+            first.and_then(|one| one.get("value")).map_or_else(|| "–".to_owned(), said_of)
+        }
+        // A custom parameter; its name is the label of the row.
+        Value::Object(map) if map.contains_key("name") && map.contains_key("value") => map.get("value").map_or_else(|| "–".to_owned(), said_of),
         other => other.to_string(),
     }
 }
