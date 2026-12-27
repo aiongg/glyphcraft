@@ -2,6 +2,7 @@
 //! letters selected, in the text or in the Glyphs view, they are those of all of them.
 
 use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::message;
 use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json, plain};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, SEVERAL, SEVERAL_SHORT};
@@ -126,18 +127,22 @@ impl Shown {
         if self.several {
             let _ = Line::new("Name", Some("")).gray(SEVERAL).enabled(false).show(ui, width);
         } else if let Some(new) = Line::new("Name", Some(&self.one)).enabled(self.any() && !self.locked).of(&self.of).tip("Name").show(ui, width) {
-            set(cx, "glyph.rename", json!({ "glyph": self.one, "newName": new.trim() }));
+            cx.enter(format!("name of {}", self.one), "glyph.rename", json!({ "glyph": self.one, "newName": new.trim() }));
         }
+        message::refused_at(ui, cx, &format!("name of {}", self.one), ui.min_rect());
     }
 
     fn metric(&self, ui: &mut Ui, cx: &Cx<'_>, (icon, name, word, to, by): Metric) {
         let open = self.any() && !self.locked && self.glyph_box.get("linked").is_none_or(Value::is_null);
         let width = ui.available_width();
         match Keyed::of(&self.glyph_box, word).icon(icon).show(ui, name, &self.of, open, width) {
-            Some(Entered::Set(value)) => set(cx, to, json!({ "glyphs": self.names, "layer": self.layer, "value": value })),
+            Some(Entered::Set(value)) => {
+                cx.enter(format!("{name} of {}", self.of), to, json!({ "glyphs": self.names, "layer": self.layer, "value": value }));
+            }
             Some(Entered::By(amount)) => step(cx, (word, by), self.names.clone(), self.layer.clone(), amount),
             None => {}
         }
+        message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());
     }
 
     fn group(&self, ui: &mut Ui, cx: &Cx<'_>, name: &str, side: &str, command: &'static str) {
@@ -164,8 +169,9 @@ impl Shown {
         let width = ui.available_width();
         if let Some(new) = line.show(ui, width).filter(|new| *new != shown) {
             let codes: Vec<&str> = new.split([' ', ',']).filter(|code| !code.is_empty()).collect();
-            set(cx, "glyph.setUnicodes", json!({ "glyphs": [self.one], "unicodes": codes }));
+            cx.enter(format!("unicode of {}", self.one), "glyph.setUnicodes", json!({ "glyphs": [self.one], "unicodes": codes }));
         }
+        message::refused_at(ui, cx, &format!("unicode of {}", self.one), ui.min_rect());
     }
 }
 

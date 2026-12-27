@@ -49,6 +49,11 @@ pub(crate) fn top(open: &Open<'_>) -> f64 {
     shown(open).iter().map(|metric| metric.y).fold(0.0, f64::max)
 }
 
+/// The lowest line of the letter.
+pub(crate) fn bottom(open: &Open<'_>) -> f64 {
+    shown_metrics(&open.doc.font, open.master, open.glyph, None).iter().map(|metric| metric.y).fold(0.0, f64::min)
+}
+
 /// The heights and the bands of the letter, for the marks of the nodes that touch them; none while they are hidden.
 pub(crate) fn heights(open: &Open<'_>) -> (Vec<f64>, Vec<(f64, f64)>) {
     if !open.page.cx.is_on(METRICS) {

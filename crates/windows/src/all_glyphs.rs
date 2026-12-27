@@ -13,8 +13,8 @@ const CELL: [f64; 2] = [66.0, 78.0];
 /// The room of the name at the foot of a cell, and of the white around a drawing.
 const NAME: f64 = 13.0;
 const WHITE: f64 = 6.0;
-const NAME_SIZE: f64 = 6.0;
-const FOOT_SIZE: f64 = 8.0;
+const NAME_SIZE: f64 = 9.0;
+const FOOT_SIZE: f64 = 9.0;
 /// The most sheets the engine prints at once.
 const SHEETS: usize = 500;
 
@@ -40,6 +40,11 @@ struct Drawn<'a> {
     glyph: &'a Glyph,
     ink: Option<[f64; 4]>,
     width: f64,
+}
+
+/// Whether there is anything to show of `glyph`: a drawing or a width.
+fn seen(glyph: &Glyph, masters: &[String]) -> bool {
+    masters.iter().any(|master| glyph.layer(master).is_some_and(|layer| layer.width > 0.0 || !layer.shapes.is_empty()))
 }
 
 /// The drawing of `glyph`: in the master of the sheet, and for an instance as large as in any master.
@@ -80,8 +85,13 @@ pub fn request(cx: &Cx<'_>, font: &Font, sheet: &Sheet) -> Result<Value, &'stati
             (masters, style)
         }
     };
-    let glyphs: Vec<&Glyph> =
-        font.glyphs.iter().filter(|glyph| glyph.export).map(|glyph| &**glyph).take(SHEETS.saturating_mul(columns * rows)).collect();
+    let glyphs: Vec<&Glyph> = font
+        .glyphs
+        .iter()
+        .filter(|glyph| glyph.export && seen(glyph, &masters))
+        .map(|glyph| &**glyph)
+        .take(SHEETS.saturating_mul(columns * rows))
+        .collect();
     if glyphs.is_empty() {
         return Err("The font has no glyph that is exported.");
     }

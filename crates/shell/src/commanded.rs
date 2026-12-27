@@ -7,7 +7,6 @@ use std::collections::{BTreeSet, HashMap};
 use craft::keymap::Mods;
 use craft::ui::menu::Alternate;
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_kit::message::after;
 use glyphcraft_kit::{Cx, Front, Value, json, plain};
 use glyphcraft_tools::Selection;
 
@@ -216,15 +215,13 @@ impl App {
         let (id, empty) = (run.get("command").and_then(Value::as_str).unwrap_or(command), json!({}));
         let together = chosen.together(id);
         let reply = self.execute(id, together.as_ref().or(run.get("params")).unwrap_or(&empty))?;
+        self.say_after(&reply);
         // Nodes and shapes have other places after many commands: the reply says where the selected ones are.
         if let Front::Tab(tab) = self.window.stand.front
             && let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok())
             && let Some(tab) = self.desk().tab_mut(tab)
         {
             tab.selection = selection;
-        }
-        if let Some(words) = after(&reply) {
-            self.window.say = words;
         }
         self.ctx.request_repaint();
         Ok(())
