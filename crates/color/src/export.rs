@@ -24,6 +24,8 @@
 //!   (M11.19). iColor and svg layers do not interpolate: the instance takes the origin's.
 //! - A variable font's plan carries a [`PaintVariation`], filled by the compiler.
 
+use std::collections::HashSet;
+
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, Glyph, ModelError, Params, Shape, Target, param_flag};
 
@@ -173,6 +175,9 @@ pub enum ProblemKind {
     Refusal,
 }
 
+/// Who shows no color where only the `SVG ` table has it ([`ExportPlan::without_color`]).
+const CHROMIUM: &str = "Chrome, Edge and the other browsers built like them show letters whose color is only in the SVG table without color.";
+
 /// The colour tables one export writes, and why not others.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExportPlan {
@@ -206,6 +211,25 @@ impl ExportPlan {
             tags.push("sbix");
         }
         tags
+    }
+
+    /// The common apps that show letters of this font without their color, as one sentence; `None`
+    /// where the tables reach them all. A gradient needs `COLR` version 1, which Apple's text
+    /// drawing doesn't read, though it reads `SVG `; the browsers built on Chromium read no
+    /// `SVG `. Of the picture tables (`sbix`, `CBDT`) nothing is said.
+    pub fn without_color(&self) -> Option<&'static str> {
+        if self.refused() || self.sbix.is_some() || self.cbdt.is_some() {
+            return None;
+        }
+        let drawn: HashSet<&str> = self.svg.iter().flat_map(|svg| svg.documents.iter().map(|d| d.glyph.as_str())).collect();
+        match &self.colr {
+            Some(colr) if colr.version == ColrVersion::V1 && !colr.glyphs.iter().all(|g| drawn.contains(g.glyph.as_str())) => {
+                Some("Safari and most other Mac, iPhone and iPad apps show letters with gradients without color; an SVG table reaches many of them.")
+            }
+            Some(colr) if drawn.iter().any(|glyph| !colr.glyphs.iter().any(|g| g.glyph == *glyph)) => Some(CHROMIUM),
+            None if !drawn.is_empty() => Some(CHROMIUM),
+            _ => None,
+        }
     }
 
     /// Whether a problem stops the colour export.
