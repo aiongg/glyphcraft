@@ -10,6 +10,7 @@
 //! | `workspaces` | arrangements of the panels under a name, and what was moved in each |
 //! | `kept` | panels, workspaces, open fonts and tabs from one run to the next |
 //! | `menus` | the menu bar and context menus from the list |
+//! | `keys` | the keys of the rows, and those a person gave them in Settings |
 //! | `native` | the menu bar of a Mac |
 //! | `rows` | the menu rows the shell carries out itself |
 //! | `surfaces` | windows and dialogs |
@@ -17,6 +18,7 @@
 //! | `start`, `recent` | the window without a font, and the fonts opened last |
 //! | `folder` | where all of it is kept from one run to the next |
 //! | `services`, `watch` | settings, copies of unsaved work, files another program changes |
+//! | `crash` | the question about a report after a crash |
 //! | `files`, `asking`, `closing` | opening and saving, and what is asked before |
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
 #![forbid(unsafe_code)]
@@ -28,10 +30,12 @@ mod bar;
 mod closing;
 mod commanded;
 mod control;
+mod crash;
 mod dock;
 mod files;
 mod folder;
 mod kept;
+mod keys;
 mod menus;
 mod narrow;
 mod native;

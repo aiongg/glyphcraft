@@ -115,6 +115,7 @@ impl App {
 
     /// Runs a row chosen in the menu bar of a Mac, which stands over all windows.
     pub(crate) fn run_from_bar(&mut self, id: &str) {
+        let id = crate::keys::row(id);
         if self.apart().is_none_or(|at| !self.clip_to(at, id, None)) {
             self.run_row(id);
         }
