@@ -7,13 +7,12 @@ use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::form::SliderField;
 use craft::ui::pickers::Select;
-use craft::ui::runtime::focus::FocusRequest;
+use craft::ui::runtime::focus::{self, FocusRequest, FocusTarget};
 use craft::ui::sections::Section;
 use craft::ui::style::GlyphRole;
 use craft::ui::text::{NumberField, TextField};
 use craft::ui::value_drag::Slider;
-use egui::text::{CCursor, CCursorRange};
-use egui::text_edit::TextEditState;
+use craft_ext::ui::text::text_focused;
 use egui::{Align, Align2, Context, FontId, Id, Layout, Rect, Response, Sense, Ui, ViewportId, vec2};
 
 use crate::icons;
@@ -226,44 +225,55 @@ pub fn field_escape(ui: &Ui) -> bool {
     !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() || ui.input(|input| input.key_pressed(egui::Key::Escape))
 }
 
-/// A field that stands in the place of a name while it is changed, with the focus in it. `Some(true)` once what was typed
-/// is entered (Return, or a click elsewhere), `Some(false)` when Esc gave it up.
-pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> {
+/// How the typing in a field over a text ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typed {
+    /// Return: what was typed is entered.
+    Entered,
+    /// A click elsewhere: entered as well.
+    Away,
+    /// Esc: the text is what it was before.
+    Left,
+    /// Tab: entered, and on to the next.
+    Next,
+    /// ⇧Tab: entered, and back to the one before.
+    Previous,
+}
+
+/// A field that stands over a text while it is changed, with the focus in it and the old text selected. When it goes on
+/// being shown after it was entered, it takes the focus again.
+///
+/// It is craft's field: with one of egui's own, ⌘A, ⌘C, ⌘X and ⌘V also run the rows of the menu Edit.
+pub fn field_in_place(ui: &mut Ui, rect: Rect, name: &str, words: &mut String) -> Option<Typed> {
     // craft draws a section once only to measure it, with everything disabled; a field drawn there gives up the focus.
     if !ui.is_enabled() {
         return None;
     }
-    let escape = field_escape(ui);
-    let look = Look::of(ui);
-    let field = egui::TextEdit::singleline(name)
-        .id(ui.scope_id().with("rename"))
-        .font(FontId::proportional(size::WORDS))
-        .text_color(look.text)
-        .background_color(look.paper)
-        .align(egui::Align2::LEFT_CENTER);
-    let field = ui
-        .scope(|ui| {
-            ui.visuals_mut().selection.bg_fill = look.soft;
-            ui.visuals_mut().selection.stroke.color = look.text;
-            ui.put(rect, field)
-        })
-        .inner;
-    if escape {
-        return Some(false);
+    let field = craft::ui::text::rename_field(Bind::bound(words), name).submits().tab_reports().id_salt(name.to_owned());
+    let field = if rect.height() < size::CONTROL - 2.0 { field.compact() } else { field };
+    let out = field.show_at(ui, rect);
+    // Whether the field had the focus when it was drawn last, one frame ago. The first frame it is there it asks for it.
+    let (key, frame) = (out.response.id.with("in place"), ui.ctx().cumulative_frame_nr());
+    let had = ui.data(|data| data.get_temp::<(u64, bool)>(key)).is_some_and(|(at, had)| had && frame.saturating_sub(at) <= 1);
+    let ended = match out.tab {
+        _ if out.escaped => Some(Typed::Left),
+        Some(true) => Some(Typed::Next),
+        Some(false) => Some(Typed::Previous),
+        None if out.submitted => Some(Typed::Entered),
+        None => (had && out.text_lost_focus).then_some(Typed::Away),
+    };
+    let has = ended.is_none() && (had || text_focused(ui.ctx(), out.response.id));
+    if ended.is_none() && !has {
+        let _ = focus::request(ui.ctx(), FocusTarget::Id(out.response.id));
+        ui.ctx().request_repaint();
     }
-    if field.lost_focus() {
-        // The Return that ends the typing is not for the open letter as well, where it would change the selected nodes.
-        ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-        return Some(true);
-    }
-    if !field.has_focus() {
-        field.request_focus();
-        // The old name is selected, so that what is typed takes its place.
-        let mut state = TextEditState::load(ui.ctx(), field.id).unwrap_or_default();
-        state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(name.chars().count()))));
-        state.store(ui.ctx(), field.id);
-    }
-    None
+    ui.data_mut(|data| data.insert_temp(key, (frame, has)));
+    ended
+}
+
+/// [`field_in_place`] for a name: `Some(true)` once what was typed is entered, `Some(false)` when Esc gave it up.
+pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> {
+    field_in_place(ui, rect, "Name", name).map(|typed| typed != Typed::Left)
 }
 
 /// A menu of choices; gives the place of the one picked.
