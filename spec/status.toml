@@ -180,24 +180,24 @@
 "9.2.8" = { engine = "mostly", window = "none", old_window = "partial", missing = "Corrected curves need stem widths set first" }
 "9.2.9" = { engine = "mostly", window = "none", old_window = "none" }
 
-"10.1.1" = { engine = "complete", window = "none", old_window = "mostly" }
-"10.1.2" = { engine = "partial", window = "none", old_window = "partial", missing = "No search by reading; no plain words such as small a" }
+"10.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"10.1.2" = { engine = "partial", window = "partial", old_window = "partial", missing = "No search by reading; no plain words such as small a" }
 "10.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Missing parts are not added, so Ccaron stays empty" }
-"10.1.4" = { engine = "complete", window = "none", old_window = "complete" }
+"10.1.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New combining marks get no anchors; counts are wrong for empty glyphs" }
-"10.1.6" = { engine = "mostly", window = "none", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
+"10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
 "10.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Your own feature code changes only when asked" }
-"10.1.8" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't say where your own feature code still names the glyph" }
+"10.1.8" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Doesn't say where your own feature code still names the glyph" }
 "10.1.9" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A code that another glyph has is accepted without a message" }
-"10.1.10" = { engine = "complete", window = "none", old_window = "mostly" }
-"10.1.11" = { engine = "complete", window = "none", old_window = "complete" }
-"10.2.1" = { engine = "complete", window = "none", old_window = "mostly" }
-"10.2.2" = { engine = "complete", window = "none", old_window = "mostly" }
-"10.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone" }
+"10.1.10" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"10.1.11" = { engine = "complete", window = "mostly", old_window = "complete" }
+"10.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"10.2.2" = { engine = "complete", window = "partial", old_window = "mostly" }
+"10.2.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone" }
 "10.2.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No review marks; some spacing rules only as typed conditions" }
-"10.2.5" = { engine = "mostly", window = "none", old_window = "mostly" }
+"10.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
-"10.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
+"10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
 "10.2.8" = { engine = "none", window = "none", old_window = "none", missing = "No marks To Review and Reviewed; only color labels set by hand" }
 "10.3.1" = { engine = "partial", window = "none", old_window = "partial", missing = "Base glyphs of components stay behind; no Keep Existing; missing masters not named" }
 "10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed; one command ignores the glyph list" }
@@ -292,7 +292,7 @@
 "17.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs need run with command ids, no command of their own" }
 
 "18.1" = { window = "none" }
-"18.2" = { window = "none" }
+"18.2" = { window = "mostly", missing = "Sidebar: Components and the app's own filters; review ring; dialogs it opens" }
 
 "19.1.1" = { window = "none" }
 "19.1.2" = { window = "none" }
@@ -300,7 +300,7 @@
 "19.1.4" = { window = "none" }
 "19.1.5" = { window = "none" }
 "19.1.6" = { window = "none" }
-"19.1.7" = { window = "none" }
+"19.1.7" = { window = "complete" }
 "19.1.8" = { window = "none" }
 "19.1.9" = { window = "none" }
 "19.2.1" = { window = "none" }
@@ -351,13 +351,13 @@
 "21.2.11" = { window = "none" }
 "21.2.12" = { window = "none" }
 "21.2.13" = { window = "none" }
-"21.2.14" = { window = "none" }
-"21.2.15" = { window = "none" }
+"21.2.14" = { window = "mostly", missing = "Add Form, hinting and review rows are gray" }
+"21.2.15" = { window = "partial", missing = "Copy from Other Font; its dialogs show only names" }
 "21.2.16" = { window = "none" }
 "21.2.17" = { window = "none" }
 "21.2.18" = { window = "none" }
 "21.2.19" = { window = "none" }
-"21.2.20" = { window = "none" }
+"21.2.20" = { window = "complete" }
 
 "22.1.1" = { window = "none" }
 "22.1.2" = { window = "none" }

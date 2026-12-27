@@ -1,24 +1,335 @@
-//! 18.2 The sidebar of the Glyphs view, in the place of the panel Glyphs. Its lists are still empty.
+//! 18.2 The sidebar of the Glyphs view, in the place of the panel Glyphs: search, the entries that narrow the view,
+//! and the tags of the font. 21.2.15 is its menu.
 
-use egui::ScrollArea;
-use glyphcraft_kit::controls::{list_row, text, words};
-use glyphcraft_kit::list::entry;
-use glyphcraft_kit::{Cx, Look, Part, Ui, size};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
-pub struct Sidebar;
+use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
+use glyphcraft_kit::controls::{icon_button, list_row, search, words, words_in};
+use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
+use glyphcraft_widgets::Asked;
+
+const FIND: &str = "edit.find-glyph";
+const INDENT: f32 = 12.0;
+
+/// One entry, as the query answers it.
+struct Item {
+    path: String,
+    label: String,
+    kind: String,
+    count: u64,
+    /// How many glyphs of a fixed set the font has, and how many the set holds.
+    have: Option<(u64, u64)>,
+    children: Vec<Item>,
+}
+
+fn items(list: &Value) -> Vec<Item> {
+    list.as_array().into_iter().flatten().filter_map(item).collect()
+}
+
+fn item(value: &Value) -> Option<Item> {
+    let path: Vec<&str> = value.get("path")?.as_array()?.iter().filter_map(Value::as_str).collect();
+    let number = |key| value.get(key).and_then(Value::as_u64);
+    Some(Item {
+        path: path.join("/"),
+        label: value.get("label")?.as_str()?.to_owned(),
+        kind: value.get("kind")?.as_str()?.to_owned(),
+        count: number("count").unwrap_or(0),
+        have: number("present").zip(number("expected")),
+        children: value.get("children").map(items).unwrap_or_default(),
+    })
+}
+
+/// The tags of the font and how many glyphs have each.
+#[derive(Default)]
+struct Tags {
+    of: Option<(u64, u64)>,
+    counts: BTreeMap<String, usize>,
+}
+
+impl Tags {
+    fn read(&mut self, cx: &Cx<'_>) {
+        let Some(doc) = cx.doc() else { return };
+        if self.of == Some((doc.id, doc.revision)) {
+            return;
+        }
+        self.of = Some((doc.id, doc.revision));
+        self.counts.clear();
+        for tag in doc.font.glyphs.iter().flat_map(|glyph| glyph.info.tags.iter()) {
+            *self.counts.entry(tag.clone()).or_default() += 1;
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Sidebar {
+    asked: Asked,
+    from: Option<Rc<Value>>,
+    items: Vec<Item>,
+    /// The entries whose fold differs from how they start: the sections open, the rest closed.
+    folded: BTreeSet<String>,
+    tags: Tags,
+}
 
 impl Part for Sidebar {
-    fn show(&mut self, ui: &mut Ui, _: &Cx<'_>) {
-        let Some(entry) = entry("18.2") else { return };
-        let width = ui.available_width();
-        text(ui, "Search", "", false, width);
-        let rows = entry.rows.iter().skip(1).take_while(|row| row.heading.is_none()).filter(|row| row.level == 0);
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        search_row(ui, cx);
+        let Some(master) = cx.master() else { return };
+        let params = json!({ "sidebar": true, "knownCompatibility": true, "master": master });
+        if let Some(answer) = self.asked.get(ui, cx, "fontView.queryGlyphs", &params)
+            && self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer))
+        {
+            self.items = answer.get("sidebar").map(items).unwrap_or_default();
+            self.from = Some(answer);
+        }
+        self.tags.read(cx);
+        let items = std::mem::take(&mut self.items);
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            for label in rows.filter_map(|row| row.label.as_deref()).filter(|label| *label != "Search") {
-                let all = label == "All";
-                let (rect, _) = list_row(ui, label, all, size::CONTROL);
-                words(ui, rect, label, if all { Look::of(ui).text } else { Look::of(ui).quiet });
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for item in &items {
+                if item.kind == "section" {
+                    self.section(ui, cx, item);
+                } else {
+                    self.entry(ui, cx, item, 0);
+                }
             }
+            self.tag_section(ui, cx);
         });
+        self.items = items;
     }
+}
+
+impl Sidebar {
+    fn flip(&mut self, path: &str) {
+        if !self.folded.remove(path) {
+            self.folded.insert(path.to_owned());
+        }
+    }
+
+    /// The heading of a section with its entries under it.
+    fn section(&mut self, ui: &mut Ui, cx: &Cx<'_>, item: &Item) {
+        let open = !self.folded.contains(&item.path);
+        ui.add_space(gap::S);
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::click());
+        let look = Look::of(ui);
+        chevron(ui, pos2(rect.left() + 8.0, rect.center().y), open, look.quiet);
+        let name = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), rect.max);
+        words_in(ui, name, &item.label, egui::FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        if response.clicked() {
+            self.flip(&item.path);
+        }
+        // What adds to the section stands at the right of its heading.
+        let end = Rect::from_min_max(pos2(rect.right() - 26.0, rect.top()), rect.max);
+        let mut end = ui.new_child(egui::UiBuilder::new().max_rect(end).id_salt(&item.path));
+        match item.path.as_str() {
+            "languages" => {
+                if icon_button(&mut end, "plus", "Add Languages", true) {
+                    cx.open("23.2.3");
+                }
+            }
+            "filters" => {
+                let asked = &self.asked;
+                menu_button(&mut end, "plus", "New Filter", true, |ui| {
+                    if menu_row(ui, "List Filter", true) {
+                        cx.desk(|_, stand| stand.overview.entries.clear());
+                        cx.open("23.2.12");
+                    }
+                    if menu_row(ui, "Smart Filter", true) {
+                        cx.desk(|_, stand| stand.overview.entries.clear());
+                        cx.open("23.2.13");
+                    }
+                    if menu_row(ui, "New Folder", true) {
+                        cx.run("fontView.addFilterFolder", json!({ "name": "New Folder" }));
+                        asked.forget();
+                    }
+                });
+            }
+            _ => {}
+        }
+        if open {
+            for child in &item.children {
+                self.entry(ui, cx, child, 0);
+            }
+        }
+    }
+
+    fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, item: &Item, depth: usize) {
+        let all = item.path == "all";
+        let entries = &cx.stand.overview.entries;
+        let chosen = if all { entries.is_empty() && cx.stand.overview.tags.is_empty() } else { entries.contains(&item.path) };
+        let open = self.folded.contains(&item.path);
+        let (rect, response) = list_row(ui, &item.path, chosen, size::CONTROL);
+        let look = Look::of(ui);
+        let left = rect.left() + depth as f32 * INDENT;
+        let fold = Rect::from_min_size(pos2(left - 4.0, rect.top()), vec2(16.0, rect.height()));
+        if !item.children.is_empty() {
+            chevron(ui, fold.center(), open, look.quiet);
+        }
+        let count = match item.have {
+            Some((have, all)) => format!("{have}/{all}"),
+            None => item.count.to_string(),
+        };
+        name_and_count(ui, rect, left + 14.0, &item.label, &count);
+
+        if response.clicked() {
+            let on_fold = !item.children.is_empty() && response.interact_pointer_pos().is_some_and(|at| fold.contains(at));
+            if on_fold {
+                self.flip(&item.path);
+            } else {
+                choose(ui, cx, &item.path, all);
+            }
+        }
+        if matches!(item.kind.as_str(), "script" | "language" | "block" | "list" | "smart" | "folder") {
+            if response.secondary_clicked() && !chosen {
+                pick_alone(cx, &item.path);
+            }
+            let asked = &self.asked;
+            context_menu(ui, &response, "Sidebar of the Glyphs view", |ui| entry_menu(ui, cx, item, asked));
+        }
+        if open {
+            for child in &item.children {
+                self.entry(ui, cx, child, depth.saturating_add(1));
+            }
+        }
+    }
+
+    fn tag_section(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        if self.tags.counts.is_empty() && cx.stand.overview.tags.is_empty() {
+            return;
+        }
+        let open = !self.folded.contains("tags");
+        ui.add_space(gap::S);
+        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::click());
+        let look = Look::of(ui);
+        chevron(ui, pos2(rect.left() + 8.0, rect.center().y), open, look.quiet);
+        let name = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), rect.max);
+        words_in(ui, name, "Tags", egui::FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        if response.clicked() {
+            self.flip("tags");
+        }
+        if !open {
+            return;
+        }
+        // A tag that is selected stays listed when its last glyph loses it, so that it can be taken off.
+        let gone = cx.stand.overview.tags.iter().filter(|tag| !self.tags.counts.contains_key(*tag)).map(|tag| (tag, 0));
+        for (tag, count) in self.tags.counts.iter().map(|(tag, count)| (tag, *count)).chain(gone) {
+            let chosen = cx.stand.overview.tags.contains(tag);
+            let (rect, response) = list_row(ui, ("tag", tag), chosen, size::CONTROL);
+            name_and_count(ui, rect, rect.left() + 14.0, tag, &count.to_string());
+            if response.clicked() {
+                let add = ui.input(|input| input.modifiers.command);
+                let tag = tag.clone();
+                cx.desk(move |_, stand| {
+                    let tags = &mut stand.overview.tags;
+                    match tags.iter().position(|own| *own == tag) {
+                        Some(at) if add || tags.len() == 1 => {
+                            tags.remove(at);
+                        }
+                        _ if add => tags.push(tag),
+                        _ => *tags = vec![tag],
+                    }
+                });
+            }
+        }
+    }
+}
+
+fn chevron(ui: &Ui, at: egui::Pos2, open: bool, colour: egui::Color32) {
+    icons::paint(ui.painter(), at, if open { "chevron-down" } else { "chevron-right" }, 10.0, colour);
+}
+
+/// A click shows the entry alone; with ⌘ it is added to what is shown, or taken away.
+fn choose(ui: &Ui, cx: &Cx<'_>, path: &str, all: bool) {
+    let add = ui.input(|input| input.modifiers.command);
+    let path = path.to_owned();
+    cx.desk(move |_, stand| {
+        let entries = &mut stand.overview.entries;
+        if all {
+            entries.clear();
+            stand.overview.tags.clear();
+        } else if !add {
+            *entries = vec![path];
+            stand.overview.tags.clear();
+        } else if let Some(at) = entries.iter().position(|own| *own == path) {
+            entries.remove(at);
+        } else {
+            entries.push(path);
+        }
+    });
+}
+
+fn pick_alone(cx: &Cx<'_>, path: &str) {
+    let path = path.to_owned();
+    cx.desk(move |_, stand| stand.overview.entries = vec![path]);
+}
+
+/// The menu of a row. Its dialogs work on the entry that is selected, which the right click made this one.
+fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
+    match item.kind.as_str() {
+        "script" | "language" | "block" => {
+            if menu_row(ui, "Missing Glyphs…", true) {
+                pick_alone(cx, &item.path);
+                cx.open("23.2.4");
+            }
+        }
+        kind => {
+            // A filter from a file beside the font can't be changed here.
+            let own = item.path.starts_with("filters/");
+            if menu_row(ui, "Edit…", own && kind != "folder") {
+                pick_alone(cx, &item.path);
+                cx.open(if kind == "list" { "23.2.12" } else { "23.2.13" });
+            }
+            if menu_row(ui, "Delete", own) {
+                cx.run("fontView.removeFilter", json!({ "filter": item.path }));
+                let gone = item.path.clone();
+                cx.desk(move |_, stand| stand.overview.entries.retain(|path| *path != gone));
+                asked.forget();
+            }
+            menu_row(ui, "Copy from Other Font…", false);
+        }
+    }
+}
+
+/// The search field, with what it looks at in the menu beside it.
+fn search_row(ui: &mut Ui, cx: &Cx<'_>) {
+    let overview = &cx.stand.overview;
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    let button = size::CONTROL + gap::XS;
+    let field_at = Rect::from_min_max(rect.min, pos2(rect.right() - button, rect.bottom()));
+    let mut words = overview.search.clone();
+    let find = overview.wish == Some(FIND);
+    let mut field = ui.new_child(egui::UiBuilder::new().max_rect(field_at).id_salt("search.field"));
+    if search(&mut field, "Search", &mut words, find, field_at.width()) {
+        cx.desk(move |_, stand| stand.overview.search = words);
+    }
+    if find {
+        cx.desk(|_, stand| stand.overview.wish = None);
+    }
+    let end = Rect::from_min_max(pos2(field_at.right() + gap::XS, rect.top()), rect.max);
+    let mut end = ui.new_child(egui::UiBuilder::new().max_rect(end).layout(egui::Layout::right_to_left(egui::Align::Center)).id_salt("search.end"));
+    menu_button(&mut end, "filter", "Search Options", true, |ui| {
+        for (label, field) in [("Name", "name"), ("Unicode", "unicode"), ("Note", "note")] {
+            let on = overview.field == Some(field);
+            if menu_check(ui, label, Some(on)) {
+                cx.desk(move |_, stand| stand.overview.field = (!on).then_some(field));
+            }
+        }
+        if menu_check(ui, "Match Case", Some(overview.match_case)) {
+            cx.desk(|_, stand| stand.overview.match_case = !stand.overview.match_case);
+        }
+        if menu_check(ui, "Regular Expression", Some(overview.regex)) {
+            cx.desk(|_, stand| stand.overview.regex = !stand.overview.regex);
+        }
+    });
+}
+
+/// The name of a row and its count at the right, which takes the room it needs.
+fn name_and_count(ui: &Ui, rect: Rect, left: f32, name: &str, count: &str) {
+    let look = Look::of(ui);
+    let font = egui::FontId::proportional(size::SMALL);
+    let wide = ui.painter().layout_no_wrap(count.to_owned(), font.clone(), look.quiet).size().x;
+    words_in(ui, rect, count, font, look.quiet, Align2::RIGHT_CENTER);
+    let name_at = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - wide - gap::XS, rect.bottom()));
+    words(ui, name_at, name, look.text);
 }
