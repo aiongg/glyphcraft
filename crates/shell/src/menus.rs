@@ -83,6 +83,9 @@ fn moved(app: &App, cx: &Cx<'_>, id: &str) -> Node {
 
 /// Whether a row can be used and is ticked: what the app registered, else the shell's own rows, else the part it opens.
 fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
+    if app.window.font.is_none() && !rows::without_font(row.id) {
+        return Some(RowState { enabled: false, checked: None });
+    }
     if let Some(def) = app.registry.rows.iter().find(|def| def.row == row.id) {
         return Some((def.state)(cx));
     }

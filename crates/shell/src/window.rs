@@ -11,15 +11,33 @@ use craft::ui::shell::{AppShell, Slot, SlotSize};
 use egui::Ui;
 use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Cx, Part, Registry};
-use glyphcraft_state::Stand;
+use glyphcraft_state::{Camera, Stand, TabId};
 
 use crate::app::App;
 use crate::dock::{self, PanelId};
 use crate::tabs::Tabs;
-use crate::{asking, bar, closing, menus, rows, surfaces, title, tools};
+use crate::{asking, bar, closing, menus, rows, start, surfaces, title, tools};
+
+/// The place and zoom of each tab, as one window has them.
+pub type Cameras = Vec<(TabId, Option<Camera>)>;
 
 /// The state of one window of a font.
 pub struct Window {
+    pub id: u64,
+    /// The font it shows; `None` for the start screen.
+    pub font: Option<u64>,
+    /// The window of the system it is drawn in.
+    pub viewport: Option<egui::ViewportId>,
+    /// Where it stands, and where it was put or moved to.
+    pub outer: Option<egui::Rect>,
+    pub place: Option<egui::Rect>,
+    /// A new window opens a step beside this one.
+    pub after: Option<egui::Rect>,
+    pub cascade: f32,
+    /// It comes to the front when it is drawn next.
+    pub raise: bool,
+    /// The places in the tabs while another window is in hand.
+    pub cameras: Cameras,
     pub stand: Stand,
     /// Where the panels stand.
     pub workspace: Arc<Workspace<PanelId>>,
@@ -37,6 +55,8 @@ pub struct Window {
     pub open: Vec<&'static str>,
     /// The window of the system each open one was last drawn in.
     pub viewports: HashMap<&'static str, egui::ViewportId>,
+    /// The one of them that is in front of this window: Close closes it.
+    pub part_in_front: Option<&'static str>,
     pub tools: tools::Tools,
     pub tabs: Tabs,
     pub menu: Tracked<MenuBar>,
@@ -90,10 +110,19 @@ impl Parts {
 }
 
 impl Window {
-    pub fn new(registry: &Registry) -> Window {
+    pub fn new(id: u64, font: Option<u64>, registry: &Registry) -> Window {
         let mut stand = Stand::default();
         stand.on.extend(registry.on_at_start.iter().copied());
         Window {
+            id,
+            font,
+            viewport: None,
+            outer: None,
+            place: None,
+            after: None,
+            cascade: 24.0,
+            raise: false,
+            cameras: Vec::new(),
             stand,
             workspace: Arc::new(dock::essentials()),
             flyout: None,
@@ -104,6 +133,7 @@ impl Window {
             parts: Parts { made: HashMap::new(), canvas: registry.canvas.map(|make| make()), glyphs: registry.glyphs.map(|make| make()) },
             open: Vec::new(),
             viewports: HashMap::new(),
+            part_in_front: None,
             tools: tools::Tools::new(),
             tabs: Tabs::default(),
             menu: Tracked::new(MenuBar::new(Vec::new())),
@@ -146,6 +176,7 @@ impl Window {
 
     pub fn close(&mut self, id: &str) {
         self.open.retain(|open| *open != id);
+        self.part_in_front = self.part_in_front.filter(|part| *part != id);
         self.parts.forget(id);
     }
 }
@@ -158,16 +189,21 @@ fn every_pass(_: &App) -> Option<u64> {
 /// Shows the window for one frame.
 pub fn show(ui: &mut Ui, app: &mut App) {
     menus::refresh(app);
-    let shown = !app.window.bare;
+    let font = app.window.font.is_some();
+    let shown = font && !app.window.bare;
     let below = app.window.stand.on.contains(rows::BAR_BELOW);
-    AppShell::new(WindowKey::main())
+    AppShell::new(WindowKey::new(format!("font-{}", app.window.id)))
         .title_bar(every_pass, title::show)
-        .top(Slot::new("glyphcraft.font").visible(title::has_row()), every_pass, title::show_row)
+        .top(Slot::new("glyphcraft.font").visible(font && title::has_row()), every_pass, title::show_row)
         .top(Slot::new("glyphcraft.bar").visible(shown && !below), every_pass, bar::show)
         .bottom(Slot::new("glyphcraft.bar.below").visible(shown && below), every_pass, bar::show)
         .start(Slot::new("glyphcraft.tools").size(SlotSize::RailWidth).visible(shown), every_pass, tools::show)
         .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut App| {
-            dock::show(ui, app);
+            if app.window.font.is_some() {
+                dock::show(ui, app)
+            } else {
+                start::show(ui, app)
+            }
             surfaces::show(ui, cx, app);
             asking::show(ui, app);
             closing::show(ui, app);
