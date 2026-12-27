@@ -8,7 +8,7 @@ use glyphcraft_kit::engine::cmd::guide::out_of_scope;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::shown_metrics::shown_metrics;
-use glyphcraft_kit::engine::model::{Guide, LayerSide};
+use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide};
 use glyphcraft_kit::{View, gap, icons, size};
 use glyphcraft_tools::{GuideRef, GuideScope, Selection};
 
@@ -91,7 +91,9 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     if let Some(path) = other {
         painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.background)));
     }
-    for other in open.glyph.layers.iter().filter(|other| other.info.visible && other.id != open.layer.id) {
+    // A master is compared in every letter, a version only in its own.
+    let shown = |other: &Layer| if font.master(&other.id).is_ok() { cx.desk.compared.contains(&other.id) } else { other.info.visible };
+    for other in open.glyph.layers.iter().filter(|other| other.id != open.layer.id && shown(other)) {
         if let Some(path) = cx.letters.outline(open.doc, &open.glyph.name, &other.id) {
             painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.layers)));
         }

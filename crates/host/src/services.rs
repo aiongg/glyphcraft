@@ -129,11 +129,15 @@ impl Host {
             let own = recovery::settings_dir_is_own(given);
             let env = |name: &str| std::env::var_os(name);
             session.set_versions_dir(recovery::folder(dir, own, env).as_deref().and_then(versions::folder_beside));
-            if options.recovery
-                && let Some(copies) = Copies::open(dir, own)
-            {
-                session.crash_start(crash_reports::folder(dir, own, env));
-                session.recovery_start(Some(Box::new(copies)));
+            if options.recovery {
+                match Copies::open(dir, own) {
+                    Ok(Some(copies)) => {
+                        session.crash_start(crash_reports::folder(dir, own, env));
+                        session.recovery_start(Some(Box::new(copies)));
+                    }
+                    Ok(None) => {}
+                    Err(why) => notices.push(Notice::Recovery(why)),
+                }
             }
         }
         if options.extensions {

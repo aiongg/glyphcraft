@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Export",
         [],
         None,
-        "{document?: title, path or reference, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that do not match, axes that turn back in a variable font, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"axis\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, axis?: tag (axis: it turns back in this variable font), instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of a refused export)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), rulesLeftOut?: [text] (those of the warnings that say which rules of the feature code are left out because they need glyphs that aren't exported: a line with the count, then a line for each rule), kerningLeftOut?: [text] (the same for the kerning pairs), files: how many font files it would write for the fonts checked (otf)}",
+        "{document?: title, path or reference, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that do not match, axes that turn back in a variable font, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"axis\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, axis?: tag (axis: it turns back in this variable font), instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of a refused export)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), rulesLeftOut?: [text] (those of the warnings that say which rules of the feature code are left out because they need glyphs that aren't exported: a line with the count, then a line for each rule), kerningLeftOut?: [text] (the same for the kerning pairs), files: how many font files it would write for the fonts checked (otf), installedElsewhere?: [path] (with testInstall in params: installed fonts of the same family that Test Install did not write and leaves as they are; at most 20)}",
         has_doc,
         export_check
     )]
@@ -171,6 +171,7 @@ impl Subject<'_> {
             Build::Variable { settings, dest } => {
                 let mut warnings = Vec::new();
                 let (mut skipped, mut files) = (Vec::new(), 0usize);
+                let mut named = std::collections::HashSet::new();
                 let mut folds = crate::astray::Folds::default();
                 let sink = Sink::new(dest, false, self.outside)?;
                 let font = crate::export_steps::linked(self.font, self.path, &self.data, &mut warnings)?;
@@ -190,8 +191,13 @@ impl Subject<'_> {
                         continue;
                     }
                     files = files.saturating_add(1);
+                    warnings.extend(compile::same_file_name(&mut named, format!("{stem}.ttf")));
                     match glyphcraft_compile::var::incompatible_glyphs(font, setting) {
-                        Ok(list) => list.iter().for_each(|(glyph, mismatches)| incompatible(found, label, glyph, mismatches)),
+                        Ok(list) => list.iter().for_each(|(glyph, mismatches)| {
+                            let left_out = font.glyph(glyph).is_some_and(|g| !g.export);
+                            let user = glyphcraft_compile::left_out::built_from(font, glyph).filter(|_| left_out);
+                            incompatible(found, label, glyph, mismatches, user);
+                        }),
                         Err(e) => found.add("font", e.to_string(), label, Value::Null),
                     }
                     // Where no designspace can be built, that is said above.
@@ -423,6 +429,16 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
     }
     if tab == "otf" {
         out.insert("files".into(), json!(checked.files));
+    }
+    let p = Params::new("file.exportCheck", &given)?;
+    if p.bool_or("testInstall", false)?
+        && let Ok(user) = super::test_install::folder(s, &p)
+    {
+        use super::installed_elsewhere::{find, folded};
+        let own = doc.font.instances.iter().map(|i| glyphcraft_fontinfo::warnings::family_of(&doc.font, i));
+        let families = own.chain([doc.font.family_name.as_str()]).map(folded).filter(|name| !name.is_empty()).collect();
+        let found = find(s, user, &families)?;
+        out.insert("installedElsewhere".into(), json!(found.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>()));
     }
     Ok(Value::Object(out))
 }

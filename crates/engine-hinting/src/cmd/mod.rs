@@ -13,6 +13,7 @@ pub mod hint_import;
 pub mod hint_points;
 pub mod hint_preview;
 pub mod hint_ps;
+pub mod hint_remove;
 pub mod hint_tt;
 pub mod hint_tt_defs;
 pub mod hint_tt_dialogs;

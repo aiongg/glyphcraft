@@ -165,6 +165,14 @@ impl Layers {
         match act {
             Act::Master(_) | Act::Open(..) | Act::DeletePicked => {}
             Act::Pick(target) => self.picked = Some(target),
+            // The eye of a master stays open when one goes to another letter.
+            Act::Eye(layer, on) if here.font.master(&layer).is_ok() => cx.desk(move |desk, _| {
+                if on {
+                    desk.compared.insert(layer);
+                } else {
+                    desk.compared.remove(&layer);
+                }
+            }),
             Act::Eye(layer, on) => cx.run("layers.toggleVisibility", json!({"glyphs": [glyph], "layer": layer, "visible": on})),
             Act::CopyHere(from) => cx.run("edit.copyLayerToLayer", json!({"glyphs": [glyph], "from": from, "to": here.master, "whole": true})),
             Act::Calculate(layer) => cx.run("layers.reInterpolate", json!({"glyph": glyph, "layer": layer})),

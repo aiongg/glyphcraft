@@ -963,7 +963,11 @@ pub(crate) fn refuse_incompatible(
     options: &Options,
 ) -> Result<HashSet<String>, CompileError> {
     let output = Output::of(font, designspace, options)?;
-    let mut incompatible: Vec<String> = incompatible(font, designspace, &output)?.into_iter().map(|(glyph, _)| glyph).collect();
+    let named = |glyph: String| match crate::left_out::built_from(font, &glyph).filter(|_| !output.exported.contains(glyph.as_str())) {
+        Some(user) => format!("{glyph} (left out, but {user} is built from it)"),
+        None => glyph,
+    };
+    let mut incompatible: Vec<String> = incompatible(font, designspace, &output)?.into_iter().map(|(glyph, _)| named(glyph)).collect();
     if incompatible.is_empty() {
         return Ok(font.glyphs.iter().filter(|g| g.export && !output.exported.contains(&g.name)).map(|g| g.name.clone()).collect());
     }

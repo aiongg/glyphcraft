@@ -43,6 +43,8 @@ struct Outcome {
     refused: Option<String>,
     /// The folder chosen in the file window.
     folder: Option<String>,
+    /// A test install that was looked at: its runs, and the fonts of the family installed from elsewhere.
+    install: Option<(Vec<Run>, Vec<String>)>,
 }
 
 pub struct Export {
@@ -268,6 +270,49 @@ impl Export {
     fn collects(&self, cx: &Cx<'_>) -> bool {
         let [_, _, woff2, woff] = self.formats;
         !woff2 && !woff && cx.font().is_some_and(|font| font.instances.len() > 1)
+    }
+
+    /// Asks the engine whether the family is installed from elsewhere; the answer is read in the next frame.
+    fn look_before_install(&self, cx: &Cx<'_>, runs: Vec<Run>) {
+        let Some((_, params)) = runs.first() else { return };
+        let mut params = params.clone();
+        set(&mut params, "testInstall", json!(true));
+        let asked = json!({ "tab": "otf", "params": params });
+        let outcome = Rc::clone(&self.outcome);
+        cx.work(move |session, _, _| {
+            // A check that fails finds nothing: the install then says what is wrong.
+            let found = session.query("file.exportCheck", &asked).ok();
+            let paths = found.as_ref().and_then(|found| found.get("installedElsewhere")?.as_array());
+            let paths = paths.into_iter().flatten().filter_map(|path| path.as_str().map(str::to_owned)).collect();
+            outcome.borrow_mut().install = Some((runs, paths));
+            None
+        });
+    }
+
+    /// Installs, or first asks when another font of the family is installed: that one stays as it is.
+    fn installed_elsewhere(&self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some((runs, paths)) = self.outcome.borrow().install.clone() else { return };
+        let mut answer = paths.is_empty().then_some(true);
+        if let Some(first) = paths.first() {
+            let more = paths.len().saturating_sub(1);
+            let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+            let words = format!("This family is already installed: {first}{more}. It stays as it is.");
+            ui.add(egui::Label::new(egui::RichText::new(words).color(Look::of(ui).warn)).wrap());
+            ui.horizontal(|ui| {
+                if button(ui, "Cancel") {
+                    answer = Some(false);
+                }
+                if button(ui, "Install Anyway") {
+                    answer = Some(true);
+                }
+            });
+        }
+        if let Some(install) = answer {
+            self.outcome.borrow_mut().install = None;
+            if install {
+                self.start(cx, runs, true);
+            }
+        }
     }
 
     fn static_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, names: &[String]) {
@@ -724,7 +769,7 @@ impl Part for Export {
                         self.formats = [otf, ttf, false, false];
                         let runs = self.static_runs(&names);
                         self.formats = formats;
-                        self.start(cx, runs, true);
+                        self.look_before_install(cx, runs);
                     }
                     Some(false) => cx.run("file.removeTestInstalls", json!({})),
                     None => {}
@@ -748,6 +793,7 @@ impl Part for Export {
                 if let Some(words) = self.outcome.borrow().refused.clone() {
                     ui.add(egui::Label::new(egui::RichText::new(words).color(Look::of(ui).bad)).wrap());
                 }
+                self.installed_elsewhere(ui, cx);
                 if !self.without.is_empty() {
                     let names = self.without.iter().cloned().collect::<Vec<_>>().join(", ");
                     ui.horizontal(|ui| {

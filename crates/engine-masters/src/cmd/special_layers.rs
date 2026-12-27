@@ -24,6 +24,7 @@ use super::common::{LOCKED, Outcome, grid, in_range, layer_ids, scope, skip_lock
 use super::*;
 use crate::EngineError;
 use crate::carried_on::{self, LEAST_PART};
+use crate::cmd::node::{Plan, with_matched};
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets, kind};
 use crate::stated_placement::Copies;
 
@@ -104,7 +105,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Shape Order",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", order: [index] (every shape index of the layer once, in the new order)} reorder the layer's shapes (paths and components), so that shapes at the same index match across the glyph's layers for interpolation. Hints follow the paths they point at. A list that is not a permutation of the layer's shape indices is refused → {glyph, layer, order: [index]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", order: [index] (every shape index of the layer once, in the new order), matchLayers?: bool} reorder the layer's shapes (paths and components), so that shapes at the same index match across the glyph's layers for interpolation. Hints follow the paths they point at. A list that is not a permutation of the layer's shape indices is refused. matchLayers: every other master, intermediate and alternate layer built like this one takes the same order; the master and intermediate layers that differ are listed in `skipped` → {glyph, layer, order: [index], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_shape_order
         )
@@ -114,7 +115,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Swap Shapes",
             [],
             None,
-            "{glyph: name, layer: id, a: index, b: index} exchange two shapes in the layer's shape order, as dragging one connecting line's end onto another's does in the Master Compatibility view. `a` and `b` must be different shapes of the layer → {glyph, layer, a, b}",
+            "{glyph: name, layer: id, a: index, b: index, matchLayers?: bool} exchange two shapes in the layer's shape order, as dragging one connecting line's end onto another's does in the Master Compatibility view. `a` and `b` must be different shapes of the layer; matchLayers as for glyph.setShapeOrder → {glyph, layer, a, b, matched?, skipped?}",
             has_doc,
             swap_shapes
         )
@@ -888,23 +889,29 @@ fn set_shape_order(s: &mut Session, value: &Value) -> Result<Value> {
             p.bad(format!("`order` is not a permutation: it needs one entry for each shape of the layer, and has {} for {count}", order.len()))
         );
     }
-    reorder_shapes(s, &p, &t, "Set Shape Order", &order)?;
+    let plan = reorder_shapes(s, &p, &t, "Set Shape Order", &order)?;
     t.layer = Some(t.layer_id(s.font()?)?);
-    Ok(json!({"glyph": t.glyph, "layer": t.layer, "order": order}))
+    Ok(with_matched(json!({"glyph": t.glyph, "layer": t.layer, "order": order}), plan))
 }
 
-/// Puts the target layer's shapes in `order`, a permutation of their indices, as one undo step named `label`.
-fn reorder_shapes(s: &mut Session, p: &Params, t: &Targets, label: &str, order: &[usize]) -> Result<()> {
+/// Puts the target layer's shapes in `order`, a permutation of their indices, as one undo step named `label`; with
+/// `matchLayers` those of every layer built like it too.
+fn reorder_shapes(s: &mut Session, p: &Params, t: &Targets, label: &str, order: &[usize]) -> Result<Option<Plan>> {
+    let put = |shapes: &mut Vec<Shape>| {
+        let mut slots: Vec<Option<Shape>> = std::mem::take(shapes).into_iter().map(Some).collect();
+        for &i in order {
+            let shape = slots.get_mut(i).and_then(Option::take).ok_or_else(|| format!("shape {i} does not resolve"))?;
+            shapes.push(shape);
+        }
+        Ok(())
+    };
     s.edit(label, |font| {
-        t.edit_layer(font, |layer| {
-            let shapes = layer.parts_mut(t.side).shapes;
-            let mut slots: Vec<Option<Shape>> = std::mem::take(shapes).into_iter().map(Some).collect();
-            for &i in order {
-                let shape = slots.get_mut(i).and_then(Option::take).ok_or_else(|| p.bad(format!("shape {i} does not resolve")))?;
-                shapes.push(shape);
-            }
-            Ok(())
-        })
+        let plan = Plan::of(font, p, t)?;
+        t.edit_layer(font, |layer| put(layer.parts_mut(t.side).shapes).map_err(|m: String| p.bad(m)))?;
+        if let Some(plan) = &plan {
+            plan.apply(font, p, |_, parts| put(parts.shapes))?;
+        }
+        Ok(plan)
     })
 }
 
@@ -927,7 +934,7 @@ fn swap_shapes(s: &mut Session, value: &Value) -> Result<Value> {
     }
     let mut order: Vec<usize> = (0..count).collect();
     order.swap(a, b);
-    reorder_shapes(s, &p, &t, "Swap Shapes", &order)?;
+    let plan = reorder_shapes(s, &p, &t, "Swap Shapes", &order)?;
     t.layer = Some(t.layer_id(s.font()?)?);
-    Ok(json!({"glyph": t.glyph, "layer": t.layer, "a": a, "b": b}))
+    Ok(with_matched(json!({"glyph": t.glyph, "layer": t.layer, "a": a, "b": b}), plan))
 }

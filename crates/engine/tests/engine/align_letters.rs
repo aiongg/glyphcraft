@@ -228,7 +228,7 @@ fn an_edit_of_a_base_leaves_the_kerning_in_a_row() {
     assert_eq!(placed(&s, "L_n"), (775.0, vec![(0.0, 0.0), (360.0, 0.0)]));
     run(&mut s, "edit.undo", json!({}));
 
-    let text = run(&mut s, "file.exportMetrics", json!({"format": "metrics"}))["text"].as_str().unwrap().to_string();
+    let text = run(&mut s, "file.exportMetrics", json!({"format": "metrics", "links": true}))["text"].as_str().unwrap().to_string();
     let lines = text.lines().map(|line| match line.split('\t').nth(1) {
         Some("L") if line.starts_with("metrics\t") => "metrics\tL\t60\t50\t410\t\t\t".to_string(),
         Some("L_n") if line.starts_with("metrics\t") => "metrics\tL_n\t60\t50\t770\t\t\t".to_string(),

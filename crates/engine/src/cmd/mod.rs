@@ -103,6 +103,7 @@ use glyphcraft_engine_hinting::cmd::hint_import;
 use glyphcraft_engine_hinting::cmd::hint_points;
 use glyphcraft_engine_hinting::cmd::hint_preview;
 use glyphcraft_engine_hinting::cmd::hint_ps;
+use glyphcraft_engine_hinting::cmd::hint_remove;
 use glyphcraft_engine_hinting::cmd::hint_tt;
 use glyphcraft_engine_hinting::cmd::hint_tt_defs;
 use glyphcraft_engine_hinting::cmd::hint_tt_dialogs;
@@ -542,6 +543,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     hint_describe::specs,
     hint_display::specs,
     hint_import::specs,
+    hint_remove::specs,
     hint_preview::specs,
     autohint::specs,
     autohint_tt::specs,
