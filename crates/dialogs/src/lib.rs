@@ -29,10 +29,12 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.2.12", || Box::new(glyphs::filters::list::List::default())),
     PartDef::new("23.2.13", || Box::new(glyphs::filters::smart::Smart::default())),
     PartDef::new("23.5.1", || Box::new(files::languages::Languages::default())),
+    PartDef::new("23.5.8", || Box::new(files::versions::Versions::default())),
     PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph)),
+    PartDef::new("23.5.11", || Box::new(files::metrics::Metrics::default())),
 ];
 
 /// The menu rows that belong to the dialogs.
 pub fn rows() -> impl Iterator<Item = RowDef> {
-    files::drawings::ROWS.into_iter().chain(shapes::filter::ROWS).chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS)
+    files::ROWS.into_iter().chain(shapes::filter::ROWS).chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS)
 }

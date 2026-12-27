@@ -32,6 +32,7 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     if spaced(ui, page) {
         return;
     }
+    let left = page.cx.tab().is_some_and(|tab| page.plan.reads_left(tab.caret().line, tab.caret().at));
     let mut typed = Vec::new();
     let mut missing = String::new();
     ui.input(|input| {
@@ -42,10 +43,10 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                     Key::Enter => Some(Typed::Line),
                     Key::Backspace => Some(Typed::Back),
                     Key::Delete => Some(Typed::Forward),
-                    Key::ArrowLeft if modifiers.alt => Some(Typed::Word(false)),
-                    Key::ArrowRight if modifiers.alt => Some(Typed::Word(true)),
-                    Key::ArrowLeft => Some(Typed::Step(-1)),
-                    Key::ArrowRight => Some(Typed::Step(1)),
+                    Key::ArrowLeft if modifiers.alt => Some(Typed::Word(left)),
+                    Key::ArrowRight if modifiers.alt => Some(Typed::Word(!left)),
+                    Key::ArrowLeft => Some(Typed::Step(if left { 1 } else { -1 })),
+                    Key::ArrowRight => Some(Typed::Step(if left { -1 } else { 1 })),
                     Key::ArrowUp => Some(Typed::Up(true)),
                     Key::ArrowDown => Some(Typed::Up(false)),
                     Key::Home => Some(Typed::End(false)),
@@ -113,14 +114,15 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
     let (Some((wider, held)), Some(tab)) = (pressed, page.cx.tab()) else { return false };
     let kerns = if mac { held.ctrl && held.alt && !held.command } else { held.alt && !held.ctrl };
     let (Caret { line, at }, by) = (tab.caret(), if held.shift { 10 } else { 1 });
-    let letter = |at: Option<usize>| at.and_then(|letter| tab.letter(Place { line, letter })).map(str::to_owned);
+    let letter = |at: Option<usize>| at.and_then(|letter| tab.shown_letter(Place { line, letter })).map(str::to_owned);
     let Some(master) = page.plan.rows.iter().find(|row| row.line == line).map(|row| row.master.clone()) else { return false };
     if kerns {
         if tab.mode == Mode::Spacing {
             page.cx.say("Kerning is off in the mode Spacing".to_owned());
         } else if let (Some(left), Some(right)) = (letter(at.checked_sub(1)), letter(Some(at))) {
             let command = if wider { "kerning.increaseLeft" } else { "kerning.decreaseLeft" };
-            page.cx.run(command, json!({ "left": left, "right": right, "master": master, "direction": "ltr", "amount": by }));
+            let direction = if page.plan.reads_left(line, at) { "rtl" } else { "ltr" };
+            page.cx.run(command, json!({ "left": left, "right": right, "master": master, "direction": direction, "amount": by }));
         }
         return true;
     }
