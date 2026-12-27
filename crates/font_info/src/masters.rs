@@ -17,7 +17,7 @@ use glyphcraft_widgets::{Answer, Asked};
 
 use crate::carry::Came;
 use crate::other_glyphs::{self, Offer};
-use crate::sheet::{Hand, Mark, Row, Sheet, as_number, side_by_side, warnings};
+use crate::sheet::{Hand, Mark, Row, Sheet, as_number, batch, row_step, side_by_side, warnings};
 
 /// The lines a letter stands on, by the name the font has for them, in the order the menu offers them.
 const LINES: &[(&str, &str)] = &[
@@ -537,17 +537,11 @@ fn set_seen(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f6
                 (master.id.clone(), Value::Array(entries.collect()))
             })
             .collect();
-        let step = session.one_step("Edit Font Info", |session| {
-            for (id, location) in &locations {
-                let row = json!({"kind": "param", "key": LOCATION});
-                let edit = if number.is_some() { json!({"kind": "value", "value": location}) } else { json!({"kind": "remove"}) };
-                if number.is_some() || stated {
-                    session.execute("font.info.editRow", &json!({"scope": "master", "targets": [id], "row": row, "edit": edit}))?;
-                }
-            }
-            Ok(())
-        });
-        step.map_err(|e| glyphcraft_kit::plain(&e))
+        let step = |(id, location): &(String, Value)| {
+            let edit = if number.is_some() { json!({"kind": "value", "value": location}) } else { json!({"kind": "remove"}) };
+            (number.is_some() || stated).then(|| row_step("master", &json!(id), LOCATION, edit))
+        };
+        batch(session, "Edit Font Info", locations.iter().filter_map(step).collect())
     });
 }
 
