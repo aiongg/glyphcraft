@@ -7,6 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use craft::keymap::Mods;
 use craft::ui::menu::Alternate;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Front, Value, json, plain};
 use glyphcraft_tools::Selection;
 
@@ -54,7 +55,7 @@ static ROWS: &[Commanded] = &[
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Chosen {
     overview: bool,
-    picked: BTreeSet<String>,
+    picked: Picked,
     letter: Option<String>,
     master: Option<String>,
     layer: Option<String>,
@@ -66,7 +67,7 @@ impl Chosen {
     fn of(cx: &Cx<'_>) -> Chosen {
         let own = |text: Option<&str>| text.map(str::to_owned);
         let tab = cx.tab();
-        let picked = if tab.is_none() { cx.stand.picked.clone() } else { cx.selected_letters() };
+        let picked = if tab.is_none() { cx.stand.picked.clone() } else { cx.selected_letters().into() };
         Chosen {
             overview: tab.is_none() || !picked.is_empty(),
             picked,

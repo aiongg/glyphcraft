@@ -10,12 +10,14 @@ use glyphcraft_tools::ShapeId;
 
 mod kept;
 mod past;
+mod picked;
 mod tab;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests;
 
 pub use kept::KeptDesk;
+pub use picked::Picked;
 pub use tab::{Camera, Caret, Direction, Drawing, Features, Inside, Line, Mode, Place, Shown, Tab, View};
 
 /// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
@@ -287,7 +289,7 @@ pub struct Stand {
     /// The id of the master the overview shows; the font's first while there is none.
     pub master: Option<String>,
     /// The glyphs selected in the overview.
-    pub picked: std::collections::BTreeSet<String>,
+    pub picked: Picked,
     /// Which glyphs the overview shows.
     pub overview: Overview,
     /// What a dialog is asking about before a command runs.
@@ -351,7 +353,9 @@ pub struct Question {
 impl Stand {
     /// Follows glyphs that were all renamed at once in what is selected.
     pub fn follow<'a>(&mut self, now: impl Fn(&str) -> Option<&'a str>) {
-        self.picked = std::mem::take(&mut self.picked).into_iter().map(|name| now(&name).map_or(name, str::to_owned)).collect();
+        if self.picked.iter().any(|name| now(name).is_some_and(|new| new != name)) {
+            self.picked = self.picked.iter().map(|name| now(name).map_or_else(|| name.clone(), str::to_owned)).collect();
+        }
     }
 }
 
