@@ -569,7 +569,15 @@ fn apply(s: &mut Session, v: &Value) -> Result<Value> {
     } else {
         let all = match p.opt_glyphs("glyphs", font)? {
             Some(g) => g,
-            None => font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect(),
+            None => {
+                // Every glyph that has one of the layers asked for.
+                let layers = match p.get("layers") {
+                    Some(_) => p.strings("layers")?,
+                    None => Vec::new(),
+                };
+                let there = |g: &glyphcraft_model::Glyph| layers.is_empty() || g.layers.iter().any(|l| layers.contains(&l.id.as_str()));
+                font.glyphs.as_arcs().iter().filter(|g| there(g)).map(|g| g.name.clone()).collect()
+            }
         };
         let (kept, out): (Vec<String>, Vec<String>) = all.into_iter().partition(|g| fs.includes(g));
         left_out = out;

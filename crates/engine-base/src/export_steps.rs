@@ -1153,13 +1153,13 @@ fn filter_color_layers(mut font: Font, master: &str, mut colors: Vec<ColorShapes
         let step = std::slice::from_ref(step);
         if step.iter().any(FilterStep::moves_whole) {
             let whole = parts.iter().map(|(name, at)| (name.as_str(), at.as_slice())).collect::<Vec<_>>();
-            filter_color_parts(&font, master, &mut colors, &whole, step)?;
+            filter_color_parts(&font, master, &mut colors, &whole, step, warnings)?;
             continue;
         }
         let passes = parts.values().map(Vec::len).max().unwrap_or(0);
         for k in 0..passes.min(MAX_COLOR_PASSES) {
             let one = parts.iter().filter_map(|(name, at)| Some((name.as_str(), at.get(k..k.checked_add(1)?)?))).collect::<Vec<_>>();
-            filter_color_parts(&font, master, &mut colors, &one, step)?;
+            filter_color_parts(&font, master, &mut colors, &one, step, warnings)?;
         }
     }
     for color in colors {
@@ -1180,6 +1180,7 @@ fn filter_color_parts(
     colors: &mut [ColorShapes],
     drawings: &[(&str, &[(usize, usize)])],
     steps: &[FilterStep],
+    warnings: &mut Vec<String>,
 ) -> Result<()> {
     crate::work::check()?;
     let Some(template) = font.masters.iter().find(|m| m.id == master).cloned() else { return Ok(()) };
@@ -1199,8 +1200,15 @@ fn filter_color_parts(
         copy.anchors.retain(|a| a.name != glyphcraft_model::ORIGIN_ANCHOR);
         g.layers.push(copy);
     }
-    // What the filters can't do has been said of the glyphs' normal drawings.
-    let filtered = run_filters(work, &tmp, steps, None, &mut Vec::new())?;
+    let mut notes = Vec::new();
+    let filtered = run_filters(work, &tmp, steps, None, &mut notes)?;
+    // What a filter can't do to some letters has been said of their normal drawings, not that it didn't run at all.
+    for note in notes.into_iter().filter(|note| note.contains(" was not used: ")) {
+        let note = format!("color layers: {note}");
+        if !warnings.contains(&note) {
+            warnings.push(note);
+        }
+    }
     for &(name, at) in drawings {
         let Some(new) = filtered.glyph(name).and_then(|g| g.layer(&tmp)) else { continue };
         let mut shapes = new.shapes.iter().cloned();

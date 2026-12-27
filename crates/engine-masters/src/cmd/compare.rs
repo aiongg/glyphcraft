@@ -1188,7 +1188,7 @@ fn font_values(font: &Font, master: &str) -> Result<FontValues> {
         ("hheaLineGap", "hhea line gap", m.hhea_line_gap),
         ("underlinePosition", "Underline position", m.underline_position),
         ("underlineThickness", "Underline thickness", m.underline_thickness),
-        ("italicAngle", "Italic angle", info.italic_angle),
+        ("italicAngle", "Italic angle", info.italic_angle + 0.0),
     ] {
         add(key, label, json!(value));
     }
