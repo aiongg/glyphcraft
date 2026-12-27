@@ -14,3 +14,4 @@ workspace = true
 glyphcraft-kit.workspace = true
 glyphcraft-widgets.workspace = true
 egui.workspace = true
+kurbo.workspace = true

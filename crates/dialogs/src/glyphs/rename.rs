@@ -191,9 +191,10 @@ impl Part for Rename {
         let color = if self.preview.wrong > 0 { look.warn } else { look.quiet };
         ui.label(egui::RichText::new(self.count()).size(size::SMALL).color(color));
         let drawn = cx.doc().zip(cx.master());
-        form::listing(ui).show_rows(ui, ROW, self.preview.rows.len(), |ui, shown| {
+        let (list, height) = form::listing(ui, ROW, self.preview.rows.len());
+        list.show_rows(ui, height, self.preview.rows.len(), |ui, shown| {
             for row in self.preview.rows.get(shown).unwrap_or_default() {
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
                 let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
                 if let Some((doc, master)) = drawn {
                     picture(ui, place, cx.letters, doc, &row.old, master, row.character);
