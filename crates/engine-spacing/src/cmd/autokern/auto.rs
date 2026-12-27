@@ -3,9 +3,12 @@
 //! # The value
 //! The white is [`optical::gap`]: ink seen under [`SLOPE`], each row held to `depth` (one x-height by default), the
 //! harmonic mean from the baseline to the cap height. The value goes [`STRENGTH`] of the way from the pair's white to its
-//! target, half as far when it loosens ([`LOOSEN`]): designers take out part of a hole and leave most tight pairs alone.
-//! It stops, but for the rounding, where two glyphs come as close as [`CLOSEST`] of what n n have between them. With `touching` the white is the
-//! closest approach of the two instead, and the value goes [`TOUCHING_STRENGTH`] of the way.
+//! target: designers take out part of a hole. It stops, but for the rounding, where two glyphs come as close as [`CLOSEST`]
+//! of what n n have between them. Most tight pairs they leave alone, so a pair gets looser only where the ink of the two
+//! would touch, half as far as it would get tighter ([`LOOSEN`]) and no further than to be clear of each other.
+//!
+//! With `touching` the white is the closest approach of the two instead, and the value goes [`TOUCHING_STRENGTH`] of the
+//! way. With it, and with a target of the call's own, a value may loosen any pair.
 //!
 //! The target is the mean of the two glyphs' references: the white of H H for a capital or figure, of n n for the rest, of
 //! the like letters in other scripts ([`REFERENCES`]). A punctuation mark or symbol takes the reference of its neighbour,
@@ -124,8 +127,9 @@ struct Whites {
 struct Judged {
     gap: f64,
     target: f64,
-    /// The closest approach.
+    /// The closest approach, under [`CLOSEST_SLOPE`] and under [`SLOPE`].
     near: f64,
+    clear: f64,
 }
 
 /// One master, measured as its pairs ask for it.
@@ -239,11 +243,12 @@ impl<'a> Measure<'a> {
             .find(measurable)
     }
 
-    /// Judges `left` and `right`, in visual order. `None` for the target without a reference glyph.
-    fn judge(&self, (left, a): (&str, &Kind), (right, b): (&str, &Kind)) -> std::result::Result<(f64, Option<f64>, f64), String> {
+    /// Judges `left` and `right`, in visual order, by the target `separation` or by that of the reference glyphs.
+    fn judge(&self, (left, a): (&str, &Kind), (right, b): (&str, &Kind), separation: Option<f64>) -> std::result::Result<Judged, String> {
         let gap = self.gap(left, right)?;
         let (wl, wr) = (self.whites(left)?, self.whites(right)?);
         let near = optical::closest(&wl.near_right, &wr.near_left).unwrap_or(gap);
+        let clear = optical::closest(&wl.right, &wr.left).unwrap_or(gap);
         // A mark goes with the letter beside it.
         let (ka, kb) = match (a.class, b.class) {
             (Class::Mark, Class::Mark) => (a, b),
@@ -263,7 +268,8 @@ impl<'a> Measure<'a> {
             }
             Some(target)
         };
-        Ok((gap, target(), near))
+        let target = separation.or_else(target).ok_or("there is no letter to compare with")?;
+        Ok(Judged { gap, target, near, clear })
     }
 
     /// The closest approach of the lowercase reference pair of a script.
@@ -272,11 +278,13 @@ impl<'a> Measure<'a> {
         optical::closest(&w.near_right, &w.near_left)
     }
 
-    fn value(&self, judged: &Judged, script: usize) -> f64 {
+    /// The value for a pair. With `loosens` it may move any two glyphs apart, else only two that touch.
+    fn value(&self, judged: &Judged, script: usize, loosens: bool) -> f64 {
         let strength = if self.touching { TOUCHING_STRENGTH } else { STRENGTH };
         let value = strength * (judged.target - judged.gap);
         if value > 0.0 {
-            return value * LOOSEN;
+            let value = value * LOOSEN;
+            return if loosens { value } else { value.min(-judged.clear).max(0.0) };
         }
         let limit = self.least_near(script).map_or(f64::NEG_INFINITY, |n| CLOSEST * n - judged.near);
         value.max(limit.min(0.0))
@@ -499,21 +507,15 @@ pub fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
                 skipped.push(pair_skip(first, second, id, reason));
                 continue;
             }
-            let judged = match measure.judge((left, &a), (right, &b)) {
-                Ok((gap, target, near)) => match separation.or(target) {
-                    Some(target) => Judged { gap, target, near },
-                    None => {
-                        skipped.push(pair_skip(first, second, id, "there is no letter to compare with"));
-                        continue;
-                    }
-                },
+            let judged = match measure.judge((left, &a), (right, &b), separation) {
+                Ok(judged) => judged,
                 Err(reason) => {
                     skipped.push(pair_skip(first, second, id, reason));
                     continue;
                 }
             };
             let script = if a.class == Class::Mark { b.script } else { a.script };
-            let value = round_to(measure.value(&judged, script), unit);
+            let value = round_to(measure.value(&judged, script, touching || separation.is_some()), unit);
             if !(value.is_finite() && value.abs() <= MAX_KERN_VALUE) {
                 skipped.push(pair_skip(first, second, id, format!("the value would be {value}, beyond ±{MAX_KERN_VALUE}")));
                 continue;
