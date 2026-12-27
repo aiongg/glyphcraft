@@ -794,7 +794,8 @@ pub fn condense_extend_within(
     }
     let tail = points.last().map_or(0.0, |p| p.1) + (xmax - at) * o.counter_scale;
     points.push((xmax, tail));
-    let new_width = tail + rsb * o.sidebearing_scale + o.sidebearing_add;
+    // The advance lies on the grid, as the nodes do.
+    let new_width = round_to_grid(Point::new(tail + rsb * o.sidebearing_scale + o.sidebearing_add, 0.0), o.grid).x;
     let map = PositionMap::Columns { points, slope: o.counter_scale, slant };
     let out = map_points(contours, o.grid, |p| map.apply(p));
     Ok(Reshaped { contours: out, width_change: new_width - o.width, rebuilt: false, map, share: 1.0 })
@@ -1098,6 +1099,9 @@ mod tests {
         let b = outline(&out.contours).bounding_box();
         assert_eq!((b.x0, b.x1), (10.0, 10.0 + 80.0 + 352.0 + 80.0));
         assert!((out.width_change - (10.0 + 512.0 + 110.0 - 700.0)).abs() < 1e-9);
+
+        let odd = condense_extend(&h(), &CondenseExtend { counter_scale: 0.777, ..o.clone() }).unwrap();
+        assert_eq!((o.width + odd.width_change).fract(), 0.0);
 
         // Slanted by 10 degrees, then condensed: the stems still keep their widths.
         let slant = 10f64.to_radians().tan();
