@@ -470,3 +470,28 @@ fn linked_metrics_follow_by_themselves() {
     run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["n"], "value": 33}));
     assert_eq!(left(&mut s, "o", "m01"), 40.0);
 }
+
+/// A new drawing keeps the width of a new glyph and is listed until a side is set, moved or linked, in the master where that
+/// happened, also when the width is the old one again; the font keeps this in its file.
+#[test]
+fn a_letter_is_unspaced_until_somebody_sets_a_side() {
+    let mut s = Session::with_document();
+    let unspaced = |s: &mut Session| run(s, "spacing.listUnspaced", json!({}))["glyphs"].clone();
+    for name in ["A", "B", "C", "D", "E"] {
+        run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 20, "y": 0, "width": 400, "height": 700}));
+    }
+    assert_eq!(unspaced(&mut s), json!(["A", "B", "C", "D", "E"]));
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 60, "y": 0, "width": 500, "height": 90}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["B"], "value": 60}));
+    run(&mut s, "spacing.shiftOutlineRight", json!({"glyphs": ["C"], "amount": 5}));
+    run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["D"], "value": 50}));
+    run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["D"], "value": 180}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["E"], "value": "=B"}));
+    assert_eq!(unspaced(&mut s), json!(["A"]), "more drawing sets no side");
+
+    let mut back = Session::new();
+    back.add_document(glyphcraft_io_glyphs::read(&glyphcraft_io_glyphs::write(s.font().unwrap()).unwrap()).unwrap(), None).unwrap();
+    assert_eq!(unspaced(&mut back), json!(["A"]));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(unspaced(&mut s), json!(["A", "E"]));
+}

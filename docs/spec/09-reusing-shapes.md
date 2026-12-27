@@ -151,6 +151,14 @@ the real switch; the name only sets its default.
 - Info box fields (panel `infoBox.component`, 03b): base glyph name, X, Y, horizontal scale %,
   vertical scale %, slant to the right, counter-clockwise rotation, arrow button; plus an anchor
   menu and a Smart badge under the conditions in `components.infoBoxExtraControls`.
+- Scale Strokes (ours; `scaleStrokes` of `component.setTransform`, 0 to 100 %, reported by
+  `component.describe`): how much of a component's scale the strokes in its base glyph take. At 0, the
+  start, they keep their thickness under any scale or slant; at 100 their outline is scaled with the
+  component; between, the pen interpolates. Turning and mirroring change no thickness. The canvas, static
+  and variable exports, Decompose and Flatten agree. An export writes a component whose strokes are not
+  simply scaled as paths. Decomposed, a stroke stays a stroke where a width and a height can say how thick
+  it is, else it becomes its outline. The value is kept in the component's user data
+  (`com.glyphcraft.scaleStrokes`), so every source format saves it.
 - Move by mouse or arrow keys (`component.move`): 1 unit, Shift 10, Cmd 100
   (`components.arrowKeyIncrements`).
 - Auto-aligned components do not move, except the blue single-number case, which moves vertically
@@ -553,6 +561,7 @@ From the 3.0.3 release-notes screenshot (W5), a still image:
 | ↕ vertical scale | `capComponent.setScale` | applies with Fit on or off (W3) |
 | four alignment buttons | `capComponent.setAlignment` | left arrow, double arrow (centre), right arrow, x |
 | fit checkbox | `capComponent.setFit` | sizes the cap to the stroke it sits on |
+| place along the stem (ours) | `capComponent.setPlace` | font units out of the stem, negative into it (§ 8.4) |
 
 With several caps selected, a field whose values differ shows `Multi`.
 
@@ -580,6 +589,13 @@ cap test font (`docs/plans/M13.md` § 8) settles them:
 - The cap glyph's first path is placed with its reference point (`node1`, else `origin`, else
   the layer origin) on the first host node and the `node1` to `node2` line along the stem end; it
   is scaled in its own frame, then turned by the alignment.
+- Place along the stem (ours; `capComponent.setPlace`, reported by `corner.describe`): before the
+  fitting each of the two nodes moves by that many units along its own side of the stem, out of it or,
+  negative, into it. Out goes straight on from the end of the side; in follows it, curves too. Fit takes
+  the width there. An end without a side (an open path) goes along with the other; a lone segment
+  moves square to itself, to its right. A place past the other end of a side is refused, so the cap
+  is left out and reported. The stored nodes do not move, no node is added, and the length is scaled
+  with the units per em. No source shows such a setting in the reference app.
 - That path replaces the straight segment between the two nodes. The side before the first node
   is cut at its point nearest the cap's start node and ends there; the side after the second node
   starts at the cap's end node, cut the same way. Inserted nodes are rounded to whole units.
@@ -623,11 +639,15 @@ format. `horizontal` is not written for these hints (W1).
 | `origin` | first of the two nodes, in path order; the second is the next node (W4) | on-curve node ending the host segment (W4, forum 19101) | on-curve node ending the host segment (forum 21893) |
 | `options` | alignment: left 0, right 1, centre 2, none 4; plus 8 for Fit (W2, W3) | not described | not described |
 | `scale` | horizontal and vertical factors, default (1, 1) (W1, W3) | not described | not described |
+| `settings` (ours) | `com.glyphcraft.capPlace`: the place along the stem in units, left out when 0 | – | `com.glyphcraft.brushCopies`: how many copies, left out when it is stretched |
+
+`settings` is a dictionary that TrueType hints have in every version of the format. A UFO keeps it in
+`com.glyphcraft.layer`, since glyphsLib's hint form has no key for it.
 
 glyphsLib's table of numeric hint types stops at `Cap` = 17; the two later values come from W2.
 No source shows `options` or `scale` on a segment or brush hint; the guesses of
 `segmentComponent.add` and `brush.add` record that GlyphCraft writes only `type`, `name` and
-`origin` for them.
+`origin` for them, and `settings` for a brush that repeats.
 
 ### 8.6 Written sources for § 7 to § 10
 
@@ -692,7 +712,8 @@ Forum threads cited: 7812, 10109, 11603, 15594, 16992, 17009, 18125, 19101, 2011
   Shift-click; Delete; copy and paste onto other segments. Cmd-A pressed repeatedly reaches all
   brushes (forum 21893).
 - `brush.decompose` (Decompose Brush) gives the brushed outline (forum 20115).
-- Info box (`infoBox.brush`): name (`brush.setGlyph`), arrow (`brush.editGlyph`).
+- Info box (`infoBox.brush`): name (`brush.setGlyph`), arrow (`brush.editGlyph`); ours: stretch or
+  repeat (`brush.setRepeat`).
 
 ### 10.1 How GlyphCraft bends segment components and brushes
 
@@ -711,13 +732,20 @@ and brush test fonts (`docs/plans/M13.md` § 8) settles them:
   directions.
 - A brush's closed path is added to the layer beside the host path, which stays. Outline before
   `start` and after `end` moves rigidly with the host's direction at that end.
+- A brush can repeat (ours; `brush.setRepeat`, reported by `corner.describe`): the host's length is
+  divided into as many equal parts as there are copies, and the closed path is drawn along each part
+  in this way, so all copies are whole and meet. Every copy is a path of its own. The number, 1 to
+  1,000, is stored on each layer and does not follow the path: masters whose hosts differ in length
+  need as many paths each to interpolate. Counted by the command, it is the host's length over the
+  distance of the anchors, rounded, on the first master that has a brush there. No source shows a
+  brush that repeats in the reference app.
 - Outline resolution fits caps, then segment components, then brushes, then corners.
 - Limits: a glyph whose start and end lie on one point, a host segment of zero length, a glyph
   path of more than 500,000 nodes and more than 50,000,000 node moves per layer are refused with a
   message; a brush draws the glyph's first closed path and ignores further shapes. The arc length is
   sampled at most 4,096 times per host segment, 64 times per curve piece.
 - Hints store `type`, `name` and `origin` (the on-curve node that ends the host segment, in file
-  order).
+  order), and a brush that repeats its number of copies (§ 8.5).
 
 ## 11. Pixel tool and pixel fonts
 

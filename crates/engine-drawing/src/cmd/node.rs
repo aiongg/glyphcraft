@@ -327,7 +327,7 @@ fn remove_at<T>(v: &mut Vec<T>, indices: &BTreeSet<usize>) {
     });
 }
 
-fn is_open_end(path: &Path, n: usize) -> bool {
+pub(super) fn is_open_end(path: &Path, n: usize) -> bool {
     !path.closed && (n == 0 || n + 1 == path.nodes.len()) && ops::on(path, n)
 }
 

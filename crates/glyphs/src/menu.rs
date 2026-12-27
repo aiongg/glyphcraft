@@ -164,6 +164,17 @@ impl Glyphs {
                         review::to_review(cx, glyphs.to_vec());
                     }
                 }
+                "autohint" => {
+                    if menu_row(ui, row.label, any) {
+                        cx.run("hint.ps.autohintGlyph", json!({ "glyphs": glyphs, "layer": cx.layer() }));
+                    }
+                }
+                "remove-hints" => {
+                    let layers = if ui.input(|input| input.modifiers.alt) { json!("all") } else { json!([cx.layer()]) };
+                    if menu_row(ui, row.label, any) {
+                        cx.run("hint.ps.clearGlyphHints", json!({ "glyphs": glyphs, "layers": layers }));
+                    }
+                }
                 "export" => {
                     let on = together(cx, glyphs, |glyph| glyph.export);
                     if menu_check(ui, row.label, on) {
@@ -183,22 +194,6 @@ impl Glyphs {
                         add_form(cx, glyphs.to_vec(), form);
                     }
                 }),
-                "autohint" => {
-                    if menu_row(ui, row.label, any) {
-                        cx.run("hint.ps.autohintGlyph", json!({ "glyphs": glyphs, "layer": cx.master() }));
-                    }
-                }
-                "remove-hints" => {
-                    let every = ui.input(|input| input.modifiers.alt);
-                    let label = if every { format!("{} in All Masters", row.label) } else { row.label.to_owned() };
-                    if menu_row(ui, &label, any) {
-                        let masters: Vec<&str> = match cx.font().filter(|_| every) {
-                            Some(font) => font.masters.iter().map(|master| master.id.as_str()).collect(),
-                            None => cx.master().into_iter().collect(),
-                        };
-                        cx.run("hint.ps.clearGlyphHints", json!({ "glyphs": glyphs, "layers": masters }));
-                    }
-                }
                 _ => {
                     menu_row(ui, row.label, false);
                 }

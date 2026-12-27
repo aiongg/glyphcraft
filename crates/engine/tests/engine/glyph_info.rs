@@ -403,11 +403,11 @@ fn codes(s: &Session) -> Vec<String> {
 }
 
 #[test]
-fn glyph_renames_follow_into_hand_written_feature_code_when_asked() {
+fn glyph_renames_follow_into_hand_written_feature_code_unless_told_not_to() {
     let mut s = with_code("sub @a by b;");
     let written = codes(&s);
     let before = Arc::clone(&s.doc().unwrap().font);
-    let mut ask = json!({"glyph": "a", "newName": "a.alt", "updateFeatureCode": true, "dryRun": true});
+    let mut ask = json!({"glyph": "a", "newName": "a.alt", "dryRun": true});
     let dry = run(&mut s, "glyph.rename", ask.clone());
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
     ask["dryRun"] = json!(false);
@@ -419,13 +419,12 @@ fn glyph_renames_follow_into_hand_written_feature_code_when_asked() {
     run(&mut s, "edit.undo", json!({}));
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "the glyph and the code are one undo step");
 
-    // Without the option no code changes.
-    run(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.alt"}));
+    run(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.alt", "updateFeatureCode": false}));
     assert_eq!(codes(&s), written);
 
     // Find and Replace, and a name list that swaps two names without touching other references.
     let mut s = with_code("sub a by b;");
-    let swap = json!({"glyphs": ["a", "b"], "find": "^(a|b)$", "replace": "\\1.x", "regex": true, "updateFeatureCode": true});
+    let swap = json!({"glyphs": ["a", "b"], "find": "^(a|b)$", "replace": "\\1.x", "regex": true});
     run(&mut s, "edit.findAndReplace", swap);
     assert_eq!(codes(&s)[3], "sub a.x by b.x;");
     let mut s = with_code("sub a by b;");
@@ -439,15 +438,15 @@ fn update_glyph_info_follows_into_feature_code_and_an_oversize_entry_refuses_a_r
     let mut s = with_code("sub uni0416 by b;");
     run(&mut s, "glyph.newGlyph", json!({"name": "zz"}));
     run(&mut s, "glyph.rename", json!({"glyph": "zz", "newName": "uni0416", "updateInfo": false}));
-    let r = run(&mut s, "glyph.updateGlyphInfo", json!({"glyphs": ["uni0416"], "updateFeatureCode": true}));
+    let r = run(&mut s, "glyph.updateGlyphInfo", json!({"glyphs": ["uni0416"]}));
     let nice = r["renamed"][0]["to"].as_str().unwrap().to_string();
     assert_eq!(codes(&s)[3], format!("sub {nice} by b;"));
 
     // A file may hold an entry larger than the commands write.
     let mut s = with_code(&format!("sub a by b;{}", " ".repeat(4 << 20)));
-    let e = refused(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.alt", "updateFeatureCode": true}));
+    let e = refused(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.alt"}));
     assert!(e.contains("feature `ss01`"), "{e}");
-    run(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.alt"}));
+    run(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.alt", "updateFeatureCode": false}));
 }
 
 #[test]

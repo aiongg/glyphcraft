@@ -18,7 +18,7 @@ use glyphcraft_model::{Font, Kerning, MasterKerning};
 use glyphcraft_spacing::kerning::group_edits::{self, Join, Regrouping};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_REGROUPED_PAIRS, Position, Side, SideGroups, facing, group_exists, members};
 use glyphcraft_spacing::metrics_source;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::autokern::group_slot;
 use super::kern_carry::side_groups;
@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delete Kerning Group",
             [],
             None,
-            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), group: name, keepKerning?: bool (default true), apply?: bool (default true; false changes nothing and gives the same answer)} take every glyph out of the group and delete the group, in every master and direction. With keepKerning each pair of the group becomes pairs of its glyphs, so that every two glyphs keep their kerning; without it the pairs of the group are deleted. Pairs that a glyph has by itself stay in both. A group that only pairs name can be deleted too → {side, group, glyphs: [names that were in it], masters: [{master, direction, pairs: number that named the group, written: number of glyph pairs in their place, exceptions: number of pairs its glyphs have by themselves}] (masters with one of these)}",
+            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), group: name, keepKerning?: bool (default true), apply?: bool (default true; false changes nothing and gives the same answer)} take every glyph out of the group and delete the group, in every master and direction. With keepKerning each pair of the group becomes pairs of its glyphs, so that every two glyphs keep their kerning; without it the pairs of the group are deleted. Pairs that a glyph has by itself stay in both. A group that only pairs name can be deleted too → {side, group, glyphs: [names that were in it], masters: [{master, direction, pairs: number that named the group, written: number of glyph pairs in their place, exceptions: number of pairs its glyphs have by themselves}] (masters with one of these), stillUsed?: [{name: \"@MMK_L_A\", place}] (where feature code names the group, which then has no glyphs)}",
             has_doc,
             delete_group
         ),
@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Join Kerning Groups",
             [],
             None,
-            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), into: name of the group that stays, from: name of the group that goes, values?: \"into\"|\"from\" (default into: whose value counts where the two groups differ), partners?: [{partner: \"A\"|\"@group\", values: \"into\"|\"from\", direction?: \"ltr\"|\"rtl\"|\"vertical\" (default: every direction)}] (the same for single partners, in every master), keepOthers?: bool (default true: the glyphs whose group's value does not count keep it as exceptions; false: they take the value that counts), apply?: bool (default true; false changes nothing and gives the same answer)} put the glyphs of both groups in one, with the pairs of both, in every master and direction. No pair counts as 0. Pairs that a glyph has by itself stay → {side, into, from, glyphs: [names that moved], differences: [{partner: \"A\"|\"@group\", direction, masters: [{master, into: value, from: value, value: the one that counts}]}] (partners whose value differs in some master; a master where neither group has a pair with the partner is left out), exceptions: [{master, direction, count: pairs added for single glyphs}]}",
+            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), into: name of the group that stays, from: name of the group that goes, values?: \"into\"|\"from\" (default into: whose value counts where the two groups differ), partners?: [{partner: \"A\"|\"@group\", values: \"into\"|\"from\", direction?: \"ltr\"|\"rtl\"|\"vertical\" (default: every direction)}] (the same for single partners, in every master), keepOthers?: bool (default true: the glyphs whose group's value does not count keep it as exceptions; false: they take the value that counts), apply?: bool (default true; false changes nothing and gives the same answer)} put the glyphs of both groups in one, with the pairs of both, in every master and direction. No pair counts as 0. Pairs that a glyph has by itself stay → {side, into, from, glyphs: [names that moved], differences: [{partner: \"A\"|\"@group\", direction, masters: [{master, into: value, from: value, value: the one that counts}]}] (partners whose value differs in some master; a master where neither group has a pair with the partner is left out), exceptions: [{master, direction, count: pairs added for single glyphs}], updated?, stillUsed? (feature code that names the group that goes: it names the other one then, as after kerning.renameGroup)}",
             has_doc,
             join_groups
         ),
@@ -131,7 +131,14 @@ fn delete_group(s: &mut Session, v: &Value) -> Result<Value> {
             }
             Ok(d.kerning)
         })?;
-        Ok(json!({"side": side.name(), "group": group, "glyphs": glyphs, "masters": masters}))
+        let uses = rename_code::kerning_groups(p.command(), font, &before, side, None)?;
+        let mut out = Map::new();
+        out.insert("side".into(), json!(side.name()));
+        out.insert("group".into(), json!(group));
+        out.insert("glyphs".into(), json!(glyphs));
+        out.insert("masters".into(), json!(masters));
+        rename_code::tell(&mut out, &uses);
+        Ok(Value::Object(out))
     })
 }
 
@@ -195,58 +202,89 @@ fn join_groups(s: &mut Session, v: &Value) -> Result<Value> {
         if into == from {
             return Err(p.bad("`into` and `from` are the same group"));
         }
-        let before = font.clone();
-        let glyphs: Vec<String> = members(font, side, from).into_iter().map(str::to_string).collect();
-        // A UFO's masters keep their own lists of the groups, which may hold other glyphs.
-        match side {
-            GroupSide::Right => glyphcraft_io_ufo::ufo::rename_kept_group(font, true, from, into),
-            GroupSide::Left => glyphcraft_io_ufo::ufo::rename_kept_group(font, false, from, into),
-            GroupSide::Top | GroupSide::Bottom => {}
-        }
-        put(font, side, &glyphs, Some(into))?;
-        let mut rows: Vec<PartnerRow> = Vec::new();
-        let mut at: HashMap<(Direction, Side), usize> = HashMap::new();
-        let mut exceptions: Vec<(Direction, String, usize)> = Vec::new();
-        let touched = Touched { named: &|group, _| group == into, settled: &|_, _, _| false };
-        let between = each_table(p.command(), font, &before, side, Some(touched), |direction, entry, regrouping, shown| {
-            let takes_from = |partner: &Side| choices.get(&(direction, partner.clone())).copied().unwrap_or(from_by_default);
-            let join = Join { into, from, takes_from: &takes_from, keep_others };
-            let joined = group_edits::joined(entry, regrouping, &join).map_err(too_many(p.command()))?;
-            if shown {
-                for value in joined.values {
-                    let i = *at.entry((direction, value.partner.clone())).or_insert_with(|| {
-                        rows.push(PartnerRow { direction, partner: value.partner.clone(), differs: false, masters: Vec::new() });
-                        rows.len() - 1
-                    });
-                    if let Some(row) = rows.get_mut(i) {
-                        row.differs |= value.into != value.from;
-                        row.masters.push(json!({"master": entry.master, "into": value.into, "from": value.from, "value": value.value}));
-                    }
-                }
-                exceptions.push((direction, entry.master.clone(), joined.exceptions));
-            }
-            Ok(joined.kerning)
-        })?;
-        let exceptions: Vec<Value> = exceptions
-            .into_iter()
-            .map(|(direction, master, count)| {
-                let count = count + between.get(&(direction, master.clone())).copied().unwrap_or(0);
-                (direction, master, count)
-            })
-            .filter(|(.., count)| *count > 0)
-            .map(|(direction, master, count)| json!({"master": master, "direction": direction.name(), "count": count}))
-            .collect();
-        let paired: HashSet<&Side> = rows.iter().map(|r| &r.partner).collect();
-        if let Some((_, partner)) = choices.keys().find(|(_, partner)| !paired.contains(partner)) {
-            return Err(p.bad(format!("`partners`: the two groups have no pair with `{}`", partner.command())));
-        }
-        let differences: Vec<Value> = rows
-            .iter()
-            .filter(|r| r.differs)
-            .map(|r| json!({"partner": r.partner.command(), "direction": r.direction.name(), "masters": r.masters}))
-            .collect();
-        Ok(json!({
-            "side": side.name(), "into": into, "from": from, "glyphs": glyphs, "differences": differences, "exceptions": exceptions,
-        }))
+        join(&p, font, side, into, from, &Values { from_by_default, choices, keep_others })
     })
+}
+
+/// Whose value counts where two groups that are joined differ.
+#[derive(Default)]
+pub(super) struct Values {
+    /// That of the group that goes, unless `choices` says otherwise.
+    from_by_default: bool,
+    choices: HashMap<(Direction, Side), bool>,
+    /// The glyphs whose group's value does not count keep it as exceptions.
+    keep_others: bool,
+}
+
+impl Values {
+    /// Those of the group that stays count, and the other glyphs keep theirs.
+    pub(super) fn of_the_one_that_stays() -> Values {
+        Values { keep_others: true, ..Values::default() }
+    }
+}
+
+/// Puts the glyphs of the group `from` in the group `into`, with the pairs of both.
+pub(super) fn join(p: &Params, font: &mut Font, side: GroupSide, into: &str, from: &str, values: &Values) -> Result<Value> {
+    let Values { from_by_default, choices, keep_others } = values;
+    let (from_by_default, keep_others) = (*from_by_default, *keep_others);
+    let before = font.clone();
+    let glyphs: Vec<String> = members(font, side, from).into_iter().map(str::to_string).collect();
+    // A UFO's masters keep their own lists of the groups, which may hold other glyphs.
+    match side {
+        GroupSide::Right => glyphcraft_io_ufo::ufo::rename_kept_group(font, true, from, into),
+        GroupSide::Left => glyphcraft_io_ufo::ufo::rename_kept_group(font, false, from, into),
+        GroupSide::Top | GroupSide::Bottom => {}
+    }
+    put(font, side, &glyphs, Some(into))?;
+    let mut rows: Vec<PartnerRow> = Vec::new();
+    let mut at: HashMap<(Direction, Side), usize> = HashMap::new();
+    let mut exceptions: Vec<(Direction, String, usize)> = Vec::new();
+    let touched = Touched { named: &|group, _| group == into, settled: &|_, _, _| false };
+    let between = each_table(p.command(), font, &before, side, Some(touched), |direction, entry, regrouping, shown| {
+        let takes_from = |partner: &Side| choices.get(&(direction, partner.clone())).copied().unwrap_or(from_by_default);
+        let join = Join { into, from, takes_from: &takes_from, keep_others };
+        let joined = group_edits::joined(entry, regrouping, &join).map_err(too_many(p.command()))?;
+        if shown {
+            for value in joined.values {
+                let i = *at.entry((direction, value.partner.clone())).or_insert_with(|| {
+                    rows.push(PartnerRow { direction, partner: value.partner.clone(), differs: false, masters: Vec::new() });
+                    rows.len() - 1
+                });
+                if let Some(row) = rows.get_mut(i) {
+                    row.differs |= value.into != value.from;
+                    row.masters.push(json!({"master": entry.master, "into": value.into, "from": value.from, "value": value.value}));
+                }
+            }
+            exceptions.push((direction, entry.master.clone(), joined.exceptions));
+        }
+        Ok(joined.kerning)
+    })?;
+    let exceptions: Vec<Value> = exceptions
+        .into_iter()
+        .map(|(direction, master, count)| {
+            let count = count + between.get(&(direction, master.clone())).copied().unwrap_or(0);
+            (direction, master, count)
+        })
+        .filter(|(.., count)| *count > 0)
+        .map(|(direction, master, count)| json!({"master": master, "direction": direction.name(), "count": count}))
+        .collect();
+    let paired: HashSet<&Side> = rows.iter().map(|r| &r.partner).collect();
+    if let Some((_, partner)) = choices.keys().find(|(_, partner)| !paired.contains(partner)) {
+        return Err(p.bad(format!("`partners`: the two groups have no pair with `{}`", partner.command())));
+    }
+    let differences: Vec<Value> = rows
+        .iter()
+        .filter(|r| r.differs)
+        .map(|r| json!({"partner": r.partner.command(), "direction": r.direction.name(), "masters": r.masters}))
+        .collect();
+    let uses = rename_code::kerning_groups(p.command(), font, &before, side, Some((from, into)))?;
+    let mut out = Map::new();
+    out.insert("side".into(), json!(side.name()));
+    out.insert("into".into(), json!(into));
+    out.insert("from".into(), json!(from));
+    out.insert("glyphs".into(), json!(glyphs));
+    out.insert("differences".into(), json!(differences));
+    out.insert("exceptions".into(), json!(exceptions));
+    rename_code::tell(&mut out, &uses);
+    Ok(Value::Object(out))
 }

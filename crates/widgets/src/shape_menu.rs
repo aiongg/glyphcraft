@@ -232,7 +232,7 @@ fn everywhere(font: &Font, right: &Right, line: Line) -> Line {
     let Some(glyph) = font.glyph(&right.glyph).filter(|_| !named.is_empty()) else { return line };
     let Some(own) = glyph.layers.iter().find(|layer| layer.id == right.layer) else { return line };
     let part = |layer: &Layer, at: usize| match layer.shapes.get(at) {
-        Some(Shape::Component(component)) => Some((component.glyph.to_string(), component.info.attrs.locked)),
+        Some(Shape::Component(component)) => Some((component.glyph.to_string(), component.info.locked)),
         _ => None,
     };
     let name = |layer: &Layer, at: usize| part(layer, at).map(|part| part.0);
@@ -305,13 +305,13 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         "cut" | "copy" if right.number == "21.2.1" && !two(right) => None,
         // The clipboard holds no note.
         "cut" | "copy" if right.number == "21.2.9" => None,
-        "cut" => line(row.label, wish("edit.cut")),
+        "cut" => line(row.label, wish("edit.cut").filter(|_| !fixed(right))),
         "copy" => line(row.label, wish("edit.copy")),
         "paste" => line(row.label, wish("edit.paste")),
         "delete" if alt && right.number == "21.2.3" => {
-            line(format!("{} in All Masters", row.label), Some(Act::Run("edit.deleteInAllMasters", right.targets(None))))
+            line(format!("{} in All Masters", row.label), (!fixed(right)).then(|| Act::Run("edit.deleteInAllMasters", right.targets(None))))
         }
-        "delete" => line(row.label, wish("edit.delete")),
+        "delete" => line(row.label, wish("edit.delete").filter(|_| !fixed(right))),
         "smooth-between-masters" => {
             right.kink.and_then(|node| line(row.label, Some(Act::Run("interpolation.repairKinks", json!({ "glyph": glyph, "point": node })))))
         }
@@ -387,6 +387,11 @@ fn has_stroke(font: &Font, right: &Right) -> bool {
     let Some(parts) = layer.map(|layer| layer.parts(right.side)) else { return false };
     let mut shapes = shapes.filter_map(|at| parts.shapes.get(usize::try_from(at.as_u64()?).ok()?));
     shapes.any(|shape| matches!(shape, Shape::Path(path) if path_stroke(path).is_some()))
+}
+
+/// Whether the menu is about a locked guide or component.
+fn fixed(right: &Right) -> bool {
+    ["guide.unlock", "component.unlock"].iter().any(|unlock| right.item(unlock).is_some())
 }
 
 fn is_locked(font: &Font, glyph: &str) -> bool {

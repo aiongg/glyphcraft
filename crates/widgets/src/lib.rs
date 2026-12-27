@@ -13,6 +13,7 @@
 //! | [`keyed`] | the field for a side or a width: a number, or a link such as `=n` |
 //! | [`choose`] | a menu of choices with pictures or a key, some of them gray |
 //! | [`color_rows`] | the rows of the menu Color Label |
+//! | [`color_letters`] | the color letters of a finished line, in one of the font's palettes |
 //! | [`color_paint`] | a color drawing as it looks: fills, gradients and strokes |
 //! | [`color_pick`] | the color picker at a swatch |
 //! | [`code_place`] | opening the feature code at the place of an error |
@@ -20,6 +21,7 @@
 //! | [`language_list`] | languages and character sets to tick, with a search |
 //! | [`nine`] | the nine points of a box |
 //! | [`rules`] | rules that say which glyphs a filter, a guide or a metric line is for |
+//! | [`pair_context`] | the kerning of a pair beside certain letters |
 //! | [`page_tabs`] | the names of the pages at the top of a window |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`styled`] | the letters of a preview: at a master, an instance, in every instance or where sliders stand, and how they look |
@@ -40,6 +42,7 @@ pub mod changed_component;
 pub mod changed_glyphs;
 pub mod choose;
 pub mod code_place;
+pub mod color_letters;
 pub mod color_paint;
 pub mod color_pick;
 pub mod color_rows;
@@ -58,6 +61,7 @@ pub mod language_list;
 pub mod name_field;
 pub mod nine;
 pub mod page_tabs;
+pub mod pair_context;
 pub mod print;
 pub mod rules;
 pub mod shape_menu;
