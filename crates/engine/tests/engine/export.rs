@@ -993,3 +993,38 @@ fn a_variable_export_to_one_file_matches_its_extension_and_builds_each_setting_o
     assert_eq!(r["fonts"][0]["source"], "instance", "{r}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// `keepGlyphs` and `removeGlyphs` choose the glyphs of one export: a part that a kept glyph needs is built into it, and the
+/// document stays complete.
+#[test]
+fn an_export_has_the_glyphs_that_were_chosen_for_it() {
+    let dir = temp("chosen-glyphs");
+    let mut s = two_masters(&dir, TWO_MASTERS);
+    for (name, base) in [("Alpha", "A"), ("Beta", "A")] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+        run(&mut s, "glyph.addComponent", json!({"glyph": name, "component": base, "allMasters": true}));
+    }
+    let before = s.font().unwrap().clone();
+    for (command, file) in [("file.exportStatic", "Static.ttf"), ("file.exportVariable", "Variable.ttf")] {
+        for (keep, remove, expected) in [
+            (json!(["Alpha", "Beta"]), json!(null), vec![".notdef", "Alpha", "Beta"]),
+            (json!(["Alpha", "Beta"]), json!(["Beta"]), vec![".notdef", "Alpha"]),
+            (json!(null), json!(["A"]), vec![".notdef", "Alpha", "Beta"]),
+        ] {
+            let path = dir.join(file);
+            run(&mut s, command, json!({"keepGlyphs": keep, "removeGlyphs": remove, "destination": path, "timestamp": 0}));
+            let bytes = std::fs::read(&path).unwrap();
+            let names = glyphcraft_tables::reorder::glyph_names(&glyphcraft_tables::read(&bytes, 0).unwrap()).unwrap();
+            let mut sorted = names.clone();
+            sorted.sort();
+            assert_eq!(sorted, expected, "{command} {keep} {remove}");
+            let alpha = names.iter().position(|n| n == "Alpha").unwrap() as u32;
+            let font = skrifa::FontRef::new(&bytes).unwrap();
+            let metrics = font.glyph_metrics(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
+            assert_eq!(metrics.bounds(skrifa::GlyphId::new(alpha)).unwrap().y_max, 700.0, "A is built into Alpha");
+        }
+        assert!(s.execute(command, &json!({"keepGlyphs": ["none"]})).is_err());
+    }
+    assert_eq!(s.font().unwrap(), &before);
+    let _ = std::fs::remove_dir_all(&dir);
+}

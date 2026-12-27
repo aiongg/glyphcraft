@@ -383,8 +383,10 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
     let checked = match tab {
         "otf" => {
             let p = Params::new("file.exportStatic", &given)?;
-            let plan = super::compile_export::static_plan(s, &p, &doc.font)?;
-            let mut checked = subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?;
+            let chosen = super::compile_export::subset(&p, &doc.font)?;
+            let font = chosen.as_ref().unwrap_or(&doc.font);
+            let plan = super::compile_export::static_plan(s, &p, font)?;
+            let mut checked = Subject { font, ..subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })? }.check(&mut found, MAX_JOBS)?;
             // The instances the export leaves out before it builds.
             checked.skipped.splice(0..0, plan.skipped);
             checked.warnings.extend(idle_parameters(doc, &*s.glyph_data()?, plan.jobs.iter().map(|j| information::Build::Static(j.target.clone())))?);
@@ -392,9 +394,12 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
         }
         "variable" => {
             let p = Params::new("file.exportVariable", &given)?;
-            let settings = compile::picked_settings(&p, &doc.font)?;
+            let chosen = super::compile_export::subset(&p, &doc.font)?;
+            let font = chosen.as_ref().unwrap_or(&doc.font);
+            let settings = compile::picked_settings(&p, font)?;
             let dest = Dest::read(&p)?;
-            let mut checked = subject(s, doc, Build::Variable { settings: &settings, dest: &dest })?.check(&mut found, MAX_JOBS)?;
+            let mut checked =
+                Subject { font, ..subject(s, doc, Build::Variable { settings: &settings, dest: &dest })? }.check(&mut found, MAX_JOBS)?;
             checked.warnings.extend(idle_parameters(doc, &*s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?);
             checked
         }
