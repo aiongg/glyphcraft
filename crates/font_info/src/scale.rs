@@ -30,13 +30,12 @@ impl Part for Scale {
                 self.units = Some(units.round().clamp(LEAST, MOST));
             }
         });
-        if units != now {
-            note(
-                ui,
-                &format!("Now {now}. Everything is scaled to {} %.", (units / now.max(1.0) * 1000.0).round() / 10.0),
-                glyphcraft_kit::Look::of(ui).quiet,
-            );
-        }
+        // The dialog keeps the height it opens with, so the sentence is there from the start.
+        note(
+            ui,
+            &format!("Now {now}. Everything is scaled to {} %.", (units / now.max(1.0) * 1000.0).round() / 10.0),
+            glyphcraft_kit::Look::of(ui).quiet,
+        );
         if units > USUAL_MOST {
             warn(ui, "Some programs show fonts with more than 3000 units wrongly.");
         }
