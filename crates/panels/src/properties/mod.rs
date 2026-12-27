@@ -12,6 +12,7 @@ use egui::{Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{pick, section, words};
 use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, gap, list, size};
+use glyphcraft_widgets::acting;
 use glyphcraft_widgets::fields::SEVERAL;
 
 use crate::picture;
@@ -109,9 +110,7 @@ fn head(ui: &mut Ui, cx: &Cx<'_>) {
     let look = Look::of(ui);
     let glyph = cx.letter().and_then(|name| doc.font.glyph(name));
     let Some((glyph, layer)) = glyph.zip(cx.layer()) else {
-        // An Undo can take away glyphs that are still selected.
-        let there = cx.stand.picked.iter().filter(|name| doc.font.glyph(name).is_some());
-        let many = if cx.tab().is_none() { there.count() } else { 0 };
+        let many = if cx.tab().is_none() { acting::chosen(cx).len() } else { 0 };
         if many > 1 {
             words(ui, inner, &format!("{many} glyphs"), look.text);
         }
