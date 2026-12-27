@@ -17,10 +17,12 @@ use craft_ext::ui::text::{
 };
 use egui::text::CCursor;
 use egui::{Align2, Color32, FontId, Galley, Rect, Response, ScrollArea, Sense, TextStyle, Ui, pos2, vec2};
+use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::features::edit::{HighlightKind, highlight};
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
 
 use crate::features::Key;
+use crate::peek::Peek;
 use crate::sheet::Hand;
 
 /// A pause in typing after which the font has the code, in seconds.
@@ -100,6 +102,8 @@ pub struct Code {
     find: bool,
     /// The height of a line of the field, learnt from how it is drawn.
     line: Option<f32>,
+    /// What the name stands for that was clicked with ⌥.
+    peek: Peek,
 }
 
 impl Code {
@@ -237,6 +241,17 @@ impl Code {
             self.editing_keys(ui, &out.response, &text);
         }
         self.follow(ui, &out.response, &text, shown);
+        if let Some(at) = ui.input(|input| input.pointer.interact_pos().filter(|_| input.modifiers.alt && input.pointer.primary_clicked()))
+            && ui.clip_rect().intersect(out.response.rect).contains(at)
+            && fresh(ui)
+            && let Some((pos, galley)) = field_layout(ui, &out.response)
+        {
+            let byte = byte_of(&text, galley.cursor_from_pos(at - pos).index.0);
+            // Between two parts the cursor belongs to both: a name comes before the sign beside it.
+            let mut parts = highlight(&text).into_iter().filter(|part| part.range.start <= byte && byte <= part.range.end);
+            let _ = parts.any(|part| text.get(part.range).is_some_and(|word| self.peek.look(ui, cx, part.kind, word, at)));
+        }
+        self.peek.show(ui, cx);
         let fix = if text == shown.code { shown.faults } else { &[] };
         self.margin(ui, &out.response, numbers, &font, fix, lines)
     }
