@@ -32,6 +32,7 @@ pub mod edit;
 mod faults;
 mod foot;
 mod hand;
+mod hints;
 mod input;
 mod letters;
 mod marks;
@@ -45,10 +46,12 @@ mod open;
 mod pairs;
 mod parts;
 pub mod plan;
+mod stems;
 mod typing;
 
 use egui::Rect;
-use glyphcraft_kit::{Cx, Look, Part, RowDef, RowState, Tool, Ui, View, size};
+use glyphcraft_kit::engine::model::LayerSide;
+use glyphcraft_kit::{Cx, Look, Part, RowDef, RowState, Tool, Ui, Value, View, size};
 
 use plan::Plan;
 
@@ -57,10 +60,32 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 15] = [
+pub const ROWS: [RowDef; 20] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
-    RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.go(View::Letter))).when(in_tab),
+    RowDef::new("view.zoom-to-letter", |cx| {
+        cx.change_tab(|tab| {
+            tab.go(View::Letter);
+            tab.camera = None;
+        });
+    })
+    .when(in_tab),
+    RowDef::new(TO_SELECTION, |cx| cx.desk(|_, stand| stand.wish = Some(TO_SELECTION)))
+        .when(|cx| if cx.tool() != Tool::Text && cx.tab().is_some_and(|tab| !tab.selection.is_empty()) { RowState::ON } else { RowState::OFF }),
+    RowDef::new("edit.add-placeholder", |cx| {
+        cx.desk(|desk, stand| {
+            if let glyphcraft_kit::Front::Tab(id) = stand.front
+                && let Some(tab) = desk.tab_mut(id)
+            {
+                if stand.tool != Tool::Text {
+                    tab.enter_text();
+                }
+                tab.insert_placeholder();
+                stand.tool = Tool::Text;
+            }
+        });
+    })
+    .when(|cx| if cx.letter().is_some() { in_tab(cx) } else { RowState::OFF }),
     RowDef::new("view.actual-size", |cx| cx.change_tab(camera::actual_size)).when(in_tab),
     RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
     RowDef::new(NUMBERS, |cx| cx.switch(NUMBERS, !cx.is_on(NUMBERS))).when(|cx| ticked(cx, NUMBERS)),
@@ -70,10 +95,14 @@ pub const ROWS: [RowDef; 15] = [
     RowDef::new(DIRECTION, |cx| cx.switch(DIRECTION, !cx.is_on(DIRECTION))).when(|cx| ticked(cx, DIRECTION)),
     RowDef::new(COMPATIBILITY, |cx| cx.switch(COMPATIBILITY, !cx.is_on(COMPATIBILITY))).when(|cx| ticked(cx, COMPATIBILITY)),
     RowDef::new(MISTAKES, |cx| cx.switch(MISTAKES, !cx.is_on(MISTAKES))).when(|cx| ticked(cx, MISTAKES)),
+    RowDef::new(HINTS, |cx| cx.switch(HINTS, !cx.is_on(HINTS))).when(|cx| ticked(cx, HINTS)),
+    RowDef::new(STEMS, |cx| cx.switch(STEMS, !cx.is_on(STEMS))).when(|cx| ticked(cx, STEMS)),
+    RowDef::new(COUNTERS, |cx| cx.switch(COUNTERS, !cx.is_on(COUNTERS))).when(|cx| ticked(cx, COUNTERS)),
     RowDef::new(MEASUREMENT_LINE, |cx| cx.switch(MEASUREMENT_LINE, !cx.is_on(MEASUREMENT_LINE))).when(|cx| ticked(cx, MEASUREMENT_LINE)),
     RowDef::new(GROUP_MEMBERS, |cx| cx.switch(GROUP_MEMBERS, !cx.is_on(GROUP_MEMBERS))).when(|cx| ticked(cx, GROUP_MEMBERS)),
     RowDef::new(PREVIEW, |cx| cx.switch(PREVIEW, !cx.is_on(PREVIEW))).when(|cx| ticked(cx, PREVIEW)),
 ];
+const TO_SELECTION: &str = "view.zoom-to-selection";
 pub(crate) const METRICS: &str = "view.show-metrics";
 /// Left side, width and right side under every letter.
 pub(crate) const NUMBERS: &str = "view.show-spacing-numbers";
@@ -83,6 +112,9 @@ pub(crate) const BACKGROUND: &str = "view.show-background";
 pub(crate) const DIRECTION: &str = "view.show-path-direction";
 pub(crate) const COMPATIBILITY: &str = "view.show-master-compatibility";
 pub(crate) const MISTAKES: &str = "view.show-mistakes";
+pub(crate) const HINTS: &str = "view.show-hints";
+pub(crate) const STEMS: &str = "view.show-stems";
+pub(crate) const COUNTERS: &str = "view.show-counters";
 pub(crate) const MEASUREMENT_LINE: &str = "view.show-measurement-line";
 pub(crate) const GROUP_MEMBERS: &str = "view.show-group-members";
 pub(crate) const PREVIEW: &str = "view.show-preview";
@@ -105,6 +137,8 @@ struct Canvas {
     accents: glyphcraft_widgets::Asked,
     faults: faults::Faults,
     level: pairs::Level,
+    hints: glyphcraft_widgets::Asked,
+    stems: stems::Stems,
     /// How the masters of the open letter match.
     matching: glyphcraft_widgets::Asked,
     /// What each guide that shows distances crosses.
@@ -124,6 +158,32 @@ pub(crate) struct Page<'a> {
     pub camera: glyphcraft_kit::state::Camera,
     pub room: Rect,
     pub look: Look,
+}
+
+/// Whether the keyboard belongs to this widget. `Response::has_focus` is also false while another window is in front.
+pub(crate) fn has_keys(response: &egui::Response) -> bool {
+    response.ctx.memory(|memory| memory.has_focus(response.id))
+}
+
+/// Whether the pointer drags something. Not yet at the press: a number or a mark that is taken away then can't be clicked.
+pub(crate) fn drags(ui: &egui::Ui) -> bool {
+    ui.input(|input| input.pointer.any_down() && input.pointer.is_decidedly_dragging())
+}
+
+impl Page<'_> {
+    /// The layer of the open letter that is worked on, `row` being its line, and its side.
+    pub fn drawing(&self, row: &plan::Row) -> (String, LayerSide) {
+        let side = if self.cx.in_background() { LayerSide::Background } else { LayerSide::Foreground };
+        (self.cx.layer().unwrap_or(&row.master).to_owned(), side)
+    }
+}
+
+/// `params` of a command or query about one side of a layer.
+pub(crate) fn sided(mut params: Value, side: LayerSide) -> Value {
+    if let Some(map) = params.as_object_mut().filter(|_| side == LayerSide::Background) {
+        map.insert("side".to_owned(), side.as_str().into());
+    }
+    params
 }
 
 /// Opens the dialog for the size of a shape after a click with Rectangle or Ellipse.
@@ -146,6 +206,9 @@ impl Part for Canvas {
         let (room, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
         let plan = self.plan.of(doc, tab, f64::from(room.width()));
         let mut camera = tab.camera.map_or_else(|| camera::fitted(tab, &plan, room), |camera| camera::moved_in(camera, tab.view(), room));
+        if cx.tool() != Tool::Text && tab.placeholders_wait() {
+            cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
+        }
         let caret = (cx.tool() == Tool::Text).then(|| (tab.id, tab.caret()));
         if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| caret.is_some() && caret != self.caret) {
             camera = camera::showing(camera, (x, row.top, x, row.bottom));
@@ -157,8 +220,23 @@ impl Part for Canvas {
         self.before = std::sync::Arc::downgrade(&plan);
         self.caret = caret;
         let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
+        if cx.stand.wish == Some(TO_SELECTION) {
+            let to = open::selected_place(&page).and_then(|frame| camera::framed(&page, frame));
+            cx.desk(move |desk, stand| {
+                stand.wish = None;
+                if let (glyphcraft_kit::Front::Tab(id), Some(to)) = (stand.front, to)
+                    && let Some(tab) = desk.tab_mut(id)
+                {
+                    tab.camera = Some(to);
+                }
+            });
+        }
         let response = ui.interact(room, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Canvas"));
+        if has_keys(&response) {
+            // A menu that closes gives the keyboard back to what it was opened on; the tools take keys only while nothing has it.
+            response.surrender_focus();
+        }
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("lines"));
         inner.set_clip_rect(room.intersect(ui.clip_rect()));
         let bare = input::space(ui, cx.tool());
@@ -169,8 +247,8 @@ impl Part for Canvas {
         if !bare {
             matching::paint(&inner, &page, &self.matching);
             cloud::paint(&inner, &page, &self.accents);
-            open::paint(&inner, &page, &self.hand.borrow());
-            typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand);
+            open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
+            typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
             self.faults.show(&mut inner, &page, &self.hand);
             measure::guides(&inner, &page, &mut self.guides);
             measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);

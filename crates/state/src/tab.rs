@@ -1,5 +1,7 @@
 //! One tab: its lines, the cursor, the open letter and what of it is seen.
 
+use std::collections::BTreeSet;
+
 use glyphcraft_tools::Selection;
 use serde::{Deserialize, Serialize};
 
@@ -17,11 +19,31 @@ pub struct Line {
     pub master: Option<String>,
     /// Points for one em while all lines are seen.
     pub size: f64,
+    /// The places of *Add Placeholder*: their letter is always the one that is edited.
+    pub placeholders: BTreeSet<usize>,
 }
 
 impl Line {
     pub fn new(letters: Vec<String>) -> Line {
-        Line { letters, master: None, size: LINE_SIZE }
+        Line { letters, master: None, size: LINE_SIZE, placeholders: BTreeSet::new() }
+    }
+
+    /// Puts a letter in at `at`, or at the end.
+    pub fn insert(&mut self, at: usize, letter: String) {
+        let at = at.min(self.letters.len());
+        self.letters.insert(at, letter);
+        self.move_placeholders(|place| Some(if place >= at { place.saturating_add(1) } else { place }));
+    }
+
+    pub fn remove(&mut self, at: usize) {
+        if at < self.letters.len() {
+            self.letters.remove(at);
+            self.move_placeholders(|place| (place != at).then(|| if place > at { place.saturating_sub(1) } else { place }));
+        }
+    }
+
+    fn move_placeholders(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        self.placeholders = std::mem::take(&mut self.placeholders).into_iter().filter_map(to).collect();
     }
 }
 
@@ -259,10 +281,45 @@ impl Tab {
             let Caret { line, at } = self.caret;
             let Some(row) = self.lines.get_mut(line).filter(|row| row.letters.len() < MAX_LETTERS) else { return };
             let at = at.min(row.letters.len());
-            row.letters.insert(at, letter);
+            row.insert(at, letter);
             self.caret.at = at.saturating_add(1);
         }
         self.keep_open();
+    }
+
+    /// Puts a placeholder in at the cursor. It shows the letter that is edited.
+    pub fn insert_placeholder(&mut self) {
+        let Some(letter) = self.open_letter().map(str::to_owned) else { return };
+        let Caret { line, at } = self.caret;
+        self.insert([letter]);
+        if let Some(row) = self.lines.get_mut(line).filter(|_| self.caret.at > at) {
+            row.placeholders.insert(at);
+        }
+    }
+
+    /// Whether a placeholder shows another letter than the one that is edited.
+    pub fn placeholders_wait(&self) -> bool {
+        let Some(now) = self.edited() else { return false };
+        self.lines.iter().any(|line| line.placeholders.iter().any(|at| line.letters.get(*at).is_some_and(|letter| letter != now)))
+    }
+
+    /// Writes the letter that is edited into every placeholder.
+    pub fn fill_placeholders(&mut self) {
+        let Some(now) = self.edited().map(str::to_owned) else { return };
+        for line in &mut self.lines {
+            for at in &line.placeholders {
+                if let Some(letter) = line.letters.get_mut(*at) {
+                    letter.clone_from(&now);
+                }
+            }
+        }
+    }
+
+    /// The open letter, unless it is itself a placeholder.
+    fn edited(&self) -> Option<&str> {
+        let open = self.open?;
+        let line = self.lines.get(open.line)?;
+        line.letters.get(open.letter).filter(|_| !line.placeholders.contains(&open.letter)).map(String::as_str)
     }
 
     /// Breaks the line at the cursor. The new line has the weight and size of the old one.
@@ -272,10 +329,32 @@ impl Tab {
         }
         let Caret { line, at } = self.caret;
         let Some(row) = self.lines.get_mut(line) else { return };
-        let rest = row.letters.split_off(at.min(row.letters.len()));
-        let new = Line { letters: rest, ..row.clone() };
+        let at = at.min(row.letters.len());
+        let rest = row.letters.split_off(at);
+        let new = Line {
+            letters: rest,
+            placeholders: row.placeholders.split_off(&at).into_iter().map(|place| place.saturating_sub(at)).collect(),
+            ..row.clone()
+        };
         self.lines.insert(line.saturating_add(1), new);
         self.caret = Caret { line: line.saturating_add(1), at: 0 };
+        self.keep_open();
+    }
+
+    /// Shows the letter in hand, the open one or the one at the cursor, once for each of `masters`: those its line doesn't show
+    /// get a line of their own below it.
+    pub fn show_masters(&mut self, masters: impl Iterator<Item = String>) {
+        let line = self.line_now();
+        let letter = self.open_letter().or_else(|| {
+            let row = self.lines.get(line)?;
+            row.letters.get(self.caret.at).or_else(|| row.letters.last()).map(String::as_str)
+        });
+        let (Some(letter), Some(row)) = (letter.map(str::to_owned), self.lines.get(line).cloned()) else { return };
+        let room = MAX_LINES.saturating_sub(self.lines.len());
+        let own = masters.enumerate().filter(|(at, id)| row.master.as_ref().map_or(*at > 0, |shown| shown != id));
+        let new: Vec<Line> = own.map(|(_, id)| Line { master: Some(id), size: row.size, ..Line::new(vec![letter.clone()]) }).take(room).collect();
+        let at = line.saturating_add(1).min(self.lines.len());
+        self.lines.splice(at..at, new);
         self.keep_open();
     }
 
@@ -284,14 +363,16 @@ impl Tab {
         let Caret { line, at } = self.caret;
         if at > 0 {
             if let Some(row) = self.lines.get_mut(line).filter(|row| at <= row.letters.len()) {
-                row.letters.remove(at.saturating_sub(1));
+                row.remove(at.saturating_sub(1));
                 self.caret.at = at.saturating_sub(1);
             }
         } else if line > 0 && line < self.lines.len() {
             let row = self.lines.remove(line);
             self.caret = Caret { line: line.saturating_sub(1), at: self.length(line.saturating_sub(1)) };
             if let Some(before) = self.lines.get_mut(line.saturating_sub(1)) {
+                let length = before.letters.len();
                 before.letters.extend(row.letters);
+                before.placeholders.extend(row.placeholders.into_iter().map(|place| place.saturating_add(length)));
             }
         }
         self.keep_open();

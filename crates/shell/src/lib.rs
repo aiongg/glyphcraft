@@ -26,6 +26,7 @@ pub mod app;
 mod asking;
 mod bar;
 mod closing;
+mod commanded;
 mod control;
 mod dock;
 mod files;

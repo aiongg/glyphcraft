@@ -267,7 +267,7 @@ fn gather(font: &Font, from: CopiedFrom, p: &Params) -> Result<Copied> {
     }
     link_guides(&mut fragment, &places);
     if fragment.is_empty() {
-        return Err(p.bad("nothing to copy: the targets hold no shape, complete segment, anchor or guide"));
+        return Err(p.bad("nothing to copy: select a shape, both nodes of a segment, an anchor or a guide"));
     }
     let mut alone = None;
     if p.bool_or("everyMaster", false)? || is_together(p) {
