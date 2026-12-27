@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
+use glyphcraft_kit::message::some_of;
 use glyphcraft_kit::{Cx, Value, plain};
 
 /// The most warnings that are shown.
@@ -72,23 +73,27 @@ pub fn warned(answer: &Value) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
-/// The masters an edit with `matchLayers` left as they were, each with the reason, the first few.
+/// The masters an edit with `matchLayers` left as they were, those with the same reason together, for the first few reasons.
 pub fn masters_left_out(font: &Font, answer: &Value) -> Option<String> {
     // A brush lists nodes under `skipped` and its masters beside them.
     let matched = answer.get("matched").and_then(Value::as_array)?;
     let lists = ["skipped", "skippedLayers"].into_iter().filter_map(|key| answer.get(key)?.as_array()).flatten();
-    let left: Vec<String> = lists
-        .filter_map(|one| {
-            let layer = one.get("layer")?.as_str()?;
-            let reason = one.get("reason")?.as_str()?;
-            // The reason names the master, but not where the edit was tried there and refused.
-            let refused = one.get("why").and_then(Value::as_str) == Some("refused");
-            let master = font.masters.iter().find(|master| refused && master.id == layer);
-            Some(master.map_or_else(|| reason.to_owned(), |master| format!("{}: {reason}", master.name)).replace('`', ""))
-        })
-        .collect();
+    let mut left: Vec<(String, Vec<String>)> = Vec::new();
+    for one in lists {
+        let text = |key: &str| one.get(key).and_then(Value::as_str);
+        let (Some(layer), Some(reason)) = (text("layer"), text("reason")) else { continue };
+        // The reason names the master, but not where the edit was tried there and refused.
+        let master = font.masters.iter().find(|master| master.id == layer).map_or(layer, |master| master.name.as_str());
+        let named = reason.split_once(": ").filter(|_| text("why") != Some("refused"));
+        let (name, why) = named.unwrap_or((master, reason));
+        let why = why.replace('`', "");
+        match left.iter_mut().find(|(other, _)| *other == why) {
+            Some((_, names)) => names.push(name.to_owned()),
+            None => left.push((why, vec![name.to_owned()])),
+        }
+    }
     let more = left.len().saturating_sub(SAID);
-    let mut lines: Vec<String> = left.into_iter().take(SAID).map(|one| format!("Not in {one}")).collect();
+    let mut lines: Vec<String> = left.iter().take(SAID).map(|(why, names)| format!("Not in {}: {why}", some_of(names))).collect();
     if more > 0 {
         lines.push(format!("… and {more} more; done in {}", matched.len().saturating_add(1)));
     }

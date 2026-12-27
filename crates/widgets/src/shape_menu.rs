@@ -58,6 +58,8 @@ pub struct Right {
     pub locked: Option<usize>,
     /// The node that makes a corner between the masters.
     pub kink: Option<[usize; 2]>,
+    /// The segment that was clicked, by the node that ends it.
+    pub segment: Option<[usize; 2]>,
     /// What the engine says about the rows: [`Right::ask`] fills it in.
     pub items: Value,
 }
@@ -290,6 +292,11 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         // The engine takes one node for all of its path.
         if slug == "reconnect-nodes" && !two(right) {
             return None;
+        }
+        // The menu asks the engine about whole paths, and this is about the one segment.
+        if let ("add-width-point", Some(segment), Some(near)) = (slug, right.segment, right.at) {
+            let params = right.of_layer(json!({ "segment": segment, "near": near }));
+            return has_stroke(font, right).then(|| line(row.label, Some(Act::Run("path.addPenPoint", params)))).flatten();
         }
         let line = offered(right, row.label, commands);
         return if alt { line.map(|line| everywhere(font, right, line)) } else { line };
@@ -660,8 +667,31 @@ impl ShapeMenu {
         context_menu(ui, on, "Row in Layers", |ui| {
             let alt = ui.input(|input| input.modifiers.alt);
             draw(ui, cx, &right, &rows(cx, &right, alt));
+            if let What::Shape(index) = what
+                && let Some(hidden) = hidden(cx, index)
+            {
+                menu_line(ui);
+                if menu_row(ui, if hidden { "Show" } else { "Hide" }, true) {
+                    set_hidden(cx, index, !hidden);
+                }
+            }
         });
     }
+}
+
+/// Whether the shape is hidden in the drawing that is worked on; `None` when there is no such shape.
+fn hidden(cx: &Cx<'_>, index: usize) -> Option<bool> {
+    let layer = cx.font()?.glyph(cx.letter()?)?.layers.iter().find(|layer| Some(layer.id.as_str()) == cx.layer())?;
+    layer.shapes.get(index).map(|shape| cx.desk.hidden.contains(&shape.id()))
+}
+
+/// Hides a shape of the drawing that is worked on, or shows it again. What isn't seen is not selected.
+pub fn set_hidden(cx: &Cx<'_>, index: usize, hidden: bool) {
+    cx.run("view.setShapeHidden", json!({ "glyph": cx.letter(), "layer": cx.layer(), "shapes": [index], "hidden": hidden }));
+    cx.change_tab(move |tab| {
+        tab.selection.shapes.remove(&index);
+        tab.selection.points.retain(|&(shape, _)| shape != index);
+    });
 }
 
 /// Selects `what` and says it to the engine.

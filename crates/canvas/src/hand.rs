@@ -63,7 +63,7 @@ pub(crate) struct Hand {
     far: Option<Value>,
     /// What didn't come along with the last paste.
     left_out: Option<String>,
-    /// What frees the component that was dragged, and the words that name the anchor it stands on.
+    /// What frees the components that were dragged, and the words that say why they stay.
     held: Option<(String, Value)>,
     /// The press of a drag was told about already.
     told: bool,
@@ -239,30 +239,21 @@ fn enter_component(
     true
 }
 
-/// Why a drag of the selected components moves nothing: anchors hold them all. The second value turns their alignment off.
+/// Why a drag of several selected components moves nothing: anchors hold them all. The second value turns their alignment
+/// off. For a single one a note stands beside it (`standing.rs`).
 fn held(session: &Session, (glyph, layer): (&str, &str), selection: &Selection) -> Option<(String, Value)> {
     let only = Selection::from_items(selection.shapes.iter().map(|shape| Item::Shape(*shape)));
-    if selection.shapes.is_empty() || only != *selection {
+    if selection.shapes.len() < 2 || only != *selection {
         return None;
     }
     let (font, data) = (session.font().ok()?, session.glyph_data().ok()?);
     let of = font.glyph(glyph)?;
     let places = standing(font, &data, of, of.layers.iter().find(|own| own.id == layer)?).ok()?;
-    let anchor = |shape: &usize| {
-        places.iter().find_map(|(own, why)| match why {
-            Standing::Held(anchor) if own == shape => Some(anchor.as_str()),
-            _ => None,
-        })
-    };
-    let first = anchor(selection.shapes.iter().next()?)?;
-    if !selection.shapes.iter().all(|shape| anchor(shape).is_some()) {
+    let stays = |shape: &usize| places.iter().any(|(own, why)| own == shape && matches!(why, Standing::Held(_)));
+    if !selection.shapes.iter().all(stays) {
         return None;
     }
-    let words = if selection.shapes.len() == 1 {
-        format!("The anchor {first} holds this component in its place")
-    } else {
-        "Anchors hold these components in their places".to_owned()
-    };
+    let words = "Anchors hold these components in their places".to_owned();
     Some((words, json!({ "glyph": glyph, "layer": layer, "components": selection.shapes })))
 }
 
