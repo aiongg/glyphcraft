@@ -880,9 +880,11 @@ fn join_axes(clip: &mut GlyphClip, font: &Font) {
 fn scale_clip(p: &Params, clip: &mut GlyphClip, font: &Font) -> Result<Option<PasteScale>> {
     let Some(scale) = PasteScale::new(p, clip.units_per_em, font)? else { return Ok(None) };
     let refused = |e: ScaleError| paste_scale::refused(p, &e);
+    let copied: HashSet<String> = clip.all_mut().map(|c| c.glyph.name.to_string()).collect();
     for c in clip.all_mut() {
         crate::work::check()?;
         scale.scaler.glyph(&mut c.glyph).map_err(refused)?;
+        scale.scaler.links(&mut c.glyph, &|name| copied.contains(name) || font.glyph(name).is_some()).map_err(refused)?;
         let what = format!("a side bearing of glyph `{}`", c.glyph.name);
         for m in &mut c.metrics {
             for v in [&mut m.lsb, &mut m.rsb].into_iter().flatten() {
