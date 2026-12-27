@@ -1,9 +1,10 @@
-//! The dialogs about shapes, glyphs, spacing and kerning (23.1 to 23.3), and about files (23.5). A folder for each group.
+//! The dialogs about shapes, glyphs, spacing and kerning (23.1 to 23.3), about files (23.5), and about the app (23.7). A folder for each group.
 //!
 //! A dialog takes what it is about from the window: the selection of the Glyphs view, or the question in
 //! `Stand::question`. It is made new each time it opens.
 #![forbid(unsafe_code)]
 
+mod app;
 mod files;
 mod glyphs;
 mod shapes;
@@ -15,6 +16,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.1.1", || Box::new(shapes::filter::FilterWindow::default())),
     PartDef::new("23.1.2", || Box::new(shapes::at_export::AtExport::default())),
     PartDef::new("23.1.3", || Box::new(shapes::size::Size::default())),
+    PartDef::new("23.1.6", || Box::new(shapes::scope::Scope::default())),
     PartDef::new("23.1.4", || Box::new(shapes::reorder::Reorder::default())),
     PartDef::new("23.1.5", || Box::new(shapes::assign::Assign::default())),
     PartDef::new("23.2.1", || Box::new(glyphs::add::Add::default())),
@@ -23,6 +25,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.2.4", || Box::new(glyphs::missing::Missing::default())),
     PartDef::new("23.2.5", || Box::new(glyphs::rename::Rename::default())),
     PartDef::new("23.2.6", || Box::new(glyphs::delete::Delete::default())),
+    PartDef::new("23.2.7", || Box::new(glyphs::same_change::SameChange::default())),
     PartDef::new("23.2.8", || Box::new(glyphs::part::NewPart::default())),
     PartDef::new("23.2.10", || Box::new(glyphs::replace::Replace::default())),
     PartDef::new("23.2.11", || Box::new(glyphs::paste::Paste::default())),
@@ -32,9 +35,11 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.5.8", || Box::new(files::versions::Versions::default())),
     PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph)),
     PartDef::new("23.5.11", || Box::new(files::metrics::Metrics::default())),
+    PartDef::new("23.7.3", || Box::new(app::version::NewVersion::default())),
+    PartDef::new("23.7.8", || Box::new(app::about::About::default())),
 ];
 
 /// The menu rows that belong to the dialogs.
 pub fn rows() -> impl Iterator<Item = RowDef> {
-    files::ROWS.into_iter().chain(shapes::filter::ROWS).chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS)
+    files::ROWS.into_iter().chain(app::ROWS).chain(shapes::filter::ROWS).chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS)
 }

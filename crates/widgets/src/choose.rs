@@ -33,6 +33,14 @@ pub fn radios(ui: &mut Ui, name: &str, now: usize, choices: &[&str]) -> Option<u
     group.output.value().copied().filter(|at| *at != now)
 }
 
+/// A menu of names that shows all of them for which there is room; gives the place of the one taken. For a small dialog, where
+/// the menus of `controls::pick` show two or three.
+pub fn menu(ui: &mut Ui, name: &str, now: usize, names: &[String], width: f32) -> Option<usize> {
+    let entries: Vec<Entry<usize>> = names.iter().enumerate().map(|(at, name)| Entry::new(at, name.clone())).collect();
+    let select = Select::new(name.to_owned(), Bind::given(now), &entries).lists_every_option().sizing(Sizing::FillWidth).id_salt(name.to_owned());
+    room(ui, width, size::CONTROL, |ui| select.show(ui)).events.committed().copied()
+}
+
 /// The field with its menu; gives the place of the one taken. `paint` draws the picture before the name of a row.
 pub fn choose(
     ui: &mut Ui,

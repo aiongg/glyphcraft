@@ -2177,11 +2177,15 @@ fn round_coordinates(s: &mut Session, v: &Value) -> Result<Value> {
         round_in(layer, side, step, t);
         Ok(None)
     };
-    let out = if p.bool_or("allMasters", false)? {
+    let mut out = if p.bool_or("allMasters", false)? {
         run_all_masters(s, &p, "Round Coordinates", master_layer, op)?
     } else {
         run_layers(s, &p, "Round Coordinates", &["points", "segments"], op)?
     };
+    // Rounding adds and removes nothing, so what was selected still is.
+    if let (Some(points), Some(selection)) = (v.get("points"), out.get_mut("selection").and_then(Value::as_object_mut)) {
+        selection.insert("points".to_string(), points.clone());
+    }
     Ok(note_rounding(s, before, out))
 }
 

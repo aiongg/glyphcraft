@@ -39,6 +39,9 @@ pub struct Row {
     pub line: bool,
     #[serde(default)]
     pub key: Option<String>,
+    /// Where the key works: `letter`, `line` or `glyphs`.
+    #[serde(default)]
+    pub at: Option<String>,
     /// How deep it lies inside the rows before it.
     #[serde(default)]
     pub level: usize,

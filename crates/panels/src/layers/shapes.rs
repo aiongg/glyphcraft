@@ -8,7 +8,7 @@ use glyphcraft_kit::engine::model::{Layer, Shape};
 use glyphcraft_kit::{Cx, Look, Ui, gap, icons, json, size};
 use glyphcraft_widgets::shape_menu::{ShapeMenu, What};
 
-use super::{Here, row_icon};
+use super::{Here, Target, row_icon};
 use crate::picture;
 
 /// The most shapes that get a row: a traced letter can have thousands.
@@ -37,7 +37,7 @@ fn selected(selection_shapes: bool, points: impl Fn(usize) -> bool, nodes: usize
     selection_shapes || (nodes > 0 && (0..nodes).all(points))
 }
 
-pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, dragged: &mut Option<usize>, menu: &ShapeMenu) {
+pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, dragged: &mut Option<usize>, menu: &ShapeMenu, picked: &mut Option<Target>) {
     let Some(layer) = here.layer(here.open) else { return };
     // The rows from the top: the last shape of the drawing lies in front.
     let shown: Vec<usize> = (0..layer.shapes.len()).rev().take(MOST).collect();
@@ -48,10 +48,16 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, dragged: &mut Opti
         let response = row(ui, cx, here, layer, index, &seen(index, shape));
         menu.show(ui, cx, &response, What::Shape(index));
         rows.push(response.rect);
+        if response.clicked() && *picked == Some(Target::Picture) {
+            *picked = None;
+        }
         if response.drag_started() {
             *dragged = Some(index);
         }
         dropped |= response.drag_stopped();
+    }
+    if let Some(image) = &layer.info.image {
+        placed(ui, cx, here, image.locked, menu, picked);
     }
     attachments(ui, cx, layer, menu);
     let Some(from) = *dragged else { return };
@@ -160,6 +166,29 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
         });
     }
     response
+}
+
+/// The picture placed in the drawing (Glyph › Add Image). It lies behind the shapes and is not one of them.
+fn placed(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, locked: bool, menu: &ShapeMenu, picked: &mut Option<Target>) {
+    let (rect, response) = list_row(ui, "placed picture", *picked == Some(Target::Picture), picture::ROW);
+    let look = Look::of(ui);
+    let frame = picture::frame(ui, rect);
+    icons::paint(ui.painter(), frame.center(), "picture", size::ICON, look.quiet);
+    let lock = Rect::from_min_size(pos2(rect.right() - size::ICON, rect.top()), vec2(size::ICON, rect.height()));
+    let text = Rect::from_min_max(pos2(frame.right() + gap::S, rect.top()), pos2(lock.left() - gap::XS, rect.bottom()));
+    words(ui, text, "Picture", look.text);
+    if locked || ui.rect_contains_pointer(response.rect) {
+        let (icon, tip, colour) = if locked { ("lock", "Unlock", look.text) } else { ("lock-open", "Lock", look.quiet) };
+        if row_icon(ui, lock, "placed picture", icon, tip, colour) {
+            let command = if locked { "image.unlock" } else { "image.lock" };
+            cx.run(command, json!({"glyph": here.glyph.name, "layer": here.open}));
+        }
+    }
+    menu.show(ui, cx, &response, What::Picture);
+    if response.clicked() && fresh(ui) {
+        *picked = Some(Target::Picture);
+        cx.change_tab(|tab| tab.selection.clear());
+    }
 }
 
 /// The serifs, stroke ends and brushes: each sits on a path, so it has no place of its own among the shapes.

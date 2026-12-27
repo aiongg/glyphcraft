@@ -150,6 +150,9 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
     let step = grid(font);
     let font_quadratic = font.draws_quadratic();
     let matching = font.masters.len() > 1;
+    // Chosen before the first master changes, for all of them.
+    let alike = args.flag("compatible") && selected.is_none();
+    let corners = if alike { corners_of(font, &scope) } else { HashMap::new() };
     let out = s.edit(f.label(), |font| {
         each_layer(font, &scope, f.id(), |name, layer| {
             let data = masters.get(&layer.master);
@@ -166,7 +169,8 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
                 matching,
                 ..Context::default()
             };
-            filter_layer(&p, layer, f, &args, cx, (selected.as_ref(), only.as_ref()))
+            let corners = alike.then(|| corners.get(&(name.to_string(), layer.id.clone())).map(Vec::as_slice).unwrap_or_default());
+            filter_layer(&p, layer, f, &args, cx, (selected.as_ref(), only.as_ref(), corners))
         })
     })?;
     let mut v = out.to_json();
@@ -252,7 +256,7 @@ fn filter_layer(
     f: &dyn Filter,
     args: &Args,
     cx: Context,
-    (selected, only): (Option<&Targets>, Option<&HashSet<usize>>),
+    (selected, only, corners): (Option<&Targets>, Option<&HashSet<usize>>, Option<&[(usize, usize)]>),
 ) -> Result<Option<String>> {
     // Rounded corners keep the look of the rest of a path, and with it the super-smooth nodes. Any other filter makes new outlines.
     let look = f.id() == "filter.roundCorners" && !args.flag("visualCorrections");
@@ -267,7 +271,11 @@ fn filter_layer(
     if picked.is_empty() && selected.is_some_and(Targets::has_lists) {
         return Ok(Some("the selection has no corner".into()));
     }
-    let cx = Context { selection: &picked, ..cx };
+    // With `compatible` the nodes that are named are rounded, whatever they look like here.
+    let alike = args.flag("compatible");
+    let corners =
+        corners.map(|corners| in_contours(corners.iter().copied(), &slots)).or_else(|| (alike && selected.is_some()).then(|| picked.clone()));
+    let cx = Context { selection: &picked, corners: corners.as_deref(), ..cx };
     let out = f.apply(&contours, args, &cx).map_err(|e| p.bad(e.to_string()))?;
     if out != contours {
         if BACK_UP_FIRST.contains(&f.id()) {
@@ -281,7 +289,7 @@ fn filter_layer(
             let Some(sharp) = sharp else { continue };
             let corners: Vec<usize> = picked
                 .iter()
-                .filter(|(contour, node)| *contour == c && contours.get(c).is_some_and(|contour| corner_fit(contour, *node).is_some()))
+                .filter(|(contour, node)| *contour == c && (alike || contours.get(c).is_some_and(|contour| corner_fit(contour, *node).is_some())))
                 .map(|(_, node)| *node)
                 .collect();
             if let Some(Shape::Path(cut)) = layer.shapes.get_mut(*slot) {
@@ -342,8 +350,27 @@ fn selection(layer: &Layer, t: &Targets, slots: &[usize]) -> Vec<(usize, usize)>
             nodes.push((s, seg.end));
         }
     }
+    in_contours(nodes.into_iter(), slots)
+}
+
+/// Nodes by their (shape, node) address as (contour, node), each once. `slots` has the shape of each contour.
+fn in_contours(nodes: impl Iterator<Item = (usize, usize)>, slots: &[usize]) -> Vec<(usize, usize)> {
+    let contours: HashMap<usize, usize> = slots.iter().enumerate().map(|(contour, shape)| (*shape, contour)).collect();
     let mut seen = HashSet::new();
-    nodes.into_iter().filter_map(|(s, n)| slots.iter().position(|x| *x == s).map(|c| (c, n))).filter(|a| seen.insert(*a)).collect()
+    nodes.filter_map(|(shape, node)| Some((*contours.get(&shape)?, node))).filter(|at| seen.insert(*at)).collect()
+}
+
+/// The corners to round with `compatible` in the layers of `scope`, by glyph and layer: the same nodes in every layer of a glyph that
+/// is built the same way, its sources outside the scope included.
+fn corners_of(font: &Font, scope: &Scope) -> HashMap<(String, String), Places> {
+    let mut out = HashMap::new();
+    for glyph in scope.glyphs.iter().filter_map(|name| font.glyph(name)) {
+        let layers: Vec<&Layer> = glyph.layers.iter().filter(|layer| layer.is_source_layer() || scope.layers.contains(&layer.id)).collect();
+        for (layer, corners) in layers.iter().zip(corners_alike(&layers, false)) {
+            out.insert((glyph.name.clone(), layer.id.clone()), corners);
+        }
+    }
+    out
 }
 
 /// Replaces the filtered paths of `layer` with `out`, made from `read`, the shapes in the form the filter read, on the grid of `step`. With as many results as inputs, each takes

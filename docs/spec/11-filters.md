@@ -231,8 +231,6 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
   neighbour is split on its own curve, so it keeps its shape.
 - That distance is at most half of either neighbouring segment, so the radius shrinks where it
   does not fit.
-- Where two roundings meet, the segment between them goes in a font of one master. In a font of
-  several it stays with no length, so every master gets the same nodes.
 - Selected corners are selected on-curve nodes and both end nodes of selected segments.
 - Outward-pointing means the outline turns toward the filled side. The filled side is read from
   nesting, as Correct Path Direction does, so a glyph drawn in the wrong direction gets the same
@@ -242,8 +240,17 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
 - Smooth nodes and nearly straight nodes (less than 1° of turn) stay. Next to a quadratic spline the
   neighbouring segment is the piece that touches the corner, and the arc is a quadratic spline. New
   points are rounded to the grid.
+- `compatible` (Compatible Outlines): masters with the same nodes keep the same nodes, whatever the
+  radius. A corner that one matching source would round is rounded in all of them; a rounding
+  without room, and any rounding with radius 0, has all its nodes on the corner; a segment between two
+  roundings that meet stays with no length; an arc next to a quadratic spline always has three
+  off-curve points. With selected corners, exactly the named nodes are rounded. Masters that are
+  rounded one after the other keep the same nodes as long as each corner is one in every master.
+- Variable export: the export string has no slot for Compatible Outlines. Where a `RoundCorner`
+  filter of the variable font leaves a glyph's masters incompatible, the export runs it again with
+  Compatible Outlines on every source of that glyph and warns with the names.
 - Export string `RoundCorner; radius; visualcorrection`. The dialog's first values are ours:
-  radius 20, visual corrections off.
+  radius 20, visual corrections off, compatible outlines on in a font with several masters.
 
 ### Rounded Font (`filter.roundedFont`)
 

@@ -335,6 +335,9 @@ pub struct Context<'a> {
     /// The selected on-curve nodes as (contour, node) indices into the contours passed; empty
     /// when nothing is selected. Only for filters that [take a selection](Filter::takes_selection).
     pub selection: &'a [(usize, usize)],
+    /// The corners Round Corners rounds with `compatible`, as (contour, node): the same nodes in every master. `None`
+    /// leaves the choice to the filter.
+    pub corners: Option<&'a [(usize, usize)]>,
     /// The master's vertical stem widths, in Font Info order.
     pub vertical_stems: &'a [f64],
     /// The master's horizontal stem widths, in Font Info order.

@@ -165,7 +165,7 @@ fn master(ui: &mut Ui, cx: &Cx<'_>) {
     let Some(doc) = cx.doc() else { return };
     let masters = &doc.font.masters;
     let now = cx.master().and_then(|now| masters.iter().position(|master| master.id == now)).unwrap_or(0);
-    let key = |at: usize| if at < 9 { format!("⌘{}", at.saturating_add(1)) } else { String::new() };
+    let key = |at: usize| if at < 9 { glyphcraft_kit::menu::key_here(&format!("⌘{}", at.saturating_add(1))) } else { String::new() };
     let rows: Vec<Row> = masters.iter().enumerate().map(|(at, master)| Row { name: master.name.clone(), key: key(at), gray: false }).collect();
     let ink = glyphcraft_kit::Look::of(ui).text;
     let paint = |painter: &egui::Painter, at: usize, rect: egui::Rect| {
