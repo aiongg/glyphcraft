@@ -13,6 +13,7 @@
 //! | `app.theme {dark}` | light or dark |
 //! | `app.mac-menus` | the menu bar a Mac would show, as text |
 //! | `app.menu-rows` | every row of the menu bar: `none` when nobody has built it, `gray`, or `on` |
+//! | `app.drawing` | the open letter: width, nodes, components, anchors, guides and what is selected, for scripts that try the tools |
 //! | `app.state` | the tab, the tool, what is open and what the app says |
 
 use std::collections::HashSet;
@@ -26,7 +27,8 @@ use craft::theme::ModeChoice;
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Context, ViewportId};
-use glyphcraft_kit::{Front, Value, json, list};
+use glyphcraft_kit::engine::model;
+use glyphcraft_kit::{Cx, Front, Value, json, list};
 
 use crate::app::App;
 
@@ -178,6 +180,7 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             let dark = params.get("dark").and_then(Value::as_bool).ok_or("`dark` is missing")?;
             app.root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
         }
+        "app.drawing" => return app.read(|cx| drawing(cx)).ok_or_else(|| "no letter is open".to_owned()),
         "app.state" => {
             let tab = match app.window.stand.front {
                 Front::Glyphs => Value::Null,
@@ -208,4 +211,32 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
         _ => return Err(format!("no method {method}")),
     }
     Ok(Value::Null)
+}
+
+/// The open letter in few words. A node is `x,y`, with `s` for smooth, `h` for a handle; a closed path starts with `o`.
+fn drawing(cx: &Cx<'_>) -> Option<Value> {
+    let (tab, font, id) = (cx.tab()?, cx.font()?, cx.layer()?);
+    let glyph = font.glyph(tab.open_letter()?)?;
+    let layer = glyph.layers.iter().find(|layer| layer.id == id)?;
+    let number = |value: f64| ((value * 100.0).round() / 100.0).to_string();
+    let node = |node: &model::Node| {
+        let kind = if node.kind == model::NodeKind::OffCurve { "h" } else if node.smooth { "s" } else { "" };
+        format!("{},{}{kind}", number(node.x), number(node.y))
+    };
+    let shape = |shape: &model::Shape| match shape {
+        model::Shape::Path(path) => {
+            format!("{} {}", if path.closed { "o" } else { "-" }, path.nodes.iter().map(node).collect::<Vec<_>>().join(" "))
+        }
+        model::Shape::Component(part) => format!("{} {}", part.glyph, json!(part.transform)),
+        _ => "other".to_owned(),
+    };
+    Some(json!({
+        "glyph": glyph.name.as_str(),
+        "layer": layer.id,
+        "width": layer.width,
+        "shapes": layer.shapes.iter().map(shape).collect::<Vec<_>>(),
+        "anchors": layer.anchors.iter().map(|anchor| format!("{} {},{}", anchor.name, number(anchor.x), number(anchor.y))).collect::<Vec<_>>(),
+        "guides": layer.info.guides.iter().map(|guide| format!("{},{} {}", number(guide.x), number(guide.y), number(guide.angle))).collect::<Vec<_>>(),
+        "selected": tab.selection,
+    }))
 }
