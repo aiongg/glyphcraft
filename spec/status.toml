@@ -452,7 +452,7 @@
 "24.5" = { window = "complete" }
 "24.6" = { window = "complete" }
 "24.7" = { window = "complete" }
-"24.8" = { window = "partial", missing = "Larger: no Components with Most Useful First. Waits for the engine: no search by reading" }
+"24.8" = { window = "mostly", missing = "Waits for the engine: no search by reading" }
 "24.9" = { window = "complete" }
 "24.10" = { window = "complete" }
 "24.11" = { window = "complete" }
