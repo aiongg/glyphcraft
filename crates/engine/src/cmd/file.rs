@@ -445,7 +445,7 @@ fn write_document(
     let one_file = writes.is_empty() && save.is_one_file();
     let outcome = super::file_io::save_together(one_file, || {
         crate::image_carry::write(&writes, &mut carried)?;
-        save.write(&path)
+        save.write_keeping(&path, &mut || s.recovery_before_save())
     });
     let mut saved = match outcome {
         Ok(saved) => saved,

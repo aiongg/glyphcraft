@@ -19,6 +19,9 @@
 //! inject theirs. After a run that ended without closing its documents, [`Session::recovery_start`] lists the copies it
 //! left, and `app.recoverDocuments` (`cmd/recovery.rs`) reports and answers for them.
 //!
+//! A save of a font that is a folder of files asks for a copy too, and waits for it ([`Session::recovery_before_save`]): a
+//! process that is killed during the save leaves a mix of old and new files ([`crate::folder_save`]).
+//!
 //! [`Copies`] is the host over a folder (native builds); the folder is [`folder`].
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -148,7 +151,7 @@ pub struct Problem {
     pub lasting: Vec<u64>,
 }
 
-/// Where the copies are kept. Every call returns at once but [`finish`](Self::finish); the writing may happen on
+/// Where the copies are kept. Every call returns at once but [`write_now`](Self::write_now) and [`finish`](Self::finish); the writing may happen on
 /// another thread, in the order of the calls.
 pub trait RecoveryHost: Send {
     /// The copies of runs that are gone, newest first.
@@ -157,6 +160,12 @@ pub trait RecoveryHost: Send {
     fn offered(&mut self, key: &str);
     /// Writes a copy of a document, in place of its last one.
     fn write(&mut self, snapshot: Snapshot);
+    /// [`write`](Self::write), which waits until the copy is whole on the disk; else why it is not. A copy of the same state
+    /// that is there already will do.
+    fn write_now(&mut self, snapshot: Snapshot) -> Result<(), String> {
+        self.write(snapshot);
+        Ok(())
+    }
     /// Removes a document's copy: it was saved or closed.
     fn discard(&mut self, document: u64);
     /// The document was recovered from the leftover `key`: its copies replace that one, unless another run took it
@@ -355,6 +364,32 @@ impl Session {
             next = Some(next.map_or(WATCH, |n| n.min(WATCH)));
         }
         Tick { next, failure, works_again: failed_before && !failing(&state.copied), trouble }
+    }
+
+    /// Before a save changes the files of the active document's font, which is a folder: has the host keep a whole copy of
+    /// the document, saved or not. Once the document is saved, the next [`Session::recovery_tick`] takes it away; when the
+    /// save fails, it is the copy of the unsaved work. Without room for a copy the save goes on all the same: a full disk
+    /// must not keep anybody from saving.
+    pub fn recovery_before_save(&mut self) {
+        let Some(doc) = self.active() else { return };
+        let (id, revision) = (doc.id, doc.revision);
+        let snapshot = Snapshot {
+            document: id,
+            title: doc.title.clone(),
+            original: doc.path.clone(),
+            format: Some(doc.file_format()),
+            through: doc.ext::<OpenedThrough>().cloned(),
+            revision,
+            content: Content::Font(Arc::clone(&doc.font)),
+        };
+        let state = &mut self.recovery;
+        let Some(host) = state.host.as_mut() else { return };
+        if host.write_now(snapshot).is_ok() {
+            let (at, took) = state.copied.get(&id).map_or((f64::NEG_INFINITY, 0.0), |c| (c.at, c.took));
+            state.copied.insert(id, Copied { revision, at, took, failures: 0 });
+            state.changed.remove(&id);
+            state.hurried.remove(&id);
+        }
     }
 
     /// The run ends and every document was saved or left unsaved on purpose: no copy of this run stays.
