@@ -759,11 +759,56 @@ fn look_through(session: &mut Session) -> Result<Checked, String> {
     let answer = session.query("font.features.listErrors", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
     let mut faults: Vec<Fault> = answer.get("diagnostics").and_then(Value::as_array).into_iter().flatten().filter_map(read_fault).collect();
     faults.extend(session.font().map(unknown_languages).unwrap_or_default());
+    faults.extend(empty_rules(session, &before));
     let writes = Key::all(&before).any(|key| key.entry(&before).is_some_and(|entry| entry.automatic));
     let stale = writes
         && session.execute("font.features.update", &json!({})).is_ok()
         && session.font().is_ok_and(|font| codes(&font.features) != codes(&before));
     Ok(Checked { faults, stale })
+}
+
+/// The most rules of classes and features that are looked at for whether they match a glyph.
+const MAX_RULES: usize = 200;
+
+/// Where the rules `$[…]` stand in the code, in bytes; those in comments are left out.
+fn rules_in(code: &str) -> Vec<std::ops::Range<usize>> {
+    let (mut found, mut start, mut quoted, mut comment, mut before) = (Vec::new(), None, false, false, ' ');
+    for (at, letter) in code.char_indices() {
+        match (letter, start) {
+            ('\n', _) => comment = false,
+            _ if comment => {}
+            ('#', None) => comment = true,
+            ('[', None) if before == '$' => start = Some(at.saturating_sub(1)),
+            ('"', Some(_)) => quoted = !quoted,
+            (']', Some(from)) if !quoted => {
+                found.push(from..at.saturating_add(1));
+                start = None;
+            }
+            _ => {}
+        }
+        before = letter;
+    }
+    found
+}
+
+/// A warning at each rule that matches no glyph.
+fn empty_rules(session: &mut Session, all: &Entries) -> Vec<Fault> {
+    let codes = Key::all(all).filter_map(|key| key.entry(all).filter(|entry| !entry.disabled).map(|entry| (key, entry.code.clone())));
+    let rules = codes.flat_map(|(key, code)| rules_in(&code).into_iter().map(move |range| (key.clone(), code.clone(), range)).collect::<Vec<_>>());
+    let empty = rules.take(MAX_RULES).filter(|(_, code, range)| {
+        let token = code.get(range.clone()).unwrap_or_default();
+        let answer = session.query("font.features.evaluateToken", &json!({ "token": token }));
+        answer.is_ok_and(|answer| answer.get("glyphs").and_then(Value::as_array).is_some_and(Vec::is_empty))
+    });
+    let fault = |(key, code, range): (Key, String, std::ops::Range<usize>)| Fault {
+        entry: Some(key),
+        error: false,
+        words: "This rule matches no glyph".to_owned(),
+        line: code.get(..range.start).map_or(0, |before| before.matches('\n').count().saturating_add(1)) as u64,
+        range,
+        fix: None,
+    };
+    empty.map(fault).collect()
 }
 
 /// A warning for each language code in the names of the glyphs that is no code of a language.
