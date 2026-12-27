@@ -66,8 +66,11 @@ fn run(app: &mut App, command: &str) {
     }
 }
 
-fn font_can_redo(app: &App) -> bool {
-    app.doc().is_some_and(|doc| !doc.history.redo.is_empty())
+/// The step of the font that Undo or Redo comes to next, by its number.
+fn next_step(app: &App, row: &str) -> Option<u64> {
+    let history = &app.doc()?.history;
+    let steps = if row == UNDO { &history.undo } else { &history.redo };
+    steps.last().map(|entry| entry.step)
 }
 
 /// Whether Undo or Redo is about what was typed: the cursor stands in a line, and nothing in the font changed after it.
@@ -75,8 +78,8 @@ pub fn of_text(app: &App, row: &str) -> bool {
     app.window.stand.tool == Tool::Text
         && app.apart().is_none()
         && tab(app).is_some_and(|tab| match row {
-            UNDO => tab.can_undo(app.font_step()),
-            REDO => tab.can_redo(app.font_step(), font_can_redo(app)),
+            UNDO => tab.can_undo(next_step(app, UNDO)),
+            REDO => tab.can_redo(next_step(app, REDO)),
             _ => false,
         })
 }
@@ -154,12 +157,8 @@ static ROWS: &[ShellRow] = &[
             }
         },
     },
-    ShellRow {
-        row: UNDO,
-        state: |app| when(of_text(app, UNDO) || app.doc().is_some_and(|doc| !doc.history.undo.is_empty())),
-        run: |app| step(app, UNDO, Tab::undo),
-    },
-    ShellRow { row: REDO, state: |app| when(of_text(app, REDO) || font_can_redo(app)), run: |app| step(app, REDO, Tab::redo) },
+    ShellRow { row: UNDO, state: |app| when(of_text(app, UNDO) || next_step(app, UNDO).is_some()), run: |app| step(app, UNDO, Tab::undo) },
+    ShellRow { row: REDO, state: |app| when(of_text(app, REDO) || next_step(app, REDO).is_some()), run: |app| step(app, REDO, Tab::redo) },
     ShellRow {
         row: "edit.new-line",
         state: |app| when(tab(app).is_some()),

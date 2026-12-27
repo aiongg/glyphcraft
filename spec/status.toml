@@ -456,4 +456,4 @@
 "24.10" = { window = "complete" }
 "24.11" = { window = "complete" }
 "24.12" = { window = "none" }
-"24.13" = { window = "partial", missing = "Never tried on Windows" }
+"24.13" = { window = "mostly", missing = "Windows: not tried" }
