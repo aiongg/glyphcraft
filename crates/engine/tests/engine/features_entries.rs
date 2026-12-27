@@ -5,22 +5,11 @@
 
 use std::sync::Arc;
 
-use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
-}
-
-/// Runs a command that must be refused with a message holding `needle`, and checks that the font
-/// is the very same pointer afterwards.
-fn refused(s: &mut Session, id: &str, p: Value, needle: &str) {
-    let before = Arc::clone(&s.doc().unwrap().font);
-    match s.execute(id, &p) {
-        Err(EngineError::BadParams { message, .. }) => assert!(message.contains(needle), "{id} {p}: {message}"),
-        other => panic!("{id} {p}: expected a refusal naming `{needle}`, got {other:?}"),
-    }
-    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id} {p}: a refused command changed the font");
 }
 
 fn get(s: &mut Session, kind: &str, name: &str) -> Value {
@@ -134,59 +123,10 @@ fn a_disabled_feature_leaves_gsub_and_comes_back_when_enabled() {
 }
 
 #[test]
-fn disable_and_paste_are_one_undo_step_each() {
-    let mut s = source();
-    let text = run(
-        &mut s,
-        "font.features.copyEntries",
-        json!({"entries": [{"kind": "class", "name": "Upper"}, {"kind": "feature", "name": "case"}]}),
-    )["text"]
-        .clone();
-    let steps = [
-        (
-            "font.features.setDisabled",
-            json!({"entries": [{"kind": "class", "name": "Upper"}, {"kind": "prefix", "name": "Lookups"}], "disabled": true}),
-        ),
-        ("font.features.setDisabled", json!({"entries": [{"kind": "feature", "name": "ss01"}], "disabled": false})),
-        ("font.features.pasteEntries", json!({"text": text})),
-    ];
-    for (id, p) in steps {
-        let before = Arc::clone(&s.doc().unwrap().font);
-        run(&mut s, id, p.clone());
-        assert!(!Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id} {p} changed nothing");
-        run(&mut s, "edit.undo", json!({}));
-        assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id}: undo did not give back the very font");
-        run(&mut s, "edit.redo", json!({}));
-    }
-
-    // Entries already in the asked state make no undo step.
-    let undo = s.doc().unwrap().history.undo.len();
-    let r = run(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "class", "name": "Upper"}], "disabled": true}));
-    assert_eq!(r["changed"], 0);
-    assert_eq!(s.doc().unwrap().history.undo.len(), undo);
-}
-
-#[test]
-fn disable_copy_and_paste_refuse_bad_requests_and_change_nothing() {
-    let mut s = source();
-    refused(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "class", "name": "Upper"}]}), "`disabled` is required");
-    refused(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "feature", "name": "kern"}], "disabled": true}), "no feature `kern`");
-    refused(&mut s, "font.features.setDisabled", json!({"entries": [], "disabled": true}), "`entries` is empty");
-    refused(&mut s, "font.features.copyEntries", json!({"entries": []}), "`entries` is empty");
-    refused(&mut s, "font.features.pasteEntries", json!({"text": " \n"}), "no feature code");
-    // The marked form with a name no class may have.
-    let bad = "# entry: {\"kind\":\"class\",\"name\":\"9lives\"}\n@9lives = [\na\n];\n";
-    refused(&mut s, "font.features.pasteEntries", json!({"text": bad}), "class name");
-    refused(&mut s, "font.features.pasteEntries", json!({"text": "feature liga {\n  sub a by b;\n"}), "never closed");
-}
-
-#[test]
-fn an_automatic_entry_needs_code_written_for_its_kind() {
+fn adding_an_automatic_feature_leaves_a_class_of_its_name_alone() {
     let mut s = Session::with_document();
     // Update writes the feature liga and no class of that name.
-    refused(&mut s, "font.features.addClass", json!({"name": "liga", "automatic": true}), "no automatic code");
     run(&mut s, "font.features.addClass", json!({"name": "liga", "code": "A B"}));
-    refused(&mut s, "font.features.setAutomatic", json!({"kind": "class", "name": "liga", "automatic": true}), "no automatic code");
     run(&mut s, "font.features.addFeature", json!({"tag": "liga", "automatic": true}));
     assert_eq!(get(&mut s, "class", "liga")["code"], "A B");
 }

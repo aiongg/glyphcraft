@@ -5,8 +5,9 @@ use std::rc::Rc;
 
 use egui::{Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{pick, search, words};
-use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, Value, gap, json, size};
-use glyphcraft_widgets::{Asked, GlyphCell, Signs};
+use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
+use glyphcraft_widgets::name_field::put;
+use glyphcraft_widgets::{Asked, GlyphCell, Named, Signs};
 
 use crate::kerning::Dragged;
 
@@ -95,7 +96,7 @@ impl Part for GlyphList {
                     // Onto a group of the panel Kerning.
                     response.dnd_set_drag_payload(Dragged(vec![name.clone()]));
                     if response.double_clicked() {
-                        put(cx, name.clone());
+                        put(cx, vec![Named { name: name.clone(), in_font: true }]);
                     }
                 }
             }
@@ -178,20 +179,4 @@ fn rows(count: usize, sections: &[(usize, String)], columns: usize) -> Vec<Row> 
         from = to;
     }
     rows
-}
-
-/// Writes the glyph at the cursor while one types, else puts it in the place of the open letter.
-fn put(cx: &Cx<'_>, name: String) {
-    let typing = cx.tool() == Tool::Text;
-    cx.change_tab(move |tab| {
-        let open = tab.open_place().filter(|_| !typing);
-        let slot = open.and_then(|open| tab.line_mut(open.line)?.letters.get_mut(open.letter));
-        match slot {
-            Some(slot) => {
-                *slot = name;
-                tab.selection.clear();
-            }
-            None => tab.insert([name]),
-        }
-    });
 }

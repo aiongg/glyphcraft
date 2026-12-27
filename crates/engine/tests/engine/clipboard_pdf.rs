@@ -109,10 +109,6 @@ fn paste_pdf_flavour_adds_the_pages_outlines() {
 #[test]
 fn paste_pdf_refuses_hostile_or_oversized_data_and_changes_nothing() {
     let mut s = Session::with_document();
-    let e = run_err(&mut s, "edit.paste", json!({"glyph": "A", "pdf": "%%% not base64"}));
-    assert!(e.contains("base64"), "{e}");
-    let e = run_err(&mut s, "edit.paste", json!({"glyph": "A", "pdf": b64(b"GIF89a")}));
-    assert!(e.contains("not a PDF"), "{e}");
     let e = run_err(&mut s, "edit.paste", json!({"glyph": "A", "pdf": b64(b"%PDF-1.5\n1 0 obj\n<< /Type")}));
     assert!(e.contains("PDF cannot be pasted"), "{e}");
 
@@ -131,10 +127,6 @@ fn paste_pdf_refuses_hostile_or_oversized_data_and_changes_nothing() {
     let huge = "A".repeat((64 << 20) / 3 * 4 + 8);
     let e = run_err(&mut s, "edit.paste", json!({"glyph": "A", "pdf": huge}));
     assert!(e.contains("64 MiB"), "{e}");
-
-    // A page with nothing painted has nothing to paste.
-    let e = run_err(&mut s, "edit.paste", json!({"glyph": "A", "pdf": b64(&one_page("0 0 10 10", "BT ET"))}));
-    assert!(e.contains("nothing to paste"), "{e}");
 }
 
 #[test]

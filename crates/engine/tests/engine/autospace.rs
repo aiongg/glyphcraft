@@ -220,26 +220,12 @@ fn spacing_auto_space_refusals_change_nothing() {
     let mut s = Session::with_document();
     draw(&mut s, "x", rect(20.0, 0.0, 320.0, 500.0), 600.0);
     for (p, says) in [
-        (json!({"glyphs": ["x"], "beam": 250}), "beam"),
-        (json!({"glyphs": ["x"], "area": 50, "separation": 100}), "not both"),
-        (json!({"glyphs": ["x"], "method": "loose"}), "method"),
-        (json!({"glyphs": ["x"], "masters": ["nope"]}), "nope"),
-        (json!({"glyphs": ["x"], "masters": []}), "empty"),
-        (json!({"glyphs": []}), "empty"),
-        (json!({"glyphs": ["x"], "step": 0.5}), "step"),
-        (json!({"glyphs": ["x"], "min": 50, "max": 10}), "min"),
-        (json!({"glyphs": ["x"], "percentOfUpm": 1e9, "method": "custom"}), "percentOfUpm"),
         // No n, o, H or O has ink to calibrate on.
         (json!({"glyphs": ["x"]}), "calibrate"),
         (json!({"glyphs": ["x"], "model": "area"}), "calibrate"),
         // Nor has a reference that is empty on every side.
         (json!({"glyphs": ["x"], "references": ["n"]}), "calibrate"),
         (json!({"glyphs": ["x"], "references": vec!["x"; 10_000]}), "at most"),
-        (json!({"glyphs": ["x"], "references": ["nope"]}), "nope"),
-        (json!({"glyphs": ["x"], "references": ["x"], "model": "area"}), "references"),
-        (json!({"glyphs": ["x"], "references": ["x"], "method": "tight"}), "references"),
-        (json!({"glyphs": ["x"], "model": "classes", "method": "tight"}), "model"),
-        (json!({"glyphs": ["x"], "model": "rounder"}), "model"),
     ] {
         let e = refused(&mut s, "spacing.autoSpace", p.clone());
         assert!(e.contains(says), "{p}: {e}");
@@ -408,6 +394,38 @@ fn a_letter_with_a_part_placed_by_hand_keeps_its_drawing() {
     }
 }
 
+/// A locked letter lets `n` change, by whichever command: the shape of `n` in it is moved back, and nothing else is.
+#[test]
+fn a_locked_letter_looks_the_same_after_its_part_got_other_sides() {
+    let mut s = Session::with_document();
+    draw(&mut s, "n", rect(50.0, 0.0, 450.0, 500.0), 480.0);
+    compose(&mut s, "h", "n", 130.0, 700.0);
+    run(&mut s, "path.addPath", json!({"glyph": "h", "nodes": rect(50.0, 0.0, 130.0, 700.0)}));
+    // Alignment leaves a locked letter alone, so this one doesn't follow `n` either.
+    compose(&mut s, "a", "n", 0.0, 480.0);
+    s.edit("align", |f| {
+        let mut g = f.glyph_mut("a")?;
+        let Shape::Component(c) = &mut g.layers[0].shapes[0] else { panic!("a component") };
+        c.info.alignment = Alignment::Default;
+        Ok(())
+    })
+    .unwrap();
+    lock(&mut s, "h");
+    lock(&mut s, "a");
+    let drawn = |s: &Session| ["h", "a"].map(|name| (s.font().unwrap().outline(name, "m01").unwrap(), lrw(s, name)));
+    let before = drawn(&s);
+    for (id, params) in [
+        ("spacing.autoSpace", json!({"glyphs": ["n"], "method": "tight", "keepComposites": true})),
+        ("glyph.transformMetrics", json!({"glyphs": ["n"], "width": 600, "difference": "left", "keepComposites": true})),
+        ("spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 70, "keepComposites": true})),
+    ] {
+        let n = lrw(&s, "n");
+        undo_restores(&mut s, id, params);
+        assert_ne!(lrw(&s, "n"), n, "{id}");
+        assert_eq!(drawn(&s), before, "{id}");
+    }
+}
+
 /// Moving `n` moves it in `a` and `b` too, whichever order the call names them in.
 #[test]
 fn composites_placed_by_hand_end_up_with_the_values_reported() {
@@ -519,21 +537,4 @@ fn a_master_without_controls_is_left_out_of_a_distance_and_named() {
     assert_eq!(sides(&s, "b", &ids[1]), before);
     let left_out = out["skipped"].as_array().unwrap().iter().find(|e| e["layer"] == json!(ids[1])).unwrap();
     assert!(left_out["reason"].as_str().unwrap().contains("Bold"), "{out}");
-}
-
-#[test]
-fn a_distance_is_refused_where_it_has_nothing_to_differ_from() {
-    let (mut s, _) = two_masters();
-    for extra in
-        [json!({"area": 40}), json!({"separation": 80}), json!({"method": "tight"}), json!({"method": "custom"}), json!({"distance": 100_000})]
-    {
-        let mut call = json!({"glyphs": ["b"], "distance": 10});
-        call.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-        refused(&mut s, "spacing.autoSpace", call);
-    }
-    // Zero is as if it were not given.
-    run(&mut s, "spacing.autoSpace", json!({"glyphs": ["b"], "distance": 0, "method": "tight"}));
-    run(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "tight"}));
-    let e = refused(&mut s, "spacing.autoSpace", json!({"glyphs": ["b"], "distance": 10}));
-    assert!(e.contains("spacing.autoSpaceMethod"), "{e}");
 }

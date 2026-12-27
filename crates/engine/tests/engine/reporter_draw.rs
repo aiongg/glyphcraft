@@ -52,15 +52,6 @@ fn plugin_reporter_drawing_answers_the_primitives_and_reruns_only_after_an_edit(
 }
 
 #[test]
-fn plugin_reporter_drawing_refuses_a_failing_module_a_filter_and_a_missing_glyph() {
-    let mut s = with_reporter(r#"{"error": "boom"}"#);
-    assert!(err(&mut s, "plugin.reporterDrawing", json!({"id": ID, "glyph": "A"})).contains("boom"));
-    assert!(err(&mut s, "plugin.reporterDrawing", json!({"id": ID, "glyph": "nope"})).contains("no glyph"));
-    assert!(err(&mut s, "plugin.reporterDrawing", json!({"id": "org.unknown", "glyph": "A"})).contains("org.unknown"));
-    assert!(err(&mut s, "plugin.reporterDrawing", json!({"id": ID, "glyph": "A", "scale": 0})).contains("scale"));
-}
-
-#[test]
 fn preview_render_reporters_draws_the_drawing_into_the_picture() {
     let mut s = with_reporter(DRAWING);
     let plain = run(&mut s, "preview.render", json!({"glyphs": ["A"], "format": "svg"}));

@@ -20,8 +20,8 @@ details = [
   "Cells show the master you see. Empty glyphs show a pale letter, the same on every computer. *(ours)*",
   "Small cells show only the drawing, larger ones also the name. A second view adds Unicode, script and category.",
   "Select: click, ⇧ or ⌘ click, or drag across cells. Arrows move; typed letters jump to that name.",
-  "The sidebar narrows the grid by category, language or filter. Lists with a fixed set count *have/of*.",
-  "⌘ click adds sidebar rows: two categories show both; a category and a language show what is in both.",
+  "The sidebar narrows the grid by category, glyph set or filter. Lists with a fixed set count *have/of*.",
+  "⌘ click adds sidebar rows: two categories show both; a category and a glyph set show what is in both.",
   "The foot counts the glyphs selected, shown and in the font.",
   "The Glyphs view is always the first tab. *View › Glyphs* (⌥⌘1) goes there too.",
 ]
@@ -83,12 +83,13 @@ details = [
 id = "10.1.5"
 name = "Add language"
 what = "Show what is missing for a language, and add it."
-how = ["Sidebar › *Languages › +* › tick it", "Right-click the language › select › *Generate*"]
+how = ["Sidebar › *Glyph Sets › +* › tick it", "Right-click the glyph set › select › *Generate*"]
 when = "v1"
 ref = "Glyphs"
 fix = "Glyphs has only scripts and a few fixed languages. Taiwanese isn’t there."
 details = [
   "The list has languages, not only scripts, Taiwanese with o͘ and a̍ among them. *(ours)*",
+  "The section is called *Glyph Sets*, as it holds scripts, languages, character sets and blocks, and not only languages. *(ours)*",
   "Each set shows *have/of*, and ✓ when complete.",
   "Right-click a set: the missing glyphs, all selected. Click to pick some, ⌘A for all.",
   "Accented letters arrive built, with their anchors and any missing parts. *(ours)*",

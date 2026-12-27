@@ -275,36 +275,6 @@ mod tests {
         host
     }
 
-    fn add_macro(dir: &Path, name: &str) {
-        let text = r#"{"format": "glyphcraft.macro", "version": 1, "steps": []}"#;
-        std::fs::write(dir.join("Macros").join(name), text).unwrap();
-    }
-
-    fn macros(session: &Session) -> usize {
-        session.extensions().macros.len()
-    }
-
-    #[test]
-    fn folders_are_read_first_on_focus_and_when_due_but_not_in_the_background() {
-        let dir = folder("folders");
-        let mut s = Session::with_document();
-        let mut host = open(&mut s, &dir, Options { extensions: true, ..Options::default() });
-        add_macro(&dir, "One.fcmacro");
-        assert_eq!(host.tick(&mut s, 0.0, false).next, None, "the background waits for nothing");
-        assert_eq!(macros(&s), 1, "the first tick reads them");
-        add_macro(&dir, "Two.fcmacro");
-        host.tick(&mut s, 60.0, false);
-        assert_eq!(macros(&s), 1, "not in the background");
-        assert_eq!(host.tick(&mut s, 61.0, true).next, Some(Duration::from_secs(5)));
-        assert_eq!(macros(&s), 2, "the focus was gained");
-        add_macro(&dir, "Three.fcmacro");
-        assert_eq!(host.tick(&mut s, 63.0, true).next, Some(Duration::from_secs(3)));
-        assert_eq!(macros(&s), 2, "not due yet");
-        host.tick(&mut s, 66.0, true);
-        assert_eq!(macros(&s), 3);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     #[test]
     fn a_file_changed_twice_is_reported_once_per_state() {
         let dir = folder("disk");

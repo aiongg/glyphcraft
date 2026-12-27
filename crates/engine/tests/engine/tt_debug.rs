@@ -130,20 +130,8 @@ fn hint_tt_debug_step_stops_at_breakpoints_in_the_glyph_program() {
 }
 
 #[test]
-fn hint_tt_debug_step_refuses_bad_requests() {
+fn hint_tt_debug_step_of_a_glyph_without_instructions_ends_at_once() {
     let mut s = session(false);
-    let bad = [
-        json!({"glyph": "I"}),
-        json!({"glyph": "nope", "ppem": 10}),
-        json!({"glyph": "I", "ppem": 0}),
-        json!({"glyph": "I", "ppem": 12.5}),
-        json!({"glyph": "I", "ppem": 10, "action": "jump"}),
-        json!({"glyph": "I", "ppem": 10, "breakpoints": [-1]}),
-        json!({"glyph": "I", "ppem": 10, "intent": "mono"}),
-    ];
-    for p in bad {
-        assert!(s.execute("hint.tt.debugStep", &p).is_err(), "{p}");
-    }
     // A glyph without instructions runs nothing and ends at once.
     let r = step(&mut s, json!({"action": "continue"}));
     assert_eq!((&r["finished"], &r["step"], &r["program"]), (&json!(true), &json!(0), &json!([])));

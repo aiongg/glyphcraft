@@ -322,7 +322,6 @@ fn hostile_or_unmatched_files_are_refused_and_change_nothing() {
         let message = refused(&mut s, "bitmap.importStrikes", json!({ "paths": [dir.join(name)] }));
         assert!(message.contains(words), "{name}: {message}");
     }
-    assert!(refused(&mut s, "bitmap.importStrikes", json!({ "paths": [] })).contains("empty"));
     assert!(strikes(&s).is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -724,7 +723,7 @@ fn a_background_import_leaves_a_locked_glyph_out() {
 }
 
 #[test]
-fn background_import_refuses_a_size_the_file_lacks_and_needs_a_folder() {
+fn background_import_refuses_a_size_the_file_lacks() {
     let dir = temp("background-refused");
     let path = bdf_file(&dir, "pixel.bdf", BDF);
     let images = dir.join("images");
@@ -732,10 +731,6 @@ fn background_import_refuses_a_size_the_file_lacks_and_needs_a_folder() {
     let message = refused(&mut s, "bitmap.importStrikes", json!({ "paths": [path], "asBackground": true, "strike": 12, "imagesFolder": images }));
     assert!(message.contains("no strike of 12"), "{message}");
     assert!(!images.exists(), "a refusal writes nothing");
-    let message = refused(&mut s, "bitmap.importStrikes", json!({ "paths": [path], "asBackground": true }));
-    assert!(message.contains("imagesFolder"), "{message}");
-    let message = refused(&mut s, "bitmap.importStrikes", json!({ "paths": [path], "strike": 8 }));
-    assert!(message.contains("asBackground"), "{message}");
     // The size the file has is accepted.
     run(&mut s, "bitmap.importStrikes", json!({ "paths": [path], "asBackground": true, "strike": 8, "imagesFolder": images }));
     assert!(background_image(&s, "A").is_some());

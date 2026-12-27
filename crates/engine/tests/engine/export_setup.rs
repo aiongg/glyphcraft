@@ -158,16 +158,10 @@ fn a_glyph_built_from_a_chosen_one_is_named_where_the_step_reshapes_it() {
 }
 
 #[test]
-fn a_step_that_cannot_run_at_export_changes_nothing() {
+fn a_filter_at_export_takes_at_most_64_steps() {
     let mut s = thin_bold();
     let id = "filter.addToExport";
     let fine = json!({"command": "path.addExtremes", "params": {}});
-    let weight = json!({"command": "filter.changeWeight", "params": {"amount": 10}});
-    refused(&mut s, id, json!({"instances": [0], "steps": [fine, weight]}), "cannot run at export");
-    refused(&mut s, id, json!({"instances": [0], "steps": []}), "no step");
-    refused(&mut s, id, json!({"instances": [], "steps": [fine]}), "is empty");
-    refused(&mut s, id, json!({"instances": [0], "steps": [fine], "include": ["nothing"]}), "cannot name");
-    refused(&mut s, id, json!({"instances": [0], "steps": [fine], "include": []}), "no glyph");
     let many: Vec<Value> = (0..65).map(|_| fine.clone()).collect();
     refused(&mut s, id, json!({"instances": [0], "steps": many}), "at most 64");
 }

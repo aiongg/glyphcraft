@@ -60,15 +60,18 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     if cx.is_on(METRICS) {
         for zone in font.alignment_zones(open.master) {
             let band = Rect::from_two_pos(pos2(*sides.start(), open.at(0.0, zone.pos).y), pos2(*sides.end(), open.at(0.0, zone.pos + zone.size).y));
-            painter.rect_filled(band, 0.0, look.hold.gamma_multiply(0.07));
+            painter.rect_filled(band, 0.0, look.drawn.zone);
         }
         for metric in &heights {
             let y = open.at(0.0, metric.y).y;
-            painter.hline(sides.clone(), y, Stroke::new(1.0, look.hold.gamma_multiply(0.18)));
+            painter.hline(sides.clone(), y, Stroke::new(1.0, look.drawn.height));
             // The numbers of the heights only where there is room for them.
             if roomy {
                 let words = format!("{}", metric.y.round());
-                painter.text(pos2(*sides.start() + gap::XS, y - 1.0), Align2::LEFT_BOTTOM, words, FontId::proportional(size::SMALL), look.quiet);
+                // That of the highest one stands below its line: above it is the place of the bar that says what doesn't match.
+                let highest = heights.iter().all(|other| other.y <= metric.y);
+                let (at, side) = if highest { (y + 1.0, Align2::LEFT_TOP) } else { (y - 1.0, Align2::LEFT_BOTTOM) };
+                painter.text(pos2(*sides.start() + gap::XS, at), side, words, FontId::proportional(size::SMALL), look.quiet);
             }
         }
     }
@@ -81,12 +84,11 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
         LayerSide::Background => cx.letters.outline(open.doc, &open.glyph.name, &open.layer.id),
     };
     if let Some(path) = other {
-        let faint = look.marks.get(1).map_or(look.bad, |red| red.gamma_multiply(0.6));
-        painter.extend(open.lines(&path, Stroke::new(1.0, faint)));
+        painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.background)));
     }
     for other in open.glyph.layers.iter().filter(|other| other.info.visible && other.id != open.layer.id) {
         if let Some(path) = cx.letters.outline(open.doc, &open.glyph.name, &other.id) {
-            painter.extend(open.lines(&path, Stroke::new(1.0, look.dot)));
+            painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.layers)));
         }
     }
 }

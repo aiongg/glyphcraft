@@ -1,4 +1,4 @@
-//! Kerning maintenance: Clean Up (obsolete pairs), Compress (glyph sides lifted to their groups)
+//! Kerning maintenance: the obsolete pairs, Compress (glyph sides lifted to their groups)
 //! and group renaming. Behaviour notes: `docs/spec/08-spacing-kerning.md` § 3.8 and its open
 //! questions 15 and 16; rows `kerning.cleanUp`, `kerning.compress*`, `kerning.renameGroup`.
 
@@ -155,23 +155,23 @@ pub fn check_editable(font: &Font, master: &str) -> Result<(), MaintainError> {
 
 /// One stored pair of a table being worked on.
 #[derive(Clone)]
-struct Entry {
-    first_stored: String,
-    second_stored: String,
-    value: f64,
-    first: Side,
-    second: Side,
-    alive: bool,
+pub(super) struct Entry {
+    pub first_stored: String,
+    pub second_stored: String,
+    pub value: f64,
+    pub first: Side,
+    pub second: Side,
+    pub alive: bool,
 }
 
 impl Entry {
-    fn pair(&self) -> Pair {
+    pub fn pair(&self) -> Pair {
         Pair { first: self.first.clone(), second: self.second.clone(), value: self.value }
     }
 }
 
 /// The stored pairs of `master`'s own table, in stored order.
-fn master_entries(font: &Font, direction: Direction, master: &str) -> Vec<Entry> {
+pub(super) fn master_entries(font: &Font, direction: Direction, master: &str) -> Vec<Entry> {
     direction
         .table(&font.kerning)
         .0
@@ -193,7 +193,7 @@ fn master_entries(font: &Font, direction: Direction, master: &str) -> Vec<Entry>
 
 /// Writes `entries` back as `master`'s table of `direction`, first sides in the order they first
 /// appear; an empty table is removed.
-fn write_back(font: &mut Font, direction: Direction, master: &str, entries: &[Entry]) {
+pub(super) fn write_back(font: &mut Font, direction: Direction, master: &str, entries: &[Entry]) {
     let mut firsts: Vec<KernFirst> = Vec::new();
     let mut at: HashMap<&str, usize> = HashMap::new();
     for e in entries.iter().filter(|e| e.alive) {
@@ -221,7 +221,7 @@ fn write_back(font: &mut Font, direction: Direction, master: &str, entries: &[En
 }
 
 /// The group names that have at least one member, per side.
-fn used_groups(font: &Font) -> HashMap<GroupSide, HashSet<&str>> {
+pub(super) fn used_groups(font: &Font) -> HashMap<GroupSide, HashSet<&str>> {
     let mut out: HashMap<GroupSide, HashSet<&str>> = HashMap::new();
     for g in font.glyphs.iter() {
         for side in GroupSide::ALL {
@@ -233,7 +233,7 @@ fn used_groups(font: &Font) -> HashMap<GroupSide, HashSet<&str>> {
     out
 }
 
-fn obsolete(font: &Font, used: &HashMap<GroupSide, HashSet<&str>>, direction: Direction, e: &Entry) -> Option<Obsolete> {
+pub(super) fn obsolete(font: &Font, used: &HashMap<GroupSide, HashSet<&str>>, direction: Direction, e: &Entry) -> Option<Obsolete> {
     let reason = |side: &Side, position: Position| match side {
         Side::Glyph(g) => font.glyph(g).is_none().then(|| Obsolete::MissingGlyph(g.clone())),
         Side::Group(g) => {
@@ -252,26 +252,6 @@ pub fn obsolete_pairs(font: &Font, direction: Direction, master: &str) -> Vec<Re
         .iter()
         .filter_map(|e| obsolete(font, &used, direction, e).map(|reason| Removed { pair: e.pair(), reason }))
         .collect()
-}
-
-/// Clean Up: removes the [`obsolete_pairs`] of one master and direction. A linked master is
-/// refused.
-pub fn clean_up(font: &mut Font, direction: Direction, master: &str) -> Result<Vec<Removed>, MaintainError> {
-    check_editable(font, master)?;
-    let used = used_groups(font);
-    let mut list = master_entries(font, direction, master);
-    let mut removed = Vec::new();
-    for e in &mut list {
-        if let Some(reason) = obsolete(font, &used, direction, e) {
-            e.alive = false;
-            removed.push(Removed { pair: e.pair(), reason });
-        }
-    }
-    drop(used);
-    if !removed.is_empty() {
-        write_back(font, direction, master, &list);
-    }
-    Ok(removed)
 }
 
 type Key = (Side, Side);

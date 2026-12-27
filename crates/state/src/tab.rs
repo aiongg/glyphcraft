@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use glyphcraft_tools::Selection;
 use serde::{Deserialize, Serialize};
 
+use crate::past::{Kind, Past};
 use crate::{MAX_LETTERS, MAX_LINES, TabId};
 
 /// The size a new line has, in points for one em.
@@ -166,6 +167,14 @@ pub struct Drawing {
     pub background: bool,
 }
 
+/// A letter whose glyph was added with it, and the letter that stood there, if it took the place of one.
+#[derive(Clone, Debug)]
+struct Came {
+    place: Place,
+    letter: String,
+    before: Option<String>,
+}
+
 /// A tab with lines.
 #[derive(Clone, Debug)]
 pub struct Tab {
@@ -188,11 +197,16 @@ pub struct Tab {
     /// Written by the page.
     pub shown: Shown,
     /// Letters that came into a line together with their glyph: they go again when Undo takes the glyph away.
-    came: Vec<(Place, String)>,
+    came: Vec<Came>,
     /// What is selected in the open letter.
     pub selection: Selection,
     /// The drawing chosen, and the letter it was chosen in.
     drawing: Option<(String, Drawing)>,
+    past: Past,
+    /// The newest step of the font, by its number.
+    pub(crate) font_step: u64,
+    /// A change of the lines is being made, which is one step as a whole.
+    changing: bool,
 }
 
 impl Tab {
@@ -216,7 +230,64 @@ impl Tab {
             came: Vec::new(),
             selection: Selection::new(),
             drawing: None,
+            past: Past::default(),
+            font_step: 0,
+            changing: false,
         }
+    }
+
+    /// Changes the lines as one step that Undo takes back.
+    pub fn as_one<R>(&mut self, change: impl FnOnce(&mut Tab) -> R) -> R {
+        self.noted(Kind::Other, change)
+    }
+
+    fn noted<R>(&mut self, kind: Kind, change: impl FnOnce(&mut Tab) -> R) -> R {
+        if self.changing {
+            return change(self);
+        }
+        let (old, before) = (self.lines.clone(), (self.caret, self.text_selection().and(self.from)));
+        self.changing = true;
+        let result = change(self);
+        self.changing = false;
+        self.past.note(kind, old, before, &self.lines, self.caret, self.font_step);
+        result
+    }
+
+    /// Whether Undo takes back a change of the lines first: it came after the font's newest step, `font_step`.
+    pub fn can_undo(&self, font_step: u64) -> bool {
+        self.past.can_undo(font_step)
+    }
+
+    /// Whether Redo brings back a change of the lines first; `font_can`: the font has something to bring back too.
+    pub fn can_redo(&self, font_step: u64, font_can: bool) -> bool {
+        self.past.can_redo(font_step, font_can)
+    }
+
+    /// Takes the last change of the lines back. `false` when the lines were changed otherwise since.
+    pub fn undo(&mut self) -> bool {
+        let stood = self.past.undo(&mut self.lines);
+        self.stand_as(stood)
+    }
+
+    /// Brings back what [`Tab::undo`] took.
+    pub fn redo(&mut self) -> bool {
+        let stood = self.past.redo(&mut self.lines);
+        self.stand_as(stood)
+    }
+
+    fn stand_as(&mut self, stood: Option<(Caret, Option<Caret>)>) -> bool {
+        let Some((caret, from)) = stood else { return false };
+        match from {
+            Some(from) => self.select_text(from, caret),
+            None => self.set_caret(caret),
+        }
+        self.keep_open();
+        true
+    }
+
+    /// Every letter of the lines, and of the steps of Undo.
+    pub(crate) fn every_letter(&mut self) -> impl Iterator<Item = &mut String> {
+        self.lines.iter_mut().flat_map(|line| &mut line.letters).chain(self.past.letters())
     }
 
     pub fn lines(&self) -> &[Line] {
@@ -270,26 +341,56 @@ impl Tab {
 
     /// Puts a letter in whose glyph was added with it.
     pub fn insert_added(&mut self, place: Place, letter: String) {
-        /// Only the last steps of Undo are likely to be taken back.
-        const MOST: usize = 32;
         if let Some(line) = self.lines.get_mut(place.line).filter(|line| line.letters.len() < MAX_LETTERS) {
             line.insert(place.letter, letter.clone());
-            self.came.truncate(MOST - 1);
-            self.came.insert(0, (place, letter));
+            self.came(Came { place, letter, before: None });
         }
+    }
+
+    /// Puts a letter in the place of another; `added` when its glyph was added with it.
+    pub fn replace(&mut self, place: Place, letter: String, added: bool) {
+        if added {
+            // Undo of the font takes it back with its glyph.
+            self.put_over(place, letter, added);
+        } else {
+            self.as_one(|tab| tab.put_over(place, letter, added));
+        }
+    }
+
+    fn put_over(&mut self, place: Place, letter: String, added: bool) {
+        let Some(slot) = self.lines.get_mut(place.line).and_then(|line| line.letters.get_mut(place.letter)) else { return };
+        let before = Some(std::mem::replace(slot, letter.clone()));
+        if added {
+            self.came(Came { place, letter, before });
+        }
+        if self.open == Some(place) {
+            self.selection = Selection::new();
+        }
+    }
+
+    fn came(&mut self, came: Came) {
+        /// Only the last steps of Undo are likely to be taken back.
+        const MOST: usize = 32;
+        self.came.truncate(MOST - 1);
+        self.came.insert(0, came);
     }
 
     /// Whether a letter came with a glyph that the font no longer has; `has` says which it has.
     pub fn undone(&self, has: impl Fn(&str) -> bool) -> bool {
-        self.came.iter().any(|(_, letter)| !has(letter))
+        self.came.iter().any(|came| !has(&came.letter))
     }
 
-    /// Takes these letters out again, where they still stand.
+    /// Takes these letters out again, where they still stand, or puts back what stood there before.
     pub fn drop_undone(&mut self, has: impl Fn(&str) -> bool) {
-        for (place, letter) in std::mem::take(&mut self.came) {
-            if has(&letter) {
-                self.came.push((place, letter));
-            } else if self.letter(place) == Some(letter.as_str()) {
+        for came in std::mem::take(&mut self.came) {
+            let place = came.place;
+            if has(&came.letter) {
+                self.came.push(came);
+            } else if self.letter(place) == Some(came.letter.as_str()) {
+                if let Some(before) = came.before {
+                    self.put_over(place, before, false);
+                    continue;
+                }
                 if let Some(line) = self.lines.get_mut(place.line) {
                     line.remove(place.letter);
                 }
@@ -393,6 +494,10 @@ impl Tab {
 
     /// Takes out the selected letters, and joins the lines between them. `false` when nothing is selected.
     pub fn delete_selected(&mut self) -> bool {
+        self.noted(Kind::Other, Tab::take_selected)
+    }
+
+    fn take_selected(&mut self) -> bool {
         let selected = self.text_selection();
         self.from = None;
         let Some((from, to)) = selected else { return false };
@@ -431,6 +536,10 @@ impl Tab {
 
     /// Puts letters in at the cursor, in place of the selected ones.
     pub fn insert(&mut self, letters: impl IntoIterator<Item = String>) {
+        self.noted(Kind::Typed, |tab| tab.put_in(letters));
+    }
+
+    fn put_in(&mut self, letters: impl IntoIterator<Item = String>) {
         self.delete_selected();
         for letter in letters {
             let Caret { line, at } = self.caret;
@@ -444,6 +553,10 @@ impl Tab {
 
     /// Puts a placeholder in at the cursor. It shows the letter that is edited.
     pub fn insert_placeholder(&mut self) {
+        self.as_one(Tab::put_placeholder);
+    }
+
+    fn put_placeholder(&mut self) {
         let Some(letter) = self.open.and_then(|open| self.letter(open)).map(str::to_owned) else { return };
         self.delete_selected();
         let Caret { line, at } = self.caret;
@@ -480,6 +593,10 @@ impl Tab {
 
     /// Takes a line out. A tab always has one: the last one leaves an empty line of its weight and size.
     pub(crate) fn take_line(&mut self, line: usize) -> Option<Line> {
+        self.as_one(|tab| tab.line_out(line))
+    }
+
+    fn line_out(&mut self, line: usize) -> Option<Line> {
         let own = self.lines.get(line)?.clone();
         if self.lines.len() > 1 {
             self.lines.remove(line);
@@ -494,6 +611,10 @@ impl Tab {
 
     /// Puts a line at the end, in place of a last one that is empty, and the cursor behind it.
     pub(crate) fn add_line(&mut self, line: Line) {
+        self.as_one(|tab| tab.line_in(line));
+    }
+
+    fn line_in(&mut self, line: Line) {
         if self.lines.last().is_some_and(|last| last.letters.is_empty()) {
             self.lines.pop();
         }
@@ -505,6 +626,10 @@ impl Tab {
 
     /// Breaks the line at the cursor. The new line has the weight and size of the old one.
     pub fn new_line(&mut self) {
+        self.as_one(Tab::break_line);
+    }
+
+    fn break_line(&mut self) {
         self.delete_selected();
         if self.lines.len() >= MAX_LINES {
             return;
@@ -526,6 +651,10 @@ impl Tab {
     /// Shows the letter in hand, the open one or the one at the cursor, once for each of `masters`: those its line doesn't show
     /// get a line of their own below it.
     pub fn show_masters(&mut self, masters: impl Iterator<Item = String>) {
+        self.as_one(|tab| tab.lines_of_masters(masters));
+    }
+
+    fn lines_of_masters(&mut self, masters: impl Iterator<Item = String>) {
         let line = self.line_now();
         let letter = self.open.and_then(|open| self.letter(open)).or_else(|| {
             let row = self.lines.get(line)?;
@@ -543,8 +672,10 @@ impl Tab {
     /// Takes out what is selected, else the letter before the cursor, or joins the line to the one before.
     pub fn delete_back(&mut self) {
         if !self.delete_selected() {
-            self.take_back();
-            self.keep_open();
+            self.noted(Kind::Deleted, |tab| {
+                tab.take_back();
+                tab.keep_open();
+            });
         }
     }
 

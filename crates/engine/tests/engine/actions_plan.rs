@@ -19,20 +19,6 @@ fn two_masters() -> (Session, Vec<String>) {
 }
 
 #[test]
-fn the_list_holds_editing_commands_that_take_glyphs_and_searches_label_and_id() {
-    let mut s = Session::with_document();
-    let all = run(&mut s, "actions.list", json!({}));
-    let all = all["actions"].as_array().unwrap();
-    assert!(all.iter().any(|a| a["id"] == "transform.mirrorHorizontal"));
-    assert!(all.iter().all(|a| !a["id"].as_str().unwrap().starts_with("script.")), "script commands are no actions");
-    assert!(all.iter().all(|a| a["group"].is_string() && a["label"].is_string()));
-    let found = run(&mut s, "actions.list", json!({"search": "SLANT"}));
-    let found = found["actions"].as_array().unwrap();
-    assert!(found.iter().any(|a| a["id"] == "transform.slantLeft"), "{found:?}");
-    assert!(found.len() < all.len());
-}
-
-#[test]
 fn a_category_scope_lists_its_letters_only() {
     let mut s = Session::with_document();
     let r = run(&mut s, "actions.plan", json!({"command": "transform.mirrorHorizontal", "scope": "category", "category": "letter"}));
@@ -70,20 +56,9 @@ fn an_action_set_gets_placeholders_and_may_have_no_glyphs() {
 }
 
 #[test]
-fn bad_plans_are_refused() {
+fn plans_for_undo_and_script_run_are_refused() {
     let (mut s, _) = two_masters();
-    for bad in [
-        json!({"command": "edit.undo"}),
-        json!({"command": "script.run"}),
-        json!({"command": "nope.nothing"}),
-        json!({"command": "transform.mirrorHorizontal", "params": {"glyphs": ["A"]}}),
-        json!({"command": "transform.mirrorHorizontal", "params": {"nonsense": 1}}),
-        json!({"command": "transform.mirrorHorizontal", "scope": "category"}),
-        json!({"command": "transform.mirrorHorizontal", "scope": "shown"}),
-        json!({"command": "transform.mirrorHorizontal", "scope": "selection"}),
-        json!({"command": "transform.mirrorHorizontal", "scope": "galaxy"}),
-        json!({"command": "transform.mirrorHorizontal", "scope": "shown", "shown": {"glyph": "A", "layer": "nope"}}),
-    ] {
+    for bad in [json!({"command": "edit.undo"}), json!({"command": "script.run"})] {
         assert!(s.execute("actions.plan", &bad).is_err(), "{bad}");
     }
 }

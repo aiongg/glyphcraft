@@ -5,9 +5,35 @@ use craft::theme::{ColorToken as T, Rgba, Tokens, over};
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Stroke, Ui};
 
+/// The colors of the drawing area that a person can choose (12.2.4), and the size of nodes. Only the page has them: a panel's
+/// [`Look::drawn`] is that of the app's own theme.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drawn {
+    pub corner: Color32,
+    pub smooth: Color32,
+    pub outline: Color32,
+    /// The lines of the heights in the open letter, and the bands of the zones.
+    pub height: Color32,
+    pub zone: Color32,
+    pub background: Color32,
+    pub layers: Color32,
+    /// How large nodes, handles and anchors are; 1 is normal.
+    pub nodes: f32,
+}
+
+/// What a page is drawn with, light and dark, instead of the colors of the theme.
+#[derive(Clone, Copy, Debug)]
+pub struct Page {
+    pub paper: Color32,
+    pub closer: Color32,
+    pub wider: Color32,
+    pub drawn: Drawn,
+}
+
 /// The colors of the window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
+    pub drawn: Drawn,
     /// The title bar, the row of tabs and the feet.
     pub frame: Color32,
     /// Panels and the control bar.
@@ -67,6 +93,16 @@ const fn rgb(hex: u32) -> Color32 {
 
 /// The app's own theme, light.
 pub const LIGHT: Look = Look {
+    drawn: Drawn {
+        corner: rgb(0x1a5fd6),
+        smooth: rgb(0x1a5fd6),
+        outline: rgb(0x15171a),
+        height: rgb(0xd5e2f7),
+        zone: rgb(0xeff4fc),
+        background: rgb(0xe59189),
+        layers: rgb(0x9aa1a9),
+        nodes: 1.0,
+    },
     frame: rgb(0xe9ebed),
     pane: rgb(0xf5f6f7),
     paper: rgb(0xffffff),
@@ -101,6 +137,16 @@ pub const LIGHT: Look = Look {
 
 /// The app's own theme, dark.
 pub const DARK: Look = Look {
+    drawn: Drawn {
+        corner: rgb(0x6ea3ff),
+        smooth: rgb(0x6ea3ff),
+        outline: rgb(0xe4e6e9),
+        height: rgb(0x273244),
+        zone: rgb(0x1d232b),
+        background: rgb(0x934842),
+        layers: rgb(0x6d747c),
+        nodes: 1.0,
+    },
     frame: rgb(0x26282b),
     pane: rgb(0x1f2123),
     paper: rgb(0x17191b),
@@ -133,6 +179,36 @@ pub const DARK: Look = Look {
     tints: [rgb(0x4a86e8), rgb(0x9a62c9)],
 };
 
+/// [`LIGHT`] for people who asked for more contrast: words nearly black, lines and edges that stand out.
+pub const LIGHT_HIGH: Look = Look {
+    text: rgb(0x000000),
+    quiet: rgb(0x2f3337),
+    icon: rgb(0x15171a),
+    line: rgb(0x8a9097),
+    split: rgb(0x6d747c),
+    edge: rgb(0x5a6067),
+    hold: rgb(0x0b47a8),
+    pale: rgb(0x6d747c),
+    between: rgb(0x4a5057),
+    dot: rgb(0x5a6067),
+    ..LIGHT
+};
+
+/// [`DARK`] for people who asked for more contrast.
+pub const DARK_HIGH: Look = Look {
+    text: rgb(0xffffff),
+    quiet: rgb(0xd6d9dc),
+    icon: rgb(0xffffff),
+    line: rgb(0x858c94),
+    split: rgb(0x9aa1a9),
+    edge: rgb(0x9aa1a9),
+    hold: rgb(0x9cc0ff),
+    pale: rgb(0x9aa1a9),
+    between: rgb(0xc5cad0),
+    dot: rgb(0xb9bfc6),
+    ..DARK
+};
+
 fn color(c: Rgba) -> Color32 {
     let [r, g, b, a] = c.0;
     Color32::from_rgba_unmultiplied(r, g, b, a)
@@ -140,15 +216,23 @@ fn color(c: Rgba) -> Color32 {
 
 impl Look {
     pub fn of(ui: &Ui) -> Look {
-        Look::from_tokens(Env::of(ui).tokens.tokens())
+        let look = Look::from_tokens(Env::of(ui).tokens.tokens());
+        let Some([light, dark]) = ui.data(|data| data.get_temp::<[Page; 2]>(page_id())) else { return look };
+        let page = if look.is_dark() { dark } else { light };
+        Look { paper: page.paper, side: page.closer, wider: page.wider, drawn: page.drawn, ..look }
+    }
+
+    fn is_dark(&self) -> bool {
+        let [r, g, b, _] = self.pane.to_array();
+        u16::from(r) + u16::from(g) + u16::from(b) < 384
     }
 
     /// The colors of the own theme, or for any other theme those craft has a token for.
     fn from_tokens(tokens: &Tokens) -> Look {
         let pane = tokens.color(T::SurfacePanel).with_alpha(u8::MAX);
         let on_pane = |token: T| color(over(tokens.color(token), pane));
-        for own in [LIGHT, DARK] {
-            if (color(pane), on_pane(T::TextNormal), on_pane(T::AccentIndicator)) == (own.pane, own.text, own.hold) {
+        for own in [LIGHT, DARK, LIGHT_HIGH, DARK_HIGH] {
+            if (color(pane), on_pane(T::TextNormal), on_pane(T::TextMuted)) == (own.pane, own.text, own.quiet) {
                 return own;
             }
         }
@@ -178,6 +262,27 @@ impl Look {
     /// A line between two parts of the window.
     pub fn rule(&self) -> Stroke {
         Stroke::new(1.0, self.line)
+    }
+}
+
+fn page_id() -> egui::Id {
+    egui::Id::unique("colors of the page")
+}
+
+/// Draws a page with the colors a person chose for it, light and dark.
+pub fn on_page(ui: &mut Ui, page: [Page; 2], show: impl FnOnce(&mut Ui)) {
+    ui.data_mut(|data| data.insert_temp(page_id(), page));
+    show(ui);
+    ui.data_mut(|data| data.remove::<[Page; 2]>(page_id()));
+}
+
+/// Draws a part of the window that stands on a page, such as its foot, without the colors of the page.
+pub(crate) fn off_page(ui: &mut Ui, show: impl FnOnce(&mut Ui)) {
+    let page = ui.data(|data| data.get_temp::<[Page; 2]>(page_id()));
+    ui.data_mut(|data| data.remove::<[Page; 2]>(page_id()));
+    show(ui);
+    if let Some(page) = page {
+        ui.data_mut(|data| data.insert_temp(page_id(), page));
     }
 }
 

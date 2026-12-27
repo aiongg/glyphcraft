@@ -9,6 +9,8 @@ use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::measure;
 use egui::{Rect, Ui, pos2, vec2};
+use glyphcraft_kit::look::on_page;
+use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size, theme};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -17,7 +19,7 @@ use crate::apart::{self, Clips};
 use crate::app::{App, Lit};
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
-use crate::{path, surfaces, tabs};
+use crate::{bar, path, surfaces, tabs};
 
 /// A panel by its number in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, PlainData)]
@@ -164,6 +166,8 @@ struct Panels<'a, 'b> {
     registry: &'a Registry,
     cx: &'a Cx<'b>,
     lit: Lit,
+    /// The control bar stands under the large letter.
+    bar_at_letter: bool,
 }
 
 impl DockPanels<PanelId> for Panels<'_, '_> {
@@ -173,7 +177,7 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
         if pulled_out {
             apart::hand_over(ui, self.clips);
         }
-        self.content(panel, ui);
+        timed("panels", || self.content(panel, ui));
         if pulled_out {
             apart::keep(ui, self.clips);
         }
@@ -204,7 +208,7 @@ impl Panels<'_, '_> {
             && self.cx.tab().is_none()
             && let Some(sidebar) = self.parts.sidebar(self.registry)
         {
-            sidebar.show(ui, self.cx);
+            timed("sidebar of Glyphs", || sidebar.show(ui, self.cx));
             return;
         }
         if FITTED.contains(panel) {
@@ -216,22 +220,24 @@ impl Panels<'_, '_> {
     /// Takes as much height of `outer` as the panel needs to show all it has: the dock makes the panel that high beside its icon.
     fn reserve(&mut self, panel: &PanelId, outer: &mut Ui, ui: &Ui) {
         let place = Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), PULLED_OUT));
-        let needs = measure::run(ui.ctx(), || {
-            let mut inner = outer.new_child(egui::UiBuilder::new().max_rect(place).sizing_pass().invisible().id_salt((panel.0, "needs")));
-            inner.set_width(place.width());
-            self.parts.show(&mut inner, panel.0, self.registry, self.cx);
-            inner.min_rect().height()
+        let needs = timed("measuring a panel", || {
+            measure::run(ui.ctx(), || {
+                let mut inner = outer.new_child(egui::UiBuilder::new().max_rect(place).sizing_pass().invisible().id_salt((panel.0, "needs")));
+                inner.set_width(place.width());
+                self.parts.show(&mut inner, panel.0, self.registry, self.cx);
+                inner.min_rect().height()
+            })
         });
         outer.set_min_height(needs + 2.0 * gap::S);
     }
 
     fn page(&mut self, ui: &mut Ui, rect: Rect) {
         let (row, mut rest) = rect.split_top_bottom_at_y(rect.top() + size::TABS);
-        tabs::show(ui, row, self.tabs, self.cx);
+        timed("tabs", || tabs::show(ui, row, self.tabs, self.cx));
         let lines = self.cx.tab().is_some();
         if lines {
             let (row, below) = rest.split_top_bottom_at_y(rest.top() + size::PATH);
-            path::show(ui, row, self.cx);
+            timed("path", || path::show(ui, row, self.cx));
             rest = below;
         }
         let part = if lines { &mut self.parts.canvas } else { &mut self.parts.glyphs };
@@ -240,10 +246,17 @@ impl Panels<'_, '_> {
             ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rest).id_salt(if lines { "canvas" } else { "glyphs" }));
             match part {
-                Some(part) => part.show(&mut ui, self.cx),
+                Some(part) if lines => on_page(&mut ui, self.lit.page, |ui| {
+                    ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
+                    timed("page", || part.show(ui, self.cx));
+                }),
+                Some(part) => timed("Glyphs view", || part.show(&mut ui, self.cx)),
                 None => surfaces::skeleton(&mut ui, if lines { "18.2" } else { "18.1" }),
             }
         });
+        if lines && self.bar_at_letter {
+            bar::at_letter(ui, rest, self.parts, self.registry, self.cx);
+        }
         self.helped |= said(ui, rest, self.say, self.help);
     }
 }
@@ -295,11 +308,24 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     app.window.fit(ui.available_width());
     let mut helped = false;
     app.draw(|part| {
+        let bar_at_letter = !part.window.bare && bar::is_at_letter(&part.window.workspace_id, &part.cx);
         let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, clips, viewport, .. } = part.window;
         let help = help.as_ref().filter(|help| help.words == *say).map(|help| help.label.as_str());
         places.clear();
-        let mut panels =
-            Panels { parts, places, clips, home: *viewport, tabs, say, help, helped: false, registry: part.registry, cx: &part.cx, lit: part.lit };
+        let mut panels = Panels {
+            parts,
+            places,
+            clips,
+            home: *viewport,
+            tabs,
+            say,
+            help,
+            helped: false,
+            registry: part.registry,
+            cx: &part.cx,
+            lit: part.lit,
+            bar_at_letter,
+        };
         let config = DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32")));
         let hide = if *bare { HidePanels::All } else { HidePanels::None };
         let out = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide).show(ui);

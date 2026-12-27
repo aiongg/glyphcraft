@@ -7,7 +7,7 @@ use egui::{Align2, CursorIcon, DragAndDrop, FontId, Rect, ScrollArea, Sense, Ui,
 use glyphcraft_kit::controls::{fresh, rename_field, segments, words, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
-use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::{Asked, kern_pairs};
 
 use super::Dragged;
 
@@ -147,10 +147,8 @@ impl Groups {
         {
             let to = to.trim().trim_start_matches('@');
             if keep && !to.is_empty() && to != from {
-                // The engine names a group by the column of the pair list: the left side of a letter faces the pair where it
-                // is the right one.
-                let column = if side == "left" { "right" } else { "left" };
-                cx.run("kerning.renameGroup", json!({"side": column, "from": from, "to": to, "scope": "font", "direction": "ltr"}));
+                // The left side of a letter faces the pair where it is the second one.
+                kern_pairs::rename_group(cx, "ltr", side != "left", &from, to);
             }
         }
     }

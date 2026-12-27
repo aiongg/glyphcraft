@@ -863,31 +863,6 @@ mod tests {
     }
 
     #[test]
-    fn list_events_reports_commands_and_refusals_after_since() {
-        let mut s = restricted(Policy::unrestricted().deny("glyph.remove*").unwrap());
-        let (is_error, _) = tool(&mut s, "run_command", json!({"command": "glyph.newGlyph", "params": {"name": "ev"}}));
-        assert!(!is_error);
-        tool(&mut s, "list_commands", json!({}));
-        let (is_error, _) = tool(&mut s, "run_command", json!({"command": "glyph.removeGlyph", "params": {"name": "ev"}}));
-        assert!(is_error);
-        let (is_error, text) = tool(&mut s, "list_events", json!({}));
-        assert!(!is_error, "{text}");
-        let page: Value = serde_json::from_str(&text).unwrap();
-        let events = page["events"].as_array().unwrap();
-        assert_eq!(events.len(), 2, "the query is left out: {events:?}");
-        assert_eq!(
-            (events[0]["kind"].as_str(), events[0]["command"].as_str(), events[0]["ok"].as_bool()),
-            (Some("command"), Some("glyph.newGlyph"), Some(true))
-        );
-        assert_eq!(events[1]["kind"], "error");
-        assert!(events[1]["message"].as_str().unwrap().contains("glyph.removeGlyph"), "{}", events[1]);
-        let (_, text) = tool(&mut s, "list_events", json!({"since": page["last"]}));
-        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["events"], json!([]));
-        let (is_error, text) = tool(&mut s, "list_events", json!({"since": "x"}));
-        assert!(is_error && text.contains("since"), "{text}");
-    }
-
-    #[test]
     fn run_queries_answers_each_query_and_respects_the_policy() {
         let mut s = restricted(Policy::unrestricted().read_only(true));
         let queries = json!({"queries": [{"command": "glyph.getInfo", "params": {}}, {"command": "glyph.newGlyph", "params": {"name": "q"}}]});

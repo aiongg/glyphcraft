@@ -48,8 +48,11 @@ impl Files {
     }
 
     /// Answers the next file window without showing it (the control channel).
-    pub fn answer(&self, path: PathBuf, saves: bool) -> Result<(), String> {
-        let picked = if saves { Picked::Saved { path, file_type: None } } else { Picked::Paths(vec![path]) };
+    pub fn answer(&self, paths: Vec<PathBuf>, saves: bool) -> Result<(), String> {
+        let picked = match paths.first().filter(|_| saves) {
+            Some(path) => Picked::Saved { path: path.clone(), file_type: None },
+            None => Picked::Paths(paths),
+        };
         self.service.answer_next(picked).map_err(|e| e.to_string())
     }
 
