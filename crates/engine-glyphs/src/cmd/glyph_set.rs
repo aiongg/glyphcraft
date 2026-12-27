@@ -499,7 +499,10 @@ fn add_mark_anchors(font: &mut Font, data: &GlyphData, added: &[String], compose
     let marks: Vec<&String> = added
         .iter()
         .filter(|name| !composed.contains(name))
-        .filter(|name| font.glyph(name).is_some_and(|g| g.unicodes.first().is_some_and(|c| matches!(data.general_category(*c), GeneralCategory::Mn | GeneralCategory::Me))))
+        .filter(|name| {
+            font.glyph(name)
+                .is_some_and(|g| g.unicodes.first().is_some_and(|c| matches!(data.general_category(*c), GeneralCategory::Mn | GeneralCategory::Me)))
+        })
         .collect();
     if marks.is_empty() {
         return Ok(());
@@ -507,7 +510,8 @@ fn add_mark_anchors(font: &mut Font, data: &GlyphData, added: &[String], compose
     let own = OwnNames::of(font, data);
     let step = grid(font);
     for name in marks {
-        let layers: Vec<String> = font.glyph(name).map(|g| g.layers.iter().filter(|l| l.is_master_layer()).map(|l| l.id.clone()).collect()).unwrap_or_default();
+        let layers: Vec<String> =
+            font.glyph(name).map(|g| g.layers.iter().filter(|l| l.is_master_layer()).map(|l| l.id.clone()).collect()).unwrap_or_default();
         for id in layers {
             // A glyph the defaults cannot be placed on stays without them.
             let Ok(mut new) = font_anchors(font, data, &own, name, &id) else { continue };
