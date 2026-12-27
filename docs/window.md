@@ -191,8 +191,9 @@ the app. Work it out before.
 
 A part that panics is closed, and the font and the other parts go on (`crates/shell/src/faults.rs`). A panel, the page and the control
 bar say so in their place, with *Copy Report* and *Open Again*, which makes the part anew. A window or a dialog closes, the change it
-was showing is taken back, and the foot says it. A step that panics is stopped the same way. After a fault of the window itself the app
-copies all unsaved work and ends. `app.fault` makes each of them happen on purpose.
+was showing is taken back, and the foot says it. A step that panics is stopped the same way. After a fault of the window itself,
+or in a window of the system that a part has opened, such as a long list, the app copies all unsaved work and ends.
+`app.fault` makes each of them happen on purpose.
 
 ## Saving
 

@@ -30,6 +30,7 @@ const PAGES: f32 = 130.0;
 /// The rows that open a part with another name than theirs.
 const OPENED: &[(&str, &str)] = &[
     ("file.what-is-missing", "23.5.5"),
+    ("file.new-export-project", "22.2.13"),
     ("file.import.metrics", "23.5.11"),
     ("font.check", "22.2.3"),
     ("glyph.create-component-from-selection", "23.2.8"),
