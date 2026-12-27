@@ -5,11 +5,11 @@
 //! opened and what it is (from `layer.inspect`). Agents give the order as a list of those indices with
 //! `ui.dialog.set {field: "order"}`.
 
-use crate::Session;
 use serde_json::{Map, Value};
 
 use super::fields::Field;
 use super::spec::{DialogSpec, Fields};
+use glyphcraft_engine_base::Session;
 
 pub const SPECS: &[DialogSpec] = &[DialogSpec::new("dialog.shapeOrder", "Shape Order", "filter.shapeOrder", Fields::Targeted(fields))];
 

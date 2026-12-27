@@ -6,8 +6,8 @@ use std::rc::Rc;
 use egui::{ScrollArea, Sense, Ui, vec2};
 use glyphcraft_compile::info::GlobalMetrics;
 use glyphcraft_kit::controls::{check, words};
-use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::engine::{BaseSession, Session};
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
 use glyphcraft_widgets::form::row;
 
@@ -134,7 +134,7 @@ impl Part for SyncMetrics {
     }
 }
 
-fn set(session: &mut Session, about: &Value, key: &str, value: &Value) -> glyphcraft_kit::engine::Result<()> {
+fn set(session: &mut BaseSession, about: &Value, key: &str, value: &Value) -> glyphcraft_kit::engine::Result<()> {
     let mut params = about.clone();
     if let Some(params) = params.as_object_mut() {
         params.insert("row".to_owned(), json!({"kind": "param", "key": key}));

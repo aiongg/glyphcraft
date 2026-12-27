@@ -14,22 +14,21 @@
 //! Text gives its selection only to commands that take `glyphs`; a command that takes nodes, paths or one layer keeps
 //! the edited glyph.
 
+pub use glyphcraft_engine_base::cmd::targets::*;
+
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_tools::{Scene, Selection};
+use glyphcraft_tools::Scene;
 use serde_json::{Map, Value, json};
 
 use super::availability::PER_GLYPH;
 use super::*;
-use crate::model::{Font, LayerSide};
+use crate::model::Font;
 use crate::params::{Params, TargetKind};
-use crate::selection_targets::{LayerParam, layer_param, selection_targets, takes_param};
+use crate::selection_targets::{LayerParam, layer_param};
 
 /// What runs several commands as one undo step.
 const BATCH: &str = "command.batch";
-
-/// Most glyph entries one call may pass, and most steps one batch gets.
-const MAX_GLYPHS: usize = 100_000;
 
 /// The hint commands on whole glyphs: with several glyphs they take the main master's layer ([`hint_command`]).
 const HINT_GLYPH_COMMANDS: &[&str] = &["hint.ps.autohintGlyph", "hint.ps.clearGlyphHints", "hint.tt.autohintGlyph", "hint.tt.removeHints"];
@@ -52,22 +51,6 @@ pub fn specs() -> Vec<CommandSpec> {
     )]
 }
 
-/// What is in front.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Front {
-    FontView,
-    EditView,
-    Text,
-}
-
-/// Glyphs a command acts on in one of their layers: the layer has the same id in every one.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct GlyphLayers {
-    pub layer: String,
-    pub master: String,
-    pub glyphs: Vec<String>,
-}
-
 /// The resolved command.
 enum Resolved {
     Run(String, Map<String, Value>),
@@ -84,31 +67,6 @@ impl Resolved {
                 "batch": {"label": label, "steps": steps},
             }),
             Resolved::Refused(text) => json!({ "refused": text }),
-        }
-    }
-}
-
-/// What the caller says is in front and selected.
-pub(super) struct Chosen<'v> {
-    pub front: Front,
-    /// Font View's selection or the text selection, grouped by layer.
-    pub groups: Vec<GlyphLayers>,
-    /// The current master.
-    pub master: String,
-    /// The edited glyph, when the font has it.
-    pub edited: Option<&'v str>,
-    pub layer: Option<&'v str>,
-    side: LayerSide,
-    selection: Option<&'v Value>,
-    image: bool,
-}
-
-impl Chosen<'_> {
-    /// Whether the person chose what a fired command acts on: glyphs in Font View, or an edited glyph elsewhere.
-    pub fn any(&self) -> bool {
-        match self.front {
-            Front::FontView => !self.groups.is_empty(),
-            Front::EditView | Front::Text => self.edited.is_some(),
         }
     }
 }
@@ -130,82 +88,6 @@ fn resolve_targets(s: &mut Session, v: &Value) -> Result<Value> {
         resolve(font, spec, given, &chosen, &p)?
     };
     Ok(resolved.reply())
-}
-
-/// What `p` says is in front and chosen, in the keys of [`CHOICE_KEYS`].
-pub(super) fn chosen<'v>(p: &Params<'v>, font: &Font) -> Result<Chosen<'v>> {
-    let front = match p.str("front")? {
-        "fontView" => Front::FontView,
-        "editView" => Front::EditView,
-        "text" => Front::Text,
-        other => return Err(p.bad(format!("`front` is \"fontView\", \"editView\" or \"text\", not \"{other}\""))),
-    };
-    let side = match p.opt_str("side")? {
-        None | Some("foreground") => LayerSide::Foreground,
-        Some("background") => LayerSide::Background,
-        Some(other) => return Err(p.bad(format!("`side` is \"foreground\" or \"background\", not \"{other}\""))),
-    };
-    let image = p.bool_or("image", false)?;
-    let master = match p.opt_str("master")? {
-        Some(m) => font.masters.iter().find(|x| x.id == m).ok_or_else(|| p.bad(format!("there is no master `{m}`")))?.id.clone(),
-        None => font.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad("the font has no master"))?,
-    };
-    let edited = p.opt_str("editedGlyph")?.filter(|name| font.glyph(name).is_some());
-    let layer = p.opt_str("layer")?;
-    let entries = glyph_entries(p)?;
-    let groups = group(font, &entries, &master, front);
-    Ok(Chosen { front, groups, master, edited, layer, side, selection: p.get("selection"), image })
-}
-
-/// The `glyphs` entries: names with an optional layer.
-fn glyph_entries<'v>(p: &Params<'v>) -> Result<Vec<(&'v str, Option<&'v str>)>> {
-    let Some(list) = p.opt_array("glyphs")? else { return Ok(Vec::new()) };
-    if list.len() > MAX_GLYPHS {
-        return Err(p.bad(format!("`glyphs` holds {} entries; at most {MAX_GLYPHS} are allowed", list.len())));
-    }
-    list.iter()
-        .map(|entry| match entry {
-            Value::String(name) => Ok((name.as_str(), None)),
-            Value::Object(m) => {
-                let name = m.get("glyph").and_then(Value::as_str).ok_or_else(|| p.bad("each `glyphs` entry names its `glyph`"))?;
-                let layer = match m.get("layer") {
-                    None | Some(Value::Null) => None,
-                    Some(Value::String(l)) => Some(l.as_str()),
-                    Some(_) => return Err(p.bad("a `glyphs` entry's `layer` is a layer id")),
-                };
-                Ok((name, layer))
-            }
-            _ => Err(p.bad("`glyphs` holds glyph names or {glyph, layer?} objects")),
-        })
-        .collect()
-}
-
-/// The chosen glyphs grouped by the layer they act on, both in the order given, each glyph once per layer. Glyphs the
-/// font lacks are left out. Font View's glyphs act on the current master; a text item on the layer it shows (its
-/// master's layer when it names none or one the glyph lacks).
-fn group(font: &Font, entries: &[(&str, Option<&str>)], master: &str, front: Front) -> Vec<GlyphLayers> {
-    let mut groups: Vec<GlyphLayers> = Vec::new();
-    let mut at: HashMap<String, usize> = HashMap::new();
-    let mut seen: HashSet<(String, String)> = HashSet::new();
-    for (name, layer) in entries {
-        let Some(glyph) = font.glyph(name) else { continue };
-        let shown = match (front, layer) {
-            (Front::Text, Some(id)) => glyph.layers.iter().find(|l| l.id == *id),
-            _ => None,
-        };
-        let (layer, of) = shown.map_or((master, master), |l| (l.id.as_str(), l.master.as_str()));
-        if !seen.insert((glyph.name.clone(), layer.to_string())) {
-            continue;
-        }
-        let index = *at.entry(layer.to_string()).or_insert_with(|| {
-            groups.push(GlyphLayers { layer: layer.to_string(), master: of.to_string(), glyphs: Vec::new() });
-            groups.len().saturating_sub(1)
-        });
-        if let Some(g) = groups.get_mut(index) {
-            g.glyphs.push(glyph.name.clone());
-        }
-    }
-    groups
 }
 
 /// Whether `spec` acts on every glyph it is given: its targets include `glyphs`, or it runs once per glyph.
@@ -249,21 +131,6 @@ fn resolve(font: &Font, spec: &CommandSpec, given: Map<String, Value>, chosen: &
             Ok(Resolved::Run(spec.id.to_string(), canvas_targets(font, spec, glyph, chosen, p)?))
         }
     }
-}
-
-/// The targets the canvas selection gives `spec` on the edited glyph `glyph`.
-pub(super) fn canvas_targets(font: &Font, spec: &CommandSpec, glyph: &str, chosen: &Chosen, p: &Params) -> Result<Map<String, Value>> {
-    let scene = Scene::from_font_side(font, None, glyph, chosen.layer, chosen.side)
-        .ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{}`", chosen.layer.unwrap_or("of the first master"))))?;
-    let selection = match chosen.selection {
-        Some(v) => Selection::from_value(v).map_err(|e| p.bad(format!("`selection`: {e}")))?,
-        None => Selection::new(),
-    };
-    let mut targets = selection_targets(&scene, &selection, spec);
-    if chosen.image && takes_param(spec, "image?: bool") {
-        targets.insert("image".into(), json!(true));
-    }
-    Ok(targets)
 }
 
 /// `spec` on the glyphs of `groups`: `glyphs`, with their layer when the command changes one ([`layer_param`]). Glyphs

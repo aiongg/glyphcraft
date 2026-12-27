@@ -24,7 +24,7 @@ pub const ELLIPSE: DialogSpec = DialogSpec::new(CLICK, "Add Ellipse", "path.addE
 
 pub const SPECS: &[DialogSpec] = &[RECTANGLE, ELLIPSE];
 
-fn fields(_: &crate::Session) -> Vec<Field> {
+fn fields(_: &glyphcraft_engine_base::Session) -> Vec<Field> {
     let max = 2.0 * MAX_COORDINATE;
     vec![
         Field::number("width", "Width", 1.0, max, DEFAULT_SIZE, "The shape's width in font units, to the right of the click"),

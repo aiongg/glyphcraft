@@ -19,12 +19,12 @@
 //!   Edit › Find › Find Outline… runs Find All, then shows the matches with Replace All; Edit › Find › Replace Outline… runs Replace
 //!   All, and its actions menu copies the list of matches. Nothing changes until Replace All, one undo step.
 
-use crate::Session;
 use glyphcraft_model::{MAX_COORDINATE, MAX_NAME_LEN, Metrics, metric};
 use serde_json::{Map, Value, json};
 
 use super::fields::Field;
 use super::spec::{Action, After, DialogSpec, Fields, Lock, Shaped};
+use glyphcraft_engine_base::Session;
 
 pub const SPECS: &[DialogSpec] = &[
     DialogSpec::new(
@@ -80,7 +80,7 @@ pub const SPECS: &[DialogSpec] = &[
 fn no_link(_: &mut Map<String, Value>, _: &str) {}
 
 /// How each selected thing is scaled and turned about its own center, and moved. It opens on a change of nothing.
-fn each_fields(_: &crate::Session) -> Vec<Field> {
+fn each_fields(_: &glyphcraft_engine_base::Session) -> Vec<Field> {
     let move_by = |key, label, doc| Field::number(key, label, -MAX_COORDINATE, MAX_COORDINATE, 0.0, doc).in_group("Move");
     vec![
         Field::number("scaleX", "Horizontal", -1_000.0, 1_000.0, 100.0, "Scale across in percent; below 0 it flips").in_group("Scale"),
@@ -113,7 +113,7 @@ const ORIGINS: [(&str, &str); 5] = [
     ("baseline", "Baseline"),
 ];
 
-fn transform_fields(_: &crate::Session) -> Vec<Field> {
+fn transform_fields(_: &glyphcraft_engine_base::Session) -> Vec<Field> {
     vec![
         Field::number("translateX", "X", -MAX_COORDINATE, MAX_COORDINATE, 0.0, "Horizontal move in font units, after the scale and slant")
             .in_group("Translate"),
@@ -144,7 +144,7 @@ fn transform_fields(_: &crate::Session) -> Vec<Field> {
 
 /// Field values from `dialog.open`'s parameters in the command's shape: `translate: {x, y}`,
 /// `scale: {x, y?}` (a missing or equal `y` keeps the lock on), `cursivy: bool`.
-fn transform_given(_: &crate::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+fn transform_given(_: &glyphcraft_engine_base::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let mut out = Map::new();
     for (key, value) in p {
         match (key.as_str(), value) {

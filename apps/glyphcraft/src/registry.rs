@@ -5,7 +5,7 @@ use glyphcraft_kit::Registry;
 use glyphcraft_kit::list;
 
 /// The rows with a check mark that are on in a new window.
-const ON_AT_START: &[&str] = &["view.show-metrics", "view.show-guides"];
+const ON_AT_START: &[&str] = &["view.show-metrics", "view.show-guides", "view.show-background"];
 
 pub fn registry() -> Registry {
     let mut registry = Registry {

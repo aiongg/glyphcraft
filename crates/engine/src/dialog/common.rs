@@ -4,7 +4,7 @@ use glyphcraft_glyphquery::{MAX_GROUP_DEPTH, MAX_RULES};
 use serde_json::{Value, json};
 
 use super::fields::{Custom, Field, Kind, MAX_CHOICES};
-use crate::Session;
+use glyphcraft_engine_base::Session;
 
 /// A pop-up of the active document's masters by name; the value is the master id, the first master at first.
 /// `dialog.describe {master}` opens a field keyed `master` on the master given.

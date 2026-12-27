@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use super::common::master_field;
 use super::fields::{Custom, Field, Kind, MAX_LIST_ROWS, parse_number};
 use super::spec::{After, DialogSpec, Fields, Made, Third};
-use crate::Session;
+use glyphcraft_engine_base::Session;
 
 /// The command that plans the four batch dialogs' runs.
 const PLAN: &str = "kerning.batchPlan";
