@@ -53,6 +53,13 @@ pub fn renamed(extra: &Extra) -> impl Iterator<Item = (&str, &str)> {
     record.into_iter().flat_map(|d| &d.entries).filter_map(|(now, read)| Some((now.as_str(), read.as_str()?)))
 }
 
+/// Whether the UFO `master` was read from had a file for the glyph that is named `glyph` now, in any layer.
+pub fn had_file(master: &Master, glyph: &str) -> bool {
+    let read = renamed(&master.extra).find(|(now, _)| *now == glyph).map_or(glyph, |(_, read)| read);
+    let contents = master.extra.get(Family::Ufo, CONTENTS).and_then(Value::as_dict);
+    contents.is_some_and(|c| c.entries.iter().filter_map(|(_, d)| d.as_dict()).any(|d| d.get(read).is_some()))
+}
+
 fn keeps_names(extra: &Extra) -> bool {
     [LIB, GROUPS, CONTENTS].iter().any(|k| extra.get(Family::Ufo, k).is_some())
 }

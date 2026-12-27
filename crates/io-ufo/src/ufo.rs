@@ -2204,6 +2204,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     let default_name = kept_layers.iter().find(|(_, d)| d == DEFAULT_DIR).map_or_else(|| glyphkeys::default_layer_name(master), |(n, _)| n.clone());
     // Which UFO layers the glyphs use, in the kept order, then in order of appearance.
     let plan = layer_plan(font, target);
+    let marks = glyphcraft_model::mark_widths::MarkWidths::of(font);
     let mut placed_in = glyphkeys::LayerNames::new();
     for (name, items) in &plan {
         for (_, part) in items {
@@ -2559,6 +2560,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
                 new: new_file,
                 format,
                 names: Some(&placed_in),
+                marks: Some((&marks, master)),
             });
             let shown = crate::shapedata::shown_image(layer, format);
             let ids = !keys.anchor_ids.is_empty() || !keys.shape_ids.is_empty();

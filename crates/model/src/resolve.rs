@@ -43,6 +43,7 @@ use glyphcraft_geom::{Affine, BezPath, Point};
 
 use glyphcraft_glyphdata::GlyphData;
 
+use crate::mark_widths::MarkWidths;
 use crate::master_lists::{FAMILY_NAMES, SELECTION_FLAGS, Stated, default_text, merged_names, remove_default, states_records};
 use crate::param_names::{self, ParamKey, STYLE_FLAGS, canonical_params};
 use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, PropertyValue, Shape, SourceFormat, metric, param_flag};
@@ -179,6 +180,9 @@ pub struct ResolvedGlyph {
     pub category: Option<String>,
     pub sub_category: Option<String>,
     pub width: f64,
+    /// The UFO states the advance 0 for this non-spacing mark, and `width` as drawn beside it
+    /// ([`crate::mark_widths`]).
+    pub no_advance: bool,
     /// The vertical advance, when the layer states one.
     pub vert_width: Option<f64>,
     /// The vertical origin, measured down from the ascender, when the layer states one.
@@ -213,6 +217,7 @@ impl ResolvedGlyph {
             category: None,
             sub_category: None,
             width,
+            no_advance: false,
             vert_width: None,
             vert_origin: None,
             contours: Vec::new(),
@@ -467,6 +472,7 @@ impl Font {
             })
             .collect();
 
+        let marks = is_ufo_family(self.source.format).then(|| MarkWidths::of(self));
         let mut glyphs = Vec::with_capacity(self.glyphs.len());
         let (mut alternates, mut undrawable, mut missing) = (0usize, 0usize, Vec::new());
         // Such a source has the glyphs of its layer, whatever others its UFO has.
@@ -494,6 +500,7 @@ impl Font {
                 continue;
             };
             out.width = layer.width;
+            out.no_advance = marks.as_ref().is_some_and(|m| m.is_zero(master, g, layer));
             out.vert_width = layer.info.vert_width;
             out.vert_origin = layer.info.vert_origin;
             let shapes: &[Shape] = match draw(g, layer) {
