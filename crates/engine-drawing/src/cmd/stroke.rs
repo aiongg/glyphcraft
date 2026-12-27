@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use glyphcraft_geom::cu2qu_multi::curves_to_quadratic;
 use glyphcraft_geom::{BezPath, CubicBez, PathEl, Point, round_point};
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Dimension, Family, Font, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs, node_width};
+use glyphcraft_model::{Dimension, Family, Font, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs};
 use glyphcraft_pathops::{Cap, CapAxis, Join, MAX_STROKE_WIDTH, MaskMode, QUADRATIC_TOLERANCE, StrokeSource, stroke_outlines_compatible};
 use serde_json::{Value, json};
 
@@ -532,10 +532,12 @@ fn compatible_outlines(
         let mut beziers = Vec::with_capacity(paths.len());
         let mut styles = Vec::with_capacity(paths.len());
         let mut widths = Vec::with_capacity(paths.len());
-        for path in &paths {
-            beziers.push(path.to_bez()?);
+        let labels: Vec<&str> = shapes.iter().map(|(l, _)| l.id.as_str()).collect();
+        let knots = glyphcraft_compile::thickness::matched_knots(&paths, &labels).map_err(|e| format!("shape {i}: {e}"))?;
+        for (path, (bez, own)) in paths.iter().zip(knots) {
+            beziers.push(bez);
             styles.push(stroke_style(&path.info.attrs)?.ok_or_else(|| format!("shape {i} has no stroke"))?);
-            widths.push(if node_width::has_any(path) { glyphcraft_compile::thickness::knot_widths(path) } else { Vec::new() });
+            widths.push(own);
         }
         let sources: Vec<StrokeSource> =
             beziers.iter().zip(&styles).zip(&widths).map(|((path, style), widths)| StrokeSource { path, style: *style, widths }).collect();

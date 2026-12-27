@@ -362,12 +362,12 @@ impl Input {
     }
 
     /// Gives the result paths their super-smooth nodes back: those the operation left as they were, and with [`Reads::Look`] those
-    /// that still have a meaning.
+    /// that still have a meaning. Looks after the widths along their strokes too.
     fn put_marks(&self, paths: &mut [(usize, Path)]) {
-        if self.drawn.is_empty() {
+        let marks = Marks::of(self.drawn.values()).with_widths(&self.paths);
+        if self.drawn.is_empty() && marks.is_empty() {
             return;
         }
-        let marks = Marks::of(self.drawn.values());
         let mut taken = BTreeSet::new();
         for (source, path) in paths {
             marks.put(path, self.step);
