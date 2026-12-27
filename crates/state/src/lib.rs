@@ -9,7 +9,7 @@ mod tab;
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests;
 
-pub use tab::{Camera, Caret, Direction, Line, Place, Tab, View};
+pub use tab::{Camera, Caret, Direction, Line, Mode, Place, Tab, View};
 
 /// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
 pub const MAX_LETTERS: usize = 20_000;

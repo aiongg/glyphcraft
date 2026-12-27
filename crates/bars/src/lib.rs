@@ -1,6 +1,8 @@
-//! The control bar (19.2): at the left the letter, always; at the right what is selected, or the tool.
+//! The control bar (19.2): at the left the letter, always; at the right what is selected, or the tool. Each half has a table
+//! of its columns, which [`grid`] lays out in two rows.
 #![forbid(unsafe_code)]
 
+mod grid;
 mod letter;
 mod pair;
 mod selection;
