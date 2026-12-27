@@ -203,34 +203,34 @@
 "10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
-"11.1" = { engine = "partial", window = "mostly", old_window = "mostly", missing = "Larger: what is typed, cut and pasted in a line has no Undo" }
-"11.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: no Home and End" }
-"11.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Replaces the whole text, without Undo" }
+"11.1" = { engine = "n/a", window = "mostly", old_window = "mostly", missing = "Larger: what is typed, cut and pasted in a line has no Undo" }
+"11.2" = { engine = "n/a", window = "partial", old_window = "mostly", missing = "Window: no Home and End" }
+"11.3" = { engine = "n/a", window = "none", old_window = "mostly" }
 "11.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "11.5" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: tried with one placeholder; /Placeholder in a list of texts not built" }
 "11.6" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: Space not tried; the strip shows color letters without their colors" }
 "11.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edit text shows unjoined forms by command; no automatic direction there" }
 "11.8" = { engine = "partial", window = "none", old_window = "none", missing = "Vertical export and column order open" }
-"11.9" = { engine = "partial", window = "partial", old_window = "none", missing = "A tab holds one text: no name, no several lines. Window: not kept in the font" }
+"11.9" = { engine = "n/a", window = "partial", old_window = "none", missing = "Window: texts are not kept in the font" }
 
-"12.1.1" = { engine = "partial", window = "complete", old_window = "mostly", missing = "Commands only show and hide panels, they don't place them" }
-"12.1.2" = { engine = "mostly", window = "complete", old_window = "mostly" }
-"12.1.3" = { engine = "complete", window = "complete", old_window = "complete" }
-"12.1.4" = { engine = "partial", window = "complete", old_window = "partial" }
-"12.1.5" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: wheel, pinch and the Zoom tool not tried" }
-"12.1.6" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Fonts of one collection share their tabs" }
+"12.1.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
+"12.1.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
+"12.1.3" = { engine = "n/a", window = "complete", old_window = "complete" }
+"12.1.4" = { engine = "n/a", window = "complete", old_window = "partial" }
+"12.1.5" = { engine = "n/a", window = "mostly", old_window = "mostly", missing = "Dragging a frame with the Zoom tool does nothing" }
+"12.1.6" = { engine = "n/a", window = "mostly", old_window = "partial", missing = "Fonts of one collection share their tabs" }
 "12.1.7" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Waits for the engine: in a letter the list shows the steps of the whole font, those of other letters pale" }
-"12.1.8" = { engine = "none", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
+"12.1.8" = { engine = "n/a", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
 "12.2.1" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: no DesignCraft key set" }
 "12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"12.2.3" = { engine = "partial", window = "none", old_window = "none", missing = "No translation comes with the app" }
-"12.2.4" = { engine = "partial", window = "none", old_window = "partial", missing = "Larger: Settings has no fields for the colors and sizes yet; the window follows them" }
-"12.2.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No handbook in the app" }
-"12.2.6" = { engine = "none", window = "partial", old_window = "none", missing = "Only by the row, not by itself; no test versions; opens the download page. Not tried with a newer version, as there is none yet" }
-"12.2.7" = { engine = "partial", window = "mostly", old_window = "none", missing = "Copy Report and Open Issue Page not tried" }
+"12.2.3" = { engine = "n/a", window = "none", old_window = "none", missing = "No translation comes with the app" }
+"12.2.4" = { engine = "partial", window = "none", old_window = "partial", missing = "Engine: no colors for fill and grid. Larger: Settings has no fields for the colors and sizes yet; the window follows them" }
+"12.2.5" = { engine = "n/a", window = "none", old_window = "partial", missing = "No handbook in the app" }
+"12.2.6" = { engine = "n/a", window = "partial", old_window = "none", missing = "Only by the row, not by itself; no test versions; opens the download page. Not tried with a newer version, as there is none yet" }
+"12.2.7" = { engine = "n/a", window = "mostly", old_window = "none", missing = "Copy Report and Open Issue Page not tried" }
 "12.2.8" = { engine = "complete", window = "none", old_window = "mostly" }
 "12.2.9" = { engine = "n/a", window = "none", old_window = "none" }
-"12.2.10" = { engine = "none", window = "none", missing = "Larger: Settings has no fields for the three yet; the window follows them" }
+"12.2.10" = { engine = "complete", window = "none", missing = "Larger: Settings has no fields for the three yet; the window follows them" }
 
 "13.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: no check of the family name online" }
 "13.1.2" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: colored marks beside the spot; the sentence under the pointer and the click not tried; an open end the Pen just made is marked too" }
