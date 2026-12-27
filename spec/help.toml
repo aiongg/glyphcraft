@@ -453,6 +453,7 @@
 "component.lock" = "Locks components so they cannot be moved. Automatic alignment has to be turned off first."
 "component.unlock" = "Unlocks components so they can be changed again."
 "glyph.setComponents" = "Adds or removes components on a glyph layer until they match the list you give."
+"component.sameChange" = "Does to a component of other glyphs what you did to it in one glyph, such as moving an accent that sat too high. The changed glyphs are marked To Review."
 "component.setInstanceLocation" = "Draws a component from a chosen master, layer or design location of its glyph, or clears that choice."
 "font.convert" = "Converts font files to another format or outline type, with options to subset or adjust them on the way."
 "glyph.shapeFromSelection" = "Says which shared part the selected drawing can become, and how many equal drawings would be linked to it."
