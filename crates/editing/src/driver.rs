@@ -246,11 +246,9 @@ impl ToolSession {
         self.toolbox.base_id() == glyphcraft_tools::all_layers::ID
     }
 
-    /// Puts the layers an edit of the Select All Layers tool left alone in the status message.
+    /// Puts the layers an edit in all masters left alone in the status message.
     fn note_skipped(&mut self, reply: &Value) {
-        if self.all_layers()
-            && let Some(message) = crate::all_layers::skipped_message(reply)
-        {
+        if let Some(message) = crate::all_layers::skipped_message(reply) {
             self.status = Some(message);
         }
     }

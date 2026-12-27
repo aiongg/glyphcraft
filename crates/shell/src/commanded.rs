@@ -7,6 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use craft::keymap::Mods;
 use craft::ui::menu::Alternate;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_kit::message::after;
 use glyphcraft_kit::{Cx, Front, Value, json, plain};
 use glyphcraft_tools::Selection;
 
@@ -221,6 +222,9 @@ impl App {
             && let Some(tab) = self.desk().tab_mut(tab)
         {
             tab.selection = selection;
+        }
+        if let Some(words) = after(&reply) {
+            self.window.say = words;
         }
         self.ctx.request_repaint();
         Ok(())

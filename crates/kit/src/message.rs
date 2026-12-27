@@ -2,6 +2,8 @@
 //! [`Cx::say`] after a step, and [`strip`] in a panel, window or dialog. A message at a letter, at a field or in a window
 //! remembers nothing: a part draws it as long as its reason is there, and it goes with it.
 
+use serde_json::Value;
+
 use egui::{Align, Color32, FontId, Label, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 
 use crate::controls::button;
@@ -39,6 +41,36 @@ impl Tone {
             Tone::Plain => "info",
         }
     }
+}
+
+/// What a person should know after a command that worked, from its reply: the masters it left alone because the letter is
+/// drawn differently there, else the letters whose masters no longer match.
+pub fn after(reply: &Value) -> Option<String> {
+    /// The most that are named.
+    const NAMED: usize = 4;
+    let steps = reply.get("results").and_then(Value::as_array).into_iter().flatten();
+    let all = |key: &str| {
+        let lists = std::iter::once(reply).chain(steps.clone()).filter_map(|reply| reply.get(key)?.as_array());
+        lists.flatten().take(1000).collect::<Vec<_>>()
+    };
+    let named = |found: Vec<&str>, between: &str| {
+        let mut own: Vec<&str> = Vec::new();
+        for one in found {
+            if !own.contains(&one) {
+                own.push(one);
+            }
+        }
+        let more = own.len().saturating_sub(NAMED);
+        own.truncate(NAMED);
+        let more = if more > 0 { format!("{between}{more} more") } else { String::new() };
+        (!own.is_empty()).then(|| format!("{}{more}", own.join(between)))
+    };
+    let left = all("skipped").into_iter().filter(|one| one.get("layer").is_some()).filter_map(|one| one.get("reason")?.as_str());
+    if let Some(left) = named(left.collect(), "; ") {
+        return Some(format!("Layers left alone: {left}"));
+    }
+    let apart = all("incompatible").into_iter().filter_map(|one| one.as_str().or_else(|| one.get("glyph")?.as_str()));
+    named(apart.collect(), ", ").map(|names| format!("The masters no longer match: {names}"))
 }
 
 /// The widest a message at a letter is.
