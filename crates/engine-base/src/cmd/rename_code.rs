@@ -2,13 +2,15 @@
 //! ([`glyphcraft_features::rename`]), for the commands that rename glyphs, feature entries and
 //! number values.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_features::per_master::{MasterCode, master_code};
 use glyphcraft_features::rename::{CodeUses, Scope, Subject, glyphs_in_files, rename_in_code};
 use glyphcraft_features::{EntryKind, EntryRef};
 use glyphcraft_model::{Features, Font, GlyphReference, RenameReport};
-use serde_json::{Value, json};
+use glyphcraft_spacing::kerning::GroupSide;
+use serde_json::{Map, Value, json};
 
 use crate::params::Params;
 use crate::{EngineError, Result};
@@ -103,6 +105,74 @@ pub fn lost_classes_by_hand(font: &Font, new: &Features) -> Vec<GlyphReference> 
         out.extend(found.map(|u| GlyphReference { name: format!("@{bare}"), place: u.place }));
     }
     out
+}
+
+/// Follows a change of the kerning groups of `side` since `before` into the code written by hand, which names a group as
+/// `@MMK_L_A` (the right groups) or `@MMK_R_A` (the left ones). `renamed` is a group whose name the command changed or that
+/// it joined to another. Of the other groups that lost their last glyph, one whose glyphs are together in a group with a
+/// new name counts as renamed; for the rest the code is only reported, as still using them.
+pub fn kerning_groups(command: &str, font: &mut Font, before: &Font, side: GroupSide, renamed: Option<(&str, &str)>) -> Result<CodeUses> {
+    let prefix = match side {
+        GroupSide::Right => "MMK_L_",
+        GroupSide::Left => "MMK_R_",
+        // Feature code has no classes of these.
+        GroupSide::Top | GroupSide::Bottom => return Ok(CodeUses::default()),
+    };
+    let mut uses = CodeUses::default();
+    if !may_name_a_kerning_group(font) {
+        return Ok(uses);
+    }
+    let there: HashSet<&str> = font.glyphs.iter().filter_map(|g| side.of(&g.kern_groups)).collect();
+    let existed: HashSet<&str> = before.glyphs.iter().filter_map(|g| side.of(&g.kern_groups)).collect();
+    // Each group that went, and the groups its glyphs are in now.
+    let mut gone: BTreeMap<String, HashSet<Option<String>>> = BTreeMap::new();
+    for glyph in before.glyphs.iter() {
+        let Some(group) = side.of(&glyph.kern_groups).filter(|group| !there.contains(group)) else { continue };
+        let Some(now) = font.glyph(&glyph.name) else { continue };
+        gone.entry(group.to_string()).or_default().insert(side.of(&now.kern_groups).map(str::to_string));
+    }
+    let mut changes: Vec<(String, Option<String>)> = renamed.iter().map(|(from, to)| (from.to_string(), Some(to.to_string()))).collect();
+    for (group, now) in gone {
+        if renamed.is_some_and(|(from, _)| from == group) {
+            continue;
+        }
+        let one = now.iter().next().cloned().flatten().filter(|to| now.len() == 1 && !existed.contains(to.as_str()));
+        changes.push((group, one));
+    }
+    for (from, to) in changes {
+        let (from, scope) = (format!("{prefix}{from}"), if to.is_some() { Scope::HandWritten } else { Scope::Nothing });
+        let to = format!("{prefix}{}", to.as_deref().unwrap_or(".gone"));
+        let found = follow(command, font, &Subject::Class { from: &from, to: &to }, scope)?;
+        let named = |list: Vec<GlyphReference>| list.into_iter().map(|u| GlyphReference { name: format!("@{}", u.name), place: u.place });
+        uses.updated.extend(named(found.updated));
+        uses.still_used.extend(named(found.still_used));
+    }
+    Ok(uses)
+}
+
+/// False when no code of `font` can name a kerning group, so that none needs to be read for it.
+fn may_name_a_kerning_group(font: &Font) -> bool {
+    let features = &font.features;
+    let entries = features.prefixes.iter().chain(&features.classes).chain(&features.features);
+    entries.into_iter().any(|e| e.code.contains("MMK_"))
+        || font.instances.iter().any(|i| !i.params.0.is_empty())
+        || font.masters.iter().any(|m| matches!(master_code(font, m), MasterCode::Own(_)))
+}
+
+/// Adds `updated` and `stillUsed` to the answer of a command that changed kerning groups, each where there is something to say, after what it
+/// holds already.
+pub fn tell(out: &mut Map<String, Value>, uses: &CodeUses) {
+    for (key, list) in [("updated", &uses.updated), ("stillUsed", &uses.still_used)] {
+        if list.is_empty() {
+            continue;
+        }
+        match (references(list), out.get_mut(key)) {
+            (Value::Array(more), Some(Value::Array(told))) => told.extend(more),
+            (more, _) => {
+                out.insert(key.into(), more);
+            }
+        }
+    }
 }
 
 /// `[{name, place}]`.
