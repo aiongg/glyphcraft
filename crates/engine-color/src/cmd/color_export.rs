@@ -11,7 +11,7 @@
 use glyphcraft_color::export::{
     self, ColrVersion, CpalPlan, ExportPlan, Problem, ProblemKind, SvgSource, Switches, plan_between_masters, plan_master, read_switches,
 };
-use glyphcraft_color::paint::shape_refs;
+use glyphcraft_color::paint::{own_colors, shape_refs};
 use glyphcraft_color::strike::Strike;
 use glyphcraft_model::{Font, Target};
 use serde_json::{Value, json};
@@ -163,7 +163,7 @@ fn report(font: &Font, job: &Job, cbdt: bool) -> Value {
         "master": master,
         "tables": plan.tables(),
         "switches": switches.as_ref().map(switches_json),
-        "cpal": plan.cpal.as_ref().map(cpal_json),
+        "cpal": plan.cpal.as_ref().map(|c| cpal_json(c, plan.colr.as_ref().map_or(0, |colr| own_colors(colr.glyphs.iter().map(|g| &g.paint))))),
         "colr": plan.colr.as_ref().map(|c| json!({
             "version": match c.version { ColrVersion::V0 => 0, ColrVersion::V1 => 1 },
             "glyphs": c.glyphs.iter().map(|g| json!({"glyph": g.glyph, "layers": layer_ids(&g.paint)})).collect::<Vec<_>>(),
@@ -202,12 +202,13 @@ fn layer_ids(paint: &glyphcraft_color::Paint) -> Vec<String> {
     out
 }
 
-/// The palettes and colours `CPAL` holds, its version, and each palette's type and label.
-fn cpal_json(c: &CpalPlan) -> Value {
+/// The palettes and colours `CPAL` holds, `own` of them from shapes with a color outside the palettes, its version, and
+/// each palette's type and label.
+fn cpal_json(c: &CpalPlan, own: usize) -> Value {
     let labels: Vec<Option<&str>> = (0..c.palettes.palettes().len()).map(|i| c.info.get(i).and_then(|p| p.name.as_deref())).collect();
     json!({
         "palettes": c.palettes.palettes().len(),
-        "colors": c.palettes.rows(),
+        "colors": c.palettes.rows().saturating_add(own),
         "version": if c.labelled() { 1 } else { 0 },
         "types": c.palette_types(),
         "labels": labels,

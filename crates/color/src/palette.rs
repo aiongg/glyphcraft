@@ -54,6 +54,15 @@ impl Rgba {
         Self { r, g, b, a }
     }
 
+    /// Red, green, blue and alpha from 0 to 1; what is outside that is the nearer end, what is no number is 0.
+    pub fn from_fractions(c: [f64; 4]) -> Self {
+        // Clamped to 0–255 and rounded, so the conversion is exact.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let byte = |v: f64| if v.is_finite() { (v.clamp(0.0, 1.0) * 255.0).round() as u8 } else { 0 };
+        let [r, g, b, a] = c.map(byte);
+        Self { r, g, b, a }
+    }
+
     /// `#RRGGBBAA`.
     pub fn hex(&self) -> String {
         format!("#{:02X}{:02X}{:02X}{:02X}", self.r, self.g, self.b, self.a)
