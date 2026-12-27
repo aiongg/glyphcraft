@@ -101,8 +101,9 @@ Destinations:
   - AFM File: for other editors; cannot hold group kerning or metrics keys
     (`export.afmIsLossy`).
 - GlyphCraft's Metrics File is kerning-text (`kerning-text` in 30-formats.toml). The dialog writes
-  the pairs of every direction, the groups on four sides, and the horizontal and vertical metrics
-  with their keys; the command writes one direction unless told `all`.
+  the pairs of every direction, the groups on four sides, and the horizontal and vertical metrics;
+  the command writes one direction unless told `all`. The metrics keys are in the file only with
+  `links`.
 
 ## 2. Source formats and saving
 
@@ -312,6 +313,9 @@ Other rules:
 
 - An imported value that contradicts automatic alignment switches alignment off for those
   components, unless Keep Aligned Components is ticked (`import.metricsBreaksAutoAlignment`).
+- A file without metrics keys leaves the keys of the font alone. A key that no longer gives the
+  imported value is removed, and the reply names its glyph (`unlinked`). A file with keys sets them
+  as they stand.
 - The modes concern the horizontal metrics. A kerning-text file's vertical metrics lines set the
   vertical width, vertical origin and vertical keys as they stand, after the horizontal values
   (our choice, in the guesses of `file.importMetrics`).

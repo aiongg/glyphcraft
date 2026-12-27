@@ -434,6 +434,7 @@
 {"run":["hint.ps.attachHintToNode",{"glyph":"H.x","end":"target","hint":0,"node":[0,3]}],"on":"hinting","after":[["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":0,"size":100}],["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":300,"size":100}]]}
 {"run":["hint.ps.autohintGlyph",{"glyphs":["l","i","j"]}],"after":[["path.addPath",{"glyph":"j","nodes":[{"x":100,"y":0},{"x":180,"y":0},{"x":180,"y":700},{"x":100,"y":700}]}]]}
 {"run":["hint.ps.clearGlyphHints",{"glyphs":["S"]}]}
+{"run":["hint.removeAll",{}]}
 {"run":["hint.ps.deleteHints",{"glyph":"H.x","hints":[0,0]}],"on":"hinting","after":[["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":0,"size":100}],["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":300,"size":100}]]}
 {"run":["hint.ps.fixZones",{}]}
 {"run":["hint.ps.makeGhostHint",{"glyph":"H.x","hints":[0,1]}],"on":"hinting","after":[["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":0,"size":100}],["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":300,"size":100}]]}

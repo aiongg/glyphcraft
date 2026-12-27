@@ -507,6 +507,9 @@ pub(crate) fn private_dict(font: &Resolved, settings: Option<&HintSettings>, war
         p.std_vw = v.first().map(|n| Number::Int(*n));
         p.stem_snap_h = sorted(h);
         p.stem_snap_v = sorted(v);
+    } else if stems_h.is_empty() != stems_v.is_empty() {
+        let (has, lacks) = if stems_h.is_empty() { ("vertical", "horizontal") } else { ("horizontal", "vertical") };
+        warnings.push(format!("the {has} stems are not in the font: it needs {lacks} ones too"));
     }
     p
 }
