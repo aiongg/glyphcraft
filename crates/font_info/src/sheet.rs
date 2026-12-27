@@ -13,7 +13,7 @@ use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::controls::{check, icon_button, pick, words};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
-use glyphcraft_widgets::fields::{Line, Num, SEVERAL};
+use glyphcraft_widgets::fields::{Cursor, Line, Num, SEVERAL};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form::{note, row, tall_row, warn};
 use glyphcraft_widgets::{Answer, Asked};
@@ -125,6 +125,11 @@ impl<'a> Row<'a> {
     }
 }
 
+/// A number that is stored as one or as text.
+pub fn as_number(value: &Value) -> Option<f64> {
+    value.as_f64().or_else(|| value.as_str()?.parse().ok())
+}
+
 /// A value as one line of words.
 fn plain(value: &Value) -> String {
     match value {
@@ -156,12 +161,12 @@ pub struct Sheet {
     finder: Finder,
     adding: Option<Adding>,
     /// The row that was just added gets the cursor.
-    focus: Option<String>,
+    focus: Option<(String, Cursor)>,
 }
 
 impl Sheet {
     pub fn new(scope: &'static str) -> Sheet {
-        let focus = (scope == "font").then(|| "familyName".to_owned());
+        let focus = (scope == "font").then(|| ("familyName".to_owned(), Cursor::default()));
         Sheet {
             scope,
             rows: Asked::default(),
@@ -184,7 +189,7 @@ impl Sheet {
 
     /// The field of `key` takes the cursor when it is shown.
     pub fn focus(&mut self, key: &str) {
-        self.focus = Some(key.to_owned());
+        self.focus = Some((key.to_owned(), Cursor::default()));
     }
 
     fn edit(&self, cx: &Cx<'_>, hand: &Hand, about: &Value, row: Row<'_>, edit: &Value) {
@@ -192,12 +197,11 @@ impl Sheet {
         hand.run(cx, "font.info.editRow", with(about, &[("row", of), ("edit", edit.clone())]));
     }
 
-    fn takes_focus(&mut self, key: &str) -> bool {
-        let takes = self.focus.as_deref() == Some(key);
-        if takes {
+    fn cursor(&mut self, key: &str) -> Option<Cursor> {
+        if self.focus.as_ref().is_some_and(|(_, cursor)| cursor.granted()) {
             self.focus = None;
         }
-        takes
+        self.focus.as_ref().filter(|(wanted, _)| wanted == key).map(|(_, cursor)| cursor.clone())
     }
 
     /// Opens the search for everything that can be added.
@@ -219,13 +223,13 @@ impl Sheet {
             Some(_) if speaks => Some(spoken.iter().find(|(tag, _)| *tag == MAIN).map_or("", |(_, text)| *text).to_owned()),
             value => Some(value.map(plain).unwrap_or_default()),
         };
-        let focus = self.takes_focus(field.key());
+        let cursor = self.cursor(field.key());
         let removable = field.is("removable");
         let lines = if matches!(field.key(), "descriptions" | "licenses" | "sampleTexts" | "copyrights") { 2 } else { 1 };
         let mut entered = None;
         let (mut remove, mut speak) = (false, false);
         ui.push_id(field.key(), |ui| {
-            let line = Line::new(label, text.as_deref()).lines(lines).focus(focus);
+            let line = Line::new(label, text.as_deref()).lines(lines).cursor(cursor);
             tall_row(ui, label, line.height(), |ui| {
                 let width = ui.available_width() - 2.0 * (size::CONTROL + gap::S);
                 entered = line.show(ui, width);
@@ -256,14 +260,14 @@ impl Sheet {
         let Some(more) = more.filter(|_| !several) else { return };
         for (tag, text) in spoken.iter().filter(|(tag, _)| *tag != MAIN) {
             let name = languages::name(tag);
-            let focus = self.takes_focus(&format!("{}/{tag}", more.key()));
+            let cursor = self.cursor(&format!("{}/{tag}", more.key()));
             let (mut entered, mut remove) = (None, false);
             ui.push_id((more.key(), *tag), |ui| {
                 row(ui, "", |ui| {
                     let (place, _) = ui.allocate_exact_size(vec2(110.0, size::CONTROL), Sense::hover());
                     words(ui, place, name, Look::of(ui).quiet);
                     let width = ui.available_width() - 2.0 * (size::CONTROL + gap::S);
-                    entered = Line::new(name, Some(text)).focus(focus).show(ui, width);
+                    entered = Line::new(name, Some(text)).cursor(cursor).show(ui, width);
                     ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
                     remove = icon_button(ui, "minus", "Remove this language", true);
                 });
@@ -280,7 +284,7 @@ impl Sheet {
     /// A rare entry: a switch, its name, a field for its kind of value, and −.
     pub fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
         let on = entry.is("enabled");
-        let focus = self.takes_focus(entry.key());
+        let cursor = self.cursor(entry.key());
         let mut edits: Vec<Value> = Vec::new();
         ui.push_id((entry.key(), entry.occurrence()), |ui| {
             let height = height_of(entry);
@@ -308,7 +312,7 @@ impl Sheet {
                 ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(width);
                     ui.spacing_mut().item_spacing.y = gap::XS;
-                    edits.extend(value(ui, cx, entry, focus));
+                    edits.extend(value(ui, cx, entry, cursor));
                 });
                 if entry.is("removable") && icon_button(ui, "minus", "Remove", true) {
                     edits.push(json!({"kind": "remove"}));
@@ -338,7 +342,7 @@ impl Sheet {
                 choices.extend(entries::entries(described.as_deref()));
                 if let Some(key) = self.finder.show(ui, "Add an entry", &choices) {
                     let (kind, key) = key.split_once(':')?;
-                    self.focus = Some(key.to_owned());
+                    self.focus(key);
                     match kind {
                         "field" => hand.run(cx, "font.info.addField", with(about, &[("key", json!(key))])),
                         "switch" => return Some(key.to_owned()),
@@ -351,7 +355,7 @@ impl Sheet {
             Adding::Language { key, text, taken, about } => {
                 let known: Vec<&str> = taken.iter().map(String::as_str).collect();
                 if let Some(tag) = self.finder.show(ui, "Add a language", &languages::choices(&known)) {
-                    self.focus = Some(format!("{key}/{tag}"));
+                    self.focus(&format!("{key}/{tag}"));
                     let of = json!({"kind": "field", "key": key});
                     let edit = json!({"kind": "addLanguage", "language": tag, "value": text});
                     hand.run(cx, "font.info.editRow", with(&about, &[("row", of), ("edit", edit)]));
@@ -392,7 +396,7 @@ fn height_of(entry: Row<'_>) -> f32 {
 }
 
 /// The field for the value of an entry; gives the edits a person made.
-fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, focus: bool) -> Vec<Value> {
+fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Vec<Value> {
     let width = ui.available_width();
     let shown = entry.value();
     let name = entry.key();
@@ -402,7 +406,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, focus: bool) -> Vec<Value> {
             .map(|on| set(json!(on)))
             .unwrap_or_default(),
         "number" => {
-            let number = shown.and_then(|value| value.as_f64().or_else(|| value.as_str()?.parse().ok()));
+            let number = shown.and_then(as_number);
             let field = if shown.is_some() { Num::new(name, number.unwrap_or(0.0)) } else { Num::shared(name, None) };
             field.show(ui, width.min(110.0)).map(|number| set(json!(number))).unwrap_or_default()
         }
@@ -450,7 +454,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, focus: bool) -> Vec<Value> {
             let mut edits = Vec::new();
             for (tag, text) in entry.languages() {
                 part(ui, if tag == MAIN { "All languages" } else { languages::name(tag) }, |ui, width| {
-                    if let Some(text) = Line::new(tag, Some(text)).focus(focus && tag == MAIN).show(ui, width) {
+                    if let Some(text) = Line::new(tag, Some(text)).cursor(cursor.clone().filter(|_| tag == MAIN)).show(ui, width) {
                         edits.push(json!({"kind": "value", "language": tag, "value": text}));
                     }
                 });
@@ -462,7 +466,7 @@ fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, focus: bool) -> Vec<Value> {
                 Value::Array(items) => items.iter().map(plain).collect::<Vec<_>>().join("\n"),
                 other => plain(other),
             });
-            let mut line = Line::new(name, text.as_deref()).lines(lines_of(entry)).focus(focus);
+            let mut line = Line::new(name, text.as_deref()).lines(lines_of(entry)).cursor(cursor);
             if entry.editor_kind() == "code" {
                 line = line.mono();
             }
