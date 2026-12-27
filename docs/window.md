@@ -178,8 +178,9 @@ settings should have is a setting there.
 `crates/shell/src/control.rs` has its methods, such as `ui.screenshot`, `ui.click` and `app.open {"part": "20.1.6"}`. The
 client signs in with the token from `GLYPHCRAFT_CONTROL_TOKEN`. In a debug build the menu *Parts* opens every part.
 
-`app.times` gives how long each part of the window and each query took since it was asked last, in milliseconds; the first call
-starts the measuring. Put `times::timed("name", || …)` around what you want to see in it.
+`app.times` gives how long each part of the window and each query took since it was asked last, in milliseconds: by the clock,
+and what the app itself computed, which other programs on the computer change far less. The first call starts the measuring.
+With `--times` the app writes the same for the frames of each drag into its log. Put `times::timed("name", || …)` around what you want to see in it.
 
 Inside `ui.data(…)`, `ui.input(…)` and the like the context is locked: a call in there that asks `ui` or `ctx` for anything stops
 the app. Work it out before.
