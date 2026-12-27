@@ -51,11 +51,11 @@ impl Part for Curves {
         let fresh_answer = answer.as_ref().filter(|answer| target.as_ref() == Some(&*answer.asked));
         let handles = fresh_answer.map(|answer| handles(cx, &answer.value)).unwrap_or_default();
         let step_now = cx.font().and_then(|font| step_of(font, &handles));
-        let mean = answer.as_deref().and_then(|answer| answer["percent"].as_f64()).filter(|_| on);
+        let percent = answer.as_deref().and_then(|answer| answer["percent"].as_f64()).filter(|_| on && !differ(&percents));
         ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             ui.add_space(gap::S);
             ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
-            for slide in slider(ui, "Tension", mean.unwrap_or(55.0).round(), 1.0..=100.0, on) {
+            for slide in slider(ui, "Tension", percent.map(f64::round), 1.0..=100.0, on) {
                 drag(cx, target.as_ref(), slide);
             }
             if differ(&percents) {

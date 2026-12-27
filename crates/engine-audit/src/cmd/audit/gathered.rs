@@ -146,7 +146,10 @@ fn settle(held: Vec<(usize, Finding)>, run: &Run, places: &HashMap<usize, Places
         if run.masters.as_ref().is_some_and(|set| !on_masters(&hit, set)) {
             continue;
         }
-        hit.ignored = ignore.as_ref().is_some_and(|ignore| is_ignored(ignore, &hit.finding, &hit.master));
+        if let Some(entry) = ignore.as_ref().and_then(|ignore| ignored_by(ignore, &hit.finding, &hit.master)) {
+            hit.ignored = true;
+            hit.why = (entry.reason.is_some() || entry.date.is_some()).then(|| Box::new((entry.reason.clone(), entry.date.clone())));
+        }
         hits.push(hit);
     }
     hits
@@ -185,14 +188,14 @@ fn on_masters(hit: &Hit, set: &HashSet<String>) -> bool {
     if compared.is_empty() { hit.master.is_empty() || set.contains(&hit.master) } else { compared.iter().all(|m| set.contains(m)) }
 }
 
-/// Is `f` on the ignore list? An entry matches the check, the glyph (none for a result without
+/// The entry of the ignore list that hides `f`. An entry matches the check, the glyph (none for a result without
 /// one), the master and the location keys it holds.
-fn is_ignored(ignore: &prof::IgnoreIndex<'_>, f: &Finding, master: &str) -> bool {
-    let Ok(Value::Object(loc)) = serde_json::to_value(&f.location) else { return false };
+fn ignored_by<'a>(ignore: &prof::IgnoreIndex<'a>, f: &Finding, master: &str) -> Option<&'a prof::IgnoreEntry> {
+    let Ok(Value::Object(loc)) = serde_json::to_value(&f.location) else { return None };
     let location = super::super::audit_profiles::result_location(&loc);
     let glyph = (!f.location.glyph.is_empty()).then_some(f.location.glyph.as_str());
     let master = (!master.is_empty()).then_some(master);
-    ignore.is_ignored(f.check, glyph, master, &location)
+    ignore.entry(f.check, glyph, master, &location)
 }
 
 #[cfg(test)]

@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Query Glyphs",
             [],
             None,
-            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, knownCompatibility?: bool} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name (fontFilters/Name for a filter the font keeps itself), or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first",
+            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, knownCompatibility?: bool, work?: number} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name (fontFilters/Name for a filter the font keeps itself), or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first; with `work` it checks some more of them before, until about so many nodes were compared (at most 10,000,000)",
             has_doc,
             query_glyphs
         ),
@@ -264,6 +264,9 @@ fn opt_list_names(s: &mut Session, p: &Params) -> Result<Option<Vec<String>>> {
     Ok(Some(gq::name_list_characters(names, &data, |n| font.is_some_and(|f| f.glyph(n).is_some()))))
 }
 
+/// The most nodes one query compares in glyphs whose masters were not checked yet.
+const MAX_COMPAT_WORK: i64 = 10_000_000;
+
 /// Where a filter is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shelf {
@@ -351,6 +354,10 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     // Rules, ours or a smart filter's, may ask for out-of-sync metrics keys.
     let (stale, invalid) = if rules.is_some() || wants_filters { key_problems(s)? } else { (HashSet::new(), HashSet::new()) };
     let known_only = p.bool_or("knownCompatibility", false)?;
+    let work = p.opt_int("work", 0, MAX_COMPAT_WORK)?.and_then(|work| usize::try_from(work).ok()).unwrap_or(0);
+    if work > 0 && known_only && (rules.is_some() || wants_filters) {
+        s.check_some_compat(&[], true, work);
+    }
     let (incompatible, pending) = match (rules.is_some() || wants_filters, known_only) {
         (false, _) => (HashSet::new(), 0),
         (true, true) => s.known_incompatible(),

@@ -156,6 +156,7 @@ impl PanelSpecs<PanelId> for Specs {
 struct Panels<'a, 'b> {
     parts: &'a mut Parts,
     places: &'a mut Vec<(PanelId, egui::ViewportId)>,
+    fields: &'a mut Vec<egui::ViewportId>,
     clips: &'a mut Clips,
     /// The window the panels belong to: one in another window was pulled out.
     home: Option<egui::ViewportId>,
@@ -181,6 +182,7 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
         timed("panels", || self.content(panel, ui));
         if pulled_out {
             apart::keep(ui, self.clips);
+            apart::note_field(ui, self.fields);
         }
     }
 
@@ -322,12 +324,13 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let mut helped = false;
     app.draw(|part| {
         let bar_at_letter = !part.window.bare && bar::is_at_letter(&part.window.workspace_id, &part.cx);
-        let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, clips, viewport, .. } = part.window;
+        let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, fields, clips, viewport, .. } = part.window;
         let help = help.as_ref().filter(|help| help.words == *say).map(|help| help.label.as_str());
         places.clear();
         let mut panels = Panels {
             parts,
             places,
+            fields,
             clips,
             home: *viewport,
             tabs,

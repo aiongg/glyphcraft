@@ -43,6 +43,7 @@ mod corner;
 pub mod corner_helpers;
 mod cursivy;
 mod cut;
+mod diagonals;
 mod direction;
 mod erase;
 #[cfg(test)]
@@ -84,6 +85,7 @@ pub use contour_order::{MAX_ORDER_WORK, OrderContour, OrderRule, contour_order};
 pub use corner::{MAX_RECONNECT_NODES, Opened, Reconnection, open_corners, reconnect_nodes, reconnect_nodes_paired, reconnect_pairs};
 pub use cursivy::{CursivyOptions, cursivy};
 pub use cut::{Cuts, cut_at, cut_with_line, find_cuts};
+pub use diagonals::keep_diagonals;
 pub use direction::{Directed, MAX_NESTING_CONTOURS, correct_direction, outermost, shape_order, turned_inside};
 pub use erase::{ERASER_SIZES, Erased, EraserTip, MAX_ERASER_WAY, erase, eraser_area, eraser_step};
 pub use extremes::{
@@ -99,7 +101,7 @@ pub use open_corners::{
     find_open_corners,
 };
 pub use quadratic::{QUADRATIC_TOLERANCE, contours_quadratic, make_quadratic};
-pub use simplify::{MAX_SIMPLIFY, simplify};
+pub use simplify::{Corners, MAX_CORNER_DEGREES, MAX_SIMPLIFY, simplify, simplify_from_angle};
 pub use stroke::{
     Cap, CapAxis, Join, MAX_PEN_RATIO, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle, position_from_stored,
     position_to_stored, stroke_outline,

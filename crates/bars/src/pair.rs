@@ -3,7 +3,7 @@
 
 use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::state::Mode;
-use glyphcraft_kit::{Cx, Part, Place, Ui, Value, json};
+use glyphcraft_kit::{Cx, Part, Place, TWO_MASTERS, Ui, Value, json};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Lock, Position, Side, facing, locked_pair, locks};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, Num};
@@ -51,6 +51,8 @@ pub struct Pair {
 /// at the right.
 struct Found {
     direction: Direction,
+    /// The two letters are shown in different masters.
+    apart: bool,
     first: Option<String>,
     second: Option<String>,
     master: Option<String>,
@@ -91,10 +93,13 @@ impl Pair {
             let index = self.index.take().map(|(_, index)| index).filter(|index| index.is_current(&doc.font));
             self.index = Some(((doc.id, doc.revision), index.unwrap_or_else(|| KernIndex::new(&doc.font))));
         }
-        let master = cx.master().map(str::to_owned);
+        let shared = cx.tab().map_or_else(|| cx.master(), |tab| cx.master_beside(tab.caret()));
+        let apart = cx.tab().is_some() && shared.is_none();
+        let master = shared.map(str::to_owned);
         let mut found = Found {
             of: format!("{first:?} {second:?} {master:?} {direction:?}"),
             direction,
+            apart,
             first,
             second,
             master,
@@ -181,6 +186,7 @@ impl Found {
             let tip = match context {
                 Some(context) if context.stored => "Kerning beside these letters. Empty the field to delete it.",
                 Some(_) => "Kerning that counts only with the letters that follow. Now the ordinary kerning counts here.",
+                None if self.apart => TWO_MASTERS,
                 None => "Needs a pair with a letter beside it, in a line read from the left",
             };
             let field = Num::maybe("Kerning", context.and_then(|context| context.value)).icon("kerning").rest(1);
@@ -193,6 +199,7 @@ impl Found {
             return;
         }
         let entered = Num::maybe("Kerning", self.value).icon("kerning").rest(1).enabled(self.writes.is_some() && mode != Mode::Spacing).of(&self.of);
+        let entered = if self.apart { entered.tip(TWO_MASTERS) } else { entered };
         match (entered.entered(ui, VALUE), &self.writes, &self.counts) {
             (Some(Some(value)), Some((left, right)), _) => self.run(cx, "kerning.setPair", (left, right), json!({ "value": value })),
             (Some(None), _, Some((left, right))) => self.run(cx, "kerning.removePair", (left, right), json!({})),

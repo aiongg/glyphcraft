@@ -374,7 +374,7 @@ fn a_drawing_without_room_for_a_change_of_weight_gets_less_and_is_named() {
 #[test]
 fn a_level_stroke_can_get_less_than_an_upright_one() {
     let mut s = fixture();
-    run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 30, "horizontal": 10, "counters": "squish"}));
+    run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 30, "horizontal": 10, "keep": "width"}));
     let h = points(&mut s, "H");
     assert_eq!(bounds(&mut s, "H"), (-15.0, 0.0, 615.0, 700.0));
     let bar: Vec<f64> = h.iter().filter(|p| p.0 == 95.0 && p.1 > 100.0 && p.1 < 600.0).map(|p| p.1).collect();
@@ -425,4 +425,20 @@ fn a_drawing_without_an_advance_is_not_narrowed_and_gets_no_width_from_a_change_
     run(&mut s, "filter.changeWeight", json!({"glyph": "o", "amount": -10, "counters": "retain"}));
     assert_eq!(width(&mut s, "o"), 0.0);
     assert_ne!(points(&mut s, "o"), before, "its strokes still get thinner");
+}
+
+#[test]
+fn change_x_height_moves_the_line_only_with_every_small_letter() {
+    let mut s = fixture();
+    let line = |s: &Session| {
+        let font = s.font().unwrap();
+        font.metric_pos(&font.masters[0], glyphcraft_engine::model::metric::X_HEIGHT, 0.0)
+    };
+    let before = line(&s);
+    run(&mut s, "filter.changeXHeight", json!({"glyph": "x", "to": 540}));
+    assert_eq!(line(&s), before, "o is a small letter too");
+    run(&mut s, "filter.changeXHeight", json!({"glyphs": ["o", "x"], "to": 560}));
+    assert_eq!(line(&s), 560.0);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(line(&s), before, "one step for the outlines and the line");
 }

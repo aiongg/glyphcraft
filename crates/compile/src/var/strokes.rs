@@ -12,12 +12,12 @@ use std::collections::HashSet;
 
 use glyphcraft_geom::BezPath;
 use glyphcraft_model::stroke_scale::is_restroked;
-use glyphcraft_model::{Font, Layer, Path, Shape, node_width};
+use glyphcraft_model::{Font, Layer, Path, Shape};
 use glyphcraft_pathops::{StrokeSource, stroke_outlines_compatible};
 
 use crate::CompileError;
 use crate::drawing::{format_version, layer_outline, mask_mode, stroke_style};
-use crate::thickness::path_of;
+use crate::thickness::{matched_knots, path_of};
 
 /// One source glyphs are drawn from: their layers of `master` in the font at `font`.
 pub(super) struct Drawn {
@@ -145,7 +145,8 @@ fn glyph_edits(fonts: &[Font], drawn: &[Drawn], name: &str, warnings: &mut Vec<S
         if wanted.contains(&i) {
             let paths: Vec<&Path> =
                 layers.iter().filter_map(|(_, _, l)| if let Some(Shape::Path(p)) = l.shapes.get(i) { Some(p) } else { None }).collect();
-            match build(&paths) {
+            let labels: Vec<&str> = layers.iter().map(|(d, _, _)| d.label.as_str()).collect();
+            match build(&paths, &labels) {
                 Ok(built) => {
                     for ((out, contours), template) in shapes.iter_mut().zip(built).zip(&paths) {
                         out.extend(contours.iter().filter_map(|c| path_of(c, template)).map(Shape::Path));
@@ -185,15 +186,14 @@ fn same_structure(a: &[BezPath], b: &[BezPath]) -> bool {
         })
 }
 
-/// The stroke of one path as each source draws it (`paths`, one per source), built together.
-fn build(paths: &[&Path]) -> Result<Vec<Vec<BezPath>>, String> {
+/// The stroke of one path as each source draws it (`paths`, one per source, called `labels`), built
+/// together.
+fn build(paths: &[&Path], labels: &[&str]) -> Result<Vec<Vec<BezPath>>, String> {
     let mut beziers = Vec::with_capacity(paths.len());
     let mut styles = Vec::with_capacity(paths.len());
     let mut widths = Vec::with_capacity(paths.len());
-    for path in paths {
-        let knots = if node_width::has_any(path) { crate::thickness::knot_widths(path) } else { Vec::new() };
-        let bez = path.to_bez()?;
-        // Reversing the path swaps the stroke's sides and caps. A path with node widths is
+    for (path, (bez, knots)) in paths.iter().zip(matched_knots(paths, labels)?) {
+        // Reversing the path swaps the stroke's sides and caps. A path with widths of its own is
         // stroked before it is reversed, which changes only the direction of its outline.
         beziers.push(if path.info.attrs.reverse_paths && knots.is_empty() { bez.reverse_subpaths() } else { bez });
         styles.push(stroke_style(&path.info.attrs)?.ok_or("a source has no stroke")?);

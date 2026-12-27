@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use glyphcraft_geom::cu2qu_multi::curves_to_quadratic;
 use glyphcraft_geom::{BezPath, CubicBez, PathEl, Point, round_point};
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Dimension, Family, Font, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs, node_width};
+use glyphcraft_model::{Dimension, Family, Font, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs};
 use glyphcraft_pathops::{Cap, CapAxis, Join, MAX_STROKE_WIDTH, MaskMode, QUADRATIC_TOLERANCE, StrokeSource, stroke_outlines_compatible};
 use serde_json::{Value, json};
 
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Expand Outline",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path), keepCompatible?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids], keepCompatible?: bool = false} replace each stroked path by the closed outlines of its stroke, rounded to the grid; with `keepCompatible` the outlines have the same points as the other masters' would (their strokes are built with them: one contour for each segment, corner, cap and fill, overlapping and not united), and it is an error when the masters' stroked paths differ in place or structure or one is a mask. The new paths keep the path's other attributes (mask, color label) and have no stroke. Hints and corner components on the other paths keep pointing at the same nodes; those on an expanded path are removed. With one glyph, a layer without a stroked path, a listed shape that is not a stroked path, or a locked glyph is an error; with `glyphs` such layers are skipped → {glyph, layer, paths: count, selection: {glyph, layer, shapes: [index]}} or {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path), keepCompatible?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids], keepCompatible?: bool = false} replace each stroked path by the closed outlines of its stroke, rounded to the grid, and keep the stroked path of the foreground in the background; with `keepCompatible` the outlines have the same points as the other masters' would (their strokes are built with them: one contour for each segment, corner, cap and fill, overlapping and not united), and it is an error when the masters' stroked paths differ in place or structure or one is a mask. The new paths keep the path's other attributes (mask, color label) and have no stroke. Hints and corner components on the other paths keep pointing at the same nodes; those on an expanded path are removed. With one glyph, a layer without a stroked path, a listed shape that is not a stroked path, or a locked glyph is an error; with `glyphs` such layers are skipped → {glyph, layer, paths: count, selection: {glyph, layer, shapes: [index]}} or {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             expand_outline
         )
@@ -468,7 +468,7 @@ fn expand_shapes(
     Ok(new)
 }
 
-/// Expand Outline on one side of `layer`. The new paths are none of those they take the place of, so the end of the edit has
+/// Expand Outline on one side of `layer`. The middle lines of the foreground are kept in the background. The new paths are none of those they take the place of, so the end of the edit has
 /// a PostScript end on an expanded path become a number at its node's place, and removes a TrueType instruction or corner
 /// component on one. Returns the indices of the new paths.
 fn expand_side(
@@ -479,7 +479,15 @@ fn expand_side(
     font_quadratic: bool,
     ready: Option<&Outlines>,
 ) -> std::result::Result<Vec<usize>, String> {
-    expand_shapes(layer.parts_mut(side).shapes, only, grid, font_quadratic, ready)
+    let kept: Vec<Shape> = match side {
+        LayerSide::Foreground => stroked(layer.parts(side).shapes, only).into_iter().map(|(_, path)| Shape::Path(path.clone())).collect(),
+        LayerSide::Background => Vec::new(),
+    };
+    let new = expand_shapes(layer.parts_mut(side).shapes, only, grid, font_quadratic, ready)?;
+    if !new.is_empty() {
+        layer.parts_mut(LayerSide::Background).shapes.extend(kept);
+    }
+    Ok(new)
 }
 
 // ── Outlines with the same points in every master ───────────────────────────────────────────────
@@ -532,10 +540,12 @@ fn compatible_outlines(
         let mut beziers = Vec::with_capacity(paths.len());
         let mut styles = Vec::with_capacity(paths.len());
         let mut widths = Vec::with_capacity(paths.len());
-        for path in &paths {
-            beziers.push(path.to_bez()?);
+        let labels: Vec<&str> = shapes.iter().map(|(l, _)| l.id.as_str()).collect();
+        let knots = glyphcraft_compile::thickness::matched_knots(&paths, &labels).map_err(|e| format!("shape {i}: {e}"))?;
+        for (path, (bez, own)) in paths.iter().zip(knots) {
+            beziers.push(bez);
             styles.push(stroke_style(&path.info.attrs)?.ok_or_else(|| format!("shape {i} has no stroke"))?);
-            widths.push(if node_width::has_any(path) { glyphcraft_compile::thickness::knot_widths(path) } else { Vec::new() });
+            widths.push(own);
         }
         let sources: Vec<StrokeSource> =
             beziers.iter().zip(&styles).zip(&widths).map(|((path, style), widths)| StrokeSource { path, style: *style, widths }).collect();

@@ -11,7 +11,7 @@ use glyphcraft_kit::{Tool, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
 
-use crate::plan::Row;
+use crate::plan::{Letter, Row};
 use crate::{GROUP_MEMBERS, MEASUREMENT_LINE, Page};
 
 /// The most letters of a group drawn over each other.
@@ -57,9 +57,9 @@ pub(crate) fn members(ui: &Ui, page: &Page<'_>) {
         let Some(own) = doc.font.glyph(&letter.glyph).and_then(|glyph| group(&glyph.kern_groups)) else { continue };
         let of_group = |glyph: &&std::sync::Arc<Glyph>| glyph.name != *letter.glyph && group(&glyph.kern_groups) == Some(own);
         for member in doc.font.glyphs.iter().filter(of_group).take(MEMBERS) {
-            let Some(width) = member.layers.iter().find(|layer| layer.id == row.master).map(|layer| layer.width) else { continue };
+            let Some(width) = member.layers.iter().find(|layer| layer.id == letter.master).map(|layer| layer.width) else { continue };
             let x = if ends { letter.x + letter.advance - width * row.scale } else { letter.x };
-            cx.letters.paint(ui.painter(), doc, &member.name, &row.master, page.screen(x, letter.baseline), scale, shade);
+            cx.letters.paint(ui.painter(), doc, &member.name, &letter.master, page.screen(x, letter.baseline), scale, shade);
         }
     }
 }
@@ -79,7 +79,9 @@ impl Level {
         let Some(first) = rows(page).next() else { return };
         let half = x_height(doc, &first.master) / 2.0;
         let height = self.at.unwrap_or(half);
-        let mut names: Vec<&str> = rows(page).flat_map(|row| row.letters.iter().map(|letter| letter.glyph.as_str())).collect();
+        // The question is about one master: a letter that is shown in another gets no numbers.
+        let asked = |letter: &&Letter| letter.master == first.master;
+        let mut names: Vec<&str> = rows(page).flat_map(|row| row.letters.iter().filter(asked).map(|letter| letter.glyph.as_str())).collect();
         names.sort_unstable();
         names.dedup();
         names.retain(|name| doc.font.glyph(name).is_some());
@@ -111,7 +113,7 @@ impl Level {
                 self.at = Some((height + up).clamp(-f64::from(doc.font.units_per_em), 2.0 * f64::from(doc.font.units_per_em)));
             }
             ui.painter().hline(left..=right, y, Stroke::new(1.0, look.hold.gamma_multiply(0.5)));
-            for letter in &row.letters {
+            for letter in row.letters.iter().filter(asked) {
                 let Some([before, after]) = sides.get(letter.glyph.as_str()) else { continue };
                 let from = page.screen(letter.x, 0.0).x;
                 let to = page.screen(letter.x + letter.advance, 0.0).x;
