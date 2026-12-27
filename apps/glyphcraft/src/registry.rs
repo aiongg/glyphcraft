@@ -16,6 +16,7 @@ pub fn registry() -> Registry {
         sidebar: Some(glyphcraft_glyphs::sidebar),
         ..Registry::default()
     };
+    registry.parts.extend(glyphcraft_panels::PARTS);
     registry.bars.extend(glyphcraft_bars::BARS);
     registry.rows.extend(glyphcraft_canvas::ROWS);
     for row in registry.rows.iter().map(|def| def.row).chain(registry.on_at_start.iter().copied()) {

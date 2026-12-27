@@ -1,19 +1,20 @@
 //! The open letter: its box and heights, the pale fill, the outline, nodes and handles.
 
-use egui::{Align2, FontId, Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_kit::engine::model::shown_metrics::shown_metrics;
 use glyphcraft_kit::engine::model::{self, Node, NodeKind};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::{Tool, size};
+use glyphcraft_tools::Overlay;
 use kurbo::Affine;
 
-use crate::{METRICS, Page};
+use crate::{METRICS, Page, marks};
 
 /// A node and a handle, from the middle to the edge.
 const NODE: f32 = 3.5;
 const HANDLE: f32 = 2.5;
 
-pub(crate) fn paint(ui: &Ui, page: &Page<'_>) {
+pub(crate) fn paint(ui: &Ui, page: &Page<'_>, overlays: &[Overlay]) {
     let cx = page.cx;
     if cx.tool() == Tool::Text {
         return;
@@ -56,14 +57,15 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>) {
             painter.add(Shape::line(contour, Stroke::new(1.0, look.ink)));
         }
     }
-    for shape in &layer.shapes {
+    for (index, shape) in layer.shapes.iter().enumerate() {
         if let model::Shape::Path(path) = shape {
-            nodes(ui, page, &path.nodes, path.closed, &at);
+            nodes(ui, page, &path.nodes, path.closed, &at, &|node| tab.selection.points.contains(&(index, node)));
         }
     }
+    marks::paint(ui, page, overlays, &at);
 }
 
-fn nodes(ui: &Ui, page: &Page<'_>, nodes: &[Node], closed: bool, at: &dyn Fn(f64, f64) -> Pos2) {
+fn nodes(ui: &Ui, page: &Page<'_>, nodes: &[Node], closed: bool, at: &dyn Fn(f64, f64) -> Pos2, chosen: &dyn Fn(usize) -> bool) {
     let painter = ui.painter();
     let look = &page.look;
     let place = |node: &Node| at(node.x, node.y);
@@ -80,26 +82,30 @@ fn nodes(ui: &Ui, page: &Page<'_>, nodes: &[Node], closed: bool, at: &dyn Fn(f64
     }
     for (index, node) in nodes.iter().enumerate().filter(|(_, node)| clip.contains(place(node))) {
         let centre = place(node);
-        let edge = Stroke::new(1.0, look.paper);
+        // A selected node is full, the others have paper inside.
+        let full = chosen(index);
+        let colour = match node.kind {
+            NodeKind::OffCurve => look.quiet,
+            _ if node.smooth => look.good,
+            _ => look.hold,
+        };
+        let (inside, edge) = if full { (look.hold, Stroke::new(1.5, look.hold)) } else { (look.paper, Stroke::new(1.25, colour)) };
+        let more = if full { 1.0 } else { 0.0 };
         match node.kind {
-            NodeKind::OffCurve => {
-                painter.circle(centre, HANDLE, look.quiet, edge);
-            }
-            _ if index.checked_add(1) == Some(count) && closed => start(ui, page, centre, nodes.first().map(place)),
-            _ if node.smooth => {
-                painter.circle(centre, NODE, look.good, edge);
-            }
+            NodeKind::OffCurve => _ = painter.circle(centre, HANDLE + more, inside, edge),
+            _ if index.checked_add(1) == Some(count) && closed => start(ui, centre, nodes.first().map(place), inside, edge),
+            _ if node.smooth => _ = painter.circle(centre, NODE + more, inside, edge),
             _ => {
-                painter.rect(Rect::from_center_size(centre, Vec2::splat(NODE * 2.0)), 0.0, look.hold, edge, egui::StrokeKind::Outside);
+                _ = painter.rect(Rect::from_center_size(centre, Vec2::splat((NODE + more) * 2.0 - 1.0)), 0.0, inside, edge, egui::StrokeKind::Middle)
             }
         }
     }
 }
 
 /// The start node: a triangle that points where the path goes.
-fn start(ui: &Ui, page: &Page<'_>, centre: Pos2, next: Option<Pos2>) {
+fn start(ui: &Ui, centre: Pos2, next: Option<Pos2>, inside: Color32, edge: Stroke) {
     let along = next.map_or(vec2(1.0, 0.0), |next| (next - centre).normalized()) * (NODE * 1.8);
     let across = along.rot90() * 0.75;
     let corners = vec![centre + along, centre - along * 0.6 + across, centre - along * 0.6 - across];
-    ui.painter().add(Shape::convex_polygon(corners, page.look.hold, Stroke::new(1.0, page.look.paper)));
+    ui.painter().add(Shape::convex_polygon(corners, inside, edge));
 }

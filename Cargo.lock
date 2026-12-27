@@ -3276,6 +3276,7 @@ dependencies = [
  "glyphcraft-canvas",
  "glyphcraft-glyphs",
  "glyphcraft-kit",
+ "glyphcraft-panels",
  "glyphcraft-shell",
  "winresource",
 ]
@@ -3319,6 +3320,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
  "glyphcraft-editing",
+ "glyphcraft-geom",
  "glyphcraft-kit",
  "glyphcraft-spacing",
  "glyphcraft-textlayout",
@@ -3831,6 +3833,14 @@ dependencies = [
  "sha2 0.11.1",
  "skrifa 0.48.0",
  "toml",
+]
+
+[[package]]
+name = "glyphcraft-panels"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "egui",
+ "glyphcraft-kit",
 ]
 
 [[package]]

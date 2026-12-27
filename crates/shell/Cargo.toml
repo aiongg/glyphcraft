@@ -14,7 +14,7 @@ workspace = true
 glyphcraft-state.workspace = true
 glyphcraft-kit.workspace = true
 glyphcraft-craft-ext.workspace = true
-craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "platform", "automation", "window"] }
+craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "platform", "automation", "window", "dialogs"] }
 egui.workspace = true
 eframe.workspace = true
 serde.workspace = true

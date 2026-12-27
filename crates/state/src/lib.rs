@@ -139,6 +139,18 @@ impl Desk {
         to.checked_sub(1).and_then(|at| self.tabs.get(at)).map_or(Front::Glyphs, |tab| Front::Tab(tab.id))
     }
 
+    /// Shows the master `id` in the line one works in, or in the Glyphs view.
+    pub fn show_master(&mut self, stand: &mut Stand, id: &str) {
+        let tab = match stand.front {
+            Front::Glyphs => None,
+            Front::Tab(tab) => self.tab_mut(tab),
+        };
+        match tab.and_then(|tab| tab.line_mut(tab.line_now())) {
+            Some(line) => line.master = Some(id.to_owned()),
+            None => stand.master = Some(id.to_owned()),
+        }
+    }
+
     /// Follows a renamed glyph in every line.
     pub fn renamed(&mut self, old: &str, new: &str) {
         let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));

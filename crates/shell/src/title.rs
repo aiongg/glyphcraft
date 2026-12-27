@@ -67,8 +67,9 @@ fn font(ui: &mut Ui, cx: &Cx<'_>) {
     if ui.add(egui::Label::new(name).sense(Sense::click())).on_hover_text(format!("Font Info  {info}")).clicked() {
         cx.open("22.1");
     }
+    // Its room is always there, so that nothing moves with the first change.
+    let (dot, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
     if doc.modified() {
-        let (dot, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
         ui.painter().circle_filled(dot.center(), 3.0, look.quiet);
     }
     if icon_button(ui, "info", "Font Info", true) {
@@ -87,7 +88,7 @@ fn masters(ui: &mut Ui, cx: &Cx<'_>) {
     let choose = |at: usize| {
         if let Some(master) = doc.font.masters.get(at) {
             let id = master.id.clone();
-            cx.desk(move |desk, stand| crate::rows::show_master(desk, stand, &id));
+            cx.desk(move |desk, stand| desk.show_master(stand, &id));
         }
     };
     if doc.font.masters.len() >= MENU_FROM {

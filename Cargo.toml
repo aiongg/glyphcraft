@@ -42,6 +42,7 @@ glyphcraft-shell = { path = "crates/shell" }
 glyphcraft-bars = { path = "crates/bars" }
 glyphcraft-canvas = { path = "crates/canvas" }
 glyphcraft-glyphs = { path = "crates/glyphs" }
+glyphcraft-panels = { path = "crates/panels" }
 glyphcraft-craft-ext = { path = "crates/craft-ext" }
 glyphcraft-tools = { path = "crates/tools" }
 glyphcraft-window = { path = "crates/window" }

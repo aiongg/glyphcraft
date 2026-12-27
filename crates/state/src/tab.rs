@@ -66,6 +66,8 @@ pub struct Camera {
     pub x: f64,
     pub y: f64,
     pub scale: f64,
+    /// The width and height of the room it was made for, in points.
+    pub room: [f64; 2],
 }
 
 /// A tab with lines.

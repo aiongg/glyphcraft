@@ -21,6 +21,8 @@ pub enum Ask {
     Row(String),
     /// Changes tabs, lines, the tool or the selection.
     Desk(DeskAsk),
+    /// Works with the session itself, for what is more than one command: the pointer tools. Gives what to say, if anything.
+    Work(WorkAsk),
     /// Opens a panel, a window or a dialog by its number.
     Open(&'static str),
     /// Closes it.
@@ -30,6 +32,7 @@ pub enum Ask {
 }
 
 type DeskAsk = Box<dyn FnOnce(&mut Desk, &mut Stand)>;
+type WorkAsk = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String>>;
 
 /// What a part reads and asks for.
 pub struct Cx<'a> {
@@ -103,6 +106,11 @@ impl<'a> Cx<'a> {
     /// Changes tabs, lines or the selection.
     pub fn desk(&self, change: impl FnOnce(&mut Desk, &mut Stand) + 'static) {
         self.ask(Ask::Desk(Box::new(change)));
+    }
+
+    /// Works with the session, the tabs and the window together.
+    pub fn work(&self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + 'static) {
+        self.ask(Ask::Work(Box::new(work)));
     }
 
     /// Changes the tab this window shows.
