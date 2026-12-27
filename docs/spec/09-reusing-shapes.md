@@ -202,6 +202,19 @@ Click the glyph name in the component Info box and choose another glyph
   `attachments` also lists the glyphs that use the glyph as a corner, cap, segment component or
   brush.
 
+### 3.4a The same change in other glyphs (ours)
+
+`component.sameChange` does to a component in other glyphs what was done to it in one, such as an
+accent that sat too high: the difference in position, size, slant, angle and axis values.
+`component.sameChangeGlyphs` lists the glyphs that have the component in the same place.
+
+- The font keeps no time at which a glyph was opened. *Before* goes back through Undo: to where the
+  component came into the glyph, or to the last step that changed it in another glyph as well.
+  `undoSteps` says it exactly.
+- Without `glyphs`, the glyphs marked Reviewed stay as they are; the changed ones are marked To Review.
+- What can't be changed is named in `skipped`. A command that fails changes nothing, and one undo step
+  takes all back.
+
 ### 3.5 Locking (`component.lock`, `component.unlock`)
 
 Context menu on a component that is not auto-aligned. A locked component cannot be moved
