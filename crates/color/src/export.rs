@@ -24,10 +24,13 @@
 //!   (M11.19). iColor and svg layers do not interpolate: the instance takes the origin's.
 //! - A variable font's plan carries a [`PaintVariation`], filled by the compiler.
 
-use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Font, Glyph, ModelError, Params, Shape, Target, param_flag};
+use std::collections::HashSet;
+use std::sync::Arc;
 
-use crate::layers::{ColorLayerKind, ICOLOR_SIZES, export_kind, static_color_layers};
+use glyphcraft_model::plist::Value;
+use glyphcraft_model::{Family, Font, Glyph, ModelError, Params, Shape, Target, param_flag};
+
+use crate::layers::{ColorLayerKind, ICOLOR_SIZES, export_kind, is_intermediate, static_color_layers};
 use crate::paint::{ColorRef, MasterPaints, Paint, PaintVariation, ShapeRef, drawn_shapes};
 use crate::palette::{self, FOREGROUND_INDEX, PaletteInfo};
 use crate::strike::{self, Strike};
@@ -173,6 +176,9 @@ pub enum ProblemKind {
     Refusal,
 }
 
+/// Who shows no color where only the `SVG ` table has it ([`ExportPlan::without_color`]).
+const CHROMIUM: &str = "Chrome, Edge and the other browsers built like them show letters whose color is only in the SVG table without color.";
+
 /// The colour tables one export writes, and why not others.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExportPlan {
@@ -206,6 +212,25 @@ impl ExportPlan {
             tags.push("sbix");
         }
         tags
+    }
+
+    /// The common apps that show letters of this font without their color, as one sentence; `None`
+    /// where the tables reach them all. A gradient needs `COLR` version 1, which Apple's text
+    /// drawing doesn't read, though it reads `SVG `; the browsers built on Chromium read no
+    /// `SVG `. Of the picture tables (`sbix`, `CBDT`) nothing is said.
+    pub fn without_color(&self) -> Option<&'static str> {
+        if self.refused() || self.sbix.is_some() || self.cbdt.is_some() {
+            return None;
+        }
+        let drawn: HashSet<&str> = self.svg.iter().flat_map(|svg| svg.documents.iter().map(|d| d.glyph.as_str())).collect();
+        match &self.colr {
+            Some(colr) if colr.version == ColrVersion::V1 && !colr.glyphs.iter().all(|g| drawn.contains(g.glyph.as_str())) => {
+                Some("Safari and most other Mac, iPhone and iPad apps show letters with gradients without color; an SVG table reaches many of them.")
+            }
+            Some(colr) if drawn.iter().any(|glyph| !colr.glyphs.iter().any(|g| g.glyph == *glyph)) => Some(CHROMIUM),
+            None if !drawn.is_empty() => Some(CHROMIUM),
+            _ => None,
+        }
     }
 
     /// Whether a problem stops the colour export.
@@ -345,6 +370,17 @@ pub fn plan_between_masters(font: &Font, instance: &str, switches: &Switches) ->
     plan
 }
 
+/// Turns the switch `name` on or off for every export of `font`, whatever its masters and instances state.
+pub fn switch_everywhere(font: &mut Font, name: &str, on: bool) {
+    for master in Arc::make_mut(&mut font.masters) {
+        master.params.remove(name);
+    }
+    for instance in Arc::make_mut(&mut font.instances) {
+        instance.params.remove(name);
+    }
+    Arc::make_mut(&mut font.info).params.set(name, Value::Bool(on));
+}
+
 /// Whether any exported glyph has a colour layer, or a master layer marked full colour, on any
 /// master.
 pub fn has_color_layers(font: &Font) -> bool {
@@ -359,6 +395,26 @@ fn draws(font: &Font, glyph: &Glyph, master: &str) -> bool {
         Shape::Component(c) => font.glyph(&c.glyph).is_some_and(|base| base.layer(master).is_none_or(|l| !l.shapes.is_empty())),
         _ => true,
     })
+}
+
+/// The kinds of effects that the full-colour layers of `glyph` have and no font table holds
+/// (`color.fullColor.imageOnlyEffects`).
+fn effects(glyph: &Glyph, master: &str) -> Option<&'static str> {
+    let (mut shadows, mut patterns) = (false, false);
+    let full = |l: &&glyphcraft_model::Layer| l.master == master && export_kind(l) == Some(ColorLayerKind::FullColor) && !is_intermediate(l);
+    for shape in glyph.layers.iter().filter(full).flat_map(|l| l.shapes.iter()) {
+        if let Shape::Path(path) = shape {
+            let attrs = &path.info.attrs;
+            shadows |= attrs.shadow.is_some() || attrs.shadow_in.is_some();
+            patterns |= attrs.extra.get(Family::Native, crate::PATTERN_IMAGE_KEY).is_some();
+        }
+    }
+    match (shadows, patterns) {
+        (true, true) => Some("shadows and pattern fills"),
+        (true, false) => Some("shadows"),
+        (false, true) => Some("pattern fills"),
+        (false, false) => None,
+    }
 }
 
 /// The plan of an export of the layers of `master_id` with `switches`, which is what the
@@ -406,6 +462,11 @@ pub fn plan_master(font: &Font, master_id: &str, switches: &Switches) -> ExportP
         if own.is_some() && !draws(font, glyph, master_id) {
             let lost = "it has a color drawing but no normal one: apps that show no color show nothing for it";
             plan.problems.push(warning(Some(&glyph.name), lost.to_string()));
+        }
+        if own.is_some()
+            && let Some(lost) = effects(glyph, master_id)
+        {
+            plan.problems.push(warning(Some(&glyph.name), format!("its {lost} are not in the font: no font format holds them")));
         }
         // Layered masters convert only glyphs without vector colour layers of their own.
         let layered_paint = if own.is_none() { layered_paint(glyph, &layered) } else { None };
