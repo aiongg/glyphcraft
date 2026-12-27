@@ -392,7 +392,8 @@ open = [
 id = "14.2.10"
 name = "CID fonts"
 what = "A format for large Chinese, Japanese and Korean fonts."
-when = "later"
+how = "Font Info › *Exports › + › Character List* › choose the list › ⌘E"
+when = "v1"
 ref = "Glyphs"
 details = [
   "Letters are numbered by a standard character list for Japanese, Chinese or Korean, instead of named.",

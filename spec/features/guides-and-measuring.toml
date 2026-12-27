@@ -200,7 +200,8 @@ open = [
 id = "3.3.3"
 name = "Note dimensions"
 what = "Write down target values, such as the stem of H."
-when = "later"
+how = "Font Info › *Masters › Dimensions* › type"
+when = "v1"
 ref = "Glyphs"
 details = [
   "A small drawing of typical letters with a place for each number.",

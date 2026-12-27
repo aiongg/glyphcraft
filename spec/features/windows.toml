@@ -85,7 +85,7 @@ rows = [
   { label = "Stems", serves = ["15.2"], note = "name, direction, width; **+** adds one" },
   { label = "Propose Stems", level = 1, serves = ["15.2"], note = "a list of the most frequent widths, to tick" },
   { label = "Number Values", serves = ["7.2.8"], when = "later" },
-  { label = "Dimensions", serves = ["3.3.3"], when = "later" },
+  { label = "Dimensions", serves = ["3.3.3"], note = "how thick the strokes of typical letters should be, upright and level; *Fill from the Drawings*" },
   { label = "Preview Color", serves = ["16.1.7"], when = "later" },
   { label = "+ (entries of the master)", serves = ["8.2"] },
   { label = "Square Guide", level = 1, serves = ["3.2.5"] },
@@ -133,7 +133,7 @@ rows = [
   { label = "Language", level = 1, serves = ["7.1.8"], note = "the forms of one language become the normal ones" },
   { label = "Names, letters, features and files", level = 1, serves = ["14.2.7", "14.2.1", "14.2.2", "14.2.6", "8.4"], note = "each with one sentence" },
   { label = "Permanent Features", level = 1, serves = ["7.2.12"], when = "later" },
-  { label = "Character List", level = 1, serves = ["14.2.10"], when = "later" },
+  { label = "Character List", level = 1, serves = ["14.2.10"], note = "for a CID font: *Japan1*, *GB1*, *CNS1*, *Korea1*, *Identity*, or a CMap file" },
 ]
 
 [[group.f]]
@@ -442,13 +442,13 @@ what = "The groups with their glyphs at the left, all glyphs of the font at the 
 how = "*Edit › Kerning Groups…*, the panel Kerning, or the button in the group fields of the control bar."
 when = "v1"
 ref = "Glyphs"
-serves = ["6.2.2", "6.2.3"]
+serves = ["6.2.2", "6.2.3", "11.8"]
 details = [
   "Every step counts at once, in all masters, and is one step of Undo.",
   "From the control bar it opens on that side, with that group in view.",
 ]
 rows = [
-  { label = "Left and Right", serves = ["6.2.2"], note = "the groups of one side" },
+  { label = "Left and Right", serves = ["6.2.2"], note = "the groups of one side; for vertical text *Top* and *Bottom*" },
   { label = "Search", serves = ["6.2.2"], note = "groups and glyphs" },
   { label = "Groups", serves = ["6.2.2"], note = "a heading each, its glyphs below; double-click the name to rename" },
   { label = "New group", level = 1, serves = ["6.2.2"], note = "a dotted area at the foot while you drag: drop glyphs there" },

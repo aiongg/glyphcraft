@@ -20,6 +20,7 @@ details = [
 rows = [
   { heading = "In every line", note = "one click opens a letter, a double click zooms to it" },
   { label = "Lines of text", serves = ["11.1"], note = "each with its own size and master; a line wraps at the edge of the window, but not before 14 em" },
+  { label = "Columns", serves = ["11.8"], note = "in vertical text, from right to left; for Mongolian from left to right" },
   { label = "Line you work in", serves = ["11.1", "9.2.1"], note = "blue edge, with its master and size" },
   { label = "Text cursor", serves = ["11.1", "6.1.1"], note = "with the Text tool; no letter shows nodes then" },
   { label = "Kerning mark", serves = ["6.2.1"], note = "pale bar in the gap: blue closer, yellow wider" },
