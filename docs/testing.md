@@ -120,8 +120,8 @@ four chunks by a hash of the command id, giving 16 tests named `command_sweep::<
 command lands in exactly one chunk per state, and a new command is swept without further work. Run
 the whole sweep with `cargo nextest run -p glyphcraft-engine 'command_sweep::'`. An ordinary run uses the 20 values of
 `glyphcraft_testkit::junk_values`; with `GLYPHCRAFT_FULL_SWEEP=1` it also uses those of `more_junk_values`. Before a
-version, run everything once with them and with the long tests of limits, which are `#[ignore]`:
-`GLYPHCRAFT_FULL_SWEEP=1 cargo nextest run --run-ignored all`.
+version, run that full set once, with the long tests of limits, which are `#[ignore]` and whose names end in `_long`:
+`GLYPHCRAFT_FULL_SWEEP=1 cargo nextest run --run-ignored all -E 'test(command_sweep::) + test(/_long$/)'`.
 
 **The Undo test** (`crates/engine/tests/engine/undo_sweep.rs`) reads its calls from `undo_calls.jsonl` beside it, one a
 line, so a change to a call needs no build. A new command needs a line there with parameters that succeed and change the

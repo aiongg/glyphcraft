@@ -1098,7 +1098,7 @@ mod tests {
 
     #[test]
     #[ignore = "long: runs with the full command sweep (docs/testing.md)"]
-    fn a_line_over_the_limit_closes_the_connection() {
+    fn a_line_over_the_limit_closes_the_connection_long() {
         let addr = start(headless);
         let mut c = Client::connect(addr);
         let mut big = vec![b' '; MAX_LINE as usize + 10];

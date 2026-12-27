@@ -1097,7 +1097,7 @@ mod tests {
     /// once the layers before them have used it.
     #[test]
     #[ignore = "long: runs with the full command sweep (docs/testing.md)"]
-    fn find_intersections_on_many_layers_shares_one_work_budget() {
+    fn find_intersections_on_many_layers_shares_one_work_budget_long() {
         // Nearly parallel arches: every pair's boxes overlap and each pair needs subdivision.
         let arches: Vec<Shape> = (0..80)
             .map(|i| {
