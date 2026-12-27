@@ -111,7 +111,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     painter.extend(nodes::shapes(&open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect()));
     parts::anchors(ui, &open, &tab.selection);
     if let Some(marks) = &hinted {
-        hints::labels(painter, &open, marks, &tab.selection.hints);
+        hints::labels(ui, &open, marks, &tab.selection.hints);
     }
     if cx.tool() == Tool::Select {
         painter.extend(selection_box(&open, tab));
@@ -121,6 +121,25 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
 }
 
 /// The box around several selected things with its eight handles, where the Select tool finds them.
+/// Where the selection is on the screen, with room around it; a single node is seen from near.
+pub(crate) fn selected_place(page: &Page<'_>) -> Option<Rect> {
+    let (open, tab) = (Open::of(page)?, page.cx.tab()?);
+    let scene = Scene::from_font_side(&open.doc.font, None, &open.glyph.name, Some(&open.layer.id), open.side)?;
+    let units = f64::from(open.doc.font.units_per_em);
+    let frame = match shown_box(&scene, &tab.selection) {
+        Some(frame) => frame,
+        None => {
+            let (shape, node) = tab.selection.points.first().copied()?;
+            let model::Shape::Path(path) = open.layer.shapes.get(shape)? else { return None };
+            let node = path.nodes.get(node)?;
+            kurbo::Rect::new(node.x, node.y, node.x, node.y).inflate(units / 20.0, units / 20.0)
+        }
+    };
+    let room = units / 50.0 + frame.width().max(frame.height()) * 0.15;
+    let frame = frame.inflate(room, room);
+    Some(Rect::from_two_pos(open.at(frame.x0, frame.y0), open.at(frame.x1, frame.y1)))
+}
+
 fn selection_box(open: &Open<'_>, tab: &glyphcraft_kit::state::Tab) -> Vec<Shape> {
     if tab.selection.len() < 2 && tab.selection.shapes.is_empty() {
         return Vec::new();

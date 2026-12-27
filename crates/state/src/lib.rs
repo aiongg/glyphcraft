@@ -259,6 +259,11 @@ pub struct Stand {
     pub note: NoteKind,
     /// A menu row that the open letter carries out when it is drawn next, as it has the tools and the clipboard: `edit.copy`.
     pub wish: Option<&'static str>,
+    /// The steps of a row of a right-click menu, `{command, params}` each, which the open letter carries out when it is drawn
+    /// next: some of them change the selection or the focus.
+    pub steps: Vec<serde_json::Value>,
+    /// What *Copy Attributes* took.
+    pub attributes: Option<String>,
 }
 
 /// A shape that waits for its size.

@@ -12,7 +12,7 @@ use crate::{NUMBERS, Page, behind, matching};
 
 /// The width of the blue edge.
 const EDGE: f32 = 3.0;
-/// The largest size a letter of the window's own font is drawn in.
+/// The largest size a letter of the window's own font is drawn in; larger ones are that one, stretched.
 const LARGEST: f32 = 600.0;
 
 pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
@@ -28,6 +28,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     }
     if let Some(open) = Open::of(page).filter(|_| !bare) {
         behind::ground(painter, &open);
+    }
+    if let Some(open) = Open::of(page).filter(|open| open.layer.shapes.is_empty() && !bare) {
+        pale(ui, page, doc, (open.glyph, &open.master.id), open.origin, open.scale as f32);
     }
     let alone = !bare && matching::is_on(page);
     for row in &page.plan.rows {
@@ -58,6 +61,12 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
                 page.cx.letters.paint(painter, doc, &letter.glyph, &row.master, at, scale, page.look.ink);
             }
         }
+        for at in tab.lines().get(row.line).into_iter().flat_map(|line| &line.placeholders) {
+            if let Some(letter) = row.letters.iter().find(|letter| letter.at.letter == *at) {
+                let (left, right) = (page.screen(letter.x, 0.0).x, page.screen(letter.x + letter.advance, 0.0).x);
+                painter.hline(left.min(right) + 2.0..=left.max(right) - 2.0, bottom - 1.0, Stroke::new(2.0, page.look.hold.gamma_multiply(0.5)));
+            }
+        }
         for letter in &row.letters {
             let at = page.screen(letter.x, letter.baseline);
             if doc.font.glyph(&letter.glyph).is_some_and(|glyph| glyph.info.locked) {
@@ -86,6 +95,12 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
             page.look.quiet,
         );
     }
+    if tab.is_empty()
+        && let Some((x, row)) = page.plan.caret(tab.caret().line, 0)
+    {
+        let at = pos2(page.screen(x, row.top).x + gap::M, (page.screen(x, row.top).y + page.screen(x, row.bottom).y) / 2.0);
+        painter.text(at, Align2::LEFT_CENTER, "Type, or double-click a glyph at the left", FontId::proportional(size::WORDS), page.look.quiet);
+    }
     if typing {
         cursor(ui, page);
     }
@@ -98,10 +113,13 @@ fn pale(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str
     }
     let character = glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
     let em = scale * f32::from(doc.font.units_per_em);
-    let Some(character) = character.filter(|_| em > 4.0 && em < LARGEST) else { return false };
-    let galley = ui.painter().layout_no_wrap(character.to_string(), FontId::proportional(em), page.look.pale);
-    let ascent = galley.rows.first().and_then(|row| row.glyphs.first()).map_or(em * 0.8, |glyph| glyph.pos.y);
-    ui.painter().galley(at - vec2(0.0, ascent), galley, page.look.pale);
+    let Some(character) = character.filter(|_| em > 4.0 && em.is_finite()) else { return false };
+    let points = em.min(LARGEST);
+    let galley = ui.painter().layout_no_wrap(character.to_string(), FontId::proportional(points), page.look.pale);
+    let ascent = galley.rows.first().and_then(|row| row.glyphs.first()).map_or(points * 0.8, |glyph| glyph.pos.y);
+    let mut letter = egui::Shape::galley(egui::Pos2::ZERO - vec2(0.0, ascent), galley, page.look.pale);
+    letter.transform(egui::emath::TSTransform::new(at.to_vec2(), em / points));
+    ui.painter().add(letter);
     true
 }
 
