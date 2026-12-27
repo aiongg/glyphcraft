@@ -9,10 +9,10 @@ use craft::ui::choice::Segmented;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _};
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{button, button_if, check, list_row, number, pick, segments, text, words};
+use glyphcraft_kit::controls::{Heading, button, button_if, check, number, pick, section, segments, text};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, plain, size};
-use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, form};
+use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, plain, size};
+use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign, form};
 
 use crate::opened::Opened;
 
@@ -26,7 +26,7 @@ const PICTURES: [(&str, &str); 3] = [("SVG", "svg"), ("PDF", "pdf"), ("PNG", "pn
 const METRICS: [(&str, &str); 2] = [("Text File", "metrics"), ("AFM", "afm")];
 /// The problems shown; the rest are counted.
 const PROBLEMS: usize = 200;
-const PROBLEMS_HIGH: f32 = 112.0;
+const PROBLEMS_HIGH: f32 = 140.0;
 
 /// What an export came to.
 #[derive(Default)]
@@ -243,35 +243,37 @@ impl Export {
         columns(
             ui,
             |ui| {
-                title(ui, "Instances");
                 let family = cx.font().map(|font| font.family_name.clone()).unwrap_or_default();
-                if names.is_empty() {
-                    quiet(ui, "No instances: one file of the first master.");
-                }
                 ScrollArea::vertical().id_salt("instances").auto_shrink(false).show(ui, |ui| {
-                    for (at, name) in names.iter().enumerate() {
-                        let on = !self.left_out.contains(name);
-                        ui.push_id(at, |ui| {
-                            if let Some(on) = check(ui, &format!("{family} {name}"), on) {
-                                if on {
-                                    self.left_out.remove(name);
-                                } else {
-                                    self.left_out.insert(name.clone());
+                    Heading::new("Instances").count(names.len()).show(ui, |ui| {
+                        if names.is_empty() {
+                            quiet(ui, "No instances: one file of the first master.");
+                        }
+                        for (at, name) in names.iter().enumerate() {
+                            let on = !self.left_out.contains(name);
+                            ui.push_id(at, |ui| {
+                                if let Some(on) = check(ui, &format!("{family} {name}"), on) {
+                                    if on {
+                                        self.left_out.remove(name);
+                                    } else {
+                                        self.left_out.insert(name.clone());
+                                    }
                                 }
-                            }
-                        });
-                    }
+                            });
+                        }
+                    });
                 });
             },
             |ui| {
-                title(ui, "Formats");
-                ui.horizontal(|ui| ticks(ui, &FORMATS, &mut self.formats));
-                ui.add_space(gap::M);
-                title(ui, "Options");
-                switch(ui, "Remove Overlap", &mut self.remove_overlap);
-                switch(ui, "Autohint", &mut self.autohint);
-                switch(ui, "Web Page", &mut self.web_page);
-                switch(ui, "List of Names and Codes", &mut self.name_list);
+                section(ui, "Formats", |ui| {
+                    ui.horizontal(|ui| ticks(ui, &FORMATS, &mut self.formats));
+                });
+                section(ui, "Options", |ui| {
+                    switch(ui, "Remove Overlap", &mut self.remove_overlap);
+                    switch(ui, "Autohint", &mut self.autohint);
+                    switch(ui, "Web Page", &mut self.web_page);
+                    switch(ui, "List of Names and Codes", &mut self.name_list);
+                });
             },
         );
     }
@@ -281,24 +283,24 @@ impl Export {
         columns(
             ui,
             |ui| {
-                title(ui, "Files");
                 let all = settings.as_ref().and_then(|answer| answer.get("settings")?.as_array());
-                for one in all.into_iter().flatten() {
-                    let stem = one.get("stem").and_then(Value::as_str).unwrap_or_default();
-                    ui.label(stem);
-                }
+                let stems: Vec<&str> = all.into_iter().flatten().filter_map(|one| one.get("stem")?.as_str()).collect();
+                Heading::new("Files").count(stems.len()).show(ui, |ui| {
+                    for stem in &stems {
+                        ui.label(*stem);
+                    }
+                });
             },
             |ui| {
-                title(ui, "Curves");
-                if let Some(at) = segments(ui, "Curves", usize::from(!self.truetype), &["TrueType", "PostScript"], 220.0) {
-                    self.truetype = at == 0;
-                }
-                ui.add_space(gap::M);
-                title(ui, "Formats");
-                ui.horizontal(|ui| ticks(ui, &["TTF", "WOFF2", "WOFF"], &mut self.variable));
-                ui.add_space(gap::M);
-                title(ui, "Options");
-                switch(ui, "Web Page", &mut self.web_page);
+                section(ui, "Curves", |ui| {
+                    if let Some(at) = segments(ui, "Curves", usize::from(!self.truetype), &["TrueType", "PostScript"], 220.0) {
+                        self.truetype = at == 0;
+                    }
+                });
+                section(ui, "Formats", |ui| {
+                    ui.horizontal(|ui| ticks(ui, &["TTF", "WOFF2", "WOFF"], &mut self.variable));
+                });
+                section(ui, "Options", |ui| switch(ui, "Web Page", &mut self.web_page));
             },
         );
     }
@@ -373,49 +375,49 @@ impl Export {
         if !stops && warnings.is_empty() && old.is_none() {
             return false;
         }
-        let look = Look::of(ui);
+        let count = errors.len() + warnings.len() + usize::from(old.is_some());
         ScrollArea::vertical().id_salt("problems").max_height(PROBLEMS_HIGH).auto_shrink([false, true]).show(ui, |ui| {
-            if let Some(old) = &old {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("The features are older than the glyphs.").color(look.warn)).on_hover_text(old);
-                    if button(ui, "Update") {
-                        cx.run("font.features.update", json!({}));
-                    }
-                });
-            }
-            for (at, error) in errors.iter().take(PROBLEMS).enumerate() {
-                self.problem(ui, cx, at, error);
-            }
-            for (at, warning) in warnings.iter().take(PROBLEMS).enumerate() {
-                line(ui, ("warning", at), warning, look.warn);
-            }
-            let more = errors.len().saturating_sub(PROBLEMS) + warnings.len().saturating_sub(PROBLEMS);
-            if more > 0 {
-                quiet(ui, &format!("{more} more"));
-            }
+            Heading::new("Problems").count(count).show(ui, |ui| {
+                for (at, error) in errors.iter().take(PROBLEMS).enumerate() {
+                    self.problem(ui, cx, at, error);
+                }
+                if let Some(old) = &old {
+                    ui.horizontal(|ui| {
+                        changed_sign(ui, old);
+                        ui.label("The features are older than the glyphs.");
+                        if button(ui, "Update") {
+                            cx.run("font.features.update", json!({}));
+                        }
+                    });
+                }
+                for warning in warnings.iter().take(PROBLEMS) {
+                    line(ui, warning, false, false);
+                }
+                let more = errors.len().saturating_sub(PROBLEMS) + warnings.len().saturating_sub(PROBLEMS);
+                if more > 0 {
+                    quiet(ui, &format!("{more} more"));
+                }
+            });
         });
         stops
     }
 
     fn problem(&mut self, ui: &mut Ui, cx: &Cx<'_>, at: usize, error: &Value) {
         let message = error.get("message").and_then(Value::as_str).unwrap_or_default();
-        let glyph = error.get("glyph").and_then(Value::as_str);
+        let first_of_several = || error.get("glyphs")?.as_array()?.first()?.as_str();
+        let glyph = error.get("glyph").and_then(Value::as_str).or_else(first_of_several);
         let code = error.get("entry").is_some_and(|entry| !entry.is_null());
-        let bad = Look::of(ui).bad;
+        let clicked = line(ui, message, true, glyph.is_some() || code);
         if error.get("kind").and_then(Value::as_str) == Some("incompatible")
             && let Some(glyph) = glyph
         {
-            ui.horizontal(|ui| {
-                ui.push_id(at, |ui| {
-                    if button(ui, "Export Without It") {
-                        self.without.insert(glyph.to_owned());
-                    }
-                });
-                if line(ui, at, message, bad) {
-                    self.opened.glyph(cx, glyph);
+            ui.push_id(at, |ui| {
+                if button(ui, "Export Without It") {
+                    self.without.insert(glyph.to_owned());
                 }
             });
-        } else if line(ui, at, message, bad) {
+        }
+        if clicked {
             if let Some(glyph) = glyph {
                 self.opened.glyph(cx, glyph);
             } else if code {
@@ -543,11 +545,6 @@ fn columns(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui))
     });
 }
 
-fn title(ui: &mut Ui, name: &str) {
-    ui.label(egui::RichText::new(name).size(size::WORDS).strong().color(Look::of(ui).text));
-    ui.add_space(gap::XS);
-}
-
 fn quiet(ui: &mut Ui, words: &str) {
     ui.label(egui::RichText::new(words).size(size::WORDS).color(Look::of(ui).quiet));
 }
@@ -565,12 +562,32 @@ fn ticks(ui: &mut Ui, names: &[&str], on: &mut [bool]) {
     }
 }
 
-/// A line of the problems; `true` when it was clicked.
-fn line(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, message: &str, color: egui::Color32) -> bool {
-    let (rect, response) = list_row(ui, id, false, size::CONTROL);
-    let shown = message.replace('`', "");
-    words(ui, rect, &shown, color);
-    response.on_hover_text(shown).clicked()
+/// A sentence of the engine as it stands in the list: a capital first, without the marks around names.
+fn sentence(message: &str) -> String {
+    let plain = message.replace('`', "");
+    let mut letters = plain.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// A problem: the triangle, then all of its text. `true` when a row that leads somewhere was clicked.
+fn line(ui: &mut Ui, message: &str, error: bool, leads: bool) -> bool {
+    let look = Look::of(ui);
+    let indent = size::ICON + gap::S;
+    let room = (ui.available_width() - indent).max(80.0);
+    let text = sentence(message);
+    let galley = ui.fonts_mut(|fonts| fonts.layout(text.clone(), egui::FontId::proportional(size::WORDS), look.text, room));
+    let height = (galley.size().y + gap::XS * 2.0).max(size::CONTROL);
+    let sense = if leads { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), sense);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+    if leads && response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+    }
+    let top = rect.top() + (height - galley.size().y) / 2.0;
+    let sign = egui::pos2(rect.left() + size::ICON / 2.0, top + size::WORDS * 0.6);
+    icons::paint(ui.painter(), sign, "warning", size::ICON, if error { look.bad } else { look.warn });
+    ui.painter().galley(egui::pos2(rect.left() + indent, top), galley, look.text);
+    leads && response.clicked()
 }
 
 impl Part for Export {
