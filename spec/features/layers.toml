@@ -16,11 +16,12 @@ ref = "Glyphs"
 details = [
   "A copy of the drawing you see, with width and anchors, for this master.",
   "Named with date and time. It stands under its master in *Layers*.",
-  "Click it to look or draw in it. A sentence at the letter tells you that you are in a version. *(ours)*",
+  "Click it to look or draw in it. A bar over the canvas names the version you are in. *(ours)*",
   "With ⌥: a version in every master.",
   "For many letters: select them in the Glyphs view first.",
   "Saved in the font file, never in the exported font.",
   "The minus button deletes it without asking. Undo brings it back.",
+  "A version can become a drawing between masters, a switch shape or a color drawing: right-click its row › *Kind*.",
 ]
 
 [[group.f]]
@@ -55,7 +56,7 @@ details = [
 [[group.f]]
 id = "4.1.4"
 name = "Reorder shapes"
-what = "Shapes, components and serifs are rows in the panel."
+what = "Shapes, components and corner components are rows in the panel."
 how = "*Layers* › drag a row"
 when = "v1"
 ref = "DesignCraft"
@@ -66,6 +67,22 @@ details = [
   "Each row can be hidden or locked.",
   "The order counts for the master you see. With ⌥: all masters.",
   "Masters must have the same order. A message at the letter names a difference.",
+]
+
+[[group.f]]
+id = "4.1.5"
+name = "Clear layer"
+what = "Empty the drawing of a master, to begin again."
+how = "*Path › Clear Layer*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The layer you see. With ⌥: all masters.",
+  "For the open letter, or all selected glyphs.",
+  "One Undo brings the drawing back.",
+]
+open = [
+  ["What goes besides paths and components?", "the anchors too; width, background and guides stay."],
 ]
 
 [[group]]
@@ -83,7 +100,7 @@ details = [
   "Each master has its own background.",
   "⌘J replaces what was there. ⌥⌘J adds to it.",
   "With nothing selected, ⌘J copies the whole drawing.",
-  "While you edit it, the page is a little darker.",
+  "While you edit it, the canvas is a little darker, and a bar over it says *Editing the background*, with *Done*. Esc ends it too.",
   "Seen as a faint red outline. Hide: ⇧⌘B.",
   "Nodes snap to it.",
   "Empty it: *Path › Clear Background*.",

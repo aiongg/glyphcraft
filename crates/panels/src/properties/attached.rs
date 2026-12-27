@@ -1,4 +1,4 @@
-//! 20.2.5 Serif, stroke end, brush: what sits on the selected nodes, or was picked in Layers. Each value is one step of Undo.
+//! 20.2.5 Corner component, cap component, brush: what sits on the selected nodes, or was picked in Layers. Each value is one step of Undo.
 //! It counts for the master shown, with ⌥ for all of them.
 
 use glyphcraft_kit::controls::{check, icon_button, section, words};
@@ -16,7 +16,7 @@ use super::choice;
 /// *Follow*: the names of the choices and the engine's words for them.
 const SIDES: [(&str, &str); 4] = [("Left", "left"), ("Right", "right"), ("Both", "both"), ("Neither", "none")];
 
-/// Whether one of the hints `at` is a serif, a stroke end or a brush.
+/// Whether one of the hints `at` is a corner component, a cap component or a brush.
 pub fn any(layer: &Layer, at: impl IntoIterator<Item = usize>) -> bool {
     at.into_iter().filter_map(|at| layer.info.hints.get(at)).any(|hint| is_corner(hint) || is_cap(hint) || is_brush(hint))
 }
@@ -31,8 +31,8 @@ struct Kind {
     scale: &'static str,
 }
 
-const SERIF: Kind = Kind { key: "corner", heading: "Serif", list: "corners", scale: "cornerComponent.setScale" };
-const END: Kind = Kind { key: "cap", heading: "Stroke End", list: "caps", scale: "capComponent.setScale" };
+const CORNER: Kind = Kind { key: "corner", heading: "Corner Component", list: "corners", scale: "cornerComponent.setScale" };
+const CAP: Kind = Kind { key: "cap", heading: "Cap Component", list: "caps", scale: "capComponent.setScale" };
 
 /// How a brush covers its line.
 const COVERS: [&str; 2] = ["Stretch", "Repeat"];
@@ -59,7 +59,7 @@ impl Attached {
             }
         }
         let Some(answer) = self.about.get(ui, cx, "corner.describe", &question).filter(|answer| *answer.asked == question) else { return };
-        for kind in [SERIF, END] {
+        for kind in [CORNER, CAP] {
             let part = &answer.value[kind.key];
             if !part.is_null() {
                 scaled(ui, cx, glyph, layer, kind, part);
@@ -143,7 +143,7 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
                 set(kind.scale, "flip", json!("vertical"));
             }
         });
-        if kind.key == SERIF.key {
+        if kind.key == CORNER.key {
             let now = part["mode"].as_str().and_then(|mode| SIDES.iter().position(|side| side.1 == mode));
             row(ui, "Follow", |ui| {
                 if let Some(side) = choice(ui, "Follow", now, &SIDES.map(|side| side.0)).and_then(|at| SIDES.get(at)) {

@@ -296,7 +296,7 @@ fn corner(arrives: Line, leaves: Line) -> Result<Point, Reason> {
         if a.dot(b) > 0.0 {
             return Err(NONE);
         }
-        return Err("the lines beside the selected nodes run alike and do not meet in a corner: make a stroke end of them");
+        return Err("the lines beside the selected nodes run alike and do not meet in a corner: make a cap component of them");
     }
     let at = arrives.crossing_point(leaves).ok_or(NONE)?;
     if (at - arrives.p0).dot(a) <= 0.0 || (leaves.p1 - at).dot(b) <= 0.0 {

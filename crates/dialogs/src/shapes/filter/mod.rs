@@ -20,6 +20,7 @@ use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
 use glyphcraft_tools::Selection;
+use glyphcraft_widgets::acting;
 use glyphcraft_widgets::fields::{Cursor, Num, typing};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form;
@@ -55,12 +56,13 @@ const TOO_MUCH: &str = "it has parts too thin or too close for this change";
 macro_rules! rows {
     ($($row:literal),*) => {
         [RowDef::new("filter.rerun-last-filter", steps::rerun).when(steps::can_rerun).names(|_| steps::last()).needs("Use a filter on a letter first"),
+        RowDef::new("filter.trace-image", |cx| open(cx, "filter.trace")).when(can_trace).needs("Open a letter with a picture first"),
         $(RowDef::new($row, |cx| open(cx, $row)).when(state).needs(NEEDS)),*]
     };
 }
 
 /// The rows of the menu: Rerun, and those that open the window.
-pub const ROWS: [RowDef; 12] = rows![
+pub const ROWS: [RowDef; 13] = rows![
     "filter.change-weight",
     "filter.adjust-stems",
     "filter.condense-extend",
@@ -82,6 +84,19 @@ fn open(cx: &Cx<'_>, row: &'static str) {
 /// A filter changes the drawing in front, so it can't be used while the background is worked on.
 fn state(cx: &Cx<'_>) -> RowState {
     if !has_letters(cx) || cx.in_background() { RowState::OFF } else { RowState::ON }
+}
+
+/// The most letters looked through for a picture.
+const LOOKED_AT: usize = 1000;
+
+/// Only a letter with a picture can be traced.
+fn can_trace(cx: &Cx<'_>) -> RowState {
+    let layer = cx.layer().or_else(|| cx.master());
+    let has = |name: &String| {
+        let glyph = cx.font().and_then(|font| font.glyph(name));
+        glyph.zip(layer).and_then(|(glyph, layer)| glyph.layer(layer)).is_some_and(|layer| layer.info.image.is_some())
+    };
+    if state(cx).enabled && acting::chosen(cx).iter().take(LOOKED_AT).any(has) { RowState::ON } else { RowState::OFF }
 }
 
 /// What the window changes, as it was when it opened.

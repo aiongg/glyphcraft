@@ -28,7 +28,7 @@ use crate::changed_component::changed_component;
 use crate::code_place::show_languages;
 use crate::color_rows::color_rows;
 
-/// The most rows of serifs, brushes and the like.
+/// The most rows of corner components, brushes and the like.
 const PARTS: usize = 100;
 const MENUS: [&str; 12] = ["21.2.1", "21.2.2", "21.2.3", "21.2.4", "21.2.5", "21.2.6", "21.2.7", "21.2.8", "21.2.9", "21.2.10", "21.2.11", "21.2.12"];
 /// *Show Hints*.
@@ -52,7 +52,7 @@ pub struct Right {
     pub master: String,
     /// The place in units of the letter; `None` for a row of a list.
     pub at: Option<[f64; 2]>,
-    /// The component's own glyph, or the serif's.
+    /// The component's own glyph, or the corner component's.
     pub part: Option<String>,
     /// The place of that component among the shapes.
     pub shape: Option<usize>,
@@ -126,7 +126,7 @@ pub enum Act {
     Wish(&'static str),
     Steps(Vec<Value>),
     Run(&'static str, Value),
-    /// The font's serifs, brushes and so on: the start of their names, the command and the parameter that takes the name.
+    /// The font's corner components, brushes and so on: the start of their names, the command and the parameter that takes the name.
     Parts(&'static str, Value, &'static str, &'static str),
     /// These glyphs in a new tab.
     Open(Vec<String>),
@@ -215,7 +215,7 @@ const LOCKS: [(&str, &[(&str, &str)]); 4] = [
     ("21.2.8", &[("image.unlock", "Unlock")]),
 ];
 
-const SERIF: &str = "cornerComponent.add";
+const CORNER: &str = "cornerComponent.add";
 
 /// The rows that mean the spot that was clicked.
 const AT_SPOT: [&str; 4] = ["add-width-point", "add-segment", "add-anchor", "add-guide"];
@@ -345,8 +345,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
                 false => line(row.label, act("path.setCorner", &[("kind", json!("sharp"))])),
             }
         }
-        "add-serif" => parts(right, row.label, SERIF, "_corner.", "corner"),
-        "add-stroke-end" => parts(right, row.label, "capComponent.add", "_cap.", "cap"),
+        "add-serif" | "add-corner-component" => parts(right, row.label, CORNER, "_corner.", "corner"),
+        "add-stroke-end" | "add-cap-component" => parts(right, row.label, "capComponent.add", "_cap.", "cap"),
         "add-segment" => parts(right, row.label, "segmentComponent.add", "_segment.", "segmentGlyph"),
         "add-brush" => parts(right, row.label, "brush.add", "_brush.", "brush"),
         "add-anchor" => line(row.label, (!is_locked(font, glyph)).then_some(Act::Own("add-anchor"))),
@@ -436,14 +436,14 @@ pub fn whole(font: &Font, names: &[String], label: &str, slug: &str) -> Option<L
     Some(Line { label: label.to_owned(), act: Some(act), checked })
 }
 
-/// The submenu of the font's serifs, brushes and so on. The one chosen goes onto every master, and a serif is turned to fit its
+/// The submenu of the font's corner components, brushes and so on. The one chosen goes onto every master, and a corner is turned to fit its
 /// corner.
 fn parts(right: &Right, label: &str, command: &'static str, starts: &'static str, key: &'static str) -> Option<Line> {
     let item = right.item(command).filter(|item| item.get("enabled").and_then(Value::as_bool) == Some(true))?;
     let mut params = right.of_layer(item.get("params").cloned().unwrap_or_default());
     if let Some(params) = params.as_object_mut() {
         params.insert("matchLayers".to_owned(), json!(true));
-        if command == SERIF {
+        if command == CORNER {
             params.insert("mirrored".to_owned(), json!("auto"));
         }
         if command == "brush.add" && !right.lines.is_empty() {
@@ -519,9 +519,9 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                         carry_out(cx, right, &Act::Run(command, params));
                     }
                 }
-                if *command == SERIF {
+                if *command == CORNER {
                     menu_line(ui);
-                    if menu_row(ui, "Make Serif from Selection\u{2026}", true) {
+                    if menu_row(ui, "Make Corner Component from Selection\u{2026}", true) {
                         cx.open("23.2.8");
                     }
                 }
@@ -543,7 +543,7 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
     own
 }
 
-/// The paths of a serif, stroke end or brush as lines in a square from 0 to 1.
+/// The paths of a corner component, cap component or brush as lines in a square from 0 to 1.
 fn drawing(cx: &Cx<'_>, name: &str, master: &str) -> Vec<Vec<egui::Pos2>> {
     let Some(glyph) = cx.font().and_then(|font| font.glyph(name)) else { return Vec::new() };
     let Some(layer) = glyph.layers.iter().find(|layer| layer.id == master).or_else(|| glyph.layers.first()) else { return Vec::new() };
@@ -659,7 +659,7 @@ fn open(cx: &Cx<'_>, names: Vec<String>, master: String) {
 pub enum What {
     /// A path, component or picture by its place among the shapes.
     Shape(usize),
-    /// A serif, stroke end, segment or brush by its place among the hints.
+    /// A corner component, cap component, segment or brush by its place among the hints.
     Attachment(usize),
     /// The picture behind the letter.
     Picture,

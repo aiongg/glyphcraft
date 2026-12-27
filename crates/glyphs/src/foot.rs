@@ -7,6 +7,7 @@ use glyphcraft_kit::{Cx, Look, Ui, gap};
 use glyphcraft_widgets::acting;
 
 use crate::shown::List;
+use crate::zoom::SIDES;
 use crate::{Glyphs, Show};
 
 impl Glyphs {
@@ -35,7 +36,9 @@ impl Glyphs {
         }
         if self.show != Show::Table {
             end.add_space(gap::S);
-            if let Some(side) = bare_slider(&mut end, "Size of the Cells", f64::from(self.side), 40.0..=200.0, 110.0) {
+            if let Some(side) =
+                bare_slider(&mut end, "Size of the Cells", f64::from(self.side), f64::from(*SIDES.start())..=f64::from(*SIDES.end()), 110.0)
+            {
                 self.side = side as f32;
             }
         }

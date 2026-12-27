@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "cornerComponent.fromSelection",
-            "Make Corner Shape",
+            "Make Corner Component",
             [],
             None,
             "{glyph: name, layer?: id (a master layer), points: [[shape, node]], name?: string (starts with _corner.)} make a corner glyph of what is drawn at a corner, such as half a serif. `points` are the nodes of the drawing, from the one where it leaves the outline to the one where it comes back; the outline beside them has to be straight and to meet in a corner, and the path has to run in the right direction. The drawing moves into the corner glyph, the outline gets its plain corner, and the corner glyph hangs there. It is drawn as for the left foot of a stem and mirrored where it was drawn for a right one. Most drawings with quadratic curves cannot be mirrored: they are made of a left foot, and right ones are not linked. This happens in every master and intermediate layer that is built like the layer, as one undo step, and the glyph looks the same: where any layer would come out more than 1 unit different, or with a curve of another kind, the command is refused with that layer and nothing changes. So it is where one of the layers lists a path from a handle on and the others do not, or where a node of the drawing moves on a curve between the masters. Corners of the glyph with the same drawing, mirrored ones too, get the corner glyph as well (`linked` counts them); `notLinked` lists those that stay as they are, with the reason: they would look different, are locked, share a node with the selected one, or make no corner in a layer. Without `name` a corner glyph that draws the same already is used (`created` false); else the new one is _corner. and the glyph's name, with .001, .002… while that is taken. With `name` a new one is always made; a name that is taken is an error. Hints on the outline stay on their nodes. On nodes of the drawing a PostScript hint keeps its place as a number, and TrueType instructions and shapes go → {name, created: bool, glyph, layer, corners: [hint indices, the selected place first], linked: count, notLinked: [{nodes: [[shape, first], [shape, last]], reason}], layers: [ids changed], skipped: [{layer, why, reason}], selection: {glyph, layer, corners}}",
@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[TargetKind::Layer, TargetKind::Points]),
         cmd!(
             "capComponent.fromSelection",
-            "Make Stroke End",
+            "Make Cap Component",
             [],
             None,
             "{glyph: name, layer?: id (a master layer), points: [[shape, node]], name?: string (starts with _cap.)} make a cap glyph of what is drawn at the end of a stroke, such as a whole foot or a round end. `points` are the nodes of the drawing, from the one where it leaves the one side of the stroke to the one where it comes back to the other; the two sides have to run alike, and the path in the right direction. The drawing moves into the cap glyph, the stroke gets a flat end with one node on each side, and the cap glyph hangs there with Fit on. This happens in every master and intermediate layer that is built like the layer, as one undo step, and the glyph looks the same: where any layer would come out more than 1 unit different, or with a curve of another kind, the command is refused with that layer and nothing changes. So it is where one of the layers lists a path from a handle on and the others do not, or where a node of the drawing moves on a curve between the masters. Ends of the glyph with the same drawing, also turned half round, get the cap glyph as well (`linked` counts them); a mirrored one does not, since a cap cannot be mirrored. `notLinked` lists those that stay as they are, with the reason: they would look different, are locked, share a node with the selected one, or make no end in a layer. Without `name` a cap glyph that draws the same already is used (`created` false); else the new one is _cap. and the glyph's name, with .001, .002… while that is taken. With `name` a new one is always made; a name that is taken is an error. Hints on the outline stay on their nodes. On nodes of the drawing a PostScript hint keeps its place as a number, and TrueType instructions and shapes go → {name, created: bool, glyph, layer, caps: [hint indices, the selected place first], linked: count, notLinked: [{nodes: [[shape, first], [shape, last]], reason}], layers: [ids changed], skipped: [{layer, why, reason}], selection: {glyph, layer, caps}}",
@@ -717,7 +717,7 @@ fn wanted_name(p: &Params, font: &Font, kind: Kind) -> Result<Option<String>> {
 }
 
 fn corner_from_selection(s: &mut Session, v: &Value) -> Result<Value> {
-    make(s, &Params::new("cornerComponent.fromSelection", v)?, Kind::Corner, "Make Corner Shape")
+    make(s, &Params::new("cornerComponent.fromSelection", v)?, Kind::Corner, "Make Corner Component")
 }
 
 /// What the drawing on `points` of `layer` can be made: the shape its nodes make, or a component of whole paths, by their
@@ -806,7 +806,7 @@ fn shape_from_selection(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 fn cap_from_selection(s: &mut Session, v: &Value) -> Result<Value> {
-    make(s, &Params::new("capComponent.fromSelection", v)?, Kind::Cap, "Make Stroke End")
+    make(s, &Params::new("capComponent.fromSelection", v)?, Kind::Cap, "Make Cap Component")
 }
 
 /// Refuses targets that are no nodes of the foreground. They are looked at before they are resolved, so that the reason names
