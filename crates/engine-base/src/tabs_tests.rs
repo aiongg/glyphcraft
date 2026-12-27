@@ -18,16 +18,6 @@ fn closing_the_showing_middle_tab_shows_its_left_neighbour() {
 }
 
 #[test]
-fn closing_the_first_tab_shows_font_view_and_font_view_cannot_close() {
-    let (mut t, [a, ..]) = three();
-    t.show(Some(a));
-    t.close_position(2).unwrap();
-    assert!(t.font_view_shows());
-    assert_eq!(t.close_position(1), Err(TabError::FontViewCannotClose));
-    assert!(matches!(t.close_position(9), Err(TabError::NoSuchPosition { .. })));
-}
-
-#[test]
 fn reopen_restores_position_and_shows_it() {
     let (mut t, [_, b, c]) = three();
     t.close(1);

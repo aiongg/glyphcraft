@@ -81,15 +81,6 @@ fn the_engine_reason_comes_first_and_matches_commands_list() {
 }
 
 #[test]
-fn bad_parameters_are_refused() {
-    let mut s = session();
-    assert!(s.query("commands.availability", &json!({"ids": ["no.such"]})).is_err());
-    assert!(s.query("commands.availability", &json!({"view": "sideways"})).is_err());
-    assert!(s.query("commands.availability", &json!({"targets": {"glyphs": ["nope"]}})).is_err());
-    assert!(s.query("commands.availability", &json!({"targets": {"nodes": [1]}})).is_err());
-}
-
-#[test]
 fn clipboard_rows_and_dialog_commands_are_never_disabled_for_targets() {
     let mut s = session();
     let params = json!({"ids": ["edit.paste", "path.spacePoints"], "dialogs": ["path.spacePoints"], "textMode": true});

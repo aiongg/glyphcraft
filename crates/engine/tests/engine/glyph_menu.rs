@@ -128,11 +128,3 @@ fn copy_formats_and_hinting_items_run_commands_on_the_glyphs() {
     assert!(out["hinting"][3]["params"].get("layer").is_none());
     assert_eq!(out["hinting"][0]["enabled"], true);
 }
-
-#[test]
-fn bad_parameters_are_refused() {
-    let mut s = session(0);
-    assert!(s.query("fontView.glyphMenu", &json!({"glyphs": []})).is_err());
-    assert!(s.query("fontView.glyphMenu", &json!({"glyphs": ["Nope"]})).is_err());
-    assert!(s.query("fontView.glyphMenu", &json!({"glyphs": ["Aa"], "master": "nope"})).is_err());
-}

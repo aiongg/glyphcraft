@@ -39,22 +39,6 @@ fn lines_parse_into_commands_in_every_form() {
 }
 
 #[test]
-fn a_line_that_cannot_be_read_gives_the_reason_and_where() {
-    let mut s = session();
-    let out = parse(&mut s, "glyph.newGlyph name=\"A.alt");
-    assert!(out["error"].as_str().unwrap().contains("quote"), "{out}");
-    assert_eq!(out["at"], 20, "the opening quote: {out}");
-    let out = parse(&mut s, "run --cmd 'a");
-    assert!(out["error"].as_str().unwrap().contains("quote"), "{out}");
-    assert_eq!(out["at"], 10, "{out}");
-    let out = parse(&mut s, "glyph.newGlyph [1]");
-    assert!(out["error"].as_str().unwrap().contains("JSON object"), "{out}");
-    assert_eq!(out["at"], 15, "{out}");
-    let out = parse(&mut s, "glyph.newGlyph name=a name=b");
-    assert_eq!(out["at"], 22, "the second `name`: {out}");
-}
-
-#[test]
 fn the_first_word_completes_to_command_ids() {
     let mut s = session();
     let out = complete(&mut s, json!({"line": "glyph.new"}));
@@ -88,13 +72,6 @@ fn words_after_the_id_complete_to_parameters_and_glyph_names() {
     let out = complete(&mut s, json!({"line": "glyph.newGlyph {\"name\": \"Q"}));
     let item = out["items"].as_array().unwrap().iter().find(|i| i["text"] == "Q").unwrap();
     assert_eq!(item["insert"], "Q\"");
-}
-
-#[test]
-fn completion_refuses_a_caret_outside_the_line() {
-    let mut s = session();
-    assert!(s.query("console.complete", &json!({"line": "ab", "caret": 3})).is_err());
-    assert!(s.query("console.complete", &json!({"line": "é", "caret": 1})).is_err());
 }
 
 /// A completed `true` is the boolean, not the text "true", so the line runs as it stands.

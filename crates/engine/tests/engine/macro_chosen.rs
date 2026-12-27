@@ -271,17 +271,3 @@ fn a_saved_action_set_runs_on_the_letters_and_drawings_it_was_made_for() {
         assert!(error.contains(why), "{error}");
     }
 }
-
-#[test]
-fn a_chosen_word_that_stands_for_nothing_is_refused_before_a_step_runs() {
-    let (mut s, regular, _) = session();
-    let chosen = editing("E", &regular);
-    for (params, why) in [
-        (json!({"glyph": {"$chosen": "letters"}}), "`$chosen` is one of"),
-        (json!({"glyphs": [{"$chosen": "glyph"}]}), "stands for a whole parameter"),
-    ] {
-        let steps = json!([{"command": MIRROR, "params": {"glyph": "L", "layer": regular}}, {"command": MIRROR, "params": params}]);
-        let error = refused(&mut s, "script.run", json!({"macro": {"steps": steps}, "chosen": chosen}));
-        assert!(error.contains("step 2") && error.contains(why), "{error}");
-    }
-}

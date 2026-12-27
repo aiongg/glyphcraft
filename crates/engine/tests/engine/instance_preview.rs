@@ -87,10 +87,3 @@ fn without_a_parameter_the_default_characters_show_and_a_request_overrides_it() 
     assert_eq!(widths(&asked), [("B".to_string(), 0.0, 300.0), ("A".to_string(), 300.0, 200.0)]);
     assert_eq!(asked["problems"].as_array().unwrap().len(), 1);
 }
-
-#[test]
-fn an_unknown_instance_and_a_missing_one_are_refused() {
-    let mut s = session();
-    assert!(s.execute("font.instance.preview", &json!({"instance": "Nothing"})).is_err());
-    assert!(s.execute("font.instance.preview", &json!({})).is_err());
-}

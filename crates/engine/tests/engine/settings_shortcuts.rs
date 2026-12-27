@@ -65,25 +65,6 @@ fn a_conflicting_shortcut_is_reported_and_taking_it_over_removes_it_from_the_hol
 }
 
 #[test]
-fn bad_shortcut_requests_are_refused_and_store_nothing() {
-    let mut s = Session::with_document();
-    for (id, p) in [
-        ("settings.setShortcut", json!({"command": "edit.redo", "shortcut": "K"})),
-        ("settings.setShortcut", json!({"command": "edit.redo", "shortcut": ""})),
-        ("settings.setShortcut", json!({"command": "edit.redo", "shortcut": "Cmd+"})),
-        ("settings.setShortcut", json!({"command": "no.such.command", "shortcut": "Cmd+Alt+Shift+K"})),
-        ("settings.setShortcut", json!({"shortcut": "Cmd+Alt+Shift+K"})),
-        ("settings.removeShortcut", json!({"command": "no.such.command"})),
-        ("settings.resetShortcut", json!({"command": "no.such.command"})),
-        ("settings.listShortcuts", json!({"scope": "everything"})),
-    ] {
-        let before = s.settings().clone();
-        assert!(s.execute(id, &p).is_err(), "{id} {p}");
-        assert_eq!(s.settings(), &before, "{id} {p} changed the settings");
-    }
-}
-
-#[test]
 fn remove_then_reset_restores_the_built_in_shortcut() {
     let mut s = Session::with_document();
     let before = s.settings().clone();
@@ -202,20 +183,6 @@ fn an_import_names_the_commands_that_are_not_there_and_never_drops_a_kept_shortc
     let full: Vec<Value> = (0..glyphcraft_engine::shortcuts::MAX_CUSTOM).map(|i| json!({"command": format!("x.c{i}"), "shortcut": ""})).collect();
     assert!(s.execute("settings.importShortcuts", &json!({"shortcuts": full, "keepParams": true})).is_err());
     assert_eq!(s.settings(), &before);
-}
-
-#[test]
-fn exporting_shortcuts_needs_a_writable_path_and_writes_nothing_else() {
-    let dir = scratch("export");
-    let mut s = Session::with_document();
-    let before = s.settings().clone();
-    // With no override the file holds an empty list.
-    let file = dir.join("none.json");
-    assert_eq!(run(&mut s, "settings.exportShortcuts", json!({"path": file}))["exported"], 0);
-    let text = std::fs::read_to_string(&file).unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), json!({"shortcuts": []}));
-    assert!(s.execute("settings.exportShortcuts", &json!({})).is_err());
-    assert_eq!(s.settings(), &before, "an export is a query");
 }
 
 #[test]

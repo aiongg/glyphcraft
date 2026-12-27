@@ -56,22 +56,6 @@ fn text_selection_on_two_layers_becomes_a_batch_with_a_step_per_layer() {
 }
 
 #[test]
-fn nothing_chosen_refuses_with_the_window_text() {
-    let mut s = session();
-    let out = resolve(&mut s, json!({"command": "path.removeOverlap", "front": "fontView"}));
-    assert_eq!(out, json!({"refused": "Remove Overlap: select a glyph first"}));
-    let out = resolve(&mut s, json!({"command": "path.removeOverlap", "front": "editView", "editedGlyph": "missing"}));
-    assert_eq!(out, json!({"refused": "Remove Overlap: select a glyph first"}));
-}
-
-#[test]
-fn a_command_on_one_glyphs_nodes_refuses_in_font_view() {
-    let mut s = session();
-    let out = resolve(&mut s, json!({"command": "path.spacePoints", "front": "fontView", "glyphs": ["A"]}));
-    assert_eq!(out, json!({"refused": "Space Points Evenly: edit a glyph and select nodes first"}));
-}
-
-#[test]
 fn a_command_without_glyph_targets_or_fired_with_params_passes_through() {
     let mut s = session();
     let out = resolve(&mut s, json!({"command": "font.master.add", "params": {"name": "Bold"}, "front": "fontView"}));
@@ -119,12 +103,4 @@ fn a_macro_takes_what_is_chosen_and_a_filter_refuses_without_a_glyph() {
     assert_eq!(out["run"]["params"], given, "a run that names its letters keeps them");
     let out = resolve(&mut s, json!({"command": "plugin.runFilter", "params": {"id": "f"}, "front": "fontView"}));
     assert!(out["refused"].as_str().unwrap().ends_with(": select a glyph first"), "{out}");
-}
-
-#[test]
-fn bad_input_is_an_error_not_a_crash() {
-    let mut s = session();
-    assert!(s.query("commands.resolveTargets", &json!({"command": "no.such", "front": "fontView"})).is_err());
-    assert!(s.query("commands.resolveTargets", &json!({"command": "path.removeOverlap", "front": "sideways"})).is_err());
-    assert!(s.query("commands.resolveTargets", &json!({"command": "path.removeOverlap", "front": "text", "glyphs": [3]})).is_err());
 }

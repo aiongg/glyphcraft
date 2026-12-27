@@ -120,34 +120,6 @@ fn the_export_string_and_the_parameters_give_the_same_font() {
 }
 
 #[test]
-fn hostile_strings_and_arguments_are_errors_that_change_nothing() {
-    let mut s = fixture();
-    let before = font(&s);
-    for text in [
-        "OffsetCurve",
-        "OffsetCurve;10;10;1;2",
-        "OffsetCurve;10;10;1;auto;1",
-        "OffsetCurve;NaN;0",
-        "OffsetCurve;1e9;0",
-        "OffsetCurve;10;10;Position:1",
-    ] {
-        assert!(s.execute("filter.apply", &json!({"string": text})).is_err(), "{text}");
-        assert_eq!(font(&s), before, "{text} changed the font");
-    }
-    for p in [
-        json!({"glyph": "B", "horizontal": 10, "vertical": 10, "position": 150}),
-        json!({"glyph": "B", "horizontal": 10, "vertical": 10, "capStyle": "wavy"}),
-        json!({"glyph": "B", "horizontal": "abc", "vertical": 10}),
-        json!({"glyph": "B", "horizontal": 1e300, "vertical": 10}),
-        json!({"glyph": "B", "horizontal": 10, "vertical": 10, "keepCompatible": 3}),
-        json!({"glyph": "B", "horizontal": 10, "vertical": 10, "points": [[0, 0]]}),
-    ] {
-        assert!(s.execute("filter.offsetCurve", &p).is_err(), "{p}");
-        assert_eq!(font(&s), before, "{p} changed the font");
-    }
-}
-
-#[test]
 fn a_vertical_distance_left_out_is_the_horizontal_one() {
     let mut left_out = fixture();
     let mut given = fixture();

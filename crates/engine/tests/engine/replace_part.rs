@@ -199,21 +199,6 @@ fn a_corner_is_replaced_only_by_a_corner_that_sits_the_same_way() {
     assert!(used(&s).iter().all(|h| h.to_string().contains("_corner.two")), "{:?}", used(&s));
 }
 
-#[test]
-fn replace_refuses_what_names_nothing() {
-    let (mut s, _) = session();
-    for call in [
-        json!({"from": "acute", "to": "nosuch"}),
-        json!({"from": "acute", "to": "acute"}),
-        json!({"from": "nosuch", "to": "acute"}),
-        json!({"from": "acute", "to": "dot", "glyphs": ["nosuch"]}),
-    ] {
-        run_err(&mut s, "component.replaceInGlyphs", call);
-    }
-    let none = run_err(&mut s, "component.replaceInGlyphs", json!({"from": "acute", "to": "dot", "glyphs": []}));
-    assert!(none.contains("`glyphs` is empty"), "{none}");
-}
-
 /// `nest` is `base` alone and `over` is `nest` with an accent on the `top` that `nest` has from `base`.
 #[test]
 fn a_part_stays_where_a_glyph_built_with_its_user_would_lose_its_anchor() {

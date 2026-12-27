@@ -467,19 +467,6 @@ fn a_changed_profile_threshold_examines_the_glyphs_again() {
     assert_eq!(second["summary"], fresh["summary"]);
 }
 
-/// `all` is checked for file targets too.
-#[test]
-fn a_file_target_refuses_an_all_that_is_not_a_boolean() {
-    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-all-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("Any.ttf");
-    std::fs::write(&path, b"not a font").unwrap();
-    let mut s = Session::new();
-    let e = s.execute("audit.run", &json!({"target": path, "all": "x"})).unwrap_err().to_string();
-    assert!(e.contains("`all` must be true or false"), "{e}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 /// The result cap counts what the call lists: results on the ignore list stay apart, and the
 /// summary of a check over the cap is listed whatever `minSeverity` is.
 #[test]

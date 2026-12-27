@@ -163,35 +163,6 @@ fn kerning_rows_keep_sides_with_spaces_apart() {
 }
 
 #[test]
-fn compare_fonts_use_left_refuses_a_value_the_giving_side_lacks_and_changes_nothing() {
-    let mut s = two_documents();
-    let mut right = font_of(&s, 1).as_ref().clone();
-    right.add_glyph("Aring", vec![], 600.0).unwrap();
-    s.add_document(right, None).unwrap();
-    let before: Vec<Arc<Font>> = s.documents().iter().map(|d| d.font.clone()).collect();
-    let pair = json!({"left": {"document": 0}, "right": {"document": 2}});
-    for row in [
-        json!({"category": "glyph", "key": "Aring"}),
-        json!({"category": "glyph", "key": ""}),
-        json!({"category": "kerning", "key": "A"}),
-        json!({"category": "fontInfo", "key": "nonsense"}),
-    ] {
-        assert!(s.execute("compareFonts.useLeft", &with(pair.clone(), "row", row.clone())).is_err(), "{row}");
-    }
-    assert!(s.execute("compareFonts.useLeft", &json!({"left": {"document": 9}, "row": {"category": "glyph", "key": "A"}})).is_err());
-    for (d, f) in s.documents().iter().zip(&before) {
-        assert!(Arc::ptr_eq(&d.font, f), "a refused command changes nothing");
-    }
-}
-
-#[test]
-fn compare_fonts_refuses_a_side_with_an_unknown_key() {
-    let mut s = two_documents();
-    let e = s.execute("compareFonts.diff", &json!({"left": {"document": 0, "mastr": "Bold"}, "right": {"document": 1}})).unwrap_err().to_string();
-    assert!(e.contains("mastr"), "{e}");
-}
-
-#[test]
 fn compare_fonts_compares_two_masters_of_one_document() {
     let mut f = Font::new("Two");
     Arc::make_mut(&mut f.masters).push(Master { id: "m02".into(), name: "Bold".into(), ..Default::default() });

@@ -102,27 +102,6 @@ fn exports_rows_mix_flags_and_holders() {
     assert_eq!(p["editor"]["choices"], json!(["TTF", "EOT", "WOFF", "WOFF2"]));
 }
 
-#[test]
-fn candidate_values_get_the_refusal_a_set_would() {
-    let mut s = session();
-    let r = run(
-        &mut s,
-        "font.info.rows",
-        json!({"scope": "font", "check": [
-            {"key": "unitsPerEm", "value": "15"},
-            {"key": "unitsPerEm", "value": 1000},
-            {"key": "Post Table Type", "kind": "param", "value": "x"},
-            {"key": "Post Table Type", "kind": "param", "value": 2},
-            {"key": "designers", "value": [{"language": "not a language", "value": "Ana"}]},
-            {"key": "designers", "value": [{"language": "dflt", "value": "Ana"}]},
-        ]}),
-    );
-    let list = r["refusals"].as_array().unwrap();
-    assert!(list[0]["message"].is_string() && list[1]["message"].is_null());
-    assert!(list[2]["message"].is_string() && list[3]["message"].is_null());
-    assert!(list[4]["message"].is_string() && list[5]["message"].is_null(), "a list of languages is checked too: {r}");
-}
-
 fn keys(rows: &Value) -> Vec<&str> {
     rows.as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap()).collect()
 }

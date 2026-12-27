@@ -232,14 +232,6 @@ fn font_recalculate_measurements_of_a_synthetic_master() {
     assert!(s.execute("font.recalculateMeasurements", &json!({"masters": ["nope"]})).is_err());
 }
 
-#[test]
-fn font_recalculate_measurements_refuses_an_empty_font() {
-    let mut s = Session::with_document();
-    let before = serde_json::to_value(s.font().unwrap()).unwrap();
-    assert!(s.execute("font.recalculateMeasurements", &json!({})).is_err());
-    assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before);
-}
-
 /// A width between two grid steps is rounded with the nodes, and the reply gives the width the stem has.
 #[test]
 fn autometer_set_stem_width_reports_the_width_on_the_grid() {

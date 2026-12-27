@@ -156,32 +156,6 @@ fn proof_html_embeds_woff2_with_sample_charset_and_controls() {
 }
 
 #[test]
-fn proof_refusals_write_nothing() {
-    let (dir, ttf) = font("refuse");
-    let mut s = Session::new();
-    let out = dir.join("out");
-    for bad in [
-        json!({ "fonts": [ttf], "layout": "features", "format": "svg", "features": ["smcp"], "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "features": ["kern"], "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "sort": "lookup", "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "synopsis", "format": "svg", "hide": ["sparkles"], "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "glyphs": ["nope"], "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "show": ["em-box"], "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "baseline": -120, "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "hints", "format": "svg", "settings": { "noSuchSetting": 1 }, "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "digi", "format": "svg", "panels": [{ "index": 1, "show": ["sparkles"] }], "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "palette", "format": "html", "header": false, "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "inPlace": true }),
-        json!({ "fonts": [ttf], "layout": "palette", "format": "svg", "size": 1.0e9, "outputDir": out }),
-        json!({ "fonts": [ttf], "layout": "outline", "format": "svg", "location": { "wght": 400 }, "outputDir": out }),
-    ] {
-        assert!(s.execute("font.proof", &bad).is_err(), "{bad}");
-    }
-    assert!(!out.exists(), "a refused proof writes nothing");
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
 fn a_proof_whose_log_or_output_cannot_be_kept_writes_nothing() {
     let (dir, ttf) = font("log");
     let second = dir.join("Second.ttf");

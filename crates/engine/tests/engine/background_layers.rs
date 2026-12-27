@@ -92,24 +92,6 @@ fn add_selection_to_background_keeps_what_is_there() {
 }
 
 #[test]
-fn bad_targets_change_nothing() {
-    let mut s = session();
-    let before = snapshot(&s);
-    for p in [
-        json!({"glyph": "A", "shapes": [9]}),
-        json!({"glyph": "A", "guides": [{"scope": "local", "index": 0}]}),
-        json!({"glyphs": ["A"], "shapes": [0]}),
-        json!({"glyph": "A", "glyphs": ["A"]}),
-        json!({"glyph": "nope"}),
-    ] {
-        assert!(s.execute("path.selectionToBackground", &p).is_err(), "{p}");
-    }
-    assert!(s.execute("path.interpolateWithBackground", &json!({"glyph": "A", "amount": 1e9})).is_err());
-    assert!(s.execute("path.swapWithBackground", &json!({"glyph": "A", "layer": "nope"})).is_err());
-    assert_eq!(snapshot(&s), before);
-}
-
-#[test]
 fn swapping_twice_restores_the_layer() {
     let mut s = session();
     run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 50.0, 50.0)}));

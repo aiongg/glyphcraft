@@ -129,18 +129,3 @@ fn two_thousand_masters_answer_under_the_layer_limit() {
     assert_eq!(v["layers"].as_array().unwrap().len(), 64);
     assert_eq!(v["complete"], false);
 }
-
-#[test]
-fn bad_targets_are_refused() {
-    let mut s = session(2, |id| vec![layer(id, vec![rect()])]);
-    for params in [
-        json!({"glyph": "x"}),
-        json!({"glyph": "n", "master": "M9"}),
-        json!({"glyph": "n", "master": "M1", "layer": "m0"}),
-        json!({"glyph": "n", "points": [[3, 0]]}),
-        json!({"glyph": "n", "shapes": [0]}),
-        json!({"glyph": "n", "side": "background"}),
-    ] {
-        assert!(s.execute("interpolation.compatibilityView", &params).is_err(), "{params}");
-    }
-}

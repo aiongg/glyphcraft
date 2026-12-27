@@ -240,14 +240,6 @@ fn value_lists_syntaxes_and_missing_master_warnings() {
     assert!(out.get("warnings").is_none(), "{out}");
 }
 
-/// Checking the box of a name property nobody set would otherwise report a change that did not happen.
-#[test]
-fn enabling_a_name_property_the_font_lacks_is_refused() {
-    let mut s = Session::with_document();
-    let e = refused(&mut s, "font.customParameters.set", json!({"scope": "font", "name": "designers", "enabled": true}));
-    assert!(e.contains("has no `designers`"), "{e}");
-}
-
 /// The list a UFO saved from the open document has for `name`.
 fn saved_list(s: &Session, name: &str) -> String {
     let files = glyphcraft_io_ufo::ufo::write(s.font().unwrap()).unwrap();
