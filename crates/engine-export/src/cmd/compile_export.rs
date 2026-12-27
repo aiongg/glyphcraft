@@ -4,8 +4,11 @@
 //! as dataBase64. Building and naming the exported fonts is shared with `font.compile`
 //! (`compile.rs`).
 
+use std::collections::HashSet;
+
 use base64::Engine as _;
 use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::compile::{self, Dest, FontSource, Pick, Report, Request, Sink};
@@ -23,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Static Fonts",
             [],
             None,
-            "{instances?: [string], outlines?: \"truetype\"|\"cff\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, removeOverlap?: bool, autohint?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool, useDestination?: bool, testInstall?: bool} compile the active document's exportable instances (or the named ones; a font without instances exports its first master) to static fonts with TrueType (.ttf) or CFF (.otf) outlines, in each container asked for (default plain; WOFF and WOFF2 are .woff and .woff2). An instance between masters is built from the font interpolated at it. strict (default true): an instance to export whose glyphs have incompatible layers stops the export, naming the glyphs, and nothing is written; false skips and lists it and exports the others. A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. destination: a folder, created when missing, where each file is named by the instance's fileName parameter, else its PostScript name (with `Unnamed font` standing in for a missing family name in a .glyphs source, and the document's file name in any other), in the sub-folder an instance's Export Folder parameter names (`..` climbs out of the destination); or one file path ending in .ttf, .otf, .woff or .woff2, which sets the outlines and container when they are not given and receives the first instance that can be built (with strict, an incompatible one before it stops the export); without it the fonts are returned as dataBase64. Existing files are replaced; a failing export writes nothing. removeOverlap: merge overlapping contours in every glyph, and turn a composite whose components overlap into one outline unless the parameter Keep Overlapping Components is on (default true; a glyph whose overlaps cannot be removed keeps them, with a warning; a TrueType composite that keeps overlapping components is marked as overlapping). autohint: with CFF outlines, run the PostScript autohinter on every glyph without manual PostScript hints, except those the Disable autohinting for glyphs parameter lists; with TrueType outlines, run the TrueType autohinter on every glyph with the instance's TTFAutohint options and control instructions, in place of the manual TrueType instructions, and then, when the TTFAutohint binary path parameter names a program (desktop only), that program on the finished font (if it fails, the built-in result is written with a warning) (an instance's Autohint parameter overrides this option; default false). cbdt: also write CBDT and CBLC bitmap tables from the iColor layers (default false). timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;GlyphCraft <version>` to the version string (name ID 5) unless the font states its own (default true). A successful export to a destination keeps its outline format, containers, removeOverlap, autohint, cbdt and destination folder for the document as the Export dialog's OTF settings (file.exportSettings), which file.exportAll reuses; useDestination: whether the dialog's Export Destination box was ticked, kept with them (default true) → {fonts: [{instance, source, format, outlines, glyphs, warnings, files: [{name, container, bytes, path? | dataBase64?}]}], skipped: [{instance, source, reason, error? (true: two of its glyphs have one code point, so it is not written, and the other fonts are), codepoints?: [{codepoint, glyphs: [name, name]}], files?: [{name, container}]}], warnings}; with one file also {path? | dataBase64?, bytes, glyphs, glyphOrder}",
+            "{instances?: [string], keepGlyphs?: [names], removeGlyphs?: [names], outlines?: \"truetype\"|\"cff\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, removeOverlap?: bool, autohint?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool, useDestination?: bool, testInstall?: bool} compile the active document's exportable instances (or the named ones; a font without instances exports its first master) to static fonts with TrueType (.ttf) or CFF (.otf) outlines, in each container asked for (default plain; WOFF and WOFF2 are .woff and .woff2). An instance between masters is built from the font interpolated at it. keepGlyphs: only these glyphs of the ones that export, with .notdef and space; removeGlyphs: all but these. The parts that a kept glyph is drawn with are built into it, and the document stays as it is. strict (default true): an instance to export whose glyphs have incompatible layers stops the export, naming the glyphs, and nothing is written; false skips and lists it and exports the others. A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. destination: a folder, created when missing, where each file is named by the instance's fileName parameter, else its PostScript name (with `Unnamed font` standing in for a missing family name in a .glyphs source, and the document's file name in any other), in the sub-folder an instance's Export Folder parameter names (`..` climbs out of the destination); or one file path ending in .ttf, .otf, .woff or .woff2, which sets the outlines and container when they are not given and receives the first instance that can be built (with strict, an incompatible one before it stops the export); without it the fonts are returned as dataBase64. Existing files are replaced; a failing export writes nothing. removeOverlap: merge overlapping contours in every glyph, and turn a composite whose components overlap into one outline unless the parameter Keep Overlapping Components is on (default true; a glyph whose overlaps cannot be removed keeps them, with a warning; a TrueType composite that keeps overlapping components is marked as overlapping). autohint: with CFF outlines, run the PostScript autohinter on every glyph without manual PostScript hints, except those the Disable autohinting for glyphs parameter lists; with TrueType outlines, run the TrueType autohinter on every glyph with the instance's TTFAutohint options and control instructions, in place of the manual TrueType instructions, and then, when the TTFAutohint binary path parameter names a program (desktop only), that program on the finished font (if it fails, the built-in result is written with a warning) (an instance's Autohint parameter overrides this option; default false). cbdt: also write CBDT and CBLC bitmap tables from the iColor layers (default false). timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;GlyphCraft <version>` to the version string (name ID 5) unless the font states its own (default true). A successful export to a destination keeps its outline format, containers, removeOverlap, autohint, cbdt and destination folder for the document as the Export dialog's OTF settings (file.exportSettings), which file.exportAll reuses; useDestination: whether the dialog's Export Destination box was ticked, kept with them (default true) → {fonts: [{instance, source, format, outlines, glyphs, warnings, files: [{name, container, bytes, path? | dataBase64?}]}], skipped: [{instance, source, reason, error? (true: two of its glyphs have one code point, so it is not written, and the other fonts are), codepoints?: [{codepoint, glyphs: [name, name]}], files?: [{name, container}]}], warnings}; with one file also {path? | dataBase64?, bytes, glyphs, glyphOrder}",
             has_doc,
             export_static
         ).files(const { &[FileParam::write("destination")] }).writes_files(),
@@ -112,19 +115,46 @@ pub(super) fn static_plan(s: &Session, p: &Params, font: &glyphcraft_model::Font
     Ok(StaticPlan { flavour, jobs, req, skipped })
 }
 
+/// Glyphs that are exported whatever `keepGlyphs` says, as the Keep Glyphs parameter never drops them.
+const ALWAYS_KEPT: [&str; 2] = [".notdef", "space"];
+
+/// `font` with the glyphs that `keepGlyphs` leaves out and those `removeGlyphs` names not exported; `None` without either.
+/// Parts that a kept glyph is drawn with are built into it, as those of any glyph that does not export.
+pub(super) fn subset(p: &Params, font: &Font) -> Result<Option<Font>> {
+    let list = |key: &str| Ok::<_, EngineError>(p.opt_glyphs(key, font)?.map(|names| names.into_iter().collect::<HashSet<String>>()));
+    let (keep, remove) = (list("keepGlyphs")?, list("removeGlyphs")?);
+    if keep.is_none() && remove.is_none() {
+        return Ok(None);
+    }
+    let kept = |name: &str| {
+        keep.as_ref().is_none_or(|k| k.contains(name) || ALWAYS_KEPT.contains(&name)) && !remove.as_ref().is_some_and(|r| r.contains(name))
+    };
+    let left_out: Vec<&str> = font.glyphs.iter().filter(|g| g.export && !kept(&g.name)).map(|g| g.name.as_str()).collect();
+    if font.glyphs.iter().filter(|g| g.export).count() == left_out.len() {
+        return Err(p.bad("`keepGlyphs` and `removeGlyphs` leave no glyph to export"));
+    }
+    let mut out = font.clone();
+    for name in left_out {
+        out.glyph_mut(name)?.export = false;
+    }
+    Ok(Some(out))
+}
+
 fn export_static(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.exportStatic", p)?;
     let doc = s.doc()?;
-    let StaticPlan { flavour, jobs, req, skipped } = static_plan(s, &p, &doc.font)?;
+    let chosen = subset(&p, &doc.font)?;
+    let font = chosen.as_ref().unwrap_or(&doc.font);
+    let StaticPlan { flavour, jobs, req, skipped } = static_plan(s, &p, font)?;
     let options = &req.options;
     let switches = [("removeOverlap", options.remove_overlap), ("autohint", options.hinting.autohint), ("cbdt", options.cbdt)];
     let kept = export_settings::ran_with(&p, Tab::Otf, compile::outlines_name(flavour), &req.containers, &switches, &req.dest)?;
     let install = test_install::request(s, &p, &req.containers)?;
     let mut report = Report { skipped, ..Report::default() };
-    let subjects = [export_check::subject(s, doc, Build::Static { jobs: &jobs, req: &req })?];
+    let subjects = [export_check::Subject { font, ..export_check::subject(s, doc, Build::Static { jobs: &jobs, req: &req })? }];
     export_check::refuse_names(&subjects)?;
     let mut sink = Sink::new(&req.dest, true, s.export_outside())?;
-    compile::build(&doc.font, FontSource::of(doc), s.glyph_data_of(doc)?, &jobs, &req, &mut sink, &mut report)
+    compile::build(font, FontSource::of(doc), s.glyph_data_of(doc)?, &jobs, &req, &mut sink, &mut report)
         .map_err(|e| export_check::refusal(&subjects, Some(e)))?;
     if report.fonts.is_empty() {
         return Err(export_check::nothing_written(&subjects, &report.skipped));
