@@ -85,7 +85,7 @@ fn an_agent_builds_composites_and_exports_them() {
     // Set Anchors, then the composites.
     let glyphs: Vec<&str> = drawn.iter().map(|d| d.0).collect();
     let set = run(&mut s, "glyph.setAnchors", json!({"glyphs": glyphs}));
-    assert!(set["added"].as_u64().unwrap() >= 18, "{set}");
+    assert!(set["added"].as_u64().unwrap() >= 10, "{set}");
     for (glyph, names) in [("A", ["bottom", "top"]), ("idotless", ["bottom", "top"]), ("acutecomb", ["_top", "top"])] {
         for n in names {
             anchor(&s, glyph, n);

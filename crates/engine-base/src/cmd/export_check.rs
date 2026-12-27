@@ -222,6 +222,13 @@ pub fn add_error(found: &mut Problems, font: &Font, job: Option<&Job>, e: &Engin
     }
 }
 
+/// The error `e` met while building `job` in words that name what is wrong, such as the feature and the line.
+pub fn told(font: &Font, job: &Job, e: &EngineError) -> String {
+    let mut found = Problems::default();
+    add_error(&mut found, font, Some(job), e);
+    found.message()
+}
+
 /// The error of an export none of whose fonts could be built: why each was skipped.
 pub fn nothing_built(skipped: &[Value]) -> EngineError {
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or("?").to_string();

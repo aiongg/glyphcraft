@@ -92,12 +92,13 @@
 //! Embedding { items: Range<usize>, rtl: bool };  bidi::MAX_EMBEDDINGS = 1_000
 //! bidi::is_strong_rtl(c: char) -> bool
 //! Options { …, break_opportunities: bool, measure: Option<Measure<'a>> }
-//! Measure<'a> { shaper: &'a PreviewShaper, cache: &'a WidthCache, features: &'a [FeatureSetting] };  WidthCache::new();  len;  is_empty
+//! Measure<'a> { shaper: &'a PreviewShaper, cache: &'a WidthCache, features: &'a [FeatureSetting], language: Option<&'a str> };  WidthCache::new();  len;  is_empty
 //! measure::{MAX_SEGMENT_CHARS = 128, MAX_CACHED_SEGMENTS = 65_536}
 //! linebreak::opportunities(chars: impl IntoIterator<Item = char>) -> Vec<Break>
 //! Break::{Never, Prohibited, Allowed, Mandatory}  (entry k: after character k)
 //! shape_line(font: &Font, master: &str, text: &Text, layout: &Layout, line: usize, shaper: &PreviewShaper) -> Option<ShapedLine>
 //! shape_line_with(…same…, extra: &[FeatureSetting]) -> Option<ShapedLine>
+//! shape_line_in(…same…, language: Option<&str>) -> Option<ShapedLine>
 //! vertical_features(shaper: &PreviewShaper) -> Vec<FeatureSetting>
 //! preview::PreviewText<'a> { text: &'a str, vertical: bool, rtl: Option<bool>, runs: &'a [Embedding], line_width: f64,
 //!                            index: Option<&'a KernIndex>, measure: Option<Measure<'a>> }
@@ -149,7 +150,7 @@ pub use layout::{
     DEFAULT_LINE_WIDTH, KerningMode, LENGTH_RANGE, LINE_HEIGHT_PARAM, Layout, LayoutError, Line, MISSING_ADVANCE_RANGE, Options, Placed, item_master,
     kerning_master, layout, line_height,
 };
-pub use line_shape::{ShapedLine, shape_line, shape_line_with, vertical_features};
+pub use line_shape::{ShapedLine, shape_line, shape_line_in, shape_line_with, vertical_features};
 pub use linebreak::Break;
 pub use measure::{Measure, WidthCache};
 pub use shape::{PreviewShaper, Shaping, opentype_language, tag};

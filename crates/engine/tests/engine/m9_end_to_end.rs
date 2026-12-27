@@ -82,7 +82,7 @@ fn nine_sans() -> (Session, String, Value) {
     step(&mut s, "glyph.addGlyphs", json!({"text": "dollar"}));
 
     // Two masters on Weight: Thin at 100, Black at 900.
-    step(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    step(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     let thin = s.font().unwrap().masters[0].id.clone();
     step(&mut s, "font.master.set", json!({"masters": [thin], "name": "Thin", "axes": {"wght": 100}}));
     let black = step(&mut s, "font.master.add", json!({"name": "Black", "axes": {"wght": 900}}));
@@ -165,7 +165,7 @@ fn a_designspace_and_its_variable_font_start_from_the_origin_set_last() {
     run(&mut s, "file.new", json!({"familyName": "Nine Sans"}));
     let others: Vec<String> = ('A'..='Z').chain('a'..='z').map(String::from).filter(|n| n != "a").collect();
     step(&mut s, "glyph.removeGlyph", json!({"glyphs": others}));
-    step(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    step(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     let thin = s.font().unwrap().masters[0].id.clone();
     step(&mut s, "font.master.set", json!({"masters": [thin], "name": "Thin", "axes": {"wght": 100}}));
     let black = step(&mut s, "font.master.add", json!({"name": "Black", "axes": {"wght": 900}}));
