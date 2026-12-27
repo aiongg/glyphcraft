@@ -1,4 +1,4 @@
-//! The shapes of the drawing one works in, the front one on top, and the serifs, stroke ends and brushes on its paths.
+//! The shapes of the drawing one works in, the front one on top, and the corner components, cap components and brushes on its paths.
 
 use egui::{Rect, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words};
@@ -208,13 +208,13 @@ fn placed(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, locked: bool, menu: &ShapeM
     }
 }
 
-/// The serifs, stroke ends and brushes: each sits on a path, so it has no place of its own among the shapes.
+/// The corner components, cap components and brushes: each sits on a path, so it has no place of its own among the shapes.
 fn attachments(ui: &mut Ui, cx: &Cx<'_>, layer: &Layer, menu: &ShapeMenu) {
     for (index, hint) in layer.info.hints.iter().enumerate().take(MOST) {
         let kind = if is_corner(hint) {
-            "Serif"
+            "Corner Component"
         } else if is_cap(hint) {
-            "Stroke End"
+            "Cap Component"
         } else if is_brush(hint) {
             "Brush"
         } else if is_segment(hint) {
