@@ -60,6 +60,8 @@ pub struct Groups {
     renaming: Option<(String, String)>,
     /// The group to scroll to.
     reveal: Option<String>,
+    /// A new group was asked for: the next list shows it.
+    made: bool,
 }
 
 impl Default for Groups {
@@ -80,6 +82,7 @@ impl Default for Groups {
             anchor: None,
             renaming: None,
             reveal: None,
+            made: false,
         }
     }
 }
@@ -112,6 +115,13 @@ impl Part for Groups {
 }
 
 impl Groups {
+    fn new_group(&mut self, cx: &Cx<'_>, side: &str, glyphs: &[String]) {
+        if !glyphs.is_empty() {
+            cx.run("kerning.newGroup", json!({ "side": side, "glyphs": glyphs }));
+            self.made = true;
+        }
+    }
+
     /// Shows the side and the group the window was opened for.
     fn take_wish(&mut self, ui: &Ui, cx: &Cx<'_>) {
         let Some((side, group)) = &cx.stand.groups_at else { return };
@@ -167,7 +177,12 @@ impl Groups {
             let members = group["members"].as_array().into_iter().flatten();
             Some(Group { name: group["name"].as_str()?.to_owned(), members: members.filter_map(Value::as_str).map(str::to_owned).collect() })
         });
-        self.groups = Rc::new(groups.collect());
+        let groups: Vec<Group> = groups.collect();
+        if std::mem::take(&mut self.made) {
+            let before: HashSet<&str> = self.groups.iter().map(|group| group.name.as_str()).collect();
+            self.reveal = groups.iter().find(|group| !before.contains(group.name.as_str())).map(|group| group.name.clone());
+        }
+        self.groups = Rc::new(groups);
         self.from = Some(answer.value);
         self.stale = true;
     }
@@ -225,7 +240,7 @@ impl Groups {
                     cx.run(setter(side), json!({ "glyphs": glyphs, "group": name }));
                 }
             }
-            Some(Target::New) => new_group(cx, side, &dragged.glyphs),
+            Some(Target::New) => self.new_group(cx, side, &dragged.glyphs),
             Some(Target::Out) if dragged.grouped => self.remove(cx, side, &dragged.glyphs),
             _ => {}
         }
@@ -258,10 +273,4 @@ impl Groups {
 /// The command that puts glyphs into a group of `side`, or takes them out.
 fn setter(side: &str) -> &'static str {
     if side == "left" { "kerning.setLeftGroup" } else { "kerning.setRightGroup" }
-}
-
-fn new_group(cx: &Cx<'_>, side: &str, glyphs: &[String]) {
-    if !glyphs.is_empty() {
-        cx.run("kerning.newGroup", json!({ "side": side, "glyphs": glyphs }));
-    }
 }
