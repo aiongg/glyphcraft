@@ -57,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reshape Segment",
             [],
             None,
-            "{glyph: name, layer?: id, side?, segment: [shape, node], t: number, to: [x, y], matchLayers?: bool} changes the lengths of the first and last handle of the curve segment that ends at `node`, keeping both end nodes and the two directions, so that the segment's point at `t` (0.01 to 0.99, from the start node) lands on `to`, or as near as the directions allow. Each handle stays between 1 unit (or the grid step, if larger) and 10 times the larger of the end nodes' distance and the current handle lengths, and within the coordinate limit; a handle already shorter may stay so. With nearly parallel handles the point moves only as far as moderate length changes take it. The handles between them in a quadratic segment move by the smallest change that does it, and a quadratic segment's only handle moves freely, the handles beyond its smooth ends following. A straight segment is left as it is; `changed` is false for it, and when no handle moved. The selection afterwards is the segment's two end nodes. matchLayers: on every other master, intermediate and alternate layer with this layer's shapes and node types, the same segment's point at `t` moves by the same offset, in the same undo step; a layer whose handles cannot take it keeps its curve; the master and intermediate layers that differ are listed in `skipped` and left alone → {changed (on this layer), selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?, segment: [shape, node], t: number, to: [x, y], turn?: bool, matchLayers?: bool} changes the lengths of the first and last handle of the curve segment that ends at `node`, keeping both end nodes and the two directions, so that the segment's point at `t` (0.01 to 0.99, from the start node) lands on `to`, or as near as the directions allow. Each handle stays between 1 unit (or the grid step, if larger) and 10 times the larger of the end nodes' distance and the current handle lengths, and within the coordinate limit; a handle already shorter may stay so. With nearly parallel handles the point moves only as far as moderate length changes take it. The handles between them in a quadratic segment move by the smallest change that does it, and a quadratic segment's only handle moves freely, the handles beyond its smooth ends following. turn: the handles move beside each other instead, the nearer one more, and may turn; a smooth end stays smooth, its other handle turning with it. Near the ends of the segment the point then follows `to` only part of the way. A straight segment is left as it is; `changed` is false for it, and when no handle moved. The selection afterwards is the segment's two end nodes. matchLayers: on every other master, intermediate and alternate layer with this layer's shapes and node types, the same segment's point at `t` moves by the same offset, in the same undo step; a layer whose handles cannot take it keeps its curve; the master and intermediate layers that differ are listed in `skipped` and left alone → {changed (on this layer), selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             reshape_segment
         )
@@ -79,6 +79,7 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`t` must be from {MIN_T} to {}, got {at}", 1.0 - MIN_T)));
     }
     let to = target_point(&p)?;
+    let turn = p.bool_or("turn", false)?;
     let plan = Plan::of(s.font()?, &p, &t)?;
     let (start, handles, step, by) = {
         let font = s.font()?;
@@ -99,14 +100,14 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
         let changed = t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
             let path = parts.path_mut(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path")))?;
-            reshape(path, start, &handles, end, at, to, step).map_err(|m| p.bad(m))
+            reshape(path, start, &handles, end, at, to, step, turn).map_err(|m| p.bad(m))
         })?;
         if let (Some(plan), Some(by)) = (&plan, by) {
             plan.apply(font, &p, |_, parts| {
                 let Some(path) = parts.path_mut(shape) else { return Ok(()) };
                 let Some(from) = path.settled().segment_ending_at(end).and_then(|seg| seg.eval(at)) else { return Ok(()) };
                 let mut reshaped = path.clone();
-                if reshape(&mut reshaped, start, &handles, end, at, from + by, step).is_ok() {
+                if reshape(&mut reshaped, start, &handles, end, at, from + by, step, turn).is_ok() {
                     *path = reshaped;
                 }
                 Ok(())
@@ -119,13 +120,54 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// Reshapes the segment of `path` from `start` to `end` with `handles` so that its point at `t` lands on `to`. Returns
 /// whether a point moved. The handles are lengthened from where the outline has a super-smooth end.
-fn reshape(path: &mut Path, start: usize, handles: &Curve, end: usize, t: f64, to: Point, step: f64) -> std::result::Result<bool, String> {
+#[allow(clippy::too_many_arguments)]
+fn reshape(
+    path: &mut Path,
+    start: usize,
+    handles: &Curve,
+    end: usize,
+    t: f64,
+    to: Point,
+    step: f64,
+    turn: bool,
+) -> std::result::Result<bool, String> {
     let (new, changed) = keeping_look(path, step, |path| {
         let mut new = path.clone();
+        if let (true, Curve::Cubic(h1, h2)) = (turn, handles) {
+            return bend(&mut new, [start, *h1, *h2, end], t, to, step).map(|()| {
+                let changed = new.nodes != path.nodes;
+                (new, changed)
+            });
+        }
         reshape_settled(&mut new, start, handles, end, t, to, step).map(|changed| (new, changed))
     })?;
     *path = new;
     Ok(changed)
+}
+
+/// Moves both handles of a cubic segment so that its point at `t` lands on `to`, by the smallest moves that do it; the ends
+/// of the segment hold `t` back, where the handles would have to go very far.
+fn bend(path: &mut Path, at: [usize; 4], t: f64, to: Point, step: f64) -> std::result::Result<(), String> {
+    /// The nearest to an end that the moves are worked out for.
+    const NEAREST: f64 = 0.15;
+    let [Some(p0), Some(p1), Some(p2), Some(p3)] = at.map(|i| path.nodes.get(i).map(|n| n.point())) else {
+        return Err("the segment's points do not resolve".into());
+    };
+    let weights = |t: f64| (3.0 * (1.0 - t) * (1.0 - t) * t, 3.0 * (1.0 - t) * t * t);
+    let mt = 1.0 - t;
+    let (w1, w2) = weights(t);
+    let now = p0.to_vec2() * (mt * mt * mt) + p1.to_vec2() * w1 + p2.to_vec2() * w2 + p3.to_vec2() * (t * t * t);
+    let (w1, w2) = weights(t.clamp(NEAREST, 1.0 - NEAREST));
+    let by = (to.to_vec2() - now) / (w1 * w1 + w2 * w2);
+    let [_, h1, h2, _] = at;
+    for (h, from, by) in [(h1, p1, by * w1), (h2, p2, by * w2)] {
+        let new = from + by;
+        if !(in_range(new.x) && in_range(new.y)) {
+            return Err("the reshaped handles would lie beyond the coordinate limit".into());
+        }
+        super::node::move_handle(path, h, by, step);
+    }
+    Ok(())
 }
 
 /// [`reshape`] of a path in its settled form; `path` may be half changed after an error.
@@ -437,6 +479,17 @@ mod tests {
         // One undo step restores the segment.
         run(&mut s, "edit.undo", json!({}));
         assert_eq!(points(&s), before);
+    }
+
+    #[test]
+    fn turning_moves_both_handles_and_the_point_lands_on_to() {
+        let mut s = session(bend());
+        let before = points(&s);
+        run(&mut s, "path.reshapeSegment", json!({"glyph": "A", "segment": [0, 3], "t": 0.5, "to": [100, 200], "turn": true}));
+        let after = points(&s);
+        assert_eq!((after[0], after[3]), (before[0], before[3]), "the end nodes stay");
+        assert!(after[1].x < 0.0 && after[2].y > 300.0, "both turned: {after:?}");
+        assert!((eval(&after, 0.5) - Point::new(100.0, 200.0)).hypot() < 1.0);
     }
 
     #[test]

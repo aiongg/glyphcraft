@@ -482,7 +482,7 @@ fn letters(ctx: &Context, cx: &Cx<'_>, glyph: &str, place: Option<Place>, clip: 
         "paste" => glyphcraft_kit::controls::ask_paste(ctx),
         "cut" | "delete" => {
             let Some(place) = place else { return };
-            cx.change_tab(move |tab| {
+            let cut = move |tab: &mut glyphcraft_kit::state::Tab| {
                 let open = tab.open_place();
                 let Some(line) = tab.line_mut(place.line).filter(|line| place.letter < line.letters.len()) else { return };
                 line.remove(place.letter);
@@ -493,7 +493,8 @@ fn letters(ctx: &Context, cx: &Cx<'_>, glyph: &str, place: Option<Place>, clip: 
                     tab.selection = kept;
                 }
                 tab.set_caret(Caret { line: place.line, at: place.letter });
-            });
+            };
+            cx.change_tab(move |tab| tab.as_one(cut));
         }
         _ => {}
     }
