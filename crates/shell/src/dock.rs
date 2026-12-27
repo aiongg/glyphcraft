@@ -3,8 +3,8 @@
 
 use craft::behavior::Axis;
 use craft::behavior::dock::{Column, DockEdge, Group, Layout, Node, Permissions, SplitSize, Workspace};
-use craft::ui::contract::{Bind, BodyCx, PlainData};
-use craft::ui::docking::{DockConfig, DockPanels, FlyoutHeight, GroupAt, HidePanels, PanelSpec, PanelSpecs};
+use craft::ui::contract::{Bind, BodyCx, PlainData, Tracked};
+use craft::ui::docking::{DockConfig, DockEvent, DockHeights, DockPanels, FlyoutHeight, GroupAt, HidePanels, PanelSpec, PanelSpecs};
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::measure;
@@ -113,8 +113,6 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
     let group = |panel: &PanelId| {
         let mut group = Group::new(vec![*panel], 0);
         group.height = (*panel == PROPERTIES && right.contains(&LAYERS)).then_some(PROPERTIES_OPEN);
-        let height = ICONS.iter().find(|(id, ..)| id == panel).map(|(.., height)| *height);
-        group.flyout_height = height.filter(|_| !FITTED.contains(panel));
         group
     };
     let left = Column::new(left.iter().map(group).collect()).with_width(size::LEFT);
@@ -129,9 +127,23 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
     Workspace::new(Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(size::LEFT), start, rest)), Vec::new()))
 }
 
+/// Every panel that can be moved.
+pub fn all() -> impl Iterator<Item = PanelId> {
+    ICONS.iter().map(|(panel, ..)| *panel)
+}
+
 /// What the dock reads of each panel.
-#[derive(PlainData)]
-pub struct Specs;
+#[derive(Default, PartialEq, PlainData)]
+pub struct Specs {
+    /// The panels that stand as icons now.
+    icons: Vec<PanelId>,
+}
+
+impl Specs {
+    fn of(workspace: &Workspace<PanelId>) -> Specs {
+        Specs { icons: all().filter(|panel| workspace.layout().opens_in_flyout(panel)).collect() }
+    }
+}
 
 impl PanelSpecs<PanelId> for Specs {
     fn spec(&self, panel: &PanelId) -> PanelSpec {
@@ -143,7 +155,12 @@ impl PanelSpecs<PanelId> for Specs {
         let spec = if FITTED.contains(panel) { spec.flyout_height(FlyoutHeight::Content) } else { spec };
         match ICONS.iter().find(|(id, ..)| id == panel) {
             // craft can't measure what a part draws: without a size a panel that is pulled out has no room for it.
-            Some((_, icon, height)) => spec.icon(IconSpec::svg(icons::id(icon))).float_size(vec2(size::RIGHT, height.min(PULLED_OUT))),
+            Some((_, icon, height)) => {
+                let spec = spec.icon(IconSpec::svg(icons::id(icon))).float_size(vec2(size::RIGHT, height.min(PULLED_OUT)));
+                // Panels that stand open under each other share the column. With a height each they would not.
+                let beside_icon = self.icons.contains(panel) && !FITTED.contains(panel);
+                if beside_icon { spec.heights(DockHeights::new(*height)) } else { spec }
+            }
             None => spec,
         }
     }
@@ -321,7 +338,13 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
 
 pub fn show(ui: &mut Ui, app: &mut App) {
     app.window.fit(ui.available_width());
-    let mut helped = false;
+    let specs = Specs::of(&app.window.workspace);
+    if *app.window.specs != specs {
+        app.window.specs = Tracked::new(specs);
+    }
+    let raised = app.window.raised.take();
+    let mut auto_collapse = app.workspaces.auto_collapse;
+    let (mut helped, mut broken) = (false, false);
     app.draw(|part| {
         let bar_at_letter = !part.window.bare && bar::is_at_letter(&part.window.workspace_id, &part.cx);
         let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, fields, clips, viewport, .. } = part.window;
@@ -344,14 +367,33 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         };
         let config = DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32")));
         let hide = if *bare { HidePanels::All } else { HidePanels::None };
-        let out = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide).show(ui);
+        let mut area = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide);
+        if auto_collapse {
+            area = area.auto_collapse();
+        }
+        if let Some(panel) = raised {
+            area = area.raise(panel);
+        }
+        let out = area.show(ui);
         if !out.requested.is_empty()
             && let Err(e) = Arc::make_mut(workspace).apply_all(out.requested, false, permissions)
         {
             log::warn!("the dock refused a change: {e:?}");
         }
         helped = panels.helped;
+        // The other events tell what the dock did itself.
+        for _ in out.events.iter().filter(|event| **event == DockEvent::ToggleAutoCollapse) {
+            auto_collapse = !auto_collapse;
+        }
+        if let Some(why) = out.error {
+            log::warn!("the panels can't be shown as they were left: {:?}", why.error);
+            broken = true;
+        }
     });
+    app.workspaces.auto_collapse = auto_collapse;
+    if broken {
+        app.mend_workspace();
+    }
     if helped && let Some(help) = app.window.help.take() {
         app.with_cx(help.then);
     }
