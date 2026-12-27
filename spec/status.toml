@@ -200,7 +200,7 @@
 "10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
 "10.2.8" = { engine = "none", window = "none", old_window = "none", missing = "No marks To Review and Reviewed; only color labels set by hand" }
 "10.3.1" = { engine = "partial", window = "none", old_window = "partial", missing = "Base glyphs of components stay behind; no Keep Existing; missing masters not named" }
-"10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed; one command ignores the glyph list" }
+"10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
 "11.1" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Window: no selected text, no cut or copy; size of a line can’t be set" }
