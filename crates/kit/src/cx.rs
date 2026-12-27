@@ -84,8 +84,22 @@ pub fn plain(error: &glyphcraft_engine::EngineError) -> String {
         .and_then(|rest| rest.split_once("`: "))
         .filter(|(name, _)| !name.contains(' ') || name.contains("` in glyph `"))
         .map_or(&*words, |(_, own)| own);
+    let own = quoted(own);
     let mut letters = own.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// The engine sets names between backticks; the window shows them in quotation marks.
+pub fn quoted(words: &str) -> String {
+    let mut opens = false;
+    let mark = |letter| {
+        if letter != '`' {
+            return letter;
+        }
+        opens = !opens;
+        if opens { '“' } else { '”' }
+    };
+    words.chars().map(mark).collect()
 }
 
 /// What a part reads and asks for.
