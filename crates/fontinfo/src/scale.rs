@@ -7,7 +7,7 @@
 //! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres | component scales, rotations and slants, interpolation timings |
 //! | component offsets | metrics keys, italic angles, smart-component values |
 //! | anchors, layer and master guides (their positions, thickness and markers) | guide angles and magnetism (screen points) |
-//! | hint positions and widths (`place`) | hint node references, the width that names a ghost hint's kind |
+//! | hint positions and widths (`place`), how far a cap sits along its stroke | hint node references, the width that names a ghost hint's kind |
 //! | annotation positions and widths | number values (`Font::numbers`) |
 //! | placed images (position and size) | image crops (in image pixels) |
 //! | advance widths, vertical widths and origins | percentages and ratios |
@@ -46,8 +46,8 @@ use std::sync::Arc;
 use glyphcraft_geom::{Affine, grid_step, round_to_grid};
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::{
-    Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, Params, RawShape, ShapeAttrs, Transform, UserData, cid,
-    guide_data, hint_place, metric, node_width,
+    Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, Params, RawShape, ShapeAttrs, Transform, UserData, attach,
+    cid, guide_data, hint_place, metric, node_width,
 };
 use glyphcraft_plist::{Number, Str, Value};
 
@@ -756,6 +756,7 @@ impl Change for Scaling<'_> {
 
     fn hint(&mut self, at: PartAt, hint: &mut Hint) -> Result<bool, ScaleError> {
         let what = self.what(at.side);
+        attach::map_along(hint, |v| self.scaler.within(round_to_grid(v * self.scaler.factor, self.scaler.grid), what))?;
         hint_place::map(hint, Affine::scale(self.scaler.factor), |v| self.scaler.within(round_to_grid(v, self.scaler.grid), what))
     }
 

@@ -16,6 +16,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_geom::{Affine, grid_step};
 use glyphcraft_hinting::ps::is_ps;
+use glyphcraft_model::attach;
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::guide_follow::{Holder, Reference, reference};
 use glyphcraft_model::{
@@ -235,6 +236,9 @@ impl Change for Transformed<'_> {
             return Ok(true);
         }
         let upright = m[1] == 0.0 && m[2] == 0.0 && m[0] > 0.0 && m[3] > 0.0;
+        if upright && m[0] == m[3] {
+            attach::map_along(hint, |v| self.ctx.value(v * m[3], self.what))?;
+        }
         let kept = if hint.kind().is_some_and(|k| k.starts_with("TT")) {
             false
         } else if is_ps(hint) {

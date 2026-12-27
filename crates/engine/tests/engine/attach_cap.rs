@@ -218,3 +218,35 @@ fn a_cap_follows_its_nodes_through_node_edits() {
     assert!(removed.contains("cap component"), "{r}");
     assert!(caps(&s, "l").is_empty());
 }
+
+/// How far a cap sits along its stem is kept by our own file, by version 2 and 3 of `.glyphs` and by copy and paste; 0 is not
+/// written, and a value out of range or one that puts the cap past the other end is refused.
+#[test]
+fn a_caps_place_along_the_stem_is_drawn_and_kept_by_every_file() {
+    let mut s = session();
+    add(&mut s, json!([[0, 2], [0, 3]]));
+    let top =
+        |s: &Session| s.font().unwrap().outline("l", "m01").unwrap().elements().iter().filter_map(|e| e.end_point()).map(|p| p.y).fold(0.0, f64::max);
+    let was = top(&s);
+    let r = run(&mut s, "capComponent.setScale", json!({"glyph": "l", "caps": [0], "along": -40}));
+    assert!(r.get("warning").is_none(), "{r}");
+    assert_eq!((caps(&s, "l")[0].along, top(&s)), (-40.0, was - 40.0));
+    for bad in [json!(-900), json!(40000)] {
+        run_err(&mut s, "capComponent.setScale", json!({"glyph": "l", "caps": [0], "along": bad}));
+    }
+    let along = |f: &Font| cap_hint(&f.glyph("l").unwrap().layer("m01").unwrap().info.hints[0]).unwrap().unwrap().along;
+    let mut font = s.font().unwrap().clone();
+    let native: Font = serde_json::from_str(&serde_json::to_string(&font).unwrap()).unwrap();
+    assert_eq!(along(&native), -40.0);
+    let third = glyphcraft_io_glyphs::read(&glyphcraft_io_glyphs::write(&font).unwrap()).unwrap();
+    assert_eq!(along(&third), -40.0);
+    font = third;
+    font.source.glyphs_version = Some(2);
+    let second = glyphcraft_io_glyphs::read(&glyphcraft_io_glyphs::write(&font).unwrap()).unwrap();
+    assert_eq!(along(&second), -40.0);
+    let text = run(&mut s, "edit.copy", json!({"glyph": "l", "caps": [0]}))["json"].clone();
+    run(&mut s, "edit.paste", json!({"glyph": "l", "json": text, "points": [[0, 0], [0, 1]]}));
+    assert_eq!(caps(&s, "l")[1].along, -40.0);
+    run(&mut s, "capComponent.setScale", json!({"glyph": "l", "caps": [0], "along": 0}));
+    assert_eq!((caps(&s, "l")[0].along, top(&s)), (0.0, was));
+}

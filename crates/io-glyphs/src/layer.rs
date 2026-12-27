@@ -621,6 +621,11 @@ pub(crate) fn hint_from_ufo(v: &Value, version: u32) -> Option<Value> {
         let item = match key {
             "horizontal" => x.as_bool()?.then(|| int(1)),
             "name" | "type" => Some(x.as_str()?).filter(|t| !t.is_empty()).map(string),
+            // Ours, in a hint read from a file of another version.
+            glyphcraft_model::attach::CAP_ALONG => match x.as_num()? {
+                n if n.as_f64() == 0.0 => None,
+                n => Some(number(n)?),
+            },
             "options" => match x.as_num()? {
                 n if n.as_f64() == 0.0 => None,
                 n => Some(number(n)?),

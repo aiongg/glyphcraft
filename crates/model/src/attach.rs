@@ -86,6 +86,11 @@ pub const MAX_CAP_SCALE: f64 = 100.0;
 pub const MAX_ATTACH_WORK: usize = 50_000_000;
 /// The `options` bit that turns Fit on; the low bits hold the alignment.
 pub const CAP_FIT_BIT: i64 = 8;
+/// The key of a cap's hint that holds [`CapHint::along`]. The format has none for it, so it is ours; other apps draw the cap at its
+/// nodes.
+pub const CAP_ALONG: &str = "com.glyphcraft.along";
+/// Farthest a cap may be moved along its stroke, in font units, either way.
+pub const MAX_CAP_ALONG: f64 = 32_768.0;
 /// Shortest stem end, in font units, a cap can sit on: below it the stem's direction is lost.
 const MIN_STEM: f64 = 1e-6;
 
@@ -104,13 +109,15 @@ pub struct CapHint {
     pub alignment: CornerAlignment,
     /// Sized to the stroke's width (`capComponent.setFit`).
     pub fit: bool,
+    /// How far from its two nodes it sits along the stroke, in font units: past the end, or back into the stroke when negative.
+    pub along: f64,
 }
 
 impl CapHint {
     /// A cap of `name` on file-order node `node` of path `shape` and the node after it, unscaled,
     /// aligned left, Fit off.
     pub fn new(name: impl Into<String>, shape: usize, node: usize) -> Self {
-        Self { name: name.into(), shape, node, scale: Vec2::new(1.0, 1.0), alignment: CornerAlignment::Left, fit: false }
+        Self { name: name.into(), shape, node, scale: Vec2::new(1.0, 1.0), alignment: CornerAlignment::Left, fit: false, along: 0.0 }
     }
 
     /// The cap `name` as it is hung on a stroke end: as wide as the end and along it, so that both of its ends meet the stroke.
@@ -129,6 +136,9 @@ impl CapHint {
         let float = |v: f64| Number::float(v).map_or_else(|| Value::Number(Number::int(1)), Value::Number);
         let pair = |items: Vec<Value>| Value::Array(Array { items, layout: Layout::Compact, ..Default::default() });
         let mut d = Dict::new();
+        if self.along != 0.0 {
+            d.insert(CAP_ALONG, float(self.along));
+        }
         d.insert("name", Value::String(Str::new(self.name.clone())));
         if self.options() != 0 {
             d.insert("options", Value::Number(Number::int(self.options())));
@@ -338,7 +348,29 @@ pub fn cap_hint(hint: &Hint) -> Result<Option<CapHint>, String> {
     check_scale(scale)?;
     let options = d.get("options").and_then(number).filter(|v| v.is_finite() && v.fract() == 0.0 && v.abs() <= 1024.0).unwrap_or(0.0) as i64;
     let alignment = CornerAlignment::from_option((options & (CAP_FIT_BIT - 1)) as f64);
-    Ok(Some(CapHint { name: name.to_string(), shape, node, scale, alignment, fit: options & CAP_FIT_BIT != 0 }))
+    let along = d.get(CAP_ALONG).and_then(number).filter(|v| v.is_finite() && v.abs() <= MAX_CAP_ALONG).unwrap_or(0.0);
+    Ok(Some(CapHint { name: name.to_string(), shape, node, scale, alignment, fit: options & CAP_FIT_BIT != 0, along }))
+}
+
+/// Writes [`CapHint::along`] into the dictionary of a cap's hint, at its place in the order of the keys; 0 is written without it.
+pub fn set_along(d: &mut Dict, along: f64) {
+    if let Some(i) = d.entries.iter().position(|(k, _)| k.as_str() == CAP_ALONG) {
+        d.remove_at(i);
+    }
+    let whole = along.fract() == 0.0 && along.abs() <= MAX_CAP_ALONG;
+    let Some(value) = (if whole { Some(Number::int(along as i64)) } else { Number::float(along) }).filter(|_| along != 0.0) else { return };
+    let i = d.entries.iter().position(|(k, _)| k.as_str() > CAP_ALONG).unwrap_or(d.entries.len());
+    d.insert_at(i, CAP_ALONG, Value::Number(value));
+}
+
+/// Changes a cap's [`CapHint::along`] as `f` says, for a change of the font's units. Any other hint stays as it is.
+pub fn map_along<E>(hint: &mut Hint, f: impl FnOnce(f64) -> Result<f64, E>) -> Result<(), E> {
+    let Some(along) = cap_hint(hint).ok().flatten().map(|c| c.along).filter(|v| *v != 0.0) else { return Ok(()) };
+    let along = f(along)?;
+    if let Value::Dict(d) = &mut hint.value {
+        set_along(d, along);
+    }
+    Ok(())
 }
 
 /// Refuses a scale that is not a number or lies beyond ±[`MAX_CAP_SCALE`].
@@ -1110,7 +1142,17 @@ fn cap_transform(cap: &CapGlyph, hint: &CapHint, p1: Point, p2: Point, before: O
         CornerAlignment::Right => after.map_or(along, |a| onto(a - p2)),
         CornerAlignment::Unaligned | CornerAlignment::Unused => 0.0,
     };
-    Ok(Affine::translate(p1.to_vec2())
+    let past = if hint.along == 0.0 {
+        Vec2::ZERO
+    } else {
+        // The way the stroke runs out at its end: between its two sides, which need not be parallel.
+        let out = |from: Option<Point>, at: Point| from.map_or(Vec2::ZERO, |from| (at - from) / (at - from).hypot().max(MIN_STEM));
+        let way = out(before, p1) + out(after, p2);
+        // A stroke without sides, or with two that point apart, ends across the line of its nodes.
+        let way = if way.hypot() > MIN_STEM { way } else { Vec2::new(turn.sin(), -turn.cos()) };
+        way * (hint.along / way.hypot())
+    };
+    Ok(Affine::translate(p1.to_vec2() + past)
         * Affine::rotate(turn)
         * Affine::scale_non_uniform(scale.x, scale.y)
         * Affine::rotate(-cap.angle)
@@ -1150,6 +1192,25 @@ fn neighbour(nodes: &[Node], closed: bool, from: usize, forward: bool, at: Point
         let p = nodes.get(i)?.point();
         if p != at {
             return Some(p);
+        }
+    }
+    None
+}
+
+/// The first on-curve node after (`forward`) or before node `from`.
+fn next_on_curve(nodes: &[Node], closed: bool, from: usize, forward: bool) -> Option<Point> {
+    let len = nodes.len();
+    let mut i = from;
+    for _ in 1..len {
+        i = match (forward, closed) {
+            (true, true) => (i + 1) % len,
+            (true, false) => i + 1,
+            (false, true) => (i + len - 1) % len,
+            (false, false) => i.checked_sub(1)?,
+        };
+        let node = nodes.get(i)?;
+        if node.on_curve() {
+            return Some(node.point());
         }
     }
     None
@@ -1231,6 +1292,14 @@ fn fit_cap_into(
     let (p1, p2) = (n1.point(), n2.point());
     let before = neighbour(&path.nodes, path.closed, a, false, p1);
     let after = neighbour(&path.nodes, path.closed, b, true, p2);
+    if hint.along < 0.0 {
+        // Past the other end of a side the cap would turn the stroke inside out.
+        let side = |from: usize, forward: bool, at: Point| next_on_curve(&path.nodes, path.closed, from, forward).map(|p| p.distance(at));
+        let short = [side(a, false, p1), side(b, true, p2)].into_iter().flatten().any(|length| -hint.along >= length);
+        if short {
+            return Err("the cap sits farther back than the stroke is long".into());
+        }
+    }
     let affine = cap_transform(cap, hint, p1, p2, before, after)?;
     let placed: Vec<Node> = cap.path.nodes.iter().map(|n| place(affine, n)).collect();
     let (Some(start), Some(end)) = (placed.first().cloned(), placed.last().cloned()) else { return Err("the cap glyph's path is empty".into()) };
