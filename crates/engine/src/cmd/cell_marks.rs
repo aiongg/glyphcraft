@@ -78,8 +78,9 @@ fn cell_marks(s: &mut Session, v: &Value) -> Result<Value> {
     };
 
     let display_value = s.settings().get_bool("appearance.displayUnicodeValue").unwrap_or(false);
-    let out_of_sync: HashSet<String> = match s.metrics_sync() {
-        Ok(sync) => sync.all(&font).filter(|f| matches!(f.problem, glyphcraft_spacing::Problem::OutOfSync { .. })).map(|f| f.glyph.clone()).collect(),
+    let stale = |f: &glyphcraft_spacing::Finding| matches!(f.problem, glyphcraft_spacing::Problem::OutOfSync { .. });
+    let out_of_sync: HashSet<&str> = match s.metrics_sync() {
+        Ok(sync) => names.iter().map(String::as_str).filter(|name| sync.glyph(name).iter().any(stale)).collect(),
         Err(_) => HashSet::new(),
     };
     let keep_alternates = keeps_alternates(&font);
@@ -106,7 +107,7 @@ fn cell_marks(s: &mut Session, v: &Value) -> Result<Value> {
             None => data.as_deref().is_some_and(|d| glyph_props(glyph, d, keep_alternates).has_custom_info),
         };
         let mut badges = Vec::new();
-        if out_of_sync.contains(name) {
+        if out_of_sync.contains(name.as_str()) {
             badges.push("outOfSyncMetrics");
         }
         if custom {
