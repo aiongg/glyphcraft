@@ -16,6 +16,8 @@ enum Typed {
     Back,
     Forward,
     Step(isize),
+    /// To the place beside it on the screen.
+    To(Caret),
     /// To the next space, or the one before.
     Word(bool),
     /// A line up or down.
@@ -32,7 +34,8 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     if spaced(ui, page) {
         return;
     }
-    let left = page.cx.tab().is_some_and(|tab| page.plan.reads_left(tab.caret().line, tab.caret().at));
+    let Some(mut caret) = page.cx.tab().map(glyphcraft_kit::state::Tab::caret) else { return };
+    let left = page.plan.caret(caret.line, caret.at).is_some_and(|(_, row)| row.right_to_left);
     let mut typed = Vec::new();
     let mut missing = String::new();
     ui.input(|input| {
@@ -45,8 +48,16 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                     Key::Delete => Some(Typed::Forward),
                     Key::ArrowLeft if modifiers.alt => Some(Typed::Word(left)),
                     Key::ArrowRight if modifiers.alt => Some(Typed::Word(!left)),
-                    Key::ArrowLeft => Some(Typed::Step(if left { 1 } else { -1 })),
-                    Key::ArrowRight => Some(Typed::Step(if left { -1 } else { 1 })),
+                    Key::ArrowLeft | Key::ArrowRight => {
+                        let right = *key == Key::ArrowRight;
+                        Some(match page.plan.beside(caret.line, caret.at, right) {
+                            Some(at) => {
+                                caret.at = at;
+                                Typed::To(caret)
+                            }
+                            None => Typed::Step(if left == right { -1 } else { 1 }),
+                        })
+                    }
                     Key::ArrowUp => Some(Typed::Up(true)),
                     Key::ArrowDown => Some(Typed::Up(false)),
                     Key::Home => Some(Typed::End(false)),
@@ -81,6 +92,7 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                     }
                 }
                 Typed::Step(by) => tab.step_caret(by),
+                Typed::To(caret) => tab.set_caret(caret),
                 Typed::Word(on) => {
                     let letters = tab.lines().get(line).map(|line| line.letters.as_slice()).unwrap_or_default();
                     let space = |at: usize| letters.get(at).is_some_and(|letter| letter == "space");
