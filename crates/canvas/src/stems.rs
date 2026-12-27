@@ -9,7 +9,7 @@ use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
 
 use crate::open::Open;
-use crate::{COUNTERS, Page, STEMS, has_keys, sided};
+use crate::{COUNTERS, Page, STEMS, drags, has_keys, sided};
 
 /// The most numbers of one kind.
 const MOST: usize = 200;
@@ -64,7 +64,7 @@ impl Stems {
         };
         let typing = self.typed.is_some();
         // The numbers would run behind the drag; they come back with its end.
-        if ui.input(|input| input.pointer.any_down()) && !typing {
+        if drags(ui) && !typing {
             return false;
         }
         let em = f64::from(open.doc.font.units_per_em) / 1000.0;

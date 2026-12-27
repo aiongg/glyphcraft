@@ -6,14 +6,13 @@ use egui::{Align2, FontId, Sense, vec2};
 use glyphcraft_glyphquery::Replacement;
 use glyphcraft_kit::controls::{check, words_in};
 use glyphcraft_kit::cx::plain;
-use glyphcraft_kit::engine::model::glyphdata::{NameProblem, validate};
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, json, size};
 use glyphcraft_widgets::acting::targets;
 use glyphcraft_widgets::fields::{self, Cursor};
 use glyphcraft_widgets::form;
 
-use super::picture;
+use super::{character, picture, wrong_name};
 
 /// The height of one glyph of the list.
 const ROW: f32 = 30.0;
@@ -88,9 +87,8 @@ fn preview(font: &Font, names: &[String], wish: &Wish) -> Result<Preview, String
     let new = |old: &str| pattern.as_ref().map_or_else(|| format!("{old}{replace}"), |pattern| pattern.apply(old));
     let named: Vec<(&String, String)> = names.iter().map(|old| (old, new(old))).filter(|(old, new)| *old != new).collect();
     let changed = named.len();
-    let character = |name: &str| font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied()).and_then(char::from_u32);
     if named.is_empty() {
-        let rows = names.iter().map(|old| Row { old: old.clone(), character: character(old), new: None, wrong: None }).collect();
+        let rows = names.iter().map(|old| Row { old: old.clone(), character: character(font, old), new: None, wrong: None }).collect();
         return Ok(Preview { rows, ..Preview::default() });
     }
     // A name can be taken over from a glyph that gives it up.
@@ -102,16 +100,8 @@ fn preview(font: &Font, names: &[String], wish: &Wish) -> Result<Preview, String
     }
     let wrong = |old: &str, new: &str| {
         let exports = font.glyph(old).is_none_or(|glyph| glyph.export);
-        if new.is_empty() {
-            Some("no name left".to_owned())
-        } else if new.len() > MAX_NAME_LEN {
-            Some("too long".to_owned())
-        } else if let Err(e) = validate(new, exports) {
-            Some(match e.character {
-                Some(first) if e.problem == NameProblem::FirstCharacter => format!("begins with {first}"),
-                Some(character) => format!("{character} not allowed"),
-                None => e.to_string(),
-            })
+        if let Some(wrong) = wrong_name(new, exports) {
+            Some(wrong)
         } else if staying.contains(new) {
             Some("in the font".to_owned())
         } else {
@@ -120,7 +110,7 @@ fn preview(font: &Font, names: &[String], wish: &Wish) -> Result<Preview, String
     };
     let mut rows: Vec<Row> = named
         .iter()
-        .map(|(old, new)| Row { old: (*old).clone(), character: character(old), new: Some(new.clone()), wrong: wrong(old, new) })
+        .map(|(old, new)| Row { old: (*old).clone(), character: character(font, old), new: Some(new.clone()), wrong: wrong(old, new) })
         .collect();
     rows.sort_by_key(|row| row.wrong.is_none());
     let wrong = rows.iter().filter(|row| row.wrong.is_some()).count();

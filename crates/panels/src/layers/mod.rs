@@ -14,6 +14,7 @@ use glyphcraft_kit::engine::model::{Font, Glyph, Layer};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
 use glyphcraft_kit::state::{Drawing, Front};
 use glyphcraft_kit::{Cx, Part, Ui, Value, icons, json, size};
+use glyphcraft_widgets::shape_menu::ShapeMenu;
 
 use editor::Editor;
 
@@ -26,6 +27,8 @@ pub struct Layers {
     editor: Option<Editor>,
     /// The shape that is being dragged, by its place in the drawing.
     dragged: Option<usize>,
+    /// The menu of a shape's row.
+    menu: ShapeMenu,
 }
 
 /// A row below a master.
@@ -120,7 +123,9 @@ impl Part for Layers {
             if let Some(here) = &here
                 && let Some(layer) = here.layer(here.open)
             {
-                let _ = Heading::new("Shapes in the letter").count(layer.shapes.len()).show(ui, |ui| shapes::show(ui, cx, here, &mut self.dragged));
+                let _ = Heading::new("Shapes in the letter")
+                    .count(layer.shapes.len())
+                    .show(ui, |ui| shapes::show(ui, cx, here, &mut self.dragged, &self.menu));
             }
         });
         for act in acts {
