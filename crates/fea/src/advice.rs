@@ -1,7 +1,8 @@
 //! Warnings the feature file specification asks for that fea-rs does not give, read from its
 //! parse tree: a `languagesystem` statement after a feature, the old `excludeDFLT` and
 //! `includeDFLT` spellings, a `FontRevision` without three decimals (in place of fea-rs's warning,
-//! which does not say how it is read), and class pairs an earlier subtable shadows. [`unreachable`]
+//! which does not say how it is read), class pairs an earlier subtable shadows, and a class without glyphs
+//! that a rule uses. [`unreachable`]
 //! adds rules that can never match. Nothing here changes a table.
 //!
 //! Both only speak when sure: a rule with a glyph set that cannot be read from the code (a
@@ -35,6 +36,7 @@ pub(crate) fn warnings(root: &Node, max: usize) -> Vec<Found> {
     let mut walk = Walk::new(Want::Warnings, max);
     walk.spellings(root);
     walk.block(root, 0);
+    walk.empty_classes(root);
     walk.found
 }
 
@@ -94,11 +96,24 @@ struct Walk {
     work: usize,
     /// Whether a feature block has been passed.
     after_feature: bool,
+    /// The names of the classes defined without a glyph.
+    empty: HashSet<String>,
+    /// Where classes are defined, in the order of the text.
+    definitions: Vec<Range<usize>>,
 }
 
 impl Walk {
     fn new(want: Want, max: usize) -> Self {
-        Self { want, classes: HashMap::new(), found: Vec::new(), max, work: MAX_WORK, after_feature: false }
+        Self {
+            want,
+            classes: HashMap::new(),
+            found: Vec::new(),
+            max,
+            work: MAX_WORK,
+            after_feature: false,
+            empty: HashSet::new(),
+            definitions: Vec::new(),
+        }
     }
 
     fn say(&mut self, range: Range<usize>, message: String) {
@@ -135,6 +150,29 @@ impl Walk {
                 self.say(at..at.saturating_add(text.len()), format!("`{text}` is deprecated: write `{new}`"));
             }
             at = at.saturating_add(text.len());
+        }
+    }
+
+    /// Each class without glyphs, at the first place that uses it and is no definition of a class.
+    fn empty_classes(&mut self, root: &Node) {
+        if self.empty.is_empty() {
+            return;
+        }
+        let definitions = std::mem::take(&mut self.definitions);
+        let mut at = 0usize;
+        for token in root.iter_tokens() {
+            let text = token.as_str();
+            let range = at..at.saturating_add(text.len());
+            at = range.end;
+            if token.kind != Kind::NamedGlyphClass || !self.empty.contains(text) {
+                continue;
+            }
+            let after = definitions.partition_point(|d| d.end <= range.start);
+            if definitions.get(after).is_some_and(|d| d.start <= range.start) {
+                continue;
+            }
+            self.empty.remove(text);
+            self.say(range, format!("the class `{text}` is empty, so nothing matches it"));
         }
     }
 
@@ -202,6 +240,12 @@ impl Walk {
             Some(item) => self.set(item),
             None => None,
         };
+        if set.as_ref().is_some_and(|s| s.is_empty()) {
+            self.empty.insert(name.clone());
+        } else {
+            self.empty.remove(&name);
+        }
+        self.definitions.push(node.range());
         self.classes.insert(name, set);
     }
 

@@ -6,6 +6,7 @@ mod foot;
 mod grid;
 mod keys;
 mod menu;
+mod review;
 mod rows;
 mod shown;
 mod sidebar;
@@ -15,7 +16,7 @@ use std::collections::BTreeSet;
 
 use egui::Rect;
 use glyphcraft_kit::controls::{ask_paste, words_in};
-use glyphcraft_kit::{Cx, Front, Look, Part, Ui, View, size};
+use glyphcraft_kit::{Cx, Front, Look, Overview, Part, Ui, View, size};
 use glyphcraft_widgets::{Asked, acting};
 
 pub use rows::ROWS;
@@ -86,10 +87,11 @@ impl Part for Glyphs {
         if list.names.is_empty() {
             let nothing = match &self.lister.problem {
                 Some(problem) => Some(problem.to_string()),
-                None if !cx.stand.overview.search.is_empty() || !cx.stand.overview.entries.is_empty() || !cx.stand.overview.tags.is_empty() => {
-                    Some("No glyphs".to_owned())
+                None => {
+                    let Overview { search, entries, tags, to_review, .. } = &cx.stand.overview;
+                    let narrowed = *to_review || !(search.is_empty() && entries.is_empty() && tags.is_empty());
+                    narrowed.then(|| "No glyphs".to_owned())
                 }
-                None => None,
             };
             if let Some(words) = nothing {
                 let line = Rect::from_center_size(page.center(), egui::vec2(page.width() * 0.8, size::CONTROL));
@@ -147,6 +149,7 @@ impl Glyphs {
             "edit.copy" => menu::copy(cx, ui.ctx(), &acting::targets(cx)),
             "edit.cut" => menu::cut(cx, ui.ctx(), acting::targets(cx)),
             "edit.paste" => ask_paste(ui.ctx()),
+            review::REVIEWED => review::reviewed(cx, acting::targets(cx), list),
             "edit.select-all" => {
                 let names = list.names.iter().cloned().collect();
                 cx.desk(move |_, stand| stand.picked = names);

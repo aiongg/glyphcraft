@@ -130,7 +130,7 @@ how = "Adding or pasting glyphs whose names the font has, or a recipe for one."
 when = "v1"
 ref = "Glyphs"
 serves = ["10.1.3", "5.1.2", "10.3.1"]
-buttons = "*Cancel*, *Replace*, **Keep Existing**; when pasting also *Add Copy*"
+buttons = "*Cancel*, *Replace*, *Add Copy*, **Keep Existing**; *Add Copy* only when pasting"
 details = [
   "**Return:** Keep Existing; when pasting, Add Copy.",
 ]
@@ -343,7 +343,7 @@ ref = "Glyphs"
 serves = ["6.1.3", "6.1.5"]
 buttons = "*Cancel*, **Change**"
 rows = [
-  { label = "Width", serves = ["6.1.3"], note = "a value, or plus and minus" },
+  { label = "Width", serves = ["6.1.3"], note = "a value, or plus and minus; combining marks keep their width 0 unless only they are selected" },
   { label = "The difference goes", serves = ["6.1.3", "6.1.5"], note = "*On Both Sides*, *Left* or *Right*" },
 ]
 

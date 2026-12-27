@@ -35,7 +35,7 @@ fn two_masters() -> GlyphCraftApp {
     let mut run = |id: &str, params: Value| {
         s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
     };
-    run("font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run("font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     run("font.master.add", json!({}));
     run("font.master.setAxisLocation", json!({"masters": [0], "location": [30]}));
     run("font.master.setAxisLocation", json!({"masters": [1], "location": [120]}));

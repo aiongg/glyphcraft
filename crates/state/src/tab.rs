@@ -672,6 +672,27 @@ impl Tab {
         self.camera = None;
     }
 
+    /// Puts other lines in the place of `count` lines from `first` on. They get the master and the size of the first of those,
+    /// and the cursor stands behind them.
+    pub fn replace_lines(&mut self, first: usize, count: usize, mut new: Vec<Line>) {
+        let Some(own) = self.lines.get(first).cloned() else { return };
+        let end = first.saturating_add(count.max(1)).min(self.lines.len());
+        if new.is_empty() {
+            new.push(Line::new(Vec::new()));
+        }
+        new.truncate(MAX_LINES.saturating_sub(self.lines.len().saturating_sub(end.saturating_sub(first))));
+        for line in &mut new {
+            line.master.clone_from(&own.master);
+            line.size = own.size;
+            line.letters.truncate(MAX_LETTERS);
+        }
+        let last = first.saturating_add(new.len()).saturating_sub(1);
+        self.lines.splice(first..end, new);
+        self.came.clear();
+        self.set_caret(Caret { line: last, at: usize::MAX });
+        self.keep_open();
+    }
+
     /// Breaks the line at the cursor. The new line has the weight and size of the old one.
     pub fn new_line(&mut self) {
         self.as_one(Tab::break_line);

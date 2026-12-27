@@ -864,18 +864,21 @@ pub(crate) fn compile_stages_with(
     }
     preflight::check_cmap(&glyphs)?;
     let glyph_data = font.and_then(|_| compile_glyph_data(options));
+    // A variable compile has drawn them out before it made glyphs of the layers.
+    let colored = if var.is_some() { None } else { color::drawn_out(font, &glyphs, &mut warnings) };
+    let color_font = colored.as_ref().or(font);
     let mut color_plan = if var.is_some() {
         color::variable_plan(
-            font,
+            color_font,
             &resolved.master,
             &glyphcraft_color::export::Switches { cbdt: options.cbdt, ..glyphcraft_color::export::Switches::from_params(&resolved.params) },
             var_layout.map_or(&[][..], |v| v.layout.masters()),
         )
     } else {
-        color::plan(font, &resolved, options)
+        color::plan(color_font, &resolved, options)
     };
     color::remove_palette_entries(&mut color_plan, &edits.removed_colors);
-    let (glyphs, made) = color::append_layer_glyphs(font, &mut color_plan, &resolved, glyphs, &mut warnings)?;
+    let (glyphs, made) = color::append_layer_glyphs(color_font, &mut color_plan, &resolved, glyphs, &mut warnings)?;
     check_stop()?;
     let layout = layout_tables(font, glyph_data.as_deref(), &resolved, &glyphs, &edits, options, var_layout, &mut warnings)?;
     check_stop()?;
@@ -910,7 +913,7 @@ pub(crate) fn compile_stages_with(
     check_stop()?;
     extra.math = math::plan(font, &resolved, &edits);
     extra.cid = cid_plan;
-    let color_tables = color::build(font, &color_plan, &color::GlyphOrder::new(&glyphs, &made)?, options, &mut warnings)?;
+    let color_tables = color::build(color_font, &color_plan, &color::GlyphOrder::new(&glyphs, &made)?, options, &mut warnings)?;
     extra.cpal = color_tables.cpal;
     check_stop()?;
     let bytes = build::assemble(

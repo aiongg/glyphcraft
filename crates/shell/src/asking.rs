@@ -158,11 +158,14 @@ impl App {
         if !opens && !whose.font.is_some_and(|font| self.in_front(font)) {
             return self.after_save(whose.window, Err("The font can’t be saved now.".to_owned()));
         }
+        if !opens && self.save_beside(whose, command, &params) {
+            return;
+        }
         let asked = self.session.query("file.questions", &json!({ "command": command, "params": params }));
         // What the engine can't ask about, the command itself refuses with a reason.
-        let question = asked.ok().and_then(|reply| list(&reply, "questions").first().cloned());
-        if let Some(question) = question {
-            self.asking.push(Asking { whose, command, question, ticked: vec![0], shapes: false });
+        let questions = asked.map(|reply| list(&reply, "questions").to_vec()).unwrap_or_default();
+        if !questions.is_empty() {
+            self.ask_about(whose, command, questions);
         } else if opens {
             self.open_with(command, &params);
         } else {
@@ -172,6 +175,12 @@ impl App {
             }
             self.after_save(whose.window, done);
         }
+    }
+
+    /// Asks the first of the `questions` the engine has about a file command; the answer runs it again.
+    pub(crate) fn ask_about(&mut self, whose: Whose, command: &'static str, questions: Vec<Value>) {
+        let asking = questions.into_iter().next().map(|question| Asking { whose, command, question, ticked: vec![0], shapes: false });
+        self.asking.extend(asking);
     }
 
     fn answered(&mut self, asking: &Asking, button: &str) {
