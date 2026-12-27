@@ -77,6 +77,9 @@ pub struct Options<'a> {
     /// width and vertical metrics come from that layer, and its master decides the kerning as
     /// [`kerning_master`] says; a layer the glyph lacks is ignored.
     pub layers: Option<&'a BTreeMap<String, String>>,
+    /// Items shown in another master than the text's: the index of the item → master id. It counts for whatever glyph the
+    /// features make of the item, and before [`Options::layers`] and the item's own layer.
+    pub masters: Option<&'a BTreeMap<usize, String>>,
     /// Horizontal text only: order runs of the other direction by the Unicode Bidirectional
     /// Algorithm ([`crate::bidi`]), so a left-to-right word in right-to-left text keeps its
     /// letters in order. Off, every item follows `direction`.
@@ -110,6 +113,7 @@ impl Default for Options<'_> {
             missing_advance: None,
             index: None,
             layers: None,
+            masters: None,
             bidi: false,
             embeddings: &[],
             shaping: None,
@@ -491,8 +495,17 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
 
     let current = text.current_glyph().and_then(|n| font.glyph(n).map(|g| (Arc::<str>::from(n), g)));
     let metrics_of = |name: Arc<str>, glyph: &Glyph, item: usize| {
-        let picked = picked_layer(glyph, text, item, options.layers);
-        let home = layer_home(font, picked, home);
+        let own = options.masters.and_then(|masters| masters.get(&item)).and_then(|id| font.masters.iter().position(|m| m.id == *id));
+        let (picked, home) = match own.and_then(|own| font.masters.get(own)) {
+            Some(master) => {
+                let source = metrics_source(font, &master.id).unwrap_or(master);
+                (glyph.layer(&source.id).or_else(|| glyph.layer(&master.id)), own.unwrap_or(home))
+            }
+            None => {
+                let picked = picked_layer(glyph, text, item, options.layers);
+                (picked, layer_home(font, picked, home))
+            }
+        };
         let layer = picked.or_else(|| glyph.layer(&source.id)).or_else(|| glyph.layer(master));
         let width = finite_or_zero(layer.map_or(0.0, |l| l.width));
         let vo = finite_or_zero(layer.and_then(|l| l.info.vert_origin).unwrap_or(0.0));

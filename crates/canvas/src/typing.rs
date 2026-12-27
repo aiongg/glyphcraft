@@ -163,13 +163,17 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
     let kerns = if mac { held.ctrl && held.alt && !held.command } else { held.alt && !held.ctrl };
     let (Caret { line, at }, by) = (tab.caret(), if held.shift { 10 } else { 1 });
     let letter = |at: Option<usize>| at.and_then(|letter| tab.shown_letter(Place { line, letter })).map(str::to_owned);
-    let Some(master) = page.plan.rows.iter().find(|row| row.line == line).map(|row| row.master.clone()) else { return false };
     if kerns {
+        let master = page.cx.master_beside(tab.caret());
         if tab.mode == Mode::Spacing {
             page.cx.say("Kerning is off in the mode Spacing".to_owned());
-        } else if let (Some(left), Some(right)) = (letter(at.checked_sub(1)), letter(Some(at))) {
+        } else if master.is_none() {
+            page.cx.say(glyphcraft_kit::TWO_MASTERS.to_owned());
+        } else if let Some(master) = master
+            && let (Some(left), Some(right)) = (letter(at.checked_sub(1)), letter(Some(at)))
+        {
             if tab.mode == Mode::Context {
-                context(page, &tab.shown_line(line), at, &master, if wider { by } else { -by });
+                context(page, &tab.shown_line(line), at, master, if wider { by } else { -by });
                 return true;
             }
             let command = if wider { "kerning.increaseLeft" } else { "kerning.decreaseLeft" };
@@ -191,7 +195,7 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
     };
     if tab.mode == Mode::Kerning {
         page.cx.say("Spacing is locked in the mode Kerning".to_owned());
-    } else if let Some(name) = letter(Some(at)) {
+    } else if let (Some(name), Some(master)) = (letter(Some(at)), page.cx.master_at(Place { line, letter: at }).map(str::to_owned)) {
         page.cx.work(move |session, _, _| match session.execute(command, &json!({ "glyphs": [name], "layer": master, "amount": by })) {
             Ok(reply) if reply.get("skipped").and_then(|skipped| skipped.as_array()).is_some_and(|skipped| !skipped.is_empty()) => {
                 Some(format!("{name} keeps its sides: it is locked, or its components set them"))
