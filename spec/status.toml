@@ -24,8 +24,8 @@
 "1.2.9" = { engine = "complete", window = "none", old_window = "complete" }
 "1.2.10" = { engine = "n/a", window = "none", old_window = "complete" }
 "1.2.12" = { engine = "complete", window = "none", old_window = "complete" }
-"1.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: a click, a double click and a drag work; frame, Lasso and ⇧ not tried" }
-"1.3.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: by the fields and by dragging; arrow keys not tried" }
+"1.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: a click, a double click, a drag and the frame work; Lasso and ⇧ not tried" }
+"1.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the keys held while dragging not tried" }
 "1.3.3" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not tried" }
 "1.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A node with an anchor aligns the wrong way" }
 "1.3.5" = { engine = "complete", window = "none", old_window = "partial", missing = "Window: not tried" }
@@ -47,7 +47,7 @@
 "2.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No message when the knife crosses a component" }
 "2.1.5" = { engine = "complete", window = "partial", old_window = "complete", missing = "Window: the row and the arrowheads are built, not tried" }
 "2.1.6" = { engine = "complete", window = "none", old_window = "complete" }
-"2.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Locked paths get transformed too. Window: the box around the selection is drawn; scaling and turning by it not tried" }
+"2.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Locked paths get transformed too. Window: the box around the selection is drawn; scaling by it works, turning by it not tried" }
 "2.2.2" = { engine = "complete", window = "partial", old_window = "complete" }
 "2.2.3" = { engine = "mostly", window = "none", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first" }
 "2.3.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Sidebearings shrink; too-thin parts change partly and the letter is not named" }
@@ -62,8 +62,8 @@
 "2.5.2" = { engine = "partial", window = "none", old_window = "partial", missing = "After Change Weight, Repeat runs an older filter" }
 "2.5.3" = { engine = "mostly", window = "partial", old_window = "mostly" }
 
-"3.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "A guide can't stay in the middle when the width changes. Window: drawn, but not yet added, moved or turned by hand" }
-"3.1.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: drawn in red, but not yet added, moved or turned by hand" }
+"3.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "A guide can't stay in the middle when the width changes. Window: turned by dragging the line; not yet added by hand" }
+"3.1.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: drawn in red and turned by dragging; not yet added by hand" }
 "3.1.3" = { engine = "complete", window = "none", old_window = "complete" }
 "3.1.4" = { engine = "complete", window = "none", old_window = "complete" }
 "3.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: lines and numbers in the open letter; Show Metrics not tried" }
@@ -308,7 +308,7 @@
 "19.2.3" = { window = "partial", missing = "Guides, hints, notes, serifs and the Note tool; context kerning; the numbers under the letter; components and anchors not tried" }
 "19.3.1" = { window = "partial", missing = "Built, not tried: Home and End, and the tension keys, which only a Mac has" }
 "19.3.2" = { window = "partial", missing = "Moving the drawing and jumping by word are built for the Mac, not tried" }
-"19.3.3" = { window = "partial", missing = "Select: click, drag, double click on an outline or a letter; the rest and the Pen not tried" }
+"19.3.3" = { window = "partial", missing = "Tried: Select with nodes, handles, curves, frame, selection box, anchors and guides, each one step of Undo. Not tried: the keys held while dragging, the Pen" }
 "19.3.4" = { window = "partial", missing = "Wheel with Alt and the frame of the Zoom tool are built, not tried; no files dragged in, lines are not moved" }
 
 "20.1.1" = { window = "none" }
