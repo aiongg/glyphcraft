@@ -15,6 +15,7 @@
 //! | [`color_rows`] | the rows of the menu Color Label |
 //! | [`color_paint`] | a color drawing as it looks: fills, gradients and strokes |
 //! | [`color_pick`] | the color picker at a swatch |
+//! | [`code_place`] | opening the feature code at the place of an error |
 //! | [`composite`] | building letters of their parts |
 //! | [`language_list`] | languages and character sets to tick, with a search |
 //! | [`nine`] | the nine points of a box |
@@ -36,6 +37,7 @@ pub mod beside;
 pub mod changed_component;
 pub mod changed_glyphs;
 pub mod choose;
+pub mod code_place;
 pub mod color_paint;
 pub mod color_pick;
 pub mod color_rows;
