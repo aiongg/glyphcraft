@@ -814,7 +814,7 @@ pub fn build_with(
                     Ok(made) => made,
                     // Every format has the same code, so no file of this font is made yet.
                     Err(e @ EngineError::Compile(glyphcraft_compile::CompileError::Features(_))) if files.is_empty() => {
-                        report.skipped.push(skip_failed(job, &e.to_string()));
+                        report.skipped.push(skip_failed(job, &super::export_check::told(whole, job, &e)));
                         code_error.get_or_insert(e);
                         continue 'jobs;
                     }
