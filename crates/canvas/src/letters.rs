@@ -154,7 +154,7 @@ fn kerning(ui: &Ui, page: &Page<'_>, row: &Row, (top, bottom): (f32, f32)) {
         let color = if letter.kern < 0.0 { page.look.side } else { page.look.wider };
         let bar = Rect::from_x_y_ranges(from.min(to)..=from.max(to).max(from.min(to) + 1.0), top..=bottom);
         ui.painter().rect_filled(bar, 0.0, if here { color } else { color.gamma_multiply(0.45) });
-        if here && row.scale > 0.0 {
+        if here && row.scale > 0.0 && page.cx.tab().is_some_and(|tab| tab.text_selection().is_none()) {
             let words = format!("{}", (letter.kern / row.scale).round());
             ui.painter().text(pos2(bar.center().x, bottom + 2.0), Align2::CENTER_TOP, words, FontId::proportional(size::SMALL), page.look.hold);
         }
@@ -190,7 +190,11 @@ fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) {
 
 /// A glyph the font doesn't have: its character, pale, or its name in an empty box.
 fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f32, f32)) {
-    let text = behind::data().map(|data| data.name_to_text(name)).filter(|text| !text.is_empty() && !text.contains(char::is_control));
+    let known = |data: &glyphcraft_kit::engine::model::glyphdata::GlyphData| {
+        let own = data.record(name).and_then(|record| record.unicode).and_then(char::from_u32).map(String::from);
+        own.unwrap_or_else(|| data.name_to_text(name))
+    };
+    let text = behind::data().map(known).filter(|text| !text.is_empty() && !text.contains(char::is_control));
     if text.is_some_and(|text| in_window_font(ui, page, &text, pos2(rect.left(), baseline), (em, rect.width()))) {
         return;
     }

@@ -220,7 +220,13 @@ fn drawing(cx: &Cx<'_>) -> Option<Value> {
     let layer = glyph.layers.iter().find(|layer| layer.id == id)?;
     let number = |value: f64| ((value * 100.0).round() / 100.0).to_string();
     let node = |node: &model::Node| {
-        let kind = if node.kind == model::NodeKind::OffCurve { "h" } else if node.smooth { "s" } else { "" };
+        let kind = if node.kind == model::NodeKind::OffCurve {
+            "h"
+        } else if node.smooth {
+            "s"
+        } else {
+            ""
+        };
         format!("{},{}{kind}", number(node.x), number(node.y))
     };
     let shape = |shape: &model::Shape| match shape {
