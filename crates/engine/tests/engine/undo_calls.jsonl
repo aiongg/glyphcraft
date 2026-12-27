@@ -111,6 +111,7 @@
 {"run":["dialog.open",{"command":"filter.roundCorners","glyphs":["A"]}],"on":"masters"}
 {"run":["dialog.set",{"session":1,"key":"radius","value":30}],"on":"masters","after":[["dialog.open",{"command":"filter.roundCorners","glyphs":["A"]}]]}
 {"run":["dialog.tab",{"session":1,"index":1}],"on":"masters","after":[["dialog.open",{"dialog":"dialog.export"}]]}
+{"run":["dimensions.fillFromDrawings",{}],"after":[["path.addPath",{"glyph":"H","nodes":[{"x":50,"y":0},{"x":150,"y":0},{"x":150,"y":700},{"x":50,"y":700}]}]]}
 {"run":["dimensions.setValue",{"key":"nV","value":90}]}
 {"run":["document.activate",{"index":1}],"after":[["file.new",{}]]}
 {"run":["document.mergeFromFile",{"path":"$TMP/1.glyphs","take":"all"}],"on":"masters","after":[["glyph.newGlyph",{"name":"zz.merge"}],["file.saveAs",{"path":"$TMP/1.glyphs"}],["glyph.removeGlyph",{"glyphs":["zz.merge"]}]]}
