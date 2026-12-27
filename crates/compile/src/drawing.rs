@@ -26,16 +26,12 @@ use glyphcraft_model::{
     Component, Dimension, Family, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, ModelError, Resolved,
     Shape, ShapeAttrs, Target, ufo_instance,
 };
-use glyphcraft_pathops::{Cap, CapAxis, Join, LayerShape, MaskMode, StrokeStyle, composite};
+use glyphcraft_pathops::{Cap, CapAxis, Join, LayerShape, StrokeStyle, composite};
+pub use glyphcraft_spacing::measure::{MASK_MODE_KEY, mask_mode};
 
 /// The native extra key that holds the axis a path's axis-aligned caps are forced to (`x` or
 /// `y`); without it the cap picks the nearer axis.
 pub const CAP_AXIS_KEY: &str = "lineCapAxis";
-
-/// The native extra key that names a mask's mode (`subtract` or `intersect`) whatever the
-/// document's `.glyphs` version. Version 3 has no intersecting mask, so a version 3 document
-/// needs it to keep one; without it the stored `mask` value decides.
-pub const MASK_MODE_KEY: &str = "maskMode";
 
 /// A stroke size or position as a number. A stored expression that is not a plain number cannot
 /// be evaluated yet.
@@ -82,16 +78,6 @@ pub fn stroke_style(attrs: &ShapeAttrs) -> Result<Option<StrokeStyle>, String> {
         cap_axis: cap_axis(attrs),
         fill: attrs.fill,
     }))
-}
-
-/// What a shape with `attrs` does as a mask, if it is one.
-pub fn mask_mode(attrs: &ShapeAttrs, glyphs_version: u32) -> Option<MaskMode> {
-    let mode = attrs.mask.and_then(|code| MaskMode::from_code(code, glyphs_version))?;
-    match attrs.extra.get(Family::Native, MASK_MODE_KEY).and_then(Plist::as_str) {
-        Some("intersect") => Some(MaskMode::Intersect),
-        Some("subtract") => Some(MaskMode::Subtract),
-        _ => Some(mode),
-    }
 }
 
 /// Does any of `shapes` have a stroke or act as a mask? A stroke that cannot be read counts: the
