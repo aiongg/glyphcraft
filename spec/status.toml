@@ -63,7 +63,7 @@
 "1.5.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: a picture shows behind the letter, faded when locked, a PDF too; it is cropped by numbers in Properties and removed from Layers; moving, scaling and cropping it by hand and the mark for a missing file not tried" }
 "1.5.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No speck size setting; photos give very many nodes" }
 "1.5.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several files dragged onto the page go to their letters; several chosen in the file window not tried" }
-"2.1.1" = { engine = "mostly", window = "partial", old_window = "partial" }
+"2.1.1" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Waits for the engine: a letter whose masters no longer match is marked only once the font has an instance or variable setting." }
 "2.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No message that open paths were left alone" }
 "2.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "The mask menu is built, not tried; Remove Overlap refuses a mask that cuts a component; a layer with a stroke is measured without its masks" }
 "2.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No message when the knife crosses a component. Window: a cut through a ring works; the other cuts not tried" }
@@ -83,7 +83,7 @@
 "2.5.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: letters selected with the Text tool not tried" }
 "2.5.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "The menu doesn't name the filter" }
 "2.5.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: a variable font not tried" }
-"3.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A guide can't stay in the middle when the width changes. Window: added by hand, moved, turned, turned by 90°; an arrow key right after Undo did nothing; changing the fields and Show Distances not tried" }
+"3.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for a look at Glyphs: in a font from a Glyphs 3 file, what a letter's own middle guide counts from; there it stays put. Window: added by hand, moved, turned, turned by 90°; an arrow key right after Undo did nothing; changing the fields and Show Distances not tried" }
 "3.1.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: drawn in red and turned by dragging; not yet added by hand" }
 "3.1.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: rules by category, script, case, name or a typed condition; a group of rules not tried by hand" }
 "3.1.4" = { engine = "complete", window = "none", old_window = "complete" }
@@ -101,7 +101,7 @@
 "4.1.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "4.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "A shape can't be hidden" }
 "4.2.1" = { engine = "complete", window = "partial", old_window = "complete", missing = "Window: drawing it is built, not tried; it can't be edited" }
-"4.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: several glyphs and another units per em not tried" }
+"4.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several glyphs and another units per em not tried" }
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: texts are typed, opened again and undone, Esc and a click end the typing; arrow, plus, minus and the handle not tried" }
 "4.3.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "The note field was not tried" }
@@ -122,7 +122,7 @@
 "5.2.8" = { engine = "complete", window = "none", old_window = "complete" }
 "5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "No list of shared shapes; only fixed commands that replace" }
 "5.2.10" = { engine = "partial", window = "mostly", old_window = "none", missing = "No marks To Review and Reviewed (10.2.8). What counts as the change goes back through Undo, not to when the glyph was opened. Axis values and a large font not tried. No command of its own: the window puts it together from several" }
-"5.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: a drawn serif becomes one with Create Component from Selection, the rest not tried. A pasted serif is not turned" }
+"5.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Waits for the engine: a serif that stops fitting when the stem is changed, or is pasted onto a low stem, spoils the outline. Window: a drawn serif becomes one with Create Component from Selection, the rest not tried. A pasted serif is not turned" }
 "5.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Pasting a serif reaches only the open master" }
 "5.3.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No setting for where the end sits along the stem; Window: size, flip and Fit are set in Properties, typing the size was not tried" }
 "5.3.4" = { engine = "partial", window = "none", old_window = "partial", missing = "A brush only stretches; it can't repeat" }
@@ -191,7 +191,7 @@
 "9.2.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Smooth Between Masters not tried" }
 "9.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: changing its number by double-click not tried" }
 "9.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No warning for overlapping ranges. Window: changing the range by double-click not tried" }
-"9.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Window: Copy to This Master leaves width and anchors behind" }
+"9.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Window: Copy to This Master with width and anchors not tried" }
 "9.2.8" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Waits for the engine: the Slanter doesn't correct diagonals" }
 "9.2.9" = { engine = "mostly", window = "none", old_window = "none" }
 "10.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
