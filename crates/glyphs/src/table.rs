@@ -1,6 +1,7 @@
 //! 18.2 The table of the Glyphs view (10.2.5): a row for each glyph, its numbers and names in columns that sort, and
 //! cells that are edited in place. 21.2.20 is the menu of its headings.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -266,11 +267,16 @@ impl Glyphs {
                 continue;
             }
             let Some(line) = line else { continue };
-            let text = line.cells.get(column.id).map_or("", String::as_str);
+            let mut text = Cow::Borrowed(line.cells.get(column.id).map_or("", String::as_str));
+            // The glyph data writes scripts in small letters; the sidebar shows them as names.
+            if column.id == "script" {
+                let mut letters = text.chars();
+                text = Cow::Owned(letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default());
+            }
             let derived = line.derived.iter().any(|id| id == column.id);
             let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
             let color = if derived { look.quiet } else { look.text };
-            words_in(ui, own.shrink2(vec2(gap::XS, 0.0)), text, FontId::proportional(size::WORDS), color, align);
+            words_in(ui, own.shrink2(vec2(gap::XS, 0.0)), &text, FontId::proportional(size::WORDS), color, align);
         }
         if response.double_clicked() && pointer.is_some_and(|at| picture.contains(at)) {
             self.table.edit = None;
