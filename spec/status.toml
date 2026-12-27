@@ -238,11 +238,11 @@
 "13.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several rows cannot be ignored at once" }
 "13.1.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: not tried with ignored problems" }
 "13.1.6" = { engine = "none", window = "none", old_window = "none", missing = "No set of Google Fonts rules; only general check sets" }
-"13.2.1" = { engine = "mostly", window = "none", old_window = "partial", missing = "Features and groups are not compared" }
+"13.2.1" = { engine = "mostly", window = "none", old_window = "partial", missing = "Groups, features, instances and several rows at once: not tried yet" }
 "13.2.2" = { engine = "mostly", window = "none", old_window = "partial", missing = "No comparison of drawings" }
-"13.3.1" = { engine = "mostly", window = "none", old_window = "partial", missing = "Missing characters are not named" }
+"13.3.1" = { engine = "mostly", window = "none", old_window = "partial", missing = "Missing characters are named: not tried yet" }
 "13.3.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Never tried on a phone" }
-"13.3.3" = { engine = "partial", window = "partial", old_window = "partial", missing = "The page links to font files instead of holding the font" }
+"13.3.3" = { engine = "partial", window = "partial", old_window = "partial", missing = "The page holds the font: not tried in a browser yet" }
 
 "14.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "14.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
