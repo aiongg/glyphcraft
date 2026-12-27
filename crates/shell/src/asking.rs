@@ -28,11 +28,11 @@ pub struct Asking {
     shapes: bool,
 }
 
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
+pub(crate) fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+pub(crate) fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
     value.get(key).and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
@@ -125,7 +125,7 @@ impl Asking {
     }
 }
 
-fn paragraph(ui: &mut Ui, words: &str) {
+pub(crate) fn paragraph(ui: &mut Ui, words: &str) {
     ui.label(RichText::new(words).size(size::WORDS).color(Look::of(ui).text));
     ui.add_space(gap::XS);
 }
@@ -146,6 +146,9 @@ impl App {
             self.open_with(command, &params);
         } else {
             let done = self.execute_on(whose.font, command, &params).map(|_| ());
+            if done.is_err() {
+                self.save_failed(whose.font);
+            }
             self.after_save(whose.window, done);
         }
     }
@@ -181,17 +184,37 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let mut asking = app.asking.remove(0);
     let buttons = asking.buttons();
     let footer: Vec<FooterButton> = buttons.iter().map(|(label, role, _)| FooterButton::new(label.clone(), *role)).collect();
+    let given = dialog(ui, asking.title(), footer, |ui| asking.show(ui));
+    match given {
+        Given::Button(at) => {
+            if let Some((_, _, id)) = buttons.get(at) {
+                app.answered(&asking, id);
+            }
+        }
+        Given::Closed => app.save_given_up(),
+        Given::Nothing => app.asking.insert(0, asking),
+    }
+}
+
+/// What a person did with a question in this frame.
+pub(crate) enum Given {
+    Nothing,
+    /// Pressed the button with this place among those given.
+    Button(usize),
+    Closed,
+}
+
+/// Asks something in a dialog of the usual width.
+pub(crate) fn dialog(ui: &mut Ui, title: &str, buttons: Vec<FooterButton>, mut body: impl FnMut(&mut Ui)) -> Given {
     // Without a state of its own the dialog would remember that it was closed, and the next question would not show.
     let mut open = true;
-    let shown = Dialog::new(asking.title()).opened(Bind::bound(&mut open)).buttons(footer).show(ui, |ui, _| {
+    let shown = Dialog::new(title.to_owned()).opened(Bind::bound(&mut open)).buttons(buttons).show(ui, |ui, _| {
         ui.set_width(WIDTH);
-        ScrollArea::vertical().max_height(TALLEST).auto_shrink([false, true]).show(ui, |ui| asking.show(ui));
+        ScrollArea::vertical().max_height(TALLEST).auto_shrink([false, true]).show(ui, &mut body);
     });
-    if let Some((_, _, id)) = shown.picked.and_then(|at| buttons.get(at)) {
-        app.answered(&asking, id);
-    } else if shown.closed.is_some() {
-        app.save_given_up();
-    } else {
-        app.asking.insert(0, asking);
+    match shown.picked {
+        Some(at) => Given::Button(at),
+        None if shown.closed.is_some() => Given::Closed,
+        None => Given::Nothing,
     }
 }
