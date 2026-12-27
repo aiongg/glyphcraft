@@ -256,9 +256,9 @@
 "13.3.3" = { engine = "partial", window = "partial", old_window = "partial", missing = "The page links to font files instead of holding the font" }
 "14.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "New fonts have no figures or punctuation" }
 "14.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
-"14.1.3" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Larger: saving a new UFO or designspace staged in a folder beside it, synced once and renamed (65,000 glyphs take 3.5 minutes now)" }
+"14.1.3" = { engine = "partial", window = "complete", old_window = "mostly", missing = "Larger: saving a new UFO or designspace staged in a folder beside it, synced once and renamed (65,000 glyphs take 3.5 minutes now)" }
 "14.1.4" = { engine = "mostly", window = "complete", old_window = "partial" }
-"14.1.5" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Window: copy of a very large font not tried again" }
+"14.1.5" = { engine = "partial", window = "mostly", old_window = "mostly" }
 "14.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.7" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise" }
 "14.1.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: import tried with one file of metrics; a text file, only the selected letters and the export not tried" }
