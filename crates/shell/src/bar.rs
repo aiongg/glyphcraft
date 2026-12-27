@@ -4,6 +4,7 @@ use craft::ui::contract::BodyCx;
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::cx::letter_foot;
 use glyphcraft_kit::state::View;
+use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Look, Registry, Tool, gap, size};
 
 use crate::app::App;
@@ -38,10 +39,10 @@ fn halves(ui: &mut Ui, rect: Rect, parts: &mut Parts, registry: &Registry, cx: &
     row.set_clip_rect(rect);
     row.spacing_mut().item_spacing.x = 0.0;
     if let Some(letter) = parts.letter_bar(registry) {
-        letter.show(&mut row, cx);
+        timed("bar: the letter", || letter.show(&mut row, cx));
     }
     if let Some(bar) = parts.bar(registry, cx) {
-        bar.show(&mut row, cx);
+        timed("bar: the selection", || bar.show(&mut row, cx));
     }
 }
 

@@ -276,6 +276,16 @@ pub fn on_page(ui: &mut Ui, page: [Page; 2], show: impl FnOnce(&mut Ui)) {
     ui.data_mut(|data| data.remove::<[Page; 2]>(page_id()));
 }
 
+/// Draws a part of the window that stands on a page, such as its foot, without the colors of the page.
+pub(crate) fn off_page(ui: &mut Ui, show: impl FnOnce(&mut Ui)) {
+    let page = ui.data(|data| data.get_temp::<[Page; 2]>(page_id()));
+    ui.data_mut(|data| data.remove::<[Page; 2]>(page_id()));
+    show(ui);
+    if let Some(page) = page {
+        ui.data_mut(|data| data.insert_temp(page_id(), page));
+    }
+}
+
 /// The distances: every gap is one of these.
 pub mod gap {
     pub const XS: f32 = 4.0;

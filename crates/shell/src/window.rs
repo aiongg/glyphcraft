@@ -236,29 +236,33 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let font = app.window.font.is_some();
     let shown = font && !app.window.bare;
     let below = app.window.stand.on.contains(rows::BAR_BELOW);
-    AppShell::new(WindowKey::new(format!("font-{}", app.window.id)))
-        .title_bar(every_pass, |ui, cx, app| timed("title", || title::show(ui, cx, app)))
-        .top(Slot::new("glyphcraft.bar").size(SlotSize::OptionsBar).visible(shown && !below), every_pass, |ui, cx, app| {
-            timed("control bar", || bar::show(ui, cx, app))
-        })
-        .bottom(Slot::new("glyphcraft.bar.below").size(SlotSize::OptionsBar).visible(shown && below), every_pass, |ui, cx, app| {
-            timed("control bar", || bar::show(ui, cx, app))
-        })
-        .start(Slot::new("glyphcraft.tools").size(SlotSize::RailWidth).visible(shown), every_pass, |ui, cx, app| {
-            timed("tools", || tools::show(ui, cx, app))
-        })
-        .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut App| {
-            if app.window.font.is_some() {
-                timed("docks and page", || dock::show(ui, app))
-            } else {
-                start::show(ui, app)
-            }
-            surfaces::show(ui, cx, app);
-            asking::show(ui, app);
-            closing::show(ui, app);
-            services::show(ui, app);
-            workspaces::show(ui, app);
-            glyphcraft_kit::controls::free_keys(ui);
-        })
-        .show(ui, app);
+    timed("the shell with all in it", || {
+        AppShell::new(WindowKey::new(format!("font-{}", app.window.id)))
+            .title_bar(every_pass, |ui, cx, app| timed("title", || title::show(ui, cx, app)))
+            .top(Slot::new("glyphcraft.bar").size(SlotSize::OptionsBar).visible(shown && !below), every_pass, |ui, cx, app| {
+                timed("control bar", || bar::show(ui, cx, app))
+            })
+            .bottom(Slot::new("glyphcraft.bar.below").size(SlotSize::OptionsBar).visible(shown && below), every_pass, |ui, cx, app| {
+                timed("control bar", || bar::show(ui, cx, app))
+            })
+            .start(Slot::new("glyphcraft.tools").size(SlotSize::RailWidth).visible(shown), every_pass, |ui, cx, app| {
+                timed("tools", || tools::show(ui, cx, app))
+            })
+            .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut App| {
+                if app.window.font.is_some() {
+                    timed("docks and page", || dock::show(ui, app))
+                } else {
+                    start::show(ui, app)
+                }
+                timed("windows and dialogs", || {
+                    surfaces::show(ui, cx, app);
+                    asking::show(ui, app);
+                    closing::show(ui, app);
+                    services::show(ui, app);
+                    workspaces::show(ui, app);
+                });
+                glyphcraft_kit::controls::free_keys(ui);
+            })
+            .show(ui, app);
+    });
 }
