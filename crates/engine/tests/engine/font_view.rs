@@ -144,6 +144,32 @@ fn query_glyphs_rules_metrics_keys_invalid_and_has_background_image() {
 }
 
 #[test]
+fn undo_brings_back_a_filter_kept_on_the_computer_and_leaves_newer_ones_alone() {
+    use glyphcraft_engine::cmd::font_view::stored_filters;
+    let mut s = Session::with_document();
+    let has = |s: &Session, name: &str| stored_filters(s).unwrap().iter().any(|f| f.name() == name);
+    run(&mut s, "glyph.newGlyph", json!({"name": "A"}));
+    run(&mut s, "fontView.addListFilter", json!({"name": "Rounds", "glyphs": ["o O"]}));
+    run(&mut s, "fontView.removeFilter", json!({"filter": "Rounds"}));
+    assert!(!has(&s, "Rounds"));
+    let undone = run(&mut s, "edit.undo", json!({}));
+    assert!(has(&s, "Rounds") && s.font().unwrap().glyph("A").is_some(), "{undone}");
+    run(&mut s, "edit.redo", json!({}));
+    assert!(!has(&s, "Rounds"));
+    run(&mut s, "edit.undo", json!({"steps": 2}));
+    assert!(!has(&s, "Rounds") && s.font().unwrap().glyph("A").is_some(), "the filter was added in a step of its own");
+
+    // Another font's window adds one: what is undone here does not take it away.
+    run(&mut s, "edit.redo", json!({}));
+    let first = s.active().unwrap().id;
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "fontView.addListFilter", json!({"name": "Stems", "glyphs": ["n"]}));
+    let undone = run(&mut s, "edit.undo", json!({"document": first}));
+    assert_eq!(undone["filtersStay"], json!(true));
+    assert!(has(&s, "Rounds") && has(&s, "Stems"));
+}
+
+#[test]
 fn filters_under_font_filters_are_kept_in_the_font_as_edits() {
     use glyphcraft_engine::cmd::font_view::font_filters;
     let mut s = Session::with_document();
