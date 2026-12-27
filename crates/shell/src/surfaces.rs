@@ -177,11 +177,12 @@ pub fn pressed(ui: &Ui) -> bool {
 
 /// Undo and Redo of the font, where craft gives a window the keys: after a text field that has a step of its own.
 /// While a change is being shown (`live`) the keys do nothing: Cancel takes it back.
-fn undo(body: &mut BodyCx<'_>, cx: &Cx<'_>, live: bool) {
+fn undo(ui: &Ui, body: &mut BodyCx<'_>, cx: &Cx<'_>, live: bool) {
     let steps = |list: fn(&glyphcraft_kit::engine::DocState) -> bool| cx.doc().is_some_and(list);
     let (back, forth) = (steps(|doc| !doc.history.undo.is_empty()), steps(|doc| !doc.history.redo.is_empty()));
     while let Some(step) = body.take_step(back, forth) {
-        if live {
+        // A plain field has taken its own step back already.
+        if live || apart::plain_field(ui.ctx()) {
             continue;
         }
         cx.row(if step == Step::Undo { "edit.undo" } else { "edit.redo" });
@@ -215,13 +216,14 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             // The scope makes the window one that can take Undo.
             let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
                 apart::hand_over(ui, &mut window.clips);
-                undo(body, &cx, false);
+                undo(ui, body, &cx, false);
                 undo_unfocused(ui, &cx);
                 egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
                     window.parts.show(ui, surface.id, registry, &cx);
                 });
                 apart::keep(ui, &mut window.clips);
+                apart::note_field(ui, &mut window.fields);
             });
         },
     );
@@ -291,7 +293,7 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             window.part_in_front = Some(surface.id);
         }
         apart::hand_over(ui, &mut window.clips);
-        undo(body, &cx, live);
+        undo(ui, body, &cx, live);
         // The window opens as large as what this measures; from then on what stands in it fills the window.
         let measuring = measure::active(ui.ctx());
         // craft gives the body a height without an end; the window shows what lies in the clip.
@@ -312,6 +314,7 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             }
         }
         apart::keep(ui, &mut window.clips);
+        apart::note_field(ui, &mut window.fields);
     });
     if let Some((label, ..)) = shown.picked.and_then(|at| buttons.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
