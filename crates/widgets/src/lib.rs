@@ -17,6 +17,7 @@
 //! | [`composite`] | building letters of their parts |
 //! | [`language_list`] | languages and character sets to tick, with a search |
 //! | [`nine`] | the nine points of a box |
+//! | [`page_tabs`] | the names of the pages at the top of a window |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
 //! | [`changed_glyphs`] | the triangle for glyphs that changed since the features were updated |
@@ -40,6 +41,7 @@ pub mod grip;
 pub mod keyed;
 pub mod language_list;
 pub mod nine;
+pub mod page_tabs;
 pub mod shape_menu;
 pub mod side_list;
 
