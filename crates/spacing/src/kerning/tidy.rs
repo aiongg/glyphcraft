@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::Font;
 
-use super::maintain::{Entry, master_entries, obsolete, used_groups, write_back, remove_obsolete_contexts};
+use super::maintain::{Entry, master_entries, obsolete, remove_obsolete_contexts, used_groups, write_back};
 use super::{Direction, KernIndex, MaintainError, Obsolete, Pair, Position, Side, Step, Table, check_editable, facing};
 
 /// Most combinations of two glyphs looked at in one call.
