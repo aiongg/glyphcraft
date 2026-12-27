@@ -19,7 +19,7 @@ pub use glyphcraft_engine_base::cmd::instances::*;
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_fontinfo::made_names::{FontNames, follow_style_names};
-use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, target, value, warnings as warn};
+use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, editor, target, value, warnings as warn};
 use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Axes, Font, Instance, PerAxis, PropertyValue, StyleClass};
 use serde_json::{Map, json};
@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Instance",
             [],
             None,
-            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the instances that share a style-linked family stay in one: those linked to a renamed instance take its new name, unless another instance keeps the old one, and a renamed bold or italic is linked to the instance it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; a stated name an export would build itself (full, PostScript, name table entries…) becomes the one it builds with the new style name; warnings cover the properties given (style name, the stated names it leaves as they are, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
+            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000 or name, widthClass?: 1–9 or name, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the instances that share a style-linked family stay in one: those linked to a renamed instance take its new name, unless another instance keeps the old one, and a renamed bold or italic is linked to the instance it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; a stated name an export would build itself (full, PostScript, name table entries…) becomes the one it builds with the new style name; warnings cover the properties given (style name, the stated names it leaves as they are, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
             has_doc,
             set
         ),
@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Instance",
             [],
             None,
-            "{styleName?: string, axes?: {tag: number}, weightClass?: 1–1000, widthClass?: 1–9} add an active static instance to the list, behind the last one that differs from it in weight alone and is not heavier, else at the end, named Regular unless a name is given, at the first master's coordinates unless axes are given; the classes are 400 and 5 unless given; warns about an unsafe or long style name and a weight class outside the standard steps → {index, name, warnings: [string]}",
+            "{styleName?: string, axes?: {tag: number}, weightClass?: 1–1000 or name, widthClass?: 1–9 or name} add an active static instance to the list, behind the last one that differs from it in weight alone and is not heavier, else at the end, named Regular unless a name is given, at the first master's coordinates unless axes are given; the classes are 400 and 5 unless given; warns about an unsafe or long style name and a weight class outside the standard steps → {index, name, warnings: [string]}",
             has_doc,
             add
         ),
@@ -121,7 +121,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Weight Class",
             [],
             None,
-            "{instances: [id|name|index], weightClass: 1–1000} set the Weight Class (100 to 900 are the standard steps); the axis coordinates do not change; warns about a value between or beyond the standard steps, which some applications refuse → {instances: [index], warnings: [string]}",
+            "{instances: [id|name|index], weightClass: 1–1000 or name} set the Weight Class (100 to 900 are the standard steps); the axis coordinates do not change; warns about a value between or beyond the standard steps, which some applications refuse → {instances: [index], warnings: [string]}",
             has_doc,
             set_weight_class
         ),
@@ -130,14 +130,29 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Width Class",
             [],
             None,
-            "{instances: [id|name|index], widthClass: 1–9} set the Width Class; the axis coordinates do not change → {instances: [index]}",
+            "{instances: [id|name|index], widthClass: 1–9 or name} set the Width Class; the axis coordinates do not change → {instances: [index]}",
             has_doc,
             set_width_class
+        ),
+        cmd!(
+            query "font.instance.classNames",
+            "List Class Names",
+            [],
+            None,
+            "{} the standard weight and width classes with their names; the commands that take a class take the name as well as the number → {weight: [{value, name}], width: [{value, name}]}",
+            always,
+            class_names
         ),
     ]
 }
 
 // ---------- reading ----------
+
+fn class_names(_: &mut Session, v: &Value) -> Result<Value> {
+    Params::new("font.instance.classNames", v)?;
+    let list = |classes: &[(u16, &str)]| classes.iter().map(|(value, name)| json!({ "value": value, "name": name })).collect::<Vec<_>>();
+    Ok(json!({ "weight": list(&editor::NAMED_WEIGHT_CLASSES), "width": list(&editor::NAMED_WIDTH_CLASSES) }))
+}
 
 fn list(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.instance.list", v)?;
@@ -267,14 +282,21 @@ fn opt_bool(p: &Params, key: &str) -> Result<Option<bool>> {
 }
 
 fn opt_weight_class(p: &Params) -> Result<Option<u16>> {
-    class_param(p, "weightClass", &WEIGHT_CLASS_RANGE)
+    class_param(p, "weightClass", &WEIGHT_CLASS_RANGE, editor::weight_class)
 }
 
 fn opt_width_class(p: &Params) -> Result<Option<u16>> {
-    class_param(p, "widthClass", &WIDTH_CLASS_RANGE)
+    class_param(p, "widthClass", &WIDTH_CLASS_RANGE, editor::width_class)
 }
 
-fn class_param(p: &Params, key: &str, range: &std::ops::RangeInclusive<u16>) -> Result<Option<u16>> {
+/// A class by its number, or by a name `by_name` knows (`Bold`, `semi bold`).
+fn class_param(p: &Params, key: &str, range: &std::ops::RangeInclusive<u16>, by_name: fn(Option<&StyleClass>) -> Option<f64>) -> Result<Option<u16>> {
+    if let Some(Value::String(name)) = p.get(key) {
+        let class = by_name(Some(&StyleClass::Name(name.clone())));
+        let class = class.and_then(|class| range.clone().find(|n| f64::from(*n) == class));
+        let unknown = || p.bad(format!("`{key}`: there is no class `{name}`; give a name of font.instance.classNames or a number"));
+        return class.map(Some).ok_or_else(unknown);
+    }
     let Some(n) = p.opt_int(key, i64::from(*range.start()), i64::from(*range.end()))? else { return Ok(None) };
     u16::try_from(n).map(Some).map_err(|_| p.bad(format!("`{key}` is out of range")))
 }
