@@ -198,7 +198,12 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/outline.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/pane-left.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/pane-right.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/panel-glyphs.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/panel-history.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/panel-layers.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/panel-properties.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/panel-swatches.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/panel-transform.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/panes.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/part.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/part-add.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |

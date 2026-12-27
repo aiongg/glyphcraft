@@ -56,16 +56,16 @@ const PROPERTIES: PanelId = PanelId("20.2");
 
 /// The icon column, from top to bottom, with the icon of each and how tall it opens beside it.
 const ICONS: &[(PanelId, &str, f32)] = &[
-    (TRANSFORM, "transform", FLYOUT),
+    (TRANSFORM, "panel-transform", FLYOUT),
     (CURVES, "curvature", FLYOUT),
     (LINES, "view-lines", LIST),
     (KERNING, "kerning", TALLEST),
     (PREVIEW, "eye", FLYOUT),
-    (COLOR, "swatches", LIST),
+    (COLOR, "panel-swatches", LIST),
     (HISTORY, "panel-history", LIST),
-    (PROPERTIES, "settings", TALLEST),
-    (LAYERS, "weights", LIST),
-    (GLYPHS, "view-grid", TALLEST),
+    (PROPERTIES, "panel-properties", TALLEST),
+    (LAYERS, "panel-layers", LIST),
+    (GLYPHS, "panel-glyphs", TALLEST),
 ];
 /// How many of them stand in the column at the start.
 const IN_COLUMN: usize = 7;
@@ -76,6 +76,8 @@ const LIST: f32 = 480.0;
 const TALLEST: f32 = 4000.0;
 /// The tallest a panel is when it is pulled out.
 const PULLED_OUT: f32 = 560.0;
+/// How tall Properties stands over Layers at the start: what a letter has in it. Layers takes the rest.
+const PROPERTIES_OPEN: f32 = 300.0;
 /// The room of the icon column.
 pub const COLUMN: f32 = 36.0;
 
@@ -104,6 +106,7 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
     // Every panel can become an icon, also those that stand open at the start.
     let group = |panel: &PanelId| {
         let mut group = Group::new(vec![*panel], 0);
+        group.height = (*panel == PROPERTIES && right.contains(&LAYERS)).then_some(PROPERTIES_OPEN);
         group.flyout_height = ICONS.iter().find(|(id, ..)| id == panel).map(|(.., height)| *height);
         group
     };
