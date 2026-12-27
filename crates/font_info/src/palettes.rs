@@ -8,7 +8,7 @@ use glyphcraft_kit::controls::{button, fresh, icon_button, pick, words, words_in
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
-use glyphcraft_widgets::color_pick::{Picker, Rgba, hex, paint_swatch, parse};
+use glyphcraft_widgets::color_pick::{Name, Picker, Rgba, hex, paint_swatch, parse};
 use glyphcraft_widgets::fields::Line;
 
 use crate::sheet::Hand;
@@ -56,6 +56,7 @@ impl Palettes {
         let Some(answer) = self.told.entry(master.clone()).or_default().get(ui, cx, "colorPalette.list", &to(json!({}))) else { return };
         let list = |key: &str| answer.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         let (palettes, told) = (list("palettes"), list("info"));
+        let names: Vec<&str> = list("names").iter().map(|name| name.as_str().unwrap_or_default()).collect();
         for (at, colors) in palettes.iter().take(MOST).enumerate() {
             let info = told.get(at);
             let flag = |key: &str| info.and_then(|info| info.get(key)?.as_bool()) == Some(true);
@@ -81,7 +82,7 @@ impl Palettes {
                     }
                 });
                 let colors: Vec<Rgba> = colors.as_array().into_iter().flatten().filter_map(Value::as_str).map(parse).collect();
-                self.swatches(ui, cx, hand, (&master, at), &colors, &to);
+                self.swatches(ui, cx, hand, (&master, at), (&colors, &names), &to);
             });
         }
         if palettes.is_empty() {
@@ -100,7 +101,7 @@ impl Palettes {
         cx: &Cx<'_>,
         hand: &Hand,
         (master, palette): (&Option<String>, usize),
-        colors: &[Rgba],
+        (colors, names): (&[Rgba], &[&str]),
         to: &dyn Fn(Value) -> Value,
     ) {
         let look = Look::of(ui);
@@ -123,11 +124,14 @@ impl Palettes {
                 if change {
                     self.picking = Some((master.clone(), palette, at));
                 }
-                let response = response.on_hover_text(format!("{at}: {}", hex(color)));
+                let name = names.get(at).copied().unwrap_or_default();
+                let response =
+                    response.on_hover_text(format!("{at}: {}", if name.is_empty() { hex(color) } else { format!("{name}, {}", hex(color)) }));
                 if open {
                     let set = |color: Rgba| ("colorPalette.setColor", to(json!({"palette": palette, "index": at, "color": hex(color)})));
                     let mut stays = true;
-                    self.picker.show(ui, cx, &response, &mut stays, color, &set);
+                    let rename = |name: &str| ("colorPalette.setColor", to(json!({"index": at, "name": name})));
+                    self.picker.show_named(ui, cx, (&response, &mut stays), color, &set, Some(Name { now: name, set: &rename }));
                     if !stays {
                         self.picking = None;
                     }

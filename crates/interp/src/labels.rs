@@ -16,7 +16,7 @@
 //!   An alternate layer without any bound is `[]`.
 //! - Numbers are written in their shortest form, rounded to three decimals: `90`, `90.5`.
 
-use glyphcraft_model::{Axis, Font, Layer};
+use glyphcraft_model::{Axis, AxisRule, Font, Layer};
 
 /// The intermediate-layer label of `layer` (`{400}`, `{400, 100}`); `None` when it is not an
 /// intermediate layer.
@@ -35,6 +35,16 @@ pub fn brace_label(font: &Font, layer: &Layer) -> Option<String> {
         })
         .collect();
     Some(format!("{{{}}}", parts.join(", ")))
+}
+
+/// Whether the ranges `a` and `b` share places while neither lies within the other. A bound they only touch at is none.
+pub fn partly_overlap(a: &[AxisRule], b: &[AxisRule]) -> bool {
+    let ends = |r: &AxisRule| (r.min.unwrap_or(f64::NEG_INFINITY), r.max.unwrap_or(f64::INFINITY));
+    let pairs = || a.iter().map(ends).zip(b.iter().map(ends));
+    let shares = pairs().all(|((lo, hi), (from, to))| lo.max(from) < hi.min(to));
+    let within = pairs().all(|((lo, hi), (from, to))| lo >= from && hi <= to);
+    let around = pairs().all(|((lo, hi), (from, to))| lo <= from && hi >= to);
+    shares && !within && !around
 }
 
 /// The alternate-layer label of `layer` (`[600‹wg]`); `None` when it is not an alternate layer.
