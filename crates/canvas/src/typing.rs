@@ -7,7 +7,7 @@ use glyphcraft_kit::{Caret, Cx, Place, View, clip, json, plain};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_widgets::pair_context::PairContext;
 
-use crate::{Page, behind};
+use crate::{Page, accents, behind};
 
 /// The most characters taken at once: a longer text is pasted by mistake.
 const MOST: usize = 20_000;
@@ -87,6 +87,14 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     }
     if typed.is_empty() {
         return;
+    }
+    if missing.is_empty()
+        && let ([(Typed::Letters(row), _)], Some(tab)) = (typed.as_slice(), page.cx.tab())
+        && let ([accent], Some(master)) = (row.as_slice(), page.cx.master_at(Place { line: caret.line, letter: caret.at }))
+        && let Some(before) = tab.lines().get(caret.line).and_then(|line| line.letters.get(..caret.at))
+        && let Some(words) = accents::unplaced(font, master, before, accent)
+    {
+        page.cx.say(words);
     }
     page.cx.change_tab(move |tab| {
         if pasted {

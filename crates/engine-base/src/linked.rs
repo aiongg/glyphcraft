@@ -152,6 +152,7 @@ pub fn unlinked(font: &Font) -> Cow<'_, Font> {
         for table in [&mut k.ltr, &mut k.rtl, &mut k.vertical] {
             table.0.retain(|e| !masters.contains(e.master.as_str()));
         }
+        k.drop_context_masters(|id| masters.contains(id));
     }
     Cow::Owned(out)
 }
@@ -473,12 +474,13 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
             to.0.push(e);
         }
     }
+    k.add_contexts(&linked.kerning, &src.id, &id);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glyphcraft_model::{Axis, Param};
+    use glyphcraft_model::{Axis, KernContext, Param};
 
     fn font_with(names: &[&str]) -> Font {
         let mut f = Font::new("Host");
@@ -497,6 +499,11 @@ mod tests {
             }
             f
         };
+        let master = host.masters.first().unwrap().id.clone();
+        let context = |text: &str, value: f64| KernContext { context: text.into(), values: vec![(master.clone(), value)] };
+        Arc::make_mut(&mut host.kerning).context = vec![context("A A | A", -10.0)];
+        let mut other = other;
+        Arc::make_mut(&mut other.kerning).context = vec![context("A A | A", -20.0), context("A B | A", -30.0)];
         let before = host.clone();
         let mut warnings = Vec::new();
         link_glyphs(&mut host, &other, "Other.glyphs", &mut warnings);
@@ -509,6 +516,8 @@ mod tests {
         let added = host.masters.get(1).unwrap();
         assert_ne!(added.id, host.masters.first().unwrap().id, "the linked master gets an id of its own");
         assert_eq!(host.glyphs.get("A").unwrap().layers.len(), 2, "A gets the linked master's layer");
+        let contexts: Vec<_> = host.kerning.context.iter().map(|c| (c.context.as_str(), c.value(&master), c.value(&added.id))).collect();
+        assert_eq!(contexts, [("A A | A", Some(-10.0), Some(-20.0)), ("A B | A", None, Some(-30.0))]);
         host.check().unwrap();
         let saved = unlinked(&host);
         assert_eq!(*saved, before, "saving writes the host as it was");

@@ -175,6 +175,59 @@ pub fn nearly(name: &str) -> Option<&'static ParamSpec> {
     PARAMS.iter().find(|p| std::iter::once(p.name).chain(p.aliases.iter().copied()).any(|s| plain(s) == given))
 }
 
+/// Longest name [`misspelled`] compares, in characters.
+const MAX_COMPARED: usize = 64;
+
+/// The entry that `name`, which names none, was probably meant to be: [`nearly`], or else the entry
+/// one slip of the keyboard away (a letter too many, missing, wrong or swapped with the next), or
+/// two in a name of ten letters or more. A name that only lacks or adds a plural `s` is no slip:
+/// `familyName` and `familyNames` are both in use.
+pub fn misspelled(name: &str) -> Option<&'static ParamSpec> {
+    let given: Vec<char> = name.trim().chars().take(MAX_COMPARED + 1).collect();
+    if lookup(name).is_some() || given.len() > MAX_COMPARED {
+        return None;
+    }
+    let slips = if given.len() < 10 { 1 } else { 2 };
+    nearly(name).or_else(|| {
+        PARAMS
+            .iter()
+            .flat_map(|p| std::iter::once(p.name).chain(p.aliases.iter().copied()).map(move |s| (p, s)))
+            .filter(|(_, s)| given.len() >= 5 && s.strip_suffix('s') != Some(name) && name.strip_suffix('s') != Some(s))
+            .filter_map(|(p, s)| {
+                let known: Vec<char> = s.chars().collect();
+                (known.len().abs_diff(given.len()) <= slips).then(|| (slips_between(&given, &known), p))
+            })
+            .filter(|(n, _)| *n <= slips)
+            .min_by_key(|(n, _)| *n)
+            .map(|(_, p)| p)
+    })
+}
+
+/// How many letters have to be added, removed, changed or swapped with their neighbour to make `a`
+/// into `b`.
+fn slips_between(a: &[char], b: &[char]) -> usize {
+    let at = |row: &[usize], j: usize| row.get(j).copied().unwrap_or(usize::MAX - 1);
+    let mut before: Vec<usize> = Vec::new();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    let mut last = None;
+    for (i, x) in a.iter().enumerate() {
+        let mut next = vec![i + 1];
+        for (j, y) in b.iter().enumerate() {
+            let mut n = (at(&row, j) + usize::from(x != y)).min(at(&row, j + 1) + 1).min(at(&next, j) + 1);
+            if let Some(k) = j.checked_sub(1)
+                && last == Some(y)
+                && b.get(k) == Some(x)
+            {
+                n = n.min(at(&before, k) + 1);
+            }
+            next.push(n);
+        }
+        last = Some(x);
+        before = std::mem::replace(&mut row, next);
+    }
+    at(&row, b.len())
+}
+
 /// The canonical spelling of `name` (itself, or the name its alias stands for).
 pub fn canonical(name: &str) -> Option<&'static str> {
     lookup(name).map(|p| p.name)
@@ -267,5 +320,17 @@ mod tests {
         assert!(search("glyph", Some(Scope::Master)).iter().all(|p| p.scopes.allows(Scope::Master)));
         assert!(search("", Some(Scope::Instance)).len() < all().len());
         assert_eq!(search("", None).len(), all().len());
+    }
+
+    #[test]
+    fn a_misspelled_name_finds_the_entry_it_was_meant_to_be_and_others_find_none() {
+        let meant = |name: &str| misspelled(name).map(|p| p.name);
+        for (given, name) in [("Autohnit", "Autohint"), ("Grid Spacng", "Grid Spacing"), ("Remvoe Glyhps", "Remove Glyphs"), ("filename", "fileName")]
+        {
+            assert_eq!(meant(given), Some(name), "{given}");
+        }
+        for given in ["Autohint", "familyName", "Fi", "My Own Setting", "", "Filt"] {
+            assert_eq!(meant(given), None, "{given}");
+        }
     }
 }

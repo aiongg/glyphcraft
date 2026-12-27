@@ -737,7 +737,7 @@
 "font.optimize" = "Re-encodes a compiled font file to make it smaller or faster to read, or reports what that would save."
 "colorPalette.addColor" = "Adds a color to the end of every color palette, making a first palette if there is none."
 "colorPalette.removeColor" = "Removes a color from every palette. A color that a layer still uses cannot be removed."
-"colorPalette.setColor" = "Changes one color in one palette."
+"colorPalette.setColor" = "Changes one color in one palette, or the name the color has in every palette."
 "colorPalette.addPalette" = "Adds a new palette that starts as a copy of an existing one."
 "colorPalette.removePalette" = "Deletes one color palette. The last palette cannot be removed."
 "colorPalette.setPalette" = "Names a color palette and says whether it is for light or dark backgrounds."
