@@ -64,24 +64,8 @@ impl<'a> Shown<'a> {
     }
 }
 
-/// The glyphs of each group, on the first side and on the second.
-struct Members<'a> {
-    first: HashMap<&'a str, Vec<&'a str>>,
-    second: HashMap<&'a str, Vec<&'a str>>,
-}
-
-impl<'a> Members<'a> {
-    fn of(groups: &'a Groups) -> Self {
-        let turned = |map: &'a HashMap<String, String>| {
-            let mut out: HashMap<&str, Vec<&str>> = HashMap::new();
-            for (glyph, group) in map {
-                out.entry(group).or_default().push(glyph);
-            }
-            out
-        };
-        Self { first: turned(&groups.first), second: turned(&groups.second) }
-    }
-}
+/// First sides' group → its glyphs.
+type Members<'a> = HashMap<&'a str, Vec<&'a str>>;
 
 /// The contexts of `font` in an instance of the masters `sources` with their weights, stored for `target` as `stored`
 /// writes a value. `masters` are those with a weight. A context in a form the app does not read, or past the ones it
@@ -114,7 +98,10 @@ pub(super) fn interpolated(
         }
     }
     let groups = side_groups(font, None, PairDirection::LeftToRight);
-    let members = Members::of(&groups);
+    let mut members: Members = HashMap::new();
+    for (glyph, group) in &groups.first {
+        members.entry(group).or_default().push(glyph);
+    }
 
     let made = |text: String, value: f64| KernContext { context: text, values: vec![(target.to_string(), stored(value))] };
     let mut values: HashMap<&str, Option<f64>> = HashMap::new();
@@ -233,7 +220,7 @@ impl<'a> Special<'a> {
         for other in fitting {
             look(&other.first, &other.second);
         }
-        let mut firsts: Vec<&str> = members.first.get(r.first.as_str()).cloned().unwrap_or_default();
+        let mut firsts: Vec<&str> = members.get(r.first.as_str()).cloned().unwrap_or_default();
         firsts.extend(groups.first.get(&r.first).map(String::as_str));
         firsts.push(&r.first);
         for master in lacking {
