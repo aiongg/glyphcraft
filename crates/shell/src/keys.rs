@@ -47,13 +47,33 @@ fn at_start(row: &MenuRow) -> Option<String> {
     }
 }
 
+/// The key a row has now: the person's own, or the one at the start.
+fn key_of(own: &HashMap<&str, Option<Chord>>, row: &MenuRow) -> Option<Chord> {
+    match own.get(row.id) {
+        Some(chord) => *chord,
+        None => at_start(row).and_then(|key| Chord::parse(&key).ok()),
+    }
+}
+
+/// The keys the person gave to rows.
+fn own_of(custom: &Custom) -> HashMap<&str, Option<Chord>> {
+    custom.iter().filter(|(id, _)| list::rows().contains_key(id) && !OF_FIELDS.contains(id)).collect()
+}
+
+/// Where the key of a row of the list works, as the engine names it.
+fn when(at: Option<&str>) -> Option<&'static str> {
+    match at? {
+        "letter" => Some("editView"),
+        "line" => Some("textMode"),
+        "glyphs" => Some("fontView"),
+        _ => None,
+    }
+}
+
 /// What each row runs while Option is held: its id, its row, and the key of the row with Option. No key when the row has
 /// none or one with Option already, or when that is the key of another row. `own` are the keys the person gave to rows.
 fn held_keys(own: &HashMap<&str, Option<Chord>>) -> Vec<(String, &'static str, Option<String>)> {
-    let of = |row: &MenuRow| match own.get(row.id) {
-        Some(chord) => *chord,
-        None => at_start(row).and_then(|key| Chord::parse(&key).ok()),
-    };
+    let of = |row: &MenuRow| key_of(own, row);
     let rows = list::rows();
     let taken: HashSet<String> = rows.values().filter(|row| is_command(row)).filter_map(|row| of(row)).map(|chord| chord.pressed().text()).collect();
     let with_option = |row: &'static str| {
@@ -153,7 +173,7 @@ pub fn all() -> Vec<WindowCommand> {
                     menu: true,
                     shortcut: at_start(row),
                     fixed: OF_FIELDS.contains(&row.id),
-                    when: None,
+                    when: when(row.at),
                 });
             }
         }
@@ -175,11 +195,11 @@ pub fn all() -> Vec<WindowCommand> {
     }
     for row in ["19.3.1", "19.3.2"].iter().filter_map(|id| list::entry(id)).flat_map(|entry| &entry.rows) {
         let (Some(label), Some(key)) = (&row.label, &row.key) else { continue };
-        let (section, when) = match row.at.as_deref() {
-            Some("letter") => ("In the Letter", "editView"),
-            Some("line") => ("In a Line", "textMode"),
-            Some("glyphs") => ("In Glyphs", "fontView"),
-            _ => continue,
+        let Some(when) = when(row.at.as_deref()) else { continue };
+        let section = match when {
+            "editView" => "In the Letter",
+            "textMode" => "In a Line",
+            _ => "In Glyphs",
         };
         // A key alone can't be given to a row, so it is in nobody's way.
         for key in each(key, row.note.as_deref().unwrap_or("")).iter().filter(|key| key.starts_with(['⌃', '⌥', '⇧', '⌘'])) {
@@ -234,6 +254,19 @@ fn without_screen_modes() -> Overrides {
 }
 
 impl App {
+    /// The row a pressed key runs, when craft found the row `id` for it. A row whose key works only in one place leaves it
+    /// elsewhere to the row that has the same key there; without one the key does nothing.
+    pub(crate) fn row_of_key<'r>(&self, id: &'r str) -> Option<&'r str> {
+        let in_tab = self.window.stand.front != glyphcraft_state::Front::Glyphs;
+        let here = |row: &MenuRow| row.at.is_none_or(|at| (at != "glyphs") == in_tab);
+        let Some(row) = list::rows().get(id).filter(|row| !here(row)) else { return Some(id) };
+        let custom = Custom::of(self.session.settings());
+        let own = own_of(&custom);
+        let key = key_of(&own, row)?.pressed();
+        let same = |other: &&&MenuRow| other.at.is_some() && here(other) && key_of(&own, other).is_some_and(|chord| chord.pressed() == key);
+        list::rows().values().find(same).map(|row| row.id)
+    }
+
     /// Takes over the keys the person changed in Settings since the last frame.
     pub(crate) fn take_keys(&mut self) {
         let settings = self.session.settings();
@@ -243,7 +276,7 @@ impl App {
         }
         let mut overrides = without_screen_modes();
         let custom = Custom::of(settings);
-        let own = custom.iter().filter(|(id, _)| list::rows().contains_key(id) && !OF_FIELDS.contains(id)).collect::<HashMap<_, _>>();
+        let own = own_of(&custom);
         for (id, chord) in &own {
             overrides.insert(*id, chord.map(|chord| chord.text()).into_iter().collect());
         }
