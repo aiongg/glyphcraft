@@ -33,6 +33,8 @@ pub struct AddInstances {
     between: Asked,
     /// The places at which that stem grows by the same number of units, from the lightest master to the boldest.
     evenly: Option<Vec<f64>>,
+    /// Every place has an instance already.
+    none: bool,
 }
 
 /// A step on an axis.
@@ -77,6 +79,7 @@ impl Part for AddInstances {
         self.even_stems(ui, cx, font);
         ui.add_space(gap::S);
         let (new, there) = self.new_ones(font);
+        self.none = new.is_empty();
         let look = Look::of(ui);
         let say = |ui: &mut Ui, text: &str, colour| {
             let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
@@ -99,7 +102,7 @@ impl Part for AddInstances {
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
-        button != "Add" || !self.even || self.evenly.is_some()
+        button != "Add" || !self.none && (!self.even || self.evenly.is_some())
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {

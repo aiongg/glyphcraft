@@ -29,8 +29,8 @@
 //! - Not drawn: text (usvg reads files without text) and embedded images the import leaves out;
 //!   [`drawing`] warns of both. [`shapes`] draws a filtered element
 //!   unfiltered.
-//!   Even-odd fills and clip rules are filled with the non-zero rule, which differs only for
-//!   overlapping contours. A radial gradient under a non-uniform transform keeps circles, with
+//!   The holes of an even-odd fill run the other way round, so that the non-zero rule leaves them
+//!   out as well ([`holes_turned`]); what differs then are contours that cross. A radial gradient under a non-uniform transform keeps circles, with
 //!   radii scaled by the transform's mean scale.
 //! - At most [`MAX_SVG_SHAPES`] items of at most [`MAX_SVG_SEGMENTS`] segments together, and
 //!   [`MAX_PATTERN_TILES`] pattern tiles; walking stops at [`crate::MAX_SVG_DEPTH`] groups.
@@ -38,7 +38,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
+use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, Shape as _};
 use glyphcraft_model::Extend;
 use usvg::tiny_skia_path::{self, PathSegment};
 
@@ -254,6 +254,35 @@ fn limit(what: &'static str, limit: usize) -> ColorError {
     ColorError::LimitExceeded { what, limit }
 }
 
+/// Most contours and path elements of an even-odd fill whose holes are looked for: each contour is compared with all others.
+const MAX_NESTED: (usize, usize) = (500, 20_000);
+
+/// `outline`, an even-odd fill, with the contours that lie inside an odd number of others clockwise and the rest
+/// counter-clockwise. One beyond [`MAX_NESTED`] stays as it is.
+fn holes_turned(outline: BezPath) -> BezPath {
+    let mut contours: Vec<BezPath> = Vec::new();
+    for el in outline.elements() {
+        match contours.last_mut().filter(|_| !matches!(el, PathEl::MoveTo(_))) {
+            Some(contour) => contour.push(*el),
+            None => contours.push(BezPath::from_vec(vec![*el])),
+        }
+    }
+    if contours.len() < 2 || contours.len() > MAX_NESTED.0 || outline.elements().len() > MAX_NESTED.1 {
+        return outline;
+    }
+    let measured: Vec<(Option<Point>, f64)> = contours.iter().map(|c| (c.elements().first().and_then(|el| el.end_point()), c.area())).collect();
+    let mut out = BezPath::new();
+    for (at, (contour, (start, area))) in contours.iter().zip(&measured).enumerate() {
+        let around =
+            contours.iter().zip(&measured).enumerate().filter(|(other, (curve, (_, size)))| {
+                *other != at && size.abs() > area.abs() && start.is_some_and(|start| curve.winding(start) != 0)
+            });
+        let hole = around.count() % 2 == 1;
+        if (*area > 0.0) == hole { out.extend(contour.reverse_subpaths()) } else { out.extend(contour.iter()) }
+    }
+    out
+}
+
 /// An outline filled opaque, for a clip.
 fn solid(outline: BezPath) -> SvgItem {
     SvgItem::Shape(SvgShape { outline, paint: Paint::Solid(ColorRef::Rgba([0.0, 0.0, 0.0, 1.0])) })
@@ -435,7 +464,11 @@ impl Walker {
     fn path(&mut self, path: &usvg::Path, ctm: Affine, cx: Context, out: &mut Vec<SvgItem>) -> Result<(), ColorError> {
         let place = flip() * ctm;
         let fill = match path.fill() {
-            Some(f) => Some((f.paint(), f64::from(f.opacity().get()), self.outline(path.data(), place)?)),
+            Some(f) => {
+                let outline = self.outline(path.data(), place)?;
+                let outline = if f.rule() == usvg::FillRule::EvenOdd { holes_turned(outline) } else { outline };
+                Some((f.paint(), f64::from(f.opacity().get()), outline))
+            }
             None => None,
         };
         let stroked = path.stroke().filter(|_| !cx.clip).and_then(|s| Some((s, path.data().stroke(&s.to_tiny_skia(), 1.0)?)));
