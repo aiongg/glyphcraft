@@ -7,13 +7,13 @@
 //! every glyph. A stored filter opens as one Custom rule holding its text. Rules that do not compile set nothing; the
 //! Predicate line says so.
 
-use crate::Session;
 use glyphcraft_glyphquery::RuleTree;
 use serde_json::{Map, Value, json};
 
 use super::common;
 use super::fields::{Custom, Field};
 use super::spec::{DialogSpec, Fields, Shaped};
+use glyphcraft_engine_base::Session;
 
 /// The dialog's id, which `dialog.open` and Info for Selection open.
 pub const DIALOG: &str = "dialog.guideScope";

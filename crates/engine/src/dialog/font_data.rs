@@ -17,12 +17,12 @@
 //!   user settings, so Cancel leaves it as it was. The scripts offered are those of the languages the person
 //!   sees, their own included, and the default ones.
 
-use crate::Session;
-use crate::cmd::math_base::{AssemblyPart, BaseAxis, GlyphMath, baselines, glyph_math, math_constants};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Field, Kind};
 use super::spec::{DialogSpec, Fields, Shaped};
+use crate::cmd::math_base::{AssemblyPart, BaseAxis, GlyphMath, baselines, glyph_math, math_constants};
+use glyphcraft_engine_base::Session;
 
 pub const SPECS: &[DialogSpec] = &[
     DialogSpec::new(

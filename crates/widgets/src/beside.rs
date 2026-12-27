@@ -59,7 +59,7 @@ impl<T: Send + 'static> Beside<T> {
                     let ctx = ctx.clone();
                     let begun = std::thread::Builder::new().name("beside the window".to_owned()).spawn(move || {
                         // The window may be closed by now.
-                        let _ = send.send(work(&mut away.session()));
+                        let _ = send.send(work(&mut Session::from(away.session())));
                         ctx.request_repaint_of(window);
                     });
                     begun.map(|_| ()).map_err(|e| e.to_string())

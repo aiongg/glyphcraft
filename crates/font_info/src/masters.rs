@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, icon_button, pick, words};
@@ -14,6 +15,7 @@ use glyphcraft_widgets::form::{LABEL, row, section_plus, warn};
 use glyphcraft_widgets::side_list::{self, Did, Item};
 use glyphcraft_widgets::{Answer, Asked};
 
+use crate::other_glyphs::{self, Offer};
 use crate::sheet::{Hand, Row, Sheet, as_number, side_by_side, warnings};
 
 /// The lines a letter stands on, by the name the font has for them, in the order the menu offers them.
@@ -52,7 +54,9 @@ pub const FIELD: f32 = 76.0;
 /// The choice a command made, for the next frame: the masters it added.
 type Next = Rc<RefCell<Option<Vec<String>>>>;
 
-type Others = Rc<RefCell<Vec<(Choice, Value)>>>;
+/// A master of another open font: how the search shows it, and the question about the glyphs only that font has.
+type Other = (Choice, Offer);
+type Others = Rc<RefCell<Vec<Other>>>;
 
 pub struct Masters {
     sheet: Sheet,
@@ -62,7 +66,9 @@ pub struct Masters {
     instances: Finder,
     /// The masters of the other open fonts, asked for and then on show, each with what the command calls it.
     others: Others,
-    other_masters: Vec<(Choice, Value)>,
+    other_masters: Vec<Other>,
+    /// The masters there were when the glyphs of another font were asked about: a new one is chosen.
+    before: Option<Vec<String>>,
     other: Finder,
     stems: Finder,
     proposed: Asked,
@@ -79,6 +85,7 @@ impl Masters {
             instances: Finder::default(),
             others: Others::default(),
             other_masters: Vec::new(),
+            before: None,
             other: Finder::default(),
             stems: Finder::default(),
             proposed: Asked::default(),
@@ -91,6 +98,12 @@ impl Masters {
         if let Some(added) = self.next.borrow_mut().take() {
             self.chosen = added;
             self.sheet.focus("name");
+        }
+        if let Some(before) = &self.before {
+            let new: Vec<String> = font.masters.iter().map(|master| master.id.clone()).filter(|id| !before.contains(id)).collect();
+            if !new.is_empty() {
+                (self.chosen, self.before) = (new, None);
+            }
         }
         self.chosen.retain(|id| font.master(id).is_ok());
         if self.chosen.is_empty() {
@@ -173,9 +186,14 @@ impl Masters {
         if self.other.is_open() {
             let choices: Vec<Choice> = self.other_masters.iter().map(|(choice, _)| choice.clone()).collect();
             if let Some(key) = self.other.show(ui, "Add Other Font", &choices)
-                && let Some((_, source)) = self.other_masters.iter().find(|(choice, _)| choice.key == key)
+                && let Some((_, offer)) = self.other_masters.iter().find(|(choice, _)| choice.key == key)
             {
-                add = Some(("font.master.addFromOtherFont", json!({"sources": [source]})));
+                if offer.glyphs.is_empty() {
+                    add = Some(("font.master.addFromOtherFont", json!({"sources": [offer.source]})));
+                } else {
+                    self.before = Some(font.masters.iter().map(|master| master.id.clone()).collect());
+                    other_glyphs::ask(ui, cx, offer.clone());
+                }
             }
         }
         if let Some((command, params)) = add {
@@ -543,14 +561,17 @@ fn other_masters(cx: &Cx<'_>, hand: &Hand, others: &Others) {
         let mut found = Vec::new();
         for (at, doc) in session.documents().iter().enumerate().filter(|(_, doc)| Some(doc.id) != own) {
             let title = doc.shown_name();
+            let own = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
+            let glyphs = doc.font.glyphs.iter().filter(|glyph| own.glyph(&glyph.name).is_none()).map(|glyph| glyph.name.clone());
+            let glyphs = Arc::new(glyphs.collect::<Vec<_>>());
             for master in doc.font.masters.iter() {
                 let choice = Choice {
                     key: format!("{at} {}", master.id),
                     name: format!("{title}  {}", doc.font.master_name(master)),
                     also: String::new(),
-                    what: "It comes with its name, numbers, drawings, heights and kerning. Glyphs this font doesn’t have stay behind.".to_owned(),
+                    what: "It comes with its name, numbers, drawings, heights and kerning. If that font has more glyphs, you can choose which of them come along.".to_owned(),
                 };
-                found.push((choice, json!({"font": at, "master": master.id})));
+                found.push((choice, Offer { source: json!({"font": at, "master": master.id}), glyphs: Arc::clone(&glyphs) }));
             }
         }
         if found.is_empty() {

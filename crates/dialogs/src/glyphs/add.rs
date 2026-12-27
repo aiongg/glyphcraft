@@ -17,7 +17,7 @@ use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
 use glyphcraft_widgets::fields::{self, Cursor};
 use glyphcraft_widgets::form;
 
-use super::{add_glyphs, names};
+use super::{add_glyphs, names, picture};
 
 const COMMAND: &str = "glyph.addGlyphs";
 /// The height of one glyph of the list.
@@ -66,7 +66,7 @@ impl Preview {
             return Preview::default();
         }
         let worked = session.detached().and_then(|copy| {
-            let mut copy = copy.session();
+            let mut copy = Session::from(copy.session());
             let answer = copy.execute(COMMAND, &json!({ "text": text }))?;
             Ok((copy, answer))
         });
@@ -161,7 +161,7 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
 impl Part for Add {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let look = Look::of(ui);
-        fields::typed(ui, "Name field", &mut self.text, "find glyph", &self.cursor, ui.available_width());
+        fields::finding(ui, "Name field", &mut self.text, "Find glyph", &self.cursor, ui.available_width());
         self.look(ui, cx);
         let preview = self.preview.borrow();
         if let Some(problem) = &preview.problem {
@@ -182,20 +182,13 @@ impl Part for Add {
             count.push_str(&format!(", {} in the font", preview.there.len()));
         }
         ui.label(egui::RichText::new(count).size(size::SMALL).color(look.quiet));
-        let drawn = preview.copy.as_ref().and_then(Session::active).zip(cx.master());
+        let drawn = preview.copy.as_ref().and_then(|copy| copy.active()).zip(cx.master());
         ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, preview.rows.len(), |ui, shown| {
             for row in preview.rows.get(shown).unwrap_or_default() {
                 let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
-                let (picture, rest) = rect.split_left_right_at_x(rect.left() + ROW);
+                let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
                 if let Some((doc, master)) = drawn {
-                    let empty = preview.letters.outline(doc, &row.name, master).is_none_or(|path| path.elements().is_empty());
-                    match row.character.filter(|_| empty) {
-                        Some(character) => {
-                            let font = FontId::proportional(ROW * 0.6);
-                            ui.painter().text(picture.center(), Align2::CENTER_CENTER, character, font, look.line);
-                        }
-                        None => preview.letters.paint_in(ui.painter(), doc, &row.name, master, picture, look.ink),
-                    }
+                    picture(ui, place, &preview.letters, doc, &row.name, master, row.character);
                 }
                 let (name, rest) = rest.split_left_right_at_x(rest.left() + (rest.width() * 0.34).max(90.0));
                 // A sentence about a name without a code takes the column of the code too.
@@ -205,7 +198,7 @@ impl Part for Add {
                 words_in(ui, code, &row.code, small.clone(), look.quiet, Align2::LEFT_CENTER);
                 let color = if row.wrong { look.warn } else { look.quiet };
                 words_in(ui, note, &row.note, small, color, Align2::LEFT_CENTER);
-                if !row.note.is_empty() {
+                if row.wrong {
                     response.on_hover_text(&row.note);
                 }
             }

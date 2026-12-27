@@ -6,7 +6,7 @@ The control channel and MCP offer the same surface to a process on the other end
 
 ## The session
 
-`Session` (`crates/engine/src/lib.rs`) holds the open documents (`DocState`: `id`, `font: Arc<Font>`, `history`,
+`Session` (`crates/engine-base/src/lib.rs`) holds the open documents (`DocState`: `id`, `font: Arc<Font>`, `history`,
 `path`, `title`, `revision`, `saved`), the open projects, the user settings, the extension state (plug-in
 modules, macros), the event log and the running interaction.
 
@@ -22,7 +22,7 @@ modules, macros), the event log and the running interaction.
 | `inspect() -> Value` | the open documents: index, id, active, title, path, modified, revision, family name, glyph count, masters, the newest 100 undo and redo labels with their full counts, whether undo and redo are possible, view-only, format and collection face; also the running interaction, the open dialog and the open projects. `document.inspect` on the wire |
 | `note_in_document(id, name, &value) -> Result<bool>` | what `font.record.note` does, for a host that keeps notes of its own until a save: into any open document, also while an interaction runs (its snapshot has the note too), and left out of the journal and of a macro being recorded |
 | `documents()`, `active()`, `doc()`, `font()` | direct read access to the documents and the active font |
-| `settings()`, `settings_mut()` | the user settings (`crates/engine/src/settings.rs`); changing one through `settings.set` is a command |
+| `settings()`, `settings_mut()` | the user settings (`crates/engine-core/src/settings.rs`); changing one through `settings.set` is a command |
 | `set_window_commands(list)` | hands over the host's own commands (view and window state) and fixed keys, once at start; without it the shortcut commands and `commands.search` use the table of `window_commands` |
 | `set_host_steps(runs)` | for a host that keeps state of its own in place of the engine's: `runs(id, params)` says whether it runs a command itself. A batch, macro or script with such a step is refused, before it starts where the step can be seen by then, else at that step, and undone. Without it every step runs in the engine. A command that works on the tab that shows, because its parameters name none (`CommandSpec::showing_tab`), is refused by itself too, unless the host lends it the tab |
 | `lend_tab(id, text, view)`, `take_back_tab(id)` | around one command, for such a host: hands over the tab that shows, with its text and how it draws (`edit_tabs::EditTab::of_window`: master, picked layers, previews), and gives the text back as the command left it |
@@ -107,7 +107,7 @@ the revision their font had; `edit.history` lists the steps with what each chang
 ### Files beside the font
 
 Images, SVG files and included feature files can change on disk while the revision stays. A view that keeps something made
-from them keys it on one more number (`crates/engine/src/kept_files.rs`):
+from them keys it on one more number (`crates/engine-base/src/kept_files.rs`):
 
 - `files_seen().number()` for the image and SVG files. `files_seen()` is also the store to read them through.
 - `includes_seen(doc).key` for the files the feature code includes.
@@ -125,7 +125,7 @@ thread.
 `extra`, and the glyph table, which holds each glyph as an `Arc<Glyph>`. An edit copies only what it changes, so
 `Arc::ptr_eq` on a field tells a view whether that part changed since it last looked, and the same test per glyph
 finds the changed glyphs. The plain fields (`family_name`, `units_per_em`, the version, `note`, `source`) compare
-by value. The interpolation cache does this (`crates/engine/src/interp_cache.rs`, `changed_glyphs`).
+by value. The interpolation cache does this (`crates/engine-base/src/interp_cache.rs`, `changed_glyphs`).
 
 Axes in a new order change `axes` alone: masters, styles and glyphs name their axes and stay as they are. A view that lists values
 in the order of the axes looks at `axes` too.
@@ -148,7 +148,7 @@ whole selection. The ids of nodes count within a layer, so compare them only in 
 
 ### Events
 
-The session keeps the last 1,000 events in a ring (`crates/engine/src/events.rs`). Each has a sequence number
+The session keeps the last 1,000 events in a ring (`crates/engine-base/src/events.rs`). Each has a sequence number
 `seq`, counted from 1 and never reused, and a `kind`:
 
 - `command`: a command ran (`command`, `label`, `ok`, `revision`, `error?`, `document`, and what it changed).

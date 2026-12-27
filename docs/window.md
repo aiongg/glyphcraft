@@ -50,6 +50,15 @@ A part reads the font and the window and changes neither. It asks, and the shell
 State belongs to the tab (`state::Tab`), the window (`state::Stand`) or the part, never to a global. What the font knows is an
 engine command or query, not code in the window.
 
+The session comes in two types. `Session` is what the app holds; `BaseSession`, inside it, is what the engine works with:
+
+- The closure of `session.one_step(…)` gets the `BaseSession`. A helper that is called there takes `&mut BaseSession`; it can be
+  called with a `Session` too.
+- `session.detached()?.session()` gives a `BaseSession`. To keep the copy or pass it on as a `Session`: `Session::from(copy.session())`.
+- Make a new one with `Session::new()` or `Session::with_document()`: that installs the commands. `BaseSession::new()` does not.
+
+Both are in `glyphcraft_kit::engine`.
+
 Each font has a window of its own, and *Window › New Window* shows the same font once more. `cx` is always about the font of the
 window that is drawn, and a command a part asks for goes to that font. The windows of a font share its tabs (`Desk`), not the
 place and zoom in them nor what else belongs to the window (`Stand`).
@@ -82,6 +91,7 @@ itself. Rows about tabs, workspaces and files are in `crates/shell/src/rows.rs`.
 
 The same as a panel, with a number of area 22 or 23. A window with pages registers its own content for the whole window. The
 buttons of a dialog come from the list; `Part::press` gets the label of the one pressed and returns `false` to stay open.
+`Part::ready` says whether a button can be pressed; one that can't is gray, and Return does nothing.
 
 ## A tool
 

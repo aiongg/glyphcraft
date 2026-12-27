@@ -1,0 +1,30 @@
+[package]
+name = "glyphcraft-engine-layers"
+description = "GlyphCraft engine: commands on layers, guides, images and measurements (L5)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-engine-base.workspace = true
+glyphcraft-color.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-glyphquery.workspace = true
+glyphcraft-hinting.workspace = true
+glyphcraft-imagery.workspace = true
+glyphcraft-interp.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-pathops.workspace = true
+glyphcraft-spacing.workspace = true
+glyphcraft-tools.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+glyphcraft-engine.workspace = true
+glyphcraft-io-glyphs.workspace = true

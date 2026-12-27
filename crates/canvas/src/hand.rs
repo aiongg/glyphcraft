@@ -14,7 +14,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Desk, Front, Stand, Tool};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, View};
 
-use crate::Page;
+use crate::{BACKGROUND, GUIDES, Page};
 
 #[derive(Default)]
 pub(crate) struct Hand {
@@ -95,6 +95,10 @@ impl Hand {
         let Front::Tab(id) = stand.front else { return None };
         let tab = desk.tab_mut(id)?;
         let mut said = None;
+        // What isn't seen can't be touched; the box around the selection always is.
+        for (key, on) in [("guides", stand.on.contains(GUIDES)), ("background", stand.on.contains(BACKGROUND)), ("boundingBox", true)] {
+            session.set_view_switch(key, on);
+        }
         self.tools.set_view(view, Some(size));
         self.tools.set_little_room(small);
         if self.tools.edit_target() != &target {
@@ -164,6 +168,14 @@ fn pointer(ui: &Ui, response: &Response, view: View, doubles: bool, did: &mut Ve
     }
 }
 
+/// The keys held with another one. Off a Mac ⌘ is Control: with Alt it is ⌃, alone it is ⌘.
+fn held_keys(m: egui::Modifiers) -> Modifiers {
+    if cfg!(target_os = "macos") {
+        return mods(m);
+    }
+    Modifiers { shift: m.shift, alt: m.alt, cmd: m.ctrl && !m.alt, ctrl: m.ctrl && m.alt }
+}
+
 fn mods(m: egui::Modifiers) -> Modifiers {
     Modifiers { shift: m.shift, alt: m.alt, cmd: m.command, ctrl: m.ctrl }
 }
@@ -187,9 +199,7 @@ fn keys(ui: &Ui, busy: bool, did: &mut Vec<Did>) {
                 egui::Key::Enter => Key::Return,
                 _ => continue,
             };
-            // Off a Mac ⌘ is Control, which is no other key then.
-            let ctrl = cfg!(target_os = "macos") && modifiers.ctrl;
-            did.push(Did::Key(key, Modifiers { ctrl, ..mods(*modifiers) }));
+            did.push(Did::Key(key, held_keys(*modifiers)));
         }
     });
 }

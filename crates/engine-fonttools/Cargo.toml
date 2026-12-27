@@ -1,0 +1,35 @@
+[package]
+name = "glyphcraft-engine-fonttools"
+description = "GlyphCraft engine: commands on font files (L5)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-engine-base.workspace = true
+glyphcraft-compile.workspace = true
+glyphcraft-container.workspace = true
+glyphcraft-decompile.workspace = true
+glyphcraft-fea.workspace = true
+glyphcraft-features.workspace = true
+glyphcraft-fontinfo.workspace = true
+glyphcraft-format.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-glyphquery.workspace = true
+glyphcraft-hinting.workspace = true
+glyphcraft-io-svg.workspace = true
+glyphcraft-io-ufo.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-spacing.workspace = true
+glyphcraft-tables.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+skrifa.workspace = true
+
+[dev-dependencies]
+glyphcraft-engine.workspace = true
