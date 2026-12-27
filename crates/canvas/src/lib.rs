@@ -317,6 +317,9 @@ impl Part for Canvas {
             matching::paint(&inner, &page, &self.matching);
             cloud::paint(&inner, &page, &self.accents);
             let selected = self.hand.borrow().image_selected(tab);
+            if cx.stand.picture != selected {
+                cx.desk(move |_, stand| stand.picture = selected);
+            }
             self.images.paint(&inner, &page, selected);
             open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
             typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
