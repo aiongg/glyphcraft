@@ -3456,7 +3456,9 @@ dependencies = [
 name = "glyphcraft-dialogs"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "craft",
  "egui",
+ "glyphcraft-format",
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-tools",
@@ -4322,6 +4324,7 @@ dependencies = [
 name = "glyphcraft-shell"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "arboard",
  "craft",
  "craft-atomic",
  "eframe",

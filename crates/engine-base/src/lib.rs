@@ -736,6 +736,8 @@ pub struct Session {
     /// Where earlier versions of saved files are kept ([`versions`]); `None` keeps none.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     versions_dir: Option<std::path::PathBuf>,
+    /// Whether saves keep versions whatever `user.useVersions` says ([`versions`]).
+    always_versions: bool,
     /// The user's custom glyph data files.
     pub user_glyph_data: glyph_data::CustomData,
     /// The entries of the user's `Groups*.plist` files.
