@@ -53,7 +53,7 @@ fn a_suggested_point_between_neighbouring_whole_numbers_can_be_added() {
 #[test]
 fn cross_axis_draft_cards_go_back_into_set_cross_axis_mappings() {
     let mut s = session();
-    run(&mut s, "font.axes.add", json!({"name": "Width"}));
+    run(&mut s, "font.axes.add", json!({"name": "Width", "value": 0}));
     let empty = run(&mut s, "font.crossAxisMappings.draft", json!({}));
     assert_eq!(empty["cards"], json!([]), "{empty}");
     let blank = &empty["newCard"]["input"];

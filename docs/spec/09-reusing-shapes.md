@@ -50,8 +50,13 @@ blocks A and B), with their suffixed variants.
 - Adding a glyph that the glyph info database describes as a composite creates it with its
   components already in place, in database order (eacute → e, acutecomb).
 - All-or-nothing: if one required component glyph is missing from the font, nothing is inserted
-  (`components.autoComposeNeedsAllParts`).
-- Mark substitution while composing, when the preferred glyph exists in the font:
+  (`components.autoComposeNeedsAllParts`). For an accented letter GlyphCraft adds the missing components first, empty:
+  the accent, the dotless i (ours; `parts` of the answer). It adds none when the glyph data does not know one of them.
+- Mark substitution while composing, when the preferred glyph exists in the font and has a drawing. The plain mark stands
+  until then. When a form gets its first drawing, in every master the plain mark is drawn in, the letters that have the
+  plain mark take the form in the same undo step (ours; `glyphcraft_components::forms`): capitals `.case`, letters with a
+  suffix the form with that suffix, i and j the narrow one. Locked letters keep theirs, and so does a letter that is given
+  the plain mark again afterwards.
   1. a mark with the same dot suffix as the composite (`agrave.sc` → `gravecomb.sc`)
      (`components.preferMarkWithSameSuffix`);
   2. for uppercase composites, the `.case` mark (`Agrave` → `gravecomb.case`)
@@ -83,6 +88,8 @@ blocks A and B), with their suffixed variants.
   "Build from components", "Build from o" for a letter of the same shape in another script, or "Add acute accent and
   build", which adds the missing base glyphs empty and builds the letter in every master, in one undo step. Where nothing is
   known it says so and leaves "Add Component…". It offers no building while a master has an outline of the letter.
+- Components that an accented letter needs and the font lacks are added empty, as in Add Glyphs (ours). A letter with no
+  known components, or with one nobody knows, gets a message and nothing changes.
 - Reads: glyph info database, font glyph set. Writes: the layer's shapes.
 
 ### 2.3 Add Component (`glyph.addComponent`, `glyph.addComponentAllMasters`)

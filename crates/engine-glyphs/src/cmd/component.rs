@@ -18,6 +18,7 @@
 //! cannot take the edit are left alone and named in the reply.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use glyphcraft_components::align::{self, AlignMode};
 use glyphcraft_components::propagate::{base_layer, effective_anchors_with};
@@ -25,11 +26,13 @@ use glyphcraft_components::{AttachmentIndex, ComponentIndex, MAX_ANCHOR_NAME_LEN
 use glyphcraft_components::{compose, first_places};
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform, insert_by_sort_key};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
+use super::glyph_set::auto_compose;
 use super::metrics_io::realigned_since;
+use super::new_parts::add_missing_parts;
 use super::node::{Plan, with_matched};
 use super::*;
 use crate::base_groups::{blank, join};
@@ -51,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create Composite",
             ["Glyph"],
             Some("Cmd+Ctrl+C"),
-            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay, and so do the kerning groups; a glyph that had nothing drawn and no group joins those of its parts, but not on a side where an accent reaches past its letter. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A letter without parts takes the drawn letter of the same shape in another script (o for the Cyrillic and the Greek o). A glyph without either, or whose parts the font lacks, refuses the whole command with a message naming them; a locked `glyph` is refused, one in `glyphs` skipped → {glyphs: [{glyph, components: [names]}], skipped: [{glyph, reason}], warnings?: [string]}",
+            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay, and so do the kerning groups; a glyph that had nothing drawn and no group joins those of its parts, but not on a side where an accent reaches past its letter. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A letter without parts takes the drawn letter of the same shape in another script (o for the Cyrillic and the Greek o). What the font lacks for an accented letter, such as the accent or the dotless i, is added empty, as glyph.addGlyphs adds it. A glyph without parts, or with another one the font lacks, refuses the whole command with a message naming it, and nothing changes; a locked `glyph` is refused, one in `glyphs` skipped → {glyphs: [{glyph, components: [names]}], skipped: [{glyph, reason}], parts: [names added], warnings?: [string]}",
             has_doc,
             create_composite
         )
@@ -61,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create Composite (all masters)",
             ["Glyph"],
             Some("Cmd+Ctrl+Alt+C"),
-            "{glyphs: [names] | glyph: name} glyph.createComposite on every master layer → {glyphs: [{glyph, components: [names]}], skipped: [{glyph, reason}], warnings?: [string]}",
+            "{glyphs: [names] | glyph: name} glyph.createComposite on every master layer → {glyphs: [{glyph, components: [names]}], skipped: [{glyph, reason}], parts: [names added], warnings?: [string]}",
             has_doc,
             create_composite_all_masters
         )
@@ -396,20 +399,21 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
     let data = s.glyph_data()?;
     // Every glyph is decomposed before anything changes, so one refusal leaves the font alone.
     let mut built = Vec::with_capacity(names.len());
-    // The font with the parts as the letters need them, and the parts that got anchors.
+    // The font with the parts as the letters need them: those it lacked, and those that got anchors.
     let mut ready = Font::clone(&font);
-    let mut given: Vec<String> = Vec::new();
+    let added = add_missing_parts(&mut ready, &data, &names)?;
+    auto_compose(&mut ready, &data, &added)?;
     for name in &names {
         let g = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
         crate::check_unlocked(g)?;
         if !all_masters && !g.layers.iter().any(|l| l.id == layer_id) {
             return Err(p.bad(format!("glyph `{name}` has no layer `{layer_id}`")));
         }
-        let parts = compose::components_for(&font, &data, name)
+        let parts = compose::components_for(&ready, &data, name)
             .map_err(|e| components_error(&p, e))?
             .or_else(|| compose::twin_of(&font, &data, name).map(|twin| vec![twin]))
             .ok_or_else(|| p.bad(format!("no components are known for `{name}`: add its components yourself")))?;
-        given.extend(first_places::ready_parts(&mut ready, &data, name, &parts).map_err(|e| components_error(&p, e))?);
+        first_places::ready_parts(&mut ready, &data, name, &parts).map_err(|e| components_error(&p, e))?;
         let composite = compose::composite_glyph(&ready, &data, name, &parts).map_err(|e| components_error(&p, e))?;
         built.push((name.clone(), parts, composite));
     }
@@ -417,9 +421,12 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
     let first_master = all_masters || font.default_master().is_ok_and(|m| m.id == layer_id);
     let mut warnings = Vec::new();
     s.edit(if all_masters { "Create Composite (all masters)" } else { "Create Composite" }, |f| {
-        for part in &given {
-            let Some(from) = ready.glyph(part) else { continue };
-            for layer in f.glyph_mut(part)?.layers.iter_mut() {
+        let new: Vec<Glyph> = added.iter().filter_map(|part| ready.glyph(part)).map(|g| Glyph::clone(g)).collect();
+        insert_by_sort_key(f, &data, new)?;
+        // The parts that got anchors.
+        let given = ready.glyphs.iter().filter(|g| font.glyph(&g.name).is_some_and(|was| !Arc::ptr_eq(was, g)));
+        for from in given {
+            for layer in f.glyph_mut(&from.name)?.layers.iter_mut() {
                 if let Some(new) = from.layers.iter().find(|l| l.id == layer.id) {
                     layer.anchors.clone_from(&new.anchors);
                 }
@@ -453,7 +460,7 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         Ok(())
     })?;
     let out: Vec<Value> = built.iter().map(|(name, parts, _)| json!({"glyph": name, "components": parts})).collect();
-    let mut result = json!({ "glyphs": out, "skipped": skipped });
+    let mut result = json!({ "glyphs": out, "skipped": skipped, "parts": added });
     if !warnings.is_empty()
         && let Some(o) = result.as_object_mut()
     {

@@ -1028,3 +1028,25 @@ fn an_export_has_the_glyphs_that_were_chosen_for_it() {
     assert_eq!(s.font().unwrap(), &before);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Whoever protects a file wants to keep it, and the export says nothing about files it replaces.
+#[test]
+fn an_export_leaves_a_write_protected_file_and_all_others_as_they_are() {
+    let dir = temp("write-protected");
+    let mut s = drawn();
+    let export = json!({"destination": dir, "containers": ["plain", "woff2"], "timestamp": 0});
+    let written = run(&mut s, "file.exportStatic", export.clone());
+    let paths: Vec<PathBuf> = written["fonts"][0]["files"].as_array().unwrap().iter().map(|f| f["path"].as_str().unwrap().into()).collect();
+    assert_eq!(paths.len(), 2);
+    let before: Vec<Vec<u8>> = paths.iter().map(|p| std::fs::read(p).unwrap()).collect();
+
+    run(&mut s, "path.addPath", json!({"glyph": "H", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    let mut protected = std::fs::metadata(&paths[1]).unwrap().permissions();
+    protected.set_readonly(true);
+    std::fs::set_permissions(&paths[1], protected).unwrap();
+    let refused = s.execute("file.exportStatic", &export).unwrap_err().to_string();
+    assert!(refused.contains("write-protected"), "{refused}");
+    let after: Vec<Vec<u8>> = paths.iter().map(|p| std::fs::read(p).unwrap()).collect();
+    assert_eq!(after, before);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "no temporary file stays");
+}

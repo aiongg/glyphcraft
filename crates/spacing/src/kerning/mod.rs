@@ -37,7 +37,7 @@
 //! side in glyph order, [`group_list`] every group of a side.
 //!
 //! # Maintenance ([`maintain`])
-//! [`clean_up`] removes the [`obsolete_pairs`] of one master and direction: pairs that name a
+//! [`tidy`] removes, of the masters and directions it is given, the [`obsolete_pairs`]: pairs that name a
 //! glyph the font lacks or a group without members on the side facing the pair. [`compress`]
 //! lifts glyph sides to their groups, one side per pair and run, the first side first; a pair
 //! whose covering group pair has the same value is absorbed, one with another value is kept as
@@ -90,7 +90,7 @@
 //! pairs_naming(font: &Font, glyphs: &[&str]) -> Vec<NamedPair>
 //! check_editable(font: &Font, master: &str) -> Result<(), MaintainError>
 //! obsolete_pairs(font: &Font, Direction, master: &str) -> Vec<Removed>
-//! clean_up(font: &mut Font, Direction, master: &str) -> Result<Vec<Removed>, MaintainError>
+//! tidy(font: &mut Font, masters: &[String], directions: &[Direction], &Tidy { missing, covered: bool, up_to: Option<f64> }) -> Result<Vec<Tidied { direction, master, gone: Vec<(Pair, Why)>, made: Vec<Pair>, unread }>, MaintainError>
 //! compress(font: &mut Font, Direction, master: &str, runs: usize) -> Result<CompressReport, MaintainError>
 //! compress_while(font, Direction, master, runs, go_on: &mut dyn FnMut(usize) -> bool) -> Result<CompressReport, MaintainError>
 //! rename_group(font: &mut Font, Direction, Position, from: &str, to: &str, &RenameScope) -> Result<RenameReport, MaintainError>
@@ -127,6 +127,7 @@ pub mod maintain;
 pub mod pairs;
 pub mod regroup;
 pub mod sides;
+pub mod tidy;
 
 #[cfg(test)]
 mod tests;
@@ -137,10 +138,11 @@ pub use locks::{Close, Edit, Lock, Locks, Which, close_locks, locked_pair, locks
 pub use lookup::{Applied, KernError, KernIndex, Step, StoredPair, Table, stored_pair};
 pub use maintain::{
     Absorbed, CompressReport, Kept, KeptWhy, Lift, MAX_COMPRESS_RUNS, MaintainError, Obsolete, Pair, Removed, RenameReport, RenameScope, Shadowed,
-    check_editable, clean_up, compress, compress_while, group_exists, obsolete_pairs, rename_group,
+    check_editable, compress, compress_while, group_exists, obsolete_pairs, rename_group,
 };
 pub use regroup::{MAX_REGROUPED_PAIRS, Regrouped, SideGroups, regrouped};
 pub use sides::{GroupSide, Side, SideError, facing, prefix};
+pub use tidy::{Tidied, Tidy, Why, tidy};
 
 use std::collections::HashSet;
 

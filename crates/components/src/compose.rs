@@ -36,8 +36,9 @@
 //!    name, a recipe) is that glyph when the font has it. A base of a decomposition takes the suffix
 //!    (`agrave.sc` needs `a.sc`); a part of a ligature takes it when the font has that glyph. A
 //!    mark tries, in order: the suffixed mark, the `.case` mark for an uppercase composite, the
-//!    `.i` and `.narrow` marks on a dotless i or j, the plain mark. Two marks in a row become
-//!    their mark ligature (`circumflexcomb_gravecomb`) when the font has one.
+//!    `.i` and `.narrow` marks on a dotless i or j, the plain mark. A form that is not drawn yet is passed over for one
+//!    that comes after it ([`crate::forms`]). Two marks in a row become their mark ligature
+//!    (`circumflexcomb_gravecomb`) when the font has it drawn.
 //!
 //! Circled numbers and ready fractions are built from the figures instead (`figures.rs`); of the rules above only the
 //! first, a glyph data file's parts, goes before that.
@@ -47,7 +48,7 @@ use std::collections::HashSet;
 use glyphcraft_glyphdata::{Case, Category, GlyphData, MAX_DECOMPOSITION_DEPTH, code_point_name};
 use glyphcraft_model::{Component, Font, Glyph, Layer, MAX_NAME_LEN, Shape};
 
-use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align, figures, first_places};
+use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align, figures, first_places, forms};
 
 /// The combining class of the horn (U+031B): a letter that carries it stays a base.
 const CCC_ATTACHED_ABOVE_RIGHT: u8 = 216;
@@ -544,9 +545,13 @@ fn resolve(
         }
         dedup(out)
     };
-    let pick = |candidates: &[String], written: bool| {
+    let there = |candidates: &[String], written: bool| -> Vec<String> {
         let find = if written { written_part_in } else { part_in };
-        candidates.iter().find_map(|c| find(font, data, c, name))
+        candidates.iter().filter_map(|c| find(font, data, c, name)).collect()
+    };
+    let pick = |slot: &Slot, candidates: &[String]| {
+        let found = there(candidates, slot.written);
+        if slot.mark { forms::usable(font, found) } else { found.into_iter().next() }
     };
 
     let mut parts = Vec::with_capacity(slots.len());
@@ -560,7 +565,10 @@ fn resolve(
             let called = |s: &Slot| -> Vec<String> { dedup(s.names.iter().flat_map(|n| names_in(font, data, n, name)).collect()) };
             let (first, second) = (called(slot), called(next));
             let joined: Vec<String> = first.iter().flat_map(|a| second.iter().map(move |b| format!("{a}_{b}"))).collect();
-            if let Some(found) = pick(&mark_candidates(&joined), true) {
+            // One without a drawing is not used while the two are there.
+            let single = pick(next, &mark_candidates(&next.names)).and_then(|_| pick(slot, &mark_candidates(&slot.names)));
+            let fits = |pair: &String| single.as_ref().is_none_or(|single| forms::stands_in(font, pair, single));
+            if let Some(found) = there(&mark_candidates(&joined), true).into_iter().find(fits) {
                 parts.push(found);
                 i += 2;
                 continue;
@@ -587,7 +595,7 @@ fn resolve(
             let report = c.first().cloned().unwrap_or_default();
             (dedup(c), report)
         };
-        match pick(&candidates, slot.written) {
+        match pick(slot, &candidates) {
             Some(found) => parts.push(found),
             // A mark's first name is the preferred one (caroncomb.alt); its last is what to report.
             None if lenient => parts.push(if slot.mark { slot.names.first().cloned().unwrap_or(report) } else { report }),

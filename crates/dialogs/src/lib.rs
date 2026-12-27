@@ -34,9 +34,15 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.2.13", || Box::new(glyphs::filters::smart::Smart::default())),
     PartDef::new("23.2.14", || Box::new(glyphs::find::Find::default())),
     PartDef::new("23.2.15", || Box::new(glyphs::component::Component::default())),
+    PartDef::new("23.3.1", || Box::new(spacing::sample_text::SampleText::default())),
     PartDef::new("23.3.2", || Box::new(spacing::transform::Transform::default())),
     PartDef::new("23.3.3", || Box::new(spacing::auto_space::AutoSpace::default())),
+    PartDef::new("23.3.4", || Box::new(spacing::suggest::Suggest::default())),
     PartDef::new("23.3.5", || Box::new(spacing::auto_kern::AutoKern::default())),
+    PartDef::new("23.3.6", || Box::new(spacing::clean_up::CleanUp::default())),
+    PartDef::new("23.3.7", || Box::new(spacing::merge::Merge::default())),
+    PartDef::new("23.3.8", || Box::new(spacing::there::There::default())),
+    PartDef::new("23.3.9", || Box::new(spacing::other_form::OtherForm::default())),
     PartDef::new("23.5.1", || Box::new(files::languages::Languages::default())),
     PartDef::new("23.5.8", || Box::new(files::versions::Versions::default())),
     PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph)),
@@ -49,5 +55,5 @@ pub const PARTS: &[PartDef] = &[
 pub fn rows() -> impl Iterator<Item = RowDef> {
     let glyphs = glyphs::find::ROWS.into_iter().chain(glyphs::component::ROWS);
     let shapes = shapes::filter::ROWS.into_iter().chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS);
-    files::ROWS.into_iter().chain(app::ROWS).chain(glyphs).chain(shapes).chain(spacing::ROWS)
+    files::ROWS.into_iter().chain(app::ROWS).chain(glyphs).chain(shapes).chain(spacing::rows())
 }

@@ -3749,6 +3749,7 @@ dependencies = [
 name = "glyphcraft-engine-features"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "glyphcraft-audit",
  "glyphcraft-compile",
  "glyphcraft-components",
  "glyphcraft-engine",
@@ -4162,6 +4163,7 @@ dependencies = [
  "glyphcraft-state",
  "kurbo",
  "log",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "toml",
@@ -4472,7 +4474,9 @@ dependencies = [
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-render",
+ "glyphcraft-spacing",
  "glyphcraft-tools",
+ "log",
 ]
 
 [[package]]
@@ -4491,9 +4495,13 @@ dependencies = [
 name = "glyphcraft-windows"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "base64 0.22.1",
  "craft",
  "egui",
+ "glyphcraft-io-pdf",
  "glyphcraft-kit",
+ "glyphcraft-model",
+ "glyphcraft-textlayout",
  "glyphcraft-widgets",
  "serde_json",
 ]

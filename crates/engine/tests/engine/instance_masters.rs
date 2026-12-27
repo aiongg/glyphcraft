@@ -118,6 +118,7 @@ fn instance_index(font: &Font, name: &str) -> usize {
 #[test]
 fn add_instance_for_each_master_places_one_instance_on_every_master() {
     let mut s = thin_bold();
+    run(&mut s, "font.instance.remove", json!({"instances": ["Thin", "Bold"]}));
     let before = font(&s).instances.len();
     let out = run(&mut s, "font.instance.addForEachMaster", json!({}));
     let made = out["instances"].as_array().unwrap();
@@ -126,13 +127,14 @@ fn add_instance_for_each_master_places_one_instance_on_every_master() {
     assert_eq!(made[1]["master"], "m02");
     let f = font(&s);
     assert_eq!(f.instances.len(), before + 2);
-    let bold = &f.instances[before + 1];
-    assert_eq!((bold.name.as_str(), &*bold.location.in_order(&f.axes), bold.kind.as_deref()), ("Bold", &[700.0][..], None));
-    // Both names were taken already: each addition says so.
-    assert_eq!(out["warnings"].as_array().unwrap().len(), 2);
+    let bold = &f.instances[instance_index(f, "Bold")];
+    assert_eq!((&*bold.location.in_order(&f.axes), bold.kind.as_deref()), (&[700.0][..], None));
 
+    let out = run(&mut s, "font.instance.addForEachMaster", json!({}));
+    assert_eq!(out["instances"], json!([]), "each place has its instance already");
+    assert_eq!(out["present"], json!([{"name": "Thin", "master": "m01"}, {"name": "Bold", "master": "m02"}]));
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(font(&s).instances.len(), before, "one undo step removes every instance it added");
+    assert_eq!(font(&s).instances.len(), before, "one undo step removes every instance it added, and the second call made none");
     let out = run(&mut s, "font.instance.addForEachMaster", json!({"masters": ["Bold"]}));
     assert_eq!(out["instances"].as_array().unwrap().len(), 1);
     refused(&mut s, "font.instance.addForEachMaster", json!({"masters": ["Black"]}), "Black");
@@ -155,16 +157,14 @@ fn an_instance_for_a_master_has_the_classes_of_its_place() {
         ..Instance::default()
     });
     *Arc::make_mut(&mut f.instances) = stated.into();
+    let classes = |f: &Font| -> Vec<_> { f.instances.iter().map(|i| (i.name.clone(), i.weight_class.clone(), i.width_class.clone())).collect() };
+    let stated = classes(&f);
+    Arc::make_mut(&mut f.instances).clear();
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
 
     run(&mut s, "font.instance.addForEachMaster", json!({}));
-    let classes: Vec<_> = font(&s).instances.iter().map(|i| (i.name.as_str(), i.weight_class.clone(), i.width_class.clone())).collect();
-    for name in ["Thin", "Bold"] {
-        let same: Vec<_> = classes.iter().filter(|(of, ..)| *of == name).collect();
-        assert_eq!(same.len(), 2);
-        assert_eq!(same[0], same[1]);
-    }
+    assert_eq!(classes(font(&s)), stated);
 }
 
 #[test]
@@ -307,6 +307,20 @@ fn two_fonts() -> Session {
     s.add_document(black, None).unwrap();
     run(&mut s, "document.activate", json!({"index": 0}));
     s
+}
+
+#[test]
+fn a_master_from_a_font_with_other_units_per_em_is_scaled() {
+    let mut s = two_fonts();
+    run(&mut s, "font.info.set", json!({"values": {"unitsPerEm": 2000}}));
+    let out = run(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": "Black"}]}));
+    let id = out["masters"][0]["id"].as_str().unwrap().to_string();
+    let f = font(&s);
+    let m = f.masters.iter().position(|m| m.id == id).unwrap();
+    assert!((x_height(f, m) - 1060.0).abs() < 1e-9);
+    assert_eq!(f.kerning.ltr.get(&id, "T", "o"), Some(-160.0));
+    assert!(out["warnings"].to_string().contains("scaled to the 2000"), "{}", out["warnings"]);
+    assert_eq!(s.documents()[1].font.units_per_em, 1000);
 }
 
 #[test]

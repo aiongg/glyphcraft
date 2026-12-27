@@ -31,7 +31,7 @@ use glyphcraft_geom::{Affine, Rect, Shape as _};
 use glyphcraft_model::{Extend, Font, MAX_COMPONENT_DEPTH};
 use write_fonts::tables::colr::{
     Affine2x3, BaseGlyph, BaseGlyphList, BaseGlyphPaint, Clip, ClipBox, ClipList, ColorLine as WColorLine, ColorStop as WColorStop, Colr,
-    Extend as WExtend, Layer, Paint as WPaint, VarColorLine, VarColorStop,
+    Extend as WExtend, Layer, Paint as WPaint, VarAffine2x3, VarColorLine, VarColorStop,
 };
 use write_fonts::tables::variations::ivs_builder::VariationStoreBuilder;
 use write_fonts::tables::variations::{DeltaSetIndexMap, ItemVariationStore};
@@ -294,8 +294,28 @@ impl PaintWriter<'_, '_> {
                 let gid = self.gids.next().copied().ok_or_else(|| table_error(format!("glyph `{}` has too few layer glyphs", self.glyph)))?;
                 WPaint::glyph(self.paint(inner, &children(others, None), depth + 1)?, GlyphId16::new(gid))
             }
-            // A transform that differs between the masters is written as the default master's.
-            Paint::ColrGlyph { glyph, transform, .. } => self.colr_glyph(glyph, *transform)?,
+            Paint::ColrGlyph { glyph, transform, .. } => {
+                let coeffs = |p: &Paint| match p {
+                    Paint::ColrGlyph { transform, .. } => Some(transform.as_coeffs()),
+                    _ => None,
+                };
+                let rows: Vec<[f64; 6]> = others.iter().filter_map(|p| coeffs(p)).collect();
+                let [xx, yx, xy, yy, dx, dy] = transform.as_coeffs();
+                let same_shape = rows.iter().all(|r| matches!(r, [a, b, c, d, ..] if [*a, *b, *c, *d] == [xx, yx, xy, yy]));
+                if same_shape && [xx, yx, xy, yy] == [1.0, 0.0, 0.0, 1.0] {
+                    let own = |p: &Paint| coeffs(p).map(|[.., dx, dy]| [dx, dy].map(|v| i32::from(fword(v).to_i16())));
+                    match self.var_base(&fields(own, paint, others))? {
+                        NO_VARIATION => self.colr_glyph(glyph, *transform)?,
+                        base => WPaint::var_translate(self.colr_glyph(glyph, Affine::IDENTITY)?, fword(dx), fword(dy), base),
+                    }
+                } else {
+                    let transforms: Vec<Affine> = rows.into_iter().map(Affine::new).collect();
+                    match self.var_transform(*transform, &transforms)? {
+                        Some(var) => WPaint::var_transform(self.colr_glyph(glyph, Affine::IDENTITY)?, var),
+                        None => self.colr_glyph(glyph, *transform)?,
+                    }
+                }
+            }
             Paint::Solid(c) => {
                 let (index, alpha) = self.colors.paint_color(*c)?;
                 let mut alphas = vec![i32::from(alpha.to_bits())];
@@ -324,7 +344,6 @@ impl PaintWriter<'_, '_> {
                     WPaint::var_linear_gradient(var_line(line, stops)?, x0, y0, x1, y1, x2, y2, base)
                 }
             }
-            // A transform that differs between the masters is written as the default master's.
             Paint::Radial { c0, r0, c1, r1, transform, line } => {
                 let lines = Self::lines(others);
                 let (stops, stops_vary) = self.var_stops(line, &lines)?;
@@ -346,7 +365,17 @@ impl PaintWriter<'_, '_> {
                 } else {
                     WPaint::var_radial_gradient(var_line(line, stops)?, x0, y0, ufword(*r0), x1, y1, ufword(*r1), base)
                 };
-                through(radial, *transform)
+                let transforms: Vec<Affine> = others
+                    .iter()
+                    .filter_map(|p| match p {
+                        Paint::Radial { transform, .. } => Some(transform.unwrap_or_default()),
+                        _ => None,
+                    })
+                    .collect();
+                match self.var_transform(transform.unwrap_or_default(), &transforms)? {
+                    Some(var) => WPaint::var_transform(radial, var),
+                    None => through(radial, *transform),
+                }
             }
             Paint::Sweep { center, start, end, line } => {
                 let lines = Self::lines(others);
@@ -413,6 +442,16 @@ impl PaintWriter<'_, '_> {
             out.push(VarColorStop::new(offset(s.offset), index, alpha, base));
         }
         Ok((out, varies))
+    }
+
+    /// `transform` at the default and `others`, the transforms at the other sources, as a
+    /// transform that varies; `None` when they are the same.
+    fn var_transform(&mut self, transform: Affine, others: &[Affine]) -> Result<Option<VarAffine2x3>, CompileError> {
+        let rows: Vec<[i32; 6]> = std::iter::once(&transform).chain(others).map(|t| t.as_coeffs().map(|v| fixed(v).to_bits())).collect();
+        let columns: Vec<Vec<i32>> = (0..6).map(|k| rows.iter().filter_map(|r| r.get(k).copied()).collect()).collect();
+        let base = self.var_base(&columns)?;
+        let [xx, yx, xy, yy, dx, dy] = transform.as_coeffs();
+        Ok((base != NO_VARIATION).then(|| VarAffine2x3::new(fixed(xx), fixed(yx), fixed(xy), fixed(yy), fixed(dx), fixed(dy), base)))
     }
 
     /// The variation index base of a paint whose numbers at the default and the other sources are

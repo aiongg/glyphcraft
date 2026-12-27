@@ -24,6 +24,7 @@ pub mod mark_giving;
 pub mod mark_onto;
 pub mod mark_places;
 pub mod mark_replace;
+pub mod name_endings;
 pub mod snippets;
 
 pub use glyphcraft_engine_base::cmd::*;
