@@ -1,11 +1,12 @@
 //! A field for a left side, a right side or a width: it holds a number, or a link to another letter such as `=n`.
 
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::primitives::IconSpec;
 use craft::ui::text::TextField;
 use craft_ext::ui::text::{ArrowSteps, StepKeys as _};
 use egui::Ui;
 use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, parse_number};
-use glyphcraft_kit::{Value, size};
+use glyphcraft_kit::{Value, icons, size};
 
 use crate::fields::{EXACT, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};
 
@@ -30,6 +31,7 @@ pub struct Keyed {
     several: bool,
     /// They differ in this field.
     mixed: bool,
+    icon: Option<&'static str>,
 }
 
 impl Keyed {
@@ -47,7 +49,13 @@ impl Keyed {
             message: words("message"),
             several: names("glyphs").len() > 1,
             mixed: names("mixed").iter().any(|name| name.as_str() == Some(field)),
+            icon: None,
         }
+    }
+
+    /// An icon of the app inside the field, before the number.
+    pub fn icon(self, icon: &'static str) -> Keyed {
+        Keyed { icon: Some(icon), ..self }
     }
 
     /// The link alone, and what the field shows: `80`, `=n (80)`, `auto (80)`.
@@ -80,11 +88,13 @@ impl Keyed {
             .enabled(enabled && holds)
             .sizing(Sizing::FillWidth)
             .select_on_focus()
-            .centred()
             .limit(MOST)
             .edit_target(of)
             .tooltip(tip)
             .id_salt(name.to_owned());
+        if let Some(icon) = self.icon {
+            field = field.leading(IconSpec::svg(icons::id(icon)));
+        }
         if self.mixed {
             field = field.placeholder(SEVERAL_SHORT.to_owned());
         }

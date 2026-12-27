@@ -91,12 +91,14 @@ pub struct Line<'a> {
     cursor: Option<Cursor>,
     of: Option<&'a str>,
     tip: Option<&'a str>,
+    icon: Option<&'a str>,
+    sign: Option<&'a str>,
 }
 
 impl<'a> Line<'a> {
     /// `None` as `value` says that the things it stands for have different ones.
     pub fn new(name: &'a str, value: Option<&'a str>) -> Line<'a> {
-        Line { name, value, gray: None, lines: 1, most: 4096, enabled: true, mono: false, cursor: None, of: None, tip: None }
+        Line { name, value, gray: None, lines: 1, most: 4096, enabled: true, mono: false, cursor: None, of: None, tip: None, icon: None, sign: None }
     }
 
     /// What counts while the field is empty, shown in gray.
@@ -137,6 +139,16 @@ impl<'a> Line<'a> {
         Line { tip: Some(tip), ..self }
     }
 
+    /// An icon of the app inside the field, before the words.
+    pub fn icon(self, icon: &'a str) -> Self {
+        Line { icon: Some(icon), ..self }
+    }
+
+    /// The same with a short word, such as `U+`.
+    pub fn sign(self, sign: &'a str) -> Self {
+        Line { sign: Some(sign), ..self }
+    }
+
     /// The height it takes.
     pub fn height(&self) -> f32 {
         size::CONTROL + LINE * self.lines.saturating_sub(1) as f32
@@ -163,6 +175,12 @@ impl<'a> Line<'a> {
         }
         if let Some(tip) = self.tip {
             field = field.tooltip(tip.to_owned());
+        }
+        if let Some(icon) = self.icon {
+            field = field.leading(IconSpec::svg(icons::id(icon)));
+        }
+        if let Some(sign) = self.sign {
+            field = field.prefix(sign.to_owned());
         }
         let out = room(ui, width, height, |ui| field.show(ui));
         if let Some(cursor) = &self.cursor {
