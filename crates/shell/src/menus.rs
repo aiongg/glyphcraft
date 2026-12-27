@@ -179,7 +179,11 @@ fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
 
 fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {
     // `Rerun: *last filter*` names what stands there once there is something.
-    let label = row.label.split(": *").next().unwrap_or(row.label);
+    let label = match row.id {
+        rows::UNDO if rows::of_text(app, row.id) => "Undo Typing",
+        rows::REDO if rows::of_text(app, row.id) => "Redo Typing",
+        _ => row.label.split(": *").next().unwrap_or(row.label),
+    };
     let state = state(app, cx, row);
     let mut item = Item::new(keys::command(row.id), label).enabled(state.is_some_and(|state| state.enabled));
     if let Some(checked) = state.and_then(|state| state.checked) {
