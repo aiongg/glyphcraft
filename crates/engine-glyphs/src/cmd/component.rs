@@ -92,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Component Transform",
             [],
             None,
-            "{glyph: name, layer?: id, component?: index (default the layer's only component) | components?: [index], x?: number, y?: number, scaleX?: percent, scaleY?: percent, slant?: degrees (rightward, within ±89), rotation?: degrees (counterclockwise, within ±360), matchLayers?: bool} sets the values the component Info box shows; scales are not 0 and within ±10,000 %. An aligned component is placed again after a scale, slant or rotation edit, and `x` and `y` in the reply are where it then stands. Position edits are refused on an aligned component (only y when it is aligned horizontally) and every edit on a locked one; with `components` such members are left alone and listed in `skipped`, and the edit is refused when none can take it. `matchLayers: true` makes the same edit, in the same undo step, on every other master, intermediate and alternate layer of the glyph with the same shapes and node types: the same scales, slant and rotation, and a position moved by the same distance; a master or intermediate layer that differs, or whose components cannot take the edit, is left alone and listed in `skipped` → {glyph, layer, component, x, y, scaleX, scaleY, slant, rotation, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]} | {glyph, layer, components: [index], matched?, skipped: [{component, base, reason} | {glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, component?: index (default the layer's only component) | components?: [index], x?: number, y?: number, scaleX?: percent, scaleY?: percent, slant?: degrees (rightward, within ±89), rotation?: degrees (counterclockwise, within ±360), scaleStrokes?: percent (0 to 100), matchLayers?: bool} sets the values the component Info box shows; scales are not 0 and within ±10,000 %. `scaleStrokes` is how much of the scale the strokes of the glyph take: at 0, as at the start, they keep their thickness, at 100 they are scaled with the component. An aligned component is placed again after a scale, slant or rotation edit, and `x` and `y` in the reply are where it then stands. Position edits are refused on an aligned component (only y when it is aligned horizontally) and every edit on a locked one; with `components` such members are left alone and listed in `skipped`, and the edit is refused when none can take it. `matchLayers: true` makes the same edit, in the same undo step, on every other master, intermediate and alternate layer of the glyph with the same shapes and node types: the same scales, slant, rotation and share for strokes, and a position moved by the same distance; a master or intermediate layer that differs, or whose components cannot take the edit, is left alone and listed in `skipped` → {glyph, layer, component, x, y, scaleX, scaleY, slant, rotation, scaleStrokes, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]} | {glyph, layer, components: [index], matched?, skipped: [{component, base, reason} | {glyph, layer, reason}]}",
             has_doc,
             set_transform
         )
@@ -655,6 +655,7 @@ struct TransformEdit {
     scale_y: Option<f64>,
     slant: Option<f64>,
     rotation: Option<f64>,
+    scale_strokes: Option<f64>,
 }
 
 impl TransformEdit {
@@ -665,8 +666,12 @@ impl TransformEdit {
         let scale_y = p.opt_f64("scaleY")?;
         let slant = p.opt_f64("slant")?;
         let rotation = p.opt_f64("rotation")?;
-        if [x, y, scale_x, scale_y, slant, rotation].iter().all(Option::is_none) {
-            return Err(p.bad("give at least one of `x`, `y`, `scaleX`, `scaleY`, `slant`, `rotation`"));
+        let scale_strokes = p.opt_f64("scaleStrokes")?;
+        if [x, y, scale_x, scale_y, slant, rotation, scale_strokes].iter().all(Option::is_none) {
+            return Err(p.bad("give at least one of `x`, `y`, `scaleX`, `scaleY`, `slant`, `rotation`, `scaleStrokes`"));
+        }
+        if scale_strokes.is_some_and(|v| !(0.0..=100.0).contains(&v)) {
+            return Err(p.bad("`scaleStrokes` must be from 0 to 100 %"));
         }
         for (key, v) in [("x", x), ("y", y)] {
             if let Some(v) = v
@@ -688,7 +693,7 @@ impl TransformEdit {
         if rotation.is_some_and(|v| v.abs() > MAX_ROTATION) {
             return Err(p.bad(format!("`rotation` must be within ±{MAX_ROTATION}°")));
         }
-        Ok(Self { x, y, scale_x, scale_y, slant, rotation })
+        Ok(Self { x, y, scale_x, scale_y, slant, rotation, scale_strokes })
     }
 
     /// The same edit for the component of another layer, where the position moves as far as it did from `was` to `now`.
@@ -773,10 +778,12 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         for (at, transforms) in std::iter::once((&t, &next)).chain(others.iter().map(|(at, transforms)| (at, transforms))) {
             at.edit_layer(f, |layer| {
                 for (&i, transform) in transforms {
-                    if let Some(c) = component_at_mut(layer, i)
-                        && c.transform != *transform
-                    {
+                    let Some(c) = component_at_mut(layer, i) else { continue };
+                    if c.transform != *transform {
                         c.transform = *transform;
+                    }
+                    if let Some(percent) = edit.scale_strokes.filter(|percent| *percent != c.scale_strokes()) {
+                        c.set_scale_strokes(percent);
                     }
                 }
                 Ok(())
@@ -800,6 +807,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     // The engine places an aligned component again when the command is over: reply with that place, the gaps of its row
     // included. A layer that cannot be aligned is left as the edit made it, and the edit stands.
     let edited = s.doc()?.font.clone();
+    let scale_strokes = t.resolve(&edited)?.layer.shapes.get(i).map(|s| if let Shape::Component(c) = s { c.scale_strokes() } else { 0.0 });
     if !std::sync::Arc::ptr_eq(&font, &edited)
         && let Some(layer) = realigned_since(&font, &edited, &data, &t.glyph, &r.layer.id)
         && let Some(Shape::Component(c)) = layer.shapes.get(i)
@@ -817,6 +825,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         "scaleY": sy * 100.0,
         "slant": kx,
         "rotation": angle,
+        "scaleStrokes": scale_strokes,
     });
     Ok(with_matched(reply, plan))
 }
