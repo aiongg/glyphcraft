@@ -6,6 +6,9 @@ use glyphcraft_kit::Cx;
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
 
+/// The command of Paste Special. As a question of the window it brings the text of the clipboard to the dialog, as `json`.
+pub const PASTE_SPECIAL: &str = "edit.pasteSpecial";
+
 /// The glyphs a row or menu acts on: the selected ones in the Glyphs view, else the open letter of the tab.
 pub fn targets(cx: &Cx<'_>) -> Vec<String> {
     let Some(font) = cx.font() else { return Vec::new() };
