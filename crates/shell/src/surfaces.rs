@@ -1,6 +1,8 @@
 //! Windows and dialogs. A window is a window of the system that can stay open beside the work; a dialog asks something and
 //! has its buttons at the foot.
 
+use std::sync::Arc;
+
 use craft::behavior::edit_history::Step;
 use craft::ui::contract::{Bind, BodyCx, ShowContainer as _};
 use craft::ui::dialog::Dialog;
@@ -10,7 +12,7 @@ use craft::ui::runtime::measure;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
-use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, vec2};
+use egui::{Id, Key, Modifiers, Rect, ScrollArea, Sense, Ui, UiBuilder, vec2};
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
 use glyphcraft_kit::{Cx, Look, Room, controls, gap, size, skeleton as skeletons};
@@ -237,7 +239,22 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         Room::Wide(_) => shown.resizable(false),
     };
     let opener = ui.ctx().viewport_id();
-    let mut needs = 0.0;
+    // craft measures again only when it sees a change, which a list that fills its room doesn't show.
+    let needs = window.grown.get(surface.id).map(|(_, style)| Arc::clone(style)).zip(match room {
+        Room::Size(most) => Some(most),
+        Room::Wide(_) => None,
+    });
+    let needs = needs.map(|(style, most)| {
+        let ctx = ui.ctx().clone();
+        measure::run(&ctx, || {
+            let place = Rect::from_min_size(ui.max_rect().min, most.into());
+            let mut inner = ui.new_child(UiBuilder::new().max_rect(place).sizing_pass().invisible().id_salt(("needs", surface.id)));
+            inner.set_style(style);
+            inner.set_width(place.width());
+            window.parts.show(&mut inner, surface.id, registry, &cx);
+            inner.min_rect().height()
+        })
+    });
     let shown = shown.buttons(footer).close_on_enter(buttons.iter().any(|(_, strong, ready)| *strong && *ready)).show(ui, |ui, body| {
         window.viewports.insert(surface.id, ui.ctx().viewport_id());
         if pressed(ui) {
@@ -247,7 +264,8 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         undo(body, &cx, live);
         // The window opens as large as what this measures; from then on what stands in it fills the window.
         let measuring = measure::active(ui.ctx());
-        let given = ui.available_height();
+        // craft gives the body a height without an end; the window shows what lies in the clip.
+        let given = ui.available_height().min(ui.clip_rect().bottom() - ui.cursor().top());
         match room {
             Room::Size([width, tallest]) if measuring => {
                 ui.set_width(width);
@@ -257,10 +275,11 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             Room::Wide(width) => ui.set_width(width),
         }
         window.parts.show(ui, surface.id, registry, &cx);
-        if measuring {
-            needs = ui.min_rect().height();
-        } else if matches!(room, Room::Size(_)) && ui.ctx().viewport_id() != opener {
-            grow(ui, needs, given, window.grown.entry(surface.id).or_insert(needs));
+        if !measuring && ui.ctx().viewport_id() != opener {
+            let grown = window.grown.entry(surface.id).or_insert_with(|| (0.0, Arc::clone(ui.style())));
+            if let Some(needs) = needs {
+                grow(ui, needs, given, &mut grown.0);
+            }
         }
         apart::keep(ui, &mut window.clips);
     });
