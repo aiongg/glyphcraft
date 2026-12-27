@@ -6,11 +6,12 @@ use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
 use glyphcraft_kit::{Cx, Value};
 
-/// The glyphs a row or menu acts on: the selected ones in the Glyphs view, else the open letter of the tab.
+/// The glyphs a row or menu acts on: the selected ones, in the Glyphs view or in the text, else the open letter of the tab.
 pub fn targets(cx: &Cx<'_>) -> Vec<String> {
     let Some(font) = cx.font() else { return Vec::new() };
     match cx.tab() {
         None => cx.stand.picked.iter().filter(|name| font.glyph(name).is_some()).cloned().collect(),
+        Some(_) if !cx.selected_letters().is_empty() => cx.selected_letters().into_iter().collect(),
         Some(tab) => tab.open_letter().filter(|name| font.glyph(name).is_some()).map(str::to_owned).into_iter().collect(),
     }
 }
