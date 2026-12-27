@@ -8,7 +8,6 @@
 //!
 //! Showing a sub-font's glyphs and its hinting values have no field: `show` and `private` stay with the command.
 
-use crate::Session;
 use glyphcraft_model::MAX_NAME_LEN;
 use glyphcraft_model::cid::{CidFont, is_cid_keyed};
 use serde_json::{Map, Value, json};
@@ -16,6 +15,7 @@ use serde_json::{Map, Value, json};
 use super::fields::{Field, Kind, MAX_CHOICES};
 use super::interp::{OpenFonts, no_link};
 use super::spec::{DialogSpec, Fields, Shaped};
+use glyphcraft_engine_base::Session;
 
 pub const SPECS: &[DialogSpec] = &[CONVERT, FLATTEN, EDIT_SUBFONTS];
 

@@ -10,7 +10,7 @@ use glyphcraft_model::{
 };
 use serde_json::{Value, json};
 
-use crate::Session;
+use glyphcraft_engine_base::Session;
 
 fn hint(text: &str) -> Hint {
     Hint::new(Family::Glyphs, parse_value(text).unwrap())

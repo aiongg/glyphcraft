@@ -45,8 +45,9 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
     under `glyphcraft_engine::guard`, which cannot catch an out-of-memory abort.
   - A panic on a file, on pasted data or on a message from outside gets a test that panicked before
     the fix.
-- **Everything is a command.** User-visible behaviour is a command in `crates/engine/src/cmd/`
-  (id, label, menu path, shortcut, params doc, `enabled`, `run`). Commands
+- **Everything is a command.** User-visible behaviour is a command (id, label, menu path, shortcut,
+  params doc, `enabled`, `run`) in `src/cmd/` of the crate of its area, `crates/engine-<area>`, and
+  `crates/engine/src/cmd/mod.rs` lists its table. An area uses `engine-base` and no other area. Commands
   take explicit targets in their parameters; none depends on UI state. A command that fails
   changes nothing. View and window state only: shell commands, each area's `Module` listed in
   `MODULES` of `crates/ui/src/shell/commands.rs`.

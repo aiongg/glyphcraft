@@ -18,7 +18,7 @@ pub const SPECS: &[DialogSpec] =
         // Asked only when a master doesn't match.
         .third(Third { id: "own", caption: "", key: "masters", ok: "matching", value: "own", ok_caption: None })];
 
-fn fields(session: &mut crate::Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
+fn fields(session: &mut glyphcraft_engine_base::Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
     let glyph = targets.get("glyph").and_then(Value::as_str).ok_or("Component from Selection: select the shapes of a glyph first")?;
     let data = session.glyph_data().map_err(|e| e.to_string())?;
     let font = session.font().map_err(|e| e.to_string())?;

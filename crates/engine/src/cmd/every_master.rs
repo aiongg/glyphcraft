@@ -52,31 +52,44 @@
 //!   differently now, and those that have as many nodes of the same kinds but not the same ones ([`marks`]), which would twist the
 //!   weights between. `replaced` lists those that were built differently and whose drawing was made anew.
 
+#[path = "every_master_between.rs"]
+mod between;
+#[cfg(test)]
+#[path = "every_master_made_up.rs"]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod made_up;
+#[path = "every_master_marks.rs"]
+mod marks;
+#[path = "every_master_order.rs"]
+mod order;
+#[cfg(test)]
+#[path = "every_master_search_tests.rs"]
+mod search;
+#[cfg(test)]
+#[path = "every_master_tests.rs"]
+mod tests;
+
+pub use glyphcraft_engine_glyphs::cmd::every_master::*;
+
+pub use super::pathops::LOCKED_PATH;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_hinting::Upkeep;
 use glyphcraft_interp::labels::layer_title;
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Font, Layer, Shape};
 use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};
-pub use super::clipboard_masters::Open;
 use super::node::{Differs, TOGETHER, differs, moves};
-pub use super::pathops::LOCKED_PATH;
-use super::pathops::{MERGES, put_glyph_back, same_but_for_order};
+use super::pathops::{MERGES, put_glyph_back};
 use super::transform::last_turn;
 use super::widths::new_layer_width;
 use crate::clock::same_but_last_change;
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Result};
+use glyphcraft_engine_base::Session;
 use marks::Marks;
-
-#[path = "every_master_between.rs"]
-mod between;
-#[path = "every_master_marks.rs"]
-mod marks;
-#[path = "every_master_order.rs"]
-mod order;
 
 /// The angle of a half and a quarter turn is a multiple of this.
 const QUARTER: f64 = 90.0;
@@ -336,14 +349,6 @@ fn names(params: &Map<String, Value>, key: &str) -> bool {
     params.get(key).and_then(Value::as_array).is_some_and(|list| !list.is_empty())
 }
 
-/// The other layers of `glyph` that blend with `layer`; none for one that is no source of the glyph, such as a kept
-/// version or a color layer.
-pub fn blends_with<'g>(glyph: &'g Glyph, layer: &'g Layer) -> impl Iterator<Item = &'g Layer> {
-    let rules = &layer.info.attrs.axis_rules;
-    let source = layer.is_source_layer();
-    glyph.layers.iter().filter(move |l| source && l.id != layer.id && l.is_source_layer() && l.info.attrs.axis_rules == *rules)
-}
-
 /// The masters of `glyph` that are built differently from its layer `layer`, each by its id, its name and why: a command that
 /// takes the same parts in every master leaves them alone.
 pub fn unlike(font: &Font, glyph: &str, layer: &str) -> Vec<(String, String, &'static str)> {
@@ -355,12 +360,6 @@ pub fn unlike(font: &Font, glyph: &str, layer: &str) -> Vec<(String, String, &'s
     };
     let others = font.masters.iter().filter(|m| m.id != own.id);
     others.filter_map(|m| Some((m.id.clone(), font.master_label(m).to_string(), why(&m.id)?.reason()))).collect()
-}
-
-/// The layers of `glyph` that take a step on its layer `own` which names parts by their place, also masters without a layer
-/// where nothing is drawn yet.
-pub(super) fn takers(font: &Font, glyph: &str, own: &str) -> Vec<String> {
-    Part::of(font, glyph, own, Some(true), false).take
 }
 
 /// Where a step works: a layer, by its id, of one or several glyphs.
@@ -388,15 +387,6 @@ impl Place {
         let glyphs: Vec<String> = glyphs.map(str::to_string).collect();
         (!glyphs.is_empty()).then_some(Place { layer, glyphs })
     }
-}
-
-fn layer_of<'g>(glyph: &'g Glyph, id: &str) -> Option<&'g Layer> {
-    glyph.layers.iter().find(|l| l.id == id)
-}
-
-/// [`differs`]; with `each_way`, for a step that puts the direction and the start of paths right, not when only these differ.
-fn stands_apart(layer: &Layer, own: &Layer, lists: bool, each_way: bool) -> Option<Differs> {
-    differs(layer, own, lists).filter(|_| !(each_way && same_but_for_order(&layer.shapes, &own.shapes)))
 }
 
 /// Whether `params` name parts of the drawing by their place in a list.
@@ -449,61 +439,6 @@ pub(super) struct EveryMaster {
     twisted: Vec<(String, String, String)>,
     /// The steps name all the layers they are for.
     listed: bool,
-}
-
-/// The layers of one glyph that a step is about.
-struct Part {
-    glyph: String,
-    /// The layer in hand.
-    own: String,
-    /// Those that take the step as well.
-    take: Vec<String>,
-    /// Those that are built differently: the id, the name, and why.
-    leave: Vec<(String, String, Differs)>,
-}
-
-impl Part {
-    /// For a step on the layer `own` of `glyph`. `lists`: whether the step names parts by their place; `None` when it works
-    /// whatever is drawn. With `each_way`, a layer takes part also when only the direction or the start of paths differs.
-    fn of(font: &Font, glyph: &str, own: &str, lists: Option<bool>, each_way: bool) -> Part {
-        let mut part = Part { glyph: glyph.to_string(), own: own.to_string(), take: Vec::new(), leave: Vec::new() };
-        let Some(glyph) = font.glyph(glyph) else { return part };
-        let Some(own) = layer_of(glyph, own) else { return part };
-        for other in blends_with(glyph, own) {
-            match lists.and_then(|lists| stands_apart(other, own, lists, each_way)) {
-                None => part.take.push(other.id.clone()),
-                Some(why) => part.leave.push((other.id.clone(), layer_title(font, other), why)),
-            }
-        }
-        if own.info.attrs.axis_rules.is_empty() {
-            for master in font.masters.iter().filter(|m| layer_of(glyph, &m.id).is_none()) {
-                if own.shapes.is_empty() {
-                    // Nothing is drawn yet: what is built is built in every master. Anchors alone make no drawing.
-                    part.take.extend(lists.map(|_| master.id.clone()));
-                } else {
-                    part.leave.push((master.id.clone(), font.master_label(master).to_string(), Differs::Empty));
-                }
-            }
-        }
-        part
-    }
-
-    /// The layers `listed` of `glyph` by sets that match, the first of each in hand. `lists` and `each_way` as in [`Part::of`].
-    fn listed(font: &Font, glyph: &str, listed: &[&str], lists: bool, each_way: bool) -> Vec<Part> {
-        let Some(from) = font.glyph(glyph) else { return Vec::new() };
-        let mut out: Vec<Part> = Vec::new();
-        for layer in listed.iter().filter_map(|id| layer_of(from, id)).filter(|layer| layer.is_source_layer()) {
-            let same = |part: &&mut Part| {
-                let own = layer_of(from, &part.own);
-                own.is_some_and(|own| own.info.attrs.axis_rules == layer.info.attrs.axis_rules && stands_apart(layer, own, lists, each_way).is_none())
-            };
-            match out.iter_mut().find(same) {
-                Some(part) => part.take.push(layer.id.clone()),
-                None => out.push(Part { glyph: glyph.to_string(), own: layer.id.clone(), take: Vec::new(), leave: Vec::new() }),
-            }
-        }
-        out
-    }
 }
 
 /// Why a master is left alone in which the command finds nothing to do, though it changed another one.
@@ -1535,16 +1470,3 @@ fn on_layer(
     }
     Ok(Some(params))
 }
-
-#[cfg(test)]
-#[path = "every_master_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "every_master_made_up.rs"]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
-mod made_up;
-
-#[cfg(test)]
-#[path = "every_master_search_tests.rs"]
-mod search;

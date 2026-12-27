@@ -10,13 +10,13 @@
 //! changes while the dialog is open; OK runs the command once, one undo step, and a value the command refuses (a name
 //! given twice) keeps the dialog open with the message.
 
-use crate::Session;
 use glyphcraft_model::Font;
 use glyphcraft_model::strike::{BitmapStrike, MAX_STRIKE_COORDINATE, MAX_STRIKE_PROPERTIES, MAX_STRIKE_STRING, StrikeProperty, StrikeValue};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field};
 use super::spec::{DialogSpec, Fields, Shaped};
+use glyphcraft_engine_base::Session;
 
 /// Longest strike name the field takes, in characters.
 const MAX_NAME: usize = 1_024;
