@@ -1,8 +1,8 @@
-//! 19.2.1 Fields of the letter: name and master, sides and width, the two kerning groups and the character. In the Glyphs
-//! view they are those of all chosen letters.
+//! 19.2.1 Fields of the letter: name and master, sides and width, the two kerning groups and the character. With several
+//! letters selected, in the text or in the Glyphs view, they are those of all of them.
 
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Cx, Part, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json, plain};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, SEVERAL, SEVERAL_SHORT};
 use glyphcraft_widgets::{Answer, Asked, Entered, Keyed};
@@ -44,9 +44,18 @@ pub struct Letter {
     more: bool,
 }
 
-/// The letters the bar is about.
+/// The letters the bar is about: those selected in the text or in the Glyphs view, else the one in hand.
 fn letters(cx: &Cx<'_>, font: &Font) -> Vec<String> {
     let names: Vec<String> = match cx.tab() {
+        Some(tab) if cx.tool() == Tool::Text && tab.text_selection().is_some() => {
+            let mut names: Vec<String> = Vec::new();
+            for name in tab.selected_letters().iter().flatten().filter_map(|place| tab.letter(*place)) {
+                if !names.iter().any(|known| known == name) {
+                    names.push(name.to_owned());
+                }
+            }
+            names
+        }
         Some(_) => cx.letter().map(str::to_owned).into_iter().collect(),
         None => cx.stand.picked.iter().cloned().collect(),
     };
