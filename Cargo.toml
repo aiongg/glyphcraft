@@ -34,6 +34,9 @@ glyphcraft-editing = { path = "crates/editing" }
 glyphcraft-mcp = { path = "crates/mcp" }
 glyphcraft-host = { path = "crates/host" }
 glyphcraft-ui = { path = "crates/ui" }
+glyphcraft-state = { path = "crates/state" }
+glyphcraft-kit = { path = "crates/kit" }
+glyphcraft-shell = { path = "crates/shell" }
 glyphcraft-craft-ext = { path = "crates/craft-ext" }
 glyphcraft-tools = { path = "crates/tools" }
 glyphcraft-window = { path = "crates/window" }

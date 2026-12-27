@@ -1,0 +1,138 @@
+//! What a part gets each time it is drawn: the font and the window to read, and a list of wishes. Asking changes nothing
+//! at once; the shell carries the wishes out when everything is drawn, in their order. So a part can ask while it still
+//! reads the font.
+
+use std::cell::RefCell;
+
+use glyphcraft_engine::model::Font;
+use glyphcraft_engine::{DocState, Session};
+use glyphcraft_state::{Desk, Stand, Tab, Tool};
+use serde_json::Value;
+
+use crate::letters::Letters;
+use crate::part::Live;
+
+/// Something the shell does after the window is drawn.
+pub enum Ask {
+    /// An engine command.
+    Run(&'static str, Value),
+    Live(Live),
+    /// A menu row, by its id.
+    Row(String),
+    /// Changes tabs, lines, the tool or the selection.
+    Desk(DeskAsk),
+    /// Opens a panel, a window or a dialog by its number.
+    Open(&'static str),
+    /// Closes it.
+    Close(&'static str),
+    /// Says something at the foot of the window.
+    Say(String),
+}
+
+type DeskAsk = Box<dyn FnOnce(&mut Desk, &mut Stand)>;
+
+/// What a part reads and asks for.
+pub struct Cx<'a> {
+    pub session: &'a Session,
+    pub desk: &'a Desk,
+    /// What this window shows: its tab, tool and switches.
+    pub stand: &'a Stand,
+    pub letters: &'a Letters,
+    asks: &'a RefCell<Vec<Ask>>,
+}
+
+impl<'a> Cx<'a> {
+    pub fn new(session: &'a Session, desk: &'a Desk, stand: &'a Stand, letters: &'a Letters, asks: &'a RefCell<Vec<Ask>>) -> Cx<'a> {
+        Cx { session, desk, stand, letters, asks }
+    }
+
+    pub fn doc(&self) -> Option<&'a DocState> {
+        self.session.active()
+    }
+
+    pub fn font(&self) -> Option<&'a Font> {
+        self.doc().map(|doc| &*doc.font)
+    }
+
+    /// The tab this window shows; `None` in the Glyphs view.
+    pub fn tab(&self) -> Option<&'a Tab> {
+        self.desk.front(self.stand.front)
+    }
+
+    /// The letter in hand: the open one of the tab, or the one selected in the Glyphs view.
+    pub fn letter(&self) -> Option<&'a str> {
+        match self.tab() {
+            Some(tab) => tab.open_letter(),
+            None => self.stand.picked.first().filter(|_| self.stand.picked.len() == 1).map(String::as_str),
+        }
+    }
+
+    /// The id of the master in hand: that of the line one works in, else the font's first.
+    pub fn master(&self) -> Option<&'a str> {
+        let font = self.font()?;
+        let of_line = self.tab().and_then(|tab| tab.lines().get(tab.line_now())).and_then(|line| line.master.as_deref());
+        of_line.filter(|id| font.master(id).is_ok()).or_else(|| font.masters.first().map(|master| master.id.as_str()))
+    }
+
+    pub fn tool(&self) -> Tool {
+        self.stand.tool
+    }
+
+    /// Whether a menu row with a check mark is on in this window.
+    pub fn is_on(&self, row: &str) -> bool {
+        self.stand.on.contains(row)
+    }
+
+    pub fn ask(&self, ask: Ask) {
+        self.asks.borrow_mut().push(ask);
+    }
+
+    /// Runs an engine command. What it refuses is said at the foot of the window.
+    pub fn run(&self, command: &'static str, params: Value) {
+        self.ask(Ask::Run(command, params));
+    }
+
+    /// Runs a menu row.
+    pub fn row(&self, id: &str) {
+        self.ask(Ask::Row(id.to_owned()));
+    }
+
+    /// Changes tabs, lines or the selection.
+    pub fn desk(&self, change: impl FnOnce(&mut Desk, &mut Stand) + 'static) {
+        self.ask(Ask::Desk(Box::new(change)));
+    }
+
+    /// Changes the tab this window shows.
+    pub fn change_tab(&self, change: impl FnOnce(&mut Tab) + 'static) {
+        self.desk(|desk, stand| {
+            if let glyphcraft_state::Front::Tab(id) = stand.front
+                && let Some(tab) = desk.tab_mut(id)
+            {
+                change(tab);
+            }
+        });
+    }
+
+    /// Turns a row with a check mark on or off.
+    pub fn switch(&self, row: &'static str, on: bool) {
+        self.desk(move |_, stand| {
+            if on {
+                stand.on.insert(row)
+            } else {
+                stand.on.remove(row)
+            };
+        });
+    }
+
+    pub fn open(&self, id: &'static str) {
+        self.ask(Ask::Open(id));
+    }
+
+    pub fn close(&self, id: &'static str) {
+        self.ask(Ask::Close(id));
+    }
+
+    pub fn say(&self, words: impl Into<String>) {
+        self.ask(Ask::Say(words.into()));
+    }
+}

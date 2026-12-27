@@ -1,0 +1,71 @@
+//! The path below the tabs: what one sees of the tab, and the open letter. Each word is a button; the one seen is bold.
+
+use craft::ui::contract::{Entry, Trigger};
+use craft::ui::menu::Menu;
+use egui::{FontId, Id, Rect, Sense, Ui, pos2, vec2};
+use glyphcraft_state::{Place, View};
+use glyphcraft_kit::{Cx, Look, gap, icons, size};
+
+use crate::tabs::written;
+
+pub fn show(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
+    let look = Look::of(ui);
+    ui.painter().rect_filled(rect, 0.0, look.pane);
+    ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
+    let Some(tab) = cx.tab() else { return };
+    let mut x = rect.left() + gap::M;
+    let view = tab.view();
+    if word(ui, rect, &mut x, "All Lines", view == View::AllLines) {
+        cx.change_tab(|tab| tab.go(View::AllLines));
+    }
+    let now = tab.line_now();
+    let of_line = |line: &glyphcraft_state::Line| -> String {
+        let letters: String = line.letters.iter().take(24).map(|letter| written(cx.font(), letter)).collect();
+        if letters.is_empty() { "Empty Line".to_owned() } else { letters }
+    };
+    let Some(line) = tab.lines().get(now) else { return };
+    chevron(ui, rect, &mut x);
+    if word(ui, rect, &mut x, &of_line(line), view == View::Line) {
+        cx.change_tab(|tab| tab.go(View::Line));
+    }
+    let arrow = Rect::from_center_size(pos2(x + 4.0, rect.center().y), vec2(18.0, 20.0));
+    let response = ui.interact(arrow, Id::new("path.lines"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "List of Lines"));
+    icons::paint(ui.painter(), arrow.center(), "chevron-down", 12.0, if response.hovered() { look.text } else { look.quiet });
+    let lines: Vec<Entry<usize>> = tab.lines().iter().enumerate().map(|(at, line)| Entry::new(at, of_line(line))).collect();
+    let picked = Menu::new("List of Lines").opened_by(&response, Trigger::Click).pick(ui, &lines).picked;
+    if let Some(line) = picked {
+        cx.change_tab(move |tab| {
+            tab.set_caret(glyphcraft_state::Caret { line, at: 0 });
+            tab.open_at(Place { line, letter: 0 });
+        });
+    }
+    x = arrow.right() + gap::XS;
+    if let Some(letter) = tab.open_letter() {
+        chevron(ui, rect, &mut x);
+        if word(ui, rect, &mut x, written(cx.font(), letter).trim(), view == View::Letter) {
+            cx.change_tab(|tab| tab.go(View::Letter));
+        }
+    }
+}
+
+fn chevron(ui: &Ui, rect: Rect, x: &mut f32) {
+    icons::paint(ui.painter(), pos2(*x + 4.0, rect.center().y), "chevron-right", 10.0, Look::of(ui).quiet);
+    *x += 16.0;
+}
+
+/// One word of the path at `x`, which moves behind it.
+fn word(ui: &Ui, rect: Rect, x: &mut f32, words: &str, seen: bool) -> bool {
+    let look = Look::of(ui);
+    let mut text = egui::RichText::new(words).font(FontId::proportional(size::WORDS)).color(if seen { look.text } else { look.hold });
+    if seen {
+        text = text.strong();
+    }
+    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Truncate), 220.0, egui::TextStyle::Body);
+    let own = Rect::from_min_size(pos2(*x, rect.top()), vec2(galley.size().x, rect.height()));
+    let response = ui.interact(own, Id::new(("path", words.to_owned(), *x as i64)), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, seen, words));
+    ui.painter().galley(pos2(*x, rect.center().y - galley.size().y / 2.0), galley, look.text);
+    *x = own.right() + gap::S;
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
