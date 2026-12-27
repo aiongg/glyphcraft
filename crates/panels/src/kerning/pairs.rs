@@ -1,7 +1,7 @@
 //! The stored pairs of the master in hand. Only the rows in view are drawn, and the list is made anew only when the
 //! engine gave another answer.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use egui::{Align2, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Ui, pos2, vec2};
@@ -14,7 +14,7 @@ use glyphcraft_widgets::fields::trimmed;
 use glyphcraft_widgets::kern_pairs::{self, pairs_of};
 
 use super::line::InLine;
-use super::{Columns, ROW, facing, picture};
+use super::{Columns, Faces, ROW, picture};
 
 /// The height of the headings of the columns.
 const HEAD: f32 = 20.0;
@@ -207,27 +207,12 @@ impl Pairs {
         }
         let Some(font) = cx.font() else { return };
         let direction = answer["direction"].as_str().unwrap_or("ltr");
-        // The letter each group is shown as: the member named like it, else the first.
-        let mut groups: [HashMap<&str, &str>; 2] = [HashMap::new(), HashMap::new()];
-        for glyph in font.glyphs.iter() {
-            for (first, shown) in [true, false].into_iter().zip(&mut groups) {
-                let Some(group) = facing(glyph, direction, first) else { continue };
-                if group == glyph.name {
-                    shown.insert(group, &glyph.name);
-                } else {
-                    shown.entry(group).or_insert(&glyph.name);
-                }
-            }
-        }
-        let letter = |side: &str, at: usize| match side.strip_prefix('@') {
-            Some(group) => groups.get(at).and_then(|shown| shown.get(group)).map(|name| (*name).to_owned()),
-            None => font.glyph(side).map(|glyph| glyph.name.clone()),
-        };
+        let faces = Faces::of(font, direction);
         let listed = answer["pairs"].as_array().into_iter().flatten();
         self.rows = listed
             .filter_map(|row| {
                 let (left, right) = (row["left"].as_str()?, row["right"].as_str()?);
-                let glyphs = [letter(left, 0), letter(right, 1)];
+                let glyphs = [faces.letter(left, true), faces.letter(right, false)];
                 Some(Pair { left: left.to_owned(), right: right.to_owned(), value: row["value"].as_f64()?, glyphs })
             })
             .collect();
