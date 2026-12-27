@@ -408,6 +408,38 @@ fn a_letter_with_a_part_placed_by_hand_keeps_its_drawing() {
     }
 }
 
+/// A locked letter lets `n` change, by whichever command: the shape of `n` in it is moved back, and nothing else is.
+#[test]
+fn a_locked_letter_looks_the_same_after_its_part_got_other_sides() {
+    let mut s = Session::with_document();
+    draw(&mut s, "n", rect(50.0, 0.0, 450.0, 500.0), 480.0);
+    compose(&mut s, "h", "n", 130.0, 700.0);
+    run(&mut s, "path.addPath", json!({"glyph": "h", "nodes": rect(50.0, 0.0, 130.0, 700.0)}));
+    // Alignment leaves a locked letter alone, so this one doesn't follow `n` either.
+    compose(&mut s, "a", "n", 0.0, 480.0);
+    s.edit("align", |f| {
+        let mut g = f.glyph_mut("a")?;
+        let Shape::Component(c) = &mut g.layers[0].shapes[0] else { panic!("a component") };
+        c.info.alignment = Alignment::Default;
+        Ok(())
+    })
+    .unwrap();
+    lock(&mut s, "h");
+    lock(&mut s, "a");
+    let drawn = |s: &Session| ["h", "a"].map(|name| (s.font().unwrap().outline(name, "m01").unwrap(), lrw(s, name)));
+    let before = drawn(&s);
+    for (id, params) in [
+        ("spacing.autoSpace", json!({"glyphs": ["n"], "method": "tight", "keepComposites": true})),
+        ("glyph.transformMetrics", json!({"glyphs": ["n"], "width": 600, "difference": "left", "keepComposites": true})),
+        ("spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 70, "keepComposites": true})),
+    ] {
+        let n = lrw(&s, "n");
+        undo_restores(&mut s, id, params);
+        assert_ne!(lrw(&s, "n"), n, "{id}");
+        assert_eq!(drawn(&s), before, "{id}");
+    }
+}
+
 /// Moving `n` moves it in `a` and `b` too, whichever order the call names them in.
 #[test]
 fn composites_placed_by_hand_end_up_with_the_values_reported() {
