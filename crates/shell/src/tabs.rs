@@ -60,7 +60,8 @@ pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
         tabs.scroll = tabs.scroll.clamp(left + each - room.width(), left.max(left + each - room.width()));
     }
     tabs.scroll = tabs.scroll.clamp(0.0, most);
-    let cell = |at: usize| Rect::from_min_size(pos2(room.left() + at as f32 * each - tabs.scroll, rect.top()), vec2(each, rect.height()));
+    let scroll = tabs.scroll;
+    let cell = |at: usize| Rect::from_min_size(pos2(room.left() + at as f32 * each - scroll, rect.top()), vec2(each, rect.height()));
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("tabs"));
     row.set_clip_rect(room.intersect(ui.clip_rect()));
     glyphs(&row, cell(0), front == Front::Glyphs, cx);
@@ -102,7 +103,7 @@ fn ground(ui: &Ui, rect: Rect, chosen: bool, hovered: bool) {
 
 fn glyphs(ui: &Ui, rect: Rect, chosen: bool, cx: &Cx<'_>) {
     let look = Look::of(ui);
-    let response = ui.interact(rect, Id::new("tab.glyphs"), Sense::click());
+    let response = ui.interact(rect, Id::unique("tab.glyphs"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, "Glyphs"));
     ground(ui, rect, chosen, response.hovered());
     icons::paint(ui.painter(), pos2(rect.left() + gap::M + 5.0, rect.center().y), "view-grid", 14.0, if chosen { look.text } else { look.quiet });
@@ -117,29 +118,11 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &C
     let Some(tab) = cx.desk.tab(id) else { return };
     let look = Look::of(ui);
     let title = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
-    if let Some((_, name)) = tabs.naming.as_mut().filter(|(naming, _)| *naming == id) {
-        ground(ui, rect, chosen, false);
-        let field = ui.put(
-            rect.shrink2(vec2(gap::S, 4.0)),
-            egui::TextEdit::singleline(name).id(Id::new(("tab.name", id.number()))).font(FontId::proportional(size::WORDS)).hint_text("First line"),
-        );
-        let (enter, escape) = ui.input(|input| (input.key_pressed(Key::Enter), input.key_pressed(Key::Escape)));
-        if field.lost_focus() || enter || escape {
-            let name = name.clone();
-            tabs.naming = None;
-            if !escape {
-                cx.desk(move |desk, _| {
-                    if let Some(tab) = desk.tab_mut(id) {
-                        tab.rename(&name);
-                    }
-                });
-            }
-        } else if !field.has_focus() {
-            field.request_focus();
-        }
+    if tabs.naming.as_ref().is_some_and(|(naming, _)| *naming == id) {
+        name_field(ui, rect, id, chosen, tabs, cx);
         return;
     }
-    let response = ui.interact(rect, Id::new(("tab", id.number())), Sense::click_and_drag());
+    let response = ui.interact(rect, Id::unique(("tab", id.number())), Sense::click_and_drag());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, &title));
     let hovered = ui.rect_contains_pointer(rect);
     ground(ui, rect, chosen, hovered);
@@ -167,6 +150,30 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &C
     response.on_hover_text(title);
 }
 
+/// The field in the place of a tab's name. Cleared, the tab shows its first line again.
+fn name_field(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &Cx<'_>) {
+    ground(ui, rect, chosen, false);
+    let Some((_, name)) = &mut tabs.naming else { return };
+    let field = egui::TextEdit::singleline(name).id(Id::unique(("tab.name", id.number()))).font(FontId::proportional(size::WORDS)).hint_text("First line");
+    let field = ui.put(rect.shrink2(vec2(gap::S, 4.0)), field);
+    let (enter, escape) = ui.input(|input| (input.key_pressed(Key::Enter), input.key_pressed(Key::Escape)));
+    if !(field.lost_focus() || enter || escape) {
+        if !field.has_focus() {
+            field.request_focus();
+        }
+        return;
+    }
+    let name = std::mem::take(name);
+    tabs.naming = None;
+    if !escape {
+        cx.desk(move |desk, _| {
+            if let Some(tab) = desk.tab_mut(id) {
+                tab.rename(&name);
+            }
+        });
+    }
+}
+
 /// A small square button that is only an icon.
 fn square(ui: &Ui, rect: Rect, icon: &str, name: &str) -> bool {
     let look = Look::of(ui);
@@ -183,7 +190,7 @@ fn square(ui: &Ui, rect: Rect, icon: &str, name: &str) -> bool {
 /// The menu at the end of a full row: every tab by its name.
 fn all_tabs(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
     let look = Look::of(ui);
-    let response = ui.interact(rect, Id::new("tabs.all"), Sense::click());
+    let response = ui.interact(rect, Id::unique("tabs.all"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "List of Tabs"));
     icons::paint(ui.painter(), rect.center(), "chevron-down", 12.0, look.quiet);
     let entries: Vec<craft::ui::contract::Entry<usize>> = cx

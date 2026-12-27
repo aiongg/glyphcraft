@@ -85,6 +85,8 @@ pub struct Registry {
     /// A tab with lines, and the Glyphs view.
     pub canvas: Option<fn() -> Box<dyn Part>>,
     pub glyphs: Option<fn() -> Box<dyn Part>>,
+    /// What stands in the place of the panel Glyphs while the Glyphs view is seen.
+    pub sidebar: Option<fn() -> Box<dyn Part>>,
 }
 
 /// One step of a change that is seen while the pointer is still down. It becomes one step of Undo.

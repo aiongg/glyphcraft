@@ -67,11 +67,14 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// The id of the master in hand: that of the line one works in, else the font's first.
+    /// The id of the master in hand: that of the line one works in, or that of the Glyphs view; else the font's first.
     pub fn master(&self) -> Option<&'a str> {
         let font = self.font()?;
-        let of_line = self.tab().and_then(|tab| tab.lines().get(tab.line_now())).and_then(|line| line.master.as_deref());
-        of_line.filter(|id| font.master(id).is_ok()).or_else(|| font.masters.first().map(|master| master.id.as_str()))
+        let chosen = match self.tab() {
+            Some(tab) => tab.lines().get(tab.line_now()).and_then(|line| line.master.as_deref()),
+            None => self.stand.master.as_deref(),
+        };
+        chosen.filter(|id| font.master(id).is_ok()).or_else(|| font.masters.first().map(|master| master.id.as_str()))
     }
 
     pub fn tool(&self) -> Tool {

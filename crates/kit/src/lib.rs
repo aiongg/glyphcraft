@@ -5,7 +5,7 @@
 //! |---|---|
 //! | [`part`] | [`Part`], the interface of everything the shell shows, and what the app registers |
 //! | [`cx`] | [`Cx`]: what a part reads, and what it asks the shell to do |
-//! | [`list`] | every menu row, panel, window and dialog by name and number, from `list.json` |
+//! | [`list`] | every menu row, panel, window and dialog by name and number, from `spec/features` |
 //! | [`look`] | colours, distances and sizes |
 //! | [`controls`] | buttons, fields, rows and sections |
 //! | [`letters`] | drawing letters |

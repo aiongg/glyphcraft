@@ -1,5 +1,5 @@
 //! The list of the window's parts: every menu with its rows, every panel, window and dialog, with the numbers of the
-//! feature list. The data is `list.json`; nothing of it is typed in code.
+//! feature list, `spec/features` areas 18 to 24. Nothing of it is typed in code.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -11,6 +11,8 @@ use serde::Deserialize;
 pub struct Entry {
     /// Its number in the feature list, such as `20.1.6`.
     pub id: String,
+    /// The title of its sub-group.
+    #[serde(skip)]
     pub group: String,
     pub name: String,
     #[serde(default)]
@@ -20,7 +22,7 @@ pub struct Entry {
     /// The buttons of a dialog: `*Cancel*, **Add**`; the bold one is on Return.
     #[serde(default)]
     pub buttons: Option<String>,
-    #[serde(default)]
+    #[serde(default, rename = "when", deserialize_with = "is_later")]
     pub later: bool,
     #[serde(default)]
     pub rows: Vec<Row>,
@@ -45,7 +47,7 @@ pub struct Row {
     /// The system has this row in every app.
     #[serde(default)]
     pub system: bool,
-    #[serde(default)]
+    #[serde(default, rename = "when", deserialize_with = "is_later")]
     pub later: bool,
 }
 
@@ -94,16 +96,47 @@ pub struct Menu {
     pub rows: Vec<Node>,
 }
 
-static DATA: &str = include_str!("list.json");
+static AREAS: &[&str] = &[
+    include_str!("../../../spec/features/views.toml"),
+    include_str!("../../../spec/features/window-parts.toml"),
+    include_str!("../../../spec/features/panels.toml"),
+    include_str!("../../../spec/features/menus.toml"),
+    include_str!("../../../spec/features/windows.toml"),
+    include_str!("../../../spec/features/dialogs-and-messages.toml"),
+    include_str!("../../../spec/features/states.toml"),
+];
+
+#[derive(Deserialize)]
+struct Area {
+    group: Vec<Group>,
+}
+
+#[derive(Deserialize)]
+struct Group {
+    title: String,
+    f: Vec<Entry>,
+}
+
+fn is_later<'de, D: serde::Deserializer<'de>>(when: D) -> Result<bool, D::Error> {
+    Ok(String::deserialize(when)? == "later")
+}
 
 /// Every entry, in the order of the feature list.
 pub fn entries() -> &'static [Entry] {
     static ENTRIES: OnceLock<Vec<Entry>> = OnceLock::new();
     ENTRIES.get_or_init(|| {
-        serde_json::from_str(DATA).unwrap_or_else(|e| {
-            log::error!("list.json: {e}");
-            Vec::new()
-        })
+        let mut entries = Vec::new();
+        for text in AREAS {
+            match toml::from_str::<Area>(text) {
+                Ok(area) => {
+                    for group in area.group {
+                        entries.extend(group.f.into_iter().map(|entry| Entry { group: group.title.clone(), ..entry }));
+                    }
+                }
+                Err(e) => log::error!("the list of parts: {e}"),
+            }
+        }
+        entries
     })
 }
 

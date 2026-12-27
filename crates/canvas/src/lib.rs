@@ -1,0 +1,91 @@
+//! 18.1 A tab with lines: its letters, one of them open with outline and nodes, and the foot below. The canvas has points of
+//! its own, y downwards; the camera says which of them stands at the upper left and how large one is on the screen.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`plan`] | where every letter stands |
+//! | `camera` | what is seen: fitting a view, moving, zooming |
+//! | `letters` | painting the lines |
+//! | `open` | painting the open letter |
+//! | `input` | clicks and keys |
+//! | `foot` | the foot of the tab |
+#![forbid(unsafe_code)]
+
+mod camera;
+mod foot;
+mod input;
+mod letters;
+mod open;
+pub mod plan;
+
+use egui::Rect;
+use glyphcraft_kit::{Cx, Look, Part, RowDef, RowState, Ui, View, size};
+
+use plan::Plan;
+
+pub fn part() -> Box<dyn Part> {
+    Box::new(Canvas::default())
+}
+
+/// The menu rows the canvas carries out.
+pub const ROWS: [RowDef; 6] = [
+    RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
+    RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
+    RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.go(View::Letter))).when(in_tab),
+    RowDef::new("view.actual-size", |cx| cx.change_tab(camera::actual_size)).when(in_tab),
+    RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
+    RowDef::new(PREVIEW, |cx| cx.switch(PREVIEW, !cx.is_on(PREVIEW))).when(|cx| ticked(cx, PREVIEW)),
+];
+pub(crate) const METRICS: &str = "view.show-metrics";
+pub(crate) const PREVIEW: &str = "view.show-preview";
+
+fn in_tab(cx: &Cx<'_>) -> RowState {
+    if cx.tab().is_some() { RowState::ON } else { RowState::OFF }
+}
+
+fn ticked(cx: &Cx<'_>, row: &str) -> RowState {
+    RowState { enabled: true, checked: Some(cx.is_on(row)) }
+}
+
+#[derive(Default)]
+struct Canvas {
+    plan: plan::Kept,
+}
+
+/// What the parts of the canvas draw with.
+pub(crate) struct Page<'a> {
+    pub cx: &'a Cx<'a>,
+    pub plan: &'a Plan,
+    pub camera: glyphcraft_kit::state::Camera,
+    pub room: Rect,
+    pub look: Look,
+}
+
+impl Part for Canvas {
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let (Some(tab), Some(doc)) = (cx.tab(), cx.doc()) else { return };
+        let all = ui.max_rect();
+        let (room, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
+        let plan = self.plan.of(doc, tab, f64::from(room.width()));
+        let camera = tab.camera.unwrap_or_else(|| camera::fitted(tab, &plan, room));
+        let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
+        let response = ui.interact(room, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Canvas"));
+        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("lines"));
+        inner.set_clip_rect(room.intersect(ui.clip_rect()));
+        let bare = input::space(ui);
+        letters::paint(&inner, &page, bare);
+        if !bare {
+            open::paint(&inner, &page);
+        }
+        input::take(&inner, &response, &page);
+        foot::show(ui, Rect::from_min_max(foot.min, all.max), &page);
+        if tab.camera.is_none() {
+            cx.change_tab(move |tab| {
+                if tab.camera.is_none() {
+                    tab.camera = Some(camera);
+                }
+            });
+        }
+    }
+}

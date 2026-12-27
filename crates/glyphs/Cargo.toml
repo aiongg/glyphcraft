@@ -1,0 +1,15 @@
+[package]
+name = "glyphcraft-glyphs"
+description = "The Glyphs view: the grid of all glyphs, its sidebar and its foot (L6)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-kit.workspace = true
+egui.workspace = true

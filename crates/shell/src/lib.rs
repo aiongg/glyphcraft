@@ -8,6 +8,7 @@
 //! | `title`, `bar`, `tabs`, `path`, `tools` | the fixed parts, from top to bottom |
 //! | `dock` | the panels, the icon column and the page between them; the workspaces |
 //! | `menus` | the menu bar and context menus from the list |
+//! | `native` | the menu bar of a Mac |
 //! | `rows` | the menu rows the shell carries out itself |
 //! | `surfaces` | windows and dialogs |
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
@@ -18,6 +19,7 @@ mod bar;
 mod control;
 mod dock;
 mod menus;
+mod native;
 mod path;
 mod rows;
 mod surfaces;

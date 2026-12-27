@@ -1,0 +1,196 @@
+//! The panels, the column of icons and the page between them. The panels are craft's: they resize, move, group, become
+//! icons and are pulled out by themselves; this module says which there are and where they stand at the start.
+
+use craft::behavior::Axis;
+use craft::behavior::dock::{Column, DockEdge, Group, Layout, Node, Permissions, SplitSize, Workspace};
+use craft::ui::contract::{Bind, BodyCx, PlainData};
+use craft::ui::docking::{DockConfig, DockPanels, GroupAt, HidePanels, PanelSpec, PanelSpecs};
+use craft::ui::patterns::dock::DockArea;
+use craft::ui::primitives::IconSpec;
+use egui::{Rect, Ui, pos2};
+use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size};
+use std::sync::Arc;
+
+use crate::app::App;
+use crate::tabs::Tabs;
+use crate::window::{Parts, Window};
+use crate::{path, surfaces, tabs};
+
+/// A panel by its number in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, PlainData)]
+pub struct PanelId(pub &'static str);
+
+/// The page: tabs, path, and the lines or the Glyphs view. It can't be closed or moved.
+const PAGE: PanelId = PanelId("page");
+
+const COLOR: PanelId = PanelId("20.1.1");
+const CURVES: PanelId = PanelId("20.1.2");
+const GLYPHS: PanelId = PanelId("20.1.3");
+const HISTORY: PanelId = PanelId("20.1.4");
+const KERNING: PanelId = PanelId("20.1.5");
+const LAYERS: PanelId = PanelId("20.1.6");
+const LINES: PanelId = PanelId("20.1.7");
+const PREVIEW: PanelId = PanelId("20.1.8");
+const TRANSFORM: PanelId = PanelId("20.1.9");
+const PROPERTIES: PanelId = PanelId("20.2");
+
+/// The icon column, from top to bottom, with the icon of each.
+const ICONS: &[(PanelId, &str)] = &[
+    (TRANSFORM, "transform"),
+    (CURVES, "curvature"),
+    (LINES, "view-lines"),
+    (KERNING, "kerning"),
+    (PREVIEW, "eye"),
+    (COLOR, "swatches"),
+    (HISTORY, "panel-history"),
+    (PROPERTIES, "settings"),
+    (LAYERS, "weights"),
+    (GLYPHS, "view-grid"),
+];
+/// How many of them stand in the column at the start.
+const IN_COLUMN: usize = 7;
+/// The room of the icon column.
+const COLUMN: f32 = 36.0;
+
+/// The workspaces of the app.
+pub const ESSENTIALS: &str = "Essentials";
+pub const NUMBERS: &str = "Numbers at Letter";
+pub const SPACING: &str = "Spacing and Kerning";
+
+pub fn permissions(panel: &PanelId) -> Permissions {
+    if *panel == PAGE { Permissions::PROTECTED } else { Permissions::ALL }
+}
+
+/// The workspace the app starts with: Glyphs at the left; at the right the icons, then Properties over Layers.
+pub fn essentials() -> Workspace<PanelId> {
+    arranged(&[GLYPHS], &[PROPERTIES, LAYERS], None)
+}
+
+/// A workspace of the app by its name.
+pub fn workspace(name: &str) -> Option<Workspace<PanelId>> {
+    match name {
+        ESSENTIALS | NUMBERS => Some(essentials()),
+        SPACING => Some(arranged(&[GLYPHS], &[KERNING, PROPERTIES], Some(KERNING))),
+        _ => None,
+    }
+}
+
+fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Workspace<PanelId> {
+    let group = |panel: &PanelId| Group::new(vec![*panel], 0);
+    let left = Column::new(left.iter().map(group).collect()).with_width(size::LEFT);
+    let right = Column::new(right.iter().map(group).collect()).with_width(size::RIGHT);
+    let icons = ICONS.iter().take(IN_COLUMN).map(|(panel, _)| panel).filter(|panel| Some(**panel) != without).map(group);
+    let icons = Column::new(icons.collect()).with_width(size::RIGHT).with_iconic(true);
+    // Columns are named from the edge of the window inwards.
+    let end = Node::dock(DockEdge::End, vec![right, icons]);
+    let rest = Node::split(Axis::X, SplitSize::FixedSecond(size::RIGHT + COLUMN), Node::tabs(vec![PAGE], 0), end);
+    let start = Node::dock(DockEdge::Start, vec![left]);
+    Workspace::new(Layout::new(Some(Node::split(Axis::X, SplitSize::FixedFirst(size::LEFT), start, rest)), Vec::new()))
+}
+
+/// What the dock reads of each panel.
+#[derive(PlainData)]
+pub struct Specs;
+
+impl PanelSpecs<PanelId> for Specs {
+    fn spec(&self, panel: &PanelId) -> PanelSpec {
+        if *panel == PAGE {
+            return PanelSpec::new("Page").canvas();
+        }
+        let spec = PanelSpec::new(list::surface(panel.0).map_or(panel.0, |surface| surface.name));
+        match ICONS.iter().find(|(id, _)| id == panel) {
+            Some((_, icon)) => spec.icon(IconSpec::svg(icons::id(icon))),
+            None => spec,
+        }
+    }
+
+    fn permissions(&self, panel: &PanelId) -> Permissions {
+        permissions(panel)
+    }
+}
+
+struct Panels<'a, 'b> {
+    parts: &'a mut Parts,
+    tabs: &'a mut Tabs,
+    say: &'a mut String,
+    registry: &'a Registry,
+    cx: &'a Cx<'b>,
+}
+
+impl DockPanels<PanelId> for Panels<'_, '_> {
+    fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        if *panel == GLYPHS
+            && self.cx.tab().is_none()
+            && let Some(sidebar) = self.parts.sidebar(self.registry)
+        {
+            sidebar.show(ui, self.cx);
+            return;
+        }
+        self.parts.show(ui, panel.0, self.registry, self.cx);
+    }
+
+    fn group_view(&mut self, panels: &[PanelId], _: usize, ui: &mut Ui, at: GroupAt, _: &mut BodyCx<'_>) -> Option<f32> {
+        let GroupAt::Show(rect) = at else { return None };
+        if !panels.contains(&PAGE) {
+            return None;
+        }
+        self.page(ui, rect);
+        Some(rect.height())
+    }
+}
+
+impl Panels<'_, '_> {
+    fn page(&mut self, ui: &mut Ui, rect: Rect) {
+        let (row, mut rest) = rect.split_top_bottom_at_y(rect.top() + size::TABS);
+        tabs::show(ui, row, self.tabs, self.cx);
+        let lines = self.cx.tab().is_some();
+        if lines {
+            let (row, below) = rest.split_top_bottom_at_y(rest.top() + size::PATH);
+            path::show(ui, row, self.cx);
+            rest = below;
+        }
+        ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
+        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(rest).id_salt(if lines { "canvas" } else { "glyphs" }));
+        inner.set_clip_rect(rest.intersect(ui.clip_rect()));
+        let part = if lines { &mut self.parts.canvas } else { &mut self.parts.glyphs };
+        match part {
+            Some(part) => part.show(&mut inner, self.cx),
+            None => surfaces::skeleton(&mut inner, if lines { "18.2" } else { "18.1" }),
+        }
+        said(ui, rest, self.say);
+    }
+}
+
+/// What the app says about the last step, over the foot of the page, until it is clicked away.
+fn said(ui: &mut Ui, rect: Rect, say: &mut String) {
+    if say.is_empty() {
+        return;
+    }
+    let look = Look::of(ui);
+    let font = egui::FontId::proportional(size::WORDS);
+    let galley = ui.painter().layout(say.clone(), font, look.pane, (rect.width() * 0.6).max(120.0));
+    let foot = rect.bottom() - size::FOOT - gap::M;
+    let own = Rect::from_center_size(pos2(rect.center().x, foot - galley.size().y / 2.0), galley.size()).expand2(egui::vec2(gap::M, gap::S));
+    let response = ui.interact(own, egui::Id::unique("said"), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, say.as_str()));
+    ui.painter().rect_filled(own, size::RADIUS, look.text);
+    ui.painter().galley(own.min + egui::vec2(gap::M, gap::S), galley, look.pane);
+    if response.clicked() {
+        say.clear();
+    }
+}
+
+pub fn show(ui: &mut Ui, app: &mut App) {
+    app.draw(|part| {
+        let Window { workspace, flyout, specs, parts, tabs, say, bare, .. } = part.window;
+        let mut panels = Panels { parts, tabs, say, registry: part.registry, cx: &part.cx };
+        let config = DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32")));
+        let hide = if *bare { HidePanels::All } else { HidePanels::None };
+        let out = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide).show(ui);
+        if !out.requested.is_empty()
+            && let Err(e) = Arc::make_mut(workspace).apply_all(out.requested, false, permissions)
+        {
+            log::warn!("the dock refused a change: {e:?}");
+        }
+    });
+}

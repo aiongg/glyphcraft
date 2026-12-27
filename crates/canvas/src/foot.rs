@@ -1,0 +1,33 @@
+//! 19.1.6 Foot of a tab: the preview, the features, the direction and the zoom.
+
+use egui::{Align, Layout, Rect, UiBuilder, vec2};
+use glyphcraft_kit::controls::{icon_button, number, pick};
+use glyphcraft_kit::{Direction, Ui, gap};
+
+use crate::{PREVIEW, Page, camera};
+
+pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>) {
+    let (cx, look) = (page.cx, &page.look);
+    ui.painter().rect_filled(rect, 0.0, look.frame);
+    ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
+    let inner = rect.shrink2(vec2(gap::S, 0.0));
+    let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
+    if icon_button(&mut row, "eye", "Show Preview", true) {
+        cx.row(PREVIEW);
+    }
+    pick(&mut row, "Features", 0, &["Features".to_owned()], 110.0);
+    let ways = [Direction::Automatic, Direction::LeftToRight, Direction::RightToLeft];
+    let now = cx.tab().and_then(|tab| ways.iter().position(|way| *way == tab.direction)).unwrap_or(0);
+    let names = ["Automatic", "Left to Right", "Right to Left"].map(str::to_owned);
+    if let Some(way) = pick(&mut row, "Direction", now, &names, 120.0).and_then(|at| ways.get(at)).copied() {
+        cx.change_tab(move |tab| tab.direction = way);
+    }
+    let mut end = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)).id_salt("foot.end"));
+    glyphcraft_kit::controls::caption(&mut end, "%");
+    let percent = (page.camera.scale * 100.0).round();
+    if let Some(percent) = number(&mut end, "Zoom", Some(percent), true, 64.0).filter(|percent| *percent > 0.0) {
+        let middle = page.canvas(page.room.center());
+        let zoomed = camera::zoomed(page.camera, percent / 100.0 / page.camera.scale, middle);
+        cx.change_tab(move |tab| tab.camera = Some(zoomed));
+    }
+}
