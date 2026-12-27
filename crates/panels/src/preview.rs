@@ -11,9 +11,8 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::color_letters::{ColorLetters, Way};
 use kurbo::Affine;
-
-use crate::color_letters::{ColorLetters, Way};
 
 /// The most letters shown.
 const MOST_LETTERS: usize = 200;
