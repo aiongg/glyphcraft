@@ -4474,6 +4474,7 @@ dependencies = [
  "glyphcraft-kit",
  "glyphcraft-render",
  "glyphcraft-tools",
+ "log",
 ]
 
 [[package]]
