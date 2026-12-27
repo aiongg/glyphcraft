@@ -186,8 +186,8 @@
 "10.1.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New combining marks get no anchors; counts are wrong for empty glyphs" }
 "10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
-"10.1.7" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Your own feature code changes only when asked; in the window one name at a time, Rename Glyphs is not built" }
-"10.1.8" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Doesn't say where your own feature code still names the glyph" }
+"10.1.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Your own feature code changes only when asked, and the window doesn't ask" }
+"10.1.8" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't say where your own feature code still names the glyph" }
 "10.1.9" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Entering a free code was not tried" }
 "10.1.10" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.1.11" = { engine = "complete", window = "mostly", old_window = "complete" }
@@ -388,8 +388,8 @@
 "23.2.2" = { window = "partial", missing = "Asked only when adding: pasting adds a copy without asking" }
 "23.2.3" = { window = "none" }
 "23.2.4" = { window = "none" }
-"23.2.5" = { window = "none" }
-"23.2.6" = { window = "none" }
+"23.2.5" = { window = "complete" }
+"23.2.6" = { window = "complete" }
 "23.2.7" = { window = "none" }
 "23.2.8" = { window = "none" }
 "23.2.9" = { window = "none" }
