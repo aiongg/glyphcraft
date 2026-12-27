@@ -36,6 +36,40 @@ pub fn warned(answer: &Value) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
+/// The masters an edit with `matchLayers` left as they were, each with the reason, the first few.
+pub fn masters_left_out(font: &Font, answer: &Value) -> Option<String> {
+    // A brush lists nodes under `skipped` and its masters beside them.
+    let matched = answer.get("matched").and_then(Value::as_array)?;
+    let lists = ["skipped", "skippedLayers"].into_iter().filter_map(|key| answer.get(key)?.as_array()).flatten();
+    let left: Vec<String> = lists
+        .filter_map(|one| {
+            let layer = one.get("layer")?.as_str()?;
+            let reason = one.get("reason")?.as_str()?;
+            // The reason names the master, but not where the edit was tried there and refused.
+            let refused = one.get("why").and_then(Value::as_str) == Some("refused");
+            let master = font.masters.iter().find(|master| refused && master.id == layer);
+            Some(master.map_or_else(|| reason.to_owned(), |master| format!("{}: {reason}", master.name)).replace('`', ""))
+        })
+        .collect();
+    let more = left.len().saturating_sub(SAID);
+    let mut lines: Vec<String> = left.into_iter().take(SAID).map(|one| format!("Not in {one}")).collect();
+    if more > 0 {
+        lines.push(format!("… and {more} more; done in {}", matched.len().saturating_add(1)));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// Runs an edit of a drawing, on every master when `all`. The masters it left as they were are named at the foot of the window.
+pub fn run_in_masters(cx: &Cx<'_>, all: bool, command: &'static str, mut params: Value) {
+    if let (Some(params), true) = (params.as_object_mut(), all) {
+        params.insert("matchLayers".to_owned(), Value::Bool(true));
+    }
+    cx.work(move |session, _, _| match session.execute(command, &params) {
+        Ok(answer) => session.font().ok().and_then(|font| masters_left_out(font, &answer)),
+        Err(e) => Some(plain(&e)),
+    });
+}
+
 /// Where feature code still has an old name after a rename: in files the font includes, which the app doesn't change.
 pub fn left_behind(answer: &Value) -> Option<String> {
     let word = |used: &Value, key: &str| used.get(key).and_then(Value::as_str).unwrap_or("").replace('`', "");

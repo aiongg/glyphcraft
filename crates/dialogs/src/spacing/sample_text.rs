@@ -331,6 +331,16 @@ impl SampleText {
     }
 }
 
+/// Closes the dialog from inside. The list gives up the keys, which it asks for again when the dialog opens the next time.
+fn leave(ui: &Ui, cx: &Cx<'_>) {
+    ui.memory_mut(|memory| {
+        if let Some(list) = memory.focused() {
+            memory.surrender_focus(list);
+        }
+    });
+    cx.close(ID);
+}
+
 impl Part for SampleText {
     fn room(&self) -> Room {
         Room::Size([560.0, 420.0])
@@ -362,12 +372,12 @@ impl Part for SampleText {
         });
         if escaped {
             self.closed(cx);
-            cx.close(ID);
+            leave(ui, cx);
             return;
         }
         self.give(cx);
         if twice && fresh(ui) && self.press("Use", cx) {
-            cx.close(ID);
+            leave(ui, cx);
         }
     }
 

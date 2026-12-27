@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::changes;
+use crate::cmd::edit_letter::{self, Of};
 use crate::filter_steps::FilterChange;
 use crate::glyph_renames::GlyphRenames;
 use crate::params::Params;
@@ -30,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Undo",
             ["Edit"],
             Some("Cmd+Z"),
-            "{document?: id, steps?: 1..1000 = 1} → {undone: label | [labels], revision, filtersStay?: true (the step changed the filters kept on the computer, and they were changed elsewhere since: they stay as they are)}. `document` is a document's id (`document.inspect`, events), not its position; without it the active document. `steps` undoes that many steps in one call, with one new revision; with fewer steps kept, nothing changes. `undone` is the label for one step, else the labels newest first.",
+            "{document?: id, steps?: 1..1000 = 1, glyph?: name, scope?: \"font\"} → {undone: label | [labels], revision, step?, entry?, filtersStay?: true (the step changed the filters kept on the computer, and they were changed elsewhere since: they stay as they are)}. `document` is a document's id (`document.inspect`, events), not its position; without it the active document. `steps` undoes that many steps in one call, with one new revision; with fewer steps kept, nothing changes. `undone` is the label for one step, else the labels newest first. With `glyph` only that glyph's steps are taken back, each as a new entry on top of the history (`step` is the number of the last one taken back, `entry` of the entry made), and what follows from the glyph follows again; a font-wide step that changed the glyph since refuses. Kerning and global guides changed while that glyph was open are its steps too. `scope: \"font\"` does the same for the steps of Font Info: the font-wide ones made with no glyph open. Without `glyph` and `scope` the newest step not taken back yet is taken whole.",
             can_undo,
             undo
         ),
@@ -39,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Redo",
             ["Edit"],
             Some("Cmd+Shift+Z"),
-            "{document?: id, steps?: 1..1000 = 1} → {redone: label | [labels], revision, filtersStay?: true (as for edit.undo)}. `document` is a document's id, not its position; without it the active document. `steps` redoes that many steps in one call, with one new revision; with fewer steps kept, nothing changes. `redone` is the label for one step, else the labels in the order they were redone.",
+            "{document?: id, steps?: 1..1000 = 1, glyph?: name, scope?: \"font\"} → {redone: label | [labels], revision, step?, entry?, filtersStay?: true (as for edit.undo)}. `document` is a document's id, not its position; without it the active document. `steps` redoes that many steps in one call, with one new revision; with fewer steps kept, nothing changes. `redone` is the label for one step, else the labels in the order they were redone. With `glyph` or `scope` the steps last taken back for it are done again; changes of other glyphs leave them, a new change of this one ends them.",
             can_redo,
             redo
         ),
@@ -48,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Undo History",
             [],
             None,
-            "{document?: id, limit?: number = 100} → {document, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, dropped, savedAt}. `document` is a document's id; without it the active document. `dropped` is how many of the oldest steps were given up for their number or for memory. `steps` lists the undo steps newest first and `redo` the redo steps next first, each at most `limit` (at most 1,000). A step's `revision` is the document's revision while that step's font was current; `saved` is true for the step that holds the font as last saved (for a document never saved: as it was created). `changes` ({areas, glyphs, glyphsTruncated?, glyphOrder?}, at most 50 glyph names) is what the step's change did: for an undo step, between its font and the next newer one; for a redo step, what redoing it changes. `savedAt`: `current` when the document is unmodified, `undo:N` or `redo:N` (N counted from 0 in listing order) for the step that holds the saved font, null when no kept step holds it.",
+            "{document?: id, limit?: number = 100, glyph?: name, scope?: \"font\"} → {document, next, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, dropped, savedAt}. `document` is a document's id; without it the active document. `dropped` is how many of the oldest steps were given up for their number or for memory. `steps` lists the undo steps newest first and `redo` the redo steps next first, each at most `limit` (at most 1,000). A step's `revision` is the document's revision while that step's font was current; `saved` is true for the step that holds the font as last saved (for a document never saved: as it was created). `changes` ({areas, glyphs, glyphsTruncated?, glyphOrder?}, at most 50 glyph names) is what the step's change did: for an undo step, between its font and the next newer one; for a redo step, what redoing it changes. `savedAt`: `current` when the document is unmodified, `undo:N` or `redo:N` (N counted from 0 in listing order) for the step that holds the saved font, null when no kept step holds it. A step taken back out of turn (`edit.undo` with `glyph`) stays listed with `takenBack: true`. `next` is {step, label, whole, newest} | null, the step Undo would come to; `newest` says it is the newest step of the whole font not taken back. With `glyph` or `scope`: {document, steps: [{step, label, takenBack, whole}], redo: [{step, label}], next, canUndo, canRedo, blocked: {step, label} | null (the step Undo would come to, when it cannot be taken back alone), dropped}.",
             has_doc,
             history
         ),
@@ -79,7 +80,7 @@ fn step_count(p: &Params) -> Result<usize> {
 }
 
 /// The labels of the steps taken: a string for one, else an array.
-fn labels_json(labels: &[Arc<str>]) -> Value {
+pub(super) fn labels_json(labels: &[Arc<str>]) -> Value {
     match labels {
         [one] => json!(&**one),
         many => json!(many.iter().map(|l| &**l).collect::<Vec<&str>>()),
@@ -115,6 +116,10 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut GlyphRename
         let entry = HistoryEntry {
             step: step.step,
             label: step.label.clone(),
+            direct: step.direct,
+            whole: step.whole,
+            takes_back: step.takes_back,
+            made_in: step.made_in,
             font: current,
             path: doc.path.clone(),
             revision: doc.revision,
@@ -140,34 +145,100 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut GlyphRename
     labels
 }
 
+/// Whose steps `glyph` or `scope` ask for; `None` for those of the whole history.
+fn target<'a>(p: &Params<'a>) -> Result<Option<Of<'a>>> {
+    match (p.opt_str("glyph")?, p.opt_str("scope")?) {
+        (None, None) => Ok(None),
+        (Some(glyph), None) => Ok(Some(Of::Glyph(glyph))),
+        (None, Some("font")) => Ok(Some(Of::Font)),
+        (None, Some(_)) => Err(p.bad("`scope` is \"font\"")),
+        (Some(_), Some(_)) => Err(p.bad("give `glyph` or `scope`, not both")),
+    }
+}
+
 /// Undo (`redoing` false) or redo `p.steps` steps of the document `p.document`.
 fn step_through(s: &mut Session, p: &Value, redoing: bool) -> Result<Value> {
     let (id, key, list) = if redoing { ("edit.redo", "redone", "redo") } else { ("edit.undo", "undone", "undo") };
     let p = Params::new(id, p)?;
     let n = step_count(&p)?;
     let i = doc_position(s, &p)?;
-    let doc = s.docs_mut().get_mut(i).ok_or(EngineError::NoDocument)?;
-    let kept = if redoing { doc.history.redo.len() } else { doc.history.undo.len() };
-    if kept == 0 {
-        return Err(EngineError::Disabled(id.into(), format!("nothing to {list}")));
+    if let Some(of) = target(&p)? {
+        return edit_letter::step_through(s, i, of, n, redoing);
     }
-    if kept < n {
-        return Err(EngineError::Disabled(
-            id.into(),
-            format!("only {kept} {list} {steps} kept, not {n}", steps = glyphcraft_model::noun(kept, "step is", "steps are")),
-        ));
+    let kept = s.documents().get(i).cloned().ok_or(EngineError::NoDocument)?;
+    let apart = edit_letter::has_take_backs(&kept);
+    let listed = if redoing { kept.history.redo.len() } else { kept.history.undo.len() };
+    if !apart {
+        if listed == 0 {
+            return Err(EngineError::Disabled(id.into(), format!("nothing to {list}")));
+        }
+        if listed < n {
+            return Err(EngineError::Disabled(
+                id.into(),
+                format!("only {listed} {list} {steps} kept, not {n}", steps = glyphcraft_model::noun(listed, "step is", "steps are")),
+            ));
+        }
     }
-    let (id, mut renamed) = (doc.id, GlyphRenames::default());
+    let mut renamed = GlyphRenames::default();
     let mut filters = Vec::new();
-    let labels = travel(doc, n, redoing, &mut renamed, &mut filters);
+    let out = if apart {
+        let mut labels = Vec::with_capacity(n);
+        (0..n)
+            .try_for_each(|_| {
+                labels.push(one_step_of_many(s, i, redoing, &mut renamed, &mut filters)?);
+                Ok::<(), EngineError>(())
+            })
+            .map(|()| labels)
+    } else {
+        s.docs_mut().get_mut(i).map(|doc| travel(doc, n, redoing, &mut renamed, &mut filters)).ok_or(EngineError::NoDocument)
+    };
+    let labels = match out {
+        Ok(labels) => labels,
+        Err(e) => {
+            if let Some(doc) = s.docs_mut().get_mut(i) {
+                *doc = kept;
+            }
+            return Err(e);
+        }
+    };
     let mut out = serde_json::Map::new();
     out.insert(key.into(), labels_json(&labels));
-    out.insert("revision".into(), json!(doc.revision));
-    s.font_changes.renamed(id, &renamed.pairs());
+    out.insert("revision".into(), json!(s.documents().get(i).map(|d| d.revision)));
+    s.font_changes.renamed(kept.id, &renamed.pairs());
     if !s.put_filters_back(&filters)? {
         out.insert("filtersStay".into(), json!(true));
     }
     Ok(Value::Object(out))
+}
+
+/// One Undo or Redo without `glyph` of a history in which steps were taken back out of turn.
+fn one_step_of_many(s: &mut Session, i: usize, redoing: bool, renamed: &mut GlyphRenames, filters: &mut Vec<FilterChange>) -> Result<Arc<str>> {
+    let id = if redoing { "edit.redo" } else { "edit.undo" };
+    let nothing = || EngineError::Disabled(id.into(), format!("nothing to {}", if redoing { "redo" } else { "undo" }));
+    let doc = s.docs_mut().get_mut(i).ok_or(EngineError::NoDocument)?;
+    if !redoing {
+        let (at, clean) = edit_letter::next_whole_undo(doc).ok_or_else(nothing)?;
+        if !clean {
+            return edit_letter::take_whole_step(s, i, at);
+        }
+        let n = doc.history.undo.len().saturating_sub(at);
+        return travel(doc, n, false, renamed, filters).pop().ok_or_else(nothing);
+    }
+    if doc.history.redo.is_empty() {
+        // The newest entry took a whole step back: Redo takes that entry away again.
+        let took = doc.history.undo.last().and_then(|e| e.takes_back.as_ref()).is_some_and(|t| t.glyph.is_none() && !t.redo);
+        if !took {
+            return Err(nothing());
+        }
+        let label = travel(doc, 1, false, renamed, filters).pop().ok_or_else(nothing)?;
+        doc.history.redo.pop();
+        return Ok(label);
+    }
+    let label = travel(doc, 1, true, renamed, filters).pop().ok_or_else(nothing)?;
+    while !edit_letter::redo_starts_a_step(doc) {
+        travel(doc, 1, true, renamed, filters);
+    }
+    Ok(label)
 }
 
 fn undo(s: &mut Session, p: &Value) -> Result<Value> {
@@ -215,15 +286,27 @@ fn history(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let i = doc_position(s, &p)?;
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
+    if let Some(of) = target(&p)? {
+        return Ok(edit_letter::history(doc, of, limit));
+    }
     // An undo step's change led from its font to the next newer font: the next step's, or the current one.
     let undo = &doc.history.undo;
+    let live = edit_letter::has_take_backs(doc).then(|| edit_letter::live(undo.iter()));
     let steps: Vec<Value> = (0..undo.len())
         .rev()
+        .filter(|j| undo.get(*j).is_some_and(|e| e.takes_back.is_none()))
         .take(limit)
         .filter_map(|j| {
             let e = undo.get(j)?;
             let newer = undo.get(j + 1).map_or(&doc.font, |n| &n.font);
-            Some(step_json(doc, e, &e.font, newer))
+            let mut step = step_json(doc, e, &e.font, newer);
+            if let Some(live) = &live
+                && !live.contains(&e.step)
+                && let Some(step) = step.as_object_mut()
+            {
+                step.insert("takenBack".into(), json!(true));
+            }
+            Some(step)
         })
         .collect();
     // A redo step's change leads from the font before it (the current one for the next step) to its own.
@@ -235,9 +318,10 @@ fn history(s: &mut Session, p: &Value) -> Result<Value> {
     }
     Ok(json!({
         "document": doc.id,
+        "next": edit_letter::next_of_all(doc),
         "steps": steps,
         "redo": redo,
-        "undoCount": doc.history.undo.len(),
+        "undoCount": undo.iter().filter(|e| e.takes_back.is_none()).count(),
         "redoCount": doc.history.redo.len(),
         "dropped": doc.history.dropped,
         "savedAt": saved_at(doc),
