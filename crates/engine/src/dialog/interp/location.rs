@@ -11,7 +11,6 @@
 //! master's (Virtual Master). OK writes an entry for every axis, in axis order. `<axis name>: number` in the
 //! parameters sets a field.
 
-use crate::Session;
 use glyphcraft_fontinfo::target;
 use glyphcraft_interp::MAX_COORDINATE;
 use glyphcraft_model::axes::{AXIS_LOCATION, VIRTUAL_MASTER};
@@ -22,6 +21,7 @@ use serde_json::{Map, Value, json};
 use super::super::fields::{Field, MAX_FIELDS};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::no_link;
+use glyphcraft_engine_base::Session;
 
 pub const AXIS_LOCATION_DIALOG: DialogSpec = DialogSpec::new(
     "dialog.axisLocation",

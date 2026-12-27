@@ -44,7 +44,7 @@ pub const SPECS: &[DialogSpec] = &[
         "dialog.languagesList",
         "Languages",
         "fontView.setVisibleScripts",
-        Fields::Shaped(Shaped { fields: script_fields, given: scripts_given, params: script_params, link: no_link }),
+        Fields::Shaped(Shaped { fields: script_fields, given: |s, given| scripts_given(s, given), params: script_params, link: no_link }),
     )
     .run_on_ok(),
 ];

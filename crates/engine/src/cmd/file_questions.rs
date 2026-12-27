@@ -5,39 +5,21 @@
 //! A question's answers carry the parameters of the command asked about, with the answer added.
 //! The host asks again with them until no question is left, then runs the command with them.
 
+pub use glyphcraft_engine_base::cmd::file_questions::*;
+
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
 use super::*;
-use crate::file_access::{self, Reader};
+use crate::file_access::{self};
 use crate::params::Params;
 
-/// Most warnings a document keeps.
-pub const MAX_WARNINGS: usize = 5_000;
-/// Longest warning kept, in characters.
-pub const MAX_WARNING: usize = 2_000;
 /// Most members of a collection the question lists.
 pub const MAX_MEMBERS: usize = 2_000;
 
 /// The commands a person is asked questions before.
 const ASKED: [&str; 4] = ["file.open", "file.save", "file.saveAs", "file.exportUfo"];
-
-/// What a document opened with, kept with it.
-struct OpenWarnings {
-    warnings: Arc<Vec<String>>,
-    /// Who opened it: the warnings name the files the document reads and say what became of them.
-    reader: Reader,
-    /// The document was saved since: the next open reads the new file.
-    saved: bool,
-}
-
-/// Keeps the warnings `doc` opened with.
-pub(super) fn keep_warnings(doc: &mut crate::DocState, warnings: &[String]) {
-    let warnings = warnings.iter().take(MAX_WARNINGS).map(|w| w.chars().take(MAX_WARNING).collect()).collect();
-    doc.set_ext(OpenWarnings { warnings: Arc::new(warnings), reader: Reader::here(), saved: false });
-}
 
 /// Records that `doc` was saved.
 pub(super) fn report_saved(doc: &mut crate::DocState) {

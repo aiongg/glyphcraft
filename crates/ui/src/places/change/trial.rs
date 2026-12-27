@@ -103,7 +103,7 @@ impl Trial {
     fn show(&mut self, font: &Arc<Font>, cx: &mut PlaceCx<'_>) {
         let id = cx.view.doc.id;
         let Ok(away) = cx.old_window().session.detached_from(id) else { return };
-        let mut session = away.with_font(Arc::clone(font)).session();
+        let mut session = glyphcraft_engine::Session::from(away.with_font(Arc::clone(font)).session());
         let doc = Doc::read(&mut session, self.copy.as_ref().map(|copy| &copy.doc));
         self.copy = doc.map(|doc| Copy { session, doc });
     }

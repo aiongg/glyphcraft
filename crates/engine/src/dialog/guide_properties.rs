@@ -16,7 +16,7 @@ const MAX_TEXT: usize = 256;
 /// The sidebearing references with their menu labels.
 const RELATIVE_TO: [(&str, &str); 3] = [("left", "Left Sidebearing"), ("right", "Right Sidebearing"), ("both", "Both Sidebearings")];
 
-fn fields(_: &crate::Session) -> Vec<Field> {
+fn fields(_: &glyphcraft_engine_base::Session) -> Vec<Field> {
     vec![
         Field::number("x", "X", -MAX_COORDINATE, MAX_COORDINATE, 0.0, "The knob's horizontal position in font units, rounded to the grid"),
         Field::number("y", "Y", -MAX_COORDINATE, MAX_COORDINATE, 0.0, "The knob's vertical position in font units, rounded to the grid"),

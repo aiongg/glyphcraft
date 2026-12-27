@@ -167,11 +167,11 @@ impl Found {
         let [first, second] = &self.groups;
         let [first_lock, second_lock] = self.locks;
         // The pair meets at the right side of the left letter.
-        let (letter, group, lock, name, command, side) = match end {
-            End::Left => (&self.left, first, first_lock, "Right Group of the Left Letter", "kerning.setRightGroup", "left"),
-            End::Right => (&self.right, second, second_lock, "Left Group of the Right Letter", "kerning.setLeftGroup", "right"),
+        let (icon, letter, group, lock, name, command, side) = match end {
+            End::Left => ("kern-group-right", &self.left, first, first_lock, "Right Group of the Left Letter", "kerning.setRightGroup", "left"),
+            End::Right => ("kern-group-left", &self.right, second, second_lock, "Left Group of the Right Letter", "kerning.setLeftGroup", "right"),
         };
-        grid::sign(ui, "kern-group", name);
+        grid::sign(ui, icon, name);
         let now = group.as_deref().unwrap_or("");
         let width = ui.available_width() - LOCK - 5.0;
         if let Some(new) = Line::new(name, Some(now)).enabled(letter.is_some()).of(&self.of).tip(name).show(ui, width).filter(|new| new.trim() != now)

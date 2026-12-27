@@ -60,6 +60,7 @@ mod axis_ends;
 mod axis_points;
 mod axis_range;
 mod background_layers;
+mod base;
 mod batch_cancel;
 mod bitmap_edit;
 mod bitmap_open;

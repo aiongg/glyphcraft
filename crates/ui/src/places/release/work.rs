@@ -147,7 +147,7 @@ impl<R: Send + 'static> Running<R> {
         let (there, out) = (desk.clone(), Arc::clone(&landing));
         let run = move || {
             let made = guard::catch_panic(|| {
-                let mut session = away.session();
+                let mut session = glyphcraft_engine::Session::from(away.session());
                 job(&mut session, &there)
             });
             *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(made);
