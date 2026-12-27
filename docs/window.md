@@ -46,6 +46,7 @@ A part reads the font and the window and changes neither. It asks, and the shell
 | open a panel, window or dialog; run a menu row | `cx.open("22.1")`, `cx.row("view.zoom-in")` |
 | say something at the foot | `cx.say("…")` |
 | ask for a file, then do something with it | `cx.pick(FilePick { saves, title, kinds, name }, \|session, path\| …)` |
+| ask for a folder, then do something with it | `cx.pick_folder(title, \|session, path\| …)` |
 | more than one command on the session, as the tools need | `cx.work(\|session, desk, stand\| …)` |
 
 State belongs to the tab (`state::Tab`), the window (`state::Stand`) or the part, never to a global. What the font knows is an
@@ -77,6 +78,9 @@ ends the app over two equal ids.
 
 A button that is only an icon always comes from the kit (`controls::icon_button`, `menu::menu_button`), and an icon a part
 paints itself is `size::ICON` high: 16 points, the grid the drawings are made on. Only small arrows are smaller.
+
+The drawing area stays light in a dark app. `Look::of(ui)` knows it; what stands in the page but belongs to the window, such as
+its foot, is drawn inside `theme::as_window`.
 
 Controls come from `kit::controls`; colors from `Look::of(ui)`, distances from `gap`, sizes from `size`. A row allocates its
 full height at once, because a section is measured before it is shown.

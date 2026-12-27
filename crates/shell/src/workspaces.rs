@@ -136,6 +136,7 @@ impl Window {
         let Some((layout, below)) = workspaces.shown(id) else { return };
         id.clone_into(&mut self.workspace_id);
         Arc::make_mut(&mut self.workspace).replace(layout);
+        self.folded.clear();
         self.flyout = None;
         self.bare = false;
         if below {
@@ -156,7 +157,7 @@ impl App {
             if window.noted.as_ref().is_some_and(|(seen, bar)| Arc::ptr_eq(seen, &window.workspace) && *bar == below) {
                 continue;
             }
-            workspaces.note(&window.workspace_id, &window.workspace, below);
+            workspaces.note(&window.workspace_id, &window.arrangement(), below);
             window.noted = Some((Arc::clone(&window.workspace), below));
         }
     }
@@ -196,7 +197,7 @@ impl App {
     fn save_workspace(&mut self, name: &str) {
         self.note_workspaces();
         let below = self.window.stand.on.contains(BAR_BELOW);
-        let layout = Workspace::clone(&self.window.workspace);
+        let layout = self.window.arrangement();
         match self.workspaces.set.save(name, layout, WorkspaceChrome::default(), WorkspaceKeeps::NONE) {
             Ok(id) => {
                 if below {

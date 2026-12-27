@@ -219,7 +219,8 @@ impl Part for Canvas {
             size_of_shape(cx, &self.hand);
         }
         menu::show(ui, &response, &page, &self.hand);
-        foot::show(ui, Rect::from_min_max(foot.min, all.max), &page);
+        let foot = Rect::from_min_max(foot.min, all.max);
+        glyphcraft_kit::theme::as_window(ui, foot, |ui| foot::show(ui, foot, &Page { look: Look::of(ui), ..page }));
         let before = tab.camera;
         if before != Some(camera) {
             // What a click did to the camera in this frame counts more.

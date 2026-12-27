@@ -3,10 +3,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use egui::{Id, ScrollArea, Ui};
+use egui::{Id, Ui};
 use glyphcraft_kit::controls::{check, words};
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
+use glyphcraft_widgets::form::listing;
 
 use crate::sheet::warnings;
 
@@ -46,7 +47,8 @@ impl Part for OtherGlyphs {
             self.ticked = if on { (0..all).collect() } else { BTreeSet::new() };
         }
         ui.add_space(gap::XS);
-        ScrollArea::vertical().auto_shrink(false).show_rows(ui, size::CONTROL, all, |ui, rows| {
+        let (list, height) = listing(ui, size::CONTROL, all);
+        list.show_rows(ui, height, all, |ui, rows| {
             for at in rows {
                 let Some(name) = about.glyphs.get(at) else { continue };
                 match check(ui, name, self.ticked.contains(&at)) {
