@@ -7,11 +7,12 @@ use craft::ui::contract::{Bind, BodyCx, PlainData};
 use craft::ui::docking::{DockConfig, DockPanels, GroupAt, HidePanels, PanelSpec, PanelSpecs};
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
-use egui::{Rect, Ui, pos2};
+use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
+use crate::apart::{self, Clips};
 use crate::app::App;
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
@@ -73,6 +74,8 @@ const IN_COLUMN: usize = 7;
 const FLYOUT: f32 = 360.0;
 const LIST: f32 = 480.0;
 const TALLEST: f32 = 4000.0;
+/// The tallest a panel is when it is pulled out.
+const PULLED_OUT: f32 = 560.0;
 /// The room of the icon column.
 const COLUMN: f32 = 36.0;
 
@@ -127,7 +130,8 @@ impl PanelSpecs<PanelId> for Specs {
         // craft measures a panel of the icon column before it shows it; `host_body` lets egui see its controls only once.
         let spec = PanelSpec::new(list::surface(panel.0).map_or(panel.0, |surface| surface.name)).host_body();
         match ICONS.iter().find(|(id, ..)| id == panel) {
-            Some((_, icon, _)) => spec.icon(IconSpec::svg(icons::id(icon))),
+            // craft can't measure what a part draws: without a size a panel that is pulled out has no room for it.
+            Some((_, icon, height)) => spec.icon(IconSpec::svg(icons::id(icon))).float_size(vec2(size::RIGHT, height.min(PULLED_OUT))),
             None => spec,
         }
     }
@@ -140,6 +144,9 @@ impl PanelSpecs<PanelId> for Specs {
 struct Panels<'a, 'b> {
     parts: &'a mut Parts,
     places: &'a mut Vec<(PanelId, egui::ViewportId)>,
+    clips: &'a mut Clips,
+    /// The window the panels belong to: one in another window was pulled out.
+    home: Option<egui::ViewportId>,
     tabs: &'a mut Tabs,
     say: &'a mut String,
     registry: &'a Registry,
@@ -149,17 +156,14 @@ struct Panels<'a, 'b> {
 impl DockPanels<PanelId> for Panels<'_, '_> {
     fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
         self.places.push((*panel, ui.ctx().viewport_id()));
-        let room = ui.max_rect();
-        ui.painter().rect_filled(room, 0.0, Look::of(ui).pane);
-        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(room.shrink(gap::S)).id_salt(panel.0));
-        if *panel == GLYPHS
-            && self.cx.tab().is_none()
-            && let Some(sidebar) = self.parts.sidebar(self.registry)
-        {
-            sidebar.show(ui, self.cx);
-            return;
+        let pulled_out = self.home != Some(ui.ctx().viewport_id());
+        if pulled_out {
+            apart::hand_over(ui, self.clips);
         }
-        self.parts.show(ui, panel.0, self.registry, self.cx);
+        self.content(panel, ui);
+        if pulled_out {
+            apart::keep(ui, self.clips);
+        }
     }
 
     /// The page is drawn once, beside the panels: craft can run the panels several times in one pass, and what is typed or
@@ -179,6 +183,20 @@ impl DockPanels<PanelId> for Panels<'_, '_> {
 }
 
 impl Panels<'_, '_> {
+    fn content(&mut self, panel: &PanelId, ui: &mut Ui) {
+        let room = ui.max_rect();
+        ui.painter().rect_filled(room, 0.0, Look::of(ui).pane);
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(room.shrink(gap::S)).id_salt(panel.0));
+        if *panel == GLYPHS
+            && self.cx.tab().is_none()
+            && let Some(sidebar) = self.parts.sidebar(self.registry)
+        {
+            sidebar.show(ui, self.cx);
+            return;
+        }
+        self.parts.show(ui, panel.0, self.registry, self.cx);
+    }
+
     fn page(&mut self, ui: &mut Ui, rect: Rect) {
         let (row, mut rest) = rect.split_top_bottom_at_y(rect.top() + size::TABS);
         tabs::show(ui, row, self.tabs, self.cx);
@@ -209,7 +227,7 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String) {
     let font = egui::FontId::proportional(size::WORDS);
     let galley = ui.painter().layout(say.clone(), font, look.pane, (rect.width() * 0.6).max(120.0));
     let foot = rect.bottom() - size::FOOT - gap::M;
-    let own = Rect::from_center_size(pos2(rect.center().x, foot - galley.size().y / 2.0), galley.size()).expand2(egui::vec2(gap::M, gap::S));
+    let own = Rect::from_center_size(pos2(rect.center().x, foot - galley.size().y / 2.0), galley.size()).expand2(vec2(gap::M, gap::S));
     let response = ui.interact(own, egui::Id::unique("said"), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, say.as_str()));
     ui.painter().rect_filled(own, size::RADIUS, look.text);
@@ -221,9 +239,9 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String) {
 
 pub fn show(ui: &mut Ui, app: &mut App) {
     app.draw(|part| {
-        let Window { workspace, flyout, specs, parts, tabs, say, bare, places, .. } = part.window;
+        let Window { workspace, flyout, specs, parts, tabs, say, bare, places, clips, viewport, .. } = part.window;
         places.clear();
-        let mut panels = Panels { parts, places, tabs, say, registry: part.registry, cx: &part.cx };
+        let mut panels = Panels { parts, places, clips, home: *viewport, tabs, say, registry: part.registry, cx: &part.cx };
         let config = DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32")));
         let hide = if *bare { HidePanels::All } else { HidePanels::None };
         let out = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide).show(ui);

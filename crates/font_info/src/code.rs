@@ -76,6 +76,15 @@ struct Typed {
     since: f64,
 }
 
+/// A place to go to.
+struct Go {
+    bytes: Range<usize>,
+    /// The cursor goes there too, out of the field that has it.
+    cursor: bool,
+    /// How many frames it may still wait for the cursor.
+    wait: u8,
+}
+
 #[derive(Default)]
 pub struct Code {
     typed: Option<Typed>,
@@ -84,8 +93,8 @@ pub struct Code {
     names: Rc<RefCell<Option<(CompletionQuery, CompletionAnswer)>>>,
     /// The code whose colors are kept, with them.
     colored: Option<(String, Vec<(Range<usize>, HighlightKind)>)>,
-    /// Bytes to select and to show in the next frame.
-    go: Option<Range<usize>>,
+    /// Bytes to select and to show.
+    go: Option<Go>,
     seen: Option<TextSelection>,
     /// ⌘F was pressed.
     find: bool,
@@ -112,8 +121,9 @@ impl Code {
     }
 
     /// Selects a place in the code and shows it.
-    pub fn go_to(&mut self, bytes: Range<usize>) {
-        self.go = Some(bytes);
+    /// With `cursor`, one can type there at once.
+    pub fn go_to(&mut self, bytes: Range<usize>, cursor: bool) {
+        self.go = Some(Go { bytes, cursor, wait: 10 });
     }
 
     /// The last selection, in letters of the code.
@@ -287,13 +297,17 @@ impl Code {
             return;
         };
         let place = |at: usize| galley.pos_from_cursor(CCursor::new(at)).translate(pos.to_vec2()).expand2(vec2(0.0, size::CONTROL));
-        if let Some(bytes) = self.go.take() {
-            let (from, to) = (letters_before(text, bytes.start), letters_before(text, bytes.end));
+        if let Some(mut go) = self.go.take() {
+            let (from, to) = (letters_before(text, go.bytes.start), letters_before(text, go.bytes.end));
             field.select(ui.ctx(), TextSelection::new(from, to));
-            if !shown.automatic {
-                let _ = focus::request(ui.ctx(), FocusTarget::Id(field.id));
-            }
             ui.scroll_to_rect(place(from), Some(egui::Align::Center));
+            // The field sets a selection of its own when it gets the cursor, so this one is set again after that.
+            if go.cursor && !shown.automatic && !text_focused(ui.ctx(), field.id) && go.wait > 0 {
+                let _ = focus::request(ui.ctx(), FocusTarget::Id(field.id));
+                go.wait = go.wait.saturating_sub(1);
+                self.go = Some(go);
+                ui.ctx().request_repaint();
+            }
         }
         let now = field.last_selection(ui.ctx());
         if let Some(at) = now.filter(|now| self.seen.is_some_and(|seen| seen != *now)) {
@@ -307,7 +321,7 @@ impl Code {
         let (pos, galley) = field_layout(ui, field)?;
         if galley.rows.len() < lines {
             let line = field.rect.height() / lines as f32;
-            if line.is_finite() && line >= 1.0 && self.line.is_none_or(|known| (known - line).abs() > 0.5) {
+            if line.is_finite() && line >= 1.0 && self.line.is_none_or(|known| (known - line).abs() > 0.01) {
                 self.line = Some(line);
                 ui.ctx().request_repaint();
             }

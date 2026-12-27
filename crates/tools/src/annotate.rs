@@ -42,6 +42,8 @@ pub const ARROW_LENGTH: f64 = 48.0;
 pub const MARK_RADIUS: f64 = 8.0;
 /// The height of one line of a note, in screen points.
 pub const TEXT_LINE_HEIGHT: f64 = 16.0;
+/// About the width of a letter in a note, in screen points.
+const LETTER_WIDTH: f64 = 6.5;
 /// The narrowest a note's box is drawn, in screen points: room for a word or two of its text.
 pub const MIN_TEXT_POINTS: f64 = 96.0;
 /// The box width a click gives a note, in screen points at the zoom of the click, and the drawn width of a note whose file
@@ -51,7 +53,7 @@ pub const NEW_TEXT_POINTS: f64 = 160.0;
 pub const DEFAULT_CIRCLE_DIAMETER: f64 = 100.0;
 /// Smallest diameter a handle drag sets, in font units.
 pub const MIN_SIZE: f64 = 1.0;
-/// Most lines of a note counted for its box; more only make the box taller than any screen.
+/// Most lines of a note, and letters of a line, counted for its box; more only make the box taller than any screen.
 const MAX_LINES: usize = 1_000;
 
 /// The kinds of annotation GlyphCraft draws. Files store them capitalised (`Text`).
@@ -90,14 +92,18 @@ pub fn diameter(a: &Annotation) -> f64 {
     if a.width.is_finite() && a.width > 0.0 { a.width } else { DEFAULT_CIRCLE_DIAMETER }
 }
 
-/// The lines of a note's text (at least one).
-pub fn text_lines(a: &Annotation) -> usize {
-    a.text.as_deref().map_or(1, |t| t.lines().take(MAX_LINES).count().max(1))
+/// The height of a note's text in font units, with long lines broken at the width of the box. The width of a letter is a
+/// guess, as no font is at hand here; the canvas measures the words and draws the box at least this high.
+fn text_height(a: &Annotation, view: &View) -> f64 {
+    let room = (text_width(a, view) / view.units(LETTER_WIDTH).max(f64::MIN_POSITIVE)).max(1.0);
+    let rows = |line: &str| (line.chars().take(MAX_LINES).count() as f64 / room).ceil().max(1.0);
+    let rows: f64 = a.text.as_deref().map_or(0.0, |text| text.lines().take(MAX_LINES).map(rows).sum());
+    view.units(TEXT_LINE_HEIGHT) * rows.max(1.0)
 }
 
 /// A note's box, top-left and bottom-right corners in font units.
 pub fn text_box(a: &Annotation, view: &View) -> (Point, Point) {
-    let height = view.units(TEXT_LINE_HEIGHT) * text_lines(a) as f64;
+    let height = text_height(a, view);
     (Point::new(a.x, a.y), Point::new(a.x + text_width(a, view), a.y - height))
 }
 
