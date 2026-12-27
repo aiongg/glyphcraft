@@ -72,7 +72,7 @@ impl Part for Generate {
             Some(names) => {
                 let names: Vec<&str> = names.iter().filter_map(Value::as_str).collect();
                 match names.len() {
-                    0 => ("Every letter matches between the masters.".to_owned(), look.quiet),
+                    0 => ("No letter will be empty.".to_owned(), look.quiet),
                     1 => (format!("{} will be empty and red: it doesn’t match between the masters.", listed(&names)), look.warn),
                     _ => {
                         (format!("These letters will be empty and red, because they don’t match between the masters: {}", listed(&names)), look.warn)
