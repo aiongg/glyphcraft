@@ -5,7 +5,7 @@
 //! | Scaled | Kept |
 //! |---|---|
 //! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres | component scales, rotations and slants, interpolation timings |
-//! | component offsets | metrics keys, italic angles, smart-component values |
+//! | component offsets | italic angles, smart-component values |
 //! | anchors, layer and master guides (their positions, thickness and markers) | guide angles and magnetism (screen points) |
 //! | hint positions and widths (`place`), the place of a cap along the stem | hint node references, the width that names a ghost hint's kind |
 //! | annotation positions and widths | number values (`Font::numbers`) |
@@ -15,6 +15,7 @@
 //! | master metric positions and overshoots, zones, stem widths | |
 //! | raw shapes as stored (shape groups, quartic, Hobby and spiral paths) | |
 //! | kerning in every direction, contextual kerning | |
+//! | the lengths in metrics keys: constants, offsets, heights (`=H+20`, `=n@200`) | their factors and divisors (`=H*0.5`) |
 //! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports), a script before the number (`greek: 705`) kept; the UFO lengths without an entry (caret offsets, blue and stem lists, default and nominal widths); a UFO's `post` underline position | how a step works: grid and keyboard steps, the curve error, the units in one point |
 //! | the zones of Family Alignment Zones and TTFZones, the widths of TTFStems | their names, filters, alignments and deltas (pixels at a size) |
 //! | the control values of `cvt Table`, whole numbers whatever the grid | one that would leave the table's range, which is no length of the font |
@@ -47,10 +48,11 @@ use glyphcraft_geom::{Affine, grid_step, round_to_grid};
 use glyphcraft_model::attach::map_cap_place;
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::{
-    Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, Params, RawShape, ShapeAttrs, Transform, UserData, cid,
-    guide_data, hint_place, metric, node_width,
+    Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, MetricsKeys, Params, RawShape, ShapeAttrs, Transform,
+    UserData, cid, guide_data, hint_place, metric, node_width,
 };
 use glyphcraft_plist::{Number, Str, Value};
+use glyphcraft_spacing::{Field, Scope, parse_stored};
 
 use crate::error::ScaleError;
 
@@ -79,6 +81,7 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
         let Some(mut guard) = out.glyphs.get_mut_at(i) else { continue };
         let glyph: &mut Glyph = &mut guard;
         scaler.glyph(glyph)?;
+        scaler.links(glyph, &|name| font.glyph(name).is_some())?;
     }
 
     let angles: Vec<MetricId> = font.metrics.iter().filter(|d| d.kind == metric::ITALIC_ANGLE).map(|d| d.id).collect();
@@ -272,6 +275,38 @@ impl Scaler {
         for l in &mut g.layers {
             let what = format!("glyph `{}`, layer `{}`", g.name, l.id);
             self.layer(l, &what)?;
+        }
+        Ok(())
+    }
+
+    /// The lengths in the metrics keys of `g` and its layers (`=H+20`, `=64`, `=n@200`); `exists` says which glyphs the font of the
+    /// keys has. A key that does not read stays as it is.
+    pub fn links(&self, g: &mut Glyph, exists: &dyn Fn(&str) -> bool) -> Result<(), ScaleError> {
+        let name = g.name.to_string();
+        if !g.info.metrics_keys.is_empty() {
+            self.keys(&mut g.info.metrics_keys, Scope::Glyph, exists, &name)?;
+        }
+        for l in &mut g.layers {
+            if !l.info.metrics_keys.is_empty() {
+                self.keys(&mut l.info.metrics_keys, Scope::Local, exists, &name)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn keys(&self, keys: &mut MetricsKeys, scope: Scope, exists: &dyn Fn(&str) -> bool, glyph: &str) -> Result<(), ScaleError> {
+        for field in Field::ALL {
+            let Some(text) = field.key_mut(keys) else { continue };
+            let Ok(mut key) = parse_stored(text, scope, field, exists) else { continue };
+            let mut scaled = false;
+            for v in key.lengths_mut() {
+                // The place it gives is rounded, so the key keeps fractions: they bring the old number back in the old units.
+                *v = (self.exact(*v, &format!("a metrics key of glyph `{glyph}`"))? * 1000.0).round() / 1000.0;
+                scaled = true;
+            }
+            if scaled {
+                *text = key.stored();
+            }
         }
         Ok(())
     }
@@ -1189,5 +1224,40 @@ mod tests {
         let Some(Shape::Raw(r)) = big.glyph("C").unwrap().layer("m01").unwrap().shapes.first().cloned() else { panic!("raw shape") };
         assert_eq!(r.value, glyphcraft_plist::openstep::parse_value(&text).unwrap());
         assert_eq!(warnings.len(), 1, "{warnings:?}");
+    }
+
+    /// A link follows its glyph after every edit, so a number left behind would move the glyph.
+    #[test]
+    fn the_lengths_in_metrics_keys_are_scaled() {
+        let mut font = Font::new("Keys");
+        font.glyph_mut("A").unwrap();
+        // `A-1` is a glyph here, so `=A-1` holds no number.
+        font.glyphs.push(Glyph::new("A-1"));
+        let cases = [
+            ("=A+20", "=A+40"),
+            ("=|A-15@201", "=|A-30@402"),
+            ("=A*0.5", "=A*0.5"),
+            ("=A-1", "=A-1"),
+            ("=64", "=128"),
+            ("=-12", "=-24"),
+            ("=|", "=|"),
+            ("A", "A"),
+            ("=A+1+2", "=A+1+2"),
+        ];
+        for (key, scaled) in cases {
+            {
+                let mut g = font.glyph_mut("A").unwrap();
+                g.info = Rare::default();
+                g.info.metrics_keys.left = Some(key.into());
+                let l = g.layer_mut("m01").unwrap();
+                l.info = Rare::default();
+                l.info.metrics_keys.right = Some(key.into());
+            }
+            let big = scale_font(&font, 2000).unwrap();
+            let a = big.glyph("A").unwrap();
+            assert_eq!(a.info.metrics_keys.left.as_deref(), Some(scaled), "{key}");
+            assert_eq!(a.layer("m01").unwrap().info.metrics_keys.right.as_deref(), Some(scaled), "{key}");
+            assert!(scale_font(&big, 1000).unwrap() == font, "{key}");
+        }
     }
 }

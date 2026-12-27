@@ -347,7 +347,7 @@ fn copying_the_whole_drawing_brings_its_width_and_anchors() {
         let main = g.layer_mut("m01").unwrap();
         main.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0))];
         main.anchors = vec![Anchor::new("top", 50.0, 100.0)];
-        let backup = g.layer_mut("bk").unwrap();
+        let backup = g.layers.iter_mut().find(|l| l.id == "bk").unwrap();
         backup.width = 321.0;
         backup.anchors = vec![Anchor::new("top", 25.0, 100.0)];
         backup.info.hints = vec![CornerHint::new("_corner.serif", 0, 0).to_hint()];

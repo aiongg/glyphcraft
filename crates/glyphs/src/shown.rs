@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use glyphcraft_kit::{Cx, Overview, Ui, Value, json};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::asked::COMPARED;
 
 use crate::review;
 
@@ -36,9 +37,15 @@ impl List {
     }
 }
 
+/// The name of a script: the glyph data writes it in small letters.
+pub(crate) fn capital(script: &str) -> String {
+    let mut letters = script.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
 /// What is asked of the engine for what the sidebar and the search say.
 pub(crate) fn query(overview: &Overview, master: &str) -> Value {
-    let mut query = json!({ "entries": overview.entries, "master": master, "knownCompatibility": true });
+    let mut query = json!({ "entries": overview.entries, "master": master, "knownCompatibility": true, "work": COMPARED });
     if !overview.search.is_empty()
         && let Some(map) = query.as_object_mut()
     {
@@ -75,10 +82,15 @@ impl Lister {
         match self.asked.get(ui, cx, "fontView.queryGlyphs", &query(&cx.stand.overview, master)) {
             Some(answer) => {
                 self.problem = None;
+                if answer.compares_on() {
+                    self.asked.ask_on(ui);
+                }
                 if self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value)) {
                     let listed = answer.get("glyphs").and_then(Value::as_array);
                     let names: Vec<String> = listed.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-                    self.list = Arc::new(List::new(names));
+                    if names != self.list.names {
+                        self.list = Arc::new(List::new(names));
+                    }
                     self.from = Some(answer.value);
                 }
             }
