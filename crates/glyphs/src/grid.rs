@@ -1,10 +1,11 @@
 //! The cells of the Glyphs view. Only the rows that are seen are drawn and asked about.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use egui::{Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::menu::context_menu;
+use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Ui, Value, gap, json};
 use glyphcraft_widgets::{GlyphCell, Signs};
 
@@ -145,7 +146,7 @@ impl Glyphs {
             self.pick_one(name, cx);
         }
         if response.drag_started_by(egui::PointerButton::Primary) {
-            let base = if ui.input(|input| input.modifiers.command) { cx.stand.picked.clone() } else { BTreeSet::new() };
+            let base = if ui.input(|input| input.modifiers.command) { cx.stand.picked.clone() } else { Picked::default() };
             self.dragged = Some(base);
             self.anchor = Some(name.to_owned());
         }

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use glyphcraft_kit::{Cx, Overview, Ui, Value, json};
 use glyphcraft_widgets::Asked;
@@ -14,18 +14,18 @@ use crate::review;
 #[derive(Default)]
 pub(crate) struct List {
     pub names: Vec<String>,
-    /// The place of each name in `names`.
-    at: HashMap<String, usize>,
+    /// The place of each name in `names`, once one is looked for: most lists of a search are gone before that.
+    at: OnceLock<HashMap<String, usize>>,
 }
 
 impl List {
     pub fn new(names: Vec<String>) -> List {
-        let at = names.iter().enumerate().map(|(at, name)| (name.clone(), at)).collect();
-        List { names, at }
+        List { names, at: OnceLock::new() }
     }
 
     pub fn place(&self, name: &str) -> Option<usize> {
-        self.at.get(name).copied()
+        let at = self.at.get_or_init(|| self.names.iter().enumerate().map(|(at, name)| (name.clone(), at)).collect());
+        at.get(name).copied()
     }
 
     pub fn len(&self) -> usize {
@@ -93,7 +93,7 @@ impl Lister {
             Some(answer) => {
                 self.problem = None;
                 if answer.compares_on() {
-                    self.asked.ask_on(ui);
+                    self.asked.ask_when_compared(ui, cx);
                 }
                 if self.from.as_ref().is_none_or(|(from, own)| !Rc::ptr_eq(from, &answer.value) || *own != left) {
                     let listed = answer.get("glyphs").and_then(Value::as_array);

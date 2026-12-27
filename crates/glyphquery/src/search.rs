@@ -73,6 +73,15 @@ fn bases_of(name: &str) -> impl Iterator<Item = &str> {
     name.match_indices('.').filter_map(move |(dot, _)| name.get(..dot)).filter(|b| !b.is_empty())
 }
 
+/// Whether `field` in small letters contains `needle`, which is in small letters. The name of nearly every glyph is ASCII and
+/// needs no copy.
+fn contains_lower(field: &str, needle: &str) -> bool {
+    if !field.is_ascii() || needle.is_empty() {
+        return field.to_lowercase().contains(needle);
+    }
+    field.as_bytes().windows(needle.len()).any(|part| part.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
 /// `00FE`, `U+00FE`, `0x00fe`: four to six hexadecimal digits.
 fn hex_code_point(term: &str) -> Option<u32> {
     let digits = ["U+", "u+", "0x", "0X"].iter().find_map(|p| term.strip_prefix(p)).unwrap_or(term);
@@ -161,8 +170,7 @@ impl Matcher {
     }
 
     fn part_matches(&self, part: &Part, glyph: &Glyph, note: &str, font: Option<&Font>) -> bool {
-        let contains =
-            |field: &str| if self.match_case { field.contains(part.needle.as_str()) } else { field.to_lowercase().contains(part.needle.as_str()) };
+        let contains = |field: &str| if self.match_case { field.contains(part.needle.as_str()) } else { contains_lower(field, &part.needle) };
         (self.name && contains(&glyph.name))
             || (self.note && !note.is_empty() && contains(note))
             || (self.unicode
