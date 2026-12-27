@@ -11,6 +11,11 @@ pub trait Part {
     /// Draws the part into `ui` and asks `cx` for what the person did.
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>);
 
+    /// Whether a button at the foot of a dialog can be pressed; otherwise it is gray, and Return does nothing.
+    fn ready(&self, _button: &str, _cx: &Cx<'_>) -> bool {
+        true
+    }
+
     /// A button at the foot of a dialog was pressed. `false` keeps the dialog open.
     fn press(&mut self, _button: &str, _cx: &Cx<'_>) -> bool {
         true
