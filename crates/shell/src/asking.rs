@@ -98,7 +98,7 @@ impl Asking {
             "losses" => {
                 paragraph(ui, &format!("This format can’t keep everything in “{name}”:"));
                 for loss in list(&self.question, "losses") {
-                    paragraph(ui, &format!("•  {}", text(loss, "what")));
+                    paragraph(ui, &format!("•  {}", lost(loss)));
                 }
                 if self.question.get("smartComponents").and_then(Value::as_u64).unwrap_or(0) > 0
                     && let Some(on) = controls::check(ui, SHAPES, self.shapes)
@@ -125,6 +125,27 @@ impl Asking {
     }
 }
 
+/// One line of what a format can't keep, in the words of the window, with the first letters it is about.
+fn lost(loss: &Value) -> String {
+    const FEW: usize = 3;
+    let what = text(loss, "what");
+    let words = if let Some(kept) = what.strip_suffix(", kept in the glyph lib, which other UFO tools ignore") {
+        format!("{kept}, which other apps don’t read in a UFO")
+    } else if what.starts_with("keys read from that format") {
+        "data of another app, which this format has no place for".to_owned()
+    } else {
+        what.to_owned()
+    };
+    let glyphs: Vec<&str> = list(loss, "glyphs").iter().filter_map(Value::as_str).collect();
+    let all = loss.get("glyphCount").and_then(Value::as_u64).map_or(glyphs.len(), |count| usize::try_from(count).unwrap_or(usize::MAX));
+    let named = glyphs.iter().take(FEW).copied().collect::<Vec<_>>().join(", ");
+    match all.saturating_sub(FEW) {
+        _ if glyphs.is_empty() => words,
+        0 => format!("{words}: {named}"),
+        more => format!("{words}: {named} and {more} more"),
+    }
+}
+
 pub(crate) fn paragraph(ui: &mut Ui, words: &str) {
     ui.label(RichText::new(words).size(size::WORDS).color(Look::of(ui).text));
     ui.add_space(gap::XS);
@@ -137,11 +158,14 @@ impl App {
         if !opens && !whose.font.is_some_and(|font| self.in_front(font)) {
             return self.after_save(whose.window, Err("The font can’t be saved now.".to_owned()));
         }
+        if !opens && self.save_beside(whose, command, &params) {
+            return;
+        }
         let asked = self.session.query("file.questions", &json!({ "command": command, "params": params }));
         // What the engine can't ask about, the command itself refuses with a reason.
-        let question = asked.ok().and_then(|reply| list(&reply, "questions").first().cloned());
-        if let Some(question) = question {
-            self.asking.push(Asking { whose, command, question, ticked: vec![0], shapes: false });
+        let questions = asked.map(|reply| list(&reply, "questions").to_vec()).unwrap_or_default();
+        if !questions.is_empty() {
+            self.ask_about(whose, command, questions);
         } else if opens {
             self.open_with(command, &params);
         } else {
@@ -151,6 +175,12 @@ impl App {
             }
             self.after_save(whose.window, done);
         }
+    }
+
+    /// Asks the first of the `questions` the engine has about a file command; the answer runs it again.
+    pub(crate) fn ask_about(&mut self, whose: Whose, command: &'static str, questions: Vec<Value>) {
+        let asking = questions.into_iter().next().map(|question| Asking { whose, command, question, ticked: vec![0], shapes: false });
+        self.asking.extend(asking);
     }
 
     fn answered(&mut self, asking: &Asking, button: &str) {

@@ -21,11 +21,15 @@ pub const HIDE_PANELS: &str = "window.hide-panels";
 pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
 /// The row that quits.
 pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
+pub const UNDO: &str = "edit.undo";
+pub const REDO: &str = "edit.redo";
 /// The rows of the clipboard, which go to the window with the keys.
 pub const CUT: &str = "edit.cut";
 pub const COPY: &str = "edit.copy";
 pub const PASTE: &str = "edit.paste";
 pub const SELECT_ALL: &str = "edit.select-all";
+/// The rows whose keys mean something in every text field; Cut, Copy and Paste never leave a field.
+pub const OF_FIELDS: [&str; 5] = [SELECT_ALL, "edit.undo", "edit.redo", "edit.delete", "glyph.delete-glyph"];
 pub const CLIP: [&str; 3] = [CUT, COPY, PASTE];
 /// The menu row under which a debug build lists every part, to open those no menu opens.
 pub const OPEN_PART: &str = "parts.";
@@ -59,6 +63,32 @@ fn ticked(checked: bool) -> RowState {
 fn run(app: &mut App, command: &str) {
     if let Err(e) = app.execute(command, &json!({})) {
         app.window.say = e;
+    }
+}
+
+fn font_can_redo(app: &App) -> bool {
+    app.doc().is_some_and(|doc| !doc.history.redo.is_empty())
+}
+
+/// Whether Undo or Redo is about what was typed: the cursor stands in a line, and nothing in the font changed after it.
+pub fn of_text(app: &App, row: &str) -> bool {
+    app.window.stand.tool == Tool::Text
+        && app.apart().is_none()
+        && tab(app).is_some_and(|tab| match row {
+            UNDO => tab.can_undo(app.font_step()),
+            REDO => tab.can_redo(app.font_step(), font_can_redo(app)),
+            _ => false,
+        })
+}
+
+/// One step of the text, else one of the font.
+fn step(app: &mut App, row: &str, of_tab: fn(&mut Tab) -> bool) {
+    let mut done = false;
+    if of_text(app, row) {
+        change_tab(app, |tab| done = of_tab(tab));
+    }
+    if !done {
+        run(app, row);
     }
 }
 
@@ -124,8 +154,12 @@ static ROWS: &[ShellRow] = &[
             }
         },
     },
-    ShellRow { row: "edit.undo", state: |app| when(app.doc().is_some_and(|doc| !doc.history.undo.is_empty())), run: |app| run(app, "edit.undo") },
-    ShellRow { row: "edit.redo", state: |app| when(app.doc().is_some_and(|doc| !doc.history.redo.is_empty())), run: |app| run(app, "edit.redo") },
+    ShellRow {
+        row: UNDO,
+        state: |app| when(of_text(app, UNDO) || app.doc().is_some_and(|doc| !doc.history.undo.is_empty())),
+        run: |app| step(app, UNDO, Tab::undo),
+    },
+    ShellRow { row: REDO, state: |app| when(of_text(app, REDO) || font_can_redo(app)), run: |app| step(app, REDO, Tab::redo) },
     ShellRow {
         row: "edit.new-line",
         state: |app| when(tab(app).is_some()),
@@ -140,8 +174,10 @@ static ROWS: &[ShellRow] = &[
         run: |app| {
             let masters: Vec<String> = app.doc().into_iter().flat_map(|doc| doc.font.masters.iter()).map(|master| master.id.clone()).collect();
             change_tab(app, |tab| {
-                tab.show_masters(masters.into_iter());
-                tab.go(View::AllLines);
+                tab.show_masters(&masters);
+                if tab.view() == View::Letter {
+                    tab.go(View::Line);
+                }
             });
         },
     },

@@ -77,7 +77,7 @@ Beyond what `06-font-info` describes:
 
 ### Renames followed into the code
 
-`updateFeatureCode` (off by default) makes a rename follow into the prefixes, classes and features written by hand, disabled
+`updateFeatureCode` (on by default where glyphs are renamed, off for entries and numbers) makes a rename follow into the prefixes, classes and features written by hand, disabled
 ones included, in the rename's own undo step (`glyphcraft_features::rename`). The behaviour is ours; the reference's
 release notes mention only a dialog about the uses of a renamed glyph.
 
@@ -369,7 +369,7 @@ against the reference's output.
 | Tag | Feature | Trigger (glyph naming or data) | Generated code | Listed in Features tab |
 |---|---|---|---|---|
 | `aalt` | All Alternatives | At least one other feature in the font substitutes glyphs. | Built from every substituting feature in the list; expected form is one `feature <tag>;` line per such feature, leaving the grouping to the compiler †. | yes |
-| `liga` | Standard Ligatures | A ligature glyph, i.e. a name made of component names joined by underscores. Only f_f_i, f_f_l, f_f, fi, fl, lu_lakkhangyao-thai and ru_lakkhangyao-thai land here by default; any other ligature is forced in by a `.liga` suffix (f_b.liga, yi_yi-cy.liga). | One ligature rule per glyph, `sub <components> by <ligature>;`, with the components read from the name parts †. | yes |
+| `liga` | Standard Ligatures | A ligature glyph, i.e. a name made of component names joined by underscores. Only f_f_i, f_f_l, f_f, fi, fl, f_i, f_l, lu_lakkhangyao-thai and ru_lakkhangyao-thai land here by default; any other ligature is forced in by a `.liga` suffix (f_b.liga, yi_yi-cy.liga). | One ligature rule per glyph, `sub <components> by <ligature>;`, with the components read from the name parts †. | yes |
 | `dlig` | Discretionary Ligatures | Any underscore-joined ligature name that no other ligature feature claims, e.g. f_odieresis. Left out: a ligature with a mark among its components (n_dieresiscomb), and an Indic conjunct (k_ya-deva) unless its name ends in `.dlig` †. | One ligature rule per glyph from its name parts †. | yes |
 | `hlig` | Historical Ligatures | Ligatures that contain longs as a component, or ligature names ending in `.hlig` or `.hist`. | One ligature rule per glyph from its name parts †. | yes |
 | `rlig` | Required Ligatures | Ligature names ending in `.rlig`, and the Arabic lam-alef set: lam_alef-ar, lam_alefHamzaabove-ar, lam_alefHamzabelow-ar, lam_alefMadda-ar, lam_alefWasla-ar and the `.fina` form of each. | One ligature rule per glyph from its name parts †. | yes |
@@ -409,7 +409,7 @@ against the reference's output.
 | `fwid` | Full Widths | Glyphs ending in `.full` or `.fullwidth`. | Single substitutions to the full-width forms, plus space replaced by emspace. | yes |
 | `hkna` | Horizontal Kana Alternates | Katakana or Hiragana glyphs ending in `.hori`. | Single substitutions from the kana to the `.hori` form †. | yes |
 | `hojo` | Hojo Kanji Forms | Glyphs ending in `.hojo`, holding JIS X 0212-1990 shapes while the unsuffixed glyphs hold JIS X 0213:2004 shapes. | Single substitutions from the default kanji to the `.hojo` form †. | yes |
-| `hwid` | Half Widths | Glyphs ending in `.half`. | Single substitutions to the half-width forms, plus space replaced by enspace. | yes |
+| `hwid` | Half Widths | Glyphs ending in `.half`, except those of the Indic scripts (`half`). | Single substitutions to the half-width forms, plus space replaced by enspace. | yes |
 | `ital` | Italics | Glyphs ending in `.italic`. | Single substitutions from the base glyph to the `.italic` form †. | yes |
 | `pkna` | Proportional Kana | Katakana or Hiragana glyphs ending in `.proportional`. | Single substitutions from the kana to the `.proportional` form †. | yes |
 | `pwid` | Proportional Widths | Glyphs ending in `.proportional`. | Single substitutions from the base glyph to the `.proportional` form †. | yes |
@@ -424,7 +424,7 @@ against the reference's output.
 | `blwf` | Below Base Forms | South Asian scripts: a halant, glyphs suffixed `.below`, and various further glyphs present with them. | Ligature rules of halant plus consonant onto the `.below` form †. | yes |
 | `blws` | Below-base Substitutions | South Asian scripts: particular sequences of letters, such as Gujarati glyphs suffixed `.straight`, or specific combinations with halant in Oriya. | The same ligatures as abvs for signs with a `_bottom` anchor, and `sub X-gujarati' [below forms] by X-gujarati.straight;` before the Gujarati rakar and `.below` glyphs. The Oriya combinations are not written. Both rules are ours. | yes |
 | `cjct` | Conjunct Forms | Conjunct cluster glyphs in South Asian scripts (ligature names made of consonant names). | Ligature rules from half forms or consonant-halant sequences onto the conjunct †. | yes |
-| `half` | Half Forms | Glyphs whose names end in `Halfform`, together with the script's halant. | Ligature rules of consonant plus halant onto the half form †. | yes |
+| `half` | Half Forms | Half forms (`k-deva`, `ka-deva.half`, `kHalf-deva`; names ending in `Halfform`), together with the script's halant. | Ligature rules of consonant plus halant onto the half form †. | yes |
 | `nukt` | Nukta Forms | Nukta ligatures whose names end in `Nukta` plus the script suffix, provided the nukta-less counterparts exist too. | Ligature rules of consonant plus nukta onto the nukta form †. | yes |
 | `pref` | Pre-base Forms | South and Southeast Asian scripts: particular letter combinations that include a halant. | `sub halant-S ra-S by rakar-S;` for a rakar the glyph database files as a spacing mark (Malayalam); blwf forms the other rakars. | yes |
 | `pres` | Pre-base Substitutions | South Asian scripts: particular combinations of matras and conjuncts. Width variants of a matra are numbered, e.g. iMatra-deva.01 to iMatra-deva.20. | `sub iMatra-S' [bases] by iMatra-S.NN;` per variant. The reference's Devanagari tutorial says each variant carries an `imatra` anchor matched to the bases' `top` anchors; we pick, per consonant and conjunct, the variant whose anchor lands nearest the base's `top` anchor with the matra set before it (no `top` anchor: the right edge). | yes |

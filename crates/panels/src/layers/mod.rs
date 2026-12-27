@@ -154,7 +154,7 @@ impl Layers {
         }
         if let Act::Master(id) = act {
             self.picked = None;
-            cx.desk(move |desk, stand| desk.show_master(stand, &id));
+            cx.desk(move |desk, stand| desk.show_letter_master(stand, &id));
             return;
         }
         let Some(here) = here else { return };
@@ -163,7 +163,7 @@ impl Layers {
             Act::Master(_) | Act::Open(..) | Act::DeletePicked => {}
             Act::Pick(target) => self.picked = Some(target),
             Act::Eye(layer, on) => cx.run("layers.toggleVisibility", json!({"glyphs": [glyph], "layer": layer, "visible": on})),
-            Act::CopyHere(from) => cx.run("edit.copyLayerToLayer", json!({"glyphs": [glyph], "from": from, "to": here.master})),
+            Act::CopyHere(from) => cx.run("edit.copyLayerToLayer", json!({"glyphs": [glyph], "from": from, "to": here.master, "whole": true})),
             Act::Calculate(layer) => cx.run("layers.reInterpolate", json!({"glyph": glyph, "layer": layer})),
             Act::UseAsMaster(layer) => cx.run("layers.useAsMaster", json!({"glyphs": [glyph], "layer": layer})),
             Act::Edit(editor) => self.editor = Some(editor),
@@ -238,10 +238,10 @@ fn heading_buttons(ui: &mut Ui, here: Option<&Here<'_>>, picked: bool, acts: &mu
     }
 }
 
-/// Shows `master` in the line one works in and opens the drawing `layer` of the letter.
+/// Shows the open letter in `master` and opens the drawing `layer` of the letter.
 fn open_drawing(cx: &Cx<'_>, master: String, layer: String) {
     cx.desk(move |desk, stand| {
-        desk.show_master(stand, &master);
+        desk.show_letter_master(stand, &master);
         if let Front::Tab(id) = stand.front
             && let Some(tab) = desk.tab_mut(id)
         {
@@ -259,7 +259,7 @@ fn add_and_open(cx: &Cx<'_>, master: &str, add: impl FnOnce(&mut Session) -> gly
             Err(error) => return Some(glyphcraft_kit::plain(&error)),
         };
         if let Some(layer) = added.get("layer").and_then(Value::as_str) {
-            desk.show_master(stand, &master);
+            desk.show_letter_master(stand, &master);
             if let Front::Tab(id) = stand.front
                 && let Some(tab) = desk.tab_mut(id)
             {

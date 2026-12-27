@@ -99,7 +99,7 @@ fn wishes() -> Vec<(Then, &'static str, Value, Value, &'static str)> {
         (Then::Style(0), "font.instance.add", black.clone(), json!({"axes": {"nope": 1}}), "Black"),
         (Then::Master(1), "command.batch", batch(vec![add(&black), drawn.clone()]), batch(vec![drawn]), "Black"),
         (Then::Master(0), "font.instance.toMaster", json!({"instance": {"index": 0}}), json!({"instance": {"index": 99}}), "Medium"),
-        (Then::Axis(0), "font.axes.add", json!({"name": "Optical", "tag": "opsz"}), json!({"name": "Weight", "tag": "wght"}), "opsz"),
+        (Then::Axis(0), "font.axes.add", json!({"name": "Optical", "tag": "opsz", "value": 0}), json!({"name": "Weight", "tag": "wght"}), "opsz"),
         (
             Then::Rule,
             "font.features.addRule",

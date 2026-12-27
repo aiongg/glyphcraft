@@ -16,6 +16,7 @@ use glyphcraft_widgets::side_list::{self, Did, Item};
 use glyphcraft_widgets::{Answer, Asked, NameButton};
 
 use crate::carry::Came;
+use crate::dimensions::Dimensions;
 use crate::other_glyphs::{self, Offer};
 use crate::sheet::{Hand, Mark, Row, Sheet, as_number, batch, row_step, side_by_side, warnings};
 
@@ -77,6 +78,7 @@ pub struct Masters {
     proposed: Asked,
     /// The three sets are shown though the master has none of their numbers.
     spacing: bool,
+    dimensions: Dimensions,
 }
 
 impl Masters {
@@ -94,6 +96,7 @@ impl Masters {
             stems: Finder::default(),
             proposed: Asked::default(),
             spacing: false,
+            dimensions: Dimensions::default(),
         }
     }
 
@@ -248,6 +251,7 @@ impl Masters {
         self.metrics(ui, cx, hand, answer, of);
         self.line_spacing(ui, cx, hand, answer, of);
         self.stem_rows(ui, cx, hand, answer, of, first);
+        self.dimensions.show(ui, cx, hand, &masters);
         let numbers = Row::all(answer, "numbers");
         if !numbers.is_empty() {
             glyphcraft_kit::controls::section(ui, "Number Values", |ui| {
@@ -263,7 +267,7 @@ impl Masters {
         let rare: Vec<Row<'_>> = Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())).collect();
         if !rare.is_empty() {
             add |= list_plus(ui, "Custom Parameters", rare.len(), "Add an entry", |ui| {
-                rare.iter().for_each(|entry| self.sheet.entry(ui, cx, hand, answer, *entry));
+                self.sheet.entries(ui, cx, hand, answer, rare.iter().copied());
             });
         }
         if add {

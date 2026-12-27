@@ -1,7 +1,7 @@
 //! Buttons, fields, rows and sections: craft's own, with the few choices that are the same everywhere in this window.
 //! A field gives what was entered, once it is entered; it never changes anything itself.
 
-use craft::behavior::EditEvent;
+use craft::behavior::{EditEvent, Mixed};
 use craft::ui::buttons::{Button, ButtonOutput, IconButton};
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
@@ -18,10 +18,11 @@ use egui::{Align, Align2, Context, FontId, Id, Layout, Rect, Response, Sense, Ui
 use crate::icons;
 use crate::look::{Look, gap, size};
 
-/// Whether what was typed and clicked is new. egui draws a frame again when a size changed, with the same keys and clicks:
+/// Whether what was typed and clicked is new. egui draws a frame again when a size changed, and a part is drawn unseen to
+/// measure it, with the same keys and clicks:
 /// whoever reads them from `ui.input`, or adds something for each click, does it only while this is `true`.
 pub fn fresh(ui: &Ui) -> bool {
-    ui.ctx().current_pass_index() == 0
+    ui.ctx().current_pass_index() == 0 && ui.is_visible() && !craft::ui::runtime::measure::active(ui.ctx())
 }
 
 /// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. A tooltip doesn't count:
@@ -159,12 +160,14 @@ pub enum Slide {
     Set(f64),
 }
 
-/// A slider with its number; `label` stands above it. While it is dragged it keeps its own value: `value`, read from the
+/// A slider with its number; `label` stands above it. `None` as `value` shows an empty field: the things it stands for have
+/// different ones. While it is dragged it keeps its own value: `value`, read from the
 /// font, lags a frame behind the drag, and the slider would take that for a change from elsewhere and give the drag up.
-pub fn slider(ui: &mut Ui, label: &str, value: f64, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
+pub fn slider(ui: &mut Ui, label: &str, value: impl Into<Option<f64>>, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
     let id = ui.scope_id().with((label, "dragged"));
     let dragged = ui.data(|data| data.get_temp::<f64>(id));
-    let field = SliderField::new(label.to_owned(), Bind::given(dragged.unwrap_or(value)), range).enabled(enabled).id_salt(label.to_owned());
+    let value = dragged.or(value.into()).map_or(Mixed::Mixed, Mixed::Same);
+    let field = SliderField::new(label.to_owned(), Bind::given(value), range).enabled(enabled).id_salt(label.to_owned());
     let mut asks = Vec::new();
     for event in field.show(ui).edit.events.iter() {
         match event {
@@ -218,6 +221,11 @@ pub fn search(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f
 
 pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {
     Checkbox::new(Bind::given(on)).label(label.to_owned()).id_salt(label.to_owned()).show(ui).events.committed().copied()
+}
+
+/// A box to tick whose name stands beside it already: it is said under the pointer and to those who can't see it.
+pub fn check_box(ui: &mut Ui, name: &str, on: bool) -> Option<bool> {
+    Checkbox::new(Bind::given(on)).tooltip(name.to_owned()).id_salt(name.to_owned()).show(ui).events.committed().copied()
 }
 
 /// Whether Esc was pressed, for a field of egui's own that has the keys.

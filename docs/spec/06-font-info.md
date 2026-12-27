@@ -433,7 +433,8 @@ Mapping to output, not stated in this chapter:
 - Style Linking: the exact effect on name IDs 1/2 versus 16/17, `OS/2.fsSelection`,
   `head.macStyle`, and what an empty link-name field means. **Answered (oracle):** the Bold and
   Italic flags set fsSelection and macStyle (M2); fontmake also uses the base style name for IDs
-  1 and 2, which M7.8 adds. An empty base field links to Regular (a guess).
+  1 and 2, which M7.8 adds. An empty base field takes the base from the style name (*Condensed
+  Bold* is the bold of *Condensed*), and links to Regular when the name says none (a guess).
 - Weight / Width Class: the OS/2 field names are implied, not written; is the width class limited
   to 1–9 when typed, and what are the labels in the two disclosure menus. **Answered:**
   `usWeightClass` and `usWidthClass` (spec); M7.8 writes an instance's values to them for static

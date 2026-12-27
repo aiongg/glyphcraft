@@ -10,12 +10,14 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_geom::{BezPath, PathEl, Point};
-use glyphcraft_model::{Font, Layer, Node, NodeKind, Path, Shape, node_width};
+use glyphcraft_geom::BezPath;
+use glyphcraft_model::stroke_scale::is_restroked;
+use glyphcraft_model::{Font, Layer, Path, Shape};
 use glyphcraft_pathops::{StrokeSource, stroke_outlines_compatible};
 
 use crate::CompileError;
 use crate::drawing::{format_version, layer_outline, mask_mode, stroke_style};
+use crate::thickness::{matched_knots, path_of};
 
 /// One source glyphs are drawn from: their layers of `master` in the font at `font`.
 pub(super) struct Drawn {
@@ -94,9 +96,10 @@ fn glyph_edits(fonts: &[Font], drawn: &[Drawn], name: &str, warnings: &mut Vec<S
     let Some(&(_, first_font, first)) = layers.first() else { return Ok(Vec::new()) };
     let version = format_version(first_font);
     let is_stroked = |shape: &Shape| matches!(shape, Shape::Path(p) if !matches!(stroke_style(&p.info.attrs), Ok(None)));
+    // A component whose strokes are not scaled with it is still one here only when a mask is in it.
     let is_mask = |shape: &Shape| match shape {
         Shape::Path(p) => mask_mode(&p.info.attrs, version).is_some(),
-        Shape::Component(c) => mask_mode(&c.info.attrs, version).is_some(),
+        Shape::Component(c) => mask_mode(&c.info.attrs, version).is_some() || is_restroked(first_font, c),
         Shape::Image(_) | Shape::Raw(_) => false,
     };
     let mask = layers.iter().find_map(|(_, _, l)| l.shapes.iter().position(is_mask));
@@ -142,7 +145,8 @@ fn glyph_edits(fonts: &[Font], drawn: &[Drawn], name: &str, warnings: &mut Vec<S
         if wanted.contains(&i) {
             let paths: Vec<&Path> =
                 layers.iter().filter_map(|(_, _, l)| if let Some(Shape::Path(p)) = l.shapes.get(i) { Some(p) } else { None }).collect();
-            match build(&paths) {
+            let labels: Vec<&str> = layers.iter().map(|(d, _, _)| d.label.as_str()).collect();
+            match build(&paths, &labels) {
                 Ok(built) => {
                     for ((out, contours), template) in shapes.iter_mut().zip(built).zip(&paths) {
                         out.extend(contours.iter().filter_map(|c| path_of(c, template)).map(Shape::Path));
@@ -182,15 +186,14 @@ fn same_structure(a: &[BezPath], b: &[BezPath]) -> bool {
         })
 }
 
-/// The stroke of one path as each source draws it (`paths`, one per source), built together.
-fn build(paths: &[&Path]) -> Result<Vec<Vec<BezPath>>, String> {
+/// The stroke of one path as each source draws it (`paths`, one per source, called `labels`), built
+/// together.
+fn build(paths: &[&Path], labels: &[&str]) -> Result<Vec<Vec<BezPath>>, String> {
     let mut beziers = Vec::with_capacity(paths.len());
     let mut styles = Vec::with_capacity(paths.len());
     let mut widths = Vec::with_capacity(paths.len());
-    for path in paths {
-        let knots = if node_width::has_any(path) { crate::thickness::knot_widths(path) } else { Vec::new() };
-        let bez = path.to_bez()?;
-        // Reversing the path swaps the stroke's sides and caps. A path with node widths is
+    for (path, (bez, knots)) in paths.iter().zip(matched_knots(paths, labels)?) {
+        // Reversing the path swaps the stroke's sides and caps. A path with widths of its own is
         // stroked before it is reversed, which changes only the direction of its outline.
         beziers.push(if path.info.attrs.reverse_paths && knots.is_empty() { bez.reverse_subpaths() } else { bez });
         styles.push(stroke_style(&path.info.attrs)?.ok_or("a source has no stroke")?);
@@ -209,30 +212,4 @@ fn reversed(path: &Path) -> Result<Path, String> {
         out.info.attrs.reverse_paths = false;
         out
     }))
-}
-
-/// The closed contour `contour`, whose last segment returns to its start, as a path with
-/// `template`'s attributes and no stroke. Every point is kept, however close to its neighbours,
-/// so sources with the same segments get the same nodes. `None` for a contour without segments.
-fn path_of(contour: &BezPath, template: &Path) -> Option<Path> {
-    let node = |p: Point, kind| Node::new(p.x, p.y, kind);
-    let mut nodes = Vec::new();
-    for el in contour.elements() {
-        match *el {
-            PathEl::MoveTo(_) | PathEl::ClosePath => {}
-            PathEl::LineTo(p) => nodes.push(node(p, NodeKind::Line)),
-            PathEl::QuadTo(a, p) => nodes.extend([node(a, NodeKind::OffCurve), node(p, NodeKind::QCurve)]),
-            PathEl::CurveTo(a, b, p) => nodes.extend([node(a, NodeKind::OffCurve), node(b, NodeKind::OffCurve), node(p, NodeKind::Curve)]),
-        }
-    }
-    // A closed path's first node ends the segment that wraps round from its last nodes.
-    let end = nodes.pop()?;
-    nodes.insert(0, end);
-    let mut path = Path::new(true, nodes);
-    path.info = template.info.clone();
-    path.info.attrs.stroke_width = None;
-    path.info.attrs.stroke_height = None;
-    path.info.attrs.reverse_paths = false;
-    path.info.tidy();
-    Some(path)
 }

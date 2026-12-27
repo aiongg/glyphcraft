@@ -81,9 +81,12 @@ pub(super) fn new_group(s: &mut Session, v: &Value) -> Result<Value> {
     let side = side(&p)?;
     change(s, &p, "New Kerning Group", |font| {
         let set = wanted(&p, v, font)?;
+        let before = font.clone();
         let made = make(p.command(), font, side, &[set], false)?;
+        let uses = rename_code::kerning_groups(p.command(), font, &before, side, None)?;
         let mut out = made.into_iter().next().map(told).unwrap_or_default();
         out.insert("side".into(), json!(side.name()));
+        rename_code::tell(&mut out, &uses);
         Ok(Value::Object(out))
     })
 }
@@ -109,9 +112,15 @@ pub(super) fn new_groups(s: &mut Session, v: &Value) -> Result<Value> {
             }
             sets.push(set);
         }
+        let before = font.clone();
         let made = make(p.command(), font, side, &sets, true)?;
+        let uses = rename_code::kerning_groups(p.command(), font, &before, side, None)?;
         let groups: Vec<Value> = made.into_iter().map(|made| Value::Object(told(made))).collect();
-        Ok(json!({ "side": side.name(), "groups": groups }))
+        let mut out = Map::new();
+        out.insert("side".into(), json!(side.name()));
+        out.insert("groups".into(), json!(groups));
+        rename_code::tell(&mut out, &uses);
+        Ok(Value::Object(out))
     })
 }
 

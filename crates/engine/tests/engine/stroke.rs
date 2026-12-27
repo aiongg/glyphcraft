@@ -141,6 +141,38 @@ fn stroke_attributes_survive_saving() {
     assert_eq!(p.info.attrs, attrs(&s, "A", 0));
 }
 
+/// Scale Strokes of a component: one undo step, kept by a save, and its strokes stay as thick when it is decomposed.
+#[test]
+fn a_component_keeps_its_share_of_the_scale_for_strokes() {
+    let mut s = Session::with_document();
+    add_line(&mut s, "A");
+    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 30}));
+    run(&mut s, "glyph.addComponent", json!({"glyph": "B", "component": "A"}));
+    run(&mut s, "component.setTransform", json!({"glyph": "B", "scaleX": 200, "scaleY": 200}));
+    let share = |s: &mut Session| run(s, "component.describe", json!({"glyph": "B"}))["component"]["scaleStrokes"].as_f64();
+    assert_eq!(share(&mut s), Some(0.0));
+    let out = run(&mut s, "component.setTransform", json!({"glyph": "B", "scaleStrokes": 50}));
+    assert_eq!(out["scaleStrokes"], json!(50.0));
+    s.execute("component.setTransform", &json!({"glyph": "B", "scaleStrokes": 101})).unwrap_err();
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(share(&mut s), Some(0.0));
+    run(&mut s, "edit.redo", json!({}));
+
+    let dir = temp_dir("scale-strokes");
+    for (name, format) in [("a.glyphcraft", SaveFormat::Native), ("a.glyphs", SaveFormat::Glyphs), ("a.ufo", SaveFormat::Ufo)] {
+        save(s.font().unwrap(), &dir.join(name), format).unwrap();
+        let (back, _) = open(&dir.join(name), None).unwrap();
+        let id = back.masters[0].id.clone();
+        let Shape::Component(c) = &back.glyph("B").unwrap().layer(&id).unwrap().shapes[0] else { panic!("no component in {name}") };
+        assert_eq!(c.scale_strokes(), 50.0, "{name}");
+    }
+
+    let before = area(&outline(&s, "B"));
+    assert!(near(before, 200.0 * 45.0), "{before}");
+    run(&mut s, "component.decompose", json!({"glyph": "B"}));
+    assert!(near(area(&outline(&s, "B")), before));
+}
+
 #[test]
 fn expand_outline_replaces_a_stroke_by_its_outline() {
     let mut s = Session::with_document();
@@ -161,6 +193,8 @@ fn expand_outline_replaces_a_stroke_by_its_outline() {
     assert_eq!(points, [(0.0, -10.0), (0.0, 10.0), (100.0, -10.0), (100.0, 10.0)]);
     assert!(near(p.to_bez().unwrap().area(), 2000.0), "counter-clockwise");
     assert!(matches!(&l.shapes[1], Shape::Path(q) if q.nodes.len() == 4), "the unstroked path stays");
+    let kept = l.parts(glyphcraft_engine::model::LayerSide::Background).shapes;
+    assert!(matches!(kept, [Shape::Path(q)] if !q.closed && q.info.attrs.stroke_width.is_some()), "the middle line is kept: {kept:?}");
 
     assert!(s.execute("path.expandOutline", &json!({"glyph": "A"})).is_err(), "nothing is stroked any more");
     run(&mut s, "edit.undo", json!({}));

@@ -11,9 +11,8 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::color_letters::{ColorLetters, Way};
 use kurbo::Affine;
-
-use crate::color_letters::{ColorLetters, Way};
 
 /// The most letters shown.
 const MOST_LETTERS: usize = 200;
@@ -32,6 +31,8 @@ struct Item {
     glyph: String,
     x: f64,
     advance: f64,
+    /// The master it is shown in.
+    master: String,
 }
 
 #[derive(Default)]
@@ -87,14 +88,25 @@ impl Part for Preview {
                 let location: HashMap<&str, f64> = doc.font.axes.iter().zip(&self.sliders).map(|(axis, value)| (axis.tag.as_str(), *value)).collect();
                 json!({"glyphs": letters, "target": "location", "location": location})
             }
-            None => json!({"glyphs": letters, "target": "master", "master": master}),
+            None => {
+                // A letter may be shown in another master than its line.
+                let masters: Vec<Option<&String>> = (0..letters.len()).map(|at| line.own.get(&at).filter(|id| doc.font.master(id).is_ok())).collect();
+                json!({"glyphs": letters, "target": "master", "master": master, "masters": masters})
+            }
         };
         let Some(answer) = self.line.get(ui, cx, "preview.line", &question) else { return };
         let items: Vec<Item> = answer["items"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|item| Some(Item { glyph: item["glyph"].as_str()?.to_owned(), x: item["x"].as_f64()?, advance: item["advance"].as_f64()? }))
+            .filter_map(|item| {
+                Some(Item {
+                    glyph: item["glyph"].as_str()?.to_owned(),
+                    x: item["x"].as_f64()?,
+                    advance: item["advance"].as_f64()?,
+                    master: item["source"].as_str().unwrap_or(master).to_owned(),
+                })
+            })
             .collect();
         // A master's letters are kept by the window; those between masters are asked for.
         let own = answer["target"].as_str() == Some("master");
@@ -105,7 +117,7 @@ impl Part for Preview {
             self.choose_palette(ui, cx, master);
         }
         let rtl = answer["direction"].as_str() == Some("rtl");
-        self.paint(ui, cx, doc, answer.asked["master"].as_str().unwrap_or(master), own, rtl, &items);
+        self.paint(ui, cx, doc, own, rtl, &items);
     }
 }
 
@@ -200,8 +212,7 @@ impl Preview {
         self.from = Some(answer.value);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn paint(&self, ui: &mut Ui, cx: &Cx<'_>, doc: &DocState, master: &str, own: bool, rtl: bool, items: &[Item]) {
+    fn paint(&self, ui: &mut Ui, cx: &Cx<'_>, doc: &DocState, own: bool, rtl: bool, items: &[Item]) {
         let look = Look::of(ui);
         let (ground, ink) = if self.swapped { (look.ink, look.paper) } else { (look.paper, look.ink) };
         let room = ui.available_rect_before_wrap();
@@ -227,7 +238,7 @@ impl Preview {
                     if self.turned {
                         at = pos2(2.0 * all.center().x - at.x, 2.0 * all.center().y - at.y);
                     }
-                    self.letter(painter, cx, doc, master, own, &item.glyph, at, scale, ink);
+                    self.letter(painter, cx, doc, &item.master, own, &item.glyph, at, scale, ink);
                 }
             }
         });

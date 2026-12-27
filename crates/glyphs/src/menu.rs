@@ -11,8 +11,9 @@ use glyphcraft_kit::menu::{menu_check, menu_color, menu_line, menu_row, submenu}
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Ui, Value, json, plain};
 use glyphcraft_widgets::acting::{targets, users};
-use glyphcraft_widgets::copied_glyphs;
 use glyphcraft_widgets::glyph_cell::{COLORS, label_color};
+use glyphcraft_widgets::shape_menu::{Right, draw};
+use glyphcraft_widgets::{copied_glyphs, forms};
 
 use crate::rows::delete;
 use crate::shown::List;
@@ -199,13 +200,29 @@ impl Glyphs {
                 }
                 "tags" => submenu(ui, row.label, |ui| tag_rows(ui, cx, glyphs)),
                 "color-label" => submenu(ui, row.label, |ui| color_rows(ui, cx, glyphs)),
-                // Not made yet.
+                "add-form" => submenu(ui, row.label, |ui| {
+                    let Some(font) = cx.font().filter(|_| any) else { return };
+                    if let Some(form) = draw(ui, cx, &Right::default(), &forms::rows(font, glyphs, &row.rows)) {
+                        add_form(cx, glyphs.to_vec(), form);
+                    }
+                }),
                 _ => {
                     menu_row(ui, row.label, false);
                 }
             }
         }
     }
+}
+
+/// Makes the form of the glyphs and selects the new ones.
+fn add_form(cx: &Cx<'_>, glyphs: Vec<String>, form: &'static str) {
+    cx.work(move |session, _, stand| match forms::add(session, &glyphs, form) {
+        Ok((new, said)) => {
+            stand.picked = new.into_iter().collect();
+            Some(said)
+        }
+        Err(words) => Some(words),
+    });
 }
 
 /// Whether all of `glyphs` have a thing, none has it, or some do (`None`).

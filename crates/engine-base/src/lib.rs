@@ -43,7 +43,9 @@ pub mod extensions;
 pub mod external_autohint;
 pub mod feature_state;
 pub mod file_access;
+pub mod filter_steps;
 pub mod finished;
+pub mod folder_save;
 pub mod font_changes;
 pub mod font_record;
 pub mod glyph_data;
@@ -56,6 +58,7 @@ pub mod interp_cache;
 pub mod io;
 pub mod joined_letters;
 pub mod kept_files;
+mod link_follow;
 pub mod linked;
 pub mod locks;
 pub mod log;
@@ -64,10 +67,13 @@ pub mod other_font;
 pub mod preview_font;
 pub mod preview_shapers;
 pub mod project;
+pub mod proposals;
 pub mod recovery;
+pub mod save_beside;
 pub mod selection_targets;
 pub mod shortcuts;
 pub mod slots;
+pub mod spaced;
 pub mod spacing_state;
 pub mod stated_placement;
 pub mod stem_width;
@@ -141,15 +147,17 @@ pub const MAX_DEPTH: u32 = 16;
 
 /// `new` with the automatic layers, anchor expressions and composites that follow its changes
 /// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
-/// ends in `glyphcraft_components::metrics::realign`), checked as every edit is; `None` when nothing
-/// moves. `what` names the command or interaction in the error; `data` is the document's glyph data. The glyphs re-aligned get
-/// `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`. What names nodes
-/// follows them ([`follow_nodes`]).
+/// ends in `glyphcraft_components::metrics::realign`), then the linked metrics that follow ([`link_follow`], with `links` the
+/// document's cache of them) and the marks of letters that were spaced ([`spaced`]), checked as every edit is; `None` when
+/// nothing changes. `what` names the command or interaction in the error; `data` is the document's glyph data. The glyphs
+/// that follow get `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`.
+/// What names nodes follows them ([`follow_nodes`]).
 fn realigned(
     what: &str,
     old: &Arc<Font>,
     new: &Arc<Font>,
     data: &GlyphData,
+    links: &mut glyphcraft_spacing::SyncCache,
     ids: &mut glyphcraft_model::Ids,
     stamp: Option<&str>,
     upkeep: &mut Upkeep,
@@ -158,7 +166,9 @@ fn realigned(
         return Ok(None);
     }
     let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new), data)
+        .and_then(|next| link_follow::followed(links, old, next, data))
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
+    spaced::mark(old, &mut next, data);
     if next.same_as(new) {
         return Ok(None);
     }
@@ -185,7 +195,8 @@ fn with_first_anchors(old: &Font, new: &Font, data: &GlyphData) -> Option<Font> 
 }
 
 /// What the session makes of `new`, the font a command leaves of `old`: for commands that decide by what follows from their
-/// change ([`Session::realign_after`] does the same). [`Session::edit`] also has color layers follow their master layer.
+/// change ([`Session::realign_after`] does the same). [`Session::edit`] also has color layers follow their master layer, and
+/// the session has linked metrics follow what they are linked to ([`link_follow`]).
 pub fn followed(old: &Font, new: &Font, data: &GlyphData) -> std::result::Result<Font, glyphcraft_components::ComponentsError> {
     let new = with_first_anchors(old, new, data).unwrap_or_else(|| new.clone());
     glyphcraft_components::expressions::follow_changes(old, new, data)
@@ -313,6 +324,7 @@ fn push_numbered(
         renames,
         one_edit: false,
         includes,
+        filters: None,
         approx_bytes,
     });
     doc.steps.note(StepChange::Made(step));
@@ -406,6 +418,8 @@ pub struct HistoryEntry {
     pub one_edit: bool,
     /// The included files the step changed, as they were while `font` was current.
     pub includes: include_files::IncludeTexts,
+    /// The filters on the computer, when the step changed them.
+    pub filters: Option<filter_steps::FilterChange>,
     /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]), its renames' and
     /// its texts'.
     pub approx_bytes: usize,
@@ -706,6 +720,10 @@ pub struct Session {
     pub active: Option<usize>,
     journal: Vec<(String, Value)>,
     depth: u32,
+    /// A command that builds characters runs ([`proposals`]).
+    proposing: bool,
+    /// The shapes that are not to be seen (`view.setShapeHidden`). A view setting: no file and no export knows of it.
+    pub hidden_shapes: std::collections::HashSet<glyphcraft_model::ShapeId>,
     /// What became of the fonts, for the host ([`font_changes`]).
     pub font_changes: font_changes::Changes,
     /// What the edits of the running command removed or unlinked of the hints and links on nodes that went.
@@ -845,6 +863,8 @@ pub struct BatchDoc {
     pub one_edit: bool,
     /// The included files the batch changed in it so far, as they were before.
     pub includes: include_files::IncludeTexts,
+    /// What the batch changed in the filters on the computer so far.
+    pub filters: Option<filter_steps::FilterChange>,
 }
 
 impl Batch {
@@ -857,7 +877,7 @@ impl Batch {
             }
             None => {
                 let renames = GlyphRenames::of(renames);
-                self.before.push(BatchDoc { doc, font, revision, renames, one_edit: true, includes: Default::default() });
+                self.before.push(BatchDoc { doc, font, revision, renames, one_edit: true, includes: Default::default(), filters: None });
             }
         }
     }
@@ -1070,6 +1090,9 @@ impl Session {
         if next.same_as(&doc.font) {
             return Ok(out);
         }
+        if self.proposing {
+            proposals::mark(&mut next, &doc.font);
+        }
         doc.ids.number_with(&mut next, &doc.font, &renames, &done.states);
         if !stands {
             done.set_renames(&renames);
@@ -1239,6 +1262,7 @@ impl Session {
         let keep = doc.history.undo.len().saturating_sub(n);
         let steps: Vec<HistoryEntry> = doc.history.undo.drain(keep..).collect();
         let mut renamed = Vec::new();
+        let filters: Vec<filter_steps::FilterChange> = steps.iter().rev().filter_map(|step| step.filters.clone()).collect();
         for step in steps.iter().rev() {
             doc.includes.swap(&step.includes);
             doc.steps.note(StepChange::Withdrawn(step.step));
@@ -1251,6 +1275,7 @@ impl Session {
         doc.bump_revision();
         let id = doc.id;
         renamed.iter().for_each(|renames| self.font_changes.renamed(id, renames));
+        self.put_filters_back(&filters)?;
         Ok(())
     }
 
@@ -1261,15 +1286,21 @@ impl Session {
         let keep = doc.history.undo.len().saturating_sub(n);
         let mut renames = GlyphRenames::default();
         let mut includes = include_files::IncludeTexts::default();
+        let mut filters: Option<filter_steps::FilterChange> = None;
         for step in doc.history.undo.iter().skip(keep.saturating_sub(1)) {
             renames.add(&step.renames);
             include_files::keep_first(&mut includes, &step.includes);
+            filters = match (filters.take(), step.filters.clone()) {
+                (Some(earlier), Some(later)) => Some(earlier.with_later(later)),
+                (one, other) => one.or(other),
+            };
         }
         doc.history.undo.truncate(keep);
         if let Some(step) = doc.history.undo.last_mut() {
             step.renames = renames.pairs();
             step.one_edit = false;
             step.includes = includes;
+            step.filters = filters;
             doc.steps.note(StepChange::FoldedInto(step.step));
         }
         Ok(())
@@ -1297,13 +1328,16 @@ impl Session {
                     let Some(i) = self.position_of(b.doc) else { continue };
                     let Some(doc) = self.docs.get_mut(i) else { continue };
                     Arc::make_mut(&mut doc.since_saved).end_batch(&doc.saved);
-                    if out.is_err() || doc.font.same_as(&b.font) && b.includes.is_empty() {
+                    if out.is_err() || doc.font.same_as(&b.font) && b.includes.is_empty() && b.filters.is_none() {
                         continue;
                     }
                     let (steps, renames) = (doc.last_step_change(), b.renames.pairs());
                     let dropped = push_undo(doc, batch.label.clone(), Arc::clone(&b.font), b.revision, Arc::clone(&renames), budget);
                     doc.history.newest_is_one_edit(b.one_edit);
                     include_files::note(doc, b.includes);
+                    if let Some(filters) = b.filters {
+                        filter_steps::note(doc, filters);
+                    }
                     if self.depth == 0 {
                         self.font_changes.note(FontChange::made(doc, b.font, renames, steps));
                     }
@@ -1700,7 +1734,10 @@ impl Session {
         if own {
             (self.path_rule, self.path_reach) = (locks::path_rule(spec.id, params), locks::reach(spec.id, params));
         }
+        let proposing = self.proposing;
+        self.proposing |= proposals::proposes(spec.id);
         let out = cmd::off_grid::run(spec.id, params, || (spec.run)(self, params));
+        self.proposing = proposing;
         (self.path_rule, self.path_reach) = (outer.0, outer.1);
         let held = std::mem::replace(&mut self.held_glyphs, outer.2);
         out.map(|reply| locks::list_held(reply, &held))
@@ -1855,7 +1892,7 @@ impl Session {
         }
     }
 
-    /// Re-aligns the composites that follow what command `id` changed in each open document,
+    /// Re-aligns the composites and sets the linked metrics that follow what command `id` changed in each open document,
     /// in place, as part of the command's own undo step. `before` is the documents as they were
     /// (`None` for a query). Undo and redo put back fonts as they were and are left alone; a
     /// document the command opened has no `before` and is not aligned. Previews run through
@@ -1873,14 +1910,27 @@ impl Session {
         self.follow_first_drawings(before);
         let stamp = self.stamp();
         let data = self.docs.iter().map(|doc| self.glyph_data_of(doc)).collect::<Result<Vec<_>>>()?;
-        for (doc, data) in self.docs.iter_mut().zip(&data) {
+        let ids: Vec<u64> = self.docs.iter().map(|doc| doc.id).collect();
+        let kept = self.slot_mut::<spacing_state::SpacingState>();
+        let mut links: Vec<_> = ids.iter().map(|id| kept.take_links(*id)).collect();
+        let mut outcome = Ok(());
+        for ((doc, data), links) in self.docs.iter_mut().zip(&data).zip(&mut links) {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
             let from = since_saves(&old.font, doc.id, &saves);
-            if let Some(font) = realigned(id, &from, &doc.font, data, &mut doc.ids, stamp.as_deref(), &mut upkeep)? {
-                doc.font = font;
+            match realigned(id, &from, &doc.font, data, links, &mut doc.ids, stamp.as_deref(), &mut upkeep) {
+                Ok(Some(font)) => doc.font = font,
+                Ok(None) => {}
+                Err(e) => {
+                    outcome = Err(e);
+                    break;
+                }
             }
         }
-        Ok(upkeep.total())
+        let kept = self.slot_mut::<spacing_state::SpacingState>();
+        for (id, links) in ids.into_iter().zip(links) {
+            kept.keep_links(id, links);
+        }
+        outcome.map(|()| upkeep.total())
     }
 
     /// Gives the parts of built letters that command `id` drew first their default anchors
@@ -2165,7 +2215,12 @@ impl Session {
         // other means meanwhile. A failure ends the interaction as a cancel would.
         // What it would unlink has nobody to be told to: the reply of the preview is out.
         let mut upkeep = Upkeep::default();
-        match realigned(&it.label, &it.before, &doc.font, &data, &mut doc.ids, stamp.as_deref(), &mut upkeep) {
+        let mut links = self.slot_mut::<spacing_state::SpacingState>().take_links(it.doc);
+        let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        let aligned = realigned(&it.label, &it.before, &doc.font, &data, &mut links, &mut doc.ids, stamp.as_deref(), &mut upkeep);
+        self.slot_mut::<spacing_state::SpacingState>().keep_links(it.doc, links);
+        let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        match aligned {
             Ok(Some(font)) => {
                 doc.font = font;
                 doc.bump_revision();

@@ -242,13 +242,13 @@ fn of_the_groups_from_shapes_one_takes_a_part() {
     assert_eq!((left(&t, "n"), steps(&t)), (left(&t, "h"), before + 1));
 }
 
-/// The Cyrillic о is the Latin one as a component. The groups of both sides are made at once, as one undo step.
+/// The ə is here the o as a component. The groups of both sides are made at once, as one undo step.
 #[test]
 fn groups_from_shapes_take_a_copy_along_with_its_letter_on_both_sides() {
     let mut s = font();
     s.edit("a copy", |font| {
-        font.add_glyph("o-cy", vec![0x43E], 490.0)?;
-        for layer in &mut font.glyph_mut("o-cy")?.layers {
+        font.add_glyph("schwa", vec![0x259], 490.0)?;
+        for layer in &mut font.glyph_mut("schwa")?.layers {
             layer.shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
         }
         Ok(())
@@ -262,7 +262,7 @@ fn groups_from_shapes_take_a_copy_along_with_its_letter_on_both_sides() {
     assert!(reads(&t, "4 glyphs"));
     answer(&mut t, "Create 2 Groups");
     let groups = |name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.clone();
-    let [letter, copy] = ["o", "o-cy"].map(groups);
+    let [letter, copy] = ["o", "schwa"].map(groups);
     assert!(letter.left.is_some() && letter.right.is_some());
     assert_eq!((copy.left, copy.right), (letter.left, letter.right));
     assert_eq!(steps(&t), before + 1);

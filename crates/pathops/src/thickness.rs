@@ -62,6 +62,9 @@ struct Subpath {
 /// the subpath's first point and takes its widths.
 pub fn stroke_outline_widths(path: &BezPath, style: &StrokeStyle, widths: &[Option<Widths>]) -> Result<Vec<BezPath>, PathOpError> {
     style.check()?;
+    if let Some((into, back, plain)) = style.without_pen() {
+        return Ok(stroke_outline_widths(&(into * path), &plain, widths)?.into_iter().map(|p| back * p).collect());
+    }
     let half = style.width / 2.0;
     let p = style.position;
     let default = [half * (1.0 - p), half * (1.0 + p)];

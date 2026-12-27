@@ -4,6 +4,7 @@ use egui::Ui;
 use serde_json::Value;
 
 use crate::cx::Cx;
+use crate::engine::Session;
 
 /// A panel, a window's or dialog's content, a right half of the control bar, the page, the overview. The value holds what
 /// the part itself has to remember, such as what is typed into its search field; there is one for each window.
@@ -35,6 +36,11 @@ pub trait Part {
     /// A button at the foot of a dialog was pressed. `false` keeps the dialog open.
     fn press(&mut self, _button: &str, _cx: &Cx<'_>) -> bool {
         true
+    }
+
+    /// Esc was pressed in a dialog. `true` when something open inside it took the key, such as a search: the dialog stays.
+    fn escape(&mut self) -> bool {
+        false
     }
 
     /// The part goes without one of its buttons: by Esc, the close button of the window, ⌘W, or because its font closes. What
@@ -93,12 +99,14 @@ pub struct RowDef {
     pub run: fn(&Cx<'_>),
     /// What a gray row says when the pointer is over it: `Select a node first`.
     pub needs: &'static str,
+    /// What the label names at its end: `Offset Curve` in *Rerun: Offset Curve*.
+    pub names: fn(&Cx<'_>) -> Option<&'static str>,
 }
 
 impl RowDef {
     /// A row that can always be used.
     pub const fn new(row: &'static str, run: fn(&Cx<'_>)) -> RowDef {
-        RowDef { row, state: |_| RowState::ON, run, needs: "" }
+        RowDef { row, state: |_| RowState::ON, run, needs: "", names: |_| None }
     }
 
     /// A row that can be used while `state` says so.
@@ -109,6 +117,11 @@ impl RowDef {
     /// Says why the row is gray when it is.
     pub const fn needs(self, needs: &'static str) -> RowDef {
         RowDef { needs, ..self }
+    }
+
+    /// Lets the label name something at its end, after a colon.
+    pub const fn names(self, names: fn(&Cx<'_>) -> Option<&'static str>) -> RowDef {
+        RowDef { names, ..self }
     }
 }
 
@@ -121,6 +134,8 @@ pub struct Registry {
     pub rows: Vec<RowDef>,
     /// The rows with a check mark that are on in a new window.
     pub on_at_start: Vec<&'static str>,
+    /// Run once when the app starts, after the settings are read. A menu row's state can't ask for them.
+    pub begin: Vec<fn(&Session)>,
     /// The left half of the control bar: the letter.
     pub letter_bar: Option<fn() -> Box<dyn Part>>,
     /// A tab with lines, and the Glyphs view.

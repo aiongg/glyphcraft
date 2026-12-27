@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Value, xml};
-use glyphcraft_model::{AxisRule, Extra, Family, Font, Glyph, Group, KernTable, Kerning, Master, Shape};
+use glyphcraft_model::{AxisRule, Extra, Family, Font, Glyph, Group, KernPattern, KernTable, Kerning, Master, Shape};
 
 /// Most rules, condition sets per rule, conditions per set and substitutions per rule read.
 pub const MAX_RULE_ITEMS: usize = 10_000;
@@ -276,7 +276,7 @@ pub fn apply_swaps(glyphs: &mut [Arc<Glyph>], swaps: &[(String, String)]) -> Swa
 
 /// The rest of ufo2ft's `swap_glyph_names`: the glyph names of the kerning pairs (both sides, in
 /// every direction), of the font's groups and of the master's kept `groups.plist` become what
-/// `renamed` ([`Swapped::renamed`]) says. Kerning group sides stay, as their members are the ones
+/// `renamed` ([`Swapped::renamed`]) says, and so do those of the kerning contexts. Kerning group sides stay, as their members are the ones
 /// renamed. `renamed` is a permutation, so no two pairs meet.
 pub(crate) fn rename_references(renamed: &HashMap<String, String>, kerning: &mut Kerning, groups: &mut Arc<Vec<Group>>, master: &mut Master) {
     if renamed.is_empty() {
@@ -302,6 +302,11 @@ pub(crate) fn rename_references(renamed: &HashMap<String, String>, kerning: &mut
     table(&mut kerning.ltr);
     table(&mut kerning.rtl);
     table(&mut kerning.vertical);
+    for c in &mut kerning.context {
+        if let Some(text) = KernPattern::parse(&c.context).and_then(|p| p.renamed(&|g| renamed.get(g).map(String::as_str))) {
+            c.context = text;
+        }
+    }
     if groups.iter().any(|g| g.members.iter().any(|m| renamed.contains_key(m))) {
         Arc::make_mut(groups).iter_mut().flat_map(|g| g.members.iter_mut()).for_each(&rename);
     }

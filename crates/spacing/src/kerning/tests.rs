@@ -8,10 +8,15 @@ use glyphcraft_model::{Font, Param};
 use super::*;
 use crate::LINK_WITH_FIRST_MASTER;
 
-fn group(f: &mut Font, glyph: &str, side: GroupSide, name: &str) {
+/// A new font has the basic letters already.
+fn letter(f: &mut Font, glyph: &str) {
     if f.glyph(glyph).is_none() {
         f.add_glyph(glyph, vec![], 500.0).unwrap();
     }
+}
+
+fn group(f: &mut Font, glyph: &str, side: GroupSide, name: &str) {
+    letter(f, glyph);
     let mut g = f.glyph_mut(glyph).unwrap();
     let slot = match side {
         GroupSide::Left => &mut g.kern_groups.left,
@@ -223,8 +228,8 @@ fn tidy_keeps_what_applies_between_every_two_glyphs() {
     for name in ["v", "w"] {
         group(&mut f, name, GroupSide::Left, "v");
     }
-    f.add_glyph("T", vec![], 500.0).unwrap();
-    f.add_glyph("x", vec![], 500.0).unwrap();
+    letter(&mut f, "T");
+    letter(&mut f, "x");
     let ltr = Direction::Ltr;
     // Covered by the group; an exception; three letters that share a value with v, one of which differs with w.
     set(&mut f, ltr, "@MMK_L_o", "T", -50.0);

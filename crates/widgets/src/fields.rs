@@ -10,7 +10,9 @@ use craft::ui::pickers::ComboBox;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
-use craft_ext::ui::text::text_focused;
+use craft_ext::ui::text::{text_focused, text_widget};
+use egui::text::{CCursor, CCursorRange};
+use egui::text_edit::TextEditState;
 use egui::{Align, Id, Key, Layout, Rect, Response, Ui, vec2};
 use glyphcraft_kit::{icons, size};
 
@@ -184,7 +186,17 @@ impl<'a> Line<'a> {
         }
         let out = room(ui, width, height, |ui| field.show(ui));
         if let Some(cursor) = &self.cursor {
+            let waited = !cursor.granted();
             grant(ui, cursor, &out.response);
+            // What is typed takes the place of the text, as in a field reached with Tab.
+            if waited && self.lines == 1 && text_focused(ui.ctx(), out.response.id) {
+                let widget = text_widget(out.response.id);
+                let mut state = TextEditState::load(ui.ctx(), widget).unwrap_or_default();
+                let end = self.value.map_or(0, |text| text.chars().count());
+                state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(end))));
+                state.store(ui.ctx(), widget);
+                ui.ctx().request_repaint();
+            }
         }
         out.events.committed().cloned()
     }
@@ -254,6 +266,7 @@ pub struct Num<'a> {
     scrubs: bool,
     live: bool,
     cursor: Option<Cursor>,
+    tip: Option<&'a str>,
 }
 
 impl<'a> Num<'a> {
@@ -287,6 +300,7 @@ impl<'a> Num<'a> {
             scrubs: false,
             live: false,
             cursor: None,
+            tip: None,
         }
     }
 
@@ -344,6 +358,11 @@ impl<'a> Num<'a> {
         Num { enabled, ..self }
     }
 
+    /// What the pointer over the field tells, in place of its name.
+    pub fn tip(self, tip: &'a str) -> Self {
+        Num { tip: Some(tip), ..self }
+    }
+
     /// What was entered; an emptied field gives nothing and shows its number again.
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<f64> {
         self.entered(ui, width).flatten()
@@ -389,6 +408,9 @@ impl<'a> Num<'a> {
             field = field.tooltip(if short == exact { self.name.to_owned() } else { format!("{}: {exact}{unit}", self.name) });
         } else if self.rest.is_some() {
             field = field.tooltip(self.name.to_owned());
+        }
+        if let Some(tip) = self.tip {
+            field = field.tooltip(tip.to_owned());
         }
         if let Some(unit) = self.unit {
             field = field.unit(unit.to_owned());

@@ -30,6 +30,13 @@ pub fn paint(ui: &Ui, square: Rect, units_per_em: u16, width: f64, outline: &Bez
     fill(&ui.painter().with_clip_rect(ui.clip_rect().intersect(square)), outline, at, scale, colour);
 }
 
+/// Fills a glyph as `layer` of it shows it into the box of a picture. It is filled once and kept until it changes.
+pub fn paint_glyph(ui: &Ui, cx: &Cx<'_>, square: Rect, width: f64, glyph: &str, layer: &str, colour: Color32) {
+    let Some(doc) = cx.doc().filter(|_| ui.is_rect_visible(square)) else { return };
+    let (at, scale) = placed(square, doc.font.units_per_em, width);
+    cx.letters.paint(&ui.painter().with_clip_rect(ui.clip_rect().intersect(square)), doc, glyph, layer, at, scale, colour);
+}
+
 /// The colors of a color drawing in the box of a picture. False when `layer` is none.
 pub fn paint_color(ui: &Ui, cx: &Cx<'_>, square: Rect, units_per_em: u16, glyph: &Glyph, layer: &Layer) -> bool {
     if !ui.is_rect_visible(square) {
@@ -40,8 +47,9 @@ pub fn paint_color(ui: &Ui, cx: &Cx<'_>, square: Rect, units_per_em: u16, glyph:
     color_paint::paint(&painter, cx, glyph, layer, at, scale, Look::of(ui).ink)
 }
 
-/// Where the origin of a drawing `width` units wide lies in the box, and the points per unit.
+/// Where the origin of a drawing `width` units wide lies in the box, and the points per unit. A wide letter is drawn smaller,
+/// so that all of it is there.
 fn placed(square: Rect, units_per_em: u16, width: f64) -> (Pos2, f32) {
-    let scale = square.height() / (f32::from(units_per_em.max(1)) * 1.25);
+    let scale = (square.height() / (f32::from(units_per_em.max(1)) * 1.25)).min((square.width() - 2.0) / (width as f32).max(1.0));
     (pos2(square.center().x - width as f32 * scale / 2.0, square.top() + square.height() * 0.74), scale)
 }

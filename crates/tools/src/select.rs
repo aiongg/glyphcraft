@@ -111,6 +111,8 @@ struct Press {
     mods: Modifiers,
     /// The press's event time.
     time: Option<f64>,
+    /// A straight line that wasn't selected before the press: a drag from it draws a frame.
+    fresh_line: bool,
     selection: Selection,
     /// What the release selects, unless the press becomes a drag: a plain click on an object of a
     /// larger selection selects only that object, a `Shift` click on a selected one drops it.
@@ -176,6 +178,10 @@ impl Marquee {
         (dx * c + dy * s, -dx * s + dy * c)
     }
 
+    fn new(start: Point, mods: Modifiers, base: Selection) -> Self {
+        Self { start, current: start, angle: 0.0, turning: None, extend: mods.shift, nodes_only: mods.alt, last: base.clone(), base }
+    }
+
     fn polygon(&self) -> [Point; 4] {
         let (u, v) = self.extents();
         rect_corners(self.start, self.angle, u, v)
@@ -227,16 +233,29 @@ enum State {
     Reshape(Box<Reshape>),
 }
 
+/// Where a handle at `grab` goes that keeps its direction from `node`: beside `to` on its own line, and never through the
+/// node. `None` for a handle that lies on its node, which has no direction.
+fn on_its_line(node: Point, grab: Point, to: Point) -> Option<Point> {
+    let own = grab - node;
+    let length = own.hypot();
+    if !(length.is_finite() && length >= 1.0) {
+        return None;
+    }
+    let along = ((to - node).dot(own) / length).max(1.0);
+    Some(node + own * (along / length)).filter(|point| finite(*point))
+}
+
 /// `t` is held this far inside a segment being reshaped (the command's range).
 const RESHAPE_MIN_T: f64 = 0.01;
 
-/// An `Alt`-drag on a curve segment: `path.reshapeSegment` previews in one interaction, the
-/// segment's point at `t` following the pointer.
+/// A drag on a curve segment: `path.reshapeSegment` previews in one interaction, the segment's point at `t` following the
+/// pointer. With `Alt` the handles only change their length.
 #[derive(Clone, Debug)]
 struct Reshape {
     shape: usize,
     node: usize,
     t: f64,
+    lengths_only: bool,
     down: Point,
     /// The segment's point at `t` when the drag began.
     grab: Point,
@@ -245,7 +264,7 @@ struct Reshape {
 
 impl Reshape {
     /// The reshape for a press on `hit`, when it is an unlocked curve segment.
-    fn press(scene: &Scene, hit: &HitResult, down: Point) -> Option<Self> {
+    fn press(scene: &Scene, hit: &HitResult, down: Point, lengths_only: bool) -> Option<Self> {
         let Hit::Segment { shape, node, t, line: false, .. } = hit.hit else { return None };
         if hit.locked || scene.locked {
             return None;
@@ -262,11 +281,13 @@ impl Reshape {
         }
         let t = t.clamp(RESHAPE_MIN_T, 1.0 - RESHAPE_MIN_T);
         let grab = seg.eval(t).filter(|p| finite(*p)).unwrap_or(hit.at);
-        Some(Self { shape, node, t, down, grab, last: None })
+        Some(Self { shape, node, t, lengths_only, down, grab, last: None })
     }
 
-    fn update(&mut self, cx: &Context<'_>, pos: Point) -> Option<Invocation> {
+    /// `Shift` keeps the move level or upright.
+    fn update(&mut self, cx: &Context<'_>, pos: Point, mods: Modifiers) -> Option<Invocation> {
         let to = Point::new(self.grab.x + pos.x - self.down.x, self.grab.y + pos.y - self.down.y);
+        let to = if mods.shift { HoldAxis::of(self.grab, to).hold(self.grab, to) } else { to };
         if !finite(to) || self.last == Some(to) {
             return None;
         }
@@ -275,6 +296,9 @@ impl Reshape {
         params.insert("segment".into(), json!([self.shape, self.node]));
         params.insert("t".into(), json!(self.t));
         params.insert("to".into(), json!([to.x, to.y]));
+        if !self.lengths_only {
+            params.insert("turn".into(), json!(true));
+        }
         Some(Invocation::new("path.reshapeSegment", Value::Object(params)))
     }
 }
@@ -412,16 +436,7 @@ impl SelectTool {
             if !ev.mods.shift && !cx.selection.is_empty() {
                 out.push(Action::Select { selection: Selection::new() });
             }
-            self.state = State::Marquee(Box::new(Marquee {
-                start: ev.pos,
-                current: ev.pos,
-                angle: 0.0,
-                turning: None,
-                extend: ev.mods.shift,
-                nodes_only: ev.mods.alt,
-                last: base.clone(),
-                base,
-            }));
+            self.state = State::Marquee(Box::new(Marquee::new(ev.pos, ev.mods, base)));
             return out;
         };
         let items = hit.items();
@@ -463,8 +478,18 @@ impl SelectTool {
             }
             _ => None,
         };
-        self.state =
-            State::Pressed(Box::new(Press { down: ev.pos, grab, hit, mods: ev.mods, time: cx.settings.event_time, selection, on_click, guide }));
+        let fresh_line = matches!(hit.hit, Hit::Segment { line: true, .. }) && !ev.mods.shift && !ev.mods.alt && !hit.selected_in(cx.selection);
+        self.state = State::Pressed(Box::new(Press {
+            down: ev.pos,
+            grab,
+            hit,
+            mods: ev.mods,
+            time: cx.settings.event_time,
+            fresh_line,
+            selection,
+            on_click,
+            guide,
+        }));
         out
     }
 
@@ -488,6 +513,14 @@ impl SelectTool {
                     return out;
                 }
                 let mods = press.mods;
+                if press.fresh_line {
+                    let mut frame = Marquee::new(press.down, mods, Selection::new());
+                    frame.update(ev.pos, false);
+                    frame.last = frame.selection(cx.scene);
+                    out.push(Action::Select { selection: frame.last.clone() });
+                    self.state = State::Marquee(Box::new(frame));
+                    return out;
+                }
                 let freed = if mods.alt { None } else { Freed::of(cx.scene, &press.selection, self.all_layers) };
                 let frees = |shape: usize| freed.as_ref().is_some_and(|f| f.shapes.contains(&shape));
                 if press.hit.locked && !matches!(press.hit.hit, Hit::Component { shape } if frees(shape)) {
@@ -497,13 +530,12 @@ impl SelectTool {
                     press.selection = freed.moves.clone();
                 }
                 let alone = press.selection == Selection::from_items(press.hit.items());
-                if mods.alt
-                    && !mods.ctrl
+                if !(mods.alt && mods.ctrl)
                     && alone
-                    && let Some(mut reshape) = Reshape::press(cx.scene, &press.hit, press.down)
+                    && let Some(mut reshape) = Reshape::press(cx.scene, &press.hit, press.down, mods.alt)
                 {
                     out.push(Action::Begin { label: "Reshape Segment".into() });
-                    if let Some(inv) = reshape.update(cx, ev.pos) {
+                    if let Some(inv) = reshape.update(cx, ev.pos, ev.mods) {
                         out.push(Action::Preview { invocation: inv });
                     }
                     self.state = State::Reshape(Box::new(reshape));
@@ -581,7 +613,7 @@ impl SelectTool {
             State::Smart(smart) => out.actions.extend(smart.update(cx, ev.pos).actions),
             State::Hint(hint) => out.extend(hint.drag(cx, ev)),
             State::Reshape(reshape) => {
-                if let Some(inv) = reshape.update(cx, ev.pos) {
+                if let Some(inv) = reshape.update(cx, ev.pos, ev.mods) {
                     out.push(Action::Preview { invocation: inv });
                 }
             }
@@ -659,7 +691,7 @@ impl SelectTool {
             }
             State::Hint(hint) => out.extend(hint.release(cx, ev)),
             State::Reshape(mut reshape) => {
-                if let Some(inv) = reshape.update(cx, ev.pos) {
+                if let Some(inv) = reshape.update(cx, ev.pos, ev.mods) {
                     out.push(Action::Preview { invocation: inv });
                 }
                 out.push(Action::Commit);
@@ -723,6 +755,7 @@ impl Drag {
         let suggesting = self.timing.ready(cx.settings.suggest_activation, cx.settings.event_time, cx.view.to_screen(pos));
         let pos = self.lever.apply(cx, pos, mods);
         let target = Point::new(self.grab.x + pos.x - self.down.x, self.grab.y + pos.y - self.down.y);
+        let stretched = self.handle_node.filter(|_| mods.alt && !mods.ctrl).and_then(|node| on_its_line(node, self.grab, target));
         // A lone handle keeps to the axes through its node.
         let slant = cx.scene.slant;
         let along = mods.shift && self.handle_node.is_none() && nearest_to_slant(self.grab, target, slant);
@@ -733,7 +766,9 @@ impl Drag {
         let target = axis.map_or(target, |(axis, from)| axis.hold(from, target));
         self.component_markers =
             if mods.ctrl { Vec::new() } else { crate::snap::component_markers(cx.scene, &cx.view, target, &self.moving, cx.settings.snap_distance) };
-        self.snap = if along {
+        self.snap = if stretched.is_some() {
+            None
+        } else if along {
             let distance = if mods.ctrl { 0.0 } else { cx.settings.snap_distance };
             Some(snap_on_slant(cx.scene, &cx.view, self.grab, target, slant, &self.moving, distance))
         } else if mods.ctrl {
@@ -759,7 +794,7 @@ impl Drag {
         {
             self.magnetic.apply(s, target, axis.map(|a| a.0), cx.view.units(cx.settings.snap_distance));
         }
-        let to = self.snap.as_ref().map_or(target, |s| s.point);
+        let to = stretched.unwrap_or_else(|| self.snap.as_ref().map_or(target, |s| s.point));
         let (dx, dy) = (to.x - self.grab.x, to.y - self.grab.y);
         if !(dx.is_finite() && dy.is_finite()) {
             return None;
@@ -767,7 +802,7 @@ impl Drag {
         let mode = if self.handles_only {
             match (mods.alt, mods.ctrl) {
                 (true, true) => MoveMode::Mirror,
-                (true, false) => MoveMode::Free,
+                (true, false) if stretched.is_none() => MoveMode::Free,
                 _ => MoveMode::Normal,
             }
         } else if self.points_only {

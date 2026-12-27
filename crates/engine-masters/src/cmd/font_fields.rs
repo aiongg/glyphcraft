@@ -336,6 +336,9 @@ pub(super) fn set_field(
             return Err(format!("`{key}` must be {expected}, got {}", kind(other)));
         }
     };
+    if let PropertyValue::Single(text) = &new_value {
+        warnings.extend(warn::field_text(&stored, text));
+    }
     write_property(font, scope, i, &stored, new_value)
 }
 
@@ -1131,6 +1134,13 @@ fn update_date(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// The session's clock, else the system's.
+/// Gives `font`, which is just being made, today's date as its creation date; none where the time isn't known.
+pub fn created_now(s: &Session, font: &mut Font) {
+    if let Some(date) = now(s).and_then(fields::date_text) {
+        Arc::make_mut(&mut font.info).date = Some(date);
+    }
+}
+
 fn now(s: &Session) -> Option<i64> {
     match &s.clock {
         Some(clock) => clock(),

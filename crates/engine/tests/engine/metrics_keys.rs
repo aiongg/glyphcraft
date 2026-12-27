@@ -437,3 +437,61 @@ fn metrics_commit_value_follows_the_keys_and_derivation_of_the_field() {
     let r = commit(&mut s, "", "left");
     assert_eq!((r["value"].as_f64(), r["shown"].as_str()), (Some(40.0), Some("=n")));
 }
+
+/// A linked side follows the glyph it names, through a chain and in every master, in the same undo step; a side that a
+/// file brought out of line and a locked glyph stay.
+#[test]
+fn linked_metrics_follow_by_themselves() {
+    let mut s = session();
+    let left = |s: &mut Session, glyph: &str, layer: &str| get(s, glyph, layer)["left"].as_f64().unwrap();
+    // A key typed on one layer holds for all masters.
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["o"], "value": "=n"}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["a"], "value": "=o+5"}));
+    assert_eq!((left(&mut s, "o", "m01"), left(&mut s, "o", "m02"), left(&mut s, "a", "m02")), (50.0, 60.0, 65.0));
+
+    let before = font_arc(&s);
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 77}));
+    assert_eq!((left(&mut s, "o", "m01"), left(&mut s, "a", "m01"), left(&mut s, "o", "m02")), (77.0, 82.0, 60.0));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(font_arc(&s).same_as(&before), "one undo step");
+
+    // An unknown name changes neither the value nor the link.
+    let e = s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["o"], "value": "=nosuch"})).unwrap_err().to_string();
+    assert!(e.contains("nosuch"), "{e}");
+    assert!(font_arc(&s).same_as(&before));
+
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["o"], "locked": true}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 90}));
+    assert_eq!(left(&mut s, "o", "m01"), 50.0, "a locked glyph keeps its metrics");
+
+    // Out of line since the file was opened, and nothing it reads changed.
+    let mut s = session();
+    set_key(&mut s, "o", None, "left", "=n");
+    run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["n"], "value": 33}));
+    assert_eq!(left(&mut s, "o", "m01"), 40.0);
+}
+
+/// A new drawing keeps the width of a new glyph and is listed until a side is set, moved or linked, in the master where that
+/// happened, also when the width is the old one again; the font keeps this in its file.
+#[test]
+fn a_letter_is_unspaced_until_somebody_sets_a_side() {
+    let mut s = Session::with_document();
+    let unspaced = |s: &mut Session| run(s, "spacing.listUnspaced", json!({}))["glyphs"].clone();
+    for name in ["A", "B", "C", "D", "E"] {
+        run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 20, "y": 0, "width": 400, "height": 700}));
+    }
+    assert_eq!(unspaced(&mut s), json!(["A", "B", "C", "D", "E"]));
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 60, "y": 0, "width": 500, "height": 90}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["B"], "value": 60}));
+    run(&mut s, "spacing.shiftOutlineRight", json!({"glyphs": ["C"], "amount": 5}));
+    run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["D"], "value": 50}));
+    run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["D"], "value": 180}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["E"], "value": "=B"}));
+    assert_eq!(unspaced(&mut s), json!(["A"]), "more drawing sets no side");
+
+    let mut back = Session::new();
+    back.add_document(glyphcraft_io_glyphs::read(&glyphcraft_io_glyphs::write(s.font().unwrap()).unwrap()).unwrap(), None).unwrap();
+    assert_eq!(unspaced(&mut back), json!(["A"]));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(unspaced(&mut s), json!(["A", "E"]));
+}

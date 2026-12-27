@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::param_names::{ITALIC_ANGLE, STYLE_FLAGS};
 use glyphcraft_model::plist::{Num, Value};
+use glyphcraft_model::style_link::{linked_base, linked_style_words};
 use glyphcraft_model::{
     DEFAULT_LANGUAGE, Font, GlyphTable, Instance, ModelError, Params, PropertyValue, Resolved, Target, is_ufo_family, language_id,
 };
@@ -844,9 +845,9 @@ pub(crate) struct Linked {
 /// [`Linked`] for a static instance of a `.glyphs` source; `None` for a master. Ported from
 /// glyphsLib's `build_stylemap_names` and its instance builder (Apache-2.0, see `NOTICE`): the
 /// style-linking flags give name ID 2, and the linked family is the family with the base style
-/// (Link Style, unless empty or Regular), else the style's words without the last Regular,
-/// Bold and Italic or Oblique that the flags already say. The styleMapFamilyNames and
-/// styleMapStyleNames keys, in either spelling, replace the derived values.
+/// ([`linked_base`], which differs from glyphsLib where a bold or italic is linked to Regular).
+/// The styleMapFamilyNames and styleMapStyleNames keys, in either spelling, replace the derived
+/// values.
 fn linked_names(font: &Resolved, family: &str, style: &str, warnings: &mut Vec<String>) -> Option<Linked> {
     let link = font.style.as_ref()?;
     let family = default_language(font, "familyNames", &["familyName"]).map_or_else(|| family.to_string(), str::to_string);
@@ -854,8 +855,10 @@ fn linked_names(font: &Resolved, family: &str, style: &str, warnings: &mut Vec<S
     let ufo = is_ufo_family(font.format);
     // In a designspace an empty link style links to the family alone (its style-map family
     // name is the family); glyphsLib reads an empty one in a `.glyphs` source as none.
-    let base = link.link_style.as_deref().filter(|l| *l != "Regular" && (ufo || !l.is_empty()));
-    let words = base.map_or_else(|| linked_style_words(&style, link.is_bold, link.is_italic), str::to_string);
+    let words = match link.link_style.as_deref() {
+        Some("") if ufo => String::new(),
+        base => linked_base(&style, link.is_bold, link.is_italic, base),
+    };
     let derived = linked_family(&family, &words);
     let map_family = default_language(font, "styleMapFamilyNames", &["styleMapFamilyName"]).map_or(derived, str::to_string);
     let mut flags = SelectionFlags::empty();
@@ -923,7 +926,7 @@ pub fn style_family(font: &Font, index: usize) -> Option<StyleFamily> {
     let resolved = crate::drawing::resolve(font, &Target::Instance(index)).ok()?;
     let flags = resolved.style.as_ref()?;
     let linked = linked_names(&resolved, &resolved.family_name, &resolved.style_name, &mut Vec::new())?;
-    let named = |bold, italic| linked_family(&linked.family, &linked_style_words(&linked.style, bold, italic));
+    let named = |bold, italic| linked_family(&linked.family, &linked_base(&linked.style, bold, italic, None));
     Some(StyleFamily {
         by_name: named(flags.is_bold, flags.is_italic),
         as_regular: named(false, false),
@@ -952,26 +955,6 @@ fn title_case(text: &str) -> String {
         }
     }
     out
-}
-
-/// The words of `style` left once the last `Regular` (when neither bold nor italic), `Bold` (when
-/// bold) and `Italic` or `Oblique` (when italic) are taken out (glyphsLib's `_get_linked_style`).
-pub fn linked_style_words(style: &str, mut bold: bool, mut italic: bool) -> String {
-    let mut regular = !(bold || italic);
-    let mut kept = Vec::new();
-    for part in style.split_whitespace().rev() {
-        if part == "Regular" && regular {
-            regular = false;
-        } else if part == "Bold" && bold {
-            bold = false;
-        } else if (part == "Italic" || part == "Oblique") && italic {
-            italic = false;
-        } else {
-            kept.push(part);
-        }
-    }
-    kept.reverse();
-    kept.join(" ")
 }
 
 /// A version string with its `%d` forms filled, as the handbook describes the template: the
@@ -1166,6 +1149,10 @@ fn names(
     }
     let built = b.build(vendor);
     let has_17 = built.contains_key(&17);
+    // The family a localized one takes the place of, and what the style-linked family adds to it.
+    let (main_family, main_style) = linked.map_or((family, style), |l| (l.family.as_str(), l.style.as_str()));
+    let linked_words = built.get(&1).and_then(|f| f.strip_prefix(main_family)).map(str::to_string);
+    let has_16 = built.get(&16).is_some_and(|f| f == main_family);
     let mut records: BTreeMap<(u16, u16, u16, u16), String> = BTreeMap::new();
     for (id, text) in built {
         let r = record(id, 0x409, &text);
@@ -1186,6 +1173,26 @@ fn names(
                 warnings.push(format!("the `{}` name in language `{}` was left out: the language has no Windows language id", p.key, l.language));
                 continue;
             };
+            if p.key == "familyNames" {
+                // As in the main language: without the style, the styles of the family could not be told apart.
+                let localized = |key: &str| match font.properties.0.iter().find(|p| p.key == key).map(|p| &p.value) {
+                    Some(PropertyValue::Localized(of)) => of.iter().find(|o| o.language == l.language).map(|o| o.value.as_str()),
+                    _ => None,
+                };
+                if let (Some(words), None) = (&linked_words, localized("styleMapFamilyNames").filter(|_| instance)) {
+                    let words = match words.strip_prefix(' ') {
+                        Some(w) if instance && w == main_style => localized("styleNames").map_or_else(|| words.clone(), |s| format!(" {s}")),
+                        _ => words.clone(),
+                    };
+                    let r = record(1, lang, &format!("{}{words}", l.value));
+                    records.insert((r.platform, r.encoding, r.language, r.id), r.text);
+                }
+                if has_16 {
+                    let r = record(16, lang, &l.value);
+                    records.entry((r.platform, r.encoding, r.language, r.id)).or_insert(r.text);
+                }
+                continue;
+            }
             let r = record(id, lang, &l.value);
             records.insert((r.platform, r.encoding, r.language, r.id), r.text);
         }

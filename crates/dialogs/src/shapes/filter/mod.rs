@@ -5,6 +5,8 @@
 mod kinds;
 mod steps;
 
+pub use steps::from_settings;
+
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -47,10 +49,12 @@ thread_local! {
 }
 
 const NEEDS: &str = "Open a letter or select glyphs first";
+/// Why a letter stays as it was when nothing of a change fits.
+const TOO_MUCH: &str = "it has parts too thin or too close for this change";
 
 macro_rules! rows {
     ($($row:literal),*) => {
-        [RowDef::new("filter.rerun", steps::rerun).when(steps::can_rerun).needs("Use a filter on a letter first"),
+        [RowDef::new("filter.rerun-last-filter", steps::rerun).when(steps::can_rerun).names(|_| steps::last()).needs("Use a filter on a letter first"),
         $(RowDef::new($row, |cx| open(cx, $row)).when(state).needs(NEEDS)),*]
     };
 }
@@ -112,6 +116,8 @@ struct Outcome {
     left: Vec<(String, Vec<String>)>,
     /// The letters that changed only in other masters, by the reason.
     some: Vec<(String, Vec<String>)>,
+    /// The letters that got only a part of the change.
+    less: Vec<String>,
     /// The letters whose masters matched before.
     apart: Vec<String>,
 }
@@ -141,7 +147,6 @@ impl FilterWindow {
         let kind = Kind::of_row(cx.stand.filter?)?;
         self.about = Some(About::of(cx, letters(cx))?);
         self.add(cx, kind);
-        steps::load(cx);
         if cx.tab().is_some_and(|tab| tab.open_letter().is_some()) {
             cx.change_tab(|tab| tab.selection = Selection::new());
         }
@@ -197,7 +202,8 @@ impl FilterWindow {
         cx.work(move |session, _, _| {
             let outcome = match show(session, name, &change) {
                 Ok(answer) => session.font().map(|now| Outcome::read(&answer, &before, now, &letters, &layer)),
-                Err(e) => Err(e),
+                // The letters show no change, instead of the one before.
+                Err(e) => session.cancel().and_then(|()| session.begin(name)).and(Err(e)),
             };
             shown.borrow_mut().outcome = outcome.unwrap_or_else(|e| Outcome { refused: Some(reason(&plain(&e))), ..Outcome::default() });
             None
@@ -485,6 +491,7 @@ fn reason(words: &str) -> String {
 impl Outcome {
     fn read(answer: &Value, before: &Font, now: &Font, letters: &[String], layer: &str) -> Outcome {
         let mut left: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut less: Vec<String> = Vec::new();
         for result in answer.get("results").and_then(Value::as_array).into_iter().flatten() {
             for entry in result.get("skipped").and_then(Value::as_array).into_iter().flatten() {
                 let text = |key: &str| entry.get(key).and_then(Value::as_str);
@@ -494,6 +501,19 @@ impl Outcome {
                     names.push(glyph.to_owned());
                 }
             }
+            for entry in result.get("limited").and_then(Value::as_array).into_iter().flatten() {
+                let Some(glyph) = entry.get("glyph").and_then(Value::as_str) else { continue };
+                let none = entry.get("share").and_then(Value::as_f64) == Some(0.0);
+                let names = if none { left.entry(TOO_MUCH.to_owned()).or_default() } else { &mut less };
+                if !names.iter().any(|name| name == glyph) {
+                    names.push(glyph.to_owned());
+                }
+            }
+        }
+        // The reason of the engine is the better one.
+        if let Some(mut much) = left.remove(TOO_MUCH) {
+            much.retain(|name| !left.values().any(|names| names.contains(name)));
+            left.insert(TOO_MUCH.to_owned(), much);
         }
         let pairs = letters.iter().filter_map(|name| Some((name, before.glyph(name)?, now.glyph(name)?)));
         let changed: Vec<_> = pairs.filter(|(_, before, now)| !std::ptr::eq(*before, *now) && before != now).collect();
@@ -507,7 +527,7 @@ impl Outcome {
         let some = some.into_iter().filter(|(_, names): &(_, Vec<String>)| !names.is_empty()).collect();
         left.retain(|_, names| !names.is_empty());
         let apart = changed.iter().filter(|(_, before, now)| parted(before, now, layer)).map(|(name, ..)| (*name).clone()).collect();
-        Outcome { refused: None, changes: Some(!changed.is_empty()), left: left.into_iter().collect(), some, apart }
+        Outcome { refused: None, changes: Some(!changed.is_empty()), left: left.into_iter().collect(), some, less, apart }
     }
 
     /// What there is to say. `more`: ⌥ could still change the other masters too.
@@ -515,6 +535,9 @@ impl Outcome {
         let mut said: Vec<String> = self.refused.iter().cloned().collect();
         said.extend(self.left.iter().map(|(why, names)| format!("Not changed: {} ({why}).", listed(names))));
         said.extend(self.some.iter().map(|(why, names)| format!("Not changed in every master: {} ({why}).", listed(names))));
+        if !self.less.is_empty() {
+            said.push(format!("Changed less than asked, so that no shape crosses itself or closes up: {}.", listed(&self.less)));
+        }
         if said.is_empty() && self.changes == Some(false) {
             said.push("Nothing changes with these values.".to_owned());
         }
@@ -660,6 +683,14 @@ impl Part for FilterWindow {
             (false, _) if about.name.chars().count() > LONGEST => "Change This Master".to_owned(),
             (false, _) => format!("Change {}", about.name),
         })
+    }
+
+    /// Esc closes the search for a step, or the field for the name of the steps, before the window.
+    fn escape(&mut self) -> bool {
+        let open = self.adding.is_open() || self.naming.is_some();
+        self.adding.close();
+        self.naming = None;
+        open
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

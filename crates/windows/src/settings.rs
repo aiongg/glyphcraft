@@ -4,21 +4,36 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use craft::behavior::GesturePhase;
+use craft::color_ui::ui::{ColorPopover, PickedColor};
+use craft::theme::Srgba;
 use craft::ui::contract::{Bind, ShowContainer as _};
 use craft::ui::dialog::Dialog;
 use craft::ui::sections::{DialogRole, FooterButton};
-use egui::{Align, Align2, Event, FontId, Key, Layout, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{button, check, icon_button, list_row, search, segments, words, words_in};
+use egui::{Align, Align2, Event, FontId, Key, Layout, ScrollArea, Sense, Ui, pos2, vec2};
+use glyphcraft_kit::controls::{button, button_if, check, icon_button, list_row, search, segments, words, words_in};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, gap, json, plain, size};
+use glyphcraft_widgets::color_pick::{hex, paint_swatch, parse};
 use glyphcraft_widgets::{Asked, asked, form};
 
-const SECTIONS: [&str; 2] = ["Appearance", "Shortcuts"];
+use crate::sample_texts::SampleTexts;
+
+const SECTIONS: [&str; 3] = ["Appearance", "Shortcuts", "Sample Texts"];
+/// Another part asks for a page by putting its name under this key of egui's memory before it opens the window.
+const PAGE: &str = "22.2.2.page";
 const SECTIONS_WIDE: f32 = 150.0;
 
 const MODE: &str = "appearance.mode";
 const MODES: [(&str, &str); 3] = [("As the Computer", "system"), ("Light", "light"), ("Dark", "dark")];
 const LETTER_LIGHT: &str = "appearance.alwaysLightModeEditView";
 const GLYPHS_LIGHT: &str = "appearance.alwaysLightModeFontView";
+const TEXT_SIZE: (&str, [(&str, &str); 3]) = ("appearance.textSize", [("Normal", "normal"), ("Large", "large"), ("Larger", "larger")]);
+const HANDLE_SIZE: (&str, [(&str, &str); 3]) = ("appearance.handleSize", [("Small", "small"), ("Regular", "regular"), ("Large", "large")]);
+const CONTRAST: &str = "appearance.highContrast";
+const MOTION: &str = "appearance.lessMotion";
+const COLOR: &str = "appearance.color.";
+/// The width of a column of swatches.
+const SWATCHES: f32 = 64.0;
 
 const SHOWN: [&str; 3] = ["All", "Changed", "Clashes"];
 
@@ -40,10 +55,14 @@ struct Told {
 #[derive(Default)]
 pub struct Settings {
     section: usize,
+    samples: SampleTexts,
     values: Asked,
     list: Asked,
     find: String,
     shown: usize,
+    /// The color setting whose picker is open, and the color a drag in it is at.
+    picking: Option<String>,
+    dragged: Option<PickedColor>,
     /// The command waiting for its keys.
     recording: Option<String>,
     told: Rc<RefCell<Told>>,
@@ -51,6 +70,11 @@ pub struct Settings {
 
 impl Part for Settings {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        if let Some(page) = ui.data_mut(|data| data.remove_temp::<String>(egui::Id::unique(PAGE)))
+            && let Some(at) = SECTIONS.iter().position(|name| *name == page)
+        {
+            self.section = at;
+        }
         let height = form::listing_room(ui, 0.0);
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(vec2(SECTIONS_WIDE, height), Layout::top_down(Align::Min), |ui| {
@@ -64,6 +88,7 @@ impl Part for Settings {
                     if response.clicked() {
                         self.section = at;
                         self.recording = None;
+                        self.picking = None;
                         self.told.borrow_mut().words.clear();
                     }
                 }
@@ -72,7 +97,8 @@ impl Part for Settings {
             ui.painter().vline(rule.center().x, rule.y_range(), Look::of(ui).rule());
             ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| match self.section {
                 0 => self.appearance(ui, cx),
-                _ => self.shortcuts(ui, cx),
+                1 => self.shortcuts(ui, cx),
+                _ => self.samples.show(ui, cx),
             });
         });
         self.ask_to_take_over(ui, cx);
@@ -81,24 +107,91 @@ impl Part for Settings {
 
 impl Settings {
     fn appearance(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let Some(answer) = self.values.get(ui, cx, "settings.get", &json!({})) else { return };
-        let all = answer.get("settings");
-        let value = |id: &str| all.and_then(|all| all.get(id));
-        let mode = value(MODE).and_then(Value::as_str).unwrap_or("system");
-        let now = MODES.iter().position(|one| one.1 == mode).unwrap_or(0);
-        form::row(ui, "Mode", |ui| {
-            let names: Vec<&str> = MODES.iter().map(|one| one.0).collect();
-            if let Some((_, mode)) = segments(ui, "Mode", now, &names, 360.0).and_then(|at| MODES.get(at)) {
-                set(cx, MODE, json!(mode));
+        let Some(answer) = self.values.get(ui, cx, "settings.schema", &json!({})) else { return };
+        let all: Vec<&Value> = answer.get("settings").and_then(Value::as_array).into_iter().flatten().collect();
+        let value = |id: &str| all.iter().find(|one| text(one, "id") == id).and_then(|one| one.get("value"));
+        ScrollArea::vertical().id_salt("appearance").auto_shrink(false).show(ui, |ui| {
+            choice(ui, cx, "Mode", MODE, &MODES, value(MODE), 360.0);
+            for (label, id) in [("Drawing Area Always Light", LETTER_LIGHT), ("Glyphs Always Light", GLYPHS_LIGHT)] {
+                switch(ui, cx, label, id, value(id));
+            }
+            choice(ui, cx, "Text Size", TEXT_SIZE.0, &TEXT_SIZE.1, value(TEXT_SIZE.0), 270.0);
+            choice(ui, cx, "Handle Size", HANDLE_SIZE.0, &HANDLE_SIZE.1, value(HANDLE_SIZE.0), 270.0);
+            switch(ui, cx, "High Contrast", CONTRAST, value(CONTRAST));
+            switch(ui, cx, "Less Motion", MOTION, value(MOTION));
+            ui.add_space(gap::M);
+            self.colors(ui, cx, &all);
+        });
+    }
+
+    /// Each color of the drawing, for the light and for the dark appearance.
+    fn colors(&mut self, ui: &mut Ui, cx: &Cx<'_>, all: &[&Value]) {
+        let colors: Vec<&Value> = all.iter().copied().filter(|one| text(one, "id").starts_with(COLOR)).collect();
+        let quiet = Look::of(ui).quiet;
+        form::row(ui, "Colors", |ui| {
+            for name in ["Light", "Dark"] {
+                let (rect, _) = ui.allocate_exact_size(vec2(SWATCHES, size::CONTROL), Sense::hover());
+                words_in(ui, rect, name, FontId::proportional(size::WORDS), quiet, Align2::LEFT_CENTER);
             }
         });
-        for (label, id) in [("Drawing Area Always Light", LETTER_LIGHT), ("Glyphs Always Light", GLYPHS_LIGHT)] {
-            form::row(ui, "", |ui| {
-                let on = value(id).and_then(Value::as_bool).unwrap_or(false);
-                if let Some(on) = check(ui, label, on) {
-                    set(cx, id, json!(on));
+        for light in colors.iter().filter(|one| text(one, "id").ends_with(".light")) {
+            let Some(stem) = text(light, "id").strip_suffix(".light") else { continue };
+            let label = text(light, "label");
+            let label = label.rsplit_once(", ").map_or(label, |(label, _)| label);
+            form::row(ui, label, |ui| {
+                for side in [".light", ".dark"] {
+                    let id = format!("{stem}{side}");
+                    if let Some(one) = colors.iter().find(|one| text(one, "id") == id) {
+                        self.swatch(ui, cx, &id, text(one, "label"), text(one, "value"));
+                    }
                 }
             });
+        }
+        let changed: Vec<String> =
+            colors.iter().filter(|one| one.get("isSet").and_then(Value::as_bool) == Some(true)).map(|one| text(one, "id").to_owned()).collect();
+        form::row(ui, "", |ui| {
+            if button_if(ui, "Reset Colors", !changed.is_empty()) {
+                for id in changed {
+                    set(cx, id, Value::Null);
+                }
+            }
+        });
+    }
+
+    fn swatch(&mut self, ui: &mut Ui, cx: &Cx<'_>, id: &str, label: &str, value: &str) {
+        let (cell, _) = ui.allocate_exact_size(vec2(SWATCHES, size::CONTROL), Sense::hover());
+        let rect = egui::Rect::from_min_size(cell.min, vec2(SWATCHES - gap::L, cell.height())).shrink(2.0);
+        let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        let picking = self.picking.as_deref() == Some(id);
+        let dragged = self.dragged.filter(|_| picking);
+        paint_swatch(ui, rect, dragged.map_or_else(|| parse(value), |picked| bytes(&picked)));
+        let look = Look::of(ui);
+        ui.painter().rect_stroke(rect, size::RADIUS, look.rule(), egui::StrokeKind::Inside);
+        if response.clicked() {
+            self.picking = (!picking).then(|| id.to_owned());
+            self.dragged = None;
+        }
+        if self.picking.as_deref() != Some(id) {
+            return;
+        }
+        let [r, g, b, a] = parse(value).map(|part| f32::from(part) / 255.0);
+        let now = dragged.unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
+        let mut open = true;
+        let shown = ColorPopover::new("Change Color", Bind::given(now))
+            .picker(|picker| picker.alpha(true))
+            .anchor(&response, Bind::bound(&mut open))
+            .show(ui);
+        for event in shown.events.iter() {
+            let Some(picked) = event.value().copied() else { continue };
+            self.dragged = Some(picked);
+            // A drag is written once, when it ends.
+            if matches!(event.phase(), None | Some(GesturePhase::Commit)) {
+                set(cx, id.to_owned(), json!(hex(bytes(&picked))));
+            }
+        }
+        if !open {
+            self.picking = None;
         }
     }
 
@@ -322,8 +415,34 @@ fn heading(ui: &mut Ui, name: &str) {
     words_in(ui, rect, name, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);
 }
 
-fn set(cx: &Cx<'_>, id: &'static str, value: Value) {
+/// A setting of three choices, each by its word and its value.
+fn choice(ui: &mut Ui, cx: &Cx<'_>, label: &str, id: &'static str, choices: &[(&str, &str)], value: Option<&Value>, width: f32) {
+    let value = value.and_then(Value::as_str).unwrap_or_default();
+    let now = choices.iter().position(|one| one.1 == value).unwrap_or(0);
+    form::row(ui, label, |ui| {
+        let names: Vec<&str> = choices.iter().map(|one| one.0).collect();
+        if let Some((_, value)) = segments(ui, label, now, &names, width).and_then(|at| choices.get(at)) {
+            set(cx, id, json!(value));
+        }
+    });
+}
+
+fn switch(ui: &mut Ui, cx: &Cx<'_>, label: &str, id: &'static str, value: Option<&Value>) {
+    form::row(ui, "", |ui| {
+        if let Some(on) = check(ui, label, value.and_then(Value::as_bool).unwrap_or(false)) {
+            set(cx, id, json!(on));
+        }
+    });
+}
+
+fn bytes(picked: &PickedColor) -> [u8; 4] {
+    let color = picked.color;
+    [color.r, color.g, color.b, color.a].map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+fn set(cx: &Cx<'_>, id: impl Into<String> + 'static, value: Value) {
     cx.work(move |session, _, _| {
+        let id: String = id.into();
         let refused = session.execute("settings.set", &json!({ "id": id, "value": value })).err();
         asked::settings_changed();
         refused.map(|e| plain(&e))

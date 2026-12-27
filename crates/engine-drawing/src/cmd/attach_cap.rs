@@ -1,5 +1,5 @@
 //! Cap components (`capComponent.*`): attach a cap glyph to the two nodes that end a stroke,
-//! decompose it, swap its glyph, scale it, choose its alignment and turn Fit on or off.
+//! decompose it, swap its glyph, scale it, choose its alignment and its place along the stem, and turn Fit on or off.
 //!
 //! A cap component is a `Cap` hint on the layer (`glyphcraft_model::attach`); outline resolution
 //! fits it into the path. Commands address caps by their position in the layer's hint list
@@ -13,7 +13,7 @@ pub use glyphcraft_engine_base::cmd::attach_cap::*;
 use glyphcraft_model::attach::{self, CAP_FIT_BIT, CapHint, MAX_CAP_SCALE};
 use glyphcraft_model::corner::CornerAlignment;
 use glyphcraft_model::plist::{Dict, Number, Str, Value as Plist};
-use glyphcraft_model::{Font, Hint, LayerSide, MAX_LAYER_HINTS, Shape};
+use glyphcraft_model::{Font, Hint, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Shape};
 use serde_json::{Value, json};
 
 use super::attachment_match::{Attached, edit_matched};
@@ -80,6 +80,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer?: id, caps: [hint indices], mode: \"left\" | \"right\" | \"both\" | \"none\", matchLayers?: bool} sets how the listed caps turn: left follows the side before the first node, right the side after the second, both the line between the two nodes, none keeps the cap as drawn; Fit is kept; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_alignment
+        ),
+        cmd!(
+            "capComponent.setPlace",
+            "Set Cap Place",
+            [],
+            None,
+            "{glyph: name, layer?: id, caps: [hint indices], place: units, matchLayers?: bool} sets where the listed caps sit along the stem: `place` font units out of the stem from the two nodes, into it when negative, 0 on them. Each side of the stem goes straight on to the cap, or ends sooner, so slanted sides keep their slant; with Fit on the cap is as wide as the stem is there. The two nodes stay where they are drawn. Within ±1,000,000; a cap further in than a side of the stem is long cannot be fitted, is left out of the outline and named in `warning`; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            has_doc,
+            set_place
         ),
     ]
 }
@@ -397,6 +406,18 @@ fn set_alignment(s: &mut Session, v: &Value) -> Result<Value> {
     let mode = parse_mode(&p, p.str("mode")?, false)?;
     edit_caps(s, &p, "Set Cap Alignment", |c, d| {
         set_options(d, mode, c.fit);
+        Ok(())
+    })
+}
+
+fn set_place(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("capComponent.setPlace", v)?;
+    let place = p.f64("place")?;
+    if place.abs() > MAX_COORDINATE {
+        return Err(p.bad(format!("`place` must lie within ±{MAX_COORDINATE} units, got {place}")));
+    }
+    edit_caps(s, &p, "Set Cap Place", |_, d| {
+        attach::set_cap_place(d, place);
         Ok(())
     })
 }
