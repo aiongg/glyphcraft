@@ -2,14 +2,18 @@
 //! whole exports, and whole masters.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::model::ids::StyleId;
+use glyphcraft_kit::engine::model::{Axis, axes};
 use glyphcraft_kit::engine::{BaseSession, Result as Done, Session};
 use glyphcraft_kit::{Value, json};
 
+use crate::exports::external;
+use crate::masters::rounded;
 use crate::other_glyphs::Offer;
 use crate::sheet::{Row, warnings, with};
 
@@ -78,7 +82,12 @@ pub fn copy_whole(session: &mut Session, about: &Value) -> Result<String, String
         let answer = session.query("font.instance.get", &json!({"instance": target})).map_err(|e| plain(&e))?;
         let rows = session.query("font.info.copyRows", &json!({"scope": "instance", "target": target})).map_err(|e| plain(&e))?;
         let export = answer.get("instance").cloned().unwrap_or_default();
-        exports.push(json!({"export": export, "rows": rows.get("json")}));
+        // Another font may count its axes otherwise, so the numbers users see come along.
+        let font = session.font().map_err(|e| plain(&e))?;
+        let instance = target.as_u64().and_then(|at| usize::try_from(at).ok()).and_then(|at| font.instances.get(at));
+        let place = |(at, axis): (usize, &Axis)| Some((axis.tag.clone(), json!(rounded(external(font, at, instance?)))));
+        let seen: serde_json::Map<String, Value> = font.axes.iter().enumerate().filter_map(place).collect();
+        exports.push(json!({"export": export, "rows": rows.get("json"), "seen": seen}));
     }
     Ok(json!({MARK: 1, "from": from, "exports": exports}).to_string())
 }
@@ -196,7 +205,9 @@ fn title(all: &Value) -> &str {
 fn paste_exports(session: &mut BaseSession, all: &Value, own: bool) -> Done<(Vec<String>, Vec<StyleId>)> {
     let before = exports(session);
     let (mut told, mut changed) = (Vec::new(), Vec::new());
-    let axes: Vec<String> = session.font()?.axes.iter().map(|axis| axis.tag.clone()).collect();
+    // As they are before the first export comes, because new exports can change what the numbers of a font mean.
+    let font = session.font()?;
+    let axes: BTreeMap<String, axes::Mapping> = font.axes.iter().enumerate().map(|(at, axis)| (axis.tag.clone(), axes::mapping(font, at))).collect();
     for one in list(all, "exports") {
         let export = one.get("export").cloned().unwrap_or_default();
         let name = export.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -226,9 +237,13 @@ fn paste_exports(session: &mut BaseSession, all: &Value, own: bool) -> Done<(Vec
             only(&export, if variable { &["active"] } else { &["active", "weightClass", "widthClass", "isBold", "isItalic", "linkStyle"] });
         if !variable {
             let places = export.get("axes").and_then(Value::as_object).into_iter().flatten();
-            let (known, lacking): (Vec<_>, Vec<_>) = places.partition(|(tag, _)| axes.contains(tag));
+            let (known, lacking): (Vec<_>, Vec<_>) = places.partition(|(tag, _)| axes.contains_key(*tag));
+            let here = |tag: &str, value: &Value| {
+                let seen = one.get("seen").and_then(|seen| seen.get(tag)).and_then(Value::as_f64).filter(|_| !own);
+                seen.zip(axes.get(tag)).map_or_else(|| value.clone(), |(seen, scale)| json!(rounded(scale.to_design(seen))))
+            };
             if !known.is_empty() {
-                let known: Value = Value::Object(known.into_iter().map(|(tag, value)| (tag.clone(), value.clone())).collect());
+                let known: Value = Value::Object(known.into_iter().map(|(tag, value)| (tag.clone(), here(tag, value))).collect());
                 values = with(&values, &[("axes", known)]);
             }
             told.extend(lacking.iter().map(|(tag, _)| format!("Not pasted: {tag}. This font has no such axis.")));

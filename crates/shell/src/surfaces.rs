@@ -9,6 +9,7 @@ use craft::ui::dialog::Dialog;
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::commands::{CommandScope, Commands as _};
 use craft::ui::runtime::measure;
+use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
@@ -288,6 +289,11 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     });
     if let Some((label, ..)) = shown.picked.and_then(|at| buttons.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
+    }
+    let escaped = matches!(shown.closed, Some(CloseReason::Escape));
+    if escaped && window.parts.made(surface.id).is_some_and(|part| part.escape()) {
+        ui.ctx().request_repaint();
+        return false;
     }
     let closed = shown.closed.is_some();
     if closed && let Some(part) = window.parts.made(surface.id) {

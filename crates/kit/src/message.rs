@@ -87,7 +87,7 @@ pub fn under(ui: &mut Ui, indent: f32, words: &str, color: Color32) {
         let room = (width - indent).max(80.0);
         ui.allocate_ui_with_layout(vec2(room, 0.0), Layout::top_down(Align::Min), |ui| {
             ui.set_width(room);
-            ui.add(Label::new(RichText::new(words).size(size::SMALL).color(color)).wrap());
+            ui.add(Label::new(RichText::new(crate::cx::quoted(words)).size(size::SMALL).color(color)).wrap());
         });
     });
 }
