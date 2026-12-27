@@ -60,6 +60,24 @@ use crate::error::ScaleError;
 /// it was and reported.
 pub const MAX_RAW_DEPTH: usize = 64;
 
+/// The underline an export writes for a font that states none, the same numbers at every size of the em.
+const UNSTATED_UNDERLINE: [(&str, f64); 2] = [("underlinePosition", -100.0), ("underlineThickness", 50.0)];
+
+/// States the underline that `scaled`, a font scaled from `units_per_em`, had without stating it: it would keep its numbers
+/// and change against the letters. For fonts that are exported or go on as the document.
+pub fn keep_underline(scaled: &mut Font, units_per_em: u16) {
+    if scaled.units_per_em == units_per_em {
+        return;
+    }
+    let factor = f64::from(scaled.units_per_em) / f64::from(units_per_em.max(1));
+    for (name, value) in UNSTATED_UNDERLINE {
+        let stated = scaled.info.params.get(name).is_some() || scaled.masters.iter().all(|m| m.params.get(name).is_some());
+        if let Some(value) = Number::float((value * factor).round()).filter(|_| !stated) {
+            Arc::make_mut(&mut scaled.info).params.set(name, Value::Number(value));
+        }
+    }
+}
+
 /// `font` with units per em `units_per_em` and every value in font units scaled to match.
 pub fn scale_font(font: &Font, units_per_em: u16) -> Result<Font, ScaleError> {
     scale_font_reporting(font, units_per_em).map(|(font, _)| font)

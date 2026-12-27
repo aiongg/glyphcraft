@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Instance",
             [],
             None,
-            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the instances that share a style-linked family stay in one: those linked to a renamed instance take its new name, unless another instance keeps the old one, and a renamed bold or italic is linked to the instance it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; a stated name an export would build itself (full, PostScript, name table entries…) becomes the one it builds with the new style name; warnings cover the properties given (style name, the stated names it leaves as they are, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
+            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: the base the name says, else Regular)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the instances that share a style-linked family stay in one: those linked to a renamed instance take its new name, unless another instance keeps the old one, and a renamed bold or italic is linked to the instance it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; a stated name an export would build itself (full, PostScript, name table entries…) becomes the one it builds with the new style name; warnings cover the properties given (style name, the stated names it leaves as they are, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
             has_doc,
             set
         ),
@@ -112,7 +112,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Style Linking",
             [],
             None,
-            "{instances: [id|name|index], isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} set the Bold and Italic checkboxes and the base style name of style linking; warns when the base instance of this font has another family name, since links work only within one family → {changed: [keys], instances: [index], warnings: [string]}",
+            "{instances: [id|name|index], isBold?: bool, isItalic?: bool, linkStyle?: string (empty: the base the name says, else Regular)} set the Bold and Italic checkboxes and the base style name of style linking; warns when the base instance of this font has another family name, since links work only within one family → {changed: [keys], instances: [index], warnings: [string]}",
             has_doc,
             set_style_linking
         ),

@@ -121,17 +121,9 @@ impl Session {
         };
         let mut upkeep = std::mem::take(&mut self.upkeep);
         let followed = match self.docs.get_mut(at) {
-            Some(doc) => super::realigned(
-                &step.label,
-                &current,
-                &restored,
-                &data,
-                (&mut links, (doc_id, &self.stated)),
-                &mut doc.ids,
-                None,
-                &mut upkeep,
-                false,
-            ),
+            Some(doc) => {
+                super::realigned(&step.label, &current, &restored, &data, (&mut links, (doc_id, &self.stated)), &mut doc.ids, None, &mut upkeep, None)
+            }
             None => Err(EngineError::NoDocument),
         };
         self.upkeep = upkeep;

@@ -1245,7 +1245,12 @@ fn a_scale_of_another_master_of_a_designspace_does_not_scale_an_instance_between
 fn an_instance_away_from_the_masters_without_a_step_is_the_compilers_font() {
     use glyphcraft_engine::compile::{DataRef, Flavour, Options, compile};
     use glyphcraft_engine::model::Target;
-    let one = |params: Vec<(&'static str, PValue)>| between_masters(vec![("Away", 300.0, params)]);
+    // An export adds a space where there is none.
+    let one = |params: Vec<(&'static str, PValue)>| {
+        let mut s = between_masters(vec![("Away", 300.0, params)]);
+        run(&mut s, "glyph.newGlyph", json!({"name": "space"}));
+        s
+    };
     let exported = |s: &mut Session| export(s, json!({"timestamp": 0, "versionStamp": false})).0.remove(0).1;
 
     let mut s = one(vec![]);

@@ -455,7 +455,8 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         }
     }
     if let Some(target) = o.units_per_em {
-        let (scaled, notes) = glyphcraft_fontinfo::scale::scale_font_reporting(&font, target).map_err(|e| p.bad(e.to_string()))?;
+        let (mut scaled, notes) = glyphcraft_fontinfo::scale::scale_font_reporting(&font, target).map_err(|e| p.bad(e.to_string()))?;
+        glyphcraft_fontinfo::scale::keep_underline(&mut scaled, font.units_per_em);
         warnings.extend(notes);
         if scaled.units_per_em != font.units_per_em {
             warnings.extend(glyphcraft_fontinfo::scale::unscaled_texts(&scaled));
