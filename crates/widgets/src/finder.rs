@@ -9,9 +9,10 @@ use egui::{Align, Key, Layout, Pos2, Rect, ScrollArea, Ui, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words};
 use glyphcraft_kit::{Look, gap, size};
 
-const LIST: f32 = 230.0;
-const TEXT: f32 = 270.0;
-const HEIGHT: f32 = 300.0;
+/// The widths of the list and of the text beside it, and the height of both.
+type Extent = [f32; 3];
+const POPOVER: Extent = [230.0, 270.0, 300.0];
+const WITHIN: Extent = [200.0, 250.0, 260.0];
 
 /// One thing that can be added.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +45,25 @@ impl Finder {
         self.open.is_some()
     }
 
+    pub fn close(&mut self) {
+        self.open = None;
+    }
+
+    /// Shows it in the place it is called from, for a dialog: a popover would be cut off at the dialog's edge. The dialog's own
+    /// button must not be ready meanwhile, as Return presses it. Escape closes the search.
+    pub fn within(&mut self, ui: &mut Ui, title: &str, choices: &[Choice]) -> Option<String> {
+        self.open?;
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+            self.open = None;
+            return None;
+        }
+        let taken = body(ui, title, choices, WITHIN, &mut self.query, &mut self.chosen);
+        if taken.is_some() {
+            self.open = None;
+        }
+        taken
+    }
+
     /// Shows it while it is open; gives the key of what was taken.
     pub fn show(&mut self, ui: &mut Ui, title: &str, choices: &[Choice]) -> Option<String> {
         let at = self.open?;
@@ -51,7 +71,7 @@ impl Finder {
         let mut taken = None;
         let Finder { query, chosen, .. } = self;
         let _ = Popover::new(title.to_owned(), Bind::bound(&mut open)).at_point(at).id_salt(title.to_owned()).show(ui, |ui, _| {
-            taken = body(ui, title, choices, query, chosen);
+            taken = body(ui, title, choices, POPOVER, query, chosen);
         });
         if taken.is_some() || !open {
             self.open = None;
@@ -80,8 +100,8 @@ fn found<'a>(choices: &'a [Choice], query: &str) -> Vec<&'a Choice> {
     found.into_iter().map(|(_, choice)| choice).collect()
 }
 
-fn body(ui: &mut Ui, title: &str, choices: &[Choice], query: &mut String, chosen: &mut usize) -> Option<String> {
-    ui.set_width(LIST + gap::M + TEXT);
+fn body(ui: &mut Ui, title: &str, choices: &[Choice], [list, text, height]: Extent, query: &mut String, chosen: &mut usize) -> Option<String> {
+    ui.set_width(list + gap::M + text);
     let before = query.clone();
     let field = TextField::search(title.to_owned(), Bind::bound(&mut *query))
         .placeholder("Search".to_owned())
@@ -110,12 +130,12 @@ fn body(ui: &mut Ui, title: &str, choices: &[Choice], query: &mut String, chosen
         taken = found.get(*chosen).map(|choice| choice.key.clone());
     }
     ui.add_space(gap::S);
-    let (area, _) = ui.allocate_exact_size(vec2(LIST + gap::M + TEXT, HEIGHT), egui::Sense::hover());
+    let (area, _) = ui.allocate_exact_size(vec2(list + gap::M + text, height), egui::Sense::hover());
     let (left, right) =
-        (Rect::from_min_size(area.min, vec2(LIST, HEIGHT)), Rect::from_min_size(area.min + vec2(LIST + gap::M, 0.0), vec2(TEXT, HEIGHT)));
+        (Rect::from_min_size(area.min, vec2(list, height)), Rect::from_min_size(area.min + vec2(list + gap::M, 0.0), vec2(text, height)));
     let look = Look::of(ui);
-    let mut list = ui.new_child(egui::UiBuilder::new().id_salt("list").max_rect(left).layout(Layout::top_down(Align::Min)));
-    ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
+    let mut names = ui.new_child(egui::UiBuilder::new().id_salt("list").max_rect(left).layout(Layout::top_down(Align::Min)));
+    ScrollArea::vertical().auto_shrink(false).show(&mut names, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         if found.is_empty() {
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), egui::Sense::hover());
