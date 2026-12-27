@@ -163,12 +163,15 @@ fn the_cap_hint_round_trips_through_a_glyphs_file() {
     add(&mut s, json!([[0, 2], [0, 3]]));
     run(&mut s, "capComponent.setAlignment", json!({"glyph": "l", "caps": [0], "mode": "right"}));
     run(&mut s, "capComponent.setScale", json!({"glyph": "l", "caps": [0], "scaleX": 150, "scaleY": 75}));
+    run(&mut s, "capComponent.setPlace", json!({"glyph": "l", "caps": [0], "place": -30}));
+    assert_eq!(run(&mut s, "corner.describe", json!({"glyph": "l"}))["cap"]["place"], json!(-30.0));
     let font = s.font().unwrap();
     let text = glyphcraft_io_glyphs::write(font).unwrap();
     assert!(text.contains("type = Cap;"), "{text}");
     let back = glyphcraft_io_glyphs::read(&text).unwrap();
     let hints = |f: &Font| f.glyph("l").unwrap().layer("m01").unwrap().info.hints.clone();
     assert_eq!(hints(&back), hints(font));
+    assert_eq!(cap_hint(&hints(&back)[0]).unwrap().unwrap().place, -30.0);
     assert_eq!(glyphcraft_io_glyphs::write(&back).unwrap(), text);
 }
 

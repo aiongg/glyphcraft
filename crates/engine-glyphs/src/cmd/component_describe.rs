@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_components::describe::{self, SmartModel};
-use glyphcraft_model::{LayerSide, MAX_LAYER_HINTS, Shape};
+use glyphcraft_model::{LayerSide, MAX_LAYER_HINTS, Shape, attach};
 use serde_json::{Value, json};
 
 use super::*;
@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Corner, Cap and Segment Components",
             [],
             None,
-            "{glyph: name, layer?: id, hints?: [hint indices], points?: [[shape, node]]} the corner, cap, segment component and brush parts of the Info box: for each kind, the listed hints of that kind, else those on the listed nodes (a cap on either of its two nodes, a segment component or brush whose segment ends at the node); with neither list, every attachment of the foreground. A field holds the value they all share and is null where they differ → {glyph, layer, corner: null | {glyph, layer, corners: [hint indices], name, scale: [x, y] (percent), mode: \"left\" | \"both\" | \"right\" | \"none\" | null, exists (every glyph exists)}, cap: null | {glyph, layer, caps, name, scale, mode, fit, exists}, segment: null | {glyph, layer, hints, name, exists, brush: false}, brush: null | {glyph, layer, hints, name, exists, brush: true}}",
+            "{glyph: name, layer?: id, hints?: [hint indices], points?: [[shape, node]]} the corner, cap, segment component and brush parts of the Info box: for each kind, the listed hints of that kind, else those on the listed nodes (a cap on either of its two nodes, a segment component or brush whose segment ends at the node); with neither list, every attachment of the foreground. A field holds the value they all share and is null where they differ → {glyph, layer, corner: null | {glyph, layer, corners: [hint indices], name, scale: [x, y] (percent), mode: \"left\" | \"both\" | \"right\" | \"none\" | null, exists (every glyph exists)}, cap: null | {glyph, layer, caps, name, scale, mode, fit, exists, place (units out of the stem, negative into it)}, segment: null | {glyph, layer, hints, name, exists, brush: false}, brush: null | {glyph, layer, hints, name, exists, brush: true}}",
             has_doc,
             describe_attachments
         )
@@ -112,6 +112,13 @@ fn describe_components(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({"glyph": r.glyph.name, "layer": r.layer.id, "component": b}))
 }
 
+/// What `read` gives for every one of `list`; `None` where they differ.
+fn shared<T: PartialEq>(list: &[usize], read: impl Fn(usize) -> Option<T>) -> Option<T> {
+    let mut values = list.iter().map(|&i| read(i));
+    let first = values.next()??;
+    values.all(|v| v.as_ref() == Some(&first)).then_some(first)
+}
+
 fn describe_attachments(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("corner.describe", v)?;
     let t = parse_targets(&p, true, true)?;
@@ -125,11 +132,17 @@ fn describe_attachments(s: &mut Session, v: &Value) -> Result<Value> {
         None => Vec::new(),
     };
     let (glyph, layer, points) = (&r.glyph.name, r.layer, &t.points);
+    let cap = describe::cap_box(font, glyph, layer, &hints, points);
+    let place = cap.as_ref().and_then(|b| shared(&b.caps, |i| Some(attach::cap_hint(layer.info.hints.get(i)?).ok()??.place)));
+    let mut cap = to_json(&p, cap)?;
+    if let Some(fields) = cap.as_object_mut() {
+        fields.insert("place".into(), json!(place));
+    }
     Ok(json!({
         "glyph": glyph,
         "layer": layer.id,
         "corner": to_json(&p, describe::corner_box(font, glyph, layer, &hints, points))?,
-        "cap": to_json(&p, describe::cap_box(font, glyph, layer, &hints, points))?,
+        "cap": cap,
         "segment": to_json(&p, describe::segment_box(font, glyph, layer, &hints, points, false))?,
         "brush": to_json(&p, describe::segment_box(font, glyph, layer, &hints, points, true))?,
     }))

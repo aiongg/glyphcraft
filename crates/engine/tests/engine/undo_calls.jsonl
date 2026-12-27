@@ -71,6 +71,7 @@
 {"run":["capComponent.setAlignment",{"caps":[0],"glyph":"l","mode":"left"}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
 {"run":["capComponent.setFit",{"caps":[0],"fit":false,"glyph":"l"}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
 {"run":["capComponent.setGlyph",{"cap":"_cap.wide","caps":[0],"glyph":"l"}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
+{"run":["capComponent.setPlace",{"caps":[0],"glyph":"l","place":20}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
 {"run":["capComponent.setScale",{"caps":[0],"glyph":"l","scaleY":50}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
 {"run":["cid.convertToCid",{"ordering":"Identity","registry":"Test","supplement":0}]}
 {"run":["cid.editSubfonts",{"insert":"blank","name":"Dingbats"}],"after":[["cid.convertToCid",{"ordering":"Identity","registry":"Test","supplement":0}]]}

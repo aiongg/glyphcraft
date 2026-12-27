@@ -554,6 +554,7 @@ From the 3.0.3 release-notes screenshot (W5), a still image:
 | ↕ vertical scale | `capComponent.setScale` | applies with Fit on or off (W3) |
 | four alignment buttons | `capComponent.setAlignment` | left arrow, double arrow (centre), right arrow, x |
 | fit checkbox | `capComponent.setFit` | sizes the cap to the stroke it sits on |
+| place along the stem (ours) | `capComponent.setPlace` | font units out of the stem, negative into it (§ 8.4) |
 
 With several caps selected, a field whose values differ shows `Multi`.
 
@@ -581,6 +582,13 @@ cap test font (`docs/plans/M13.md` § 8) settles them:
 - The cap glyph's first path is placed with its reference point (`node1`, else `origin`, else
   the layer origin) on the first host node and the `node1` to `node2` line along the stem end; it
   is scaled in its own frame, then turned by the alignment.
+- Place along the stem (ours; `capComponent.setPlace`, reported by `corner.describe`): before the
+  fitting each of the two nodes moves by that many units along its own side of the stem, out of it or,
+  negative, into it. Out goes straight on from the end of the side; in follows it, curves too. Fit takes
+  the width there. An end without a side (an open path) goes along with the other; a lone segment
+  moves square to itself, to its right. A place past the other end of a side is refused, so the cap
+  is left out and reported. The stored nodes do not move, no node is added, and the length is scaled
+  with the units per em. No source shows such a setting in the reference app.
 - That path replaces the straight segment between the two nodes. The side before the first node
   is cut at its point nearest the cap's start node and ends there; the side after the second node
   starts at the cap's end node, cut the same way. Inserted nodes are rounded to whole units.
@@ -624,6 +632,10 @@ format. `horizontal` is not written for these hints (W1).
 | `origin` | first of the two nodes, in path order; the second is the next node (W4) | on-curve node ending the host segment (W4, forum 19101) | on-curve node ending the host segment (forum 21893) |
 | `options` | alignment: left 0, right 1, centre 2, none 4; plus 8 for Fit (W2, W3) | not described | not described |
 | `scale` | horizontal and vertical factors, default (1, 1) (W1, W3) | not described | not described |
+| `settings` (ours) | `com.glyphcraft.capPlace`: the place along the stem in units, left out when 0 | – | – |
+
+`settings` is a dictionary that TrueType hints have in every version of the format. A UFO keeps it in
+`com.glyphcraft.layer`, since glyphsLib's hint form has no key for it.
 
 glyphsLib's table of numeric hint types stops at `Cap` = 17; the two later values come from W2.
 No source shows `options` or `scale` on a segment or brush hint; the guesses of
