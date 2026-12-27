@@ -2,13 +2,14 @@
 //! A field gives what was entered, once it is entered; it never changes anything itself.
 
 use craft::behavior::EditEvent;
-use craft::ui::buttons::{Button, IconButton};
+use craft::ui::buttons::{Button, ButtonOutput, IconButton};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::form::SliderField;
 use craft::ui::pickers::Select;
 use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::sections::Section;
+use craft::ui::style::GlyphRole;
 use craft::ui::text::{NumberField, TextField};
 use egui::{Align, Align2, FontId, Layout, Rect, Response, Sense, Ui, vec2};
 
@@ -44,12 +45,30 @@ pub fn button(ui: &mut Ui, label: &str) -> bool {
 
 /// A button that is only an icon; `tip` names it.
 pub fn icon_button(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> bool {
-    IconButton::new(icons::id(icon)).tooltip(tip.to_owned()).enabled(enabled).id_salt(tip.to_owned()).show(ui).clicked()
+    icon_control(ui, icon, tip, enabled).clicked()
+}
+
+/// The icon button itself, for what opens under it. Its drawing is `size::ICON` high on whole pixels, one unit of the
+/// drawing on one point.
+pub(crate) fn icon_control(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> ButtonOutput {
+    icon_placed(ui, icon, tip, enabled, None)
+}
+
+/// As [`icon_control`]; `on` is for a button that shows which of several is on.
+fn icon_placed(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, on: Option<bool>) -> ButtonOutput {
+    let (place, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+    let drawing = icons::on_pixels(place.center(), size::ICON, ui.ctx().pixels_per_point());
+    let place = place.translate(drawing.center() - place.center());
+    let button = IconButton::new(icons::id(icon)).tooltip(tip.to_owned()).enabled(enabled).glyphs(GlyphRole::Tool).id_salt(tip.to_owned());
+    match on {
+        Some(on) => button.selected(on).show_at(ui, place),
+        None => button.show_at(ui, place),
+    }
 }
 
 /// An icon button that shows which of several is on.
 pub fn icon_toggle(ui: &mut Ui, icon: &str, tip: &str, on: bool) -> bool {
-    IconButton::new(icons::id(icon)).tooltip(tip.to_owned()).selected(on).id_salt(tip.to_owned()).show(ui).clicked()
+    icon_placed(ui, icon, tip, true, Some(on)).clicked()
 }
 
 /// Room of `width` for a field that fills it.

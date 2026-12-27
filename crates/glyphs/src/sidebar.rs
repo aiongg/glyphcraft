@@ -78,10 +78,10 @@ impl Part for Sidebar {
         let Some(master) = cx.master() else { return };
         let params = json!({ "sidebar": true, "knownCompatibility": true, "master": master });
         if let Some(answer) = self.asked.get(ui, cx, "fontView.queryGlyphs", &params)
-            && self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer))
+            && self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value))
         {
             self.items = answer.get("sidebar").map(items).unwrap_or_default();
-            self.from = Some(answer);
+            self.from = Some(answer.value);
         }
         self.tags.read(cx);
         let items = std::mem::take(&mut self.items);

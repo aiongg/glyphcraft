@@ -72,11 +72,11 @@ impl Lister {
         match self.asked.get(ui, cx, "fontView.queryGlyphs", &query(&cx.stand.overview, master)) {
             Some(answer) => {
                 self.problem = None;
-                if self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer)) {
+                if self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value)) {
                     let listed = answer.get("glyphs").and_then(Value::as_array);
                     let names: Vec<String> = listed.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
                     self.list = Arc::new(List::new(names));
-                    self.from = Some(answer);
+                    self.from = Some(answer.value);
                 }
             }
             None => {

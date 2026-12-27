@@ -7,6 +7,7 @@
 //! | `camera` | what is seen: fitting a view, moving, zooming |
 //! | `letters` | painting the lines |
 //! | `open` | painting the open letter |
+//! | `nodes` | its nodes and handles |
 //! | `input` | clicks and keys that move the view or open a letter |
 //! | `hand` | the drawing tools |
 //! | `marks` | what a tool asks to draw |
@@ -20,6 +21,7 @@ mod hand;
 mod input;
 mod letters;
 mod marks;
+mod nodes;
 mod open;
 pub mod plan;
 mod typing;
@@ -59,6 +61,10 @@ struct Canvas {
     hand: hand::Held,
     /// Where the text cursor stood in the last frame, to follow it when it moves.
     caret: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Caret)>,
+    /// The lines of the last frame.
+    before: std::sync::Weak<Plan>,
+    /// The pass whose keys and clicks were taken: the dock may draw the page several times in one.
+    taken: Option<u64>,
 }
 
 /// What the parts of the canvas draw with.
@@ -80,7 +86,12 @@ impl Part for Canvas {
         let caret = (cx.tool() == Tool::Text).then(|| (tab.id, tab.caret()));
         if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| caret.is_some() && caret != self.caret) {
             camera = camera::showing(camera, (x, row.top, x, row.bottom));
+            // Who types sees the start of the line again as soon as there is room for it.
+            if self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan)) {
+                camera = camera::at_start(camera, x);
+            }
         }
+        self.before = std::sync::Arc::downgrade(&plan);
         self.caret = caret;
         let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
         let response = ui.interact(room, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
@@ -90,9 +101,11 @@ impl Part for Canvas {
         let bare = input::space(ui, cx.tool());
         letters::paint(&inner, &page, bare);
         if !bare {
-            open::paint(&inner, &page, &self.hand.borrow().overlays);
+            open::paint(&inner, &page, &self.hand.borrow());
         }
-        input::take(&inner, &response, &page, &self.hand);
+        if self.taken.replace(ui.ctx().cumulative_pass_nr()) != Some(ui.ctx().cumulative_pass_nr()) {
+            input::take(&inner, &response, &page, &self.hand);
+        }
         foot::show(ui, Rect::from_min_max(foot.min, all.max), &page);
         let before = tab.camera;
         if before != Some(camera) {
