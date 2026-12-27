@@ -76,7 +76,7 @@ impl Desk {
     /// Says which step of the font is its newest: what is typed from now on came after it.
     pub fn stamp(&mut self, font_step: u64) {
         for tab in &mut self.tabs {
-            tab.font_step = font_step;
+            tab.stamp(font_step);
         }
     }
 
