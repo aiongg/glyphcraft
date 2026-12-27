@@ -279,6 +279,23 @@ impl Tab {
         self.keep_open();
     }
 
+    /// Shows the letter in hand, the open one or the one at the cursor, once for each of `masters`: those its line doesn't show
+    /// get a line of their own below it.
+    pub fn show_masters(&mut self, masters: impl Iterator<Item = String>) {
+        let line = self.line_now();
+        let letter = self.open_letter().or_else(|| {
+            let row = self.lines.get(line)?;
+            row.letters.get(self.caret.at).or_else(|| row.letters.last()).map(String::as_str)
+        });
+        let (Some(letter), Some(row)) = (letter.map(str::to_owned), self.lines.get(line).cloned()) else { return };
+        let room = MAX_LINES.saturating_sub(self.lines.len());
+        let own = masters.enumerate().filter(|(at, id)| row.master.as_ref().map_or(*at > 0, |shown| shown != id));
+        let new: Vec<Line> = own.map(|(_, id)| Line { letters: vec![letter.clone()], master: Some(id), size: row.size }).take(room).collect();
+        let at = line.saturating_add(1).min(self.lines.len());
+        self.lines.splice(at..at, new);
+        self.keep_open();
+    }
+
     /// Takes out the letter before the cursor, or joins the line to the one before.
     pub fn delete_back(&mut self) {
         let Caret { line, at } = self.caret;
