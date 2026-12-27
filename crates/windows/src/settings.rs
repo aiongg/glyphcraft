@@ -177,6 +177,8 @@ impl Settings {
         }
         let [r, g, b, a] = parse(value).map(|part| f32::from(part) / 255.0);
         let now = dragged.unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
+        // Return closes it. From what the window system sent: a field of the picker takes the key out of the events.
+        let entered = ui.input(|input| input.raw.events.iter().any(|event| matches!(event, Event::Key { key: Key::Enter, pressed: true, .. })));
         let mut open = true;
         let shown = ColorPopover::new("Change Color", Bind::given(now))
             .picker(|picker| picker.alpha(true))
@@ -190,7 +192,7 @@ impl Settings {
                 set(cx, id.to_owned(), json!(hex(bytes(&picked))));
             }
         }
-        if !open {
+        if !open || entered {
             self.picking = None;
         }
     }
