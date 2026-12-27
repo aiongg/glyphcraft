@@ -133,11 +133,15 @@ pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> 
     wide(ui, width, |ui| field.show(ui)).events.committed().cloned()
 }
 
-/// A search field: what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
+/// A search field: `name` says what it finds and stands in it while it is empty, what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
 /// when the words changed.
 pub fn search(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f32) -> bool {
     let before = words.clone();
-    let mut field = TextField::search(name.to_owned(), Bind::bound(&mut *words)).sizing(Sizing::FillWidth).limit(256).id_salt(name.to_owned());
+    let mut field = TextField::search(name.to_owned(), Bind::bound(&mut *words))
+        .placeholder(name.to_owned())
+        .sizing(Sizing::FillWidth)
+        .limit(256)
+        .id_salt(name.to_owned());
     if focus {
         field = field.request_focus(FocusRequest::Take);
     }
