@@ -438,6 +438,9 @@ fn set_line(font: &Font, set: &Set) -> Result<Value, &'static str> {
     text.insert(0, set.letters.iter().map(|name| Item::glyph(name)).collect()).map_err(|_| UNSET)?;
     let options = Options {
         direction: if rtl { Direction::Rtl } else { Direction::Ltr },
+        // Figures and Latin words keep their order in a line from right to left, and letters join as on the page.
+        bidi: true,
+        cursive: true,
         line_width: ((width - 2.0 * MARGIN) / scale).clamp(*LENGTH_RANGE.start(), *LENGTH_RANGE.end()),
         break_opportunities: true,
         masters: Some(&set.own),

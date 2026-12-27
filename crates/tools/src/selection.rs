@@ -273,6 +273,13 @@ impl Selection {
         m
     }
 
+    /// Whether nothing but serifs, stroke ends, segments and brushes is selected.
+    pub fn only_attachments(&self, scene: &Scene) -> bool {
+        !self.hints.is_empty()
+            && self.hints.len() == self.len()
+            && self.hints.iter().all(|&index| crate::attachment::is_selectable(&scene.layer, index))
+    }
+
     /// Drops every entry that does not resolve in `scene` (after undo, redo or another edit).
     pub fn retain_valid(&mut self, scene: &Scene) {
         let layer = &scene.layer;
