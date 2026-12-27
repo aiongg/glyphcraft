@@ -76,6 +76,8 @@ struct About {
     /// The id and the name of the layer one sees.
     layer: String,
     name: String,
+    /// The master that layer belongs to, and all of them.
+    master: String,
     masters: Vec<String>,
     /// What was selected in the open letter. It is taken away while the window is open, as its nodes change.
     selection: Selection,
@@ -110,6 +112,8 @@ struct Outcome {
 pub struct FilterWindow {
     about: Option<About>,
     steps: Vec<Step>,
+    /// The stem widths of the masters that change are measured first; `None` where Slanter has them.
+    measured: Option<bool>,
     /// ⌥ is down: every master changes.
     all: bool,
     /// The change that was asked for last.
@@ -139,12 +143,15 @@ impl FilterWindow {
             }
         });
         let open = cx.tab().filter(|tab| tab.open_letter().is_some());
+        let lacks = |master: &str| font.master(master).is_ok_and(|master| [false, true].iter().any(|way| font.first_stem(master, *way).is_none()));
+        self.measured = (kind == Kind::Slanter && !font.stems.is_empty() && cx.master().is_some_and(lacks)).then_some(true);
         self.steps = vec![Step { kind, values }];
         self.about = Some(About {
             doc: doc.id,
             letters,
             layer,
             name,
+            master: cx.master().unwrap_or_default().to_owned(),
             masters: font.masters.iter().map(|master| master.id.to_string()).collect(),
             selection: open.map(|tab| tab.selection.clone()).unwrap_or_default(),
         });
@@ -175,6 +182,11 @@ impl FilterWindow {
                 }
             }
             steps.push(json!({"command": command, "params": params}));
+        }
+        if self.measured == Some(true) && self.steps.iter().any(|step| step.kind.flag(&step.values, "cursivy")) {
+            let masters = if self.all { &*about.masters } else { std::slice::from_ref(&about.master) };
+            let params = json!({"masters": masters, "fields": ["verticalStems", "horizontalStems"]});
+            steps.insert(0, json!({"command": "font.recalculateMeasurements", "params": params}));
         }
         let every = match (self.all, limited) {
             (false, _) => json!(false),
@@ -424,7 +436,12 @@ impl Part for FilterWindow {
                 if step.kind == Kind::RoundedFont {
                     ui.label(RichText::new("Makes the ends of all stems round. It goes by the stem widths of the master.").size(size::WORDS));
                 }
-                if [Kind::RoundedFont, Kind::Slanter].contains(&step.kind) && cx.font().is_some_and(|font| font.stems.is_empty()) {
+                if let Some(measured) = self.measured.filter(|_| step.kind.flag(&step.values, "cursivy"))
+                    && let Some(on) = form::row(ui, "", |ui| check(ui, "Take Stems from the Drawing", measured))
+                {
+                    self.measured = Some(on);
+                }
+                if [Kind::RoundedFont, Kind::Slanter].contains(&step.kind) && self.shown.borrow().outcome.refused.is_some() {
                     ui.add_space(gap::S);
                     stems |= button(ui, "Stem Widths…");
                 }
