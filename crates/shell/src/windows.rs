@@ -214,6 +214,7 @@ impl App {
     /// Brings the windows in step with the open fonts, while nothing is drawn: closes those that are left or whose font is
     /// gone, gives every other font one, and brings the one asked for to the front.
     pub(crate) fn settle(&mut self) {
+        self.answer_pastes();
         let mut leaving = std::mem::take(&mut self.windows.leaving);
         leaving.extend(self.all().filter(|window| window.font.is_some_and(|font| self.doc_of(font).is_none())).map(|window| window.id));
         for id in leaving {
@@ -375,7 +376,7 @@ impl App {
     }
 
     /// The window a viewport belongs to: its own, or the one that opened it.
-    fn owner(&self, ctx: &Context, viewport: ViewportId) -> Option<u64> {
+    pub(crate) fn owner(&self, ctx: &Context, viewport: ViewportId) -> Option<u64> {
         // A panel can be pulled out of a window that was opened by another; more than a few steps are a circle.
         const STEPS: usize = 8;
         let mut at = viewport;

@@ -4,15 +4,13 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use glyphcraft_kit::controls::{check, pick};
-use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::engine::model::{Font, Instance};
 use glyphcraft_kit::{Cx, Part, Room, Ui, Value, json, plain, size};
 use glyphcraft_widgets::form;
 
 use super::listed;
 
 const LIST: f32 = 220.0;
-/// How close two places on an axis are that count as the same.
-const SAME: f64 = 0.001;
 
 /// What the filter window hands over: the filters with their values, and the letters it was about.
 pub struct Handed {
@@ -38,16 +36,20 @@ pub struct AtExport {
     only: bool,
 }
 
-/// The instances that stand where the master does.
+/// The instance that stands where the master does, else the nearest one, each axis as long as the masters are apart on it.
 fn fitting(font: &Font, master: &str) -> BTreeSet<usize> {
     let Ok(master) = font.master(master) else { return BTreeSet::new() };
-    let same = |at: usize, instance: &glyphcraft_kit::engine::model::Instance| {
-        (master.location.design(&font.axes, at) - instance.location.design(&font.axes, at)).abs() < SAME
+    let places = |at: usize| font.masters.iter().map(move |master| master.location.design(&font.axes, at)).filter(|place| place.is_finite());
+    let apart = |instance: &Instance| -> f64 {
+        let axis = |at: usize| {
+            let (least, most) = places(at).fold((f64::INFINITY, f64::NEG_INFINITY), |(least, most), place| (least.min(place), most.max(place)));
+            let long = if most > least { most - least } else { 1.0 };
+            ((master.location.design(&font.axes, at) - instance.location.design(&font.axes, at)) / long).powi(2)
+        };
+        (0..font.axes.len()).map(axis).sum()
     };
-    let fits = |instance: &glyphcraft_kit::engine::model::Instance| {
-        instance.kind.as_deref() != Some("variable") && (0..font.axes.len()).all(|at| same(at, instance))
-    };
-    font.instances.iter().enumerate().filter(|(_, instance)| fits(instance)).map(|(at, _)| at).collect()
+    let single = font.instances.iter().enumerate().filter(|(_, instance)| instance.kind.as_deref() != Some("variable"));
+    single.map(|(at, instance)| (at, apart(instance))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at).into_iter().collect()
 }
 
 impl Part for AtExport {

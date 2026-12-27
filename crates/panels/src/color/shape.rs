@@ -196,7 +196,7 @@ impl Shapes {
             self.widthless = thin;
         }
         let widthless = self.widthless;
-        field_row(ui, "Stroke color", |ui| {
+        field_row(ui, "Stroke Color", |ui| {
             let none = thin || shared["strokeTransparent"].as_bool() == Some(true);
             let color = shown(&shared["strokeColor"]).filter(|_| !none);
             let set = |color| {

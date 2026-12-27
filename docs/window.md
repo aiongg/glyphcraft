@@ -44,11 +44,14 @@ A part reads the font and the window and changes neither. It asks, and the shell
 | change it while the pointer is down | `cx.ask(Ask::Live(…))`: `Begin`, `Preview`s, then `Commit` or `Cancel` |
 | change tabs, lines, selection | `cx.change_tab(\|tab\| …)`, `cx.desk(\|desk, stand\| …)` |
 | open a panel, window or dialog; run a menu row | `cx.open("22.1")`, `cx.row("view.zoom-in")` |
-| say something at the foot | `cx.say("…")` |
+| say something at the foot | `cx.say("…")`; with a button `cx.say_with("…", "Undo", \|cx\| …)` |
+| show a file in its folder | `cx.show_in_folder(path)` |
+| run a command for what was typed into a field | `cx.enter("unicode of A", command, params)`; `message::refused` under the field says why not |
 | ask for a file, then do something with it | `cx.pick(FilePick { saves, title, kinds, name }, \|session, path\| …)` |
 | ask for one or more files, then ask on with them | `cx.pick_files(FilePick { .. }, \|cx, files\| …)` |
 | ask for a folder, then do something with it | `cx.pick_folder(title, \|session, path\| …)` |
 | more than one command on the session, as the tools need | `cx.work(\|session, desk, stand\| …)` |
+| the same, then ask for something with the result | `cx.work_then(\|session, desk, stand\| …, \|cx, result\| …)`; also `cx.pick_folder_then` |
 
 State belongs to the tab (`state::Tab`), the window (`state::Stand`) or the part, never to a global. What the font knows is an
 engine command or query, not code in the window.
@@ -72,7 +75,8 @@ each click, asks `controls::fresh(ui)` first. Esc comes from `controls::escape(u
 A key pressed in Font Info, a dialog or a pulled-out panel never changes the font behind it. Of the menu rows only those of
 `rows::beside` in the shell run there: File, Window, Help, Font Info, Undo and Redo, and in a pulled-out panel View. Cut, Copy
 and Paste go to the part itself. A part that has something to copy reads `Event::Cut`, `Event::Copy` and `Event::Paste(text)`
-from `ui.input` while `controls::keys_free(ui)`; `crates/panels/src/kerning/pairs.rs` does it.
+from `ui.input` while `controls::keys_free(ui)`; `crates/panels/src/kerning/pairs.rs` does it. A menu row Paste calls
+`controls::ask_paste(ctx)`, which works in every window; `ViewportCommand::RequestPaste` works in the first one only.
 
 Two controls with the same name in one place need `ui.push_id(at, …)`, such as the rows of a list: in a debug build craft
 ends the app over two equal ids.
@@ -108,6 +112,14 @@ The same as a panel, with a number of area 22 or 23. A window with pages registe
 buttons of a dialog come from the list; `Part::press` gets the label of the one pressed and returns `false` to stay open.
 `Part::ready` says whether a button can be pressed; one that can't is gray, and Return does nothing.
 `Part::room` is the room of a dialog: `Room::Wide(440.0)` makes it as high as its content, for a question or a few fields.
+`Room::Size([width, height])` makes it as high as its content too, but no higher than `height`; it grows when content arrives
+later. A list in it comes from `form::listing`, which says how high all its rows are and scrolls when there are more. A
+`ScrollArea` with `auto_shrink(false)` takes the whole height at once.
+
+## A message
+
+Each stands where it helps, from `glyphcraft_kit::message`: `at` a letter or a spot of it, `under` a field, `strip` across a
+panel, window or dialog. A part draws them as long as their reason is there. After a step it is `cx.say`.
 
 ## A tool
 

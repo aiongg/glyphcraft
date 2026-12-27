@@ -18,8 +18,12 @@ const ANCHOR: (f32, f32) = (4.0, 5.5);
 /// How near to an anchor the pointer shows its name in a small letter.
 const NEAR: f32 = 8.0;
 
-pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection) {
+pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection, colored: bool) {
     let (cx, look) = (open.page.cx, &open.page.look);
+    if colored && let Some(path) = open.outline() {
+        // On its own colors the outline needs an edge to be seen.
+        painter.extend(open.lines(&path, Stroke::new(open.outline_width() + 2.5, look.paper)));
+    }
     let ink = Stroke::new(open.outline_width(), look.ink);
     let components =
         || open.layer.shapes.iter().enumerate().filter_map(|(at, shape)| if let Part::Component(own) = shape { Some((at, own)) } else { None });
