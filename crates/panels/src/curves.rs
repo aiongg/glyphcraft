@@ -14,7 +14,7 @@ use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::Num;
 use kurbo::Vec2;
 
-use crate::target::with;
+use crate::target::{side, with};
 
 /// The side of one of the eight pictures, and how far the handles reach in the first and the last of them.
 const PICTURE: f32 = 24.0;
@@ -92,8 +92,7 @@ fn selected(cx: &Cx<'_>) -> Option<Value> {
     }
     let tab = cx.tab()?;
     let (glyph, layer) = (tab.open_letter()?, cx.layer()?);
-    let side = if cx.in_background() { "background" } else { "foreground" };
-    (!tab.selection.points.is_empty()).then(|| json!({"glyph": glyph, "layer": layer, "side": side, "points": tab.selection.points}))
+    (!tab.selection.points.is_empty()).then(|| json!({"glyph": glyph, "layer": layer, "side": side(cx), "points": tab.selection.points}))
 }
 
 /// The two percentages of each curve of the answer.

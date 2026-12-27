@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use egui::{Align, Layout, ScrollArea, Sense, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, pick, words};
+use glyphcraft_kit::engine::model::{Anchor, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, size};
 
@@ -299,7 +300,12 @@ fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, dx: f64, dy: f64) {
             let Some(target) = target else { return };
             let mut params = with(target.params(cx), json!({"dx": dx, "dy": dy}));
             if !chosen {
-                params = with(params, everything(layer));
+                let all = match &layer.background {
+                    Some(back) if cx.in_background() => everything(&back.shapes, &back.anchors),
+                    None if cx.in_background() => return,
+                    _ => everything(&layer.shapes, &layer.anchors),
+                };
+                params = with(params, all);
             }
             cx.run("selection.move", params);
         }
@@ -309,7 +315,7 @@ fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, dx: f64, dy: f64) {
                 let done = session.one_step("Move", |session| {
                     glyphs.iter().try_for_each(|glyph| {
                         let layer = session.font()?.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == master));
-                        let Some(all) = layer.map(everything) else { return Ok(()) };
+                        let Some(all) = layer.map(|layer| everything(&layer.shapes, &layer.anchors)) else { return Ok(()) };
                         if all == json!({"shapes": [], "anchors": []}) {
                             return Ok(());
                         }
@@ -325,8 +331,8 @@ fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, dx: f64, dy: f64) {
 }
 
 /// Every shape and anchor of a drawing, as `selection.move` names them.
-fn everything(layer: &glyphcraft_kit::engine::model::Layer) -> Value {
-    let shapes: Vec<usize> = (0..layer.shapes.len()).collect();
-    let anchors: Vec<&str> = layer.anchors.iter().map(|anchor| anchor.name.as_str()).collect();
+fn everything(shapes: &[Shape], anchors: &[Anchor]) -> Value {
+    let shapes: Vec<usize> = (0..shapes.len()).collect();
+    let anchors: Vec<&str> = anchors.iter().map(|anchor| anchor.name.as_str()).collect();
     json!({"shapes": shapes, "anchors": anchors})
 }
