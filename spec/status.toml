@@ -400,7 +400,7 @@
 "23.2.13" = { window = "complete" }
 "23.2.14" = { window = "complete" }
 "23.2.15" = { window = "complete" }
-"23.3.1" = { window = "mostly", missing = "Window: opened again after Esc, the list does not have the arrow keys; repaired, not seen yet" }
+"23.3.1" = { window = "mostly", missing = "Window: Return did not use the text; repaired, not seen yet" }
 "23.3.2" = { window = "complete" }
 "23.3.3" = { window = "mostly", missing = "Larger: A designer has to check T, L, F, P and M with serifs, and the right side of c, s and z in some old-style faces (6.1.4)" }
 "23.3.4" = { window = "complete" }
