@@ -21,6 +21,7 @@
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
 #![forbid(unsafe_code)]
 
+mod apart;
 pub mod app;
 mod asking;
 mod bar;

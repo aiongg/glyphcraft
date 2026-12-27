@@ -19,8 +19,11 @@ pub struct ShellRow {
 pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
 /// The row that quits.
 pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
-/// The row that pastes.
+/// The rows of the clipboard, which go to the window with the keys.
+pub const CUT: &str = "edit.cut";
+pub const COPY: &str = "edit.copy";
 pub const PASTE: &str = "edit.paste";
+pub const CLIP: [&str; 3] = [CUT, COPY, PASTE];
 /// The menu row under which a debug build lists every part, to open those no menu opens.
 pub const OPEN_PART: &str = "parts.";
 /// The rows of the fonts opened last, each with its place after it.
@@ -76,6 +79,12 @@ pub fn without_font(id: &str) -> bool {
 /// Whether the key of a row works while a window such as Font Info has the keys. Those that change the open letter don't.
 pub fn anywhere(id: &str) -> bool {
     ["file.", "window.", "glyphcraft.", "help."].iter().any(|start| id.starts_with(start)) || id == "font.font-info"
+}
+
+/// Whether the key of a row works in a window beside the font's: what works anywhere, Undo and Redo, and in a pulled-out
+/// panel the view of the window it belongs to.
+pub fn beside(id: &str, panel: bool) -> bool {
+    anywhere(id) || matches!(id, "edit.undo" | "edit.redo") || panel && id.starts_with("view.")
 }
 
 static ROWS: &[ShellRow] = &[
