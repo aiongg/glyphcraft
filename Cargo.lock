@@ -3461,8 +3461,10 @@ dependencies = [
  "glyphcraft-format",
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
+ "glyphcraft-net",
  "glyphcraft-tools",
  "glyphcraft-widgets",
+ "log",
  "serde_json",
 ]
 

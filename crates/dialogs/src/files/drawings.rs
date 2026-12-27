@@ -26,6 +26,10 @@ fn import(cx: &Cx<'_>) {
         let Some(font) = cx.font() else { return };
         let named = |file: &PathBuf| file.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| font.glyph(stem).is_some());
         let names: Vec<String> = files.iter().filter(|file| !named(file)).map(|file| shown(file)).collect();
+        if is_icon_set(font) {
+            bring_in(cx, json!({ "files": files, "as": "icons" }));
+            return;
+        }
         let params = json!({ "files": files, "layer": cx.master() });
         if names.is_empty() {
             bring_in(cx, params);
@@ -34,6 +38,13 @@ fn import(cx: &Cx<'_>) {
         cx.desk(move |_, stand| stand.question = Some(Question { command: OUTLINES, params, names }));
         cx.open(NO_GLYPH);
     });
+}
+
+/// Whether the font holds icons and no letters: each glyph but .notdef and space has a code of the private area, or there
+/// is no other yet.
+fn is_icon_set(font: &glyphcraft_kit::engine::model::Font) -> bool {
+    let mut others = font.glyphs.iter().filter(|glyph| glyph.name != ".notdef" && glyph.name != "space");
+    others.all(|glyph| !glyph.unicodes.is_empty() && glyph.unicodes.iter().all(|code| (0xE000..=0xF8FF).contains(code)))
 }
 
 /// One picture goes to the letter in hand; several go to the glyphs they are named after.
