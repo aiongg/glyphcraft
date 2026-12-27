@@ -166,11 +166,15 @@ impl Sidebar {
         if !item.children.is_empty() {
             chevron(ui, fold.center(), open, look.quiet);
         }
-        let count = match item.have {
-            Some((have, all)) => format!("{have}/{all}"),
-            None => item.count.to_string(),
-        };
-        name_and_count(ui, rect, left + 14.0, &item.label, &count);
+        match item.have {
+            Some((have, all)) if have >= all && all > 0 => {
+                let sign = Rect::from_min_max(pos2(rect.right() - size::ICON, rect.top()), rect.max);
+                icons::paint(ui.painter(), sign.center(), "check", size::ICON, look.quiet);
+                words(ui, Rect::from_min_max(pos2(left + 14.0, rect.top()), pos2(sign.left() - gap::XS, rect.bottom())), &item.label, look.text);
+            }
+            Some((have, all)) => name_and_count(ui, rect, left + 14.0, &item.label, &format!("{have}/{all}")),
+            None => name_and_count(ui, rect, left + 14.0, &item.label, &item.count.to_string()),
+        }
 
         if response.clicked() {
             let on_fold = !item.children.is_empty() && response.interact_pointer_pos().is_some_and(|at| fold.contains(at));
@@ -268,7 +272,7 @@ fn pick_alone(cx: &Cx<'_>, path: &str) {
 fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
     match item.kind.as_str() {
         "script" | "language" | "block" => {
-            if menu_row(ui, "Missing Glyphs…", true) {
+            if menu_row(ui, "Missing Glyphs…", item.have.is_some()) {
                 pick_alone(cx, &item.path);
                 cx.open("23.2.4");
             }
