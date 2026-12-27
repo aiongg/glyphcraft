@@ -236,7 +236,7 @@
 "12.2.1" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: no DesignCraft key set" }
 "12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "12.2.3" = { engine = "n/a", window = "none", old_window = "none", missing = "No translation comes with the app" }
-"12.2.4" = { engine = "partial", window = "none", old_window = "partial", missing = "Engine: no colors for fill and grid. Larger: Settings has no fields for the colors and sizes yet; the window follows them" }
+"12.2.4" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Waits for the engine: no colors for fill and grid" }
 "12.2.5" = { engine = "n/a", window = "none", old_window = "partial", missing = "No handbook in the app" }
 "12.2.6" = { engine = "n/a", window = "partial", old_window = "none", missing = "Only by the row, not by itself; no test versions; opens the download page. Not tried with a newer version, as there is none yet" }
 "12.2.7" = { engine = "n/a", window = "mostly", old_window = "none", missing = "Copy Report and Open Issue Page not tried" }
@@ -251,7 +251,7 @@
 "13.1.6" = { engine = "none", window = "none", old_window = "none", missing = "No set of Google Fonts rules; only general check sets" }
 "13.2.1" = { engine = "mostly", window = "none", old_window = "partial", missing = "Features and groups are not compared" }
 "13.2.2" = { engine = "mostly", window = "none", old_window = "partial", missing = "No comparison of drawings" }
-"13.3.1" = { engine = "mostly", window = "none", old_window = "partial", missing = "Missing characters are not named" }
+"13.3.1" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Choosing another sheet ends the app (repaired, waits for the next build)" }
 "13.3.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Never tried on a phone" }
 "13.3.3" = { engine = "partial", window = "partial", old_window = "partial", missing = "The page links to font files instead of holding the font" }
 "14.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "New fonts have no figures or punctuation" }
@@ -367,12 +367,12 @@
 "22.1.4" = { window = "complete" }
 "22.1.5" = { window = "complete" }
 "22.2.1" = { window = "mostly", missing = "Larger: no Color or icon-name choices" }
-"22.2.2" = { window = "mostly", missing = "Larger: the fields for colors, handle size, contrast, motion and text size" }
+"22.2.2" = { window = "mostly", missing = "Larger: no pages Sample Texts, AI Agents or Updates" }
 "22.2.3" = { window = "mostly", missing = "Larger: no Check Family Name Online" }
 "22.2.4" = { window = "none" }
 "22.2.5" = { window = "none" }
-"22.2.6" = { window = "none" }
-"22.2.7" = { window = "none" }
+"22.2.6" = { window = "partial", missing = "Choosing another sheet ends the app (repaired, waits for the next build)" }
+"22.2.7" = { window = "complete" }
 "22.2.8" = { window = "mostly", missing = "Tried only on Linux and once on a Mac" }
 "22.2.9" = { window = "mostly", missing = "Tried only with Layers, on Linux; where it stood is not remembered" }
 "22.2.10" = { window = "none" }
