@@ -699,10 +699,40 @@ pub fn hinted_instance_font(
     index: usize,
     options: &glyphcraft_interp::InterpOptions,
 ) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError> {
+    hinted_instance(font, index, options, glyphcraft_interp::instance::instance_font_with_notes)
+}
+
+/// [`hinted_instance_font`] where a glyph that cannot be interpolated has no shapes instead of failing the font; it keeps the
+/// width and the anchors of the nearest source. Gives the names of these glyphs too, in glyph order.
+pub fn hinted_instance_font_with_gaps(
+    font: &Font,
+    index: usize,
+    options: &glyphcraft_interp::InterpOptions,
+) -> Result<(Font, Vec<String>, Vec<String>), glyphcraft_interp::InterpError> {
+    let mut empty = Vec::new();
+    let (out, notes) = hinted_instance(font, index, options, |font, index, options| {
+        let (mut out, notes, stand_ins) = glyphcraft_interp::instance::instance_font_with_stand_ins(font, index, options)?;
+        for stand_in in stand_ins {
+            if let Some(mut glyph) = out.glyphs.get_mut(&stand_in.glyph) {
+                glyph.layers.iter_mut().for_each(|layer| layer.shapes.clear());
+            }
+            empty.push(stand_in.glyph);
+        }
+        Ok((out, notes))
+    })?;
+    Ok((out, notes, empty))
+}
+
+fn hinted_instance(
+    font: &Font,
+    index: usize,
+    options: &glyphcraft_interp::InterpOptions,
+    interpolate: impl FnOnce(&Font, usize, &glyphcraft_interp::InterpOptions) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError>,
+) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError> {
     let differing = tt_hints::tt_count_note(font, index, options);
     let staged = if differing.is_none() { tt_hints::with_tt_values(font) } else { None };
     let mut notes: Vec<String> = differing.into_iter().collect();
-    let (mut out, interpolated) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, options)?;
+    let (mut out, interpolated) = interpolate(staged.as_ref().unwrap_or(font), index, options)?;
     notes.extend(interpolated);
     tt_hints::finish_instance_source(font, index, &mut out, &mut notes);
     Ok((out, notes))
