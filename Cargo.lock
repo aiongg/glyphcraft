@@ -4242,6 +4242,7 @@ dependencies = [
  "egui",
  "glyphcraft-kit",
  "glyphcraft-widgets",
+ "kurbo",
 ]
 
 [[package]]
