@@ -7,7 +7,7 @@
 use glyphcraft_glyphdata::GlyphData;
 
 use crate::plist::Value;
-use crate::{Family, Font, Glyph, GlyphInfo, Layer, Master, ufo_kept};
+use crate::{Family, Font, Glyph, GlyphInfo, Layer};
 
 /// The key of a GLIF's lib with the drawn width of a mark whose advance is written as 0.
 pub const ORIGINAL_WIDTH: &str = "com.schriftgestaltung.Glyphs.originalWidth";
@@ -35,30 +35,51 @@ pub fn is_recorded(g: &Glyph, l: &Layer) -> bool {
     may_be_drawn(l) && has_key(l) && may_be_nonspacing(&g.info)
 }
 
+/// The key of a layer's [`crate::Extra`] (UFO family) that says its GLIF stated the width of a mark as the advance, in a
+/// font whose other marks have [`ORIGINAL_WIDTH`].
+const STATED: &str = "statedWidth";
+
 /// How the GLIF files of a font state the advance of non-spacing marks.
 #[derive(Debug)]
 pub struct MarkWidths {
-    from_ufo: bool,
-    /// A new file of a non-spacing mark states the advance 0.
-    zero_in_new: bool,
+    /// The advance of a non-spacing mark is 0 where its file did not state another.
+    zero: bool,
     /// Without the glyph data only the marks that state their classification are known.
     data: Option<GlyphData>,
 }
 
 impl MarkWidths {
-    /// New files follow the UFOs the font was read from: the advance is 0 where one of their marks has
+    /// The marks follow the UFOs the font was read from: the advance is 0 where one of them has
     /// [`ORIGINAL_WIDTH`]. A font not read from a UFO gets the advance 0 for every non-spacing mark, as
     /// glyphsLib writes it.
     pub fn of(font: &Font) -> Self {
         let from_ufo = font.masters.iter().any(|m| m.extra.get(Family::Ufo, "metainfo.plist").is_some());
-        let zero_in_new = !from_ufo || font.glyphs.iter().flat_map(|g| &g.layers).any(has_key);
-        Self { from_ufo, zero_in_new, data: zero_in_new.then(GlyphData::new).and_then(Result::ok) }
+        let zero = !from_ufo || font.glyphs.iter().flat_map(|g| &g.layers).any(has_key);
+        Self { zero, data: zero.then(GlyphData::new).and_then(Result::ok) }
     }
 
-    /// Whether the UFO of `master`, written from the font as it is now, states the advance 0 for `l`, a
-    /// layer of `g`.
-    pub fn is_zero(&self, master: &Master, g: &Glyph, l: &Layer) -> bool {
-        is_recorded(g, l) || self.zero_in_new && may_be_drawn(l) && self.is_nonspacing(g) && !(self.from_ufo && ufo_kept::had_file(master, &g.name))
+    /// Whether the UFO written from the font as it is now states the advance 0 for `l`, a layer of `g`.
+    pub fn is_zero(&self, g: &Glyph, l: &Layer) -> bool {
+        is_recorded(g, l) || self.zero && may_be_drawn(l) && l.extra.get(Family::Ufo, STATED).is_none() && self.is_nonspacing(g)
+    }
+
+    /// Notes in `font`, just read from UFOs, the marks that have an advance beside others written as 0. A layer without the
+    /// note is a new one, or was empty when it was read.
+    pub fn keep_stated(font: &mut Font) {
+        let marks = Self::of(font);
+        if !marks.zero {
+            return;
+        }
+        for i in 0..font.glyphs.len() {
+            let Some(g) = font.glyphs.as_arcs().get(i) else { continue };
+            if !g.layers.iter().any(|l| marks.is_zero(g, l) && !is_recorded(g, l)) {
+                continue;
+            }
+            let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+            for l in g.layers.iter_mut().filter(|l| may_be_drawn(l) && !has_key(l)) {
+                l.extra.insert(Family::Ufo, STATED, Value::Bool(true));
+            }
+        }
     }
 
     /// By the classification the glyph states, and by the built-in glyph data where it states none.

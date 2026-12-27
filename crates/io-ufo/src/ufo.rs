@@ -1337,6 +1337,7 @@ pub(crate) fn read_plain(files: &Files) -> Result<(Font, Vec<String>)> {
     let mut warnings = r.warnings;
     warnings.extend(crate::shapedata::read(&mut font));
     glyphkeys::read(&mut font, &master_id);
+    glyphcraft_model::mark_widths::MarkWidths::keep_stated(&mut font);
     warnings.extend(crate::shapedata::read_images(&mut font));
     libkeys::read(&mut font, false, &master_id);
     warnings.extend(crate::uvs::read(&mut font, &master_id));
@@ -2560,7 +2561,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
                 new: new_file,
                 format,
                 names: Some(&placed_in),
-                marks: Some((&marks, master)),
+                marks: Some(&marks),
             });
             let shown = crate::shapedata::shown_image(layer, format);
             let ids = !keys.anchor_ids.is_empty() || !keys.shape_ids.is_empty();

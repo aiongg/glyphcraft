@@ -374,6 +374,11 @@ fn a_mark_exports_the_same_before_a_ufo_is_saved_and_after_it_is_opened() {
     let opened = ufo::read(&ufo::write(&f).unwrap()).unwrap();
     assert_eq!(opened.glyph("acutecomb").unwrap().layers[0].width, 300.0, "the drawn width stays");
     assert_eq!((advance(&f), advance(&opened)), (Some(0), Some(0)));
+    // A mark that takes the place of one that was read is a new one.
+    let mut again = opened;
+    glyphcraft_model::rename_glyphs(&mut again, &[("acutecomb".into(), "other".into())]).unwrap();
+    again.add_glyph("acutecomb", vec![], 300.0).unwrap();
+    assert_eq!(advance(&again), Some(0));
     // The files of this one have no mark whose advance was written as 0: its advances are as drawn.
     let mut plain = ufo::read(&ufo::write(&plain).unwrap()).unwrap();
     plain.add_glyph("acutecomb", vec![0x301], 300.0).unwrap();
