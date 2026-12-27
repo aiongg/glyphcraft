@@ -11,12 +11,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::Session;
 use glyphcraft_model::{MAX_COORDINATE, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
 
 use super::fields::Field;
 use super::spec::{After, DialogSpec, Fields, Shaped, Third};
+use glyphcraft_engine_base::Session;
 
 /// Longest text the Add Glyphs box takes, in characters (the command takes at most 512 KB).
 const MAX_ADD_TEXT: usize = 512 * 1024;

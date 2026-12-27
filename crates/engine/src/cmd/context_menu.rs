@@ -21,14 +21,14 @@
 //!   undo step. A window command the engine does not run is marked `shell`.
 //! - The glyph section starts with the colour swatches and ends with the Copy Glyph Names submenu ([`glyph`]).
 
+mod glyph;
+mod hint;
+
 use std::collections::HashMap;
 
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{GuideRef, GuideScope, Hit, HitResult, Item, Scene, Selection, guide_drag, segment};
 use serde_json::{Map, Value, json};
-
-mod glyph;
-mod hint;
 
 use self::hint::{Extras, HINT, HOI, IMAGE, IMAGE_ITEMS, Instructor, PS_ITEMS, SET_STEM_REFERENCE, TT_INSTRUCTION, TT_INSTRUCTOR, TT_ITEMS};
 use super::context_menu_rules as rules;

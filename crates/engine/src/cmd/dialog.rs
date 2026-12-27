@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use super::*;
 use crate::EngineError;
 use crate::dialog::form::{self, Built, FieldErrors};
+use crate::dialog::session::ConfirmDialog as _;
 use crate::dialog::session::Opening;
 use crate::dialog::spec::DialogSpec;
 use crate::params::Params;

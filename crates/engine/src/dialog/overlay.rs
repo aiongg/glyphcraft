@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use super::common::parse_hex;
 use super::fields::{Custom, Field, MAX_PATH_TEXT};
 use super::spec::{DialogSpec, Fields, Made};
-use crate::Session;
+use glyphcraft_engine_base::Session;
 
 /// Largest scale of a source, as `font.overlayFonts` takes it.
 const MAX_SCALE: f64 = 100.0;
