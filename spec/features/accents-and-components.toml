@@ -383,6 +383,10 @@ details = [
   "Added in all masters, like a serif.",
   "Double-click to edit all ends. *Decompose* turns one into outline.",
 ]
+open = [
+  ["What does the place along the stem measure?", "font units from the two nodes, 0 at first: more moves the end out of the stem, less than 0 into it. The nodes stay; each side of the stem goes on to the end or stops sooner."],
+  ["What if the end is set further in than the stem is long?", "it isn’t drawn, and a sentence says why."],
+]
 
 [[group.f]]
 id = "5.3.4"

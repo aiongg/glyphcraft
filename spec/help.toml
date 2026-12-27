@@ -366,6 +366,7 @@
 "capComponent.setGlyph" = "Swaps the cap glyph used by the chosen caps and keeps their position and settings."
 "capComponent.setScale" = "Sets the horizontal and vertical scale of the chosen caps. A negative value mirrors a cap."
 "capComponent.setAlignment" = "Chooses how the chosen caps turn to follow the sides of the stroke."
+"capComponent.setPlace" = "Moves the chosen caps along the stem, out of it or into it. The nodes stay where they are drawn."
 "segmentComponent.add" = "Attaches a segment glyph to the chosen path segments, so that its shape takes their place and follows their line or curve."
 "segmentComponent.decompose" = "Turns segment components into ordinary path points and removes the components."
 "segmentComponent.setGlyph" = "Swaps the segment glyph used by the chosen segment components and keeps them on the same segments."

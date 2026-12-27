@@ -36,6 +36,10 @@
 //! ends of its path along x (its drawn width when they lie over each other, its advance width
 //! when that is 0 too).
 //!
+//! A cap can sit further out or in than the two nodes: before it is fitted they move by its place,
+//! in font units, each along its own side of the stem. Out goes straight on in the direction the
+//! side ends with; in follows the side, and is refused past the side's other end.
+//!
 //! ## How segment components and brushes are bent
 //! Both read their glyph in a frame whose x axis runs from the `start` anchor to the `end`
 //! anchor (a segment glyph without them uses its path's end nodes; a brush glyph uses (0, 0) and
@@ -86,6 +90,8 @@ pub const MAX_CAP_SCALE: f64 = 100.0;
 pub const MAX_ATTACH_WORK: usize = 50_000_000;
 /// The `options` bit that turns Fit on; the low bits hold the alignment.
 pub const CAP_FIT_BIT: i64 = 8;
+/// The key in a cap hint's `settings` of its place along the stem ([`CapHint::place`]).
+pub const CAP_PLACE_KEY: &str = "com.glyphcraft.capPlace";
 /// Shortest stem end, in font units, a cap can sit on: below it the stem's direction is lost.
 const MIN_STEM: f64 = 1e-6;
 
@@ -104,13 +110,16 @@ pub struct CapHint {
     pub alignment: CornerAlignment,
     /// Sized to the stroke's width (`capComponent.setFit`).
     pub fit: bool,
+    /// How far along the stem it sits from the two nodes, in font units: out of the stem, or into it
+    /// when negative (`capComponent.setPlace`).
+    pub place: f64,
 }
 
 impl CapHint {
     /// A cap of `name` on file-order node `node` of path `shape` and the node after it, unscaled,
     /// aligned left, Fit off.
     pub fn new(name: impl Into<String>, shape: usize, node: usize) -> Self {
-        Self { name: name.into(), shape, node, scale: Vec2::new(1.0, 1.0), alignment: CornerAlignment::Left, fit: false }
+        Self { name: name.into(), shape, node, scale: Vec2::new(1.0, 1.0), alignment: CornerAlignment::Left, fit: false, place: 0.0 }
     }
 
     /// The cap `name` as it is hung on a stroke end: as wide as the end and along it, so that both of its ends meet the stroke.
@@ -137,6 +146,7 @@ impl CapHint {
         if self.scale != Vec2::new(1.0, 1.0) {
             d.insert("scale", pair(vec![float(self.scale.x), float(self.scale.y)]));
         }
+        set_cap_place(&mut d, self.place);
         d.insert("type", Value::String(Str::new(CAP_HINT)));
         Hint::new(Family::Glyphs, Value::Dict(d))
     }
@@ -338,7 +348,63 @@ pub fn cap_hint(hint: &Hint) -> Result<Option<CapHint>, String> {
     check_scale(scale)?;
     let options = d.get("options").and_then(number).filter(|v| v.is_finite() && v.fract() == 0.0 && v.abs() <= 1024.0).unwrap_or(0.0) as i64;
     let alignment = CornerAlignment::from_option((options & (CAP_FIT_BIT - 1)) as f64);
-    Ok(Some(CapHint { name: name.to_string(), shape, node, scale, alignment, fit: options & CAP_FIT_BIT != 0 }))
+    Ok(Some(CapHint { name: name.to_string(), shape, node, scale, alignment, fit: options & CAP_FIT_BIT != 0, place: cap_place(d)? }))
+}
+
+/// The entry `key` of a hint's `settings`, the dictionary every format keeps as it is.
+fn setting<'a>(d: &'a Dict, key: &str) -> Option<&'a Value> {
+    d.get("settings")?.as_dict()?.get(key)
+}
+
+/// Writes the entry `key` of a hint's `settings`, or takes it out; `settings` goes with its last entry.
+fn put_setting(d: &mut Dict, key: &str, value: Option<Value>) {
+    if value.is_none() && setting(d, key).is_none() {
+        return;
+    }
+    let mut settings = d.get("settings").and_then(Value::as_dict).cloned().unwrap_or_default();
+    settings.retain(|k, _| k != key);
+    if let Some(value) = value {
+        settings.insert(key, value);
+    }
+    let at = d.entries.iter().position(|(k, _)| k.as_str() == "settings");
+    match at {
+        Some(i) if settings.is_empty() => {
+            d.remove_at(i);
+        }
+        Some(_) => d.insert("settings", Value::Dict(settings)),
+        None => {
+            let at = d.entries.iter().position(|(k, _)| k.as_str() > "settings").unwrap_or(d.entries.len());
+            d.insert_at(at, "settings", Value::Dict(settings));
+        }
+    }
+}
+
+/// The place along the stem that a cap's hint stores; 0 when it stores none.
+fn cap_place(d: &Dict) -> Result<f64, String> {
+    let Some(v) = setting(d, CAP_PLACE_KEY) else { return Ok(0.0) };
+    number(v).filter(|v| in_range(*v)).ok_or_else(|| "the hint's place along the stem is not a number or lies beyond the coordinate limit".into())
+}
+
+/// Writes a cap's place along the stem into its hint's dictionary; 0 is written without the key.
+pub fn set_cap_place(d: &mut Dict, place: f64) {
+    let whole = place.fract() == 0.0 && in_range(place);
+    let value = if whole { Some(Number::int(place as i64)) } else { Number::float(place) };
+    put_setting(d, CAP_PLACE_KEY, value.filter(|_| place != 0.0).map(Value::Number));
+}
+
+/// Maps the place along the stem that `hint` stores, if it is a cap that stores one: a length that
+/// goes with the size of the drawing.
+pub fn map_cap_place<E>(hint: &mut Hint, map: impl FnOnce(f64) -> Result<f64, E>) -> Result<(), E> {
+    if !is_cap(hint) {
+        return Ok(());
+    }
+    let Value::Dict(d) = &mut hint.value else { return Ok(()) };
+    if let Ok(place) = cap_place(d)
+        && place != 0.0
+    {
+        set_cap_place(d, map(place)?);
+    }
+    Ok(())
 }
 
 /// Refuses a scale that is not a number or lies beyond ±[`MAX_CAP_SCALE`].
@@ -1077,9 +1143,80 @@ fn own_width(path: &Path, advance: f64) -> f64 {
     ends.or_else(|| path.to_bez().ok().map(|b| b.bounding_box().width()).filter(usable)).unwrap_or(advance)
 }
 
-/// The transform that places the cap on the host nodes `p1`, `p2`; `before` and `after` are the
-/// nearest points of the sides before `p1` and after `p2`.
-fn cap_transform(cap: &CapGlyph, hint: &CapHint, p1: Point, p2: Point, before: Option<Point>, after: Option<Point>) -> Result<Affine, String> {
+/// The two ends of a stem end, and from each the direction of its side into the stem.
+struct StemEnd {
+    p1: Point,
+    p2: Point,
+    before: Option<Vec2>,
+    after: Option<Vec2>,
+}
+
+impl StemEnd {
+    /// The end between the nodes `a` and `b` of `path`, moved along the stem by `place`.
+    fn new(path: &Path, (a, p1): (usize, Point), (b, p2): (usize, Point), place: f64) -> Result<Self, String> {
+        if place == 0.0 {
+            let before = neighbour(&path.nodes, path.closed, a, false, p1).map(|p| p - p1);
+            let after = neighbour(&path.nodes, path.closed, b, true, p2).map(|p| p - p2);
+            return Ok(Self { p1, p2, before, after });
+        }
+        let moved = |node: usize, forward: bool| side(path, node, forward).map(|s| slide(&s, place)).transpose();
+        let (before, after) = (moved(a, false)?, moved(b, true)?);
+        // The other end of an open path has no side: it goes along with the end that has one.
+        let along = |from: Point, own: Option<(Point, Vec2)>, other: Option<(Point, Vec2)>, at: Point| {
+            own.map(|(p, _)| p).or_else(|| other.map(|(p, _)| from + (p - at)))
+        };
+        // A lone segment has no stem: out is on the right of it, as at the end of a stem that runs counter-clockwise.
+        let v = p2 - p1;
+        let out = if v.hypot() > MIN_STEM { Vec2::new(v.y, -v.x) * (place / v.hypot()) } else { Vec2::ZERO };
+        Ok(Self {
+            p1: along(p1, before, after, p2).unwrap_or(p1 + out),
+            p2: along(p2, after, before, p1).unwrap_or(p2 + out),
+            before: before.map(|(_, into)| into),
+            after: after.map(|(_, into)| into),
+        })
+    }
+}
+
+/// The segment of `path` beside the on-curve node `node`, after (`forward`) or before it, measured from that node;
+/// `None` when there is none or it has no length.
+fn side(path: &Path, node: usize, forward: bool) -> Option<HostCurve> {
+    let len = path.nodes.len();
+    let mut points = vec![path.nodes.get(node)?.point()];
+    let mut i = node;
+    for _ in 1..len {
+        i = match (forward, path.closed) {
+            (true, true) => (i + 1) % len,
+            (true, false) => i + 1,
+            (false, true) => (i + len - 1) % len,
+            (false, false) => i.checked_sub(1)?,
+        };
+        let next = path.nodes.get(i)?;
+        points.push(next.point());
+        if next.on_curve() {
+            // The node that ends the segment says what kind it is.
+            let end = path.nodes.get(if forward { i } else { node })?;
+            return HostCurve::new(&points, end.kind == NodeKind::Curve).ok();
+        }
+    }
+    None
+}
+
+/// The point `place` out of the stem from the start of its side `side`, or into it along the side when negative, and the
+/// direction into the stem there.
+fn slide(side: &HostCurve, place: f64) -> Result<(Point, Vec2), String> {
+    if place > 0.0 {
+        let (end, into) = side.at(0.0);
+        return Ok((end - into * place, into));
+    }
+    if -place >= side.length {
+        return Err(format!("its place, {} units into the stem, lies past the end of a side that is {:.0} units long", -place, side.length));
+    }
+    Ok(side.at(-place / side.length))
+}
+
+/// The transform that places the cap on the stem end `end`.
+fn cap_transform(cap: &CapGlyph, hint: &CapHint, end: &StemEnd) -> Result<Affine, String> {
+    let &StemEnd { p1, p2, before, after } = end;
     let stem = p2 - p1;
     let distance = stem.hypot();
     if !distance.is_finite() || distance <= MIN_STEM {
@@ -1106,8 +1243,8 @@ fn cap_transform(cap: &CapGlyph, hint: &CapHint, p1: Point, p2: Point, before: O
     };
     let turn = match hint.alignment {
         CornerAlignment::Both => along,
-        CornerAlignment::Left => before.map_or(along, |b| onto(b - p1)),
-        CornerAlignment::Right => after.map_or(along, |a| onto(a - p2)),
+        CornerAlignment::Left => before.map_or(along, onto),
+        CornerAlignment::Right => after.map_or(along, onto),
         CornerAlignment::Unaligned | CornerAlignment::Unused => 0.0,
     };
     Ok(Affine::translate(p1.to_vec2())
@@ -1229,9 +1366,7 @@ fn fit_cap_into(
         return Err("a cap sits on two on-curve nodes".into());
     }
     let (p1, p2) = (n1.point(), n2.point());
-    let before = neighbour(&path.nodes, path.closed, a, false, p1);
-    let after = neighbour(&path.nodes, path.closed, b, true, p2);
-    let affine = cap_transform(cap, hint, p1, p2, before, after)?;
+    let affine = cap_transform(cap, hint, &StemEnd::new(path, (a, p1), (b, p2), hint.place)?)?;
     let placed: Vec<Node> = cap.path.nodes.iter().map(|n| place(affine, n)).collect();
     let (Some(start), Some(end)) = (placed.first().cloned(), placed.last().cloned()) else { return Err("the cap glyph's path is empty".into()) };
     let middle = placed.get(1..placed.len() - 1).unwrap_or_default();

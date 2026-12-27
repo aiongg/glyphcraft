@@ -124,6 +124,47 @@ fn scale_applies_in_the_cap_frame_and_fit_replaces_the_horizontal_scale() {
     assert_eq!(&scaled(0.5, 2.0, true)[..4], [(100.0, 40.0), (68.0, -60.0), (180.0, -60.0), (180.0, 40.0)]);
 }
 
+/// The place moves each node of the stem end along its own side; Fit then takes the width there.
+#[test]
+fn a_cap_sits_out_of_the_stem_or_into_it_by_its_place() {
+    let f = cap_font();
+    let top = |glyph: &str, place: f64| fitted(&f, glyph, "m01", &CapHint { place, ..cap("_cap.flag", TOP, true) });
+    assert_eq!(top("l", 50.0), [(100.0, 0.0), (180.0, 0.0), (180.0, 730.0), (212.0, 780.0), (100.0, 780.0), (100.0, 730.0)]);
+    assert_eq!(top("l", -50.0), [(100.0, 0.0), (180.0, 0.0), (180.0, 630.0), (212.0, 680.0), (100.0, 680.0), (100.0, 630.0)]);
+    let bottom = fitted(&f, "l", "m01", &CapHint { place: 50.0, ..cap("_cap.flag", BOTTOM, true) });
+    assert_eq!(bottom, [(100.0, -30.0), (68.0, -80.0), (180.0, -80.0), (180.0, -30.0), (180.0, 700.0), (100.0, 700.0)]);
+    // Below 700 units of side there is nothing to sit on.
+    assert!(fit_error(&f, "l", &CapHint { place: -700.0, ..cap("_cap.flag", TOP, true) }).contains("past the end of a side"));
+    // The sides of `slash` lean apart, so the end is wider further out.
+    let round = |place: f64| fitted(&f, "slash", "m01", &CapHint { place, ..cap("_cap.round", TOP, true) });
+    let (plain, out) = (round(0.0), round(100.0));
+    assert_eq!(plain.len(), out.len(), "the place changes no node count");
+    let width = |nodes: &[(f64, f64)]| (nodes[2].0 - nodes[nodes.len() - 1].0).hypot(nodes[2].1 - nodes[nodes.len() - 1].1);
+    assert!((width(&plain) - 100.0).abs() < 1.5 && width(&out) > width(&plain) + 1.0, "{plain:?} {out:?}");
+}
+
+/// A side that is a curve is followed inward, and goes on straight outward.
+#[test]
+fn a_cap_follows_a_curved_side() {
+    let mut f = cap_font();
+    let n = |x, y, k| Node::new(x, y, k);
+    use NodeKind::{Curve as C, Line as L, OffCurve as O};
+    // The right side runs up from (180, 0) and leaves its end at (280, 400) level, to the right.
+    let bent =
+        Path::new(true, vec![n(100.0, 0.0, L), n(180.0, 0.0, L), n(180.0, 200.0, O), n(200.0, 400.0, O), n(280.0, 400.0, C), n(280.0, 480.0, L)]);
+    put(&mut f, glyph("bow", &[("m01", 300.0, vec![Shape::Path(bent)], vec![])]));
+    // File-order node 3 is model node 4, the end of the curve.
+    let ends = |place: f64| {
+        let layer = f.glyph("bow").unwrap().layer("m01").unwrap();
+        let Shape::Path(path) = &layer.shapes[0] else { panic!() };
+        let end = StemEnd::new(path, (4, path.nodes[4].point()), (5, path.nodes[5].point()), place).unwrap();
+        (end.p1, end.p2)
+    };
+    assert_eq!(ends(20.0).0, Point::new(300.0, 400.0));
+    let (inner, _) = ends(-20.0);
+    assert!((inner - Point::new(280.0, 400.0)).hypot() <= 20.0 && inner.x < 262.0 && inner.y < 400.0, "{inner:?}");
+}
+
 #[test]
 fn the_four_alignments_on_a_slanted_stem() {
     let f = cap_font();
@@ -222,6 +263,11 @@ fn the_hint_stores_alignment_and_fit_in_options() {
     assert_eq!(keys, ["name", "options", "origin", "scale", "type"]);
     assert_eq!(d.get("options").and_then(number), Some(9.0));
     assert_eq!(cap_hint(&hint).unwrap(), Some(c));
+    let mut placed = CapHint { place: -12.5, ..CapHint::new("_cap.flag", 0, 1) }.to_hint();
+    assert_eq!(cap_hint(&placed).unwrap().unwrap().place, -12.5);
+    let Value::Dict(d) = &mut placed.value else { panic!() };
+    set_cap_place(d, 0.0);
+    assert!(d.get("settings").is_none(), "a place of 0 leaves no key");
     let plain = CapHint::new("_cap.flag", 0, 1).to_hint();
     assert!(plain.value.as_dict().unwrap().get("options").is_none(), "left without Fit is written without options");
 }
