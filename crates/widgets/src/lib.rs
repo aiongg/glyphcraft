@@ -7,6 +7,7 @@
 //! | [`form`] | rows with a name at the left, sections with a **+** in their heading, a sentence under a field, the list of a dialog |
 //! | [`fields`] | fields for words and numbers that can show a value from elsewhere in gray, or several values |
 //! | [`glyph_cell`] | the cell of one glyph: its drawing, its name and its signs |
+//! | [`name_field`] | the field in which one names a glyph, with the list of what fits, and putting glyphs into the line |
 //! | [`finder`] | the search behind a **+**: names at the left, what the chosen one does at the right |
 //! | [`grip`] | rows of a form that are dragged to another place |
 //! | [`keyed`] | the field for a side or a width: a number, or a link such as `=n` |
@@ -44,6 +45,7 @@ pub mod glyph_cell;
 pub mod grip;
 pub mod keyed;
 pub mod language_list;
+pub mod name_field;
 pub mod nine;
 pub mod page_tabs;
 pub mod rules;
@@ -55,3 +57,4 @@ pub use beside::Beside;
 pub use changed_glyphs::{ChangedGlyphs, changed_sign};
 pub use glyph_cell::{GlyphCell, Signs};
 pub use keyed::{Entered, Keyed};
+pub use name_field::{NameButton, NameField, Named};

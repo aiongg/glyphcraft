@@ -228,13 +228,19 @@ fn opt_rules(p: &Params) -> Result<Option<RuleTree>> {
     }
 }
 
-fn opt_search(p: &Params) -> Result<Option<Matcher>> {
+fn opt_search(s: &mut Session, p: &Params) -> Result<Option<Matcher>> {
     let search = match p.get("search") {
         None => return Ok(None),
         Some(Value::String(query)) => Search { query: query.clone(), ..Search::default() },
         Some(v) => serde_json::from_value::<Search>(v.clone()).map_err(|e| p.bad(format!("`search`: {e}")))?,
     };
-    Matcher::new(&search).map(Some).map_err(|e| bad(p, "search", e))
+    let matcher = Matcher::new(&search).map_err(|e| bad(p, "search", e))?;
+    // Several words can describe a glyph, or name several.
+    if search.regex || search.match_case || !search.fields.is_empty() || search.query.split_whitespace().nth(1).is_none() {
+        return Ok(Some(matcher));
+    }
+    let data = s.glyph_data()?;
+    Ok(Some(matcher.or(super::glyph_find::in_font(s.font()?, &data, &search.query))))
 }
 
 fn filter_name(p: &Params) -> Result<String> {
@@ -337,7 +343,7 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         Some(tree) => Some(tree.compile().map_err(|e| bad(&p, "rules", e))?),
         None => None,
     };
-    let search = opt_search(&p)?;
+    let search = opt_search(s, &p)?;
     let master = p.opt_str("master")?;
     let with_sidebar = p.bool_or("sidebar", false)?;
     let wants_filters = with_sidebar || entries.iter().any(|e| e.first().is_some_and(|s| is_filter_section(s)));

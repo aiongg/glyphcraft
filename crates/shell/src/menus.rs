@@ -258,7 +258,8 @@ pub fn as_list(app: &App) -> String {
                     Some(state) if state.enabled => "on",
                     Some(_) => "gray",
                 };
-                text.push_str(&format!("{state}\t{}\t{}\n", row.id, row.note.unwrap_or_default()));
+                let why = Some(row).filter(|_| state == "gray").and_then(|row| reason(app, row)).unwrap_or_default();
+                text.push_str(&format!("{state}\t{}\t{why}\t{}\n", row.id, row.note.unwrap_or_default()));
             }
         }
         let mut text = String::new();
