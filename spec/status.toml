@@ -41,8 +41,8 @@
 "1.2.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.2.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: an empty Tension field for unequal handles is built, not tried" }
-"1.2.7" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: the message about other masters not tried" }
+"1.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
+"1.2.7" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: the message about masters that no longer match is built, not tried" }
 "1.2.8" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: the dialog shows an error instead of the preview" }
 "1.2.9" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.10" = { engine = "n/a", window = "none", old_window = "complete" }
@@ -52,7 +52,7 @@
 "1.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.5" = { engine = "complete", window = "complete", old_window = "partial" }
-"1.3.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the message about a master drawn differently not tried" }
+"1.3.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the message about a master drawn differently is built, not tried" }
 "1.3.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "1.3.9" = { engine = "none", window = "partial", old_window = "none", missing = "One Undo for the whole font; in one letter it undoes another" }
@@ -60,7 +60,7 @@
 "1.4.2" = { engine = "partial", window = "partial", old_window = "partial", missing = "Waits for the engine: the angle of a width point, how quickly the width changes before and after it, and one point changing a whole closed path. Points between nodes work in the engine, not tried, and are not in the window. Window: widths at nodes are built, not tried" }
 "1.4.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.4.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.5.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the mark for a missing file not tried" }
+"1.5.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.5.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.5.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several files dragged onto the page go to their letters; several chosen in the file window not tried" }
 "2.1.1" = { engine = "complete", window = "complete", old_window = "partial" }
@@ -108,7 +108,7 @@
 "5.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "5.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.1.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: anchors show with their names, new ones are added and named; pale accents built, not tried; dragging not tried" }
-"5.1.4" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: aligned parts are green, free ones gray; freeing one was not tried" }
+"5.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the note at an aligned accent, with its button, is built, not tried" }
 "5.1.5" = { engine = "complete", window = "partial", old_window = "partial" }
 "5.1.6" = { engine = "mostly", window = "none", old_window = "partial", missing = "In a font saved as UFO accents keep their width in the export" }
 "5.1.7" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -124,8 +124,8 @@
 "5.2.10" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Larger: only the window can do it, a script has no command for it. The change goes back through Undo, not to when the glyph was opened" }
 "5.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Waits for the engine: a serif that stops fitting when the stem is changed, or is pasted onto a low stem, spoils the outline. Window: a drawn serif becomes one with Create Component from Selection, the rest not tried. A pasted serif is not turned" }
 "5.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Pasting a serif reaches only the open master" }
-"5.3.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: size, flip and Fit are set in Properties, typing the size was not tried; no place along the stem" }
-"5.3.4" = { engine = "complete", window = "none", old_window = "partial" }
+"5.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: typing the size and the place along the stem not tried" }
+"5.3.4" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: several copies along the line not tried" }
 "5.3.5" = { engine = "complete", window = "none", old_window = "mostly" }
 "5.4.1" = { engine = "complete", window = "none", old_window = "partial" }
 "5.5.1" = { engine = "none", window = "none", old_window = "none", missing = "Larger: there is no data about the parts of characters, so each component must be placed by hand" }
@@ -191,7 +191,7 @@
 "9.2.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Smooth Between Masters not tried" }
 "9.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.2.6" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"9.2.7" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: Copy to This Master with width and anchors not tried" }
+"9.2.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with several letters selected not tried" }
 "9.2.8" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Waits for the engine: the Slanter doesn't correct diagonals" }
 "9.2.9" = { engine = "complete", window = "none", old_window = "none" }
 "10.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
