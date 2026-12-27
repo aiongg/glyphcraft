@@ -9,7 +9,9 @@ use std::sync::Arc;
 use base64::Engine as _;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::openstep::parse_value;
-use glyphcraft_engine::model::{AlignmentZone, Axis, AxisRule, Layer, Node, NodeKind, Param, Path, Shape, SourceFormat};
+use glyphcraft_engine::model::{
+    Alignment, AlignmentZone, Axis, AxisRule, Component, Layer, Node, NodeKind, Param, Path, Shape, SourceFormat, Transform,
+};
 use serde_json::{Value, json};
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cs::CommandSink;
@@ -60,10 +62,15 @@ impl CommandSink for Stems {
 
 /// The vertical stems of `l` in a CFF export of the session's font.
 fn exported_vstems(s: &mut Session, autohint: bool) -> Vec<(i32, i32)> {
+    vstems_of(s, 'l', autohint)
+}
+
+/// The vertical stems of the glyph of `character` in a CFF export of the session's font.
+fn vstems_of(s: &mut Session, character: char, autohint: bool) -> Vec<(i32, i32)> {
     let r = run(s, "file.exportStatic", json!({"outlines": "cff", "autohint": autohint, "timestamp": 0}));
     let bytes = base64::engine::general_purpose::STANDARD.decode(r["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap()).unwrap();
     let font = FontRef::new(&bytes).unwrap();
-    let gid = font.charmap().map('l').unwrap();
+    let gid = font.charmap().map(character).unwrap();
     let table = font.table_data(Tag::new(b"CFF ")).unwrap();
     let cff = CffFontRef::new_cff(table.as_bytes(), 0, None).unwrap();
     let subfont = cff.subfont(0, &[]).unwrap();
@@ -77,6 +84,30 @@ fn export_static_autohints_cff_glyphs_without_manual_hints() {
     let mut s = session();
     assert_eq!(exported_vstems(&mut s, true), vec![(100, 180)]);
     assert!(exported_vstems(&mut s, false).is_empty());
+}
+
+/// An accented letter looks like its base: it takes the hand hints of its components where they stand, with or without
+/// autohinting, unless it has its own. A mirrored component gives none.
+#[test]
+fn a_composite_takes_the_hand_hints_of_its_components() {
+    let mut s = session();
+    run(&mut s, "hint.ps.addVerticalHint", json!({"glyph": "l", "origin": 110, "size": 50}));
+    s.edit("composites", |font| {
+        for (name, scale) in [("m", 1.0), ("w", -1.0)] {
+            let mut part = Component::new("l", 40.0, 0.0);
+            part.transform = Transform::Decomposed { pos: (40.0, 0.0), scale: (scale, 1.0), angle: 0.0, slant: (0.0, 0.0) };
+            part.info.alignment = Alignment::Disabled;
+            font.glyph_mut(name)?.layer_mut("m01").unwrap().shapes = vec![Shape::Component(part)];
+        }
+        Ok(())
+    })
+    .unwrap();
+    for autohint in [false, true] {
+        assert_eq!(vstems_of(&mut s, 'm', autohint), vec![(150, 50)], "autohint {autohint}");
+    }
+    assert!(vstems_of(&mut s, 'w', false).is_empty());
+    run(&mut s, "hint.ps.addVerticalHint", json!({"glyph": "m", "origin": 140, "size": 80}));
+    assert_eq!(vstems_of(&mut s, 'm', false), vec![(140, 80)]);
 }
 
 #[test]
