@@ -44,7 +44,6 @@ static ROWS: &[Commanded] = &[
     or("path.align-selection", "path.alignSelection", "path.alignSelectionInAllMasters"),
     on("path.transform-again", "transform.again"),
     on("path.move-along-slant", "path.toggleMoveAlongSlant"),
-    or("path.clear-layer", "path.clearLayer", "path.clearLayerForAllMasters"),
     on("path.convert-to-cubic", "path.convertToCubic"),
     on("path.convert-to-quadratic", "path.convertToQuadratic"),
     or("path.selection-to-background", "path.selectionToBackground", "path.addSelectionToBackground"),
