@@ -142,6 +142,7 @@ mod licences;
 pub use glyphcraft_engine_features::cmd::ligature;
 mod loss_report;
 pub use glyphcraft_engine_audit::cmd::match_masters;
+use glyphcraft_engine_features::cmd::language_forms;
 use glyphcraft_engine_features::cmd::mark_places;
 use glyphcraft_engine_features::cmd::name_endings;
 use glyphcraft_engine_layers::cmd::measure;
@@ -502,6 +503,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_rules_edit::specs,
     features_dots::specs,
     name_endings::specs,
+    language_forms::specs,
     capital_marks::specs,
     axes::specs,
     shape_order_view::specs,
