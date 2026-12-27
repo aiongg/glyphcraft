@@ -15,11 +15,11 @@ use glyphcraft_model::alternates::switches_at;
 use glyphcraft_model::{Font, Glyph, GlyphTable};
 use glyphcraft_textlayout::shaping::{FeatureSetting, Tag};
 use glyphcraft_textlayout::strings::{self, AnchorAt, Held, Look, MAX_STRING_ITEMS, Reach, Shown, StringGlyph, StringLine};
-use glyphcraft_textlayout::{Charmap, PreviewShaper, opentype_language, tag};
+use glyphcraft_textlayout::{Charmap, PreviewShaper, opentype_language};
 use serde_json::{Map, Value, json};
 
 use super::preview_line::{Place, place};
-use super::text_preview::features_of;
+use super::text_preview::{Spoken, features_of};
 use super::*;
 use crate::EngineError;
 use crate::finished::is_left_out_at;
@@ -308,8 +308,8 @@ fn gids_of(lines: &[StringLine], shaper: &PreviewShaper) -> Vec<u16> {
 }
 
 /// The glyphs a text of many lines shows, each line read by itself.
-pub(super) fn glyphs_of_text(font: &Font, shaper: &PreviewShaper, text: &str, rtl: Option<bool>, features: &[FeatureSetting]) -> Vec<u16> {
-    let look = Look { shaper, language: None, features, advance: &|_| None, units_per_em: 1.0 };
+pub(super) fn glyphs_of_text(font: &Font, shaper: &PreviewShaper, text: &str, rtl: Option<bool>, features: &[FeatureSetting], language: Option<&str>) -> Vec<u16> {
+    let look = Look { shaper, language, features, advance: &|_| None, units_per_em: 1.0 };
     let mut gids = BTreeSet::new();
     for line in text.split(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
         let reach = reaches(font, shaper, &LineText::Text(line.to_string()));
@@ -452,10 +452,8 @@ pub(super) fn query(s: &mut Session, p: &Params) -> Result<Value> {
             _ => Err(bad()),
         })
         .collect::<Result<Vec<_>>>()?;
-    let tag_of = |key: &str| -> Result<Option<Tag>> {
-        let Some(text) = p.opt_str(key)? else { return Ok(None) };
-        tag(text).map(Some).ok_or_else(|| p.bad(format!("`{key}`: a tag is one to four printable ASCII characters")))
-    };
+    let spoken = Spoken::of(p)?;
+    let locale = spoken.locale.is_some().then(|| spoken.shaped()).flatten();
     let rtl = match p.opt_str("direction")? {
         None | Some("default") => None,
         Some("ltr") => Some(false),
@@ -466,9 +464,9 @@ pub(super) fn query(s: &mut Session, p: &Params) -> Result<Value> {
     let ask = LinesAsk {
         lines,
         place: place(p, &font)?,
-        script: tag_of("script")?,
-        language: tag_of("language")?,
-        locale: None,
+        script: spoken.script,
+        language: spoken.language,
+        locale,
         features: features_of(p)?,
         rtl,
         forms: false,
