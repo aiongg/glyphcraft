@@ -142,6 +142,11 @@ impl Shapes {
                 return Some(parse(written));
             }
             let index = color["palette"].as_u64()?;
+            // What the font gives for the place, its share of opacity counted. During a drag it can name a color that the
+            // held palette hasn't got.
+            if let Some(resolved) = color["resolved"].as_str() {
+                return Some(parse(resolved));
+            }
             let [r, g, b, a] = if index == TEXT { text } else { *palette.colors.get(usize::try_from(index).ok()?)? };
             let alpha = color["alpha"].as_f64().unwrap_or(1.0).clamp(0.0, 1.0);
             Some([r, g, b, (f64::from(a) * alpha).round() as u8])
