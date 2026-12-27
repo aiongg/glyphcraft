@@ -16,8 +16,8 @@ use glyphcraft_kit::{Desk, Value, json};
 
 use crate::app::App;
 use crate::closing::Then;
-use crate::surfaces;
 use crate::window::{self, Window};
+use crate::{apart, surfaces};
 
 /// The windows and which of them stands where.
 #[derive(Default)]
@@ -67,7 +67,7 @@ impl App {
         self.session.documents().iter().find(|doc| doc.id == font)
     }
 
-    fn all(&self) -> impl Iterator<Item = &Window> {
+    pub(crate) fn all(&self) -> impl Iterator<Item = &Window> {
         std::iter::once(&self.window).chain(&self.beside).filter(|window| self.windows.order.contains(&window.id))
     }
 
@@ -364,9 +364,7 @@ impl App {
         if pressed {
             self.window.part_in_front = None;
         }
-        if let Some(words) = self.window.pasted.take() {
-            ui.input_mut(|input| input.events.push(egui::Event::Paste(words.to_string())));
-        }
+        apart::hand_over(ui, &mut self.window.clips);
         window::show(ui, self);
         pressed
     }

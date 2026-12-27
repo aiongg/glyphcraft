@@ -4,11 +4,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use glyphcraft_kit::controls::icon_button;
-use glyphcraft_kit::engine::model::{Layer, Shape};
+use glyphcraft_kit::controls::{choice, icon_button, pick};
+use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
+use glyphcraft_kit::engine::model::{Guide, Layer, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
-use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json, plain};
-use glyphcraft_tools::Selection as Chosen;
+use glyphcraft_kit::{Cx, NoteKind, Part, Tool, Ui, Value, json, plain};
+use glyphcraft_tools::{Selection as Chosen, annotate};
 use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::nine::{NINE, nine_points};
 use glyphcraft_widgets::{Answer, Asked};
@@ -35,9 +36,21 @@ enum Field {
     Intersect,
     /// The name of a component's glyph or of an anchor.
     Name,
+    GuideName,
+    /// Which side a guide follows when the width changes.
+    Stays,
+    LockAngle,
+    Distances,
+    /// What a click with the Note tool adds.
+    Note(NoteKind),
+    /// The width of a text, or of a circle.
+    NoteWidth,
     Nothing,
 }
-use Field::{Across, Angle, FlipH, FlipV, H, Intersect, Lock, Name, Nine, Nothing, Slant, Subtract, Upright, W, X, Y};
+use Field::{
+    Across, Angle, Distances, FlipH, FlipV, GuideName, H, Intersect, Lock, LockAngle, Name, Nine, Note, NoteWidth, Nothing, Slant, Stays, Subtract,
+    Upright, W, X, Y,
+};
 
 const PLACE: &Group<Field> = &[Column::tall(NINE, Nine), Column::two(79.0, X, Y), Column::two(79.0, W, H), Column::tall(24.0, Lock)];
 const TURN: &Group<Field> = &[Column::two(75.0, Angle, Slant)];
@@ -45,6 +58,16 @@ const FLIP: &Group<Field> = &[Column::two(24.0, FlipH, FlipV)];
 const ALIGN: &Group<Field> = &[Column::two(82.0, Across, Upright)];
 const SHAPES: [&Group<Field>; 5] = [PLACE, TURN, FLIP, ALIGN, &[Column::two(24.0, Subtract, Intersect)]];
 const NAMED: [&Group<Field>; 5] = [PLACE, TURN, FLIP, ALIGN, &[Column::two(140.0, Name, Nothing)]];
+
+const GUIDE: [&Group<Field>; 4] = [PLACE, TURN, FLIP, &[Column::two(140.0, GuideName, Stays), Column::two(118.0, LockAngle, Distances)]];
+const NOTE: [&Group<Field>; 2] = [
+    &[
+        Column::two(78.0, Note(NoteKind::Text), Note(NoteKind::Arrow)),
+        Column::two(78.0, Note(NoteKind::Circle), Nothing),
+        Column::two(78.0, Note(NoteKind::Plus), Note(NoteKind::Minus)),
+    ],
+    &[Column::two(79.0, X, Y), Column::two(79.0, NoteWidth, Nothing)],
+];
 
 /// Between two buttons of a row.
 const NEAR: f32 = 5.0;
@@ -108,6 +131,8 @@ enum Kind {
     /// Nothing but components.
     Components(Value),
     Anchor(String),
+    /// One guide, as the commands name it.
+    Guide(Value),
 }
 
 impl Kind {
@@ -120,6 +145,9 @@ impl Kind {
         };
         if things > 0 && shapes.len() == things && shapes.iter().all(|at| component(at).is_some()) {
             return Kind::Components(Value::from(shapes));
+        }
+        if let ([guide], 1) = (list(target, "guides"), things) {
+            return Kind::Guide(guide.clone());
         }
         match list(target, "anchors") {
             [Value::String(name)] if things == 1 => Kind::Anchor(name.clone()),
@@ -163,9 +191,14 @@ impl Part for Selection {
             open: glyph.is_some_and(|glyph| !glyph.info.locked),
             all: ui.input(|input| input.modifiers.alt),
         };
-        let groups = if matches!(shown.kind, Kind::Shapes) { SHAPES } else { NAMED };
+        let groups: &[&Group<Field>] = match shown.kind {
+            _ if cx.tool() == Tool::Note => &NOTE,
+            Kind::Shapes => &SHAPES,
+            Kind::Guide(_) => &GUIDE,
+            _ => &NAMED,
+        };
         let lock = &mut self.lock;
-        grid::show(ui, &groups, Fit::default(), &mut self.more, |ui, field| shown.field(ui, field, lock));
+        grid::show(ui, groups, Fit::default(), &mut self.more, |ui, field| shown.field(ui, field, lock));
 
         // Read after what was asked above, so a point chosen now is seen in the next frame.
         let (seen, ctx) = (Rc::clone(&self.settings), ui.ctx().clone());
@@ -239,11 +272,24 @@ impl Shown<'_> {
             Subtract => self.combine(ui, "pf-subtract", "Subtract", "transform.booleanSubtract"),
             Intersect => self.combine(ui, "pf-intersect", "Intersect", "transform.booleanIntersect"),
             Name => self.name(ui),
+            GuideName => self.guide_name(ui),
+            Stays => self.stays(ui),
+            LockAngle => self.guide_choice(ui, "lock", "Lock Angle", "angleLocked", |guide| guide.angle_locked),
+            Distances => self.guide_choice(ui, "tool-measure", "Show Distances", "measurement", |guide| guide.show_measurement),
+            Note(kind) => self.note_kind(ui, kind),
+            NoteWidth => self.note_width(ui),
             Nothing => {}
         }
     }
 
     fn place(&self, ui: &mut Ui, name: &str, key: &str) {
+        if let Some((guide, x)) = self.guide() {
+            let now = if key == "x" { x } else { guide.y };
+            if let Some(new) = self.number(ui, Num::new(name, now).sign(name), "", !guide.locked) {
+                self.set_guide(key, Value::from(new));
+            }
+            return;
+        }
         let now = self.read(key);
         if let Some(new) = self.number(ui, Num::maybe(name, now).sign(name), "", self.open && now.is_some()) {
             self.change("selection.setPosition", json!({ key: new }));
@@ -286,6 +332,13 @@ impl Shown<'_> {
             }
             return;
         }
+        if let Some((guide, _)) = self.guide() {
+            let now = (key == "rotation").then_some(guide.angle);
+            if let Some(new) = self.number(ui, Num::maybe(name, now).icon(icon), "°", now.is_some() && !guide.locked && !guide.angle_locked) {
+                self.set_guide("angle", Value::from(new));
+            }
+            return;
+        }
         let boxed = self.boxed();
         if let Some(angle) = self.number(ui, Num::maybe(name, boxed.then_some(0.0)).icon(icon), "°", boxed).filter(|angle| *angle != 0.0) {
             self.change(command, json!({ "angle": angle, "origin": self.origin }));
@@ -316,11 +369,42 @@ impl Shown<'_> {
         }
     }
 
+    fn note_kind(&self, ui: &mut Ui, kind: NoteKind) {
+        let (icon, name) = match kind {
+            NoteKind::Text => ("tool-type", "Text"),
+            NoteKind::Arrow => ("note-arrow", "Arrow"),
+            NoteKind::Circle => ("note-circle", "Circle"),
+            NoteKind::Plus => ("plus", "Plus"),
+            NoteKind::Minus => ("minus", "Minus"),
+        };
+        if choice(ui, icon, name, self.cx.stand.note == kind) {
+            self.cx.desk(move |_, stand| stand.note = kind);
+        }
+    }
+
+    fn note_width(&self, ui: &mut Ui) {
+        let one = match list(self.asked, "annotations") {
+            [index] => index.as_u64().and_then(|index| usize::try_from(index).ok()),
+            _ => None,
+        };
+        let note = one.zip(self.layer).and_then(|(index, layer)| Some((index, layer.info.annotations.get(index)?)));
+        let (key, now) = match note.map(|(_, note)| (annotate::Kind::of(note), note)) {
+            Some((annotate::Kind::Text, note)) => ("width", Some(note.width)),
+            Some((annotate::Kind::Circle, note)) => ("diameter", Some(annotate::diameter(note))),
+            _ => ("width", None),
+        };
+        if let Some(new) = self.number(ui, Num::maybe("Width", now).sign("W"), "", self.open && now.is_some()).filter(|new| *new > 0.0)
+            && let Some((index, _)) = note
+        {
+            self.own("annotation.update", json!({ "annotation": index, key: new }));
+        }
+    }
+
     fn name(&self, ui: &mut Ui) {
         let (icon, name, now, enabled) = match &self.kind {
             Kind::Components(_) => ("part", "Component", self.component.get("base").and_then(Value::as_str), !self.component.is_null()),
             Kind::Anchor(anchor) => ("anchor", "Anchor", Some(anchor.as_str()), true),
-            Kind::Shapes => return,
+            Kind::Shapes | Kind::Guide(_) => return,
         };
         let width = ui.available_width();
         let line = Line::new(name, now).icon(icon).enabled(self.open && enabled).of(&self.of).tip(name);
@@ -330,7 +414,54 @@ impl Shown<'_> {
         match &self.kind {
             Kind::Components(shapes) => self.own("component.setBaseGlyph", json!({ "components": shapes, "base": new })),
             Kind::Anchor(anchor) => self.own("anchor.rename", json!({ "anchor": anchor, "name": new })),
-            Kind::Shapes => {}
+            Kind::Shapes | Kind::Guide(_) => {}
+        }
+    }
+
+    /// The selected guide, and its place in this letter.
+    fn guide(&self) -> Option<(&Guide, f64)> {
+        let (Kind::Guide(named), Some(layer)) = (&self.kind, self.layer) else { return None };
+        let index = named.get("index").and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok())?;
+        let (guide, holder) = if named.get("scope").and_then(Value::as_str) == Some("global") {
+            (self.cx.font()?.master(&layer.master).ok()?.guides.get(index)?, Holder::Master)
+        } else {
+            (layer.info.guides.get(index)?, Holder::Layer)
+        };
+        Some((guide, placed_x(guide, holder, layer.width)))
+    }
+
+    fn set_guide(&self, key: &str, value: Value) {
+        if let Kind::Guide(guide) = &self.kind {
+            self.own("guide.setProperties", json!({ "guide": guide, key: value }));
+        }
+    }
+
+    fn guide_name(&self, ui: &mut Ui) {
+        let Some((guide, _)) = self.guide() else { return };
+        let width = ui.available_width();
+        let now = guide.name.as_deref().unwrap_or_default();
+        let line = Line::new("Name of the Guide", Some(now)).icon("guide").gray("Name").enabled(!guide.locked).of(&self.of).tip("Name of the Guide");
+        if let Some(new) = line.show(ui, width).map(|new| new.trim().to_owned()).filter(|new| now != new.as_str()) {
+            self.set_guide("name", Value::from(new));
+        }
+    }
+
+    fn stays(&self, ui: &mut Ui) {
+        const SIDES: [(&str, &str, &str); 3] = [("Left", "left", "left"), ("Right", "right", "right"), ("Middle", "both", "center")];
+        let Some((guide, _)) = self.guide() else { return };
+        let now = SIDES.iter().position(|side| guide.orientation.as_deref() == Some(side.2)).unwrap_or(0);
+        let words = SIDES.map(|side| format!("Stays with {}", side.0));
+        let width = ui.available_width();
+        if let Some(side) = pick(ui, "Stays with", now, &words, width).filter(|new| *new != now).and_then(|new| SIDES.get(new)) {
+            self.set_guide("relativeTo", Value::from(side.1));
+        }
+    }
+
+    fn guide_choice(&self, ui: &mut Ui, icon: &str, name: &str, key: &str, on: fn(&Guide) -> bool) {
+        let Some((guide, _)) = self.guide() else { return };
+        let now = on(guide);
+        if choice(ui, icon, name, now) {
+            self.set_guide(key, Value::from(!now));
         }
     }
 

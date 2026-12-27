@@ -13,6 +13,7 @@ use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Cx, Part, Registry};
 use glyphcraft_state::{Camera, Stand, TabId};
 
+use crate::apart::Clips;
 use crate::app::App;
 use crate::dock::{self, PanelId};
 use crate::tabs::Tabs;
@@ -66,8 +67,8 @@ pub struct Window {
     pub menu: Tracked<MenuBar>,
     /// What the foot of the window says.
     pub say: String,
-    /// Pasted words that wait for the next frame of the window.
-    pub pasted: Option<Arc<str>>,
+    /// What was cut, copied or pasted and waits for the next frame.
+    pub clips: Clips,
 }
 
 /// The parts a window shows, each made when it is first shown.
@@ -146,7 +147,7 @@ impl Window {
             tabs: Tabs::default(),
             menu: Tracked::new(MenuBar::new(Vec::new())),
             say: String::new(),
-            pasted: None,
+            clips: Clips::new(),
         };
         window.show_workspace(workspaces, workspaces.current());
         window

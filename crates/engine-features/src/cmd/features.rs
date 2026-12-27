@@ -732,12 +732,14 @@ fn update(s: &mut Session, raw: &Value) -> Result<Value> {
         return Err(p.bad(format!("Update would leave more than {MAX_ENTRIES} prefixes, classes and features")));
     }
     let features = report.features;
+    let before = s.doc()?.last_step_change();
     s.edit("Update", |font| {
         if *font.features != features {
             font.features = Arc::new(features);
         }
         Ok(())
     })?;
+    features_changed::updated(s.doc_mut()?, before);
     let not_generated: Vec<Value> = report.not_generated.iter().map(|(name, reason)| json!({"name": name, "reason": reason})).collect();
     Ok(json!({
         "added": pairs_json(&report.added),

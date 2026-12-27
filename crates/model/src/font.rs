@@ -844,6 +844,12 @@ impl GlyphTable {
         self.index = Arc::new(index);
     }
 
+    /// The position of each glyph by name, to keep for a later comparison: fonts share it until their names or their order
+    /// differ.
+    pub fn names(&self) -> &Arc<HashMap<String, usize>> {
+        &self.index
+    }
+
     pub fn position(&self, name: &str) -> Option<usize> {
         self.index.get(name).copied()
     }
