@@ -150,7 +150,7 @@ fn edits_warn_as_the_whole_comparison_does() {
     assert!(s.execute(id, &params).is_err());
     assert!(Arc::ptr_eq(&font, &s.active().unwrap().font));
     let (id, params) = note("g0700", "\u{1}");
-    let (got, whole, _) = run(&mut s, id, &params);
+    let (got, whole) = run(&mut s, id, &params);
     assert_eq!(got, whole);
     assert_eq!(got.len(), 1, "{got:?}");
 }

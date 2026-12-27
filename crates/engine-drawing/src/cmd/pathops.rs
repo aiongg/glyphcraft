@@ -2125,6 +2125,7 @@ fn handle_on_node(path: &Path, node: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use glyphcraft_geom::ParamCurve as _;
     use glyphcraft_model::NodeKind::{Curve, Line, OffCurve};
 
     use super::*;
