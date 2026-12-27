@@ -77,8 +77,11 @@ impl Transform {
     fn wish_of(&self, cx: &Cx<'_>, typed: Typed) -> Result<Wish, String> {
         let (names, masters) = (letters(cx), self.masters(cx));
         if let Some(font) = cx.font().filter(|_| typed.relative) {
+            let layers = |name: &String| font.glyph(name).into_iter().flat_map(|glyph| masters.iter().filter_map(|master| glyph.layer(master)));
+            // The command leaves combining marks as they are, unless only such are selected.
+            let some_width = names.iter().flat_map(layers).any(|layer| layer.width != 0.0);
             for glyph in names.iter().filter_map(|name| font.glyph(name)).filter(|glyph| !glyph.info.locked) {
-                for layer in masters.iter().filter_map(|master| glyph.layer(master)) {
+                for layer in layers(&glyph.name).filter(|layer| layer.width != 0.0 || !some_width) {
                     let width = layer.width + typed.value;
                     if !WIDTH_RANGE.contains(&width) {
                         return Err(format!("The width of {} would be {}", glyph.name, trimmed(width, 1)));
