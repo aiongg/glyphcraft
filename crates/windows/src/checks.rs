@@ -350,9 +350,12 @@ impl Checks {
         };
         let (errors, warnings, hints) = (count(0), count(1), count(2));
         if errors + warnings + hints == 0 {
-            let all = found.report.get("checks").and_then(Value::as_array).map_or(0, Vec::len);
-            let skipped = found.report.pointer("/summary/skipped").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
-            let ran = several(all.saturating_sub(skipped), "check");
+            // The list leaves out the checks that passed: the summary counts those.
+            let passed = found.report.pointer("/summary/passed").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+            let listed = found.report.get("checks").and_then(Value::as_array).map_or(0, |checks| {
+                checks.iter().filter(|check| !matches!(check.get("status").and_then(Value::as_str), Some("pass" | "skipped"))).count()
+            });
+            let ran = several(passed.saturating_add(listed), "check");
             strip(ui, Tone::Good, &format!("No problems. {ran} ran."), None);
         } else {
             quiet(ui, &format!("{}, {}, {}", several(errors, "error"), several(warnings, "warning"), several(hints, "hint")));
