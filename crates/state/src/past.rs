@@ -45,6 +45,8 @@ impl Step {
 pub(crate) struct Past {
     back: Vec<Step>,
     forth: Vec<Step>,
+    /// The cursor was put somewhere, or a master was chosen: what is typed next begins a step.
+    rested: bool,
 }
 
 /// The letters are the same. What the placeholders show doesn't count, nor do size and master, which are not typed.
@@ -103,12 +105,18 @@ fn begins_word(lines: &[Line], before: Caret) -> bool {
 }
 
 impl Past {
+    /// What is typed next is a step of its own.
+    pub fn rest(&mut self) {
+        self.rested = true;
+    }
+
     /// Notes a change that has been made: the lines before and after it, and the cursor.
     pub fn note(&mut self, kind: Kind, mut old: Vec<Line>, mut before: Stood, new: &[Line], after: Caret, font_step: u64) {
         if old == new {
             return;
         }
-        let goes_on = self.forth.is_empty()
+        let goes_on = !std::mem::take(&mut self.rested)
+            && self.forth.is_empty()
             && before.1.is_none()
             && match kind {
                 Kind::Typed => !begins_word(new, before.0),

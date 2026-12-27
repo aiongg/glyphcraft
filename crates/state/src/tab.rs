@@ -351,6 +351,7 @@ impl Tab {
     /// The master `id` for the letters that are selected in the text while one types, else for the whole line. Where the open
     /// letter stands side by side in several masters, the one in `id` opens instead.
     pub(crate) fn show_master(&mut self, id: &str, typing: bool) {
+        self.past.rest();
         if typing && self.selected_in(id) {
             return;
         }
@@ -369,6 +370,7 @@ impl Tab {
     /// The master `id` for the letters that are selected in the text while one types, else for the open letter alone. A letter
     /// without others in its line takes the line with it: what is typed next then fits it.
     pub(crate) fn show_letter_master(&mut self, id: &str, typing: bool) {
+        self.past.rest();
         if typing && self.selected_in(id) {
             return;
         }
@@ -596,6 +598,9 @@ impl Tab {
 
     /// Puts the cursor somewhere; nothing is selected in the text then.
     pub fn set_caret(&mut self, caret: Caret) {
+        if !self.changing {
+            self.past.rest();
+        }
         self.caret = self.within(caret);
         self.from = None;
     }
