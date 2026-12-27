@@ -27,8 +27,9 @@ pub struct Color {
     chosen: Option<usize>,
     /// The swatch whose picker is open.
     picking: Option<usize>,
-    /// The color under a drag in the picker; the font's answer is a frame behind.
-    dragged: Option<[u8; 4]>,
+    /// What the picker holds during a drag. The font's answer is a frame behind and rounded to bytes, and the picker would
+    /// take either for a change from elsewhere and give the drag up.
+    dragged: Option<PickedColor>,
 }
 
 /// One palette of the answer.
@@ -124,7 +125,7 @@ impl Color {
         for (at, color) in colors.iter().take(shown).enumerate() {
             let rect = cell(at);
             let response = ui.interact(rect, ui.scope_id().with(("swatch", self.palette, at)), Sense::click());
-            let color = self.dragged.filter(|_| self.picking == Some(at)).unwrap_or(*color);
+            let color = self.dragged.filter(|_| self.picking == Some(at)).map_or(*color, |dragged| to_bytes(&dragged));
             paint_swatch(ui, rect, color);
             let chosen = self.chosen == Some(at);
             let edge = if chosen { Stroke::new(2.0, look.text) } else { Stroke::new(1.0, look.quiet.gamma_multiply(0.5)) };
@@ -164,25 +165,19 @@ impl Color {
     fn picker(&mut self, ui: &mut Ui, cx: &Cx<'_>, swatch: &egui::Response, at: usize, color: [u8; 4], to: &dyn Fn(Value) -> Value) {
         let mut open = true;
         let [r, g, b, a] = color.map(|part| f32::from(part) / 255.0);
-        let now = PickedColor::rgb(Srgba::new(r, g, b, a));
-        let shown = ColorPopover::new("Change Color", Bind::given(now))
-            .picker(|picker| picker.alpha(true))
-            .anchor(swatch, Bind::bound(&mut open))
-            .show(ui);
+        let now = self.dragged.unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
+        let shown =
+            ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(&mut open)).show(ui);
         let palette = self.palette;
         let set = |color: [u8; 4]| to(json!({"palette": palette, "index": at, "color": hex(color)}));
         for event in shown.events.iter() {
-            let to_bytes = |picked: &PickedColor| {
-                let color = picked.color;
-                [color.r, color.g, color.b, color.a].map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8)
-            };
             let color = event.value().map(to_bytes);
             let live = |live| cx.ask(Ask::Live(live));
             match (event.phase(), color) {
                 (None, Some(color)) => cx.run("colorPalette.setColor", set(color)),
                 (Some(GesturePhase::Begin), _) => live(Live::Begin("Set Palette Color".to_owned())),
                 (Some(GesturePhase::Update), Some(color)) => {
-                    self.dragged = Some(color);
+                    self.dragged = event.value().copied();
                     live(Live::Preview("colorPalette.setColor".to_owned(), set(color)));
                 }
                 (Some(GesturePhase::Commit), color) => {
@@ -221,6 +216,11 @@ fn read(answer: &Value) -> Vec<Palette> {
             }
         })
         .collect()
+}
+
+fn to_bytes(picked: &PickedColor) -> [u8; 4] {
+    let color = picked.color;
+    [color.r, color.g, color.b, color.a].map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
 /// `#RRGGBBAA` as its four bytes; what is missing is black and opaque.

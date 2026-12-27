@@ -271,7 +271,7 @@
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 
-"16.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Single colors have no names" }
+"16.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Single colors have no names. Window: in the Color panel; a master can't be given palettes of its own, the preview has no switch for them, removing a color in use was not tried" }
 "16.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Components lose their colors in the font" }
 "16.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "An empty normal drawing under a colored letter is not reported" }
 "16.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't name apps without color" }
@@ -311,7 +311,7 @@
 "19.3.3" = { window = "partial", missing = "Tried: Select with nodes, handles, curves, frame, selection box, anchors and guides, each one step of Undo. Not tried: the keys held while dragging, the Pen" }
 "19.3.4" = { window = "partial", missing = "Wheel with Alt and the frame of the Zoom tool are built, not tried; no files dragged in, lines are not moved" }
 
-"20.1.1" = { window = "none" }
+"20.1.1" = { window = "partial", missing = "The palettes work; the part for the selected shape only says to select one, until color layers can be opened" }
 "20.1.2" = { window = "mostly", missing = "Unequal handles can't be set one by one; no mark for the step a curve is on" }
 "20.1.3" = { window = "partial", missing = "Search, the menu of which glyphs and writing with the Text tool are built, not tried" }
 "20.1.4" = { window = "mostly", missing = "Steps of an agent aren't marked; in a letter all steps are listed, those of other letters pale, since there is one Undo for the whole font; taking a step back again was not tried" }
