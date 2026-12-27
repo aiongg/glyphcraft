@@ -10,7 +10,7 @@
 //! corner gets a circular arc of the given radius. A curved neighbour is split where the arc
 //! meets it and keeps its shape. `d` is at most half of either neighbouring segment, so the
 //! radius shrinks where it does not fit; where two roundings meet in the middle of a segment, the
-//! segment goes. Of a quadratic spline, the piece next to the corner is the neighbouring segment,
+//! segment goes, except where masters have to match: there it stays, with no length. Of a quadratic spline, the piece next to the corner is the neighbouring segment,
 //! and the arc next to a quadratic segment is quadratic.
 
 use std::collections::HashSet;
@@ -65,7 +65,7 @@ const PARAMS: &[Param] = &[
     },
 ];
 
-const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), points?: [[shape, node]], segments?: [[shape, node]] (with one glyph and one layer), radius: units (0 to 1000000), visualCorrections?: bool (default false)} replaces corner nodes with arcs of the given radius. With points or segments, exactly the selected corners are rounded (selected nodes and the end nodes of selected segments), inward or outward; without them, only outward-pointing corners, and every corner of an open path. With visualCorrections every rounding starts `radius` units from its corner, so sharp corners get a smaller radius and blunt corners a larger one. The radius shrinks where it does not fit in half of a neighboring segment. Next to a quadratic spline that segment is the piece the corner touches, and the arc is quadratic. Smooth nodes stay; components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: RoundCorner; radius; visualcorrection → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
+const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), points?: [[shape, node]], segments?: [[shape, node]] (with one glyph and one layer), radius: units (0 to 1000000), visualCorrections?: bool (default false)} replaces corner nodes with arcs of the given radius. With points or segments, exactly the selected corners are rounded (selected nodes and the end nodes of selected segments), inward or outward; without them, only outward-pointing corners, and every corner of an open path. With visualCorrections every rounding starts `radius` units from its corner, so sharp corners get a smaller radius and blunt corners a larger one. The radius shrinks where it does not fit in half of a neighboring segment; where two arcs then meet, the segment between them goes in a font of one master and stays, with no length, in a font of several, so the masters keep the same nodes. Next to a quadratic spline that segment is the piece the corner touches, and the arc is quadratic. Smooth nodes stay; components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: RoundCorner; radius; visualcorrection → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
 
 impl Filter for RoundCorners {
     fn id(&self) -> &'static str {
@@ -128,7 +128,7 @@ pub fn round_corners(contours: &[Contour], radius: f64, visual: bool, cx: &Conte
                 src.is_some_and(|s| selected.contains(&(i, s)))
             }
         };
-        let contour = joined(round_ring(&expanded(ring), radius, visual, cx.grid, &pick), cx.grid).to_contour();
+        let contour = joined(round_ring(&expanded(ring), radius, visual, cx, &pick), cx.grid).to_contour();
         for n in &contour.nodes {
             crate::check(n.point.x)?;
             crate::check(n.point.y)?;
@@ -240,7 +240,8 @@ fn joined(mut ring: Ring, grid: f64) -> Ring {
 
 /// `ring` (its splines [`expanded`]) with the corners `pick` takes, by their index in the contour
 /// and their turn, rounded.
-fn round_ring(ring: &Ring, radius: f64, visual: bool, grid: f64, pick: &impl Fn(Option<usize>, f64) -> bool) -> Ring {
+fn round_ring(ring: &Ring, radius: f64, visual: bool, cx: &Context, pick: &impl Fn(Option<usize>, f64) -> bool) -> Ring {
+    let grid = cx.grid;
     let m = ring.len();
     let mut corners: Vec<Option<Corner>> = (0..m).map(|j| corner(ring, j, radius, visual, pick)).collect();
     let at = |corners: &[Option<Corner>], j: Option<usize>| j.and_then(|j| corners.get(j).copied().flatten());
@@ -257,7 +258,8 @@ fn round_ring(ring: &Ring, radius: f64, visual: bool, grid: f64, pick: &impl Fn(
     // Two roundings that meet: the segment between them goes.
     let collapsed: Vec<bool> = (0..m)
         .map(|k| {
-            ring.seg(k).is_some()
+            !cx.matching
+                && ring.seg(k).is_some()
                 && matches!((at(&corners, ring.prev(k)), at(&corners, Some(k))), (Some(prev), Some(this)) if (this.t_in - prev.t_out).abs() <= SAME_T)
         })
         .collect();
@@ -500,6 +502,17 @@ mod tests {
 
     fn close(a: Point, b: (f64, f64)) -> bool {
         a.distance(Point::new(b.0, b.1)) < 1e-6
+    }
+
+    #[test]
+    fn masters_of_other_sizes_get_the_same_nodes() {
+        let cx = Context { grid: 1.0, matching: true, ..Context::default() };
+        let count = |width: f64| {
+            let bar = crate::contours_from_bez(&glyphcraft_geom::Shape::to_path(&glyphcraft_geom::Rect::new(0.0, 0.0, width, 700.0), 0.1));
+            round_corners(&bar, 30.0, false, &cx).unwrap().iter().map(|c| c.nodes.len()).sum::<usize>()
+        };
+        // At 40 wide the two arcs of an end meet.
+        assert_eq!(count(40.0), count(200.0));
     }
 
     #[test]
