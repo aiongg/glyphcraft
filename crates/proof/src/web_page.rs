@@ -114,6 +114,16 @@ impl Form {
             Form::OpenType => "opentype",
         }
     }
+
+    /// The part of the media type after `font/`.
+    fn media_type(self) -> &'static str {
+        match self {
+            Form::Woff2 => "woff2",
+            Form::Woff => "woff",
+            Form::TrueType => "ttf",
+            Form::OpenType => "otf",
+        }
+    }
 }
 
 /// An axis with a row of steps.
@@ -137,11 +147,13 @@ struct Named {
     settings: String,
 }
 
-/// What a page says of one font file. It keeps none of the file's bytes.
+/// What a page says of one font file. It keeps the file's bytes only when the page is to hold them ([`WebFont::held`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct WebFont {
     /// The link from the page, ready for CSS.
     href: String,
+    /// The file as a `data:` address, for a page that holds it.
+    data: Option<String>,
     file: String,
     form: Form,
     family: String,
@@ -164,6 +176,11 @@ pub struct WebFont {
 }
 
 impl WebFont {
+    /// The font for a page that holds the file, which `base64` is.
+    pub fn held(self, base64: &str) -> WebFont {
+        WebFont { data: Some(format!("data:font/{};base64,{base64}", self.form.media_type())), ..self }
+    }
+
     /// Reads the font file `bytes`, which the page reaches by the folders and the file name in `link`.
     pub fn read(bytes: &[u8], link: &[String]) -> Result<WebFont, ProofError> {
         let loaded = load(bytes, 0)?;
@@ -232,6 +249,7 @@ impl WebFont {
             .collect();
         Ok(WebFont {
             href: link.iter().map(|part| encoded(part)).collect::<Vec<_>>().join("/"),
+            data: None,
             file: short(link.last().map_or("", String::as_str)),
             form,
             family: short(&face.family),
@@ -501,7 +519,14 @@ impl WebPage {
         let mut first = format!("--face:f{};--size:{SIZE}px", self.main);
         let mut chosen = String::new();
         for (nth, font) in self.fonts.iter().enumerate() {
-            push(&mut css, format_args!("@font-face{{font-family:f{nth};src:url(\"{}\") format(\"{}\")}}\n", font.href, font.form.css()));
+            push(
+                &mut css,
+                format_args!(
+                    "@font-face{{font-family:f{nth};src:url(\"{}\") format(\"{}\")}}\n",
+                    font.data.as_deref().unwrap_or(&font.href),
+                    font.form.css()
+                ),
+            );
             let picked =
                 if buttons { format!("body:has(#style-{nth}:checked)") } else { format!("body:has(#style option[value=\"{nth}\"]:checked)") };
             let settings = font.settings((0..font.axes.len()).map(|axis| format!("var(--a{nth}-{axis})")));
