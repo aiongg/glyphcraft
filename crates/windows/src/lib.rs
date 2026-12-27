@@ -4,6 +4,7 @@
 mod checks;
 mod export;
 mod opened;
+mod proof;
 mod rows;
 mod settings;
 
@@ -16,4 +17,5 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("22.2.1", || Box::<export::Export>::default()),
     PartDef::new("22.2.2", || Box::<settings::Settings>::default()),
     PartDef::new("22.2.3", || Box::<checks::Checks>::default()),
+    PartDef::new("22.2.6", || Box::<proof::Proof>::default()),
 ];
