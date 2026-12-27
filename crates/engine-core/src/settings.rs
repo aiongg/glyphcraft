@@ -690,10 +690,14 @@ pub enum Reserved {
     /// Whether the window's own theme is the one chosen for light and for dark, `{light?: {over}, dark?: {over}}`, where
     /// `over` is the theme of the family it was chosen over, or null (`app.appearance`).
     OwnTheme,
+    /// The filters that run last, `[{filter, values}]`, for Rerun in the menu Filter.
+    LastFilter,
+    /// The steps kept under a name in the filter window, `[{name, steps: [{filter, values}]}]`.
+    FilterSteps,
 }
 
 impl Reserved {
-    pub const ALL: [Reserved; 16] = [
+    pub const ALL: [Reserved; 18] = [
         Reserved::Filters,
         Reserved::VisibleScripts,
         Reserved::RecentDocuments,
@@ -710,6 +714,8 @@ impl Reserved {
         Reserved::Shortcuts,
         Reserved::ScriptCommands,
         Reserved::OwnTheme,
+        Reserved::LastFilter,
+        Reserved::FilterSteps,
     ];
 
     pub fn id(self) -> &'static str {
@@ -730,6 +736,8 @@ impl Reserved {
             Reserved::Shortcuts => "shortcuts.custom",
             Reserved::ScriptCommands => "script.allowedCommands",
             Reserved::OwnTheme => "appearance.ownTheme",
+            Reserved::LastFilter => "filter.last",
+            Reserved::FilterSteps => "filter.savedSteps",
         }
     }
 
@@ -752,6 +760,8 @@ impl Reserved {
             Reserved::Shortcuts => "settings.setShortcut, settings.removeShortcut and settings.resetShortcut",
             Reserved::ScriptCommands => "script.allowCommands",
             Reserved::OwnTheme => "app.appearance and the theme in Settings",
+            Reserved::LastFilter => "the filter window",
+            Reserved::FilterSteps => "Save Steps in the filter window",
         }
     }
 
