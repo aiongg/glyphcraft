@@ -2,8 +2,6 @@
 
 use std::path::PathBuf;
 
-use super::*;
-
 /// Where the design apps of the best known vendor look for fonts that need no installing. Public documentation of
 /// those apps names these; none of it is current, and no app was watched.
 pub fn system_folder() -> Option<PathBuf> {

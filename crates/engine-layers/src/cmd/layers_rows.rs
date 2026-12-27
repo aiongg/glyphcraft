@@ -5,11 +5,10 @@ pub use glyphcraft_engine_base::cmd::layers_rows::*;
 use std::collections::HashMap;
 
 use glyphcraft_geom::{Affine, PathEl, Shape as _};
-use glyphcraft_model::{Font, Layer, Master};
+use glyphcraft_model::{Font, Master};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::layers::kind;
 use super::*;
 use crate::params::Params;
 

@@ -5,13 +5,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_geom::Shape as _;
 use glyphcraft_interp::labels::{brace_label, bracket_label};
 use glyphcraft_model::{Font, Layer, PaletteEntry};
 use serde::Serialize;
 
 use super::layers::{kind, palette_order};
-use super::*;
 use crate::color::layers::{self as color_layers, ColorLayerKind};
 use crate::color::palette as color_palette;
 

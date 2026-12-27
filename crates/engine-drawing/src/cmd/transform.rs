@@ -15,10 +15,9 @@ pub mod each;
 pub use glyphcraft_engine_base::cmd::transform::*;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::fmt::Write as _;
 use std::sync::Arc;
 
-use glyphcraft_geom::{Affine, Point, Rect, Shape as _, Vec2, round_point, round_to_grid};
+use glyphcraft_geom::{Affine, Point, Rect, Vec2, round_point, round_to_grid};
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, edit_placed, placed, placed_x};
@@ -41,7 +40,7 @@ use super::transform_layers::{leave_where_put, matched, report_freed};
 use super::transform_metrics::{self as tm, Shift};
 use super::*;
 use crate::EngineError;
-use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind, Targets, kind};
+use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind, Targets};
 
 /// A node as (shape index, node index).
 type NodeRef = (usize, usize);

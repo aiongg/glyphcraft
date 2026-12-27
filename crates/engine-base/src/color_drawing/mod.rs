@@ -13,9 +13,6 @@ pub mod raster;
 
 pub use self::files::{Bitmap, ColorFiles, next_serial};
 
-use std::hash::{Hash, Hasher};
-use std::sync::Arc;
-
 use glyphcraft_color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_color::{AssetStore, export};
 use glyphcraft_geom::{Affine, BezPath};

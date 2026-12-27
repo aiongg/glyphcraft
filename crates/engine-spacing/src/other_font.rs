@@ -16,7 +16,6 @@
 pub use glyphcraft_engine_base::other_font::*;
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use glyphcraft_compile::drawing::shown_outline;
@@ -33,9 +32,9 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, 
 
 use crate::cmd::layers::{MAX_LAYERS, new_layer_id};
 use crate::cmd::merged_layers::{drop_tags, leave_out_crowded, say_on, tags_left};
+use crate::image_carry;
 use crate::interp_cache::parts_of;
 use crate::stated_placement::{Copies, ROUNDING};
-use crate::{Result, image_carry};
 
 const ROUNDED: f64 = 0.75;
 /// The part of the black in which the same letter may differ between a source and a compiled font.

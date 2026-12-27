@@ -1,5 +1,10 @@
-//! Part of `the crate root`: what no area uses of it.
+//! The engine: sessions, undo history and the command registry. The shared part is in `glyphcraft_engine_base`, each command
+//! area in a crate of its own (`glyphcraft_engine_drawing`, `glyphcraft_engine_glyphs`…); this crate puts the command tables together
+//! and offers everything under one path.
 #![forbid(unsafe_code)]
+// A module that an area or this crate adds to stands under its own name, in place of the part of it that the glob of
+// `glyphcraft_engine_base` has.
+#![allow(hidden_glob_reexports)]
 
 pub use glyphcraft_engine_audit::audit_grade;
 pub mod cmd;
@@ -46,14 +51,6 @@ pub use session::Session;
 pub use cmd::audit::AuditMemory;
 pub use cmd::audit_services::NOT_COMPILED as AUDIT_NOT_COMPILED;
 pub use export_steps::filtered_master;
-
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use glyphcraft_model::Font;
-use glyphcraft_model::glyphdata::GlyphData;
-use serde_json::{Value, json};
 
 /// The registered name of the language a name's language tag (`model::LANGUAGES`) stands for: `DEU` is German.
 pub fn language_name(tag: &str) -> Option<&'static str> {

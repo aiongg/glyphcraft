@@ -1,11 +1,7 @@
 //! Part of `cmd::path`: what more than one area uses of it.
 
-use glyphcraft_geom::Shape as _;
 use glyphcraft_model::curve_type::quadratic_curves;
 use glyphcraft_model::{NodeKind, Path, Shape};
-
-use super::*;
-use crate::params::kind;
 
 /// How far a quadratic spline may lie from the cubic it replaces, in font units (as the node commands fit).
 const QUADRATIC_TOLERANCE: f64 = 1.0;

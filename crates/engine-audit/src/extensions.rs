@@ -16,13 +16,6 @@ pub use module_checks::{
     module_check_id, names_module_checks,
 };
 
-use std::collections::{BTreeMap, HashMap};
-use std::io::Read as _;
-use std::sync::Arc;
-
-use glyphcraft_plugins::{Kind, Plugin};
-use serde_json::{Value, json};
-
 mod module_checks {
     use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
     use std::sync::{Arc, Mutex, OnceLock, PoisonError};

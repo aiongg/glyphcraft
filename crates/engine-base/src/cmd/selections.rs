@@ -17,8 +17,6 @@ use glyphcraft_model::fc_keys::STORED_SELECTIONS;
 use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
 use glyphcraft_model::{Font, Glyph, Kept, Layer, LayerSide};
 
-use super::*;
-
 /// The key of an entry whose nodes are those of the background, and its value.
 pub const SIDE: &str = "side";
 pub const BACKGROUND: &str = "background";
@@ -411,10 +409,9 @@ pub(crate) fn settle(old: &Font, next: &mut Font, source: &Source<'_>, done: &mu
 
 #[cfg(test)]
 mod tests {
-    use crate::params::MAX_TARGETS;
     use glyphcraft_model::{Layer, LayerSide, Node, NodeKind, Path, Shape};
 
-    use super::{Firsts, dedup};
+    use super::Firsts;
 
     /// The first layer that has a number is found without going through the layers, of which a file can have as many as numbers.
     #[test]
@@ -436,13 +433,5 @@ mod tests {
         let firsts = Firsts::of(layers.iter().map(Some));
         assert!((0..1_000_000).all(|at| firsts.node(LayerSide::Foreground, (0, 1 + at)).is_none()));
         assert!(start.elapsed().as_secs() < 10, "the work grows with the lists, not with their product");
-    }
-
-    /// A selection of every target a command takes is kept once each, in order, in linear time.
-    #[test]
-    fn dedup_keeps_the_first_of_each_in_order_and_scales() {
-        assert_eq!(dedup(&[3, 1, 3, 2, 1]), [3, 1, 2]);
-        let many: Vec<(usize, usize)> = (0..crate::params::MAX_TARGETS).map(|i| (i / 7, i % 7)).collect();
-        assert_eq!(dedup(&many).len(), many.len());
     }
 }

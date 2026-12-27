@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use glyphcraft_hinting::settings::is_hint_master;
 use glyphcraft_model::attach::used_glyph;
-use glyphcraft_model::{Font, Hint, MAX_LAYER_HINTS, Shape};
+use glyphcraft_model::{Font, Hint, MAX_LAYER_HINTS};
 
 /// Most glyphs that one message names.
 const MAX_NAMED: usize = 5;

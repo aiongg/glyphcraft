@@ -1,8 +1,6 @@
 //! Part of `cmd::audit_fix_glyph`: what more than one area uses of it.
 
-use glyphcraft_model::{Path, Shape};
-
-use super::*;
+use glyphcraft_model::Path;
 
 /// Where node `k` of `path` stands once `path.reverseContours` has reversed it: the same order
 /// that command builds (a closed path keeps its start node).

@@ -2,12 +2,8 @@
 
 use std::collections::HashMap;
 
-use base64::Engine as _;
-use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, Shape as _};
-use glyphcraft_model::{Glyph, Shape};
+use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect};
 use glyphcraft_render::color::artwork::{self, Drawable, Item, Leaf};
-
-use super::*;
 
 /// Most bytes of images in one PDF picture.
 const MAX_PDF_IMAGE_BYTES: usize = 256 << 20;

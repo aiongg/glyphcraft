@@ -1,9 +1,8 @@
 //! Part of `cmd::bitmap_strikes`: what more than one area uses of it.
 
-use glyphcraft_geom::Shape as _;
 use glyphcraft_io_bitmap::{Bitmap, BitmapFont, BitmapGlyph, Property, PropertyValue};
 use glyphcraft_model::Font;
-use glyphcraft_model::strike::{self, BitmapStrike, StrikeValue};
+use glyphcraft_model::strike::{BitmapStrike, StrikeValue};
 
 /// Resolution assumed for a strike that states none, in dots per inch: a point is then a pixel.
 const DEFAULT_DPI: u32 = 72;

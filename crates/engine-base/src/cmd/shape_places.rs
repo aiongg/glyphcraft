@@ -1,10 +1,5 @@
 //! Part of `cmd::shape_places`: what more than one area uses of it.
 
-use glyphcraft_model::Shape;
-use glyphcraft_model::attach::{self};
-
-use super::*;
-
 /// What the fitting takes for each unit of [`attach::fitting_cost`], in work units.
 pub const FIT_WORK: usize = 20;
 

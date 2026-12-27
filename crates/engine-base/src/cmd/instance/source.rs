@@ -2,10 +2,9 @@
 //! Part of `cmd::instance::source`: what more than one area uses of it.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
-use glyphcraft_interp::Designspace;
 use glyphcraft_model::plist::Value as PValue;
 use glyphcraft_model::plist::xml;
-use glyphcraft_model::{Family, Font, Shape, SourceFormat};
+use glyphcraft_model::{Family, Font, SourceFormat};
 
 /// Why a designspace without `<axes>` cannot be built as fontmake builds it; `None` when it can,
 /// or when the font is not such a designspace.

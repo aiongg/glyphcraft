@@ -10,5 +10,3 @@ pub mod stem_width;
 pub mod versions;
 
 pub use glyphcraft_engine_base::*;
-
-use glyphcraft_model::glyphdata::GlyphData;

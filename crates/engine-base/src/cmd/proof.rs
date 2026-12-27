@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use base64::Engine as _;
 use glyphcraft_compile::{AssetsRef, DataRef, Flavour, Options};
 use glyphcraft_model::{Font, Target};
 use glyphcraft_proof::Selection;

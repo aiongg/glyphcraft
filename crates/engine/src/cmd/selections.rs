@@ -2,11 +2,9 @@
 
 pub use glyphcraft_engine_base::cmd::selections::*;
 
-use std::collections::HashSet;
-
 use glyphcraft_model::fc_keys::STORED_SELECTIONS;
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PValue};
-use glyphcraft_model::{Font, Layer, LayerSide, MAX_NAME_LEN};
+use glyphcraft_model::{Font, LayerSide, MAX_NAME_LEN};
 use serde_json::{Map, json};
 
 use super::*;
@@ -306,4 +304,18 @@ fn get(s: &mut Session, v: &Value) -> Result<Value> {
         })
         .collect();
     Ok(json!({"glyph": t.glyph, "layer": r.layer.id, "selections": selections, "warnings": warnings}))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+
+    /// A selection of every target a command takes is kept once each, in order, in linear time.
+    #[test]
+    fn dedup_keeps_the_first_of_each_in_order_and_scales() {
+        assert_eq!(dedup(&[3, 1, 3, 2, 1]), [3, 1, 2]);
+        let many: Vec<(usize, usize)> = (0..crate::params::MAX_TARGETS).map(|i| (i / 7, i % 7)).collect();
+        assert_eq!(dedup(&many).len(), many.len());
+    }
 }

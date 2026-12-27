@@ -1,6 +1,5 @@
 //! Part of `carried_on`: what more than one area uses of it.
 
-use glyphcraft_model::Shape;
 use serde_json::{Value, json};
 
 /// The entry of a drawing that did not go all the way, as `limited` of a reply lists it.

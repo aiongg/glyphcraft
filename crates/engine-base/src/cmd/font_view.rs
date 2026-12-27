@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_glyphquery::{self as gq, Catalog, Env, Filter, FilterFile, Groups, LanguageIndex, Selection};
-use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::*;

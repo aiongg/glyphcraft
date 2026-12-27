@@ -5,9 +5,6 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_model::axes::mapping;
 use glyphcraft_model::{Axes, Font, Instance};
 
-use super::*;
-use crate::params::kind;
-
 /// The style name of a new instance.
 pub const DEFAULT_STYLE_NAME: &str = "Regular";
 

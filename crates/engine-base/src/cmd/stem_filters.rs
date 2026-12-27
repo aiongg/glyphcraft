@@ -1,10 +1,8 @@
 //! Part of `cmd::stem_filters`: what more than one area uses of it.
 
-use glyphcraft_geom::{Point, Shape as _};
-use glyphcraft_model::{Layer, NodeKind, Path, Shape};
+use glyphcraft_geom::Point;
+use glyphcraft_model::{Layer, NodeKind, Shape};
 use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
-
-use super::*;
 
 /// Most stem-detection work (segment visits of ink tests, 15 to 50 ns each) one filter command does across all its
 /// glyphs and layers. Past it the command fails and changes nothing.

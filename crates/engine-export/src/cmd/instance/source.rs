@@ -41,7 +41,7 @@ use glyphcraft_interp::{Designspace, GlyphSources, UserLocation, doc_rules};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::master_lists::{ADDED_PARAMS, Laying, NAME_RECORDS, SELECTION_FLAGS};
 use glyphcraft_model::plist::{Number, Value as PValue};
-use glyphcraft_model::{Family, Font, Instance, Shape, SourceFormat};
+use glyphcraft_model::{Font, Instance, Shape, SourceFormat};
 use serde_json::{Map, Value, json};
 
 use super::super::file_io::{self, OutputRequest};

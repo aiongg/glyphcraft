@@ -1,7 +1,6 @@
 //! Part of `cmd::detect`: what more than one area uses of it.
 
 use std::collections::{BTreeMap, HashSet};
-use std::hash::{Hash, Hasher};
 
 use glyphcraft_components::AnchorCache;
 use glyphcraft_geom::{Affine, Point};
@@ -9,10 +8,7 @@ use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, Node, NodeKind,
 use glyphcraft_pathops::matcher::{MAX_PATTERN_NODES, Match};
 use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 
-use super::common::grid;
 use super::shared::hint_shapes;
-use super::*;
-use crate::params::kind;
 
 /// Alignment passes per layer before the new components that still move are all left unaligned.
 const MAX_ALIGN_PASSES: usize = 8;

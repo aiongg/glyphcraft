@@ -4,20 +4,17 @@ pub(crate) mod new_ufos;
 
 pub use glyphcraft_engine_base::io::*;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_color::AssetStore;
-use glyphcraft_geom::parallel::map;
 use glyphcraft_io_ufo::ufo::FilesFrom;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Family, Font, Shape, SourceFormat};
+use glyphcraft_model::{Family, Font, SourceFormat};
 use serde_json::Value;
 
+use crate::Result;
 use crate::cmd::file_io::resolved;
-use crate::{EngineError, Result};
 
 /// What the font or source at `path` looks like now, for one kept after it is read: taken before the read, it differs
 /// from a later one once the files changed. `None` when there is nothing there, and on the web, which reads no files.

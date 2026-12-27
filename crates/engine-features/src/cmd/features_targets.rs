@@ -2,8 +2,6 @@
 
 pub use glyphcraft_engine_base::cmd::features_targets::*;
 
-use std::hash::{Hash, Hasher};
-
 use glyphcraft_fontinfo::target as lists;
 use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};

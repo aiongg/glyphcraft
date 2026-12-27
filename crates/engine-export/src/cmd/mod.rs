@@ -28,7 +28,6 @@ pub mod web_page;
 
 pub use glyphcraft_engine_base::cmd::*;
 
-use serde::Serialize;
 use serde_json::Value;
 
 use crate::params::TargetKind;

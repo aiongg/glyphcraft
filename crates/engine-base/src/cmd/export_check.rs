@@ -11,7 +11,6 @@ use serde_json::{Map, Value, json};
 
 use super::compile::Job;
 use super::features_compile::{entry_json, group, positions, snippet_of};
-use super::*;
 use crate::EngineError;
 
 /// Most problems one check lists.

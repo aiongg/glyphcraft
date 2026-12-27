@@ -1,6 +1,6 @@
 //! Part of `cmd::every_master`: what more than one area uses of it.
 
-use glyphcraft_model::{Glyph, Layer, Shape};
+use glyphcraft_model::{Glyph, Layer};
 
 /// The other layers of `glyph` that blend with `layer`; none for one that is no source of the glyph, such as a kept
 /// version or a color layer.

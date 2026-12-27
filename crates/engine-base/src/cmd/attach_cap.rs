@@ -1,7 +1,7 @@
 //! Part of `cmd::attach_cap`: what more than one area uses of it.
 
 use glyphcraft_model::attach::{self, CAP_PREFIX};
-use glyphcraft_model::{Font, MAX_NAME_LEN, Shape};
+use glyphcraft_model::{Font, MAX_NAME_LEN};
 
 use super::*;
 use crate::params::Params;

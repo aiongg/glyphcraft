@@ -9,9 +9,9 @@ pub mod spec;
 
 pub use sidebar_filters::unique_name as unique_filter_name_among;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use self::spec::{DialogSpec, Fields, Tab};
+use self::spec::DialogSpec;
 
 /// The id a dialog answers to: its spec's, or for a generated filter dialog the one [`generated_id`] makes.
 pub fn id_of(spec: &DialogSpec) -> String {

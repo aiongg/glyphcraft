@@ -2,8 +2,6 @@
 
 use std::path::Path;
 
-use super::*;
-
 /// The formats the save commands write (the `format` names of `file.saveAs`).
 pub const SAVE_EXTENSIONS: [&str; 6] = ["glyphcraft", "glyphs", "glyphspackage", "ufo", "ufoz", "designspace"];
 

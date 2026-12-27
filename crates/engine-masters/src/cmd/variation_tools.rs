@@ -38,7 +38,7 @@ use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, AxisLocationEntr
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::axes::{self};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
-use glyphcraft_model::{Axis, AxisId, AxisRule, Family, Font, Glyph, Layer, MAX_COORDINATE, Master, Params as ModelParams, Shape, fc_keys};
+use glyphcraft_model::{Axis, AxisId, AxisRule, Family, Font, Layer, MAX_COORDINATE, Master, Params as ModelParams, Shape, fc_keys};
 use serde_json::{Map, Value, json};
 
 use super::common::{LOCKED, in_range, only_locked};

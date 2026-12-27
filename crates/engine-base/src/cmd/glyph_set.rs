@@ -3,9 +3,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glyphcraft_geom::Shape as _;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, GlyphTable, MAX_GLYPHS, ModelError, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphTable, MAX_GLYPHS, ModelError};
 
 use super::widths::new_glyph_layers;
 use super::*;

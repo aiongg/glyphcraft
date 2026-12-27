@@ -1,7 +1,5 @@
 //! Part of `cmd::font`: what more than one area uses of it.
 
-use glyphcraft_geom::Shape as _;
-
 use super::glyph_selector::{Rules, names_in};
 use super::*;
 use crate::params::Params;

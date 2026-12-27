@@ -2,7 +2,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_fontinfo::target::{self};
 use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, main_master};
 use glyphcraft_hinting::tt::has_tt_instructions;
 use glyphcraft_hinting::{StemRef, TtInstruction, TtKind, ZoneRef, set_tt_instructions, tt_instructions};
@@ -471,4 +470,33 @@ pub fn first_and_more<'a>(mut glyphs: impl ExactSizeIterator<Item = &'a str>) ->
 /// Where each entry of `was` stands in `now`.
 fn places<T: PartialEq>(was: &[T], now: &[T]) -> Vec<Option<usize>> {
     was.iter().map(|one| now.iter().position(|other| other == one)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glyphcraft_model::AlignmentZone;
+    use glyphcraft_model::MetricId;
+    use glyphcraft_model::StemId;
+
+    #[test]
+    fn a_zone_of_a_master_is_found_by_what_it_is_and_an_edited_one_in_its_turn() {
+        let own = |pos: f64, size: f64| ZoneKey::Own(AlignmentZone { pos, size });
+        let metric = ZoneKey::Metric(MetricId::default());
+        let was = [metric, own(-16.0, -10.0), own(500.0, 10.0)];
+        assert_eq!(zone_places(&was, &[own(-200.0, -10.0), own(-16.0, -10.0), own(500.0, 10.0)]), [None, Some(1), Some(2)]);
+        assert_eq!(zone_places(&was, &[own(500.0, 10.0), own(-16.0, -10.0)]), [None, Some(1), Some(0)]);
+        assert_eq!(zone_places(&was, &[metric, own(-18.0, -10.0), own(500.0, 10.0)]), [Some(0), Some(1), Some(2)]);
+        assert_eq!(zone_places(&was, &[metric, own(500.0, 10.0), own(700.0, 10.0)]), [Some(0), None, Some(1)]);
+        let twice = [own(500.0, 10.0), own(500.0, 10.0)];
+        assert_eq!(zone_places(&twice, &twice), [Some(0), Some(1)]);
+    }
+
+    #[test]
+    fn entries_without_a_name_of_their_own_go_by_place_only_while_none_came_or_went() {
+        let list = |names: &[&str]| NamedList::<StemId> { ids: None, names: names.iter().map(|name| name.to_string()).collect() };
+        let was = list(&["", "thin", "bar", "bar"]);
+        assert_eq!(was.places(&list(&["", "bar", "thin", "bar"]), places), [Some(0), Some(2), None, Some(3)]);
+        assert_eq!(was.places(&list(&["", "", "thin", "bar", "bar"]), places), [None, Some(2), None, None]);
+    }
 }

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use glyphcraft_color::AssetStore;
 use glyphcraft_geom::{Affine, Point, Shape as _};
 use glyphcraft_imagery::Rgba8;
-use glyphcraft_io_bitmap::{Bitmap, BitmapFont, PcfLayout, PropertyValue};
+use glyphcraft_io_bitmap::{BitmapFont, PcfLayout, PropertyValue};
 use glyphcraft_model::strike::{self, BitmapStrike, StrikeGlyph, StrikeProperty, StrikeValue};
 use glyphcraft_model::{Extra, Font, Image, Layer, LayerSide, MAX_NAME_LEN, Transform, metric};
 use glyphcraft_tables::embedded_bitmaps::{self as embedded, GlyphIds};

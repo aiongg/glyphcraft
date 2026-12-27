@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use glyphcraft_geom::{Line, Piece, Point, Rect, Vec2};
-use glyphcraft_model::{Path, Shape};
+use glyphcraft_geom::{Piece, Point, Rect, Vec2};
+use glyphcraft_model::Shape;
 
 use super::shape_places::spend;
 

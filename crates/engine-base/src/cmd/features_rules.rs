@@ -4,14 +4,13 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_features::EntryRef;
+use glyphcraft_features::rules::EntryRules;
 use glyphcraft_features::rules::sets::Sets;
-use glyphcraft_features::rules::{self, EntryRules};
 use glyphcraft_features::tokens::{self, TokenValue};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font};
 
 use super::features_compile::snippet_of;
-use super::*;
 
 /// Most rules one page holds.
 pub const MAX_PAGE: usize = 1_000;

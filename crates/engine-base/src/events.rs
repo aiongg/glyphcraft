@@ -16,9 +16,9 @@ use glyphcraft_engine_core::settings::UserSettings;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
+use crate::DocState;
 use crate::edit_tabs::DocTabs;
 use crate::view_state::{ToolState, ViewSwitches};
-use crate::{DocState, Result};
 
 /// Most entries the ring keeps; the oldest goes when a new one arrives.
 pub const EVENT_RING: usize = 1_000;

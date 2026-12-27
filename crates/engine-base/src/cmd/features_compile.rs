@@ -16,11 +16,10 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Snippet, is_ufo_family};
 use serde_json::{Value, json};
 
-use super::*;
 use crate::feature_state::{FeatureState, Standing};
 use crate::params::Params;
 use crate::prelude::*;
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Session};
 
 /// Most included files whose contents key a reused compile; code that includes more
 /// is compiled every time.
@@ -449,4 +448,19 @@ pub fn positions(code: &str, offsets: &[usize]) -> Vec<(usize, usize)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn include_names_end_at_a_parenthesis_on_the_same_line_and_scan_in_linear_time() {
+        let names: Vec<&str> = include_names("include(a.fea); include ( b.fea );\ninclude(c\n.fea);").collect();
+        assert_eq!(names, ["a.fea", "b.fea"]);
+        let hostile = "include(".repeat(2_000_000);
+        let started = std::time::Instant::now();
+        assert_eq!(include_names(&hostile).count(), 0);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
+    }
 }

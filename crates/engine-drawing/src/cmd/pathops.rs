@@ -28,7 +28,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glyphcraft_geom::fit::smoothing_accuracy;
-use glyphcraft_geom::{BezPath, ParamCurve as _, Point, Rect, Shape as _, Vec2, round_to_grid};
+use glyphcraft_geom::{BezPath, Point, Rect, Shape as _, Vec2, round_to_grid};
 use glyphcraft_model::{
     Font, Glyph, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeId, NodeKind, Path, Shape, ShapeId, Transform,
 };

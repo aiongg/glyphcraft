@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_model::Shape;
 use serde_json::Value;
 
 use super::*;

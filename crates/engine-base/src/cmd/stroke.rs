@@ -7,11 +7,8 @@ pub use glyphcraft_compile::drawing::{
 };
 
 use glyphcraft_geom::{BezPath, Point, Vec2, round_point};
-use glyphcraft_model::{Family, Node, NodeKind, Path, Shape, ShapeAttrs};
+use glyphcraft_model::{Family, Node, NodeKind, Path, ShapeAttrs};
 use glyphcraft_pathops::{PathOpError, QUADRATIC_TOLERANCE, SMOOTH_MAX_DEGREES, contours_from_bez, make_quadratic};
-
-use super::common::grid;
-use super::*;
 
 /// Removes every stroke attribute: sizes, position, caps, join, fill and the forced cap axis.
 pub fn clear_stroke(attrs: &mut ShapeAttrs) {

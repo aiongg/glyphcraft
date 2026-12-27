@@ -5,7 +5,6 @@ pub use glyphcraft_engine_base::cmd::transform_metrics::*;
 use std::collections::HashMap;
 
 use glyphcraft_model::guide_follow::BothGuides;
-use glyphcraft_model::{Glyph, Layer, Shape, Transform};
 use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
 use serde_json::{Value, json};
 

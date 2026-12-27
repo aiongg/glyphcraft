@@ -470,42 +470,4 @@ mod tests {
         assert!(matches!(e.verify(b"module bytez"), Err(IndexError::Mismatch { message, .. }) if message.contains("SHA-256")));
         assert!(matches!(e.verify(b"short"), Err(IndexError::Mismatch { message, .. }) if message.contains("bytes")));
     }
-
-    #[test]
-    fn sources_locations_and_credentials() {
-        let text = "  /srv/index.json\n\nmanual https://user:pa%40ss@example.com/ext/index.json\nhttp://plain.example\n";
-        let sources = parse_sources(text);
-        assert_eq!(sources.len(), 3);
-        assert!(sources[0].automatic_updates && !sources[1].automatic_updates);
-        assert_eq!(sources_text(&sources), "/srv/index.json\nmanual https://user:pa%40ss@example.com/ext/index.json\nhttp://plain.example");
-        assert!(Location::of_source(&sources[2].location).unwrap_err().contains("https"));
-        assert!(Location::of_source("relative/index.json").is_err());
-        assert_eq!(redact(&sources[1].location), "https://example.com/ext/index.json");
-        assert_eq!(redact("/a@b/index.json"), "/a@b/index.json");
-        for (location, shown) in [
-            ("https://user:pa/ss@example.com/i.json", "https://example.com/i.json"),
-            ("https://user:pa?s#s@example.com/i.json", "https://example.com/i.json"),
-            ("user:pass@example.com/i.json", "example.com/i.json"),
-            ("https://user@example.com/i.json", "https://example.com/i.json"),
-            ("https://example.com/@scope/i.json", "https://example.com/@scope/i.json"),
-            ("https://example.com:8443/@scope/i.json", "https://example.com:8443/@scope/i.json"),
-            ("https://[::1]:8443/@scope/i.json", "https://[::1]:8443/@scope/i.json"),
-            ("file:///srv/a@b/i.json", "file:///srv/a@b/i.json"),
-            ("https://user:pw@", "https://"),
-        ] {
-            assert_eq!(redact(location), shown, "{location}");
-        }
-        assert!(!Location::of_source("user:secret@example.com/i.json").unwrap_err().contains("secret"));
-        assert_eq!(redact_lines("manual https://u:p@a.example/i\n/srv/i.json"), "manual https://a.example/i\n/srv/i.json");
-
-        let remote = Location::of_source(&sources[1].location).unwrap();
-        assert_eq!(remote.resolve("files/a.wasm"), Location::Https("https://user:pa%40ss@example.com/ext/files/a.wasm".into()));
-        assert_eq!(remote.resolve("/top.wasm"), Location::Https("https://user:pa%40ss@example.com/top.wasm".into()));
-        assert_eq!(remote.resolve("https://cdn.example/b.wasm"), Location::Https("https://cdn.example/b.wasm".into()));
-        let local = Location::of_source("/srv/index.json").unwrap();
-        assert_eq!(local.resolve("a.wasm"), Location::Local(PathBuf::from("/srv/a.wasm")));
-        assert_eq!(local.resolve("file:///opt/b.wasm"), Location::Local(PathBuf::from("/opt/b.wasm")));
-        let many = "/i.json\n".repeat(MAX_INDEXES + 5);
-        assert_eq!(parse_sources(&many).len(), MAX_INDEXES);
-    }
 }

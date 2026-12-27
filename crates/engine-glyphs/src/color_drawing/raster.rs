@@ -2,7 +2,7 @@
 
 pub use glyphcraft_engine_base::color_drawing::raster::*;
 
-use glyphcraft_geom::{Affine, Shape as _};
+use glyphcraft_geom::Affine;
 use glyphcraft_render::Image;
 use glyphcraft_render::color::artwork::{self, Item};
 use glyphcraft_render::color::{Bitmaps, composite_image};

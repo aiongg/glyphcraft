@@ -25,8 +25,4 @@ pub use glyphcraft_engine_base::cmd::*;
 pub use self::image::file_pixel_size;
 pub use drawing_layers::{DRAWING_GROUP, DRAWING_LAYER, drawing_group, is_drawing_layer};
 
-use serde::Serialize;
-use serde_json::Value;
-
-use crate::params::TargetKind;
 use crate::{Result, Session};

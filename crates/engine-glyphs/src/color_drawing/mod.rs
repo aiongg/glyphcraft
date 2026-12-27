@@ -12,9 +12,8 @@ use std::sync::Arc;
 
 use glyphcraft_color::export;
 use glyphcraft_color::layers::{self as kinds};
-use glyphcraft_geom::Affine;
-use glyphcraft_model::{Font, Glyph, Layer, Master, Shape};
-use glyphcraft_render::color::artwork::{self, Item};
+use glyphcraft_model::{Font, Glyph, Layer};
+use glyphcraft_render::color::artwork::Item;
 
 /// One glyph's colour drawing, with a key that changes whenever the drawing does: the key of its textures.
 #[derive(Clone, Debug)]

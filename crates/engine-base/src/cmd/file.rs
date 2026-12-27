@@ -1,8 +1,6 @@
 //! Part of `cmd::file`: what more than one area uses of it.
 
-#[cfg(not(target_arch = "wasm32"))]
-use glyphcraft_model::SourceFormat;
-use glyphcraft_model::{Font, Shape};
+use glyphcraft_model::Font;
 
 use super::*;
 use crate::params::Params;

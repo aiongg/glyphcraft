@@ -1,7 +1,5 @@
 //! Part of `cmd::filter`: what more than one area uses of it.
 
-use glyphcraft_model::{Path, Shape};
-use glyphcraft_pathops::Contour;
 use glyphcraft_pathops::filters::{self, Args, Filter, FilterString, Input, Value as Arg};
 use serde_json::{Map, Value, json};
 

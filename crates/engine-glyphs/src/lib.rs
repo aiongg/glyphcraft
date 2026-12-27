@@ -11,6 +11,3 @@ pub mod preview_shapers;
 pub mod text_session;
 
 pub use glyphcraft_engine_base::*;
-
-use glyphcraft_model::Font;
-use serde_json::Value;

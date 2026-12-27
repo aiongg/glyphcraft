@@ -2,9 +2,6 @@
 
 pub use glyphcraft_engine_base::cmd::info_edit_row::*;
 
-use glyphcraft_fontinfo::editor::{self};
-use glyphcraft_fontinfo::rows::{self};
-use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::font_fields::{scope_of, targets_of};

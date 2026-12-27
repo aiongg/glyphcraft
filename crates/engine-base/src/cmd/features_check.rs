@@ -11,7 +11,7 @@ use glyphcraft_model::Font;
 use glyphcraft_model::glyphdata::GlyphData;
 
 use super::features_compile::{Entries, Includes, Prepared, compiler_order, feature_error, prepare, request_diagnostic};
-use super::*;
+
 use crate::params::Params;
 use crate::prelude::*;
 use crate::{Result, Session};

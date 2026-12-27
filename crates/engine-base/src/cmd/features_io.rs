@@ -8,7 +8,6 @@ use glyphcraft_io_ufo::features as ufo_features;
 use glyphcraft_model::Features;
 
 use super::features_compile::Includes;
-use super::*;
 
 /// Most bytes of feature text one import reads, included files counted.
 pub const MAX_TEXT_BYTES: usize = 16 << 20;

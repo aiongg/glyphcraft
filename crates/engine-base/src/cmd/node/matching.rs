@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 
 use glyphcraft_geom::CutAxis;
 use glyphcraft_interp::labels::layer_title;
-use glyphcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide, Shape};
+use glyphcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide};
 use serde_json::{Value, json};
 
 use super::{Sig, signature};

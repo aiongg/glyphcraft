@@ -20,7 +20,7 @@ use std::collections::HashSet;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Glyph, Layer, Master};
-use glyphcraft_spacing::{Field, Finding, Key, Problem, Slot, WIDTH_RANGE, effective_key, glyph_metric, parse_field};
+use glyphcraft_spacing::{Field, Finding, Problem, Slot, WIDTH_RANGE, effective_key, glyph_metric, parse_field};
 use serde_json::{Value, json};
 
 use super::hold_parts::hold_parts;

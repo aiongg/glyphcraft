@@ -4,12 +4,10 @@ pub use glyphcraft_engine_base::cmd::make_component::*;
 
 use std::collections::BTreeSet;
 
-use glyphcraft_geom::Shape as _;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Component, Font, LayerSide, Shape};
+use glyphcraft_model::{Font, LayerSide};
 use serde_json::{Value, json};
 
-use super::detect::component;
 use super::*;
 use crate::params::{Params, Targets};
 

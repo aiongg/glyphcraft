@@ -6,8 +6,6 @@ use glyphcraft_model::Font;
 use glyphcraft_textlayout::{Charmap, Item, MAX_ITEMS, TextError, parse};
 use serde_json::{Map, Value};
 
-use crate::Result;
-
 /// Most features one tab keeps active.
 pub const MAX_ACTIVE_FEATURES: usize = 256;
 
@@ -78,4 +76,24 @@ pub fn parse_items(font: &Font, p: &Map<String, Value>) -> std::result::Result<O
         out.push(glyph_item(font, name));
     }
     Ok(Some(out))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+    use super::*;
+
+    /// Characters stand together, a name has its slash, and a space parts it from a character after it.
+    #[test]
+    fn a_line_of_glyphs_shows_characters_and_the_names_of_the_others() {
+        let mut font = Font::new("T");
+        for (name, code) in [("H", Some(0x48)), ("a", Some(0x61)), ("a.sc", None), ("acutecomb", Some(0x301))] {
+            if font.glyph(name).is_none() {
+                assert!(font.add_glyph(name, code.into_iter().collect(), 500.0).is_ok());
+            }
+        }
+        assert_eq!(text_of(&font, ["H", "a"]), "Ha");
+        assert_eq!(text_of(&font, ["H", "a.sc", "a", "acutecomb", "gone"]), "H/a.sc a/acutecomb/gone");
+        assert_eq!(text_of(&font, []), "");
+    }
 }

@@ -7,10 +7,8 @@ use std::fmt::Write as _;
 
 use glyphcraft_geom::{Affine, Point, Rect, Shape as _, Vec2};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{Holder, placed, placed_x};
-use glyphcraft_model::{
-    Component, Font, Guide, Layer, LayerParts, MAX_COORDINATE, MAX_GLYPHS, Master, Metrics, Node, Path, Shape, Transform, metric,
-};
+use glyphcraft_model::guide_follow::{Holder, placed_x};
+use glyphcraft_model::{Font, Guide, LayerParts, MAX_COORDINATE, MAX_GLYPHS, Master, Metrics, Node, Path, Shape, metric};
 use glyphcraft_pathops as po;
 use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
 use glyphcraft_tools::Scene;

@@ -5,8 +5,6 @@ use std::collections::HashSet;
 use glyphcraft_components::ComponentIndex;
 use glyphcraft_model::Font;
 
-use super::*;
-
 /// `names` with every composite after the glyphs of `names` it is built from. Moving a base glyph's outline moves it in
 /// its composites too, so a composite placed by hand is measured once its bases stand where they will stay.
 pub fn bases_first(font: &Font, names: Vec<String>) -> Vec<String> {

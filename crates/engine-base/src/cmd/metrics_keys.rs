@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
-use crate::prelude::*;
 
 /// Interpolates a referenced glyph at an intermediate layer's location, as an instance would. The
 /// designspace is built from the first font asked about, on the first call: keep one only while

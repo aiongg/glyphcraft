@@ -39,8 +39,7 @@ use glyphcraft_interp::compat::{MasterPairs, check_outlines};
 use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::{Component, Font, Glyph, Layer, NodeKind, Path, Shape};
 
-use super::common::{in_range, scope};
-use super::*;
+use super::common::in_range;
 
 /// Most paths of one layer that Match Masters pairs up; the pairs grow with the square.
 const MAX_MATCH_PATHS: usize = 1_000;

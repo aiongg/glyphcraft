@@ -398,7 +398,8 @@ mod tests {
 
     #[test]
     fn scripts_reach_only_commands_that_edit_the_open_font() {
-        ensure_installed();
+        // Makes the command tables known.
+        let _ = glyphcraft_engine::Session::new();
         for id in ["glyph.newGlyph", "path.addPath", "spacing.setWidth", "kerning.setPair", "font.info.set"] {
             assert_eq!(for_scripts(id), Ok(id));
         }

@@ -1174,18 +1174,10 @@ pub fn ufo_images_as_png_by_header(font: &Font, files: FilesFrom) -> Option<Font
 /// named; one whose header the decoder refuses is. A file with a good header and a damaged body
 /// is named by the save but not here.
 pub fn save_losses(font: &Font, format: SaveFormat) -> Vec<Value> {
-    #[cfg(test)]
-    WHOLE_REPORTS.with(|n| n.set(n.get().saturating_add(1)));
     let (font, dropped) = as_saved(font, format);
     let mut losses = loss_report(&font, format);
     losses.extend(dropped);
     losses
-}
-
-#[cfg(test)]
-thread_local! {
-    /// How many times [`save_losses`] has run on this thread.
-    pub(crate) static WHOLE_REPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether [`save_losses`] of `a` and `b` in `format` may differ, where the two fonts differ in nothing

@@ -1,9 +1,5 @@
 //! Part of `cmd::audit`: what more than one area uses of it.
 
-use glyphcraft_model::{Path, Shape};
-
-use super::*;
-
 /// Whether `path` is a file that starts with the signature of a compiled font.
 pub fn is_compiled_font(path: &std::path::Path) -> bool {
     starts_as_font(path)

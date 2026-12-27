@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_fontinfo::target;
-use glyphcraft_geom::{BezPath, Point, Rect, Shape as _};
+use glyphcraft_geom::{BezPath, Rect, Shape as _};
 use glyphcraft_model::guide_follow::{Holder, placed};
 use glyphcraft_model::{Font, Guide, Layer, Master, NodeKind, Shape, metric};
 use glyphcraft_proof::{Mark, VectorArt, VectorFormat, VectorGlyph, VectorInk, VectorPage};

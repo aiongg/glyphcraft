@@ -41,7 +41,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, place_x, placed_x};
 use glyphcraft_model::shown_metrics::glyph_slant;
 use glyphcraft_model::{
-    Component, Font, Glyph, Guide, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape, Transform, hint_place,
+    Component, Font, Glyph, Guide, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape, Transform,
 };
 
 use super::matching::Plan;

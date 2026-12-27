@@ -15,8 +15,6 @@
 
 pub use glyphcraft_engine_base::cmd::file_picker::*;
 
-use std::path::Path;
-
 use glyphcraft_model::SourceFormat;
 use serde_json::{Map, Value, json};
 

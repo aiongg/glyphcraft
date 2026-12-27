@@ -3,8 +3,6 @@
 use glyphcraft_features::{EntryKind, EntryRef};
 use glyphcraft_model::{Features, Snippet};
 
-use super::*;
-use crate::prelude::*;
 use crate::{EngineError, Result};
 
 // ── Entries ─────────────────────────────────────────────────────────────────────────────────────

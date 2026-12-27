@@ -11,10 +11,10 @@ pub use self::ops::reversed;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_geom::{Point, Rect, Shape as _, Vec2, round_point, round_to_grid};
+use glyphcraft_geom::{Point, Rect, Shape as _, round_point};
 use glyphcraft_model::guide_follow::placed_x;
 use glyphcraft_model::signature::{Sig, signature};
-use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Font, Node, NodeKind, Path, Shape};
 use serde_json::{Map, Value, json};
 
 use super::*;

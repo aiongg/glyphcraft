@@ -2,9 +2,6 @@
 
 use glyphcraft_hinting::{Edge, NodeRef, PsHint};
 use glyphcraft_model::{Layer, Node, Shape};
-use serde_json::Value;
-
-use super::*;
 
 /// How far a node may lie from a numeric edge and still count as on it: the rule is exact
 /// equality, this only absorbs the noise of reading decimal text.
