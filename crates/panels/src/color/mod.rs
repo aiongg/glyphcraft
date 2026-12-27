@@ -2,16 +2,15 @@
 //! shapes selected in a color drawing; a double click changes it with the picker. A master with palettes of its own shows
 //! and changes those.
 
-mod picker;
 mod shape;
 
-use egui::{Color32, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Rect, Sense, Stroke, StrokeKind, Ui, vec2};
 use glyphcraft_kit::controls::{Heading, field_row, fresh, pick, segments, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::color_pick::{Picker, Rgba, hex, paint_swatch, parse};
 
-use picker::{Picker, Rgba};
 use shape::{Selected, Shapes};
 
 /// The side of a swatch.
@@ -202,32 +201,4 @@ fn read(answer: &Value) -> Vec<Palette> {
             }
         })
         .collect()
-}
-
-/// `#RRGGBBAA` as its four bytes; what is missing is black and opaque.
-fn parse(text: &str) -> Rgba {
-    let part = |at: usize, or: u8| text.get(1 + 2 * at..3 + 2 * at).and_then(|two| u8::from_str_radix(two, 16).ok()).unwrap_or(or);
-    [part(0, 0), part(1, 0), part(2, 0), part(3, 255)]
-}
-
-fn hex([r, g, b, a]: Rgba) -> String {
-    format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
-}
-
-/// A color, over a checkered ground where it lets light through.
-fn paint_swatch(ui: &Ui, rect: Rect, [r, g, b, a]: Rgba) {
-    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    if a < 255 {
-        painter.rect_filled(rect, size::RADIUS, Color32::WHITE);
-        let half = rect.width() / 4.0;
-        for row in 0..4 {
-            for column in 0..4 {
-                if (row + column) % 2 == 1 {
-                    let min = pos2(rect.left() + column as f32 * half, rect.top() + row as f32 * half);
-                    painter.rect_filled(Rect::from_min_size(min, vec2(half, half)), 0.0, Color32::from_gray(200));
-                }
-            }
-        }
-    }
-    painter.rect_filled(rect, size::RADIUS, Color32::from_rgba_unmultiplied(r, g, b, a));
 }

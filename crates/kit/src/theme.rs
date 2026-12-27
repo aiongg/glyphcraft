@@ -6,6 +6,7 @@ use std::sync::{Arc, LazyLock};
 use craft::theme::{
     AppSizes, ColorToken, Mode, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Status, ThemeDef, ThemeId, builtins,
 };
+use craft::ui::buttons::{ActiveLook, TextToggleLook};
 use craft::ui::contract::{ShowContainer as _, ThemeScope};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::RootEnv;
@@ -118,11 +119,29 @@ pub fn as_window(ui: &mut Ui, rect: Rect, show: impl FnOnce(&mut Ui)) {
     in_mode(ui, rect, own, show);
 }
 
+/// Scroll bars that stand back behind the content: thin and pale beside the pointer, darker and wider under it, none
+/// otherwise.
+pub fn scroll_bars(ctx: &egui::Context) {
+    ctx.all_styles_mut(|style| {
+        style.spacing.scroll = egui::style::ScrollStyle {
+            bar_width: 7.0,
+            floating_width: 3.0,
+            active_background_opacity: 0.0,
+            interact_background_opacity: 0.0,
+            active_handle_opacity: 0.18,
+            interact_handle_opacity: 0.4,
+            ..egui::style::ScrollStyle::floating()
+        };
+    });
+}
+
 /// `root` with the app's own look. Without a theme craft accepts it keeps craft's.
 pub fn dress(mut root: RootEnv) -> RootEnv {
     root.sizes = sizes();
     // The number and its unit in the face of the words, not the number alone in the one for code.
     root.values.set(NumberLook::Inline);
+    // What is chosen among words is pale blue, as among icons.
+    root.values.set(TextToggleLook::new(ActiveLook::Accent));
     match own() {
         Some(theme) => root.library_theme(theme),
         None => {

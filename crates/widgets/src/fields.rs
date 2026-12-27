@@ -252,6 +252,7 @@ pub struct Num<'a> {
     of: Option<&'a str>,
     before: Option<GlyphLabel>,
     scrubs: bool,
+    live: bool,
     cursor: Option<Cursor>,
 }
 
@@ -284,6 +285,7 @@ impl<'a> Num<'a> {
             of: None,
             before: None,
             scrubs: false,
+            live: false,
             cursor: None,
         }
     }
@@ -347,6 +349,11 @@ impl<'a> Num<'a> {
         self.entered(ui, width).flatten()
     }
 
+    /// The number at each key that is typed, and the old one again when Esc gives it up.
+    pub fn live(self, ui: &mut Ui, width: f32) -> Option<f64> {
+        Num { live: true, ..self }.show(ui, width)
+    }
+
     /// What was entered; `Some(None)` when the field was emptied.
     pub fn entered(mut self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
         let Some(before) = self.before.take() else {
@@ -399,6 +406,9 @@ impl<'a> Num<'a> {
         rest.keep(ui, &out.edit.response);
         if let Some(cursor) = &self.cursor {
             grant(ui, cursor, &out.edit.response);
+        }
+        if self.live {
+            return out.edit.events.iter().filter_map(|event| event.landed().copied()).next_back();
         }
         out.edit.events.committed().copied()
     }

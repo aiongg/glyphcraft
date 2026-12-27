@@ -2,9 +2,11 @@
 //! names, lines, cursor, open letter, zoom and place. What is read may be damaged or made for another state of the font, so
 //! nothing in it is taken as it stands.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
-use crate::tab::{Camera, Caret, Direction, LINE_SIZE, Line, Mode, Place, Tab, View};
+use crate::tab::{Camera, Caret, Direction, Features, LINE_SIZE, Line, Mode, Place, Tab, View};
 use crate::{Desk, Front, MAX_LETTERS, MAX_LINES, MAX_TABS, Stand, TabId};
 
 /// The sizes a line can have, in points for one em.
@@ -35,6 +37,7 @@ struct KeptTab {
     camera: Option<Camera>,
     direction: Direction,
     mode: Mode,
+    features: Features,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -43,11 +46,12 @@ struct KeptLine {
     letters: Vec<String>,
     master: Option<String>,
     size: f64,
+    placeholders: BTreeSet<usize>,
 }
 
 impl Default for KeptLine {
     fn default() -> KeptLine {
-        KeptLine { letters: Vec::new(), master: None, size: LINE_SIZE }
+        KeptLine { letters: Vec::new(), master: None, size: LINE_SIZE, placeholders: BTreeSet::new() }
     }
 }
 
@@ -61,13 +65,23 @@ impl KeptDesk {
     pub fn of(desk: &Desk, stand: &Stand) -> KeptDesk {
         let tabs = desk.tabs.iter().map(|tab| KeptTab {
             name: tab.name.clone(),
-            lines: tab.lines.iter().map(|line| KeptLine { letters: line.letters.clone(), master: line.master.clone(), size: line.size }).collect(),
+            lines: tab
+                .lines
+                .iter()
+                .map(|line| KeptLine {
+                    letters: line.letters.clone(),
+                    master: line.master.clone(),
+                    size: line.size,
+                    placeholders: line.placeholders.clone(),
+                })
+                .collect(),
             caret: (tab.caret.line, tab.caret.at),
             open: tab.open.map(|place| (place.line, place.letter)),
             view: tab.view,
             camera: tab.camera.filter(sound),
             direction: tab.direction,
             mode: tab.mode,
+            features: tab.features.clone(),
         });
         let front = match stand.front {
             Front::Glyphs => None,
@@ -94,7 +108,7 @@ impl KeptTab {
         let lines = self.lines.into_iter().take(MAX_LINES).map(|mut line| {
             line.letters.truncate(MAX_LETTERS);
             let size = if SIZES.contains(&line.size) { line.size } else { LINE_SIZE };
-            Line { letters: line.letters, master: line.master, size }
+            Line { letters: line.letters, master: line.master, size, placeholders: line.placeholders }
         });
         let mut tab = Tab::new(id, Vec::new());
         tab.lines = lines.collect();
@@ -111,7 +125,7 @@ impl KeptTab {
             tab.view = self.view;
             tab.camera = self.camera.filter(sound);
         }
-        (tab.direction, tab.mode) = (self.direction, self.mode);
+        (tab.direction, tab.mode, tab.features) = (self.direction, self.mode, self.features);
         tab
     }
 }

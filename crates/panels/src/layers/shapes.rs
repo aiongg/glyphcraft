@@ -5,8 +5,8 @@ use glyphcraft_kit::controls::{fresh, list_row, words};
 use glyphcraft_kit::engine::model::attach::{is_brush, is_cap, is_segment};
 use glyphcraft_kit::engine::model::corner::is_corner;
 use glyphcraft_kit::engine::model::{Layer, Shape};
-use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Ui, gap, icons, json, size};
+use glyphcraft_widgets::shape_menu::{ShapeMenu, What};
 
 use super::{Here, row_icon};
 use crate::picture;
@@ -37,7 +37,7 @@ fn selected(selection_shapes: bool, points: impl Fn(usize) -> bool, nodes: usize
     selection_shapes || (nodes > 0 && (0..nodes).all(points))
 }
 
-pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, dragged: &mut Option<usize>) {
+pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, dragged: &mut Option<usize>, menu: &ShapeMenu) {
     let Some(layer) = here.layer(here.open) else { return };
     // The rows from the top: the last shape of the drawing lies in front.
     let shown: Vec<usize> = (0..layer.shapes.len()).rev().take(MOST).collect();
@@ -46,13 +46,14 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, dragged: &mut Opti
     for &index in &shown {
         let Some(shape) = layer.shapes.get(index) else { continue };
         let response = row(ui, cx, here, layer, index, &seen(index, shape));
+        menu.show(ui, cx, &response, What::Shape(index));
         rows.push(response.rect);
         if response.drag_started() {
             *dragged = Some(index);
         }
         dropped |= response.drag_stopped();
     }
-    attachments(ui, cx, layer);
+    attachments(ui, cx, layer, menu);
     let Some(from) = *dragged else { return };
     let Some((pointer, top)) = ui.input(|input| input.pointer.latest_pos()).zip(rows.first().copied()) else { return };
     let was = shown.iter().position(|&index| index == from);
@@ -158,18 +159,11 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
             }
         });
     }
-    context_menu(ui, &response, "Row in Layers", |ui| {
-        menu_row(ui, "Hide", false);
-        menu_line(ui);
-        if menu_row(ui, if seen.locked { "Unlock" } else { "Lock" }, lockable) {
-            set_lock(!seen.locked);
-        }
-    });
     response
 }
 
 /// The serifs, stroke ends and brushes: each sits on a path, so it has no place of its own among the shapes.
-fn attachments(ui: &mut Ui, cx: &Cx<'_>, layer: &Layer) {
+fn attachments(ui: &mut Ui, cx: &Cx<'_>, layer: &Layer, menu: &ShapeMenu) {
     for (index, hint) in layer.info.hints.iter().enumerate().take(MOST) {
         let kind = if is_corner(hint) {
             "Serif"
@@ -189,6 +183,7 @@ fn attachments(ui: &mut Ui, cx: &Cx<'_>, layer: &Layer) {
         let square = vec2(size::ICON, rect.height());
         icons::paint(ui.painter(), Rect::from_min_size(rect.min, square).center(), "corner", size::ICON, look.quiet);
         words(ui, rect.with_min_x(rect.left() + size::ICON + gap::S), &format!("{kind} {part}"), look.text);
+        menu.show(ui, cx, &response, What::Attachment(index));
         if response.clicked() {
             cx.change_tab(move |tab| {
                 tab.selection.clear();

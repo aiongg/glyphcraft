@@ -36,6 +36,16 @@ pub enum Ask {
     Close(&'static str),
     /// Says something at the foot of the window.
     Say(String),
+    /// The same with a button, and what it does.
+    SayWith(String, String, Then),
+    /// Runs an engine command for what was entered in a field: what it refuses is said under the field of this name.
+    Enter(String, &'static str, Value),
+    /// Works with the session as [`Ask::Work`]; it gives what is asked for afterwards.
+    WorkThen(ThenWork),
+    /// Asks for a folder, under this title, then for what happens with it.
+    PickFolderThen(String, FilesAsk),
+    /// Shows a file in the file manager of the system.
+    ShowInFolder(PathBuf),
 }
 
 /// The file window a part asks for ([`Cx::pick`]).
@@ -55,6 +65,9 @@ type DeskAsk = Box<dyn FnOnce(&mut Desk, &mut Stand)>;
 pub type PickAsk = Box<dyn FnOnce(&mut Session, &Path) -> Option<String>>;
 /// What a part asks for once files are chosen.
 pub type FilesAsk = Box<dyn FnOnce(&Cx<'_>, Vec<PathBuf>)>;
+/// What a part asks for later.
+pub type Then = Box<dyn FnOnce(&Cx<'_>)>;
+type ThenWork = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Then>;
 type WorkAsk = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String>>;
 
 /// Why the engine refused something, in words for the person at the window: without the names of the command and of its
@@ -156,6 +169,12 @@ impl<'a> Cx<'a> {
         self.ask(Ask::Run(command, params));
     }
 
+    /// Runs an engine command for what was entered in a field. What it refuses stands under the field until the font changes,
+    /// by [`crate::message::refused`] with the same `field`: a name with what it belongs to, such as `unicode of Aacute`.
+    pub fn enter(&self, field: impl Into<String>, command: &'static str, params: Value) {
+        self.ask(Ask::Enter(field.into(), command, params));
+    }
+
     /// Runs a menu row.
     pub fn row(&self, id: &str) {
         self.ask(Ask::Row(id.to_owned()));
@@ -169,6 +188,18 @@ impl<'a> Cx<'a> {
     /// Works with the session, the tabs and the window together.
     pub fn work(&self, work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String> + 'static) {
         self.ask(Ask::Work(Box::new(work)));
+    }
+
+    /// Works as [`Cx::work`], then `then` gets the result and asks for what follows, such as [`Cx::say_with`].
+    pub fn work_then<R: 'static>(
+        &self,
+        work: impl FnOnce(&mut Session, &mut Desk, &mut Stand) -> R + 'static,
+        then: impl FnOnce(&Cx<'_>, R) + 'static,
+    ) {
+        self.ask(Ask::WorkThen(Box::new(move |session, desk, stand| {
+            let result = work(session, desk, stand);
+            Box::new(move |cx| then(cx, result))
+        })));
     }
 
     /// Changes the tab this window shows.
@@ -208,6 +239,21 @@ impl<'a> Cx<'a> {
         self.ask(Ask::PickFolder(title.into(), Box::new(then)));
     }
 
+    /// The same as [`Cx::pick_folder`]; `then` gets the folder and asks for what happens with it.
+    pub fn pick_folder_then(&self, title: impl Into<String>, then: impl FnOnce(&Cx<'_>, PathBuf) + 'static) {
+        let then: FilesAsk = Box::new(move |cx, folders| {
+            if let Some(folder) = folders.into_iter().next() {
+                then(cx, folder);
+            }
+        });
+        self.ask(Ask::PickFolderThen(title.into(), then));
+    }
+
+    /// Shows a file in the file manager of the system.
+    pub fn show_in_folder(&self, path: impl Into<PathBuf>) {
+        self.ask(Ask::ShowInFolder(path.into()));
+    }
+
     pub fn open(&self, id: &'static str) {
         self.ask(Ask::Open(id));
     }
@@ -216,7 +262,13 @@ impl<'a> Cx<'a> {
         self.ask(Ask::Close(id));
     }
 
+    /// 23.8.3: says what happened after a step, and what was left out, at the foot of the window for a few seconds.
     pub fn say(&self, words: impl Into<String>) {
         self.ask(Ask::Say(words.into()));
+    }
+
+    /// The same with a button, such as **Show in Folder**.
+    pub fn say_with(&self, words: impl Into<String>, button: impl Into<String>, then: impl FnOnce(&Cx<'_>) + 'static) {
+        self.ask(Ask::SayWith(words.into(), button.into(), Box::new(then)));
     }
 }

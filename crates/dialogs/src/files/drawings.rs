@@ -16,10 +16,8 @@ const NO_GLYPH: &str = "23.5.10";
 /// The most files named one by one.
 const NAMED: usize = 3;
 
-pub const ROWS: [RowDef; 2] = [
-    RowDef::new("file.import.outlines", import).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF }),
-    RowDef::new("glyph.add-image", add_image).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF }),
-];
+pub const IMPORT: RowDef = RowDef::new("file.import.outlines", import).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF });
+pub const ADD_IMAGE: RowDef = RowDef::new("glyph.add-image", add_image).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF });
 
 fn import(cx: &Cx<'_>) {
     let pick =
