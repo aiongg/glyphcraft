@@ -9,6 +9,7 @@ use craft::ui::contract::{BodyCx, Tracked};
 use craft::ui::runtime::env::WindowKey;
 use craft::ui::shell::{AppShell, Slot, SlotSize};
 use egui::Ui;
+use glyphcraft_kit::cx::Then;
 use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Cx, Part, Registry};
 use glyphcraft_state::{Camera, Stand, TabId};
@@ -73,8 +74,17 @@ pub struct Window {
     pub offers: Offers,
     /// What the foot of the window says.
     pub say: String,
+    /// The button beside it.
+    pub help: Option<Help>,
     /// What was cut, copied or pasted and waits for the next frame.
     pub clips: Clips,
+}
+
+/// A button beside what the foot says. It counts only while the foot says `words`.
+pub struct Help {
+    pub words: String,
+    pub label: String,
+    pub then: Then,
 }
 
 /// The parts a window shows, each made when it is first shown.
@@ -161,6 +171,7 @@ impl Window {
             menu: Tracked::new(MenuBar::new(Vec::new())),
             offers: Offers::default(),
             say: String::new(),
+            help: None,
             clips: Clips::new(),
         };
         window.show_workspace(workspaces, workspaces.current());

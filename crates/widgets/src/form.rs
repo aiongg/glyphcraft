@@ -4,7 +4,7 @@
 use craft::ui::runtime::measure;
 use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Heading, words};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Cx, Look, gap, message, size};
 
 /// The column of the names in a window. A panel has [`size::LABEL`].
 pub const LABEL: f32 = 136.0;
@@ -73,18 +73,19 @@ pub fn warn(ui: &mut Ui, sentence: &str) {
 
 /// A sentence under the field of the row above.
 pub fn note(ui: &mut Ui, sentence: &str, color: egui::Color32) {
-    let width = ui.available_width();
-    let indent = LABEL.min(width * 0.4) + gap::S;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_space(indent);
-        let room = (width - indent).max(80.0);
-        let text = egui::RichText::new(sentence).size(size::SMALL).color(color);
-        ui.allocate_ui_with_layout(vec2(room, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(room);
-            ui.add(egui::Label::new(text).wrap());
-        });
-    });
+    let indent = indent(ui);
+    message::under(ui, indent, sentence, color);
+}
+
+/// Why the font refused what was last entered in `field` with `Cx::enter`, under the field of the row above.
+pub fn refused(ui: &mut Ui, cx: &Cx<'_>, field: &str) {
+    let indent = indent(ui);
+    message::refused(ui, cx, field, indent);
+}
+
+/// Where the fields of the rows begin.
+fn indent(ui: &Ui) -> f32 {
+    LABEL.min(ui.available_width() * 0.4) + gap::S
 }
 
 /// A section with a **+** at the end of its heading; `true` when it was pressed. `tip` names what it adds.

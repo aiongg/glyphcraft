@@ -123,6 +123,10 @@ impl App {
         self.files.ask(self.whose(), PickRequest::folder("part").title(title), For::Part(then));
     }
 
+    pub(crate) fn pick_folder_then(&mut self, title: String, then: FilesAsk) {
+        self.files.ask(self.whose(), PickRequest::folder("part").title(title), For::Files(then));
+    }
+
     fn picked_for_part(&mut self, whose: Whose, picked: Picked, then: PickAsk) {
         let path = match picked {
             Picked::Paths(paths) => paths.into_iter().next(),
