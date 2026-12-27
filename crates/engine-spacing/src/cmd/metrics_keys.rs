@@ -17,7 +17,7 @@ pub use glyphcraft_engine_base::cmd::metrics_keys::*;
 
 use std::collections::HashSet;
 
-use glyphcraft_model::{Font, Glyph, Layer, Master};
+use glyphcraft_model::{Font, Glyph, Layer, Master, glyph_props};
 use glyphcraft_spacing::{Field, Finding, Problem, Slot, effective_key, glyph_metric, parse_field};
 use serde_json::{Value, json};
 
@@ -26,7 +26,7 @@ use crate::EngineError;
 use crate::params::{Params, TargetKind};
 use crate::prelude::*;
 
-/// Most master ids `spacing.listOutOfSyncMetrics` takes.
+/// Most master ids a query takes.
 const MAX_MASTER_IDS: usize = 1_000;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -89,6 +89,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyphs?: [names] (default: every glyph), masters?: [ids] (default: every master)} every metrics key whose value differs from the layer's metric rounded half up, every key that names a missing glyph and every key that cannot be evaluated, in glyph order. Master layers and layers with attributes are listed; masters that take their metrics from another master are not → {count, findings: [{glyph, layer, master, field, key, scope: \"glyph\" | \"local\", problem: \"outOfSync\" | \"unlinked\" | \"error\", value?, actual?, missing?, message?}]}",
             has_doc,
             list_out_of_sync
+        ),
+        cmd!(
+            query "spacing.listUnspaced",
+            "List Glyphs That Were Never Spaced",
+            [],
+            None,
+            "{glyphs?: [names] (default: every glyph), masters?: [ids] (default: every master)} the glyphs with a drawing whose sidebearings were never set: the layer is still as wide as a new glyph (Default Layer Width, else 600 of 1000 units per em), has no metrics key, and nobody typed a side or moved the drawing as a whole. Each master counts for itself. Accents, glyphs whose metrics automatic alignment sets, masters that take their metrics from another master, Han, Hangul, Kana and Bopomofo glyphs, and fonts with the parameter isFixedPitch are left out → {glyphs: [names, in some master], masters: [{master, glyphs: [names]}]}",
+            has_doc,
+            list_unspaced
         ),
         cmd!(
             query "fields.parseNumber",
@@ -336,25 +345,47 @@ fn finding_json(font: &Font, f: &Finding) -> Value {
     v
 }
 
-fn list_out_of_sync(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("spacing.listOutOfSyncMetrics", v)?;
-    let font = s.doc()?.font.clone();
-    let glyphs = p.opt_glyphs("glyphs", &font)?;
+/// `masters` of `p`: ids, repeats dropped; `None` without it.
+fn chosen_masters(p: &Params, font: &Font) -> Result<Option<HashSet<String>>> {
     if let Some(Value::Array(a)) = p.get("masters")
         && a.len() > MAX_MASTER_IDS
     {
         return Err(p.bad(format!("`masters` holds {} ids; at most {MAX_MASTER_IDS} are allowed", a.len())));
     }
-    let masters: Option<HashSet<String>> = match p.opt_strings("masters")? {
-        Some(ids) => {
-            let mut set = HashSet::new();
-            for id in ids {
-                set.insert(font.master(id).map_err(|_| p.bad(format!("`masters`: there is no master `{id}`")))?.id.clone());
-            }
-            Some(set)
-        }
-        None => None,
-    };
+    let Some(ids) = p.opt_strings("masters")? else { return Ok(None) };
+    let mut set = HashSet::new();
+    for id in ids {
+        set.insert(font.master(id).map_err(|_| p.bad(format!("`masters`: there is no master `{id}`")))?.id.clone());
+    }
+    Ok(Some(set))
+}
+
+fn list_unspaced(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("spacing.listUnspaced", v)?;
+    let font = s.doc()?.font.clone();
+    let wanted: Option<HashSet<String>> = p.opt_glyphs("glyphs", &font)?.map(|names| names.into_iter().collect());
+    let masters = chosen_masters(&p, &font)?;
+    let data = s.glyph_data()?;
+    let accent = |g: &Glyph| glyph_props(g, &data, false).category.as_deref() == Some("Mark");
+    let glyphs: Vec<&Glyph> =
+        font.glyphs.iter().map(AsRef::as_ref).filter(|g| wanted.as_ref().is_none_or(|w| w.contains(&g.name)) && !accent(g)).collect();
+    let mut some: HashSet<&str> = HashSet::new();
+    let mut rows = Vec::new();
+    for master in font.masters.iter().filter(|m| masters.as_ref().is_none_or(|w| w.contains(&m.id))) {
+        crate::work::check()?;
+        let names: Vec<&str> = glyphs.iter().filter(|g| crate::spaced::is_unspaced(&font, &data, g, master)).map(|g| g.name.as_str()).collect();
+        some.extend(&names);
+        rows.push(json!({"master": master.id, "glyphs": names}));
+    }
+    let names: Vec<&str> = glyphs.iter().map(|g| g.name.as_str()).filter(|name| some.contains(name)).collect();
+    Ok(json!({"glyphs": names, "masters": rows}))
+}
+
+fn list_out_of_sync(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("spacing.listOutOfSyncMetrics", v)?;
+    let font = s.doc()?.font.clone();
+    let glyphs = p.opt_glyphs("glyphs", &font)?;
+    let masters = chosen_masters(&p, &font)?;
     let cache = s.metrics_sync()?;
     let wanted: Option<HashSet<&str>> = glyphs.as_ref().map(|g| g.iter().map(String::as_str).collect());
     let findings: Vec<Value> = cache
