@@ -65,12 +65,14 @@
 {"run":["brush.add",{"brush":"_brush.bar","glyph":"h","segments":[[0,1]]}],"on":"parts"}
 {"run":["brush.decompose",{"glyph":"box"}],"on":"parts","after":[["brush.add",{"glyph":"box","brush":"_brush.bar","segments":[[0,1]]}]]}
 {"run":["brush.setGlyph",{"brush":"_brush.open","brushes":[0],"glyph":"box"}],"on":"parts","after":[["brush.add",{"glyph":"box","brush":"_brush.bar","segments":[[0,1]]}]]}
+{"run":["brush.setRepeat",{"brushes":[0],"glyph":"box","repeat":true}],"on":"parts","after":[["brush.add",{"glyph":"box","brush":"_brush.bar","segments":[[0,1]]}]]}
 {"run":["capComponent.add",{"cap":"_cap.wide","glyph":"L","points":[[0,2],[0,3]]}],"on":"parts"}
 {"run":["capComponent.decompose",{"glyph":"l"}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
 {"run":["capComponent.fromSelection",{"glyph":"f.x","points":[[0,1],[0,2],[0,3],[0,4],[0,5],[0,6]]}],"on":"parts","after":[["glyph.newGlyph",{"name":"f.x"}],["path.addPath",{"glyph":"f.x","nodes":[{"x":0,"y":700},{"x":0,"y":20},{"x":-30,"y":20},{"x":-30,"y":0},{"x":130,"y":0},{"x":130,"y":20},{"x":100,"y":20},{"x":100,"y":700}]}]]}
 {"run":["capComponent.setAlignment",{"caps":[0],"glyph":"l","mode":"left"}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
 {"run":["capComponent.setFit",{"caps":[0],"fit":false,"glyph":"l"}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
 {"run":["capComponent.setGlyph",{"cap":"_cap.wide","caps":[0],"glyph":"l"}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
+{"run":["capComponent.setPlace",{"caps":[0],"glyph":"l","place":20}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
 {"run":["capComponent.setScale",{"caps":[0],"glyph":"l","scaleY":50}],"on":"parts","after":[["capComponent.add",{"glyph":"l","points":[[0,2],[0,3]],"cap":"_cap.flat"}]]}
 {"run":["cid.convertToCid",{"ordering":"Identity","registry":"Test","supplement":0}]}
 {"run":["cid.editSubfonts",{"insert":"blank","name":"Dingbats"}],"after":[["cid.convertToCid",{"ordering":"Identity","registry":"Test","supplement":0}]]}

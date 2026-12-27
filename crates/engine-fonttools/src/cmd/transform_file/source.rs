@@ -16,6 +16,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_geom::{Affine, grid_step};
 use glyphcraft_hinting::ps::is_ps;
+use glyphcraft_model::attach::map_cap_place;
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::guide_follow::{Holder, Reference, reference};
 use glyphcraft_model::{
@@ -243,6 +244,7 @@ impl Change for Transformed<'_> {
             }
             upright && hint_place::map(hint, Affine::new(m), |v| self.ctx.value(v, self.what))?
         } else {
+            map_cap_place(hint, |v| self.ctx.value(v * Affine::new(m).determinant().abs().sqrt(), self.what))?;
             true
         };
         self.hints_removed |= !kept;
