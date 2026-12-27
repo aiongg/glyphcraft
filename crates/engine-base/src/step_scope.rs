@@ -69,7 +69,11 @@ impl StepScope {
         rest.glyphs = before.glyphs.clone();
         self.whole |= !rest.same_as(before);
         let pairs = before.glyphs.as_arcs().iter().zip(after.glyphs.as_arcs());
-        self.direct.extend(pairs.filter(|(a, b)| !Arc::ptr_eq(a, b) && a != b).map(|(_, b)| b.name.clone()));
+        let changed: Vec<(&Arc<Glyph>, &Arc<Glyph>)> = pairs.filter(|(a, b)| !Arc::ptr_eq(a, b) && a != b).collect();
+        // A code point that went from one glyph to another cannot be taken back in one of them alone.
+        let lost: BTreeSet<u32> = changed.iter().flat_map(|(a, b)| a.unicodes.iter().filter(|c| !b.unicodes.contains(c))).copied().collect();
+        self.whole |= changed.iter().any(|(a, b)| b.unicodes.iter().any(|c| !a.unicodes.contains(c) && lost.contains(c)));
+        self.direct.extend(changed.into_iter().map(|(_, b)| b.name.clone()));
     }
 
     /// The glyphs the step from `before` to `after` changed itself, and whether it changed more than glyphs. A step
@@ -104,9 +108,17 @@ impl Session {
     pub fn push_take_back(&mut self, at: usize, step: TakeBackStep, restored: Font, before_step: &Arc<Font>) -> Result<u64> {
         let data = self.glyph_data_of(self.documents().get(at).ok_or(EngineError::NoDocument)?)?;
         let (doc_id, current) = self.documents().get(at).map(|d| (d.id, Arc::clone(&d.font))).ok_or(EngineError::NoDocument)?;
-        restored.check_changed(&current)?;
-        let restored = Arc::new(restored);
         let mut links = self.slot_mut::<SpacingState>().take_links(doc_id);
+        let restored = crate::link_follow::kept_in_line(&mut links, &current, before_step, restored, &data)
+            .map_err(|e| EngineError::Disabled("edit.undo".into(), format!("the metrics keys cannot be followed: {e}")));
+        let restored = restored.and_then(|font| Ok(font.check_changed(&current).map(|()| Arc::new(font))?));
+        let restored = match restored {
+            Ok(font) => font,
+            Err(e) => {
+                self.slot_mut::<SpacingState>().keep_links(doc_id, links);
+                return Err(e);
+            }
+        };
         let mut upkeep = std::mem::take(&mut self.upkeep);
         let followed = match self.docs.get_mut(at) {
             Some(doc) => super::realigned(

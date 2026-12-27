@@ -110,6 +110,8 @@ fn check(call: &Call, dir: &str) -> Result<bool, String> {
     let (id, params) = &call.run;
     let before = fonts(&s);
     let had: Vec<usize> = before.iter().map(|(doc, _)| steps(&s, *doc)).collect();
+    // Run as with the glyph it names open, so that kerning and guides are that glyph's steps.
+    s.work_in(params.get("glyph").and_then(Value::as_str));
     for (id, params) in &call.preview {
         s.execute(id, &placed(params, dir)).map_err(|e| format!("its preview, `{id}`: {e}"))?;
     }
@@ -145,15 +147,29 @@ fn check(call: &Call, dir: &str) -> Result<bool, String> {
     Ok(!changed.is_empty())
 }
 
-/// A step that changed only glyphs, taken back and done again one glyph at a time.
+/// A step taken back and done again one glyph at a time. A font-wide step may refuse a glyph; where it does not, it is
+/// taken back whole and Redo brings all of it back.
 fn glyph_by_glyph(s: &mut Session, doc: u64, before: &[(u64, Value)], after: &[(u64, Value)]) -> Result<(), String> {
     let at = s.position_of(doc).unwrap();
     s.set_active(at).unwrap();
     let Some(step) = s.documents()[at].history.undo.last() else { return Ok(()) };
-    if step.whole || !step.includes.is_empty() || step.filters.is_some() || step.direct.is_empty() {
+    if step.whole || !step.includes.is_empty() || step.filters.is_some() {
+        let glyphs: Vec<String> = s.documents()[at].font.glyphs.iter().map(|g| g.name.clone()).collect();
+        for glyph in glyphs {
+            if s.execute("edit.undo", &json!({"glyph": glyph})).is_err() {
+                continue;
+            }
+            s.execute("edit.redo", &json!({"glyph": glyph})).map_err(|e| format!("Redo of a font-wide step in `{glyph}`: {e}"))?;
+            if differs(after, &fonts(s)).contains(&doc) {
+                return Err(format!("Redo of a font-wide step in `{glyph}` does not give the changed font again"));
+            }
+        }
         return Ok(());
     }
     let glyphs = step.direct.to_vec();
+    if glyphs.is_empty() {
+        return Ok(());
+    }
     for glyph in &glyphs {
         s.execute("edit.undo", &json!({"glyph": glyph})).map_err(|e| format!("Undo in `{glyph}`: {e}"))?;
     }
