@@ -56,6 +56,8 @@ pub struct Shown<'a> {
     pub faults: &'a [&'a Fault],
     /// Places to mark, in bytes: what the search found.
     pub found: &'a [Range<usize>],
+    /// The one of them that is selected stands out, also while the cursor is in the search field.
+    pub here: bool,
 }
 
 /// A change of the text that an editing key makes: `replace` is selected in this frame, `insert` takes its place in the next,
@@ -188,6 +190,7 @@ impl Code {
         let look = Look::of(ui);
         let caret = out.selection(ui.ctx()).filter(|at| focused && at.is_empty()).map(|at| at.caret);
         let inks = Inks::of(ui);
+        let seen = self.seen;
         let mut drawn: Option<String> = None;
         let colored = &mut self.colored;
         out.highlight_text(ui, |text| {
@@ -200,7 +203,10 @@ impl Code {
                 runs.extend(parts.iter().map(|(range, kind)| Highlight::ink(range.clone(), inks.of_kind(*kind))));
             }
             if text == shown.code {
-                runs.extend(shown.found.iter().map(|range| Highlight::background(range.clone(), look.soft)));
+                let here = seen.filter(|_| shown.here).map(TextSelection::range);
+                let here = here.map(|at| byte_of(text, at.start)..byte_of(text, at.end));
+                let ground = |range: &Range<usize>| if here.as_ref() == Some(range) { look.side } else { look.soft };
+                runs.extend(shown.found.iter().map(|range| Highlight::background(range.clone(), ground(range))));
                 for fault in shown.faults.iter().take(MAX_LINES) {
                     runs.push(Highlight::underline(fault.range.clone(), if fault.error { look.bad } else { look.warn }));
                 }
@@ -308,6 +314,7 @@ impl Code {
         }
         let look = Look::of(ui);
         let small = FontId::proportional(size::SMALL);
+        let font = galley.job.sections.first().map_or(font, |part| &part.format.font_id);
         let margin = Rect::from_min_max(pos2(field.rect.left() - width, field.rect.top()), field.rect.left_bottom());
         let clip = ui.clip_rect();
         let mut wanted = None;
