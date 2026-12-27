@@ -9,6 +9,8 @@ use egui::{Align, Key, Layout, Pos2, Rect, ScrollArea, Ui, vec2};
 use glyphcraft_kit::controls::{fresh, list_row, words};
 use glyphcraft_kit::{Look, gap, size};
 
+use crate::fields::{Cursor, grant};
+
 /// The widths of the list and of the text beside it, and the height of both.
 type Extent = [f32; 3];
 const POPOVER: Extent = [230.0, 270.0, 300.0];
@@ -32,13 +34,15 @@ pub struct Finder {
     open: Option<Pos2>,
     query: String,
     chosen: usize,
+    /// In a dialog the cursor stays where it was unless the field asks for it.
+    cursor: Cursor,
 }
 
 impl Finder {
     /// Opens it at the pointer.
     pub fn open(&mut self, ui: &Ui) {
         let at = ui.input(|input| input.pointer.latest_pos()).unwrap_or_else(|| ui.max_rect().center());
-        *self = Finder { open: Some(at), query: String::new(), chosen: 0 };
+        *self = Finder { open: Some(at), query: String::new(), chosen: 0, cursor: Cursor::default() };
     }
 
     pub fn is_open(&self) -> bool {
@@ -57,7 +61,7 @@ impl Finder {
             self.open = None;
             return None;
         }
-        let taken = body(ui, title, choices, WITHIN, &mut self.query, &mut self.chosen);
+        let taken = body(ui, title, choices, WITHIN, &mut self.query, &mut self.chosen, Some(&self.cursor));
         if taken.is_some() {
             self.open = None;
         }
@@ -71,7 +75,7 @@ impl Finder {
         let mut taken = None;
         let Finder { query, chosen, .. } = self;
         let _ = Popover::new(title.to_owned(), Bind::bound(&mut open)).at_point(at).id_salt(title.to_owned()).show(ui, |ui, _| {
-            taken = body(ui, title, choices, POPOVER, query, chosen);
+            taken = body(ui, title, choices, POPOVER, query, chosen, None);
         });
         if taken.is_some() || !open {
             self.open = None;
@@ -100,7 +104,15 @@ fn found<'a>(choices: &'a [Choice], query: &str) -> Vec<&'a Choice> {
     found.into_iter().map(|(_, choice)| choice).collect()
 }
 
-fn body(ui: &mut Ui, title: &str, choices: &[Choice], [list, text, height]: Extent, query: &mut String, chosen: &mut usize) -> Option<String> {
+fn body(
+    ui: &mut Ui,
+    title: &str,
+    choices: &[Choice],
+    [list, text, height]: Extent,
+    query: &mut String,
+    chosen: &mut usize,
+    cursor: Option<&Cursor>,
+) -> Option<String> {
     ui.set_width(list + gap::M + text);
     let before = query.clone();
     let field = TextField::search(title.to_owned(), Bind::bound(&mut *query))
@@ -109,6 +121,9 @@ fn body(ui: &mut Ui, title: &str, choices: &[Choice], [list, text, height]: Exte
         .limit(256)
         .default_stop()
         .show(ui);
+    if let Some(cursor) = cursor {
+        grant(ui, cursor, &field.response);
+    }
     if *query != before {
         *chosen = 0;
     }
