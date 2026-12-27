@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing};
-use glyphcraft_engine::model::{Axis, Dimension, Font, Master, Path, Shape, metric};
+use glyphcraft_engine::model::{Axis, Color, Dimension, Font, Master, Path, Shape, metric};
 use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -64,7 +64,7 @@ fn turns(path: &Path) -> f64 {
 }
 
 /// Six icons of 24 × 24 become as high as the letters with ascender and descender, in every master: symbols with the codes from
-/// E001 on in the order of the files, whatever they are called, in one undo step. A hole stays one.
+/// E000 on in the order of the files, whatever they are called, in one undo step. A hole stays one.
 #[test]
 fn a_set_of_icons_comes_in_as_high_as_the_letters() {
     let dir = temp_dir("import-icons");
@@ -83,7 +83,7 @@ fn a_set_of_icons_comes_in_as_high_as_the_letters() {
     let font = s.font().unwrap();
     for (at, name) in ["home", "heart", "arrow", "ring", "flag", "pin"].into_iter().enumerate() {
         let glyph = font.glyph(name).unwrap();
-        assert_eq!((glyph.unicodes.as_slice(), glyph.info.category.as_deref()), ([0xE001 + at as u32].as_slice(), Some("Symbol")), "{name}");
+        assert_eq!((glyph.unicodes.as_slice(), glyph.info.category.as_deref()), ([0xE000 + at as u32].as_slice(), Some("Symbol")), "{name}");
         assert_eq!([glyph.layer("m01").unwrap().width, glyph.layer("bold").unwrap().width], [1000.0, 1100.0], "{name}");
     }
     assert_eq!(reach(&s, "home", "m01"), [0.0, -200.0, 1000.0, 800.0]);
@@ -94,6 +94,45 @@ fn a_set_of_icons_comes_in_as_high_as_the_letters() {
 
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(snapshot(&s)["fonts"], before["fonts"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An SVG in several colors becomes a color icon: a full-color layer above the plain drawing in every master, holes included, at
+/// the same place. The file imported again takes the place of the icon, colors and all, and one in one color has no such layer.
+#[test]
+fn an_icon_in_several_colors_gets_a_color_layer() {
+    let dir = temp_dir("import-colors");
+    let mut s = two_masters();
+    let file = dir.join("flag.svg");
+    let write = |shapes: &str| std::fs::write(&file, format!(r#"<svg xmlns="http://www.w3.org/2000/svg" {ARTBOARD}>{shapes}</svg>"#)).unwrap();
+    write(concat!(
+        r##"<path fill="#ff0000" fill-rule="evenodd" d="M0 0H24V24H0Z M6 6H18V18H6Z"/><path fill="#0000ff" d="M6 6H18V18H6Z"/>"##,
+        r##"<linearGradient id="g"><stop stop-color="#00ff00"/><stop offset="1" stop-color="#ffff00"/></linearGradient>"##,
+        r##"<path fill="url(#g)" d="M0 12H6V18H0Z"/>"##
+    ));
+    let files = json!({"files": [file], "as": "icons"});
+    run(&mut s, "file.importOutlines", files.clone());
+    let color = |s: &Session, master: &str| -> Vec<Path> {
+        let glyph = s.font().unwrap().glyph("flag").unwrap().clone();
+        let layers: Vec<_> = glyph.layers.iter().filter(|l| l.master == master && l.info.attrs.full_color).collect();
+        assert!(layers.len() < 2, "{master}");
+        layers.iter().flat_map(|l| l.shapes.iter()).filter_map(|shape| if let Shape::Path(p) = shape { Some(p.clone()) } else { None }).collect()
+    };
+    for master in ["m01", "bold"] {
+        let shapes = color(&s, master);
+        let fills: Vec<_> = shapes.iter().map(|p| p.info.attrs.fill_color).collect();
+        let (red, blue) = (Some(Color::Rgba([1.0, 0.0, 0.0, 1.0])), Some(Color::Rgba([0.0, 0.0, 1.0, 1.0])));
+        assert_eq!(fills, [red, red, blue, None], "{master}");
+        assert!(turns(&shapes[0]) * turns(&shapes[1]) < 0.0, "the blue box stands in a hole");
+        assert!(shapes[3].info.attrs.gradient.is_some());
+    }
+    let corners: Vec<(f64, f64)> = color(&s, "m01")[2].nodes.iter().map(|n| (n.x, n.y)).collect();
+    assert!(corners.contains(&(250.0, 50.0)) && corners.contains(&(750.0, 550.0)), "{corners:?}");
+
+    write(r##"<path fill="#ff0000" d="M0 0H24V24H0Z"/>"##);
+    let again = run(&mut s, "file.importOutlines", files);
+    assert_eq!(again["replaced"], json!(["flag"]), "{again}");
+    assert!(color(&s, "m01").is_empty() && color(&s, "bold").is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
