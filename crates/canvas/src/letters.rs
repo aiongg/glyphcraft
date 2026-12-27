@@ -45,11 +45,17 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
         }
         // The other masters stand where the neighbours of the open letter would.
         let alone = alone && open.is_some_and(|open| open.line == row.line);
-        for letter in row.letters.iter().filter(|letter| !alone && Some(letter.at) != open) {
+        for letter in row.letters.iter().filter(|letter| !alone && letter.part_of.is_none()) {
             let at = page.screen(letter.x, letter.baseline);
             let advance = (letter.advance * page.camera.scale) as f32;
             // A letter may stick out of its box by about its height.
             if at.x > page.room.right() + (bottom - top) || at.x + advance < page.room.left() - (bottom - top) {
+                continue;
+            }
+            for (glyph, x) in &letter.more {
+                page.cx.letters.paint(painter, doc, glyph, &row.master, page.screen(*x, letter.baseline), scale, page.look.ink);
+            }
+            if Some(letter.at) == open {
                 continue;
             }
             let room = Rect::from_min_max(pos2(at.x, top), pos2(at.x + advance, bottom));
@@ -63,7 +69,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
         }
         for at in tab.lines().get(row.line).into_iter().flat_map(|line| &line.placeholders) {
             if let Some(letter) = row.letters.iter().find(|letter| letter.at.letter == *at) {
-                let (left, right) = (page.screen(letter.x, 0.0).x, page.screen(letter.x + letter.advance, 0.0).x);
+                let (left, right) = (page.screen(letter.edges[0], 0.0).x, page.screen(letter.edges[1], 0.0).x);
                 painter.hline(left.min(right) + 2.0..=left.max(right) - 2.0, bottom - 1.0, Stroke::new(2.0, page.look.hold.gamma_multiply(0.5)));
             }
         }
@@ -131,7 +137,8 @@ fn kerning(ui: &Ui, page: &Page<'_>, row: &Row, (top, bottom): (f32, f32)) {
     let caret = page.cx.tab().map(|tab| tab.caret()).filter(|caret| caret.line == row.line);
     for letter in row.letters.iter().filter(|letter| letter.kern != 0.0) {
         // Closer: the letters share this room. Wider: it is empty.
-        let (from, to) = (page.screen(letter.x - letter.kern, row.top).x, page.screen(letter.x, row.top).x);
+        let ([edge, _], back) = (letter.edges, if letter.right_to_left() { -letter.kern } else { letter.kern });
+        let (from, to) = (page.screen(edge - back, row.top).x, page.screen(edge, row.top).x);
         let here = caret.is_some_and(|caret| caret.at == letter.at.letter);
         let color = if letter.kern < 0.0 { page.look.side } else { page.look.wider };
         let bar = Rect::from_x_y_ranges(from.min(to)..=from.max(to).max(from.min(to) + 1.0), top..=bottom);
@@ -147,10 +154,10 @@ fn kerning(ui: &Ui, page: &Page<'_>, row: &Row, (top, bottom): (f32, f32)) {
 fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) {
     let small = FontId::proportional(size::SMALL);
     let place = |letter: &Letter| {
-        let left = page.screen(letter.x, row.bottom).x;
+        let left = page.screen(letter.left(), row.bottom).x;
         (left, left + (letter.advance * page.camera.scale) as f32)
     };
-    for letter in &row.letters {
+    for letter in row.letters.iter().filter(|letter| letter.part_of.is_none()) {
         let (left, right) = place(letter);
         if right < page.room.left() || left > page.room.right() {
             continue;

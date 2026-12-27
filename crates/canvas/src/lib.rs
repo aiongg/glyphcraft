@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`plan`] | where every letter stands |
+//! | `accents` | accents on the letters before them |
 //! | `camera` | what is seen: fitting a view, moving, zooming |
 //! | `letters` | painting the lines |
 //! | `open` | painting the open letter |
@@ -23,13 +24,16 @@
 //! | `pairs` | group members and the measurement line at the text cursor |
 //! | `typing` | the Text tool |
 //! | `foot` | the foot of the tab |
+//! | `features` | the features the lines are set with, and their menu |
 #![forbid(unsafe_code)]
 
+mod accents;
 mod behind;
 mod camera;
 mod cloud;
 pub mod edit;
 mod faults;
+mod features;
 mod foot;
 mod hand;
 mod hints;
@@ -136,6 +140,7 @@ struct Canvas {
     /// The accents that fit the selected anchors.
     accents: glyphcraft_widgets::Asked,
     faults: faults::Faults,
+    features: features::Shaped,
     level: pairs::Level,
     hints: glyphcraft_widgets::Asked,
     stems: stems::Stems,
@@ -199,12 +204,33 @@ fn size_of_shape(cx: &Cx<'_>, hand: &hand::Held) {
     cx.open("23.1.3");
 }
 
+/// Tells the tab what the features made of the letters one works at, and opens a ligature rather than one of its parts.
+fn see(cx: &Cx<'_>, tab: &glyphcraft_kit::state::Tab, plan: &Plan) {
+    if let Some(font) = cx.font().filter(|font| tab.undone(|name| font.glyph(name).is_some())) {
+        let names: std::collections::HashSet<String> = font.glyphs.iter().map(|glyph| glyph.name.to_string()).collect();
+        cx.change_tab(move |tab| tab.drop_undone(|name| names.contains(name)));
+    }
+    let open = tab.open_place();
+    let first = open.and_then(|open| Some(glyphcraft_kit::Place { letter: plan.letter(open)?.1.part_of?, ..open }));
+    if let Some(first) = first {
+        cx.change_tab(move |tab| tab.open_at(first));
+    }
+    let glyphcraft_kit::Caret { line, at } = tab.caret();
+    let beside = [at.checked_sub(1), Some(at)].into_iter().flatten().map(|letter| glyphcraft_kit::Place { line, letter });
+    let shown = glyphcraft_kit::state::Shown { letters: plan.shown(tab, open.into_iter().chain(beside)), right_to_left: plan.reads_left(line, at) };
+    if tab.shown != shown {
+        cx.change_tab(move |tab| tab.shown = shown);
+    }
+}
+
 impl Part for Canvas {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let (Some(tab), Some(doc)) = (cx.tab(), cx.doc()) else { return };
         let all = ui.max_rect();
         let (room, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
-        let plan = self.plan.of(doc, tab, f64::from(room.width()));
+        let compiled = self.features.of_tab(ui, cx);
+        let plan = self.plan.of(doc, tab, f64::from(room.width()), compiled.as_ref());
+        see(cx, tab, &plan);
         let mut camera = tab.camera.map_or_else(|| camera::fitted(tab, &plan, room), |camera| camera::moved_in(camera, tab.view(), room));
         if cx.tool() != Tool::Text && tab.placeholders_wait() {
             cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
@@ -262,7 +288,7 @@ impl Part for Canvas {
         }
         menu::show(ui, &response, &page, &self.hand);
         let foot = Rect::from_min_max(foot.min, all.max);
-        glyphcraft_kit::theme::as_window(ui, foot, |ui| foot::show(ui, foot, &Page { look: Look::of(ui), ..page }));
+        glyphcraft_kit::theme::as_window(ui, foot, |ui| foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features));
         let before = tab.camera;
         if before != Some(camera) {
             // What a click did to the camera in this frame counts more.

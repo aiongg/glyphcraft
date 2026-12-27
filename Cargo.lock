@@ -3324,6 +3324,7 @@ name = "glyphcraft-canvas"
 version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
+ "glyphcraft-components",
  "glyphcraft-editing",
  "glyphcraft-geom",
  "glyphcraft-kit",

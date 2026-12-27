@@ -1,14 +1,21 @@
 //! Where every letter of a tab stands: its place on the canvas, with kerning and with long lines wrapped. Made again when the
-//! font, the lines or the width change.
+//! font, the lines, the features or the width change.
 
+use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::state::{Line, Mode, Tab, TabId};
-use glyphcraft_kit::{Place, View};
+use glyphcraft_kit::state::{Features, Line, Mode, Tab, TabId};
+use glyphcraft_kit::{Direction as Way, Place, View};
 use glyphcraft_spacing::kerning::KernIndex;
-use glyphcraft_textlayout::layout::{KerningMode, Layout, Options, layout};
+use glyphcraft_textlayout::layout::{KerningMode, Layout, Line as Laid, Options, layout};
+use glyphcraft_textlayout::shaping::Tag;
 use glyphcraft_textlayout::text::{Item, Text};
+use glyphcraft_textlayout::{Direction, PreviewShaper, Shaping, bidi, tag};
+
+use crate::accents;
+use crate::features::Compiled;
 
 /// The canvas beside and above the lines, in points.
 pub const MARGIN: f64 = 40.0;
@@ -26,6 +33,33 @@ pub struct Letter {
     pub advance: f64,
     /// What kerning put between the letter before and this one.
     pub kern: f64,
+    /// The further glyphs the features made of this letter, each with its origin.
+    pub more: Vec<(String, f64)>,
+    /// Where one reads into it and out of it: its left and its right edge, in a line from right to left the other way round.
+    /// The parts of a ligature share its width.
+    pub edges: [f64; 2],
+    /// A later part of a ligature: the place of the first part, which is drawn. Its own width is 0.
+    pub part_of: Option<usize>,
+}
+
+impl Letter {
+    /// Its left edge, also when further glyphs stand left of its own.
+    pub fn left(&self) -> f64 {
+        self.more.iter().map(|(_, x)| *x).fold(self.x, f64::min)
+    }
+
+    pub(crate) fn shift(&mut self, by: f64) {
+        self.x += by;
+        self.edges = self.edges.map(|edge| edge + by);
+        for (_, x) in &mut self.more {
+            *x += by;
+        }
+    }
+
+    pub fn right_to_left(&self) -> bool {
+        let [into, out] = self.edges;
+        into > out
+    }
 }
 
 /// One row on the canvas: a line of the tab, or a piece of one that wraps.
@@ -42,6 +76,16 @@ pub struct Row {
     /// The first letter of the row in its line.
     pub first: usize,
     pub letters: Vec<Letter>,
+    pub right_to_left: bool,
+    /// Where the row begins: at its right edge when it is read from right to left.
+    pub start: f64,
+}
+
+impl Row {
+    /// Its left and its right end.
+    pub fn ends(&self) -> (f64, f64) {
+        self.letters.iter().fold((self.start, self.start), |(left, right), letter| (left.min(letter.left()), right.max(letter.left() + letter.advance)))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -62,14 +106,53 @@ impl Plan {
     /// The letter under a point.
     pub fn letter_at(&self, x: f64, y: f64) -> Option<Place> {
         let row = self.row_at(y).filter(|row| y >= row.top)?;
-        row.letters.iter().find(|letter| x >= letter.x && x < letter.x + letter.advance).map(|letter| letter.at)
+        row.letters.iter().find(|letter| x >= letter.left() && x < letter.left() + letter.advance).map(|letter| letter.at)
     }
 
     /// The gap nearest to a point: before which letter of which line the cursor goes.
     pub fn gap_at(&self, x: f64, y: f64) -> Option<(usize, usize)> {
         let row = self.row_at(y)?;
-        let passed = row.letters.iter().take_while(|letter| x > letter.x + letter.advance / 2.0).count();
+        let away = |letter: &Letter| {
+            let [into, out] = letter.edges;
+            (into.min(out) - x).max(x - into.max(out)).max(0.0)
+        };
+        let wide = row.letters.iter().enumerate().filter(|(_, letter)| letter.edges[0] != letter.edges[1]);
+        let Some((at, near)) = wide.min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b))) else {
+            return Some((row.line, row.first.saturating_add(row.letters.len())));
+        };
+        let [into, out] = near.edges;
+        let passed = if (x - into).abs() <= (x - out).abs() {
+            at
+        } else {
+            // Marks without a width stand with the letter before them.
+            let marks = row.letters.iter().skip(at.saturating_add(1)).take_while(|letter| letter.edges[0] == letter.edges[1]).count();
+            at.saturating_add(1).saturating_add(marks)
+        };
         Some((row.line, row.first.saturating_add(passed)))
+    }
+
+    /// Whether the letters at a cursor are read from right to left.
+    pub fn reads_left(&self, line: usize, at: usize) -> bool {
+        let Some((_, row)) = self.caret(line, at) else { return false };
+        let of = |letter: Option<usize>| letter.and_then(|letter| self.letter(Place { line, letter })).map(|(_, letter)| letter.right_to_left());
+        match (of(at.checked_sub(1)), of(Some(at))) {
+            (Some(before), Some(after)) if before != after => row.right_to_left,
+            (before, after) => before.or(after).unwrap_or(row.right_to_left),
+        }
+    }
+
+    /// What is seen where the features made another glyph of a letter: of these places those, with what was typed there.
+    pub fn shown(&self, tab: &Tab, places: impl Iterator<Item = Place>) -> Vec<(Place, String, String)> {
+        let other = places.filter_map(|place| {
+            let (row, letter) = self.letter(place)?;
+            let drawn = match letter.part_of {
+                Some(first) => row.letters.iter().find(|letter| letter.at.letter == first)?,
+                None => letter,
+            };
+            let typed = tab.letter(place).filter(|typed| *typed != drawn.glyph)?;
+            Some((place, typed.to_owned(), drawn.glyph.clone()))
+        });
+        other.collect()
     }
 
     /// Where the cursor before the letter `at` of `line` stands: x, and its row.
@@ -77,15 +160,14 @@ impl Plan {
         let row = self.rows.iter().rfind(|row| row.line == line && row.first <= at)?;
         let before = at.saturating_sub(row.first);
         let x = match row.letters.get(before) {
-            Some(letter) => letter.x,
-            None => row.letters.last().map_or(MARGIN, |last| last.x + last.advance),
+            Some(letter) => letter.edges[0],
+            None => row.letters.last().map_or(row.start, |last| last.edges[1]),
         };
         Some((x, row))
     }
 }
 
 /// What a plan was made from.
-#[derive(PartialEq)]
 struct Of {
     font: (u64, u64),
     tab: TabId,
@@ -94,6 +176,18 @@ struct Of {
     lines: Vec<Line>,
     width: u64,
     kerned: bool,
+    direction: Way,
+    features: Features,
+    shaper: Option<Arc<PreviewShaper>>,
+}
+
+impl Of {
+    fn shaper_is(&self, other: Option<&Arc<PreviewShaper>>) -> bool {
+        match (&self.shaper, other) {
+            (Some(own), Some(other)) => Arc::ptr_eq(own, other),
+            (own, other) => own.is_none() && other.is_none(),
+        }
+    }
 }
 
 /// The plan of the tab seen last, and the kerning of its font.
@@ -105,12 +199,18 @@ pub struct Kept {
 }
 
 impl Kept {
-    pub fn of(&mut self, doc: &DocState, tab: &Tab, width: f64) -> Arc<Plan> {
+    /// `compiled` is the last compile of the features; without one the letters stand as they were typed.
+    pub(crate) fn of(&mut self, doc: &DocState, tab: &Tab, width: f64, compiled: Option<&Rc<Compiled>>) -> Arc<Plan> {
+        let shaper = compiled.and_then(|compiled| compiled.shaper.as_ref());
         let font = (doc.id, doc.revision);
         let only = (tab.view() != View::AllLines).then(|| tab.line_now());
         let kerned = tab.mode != Mode::Spacing;
         let same = |of: &Of| {
-            of.font == font && of.tab == tab.id && of.only == only && of.width == width.to_bits() && of.kerned == kerned && of.lines == tab.lines()
+            (of.font, of.tab, of.only, of.width, of.kerned) == (font, tab.id, only, width.to_bits(), kerned)
+                && of.direction == tab.direction
+                && of.shaper_is(shaper)
+                && of.features == tab.features
+                && of.lines == tab.lines()
         };
         if self.of.as_ref().is_some_and(same) {
             return Arc::clone(&self.plan);
@@ -119,13 +219,52 @@ impl Kept {
             self.kerning = Some(KernIndex::new(&doc.font));
         }
         let index = self.kerning.as_ref();
-        self.plan = Arc::new(made(doc, tab.lines(), only, width, index.filter(|_| kerned)));
-        self.of = Some(Of { font, tab: tab.id, only, lines: tab.lines().to_vec(), width: width.to_bits(), kerned });
+        let active: Vec<Tag> = tab.features.on.iter().filter_map(|on| tag(on)).collect();
+        let localized = tab.features.language.as_ref().and_then(|(script, language)| Some((tag(script)?, tag(language)?)));
+        let set = Set {
+            direction: tab.direction,
+            index: index.filter(|_| kerned),
+            marks: compiled.map(|compiled| &compiled.marks),
+            shaping: shaper.map(|shaper| Shaping { shaper: shaper.as_ref(), active: &active, localized }),
+        };
+        self.plan = Arc::new(made(doc, tab.lines(), only, width, &set));
+        self.of = Some(Of {
+            font,
+            tab: tab.id,
+            only,
+            lines: tab.lines().to_vec(),
+            width: width.to_bits(),
+            kerned,
+            direction: tab.direction,
+            features: tab.features.clone(),
+            shaper: shaper.cloned(),
+        });
         Arc::clone(&self.plan)
     }
 }
 
-fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, index: Option<&KernIndex>) -> Plan {
+/// How the lines are set.
+struct Set<'a> {
+    direction: Way,
+    index: Option<&'a KernIndex>,
+    shaping: Option<Shaping<'a>>,
+    /// The names of the accents, which stand on the letter before them.
+    marks: Option<&'a HashSet<String>>,
+}
+
+/// Whether a line is read from right to left: as the tab says, else by its first letter that has a direction.
+fn from_right(doc: &DocState, line: &Line, way: Way) -> bool {
+    match way {
+        Way::LeftToRight => false,
+        Way::RightToLeft => true,
+        Way::Automatic => {
+            let letters = line.letters.iter().map(|name| bidi::char_of(&doc.font, &Item::glyph(name), None));
+            letters.into_iter().find(|c| c.is_alphabetic()).is_some_and(bidi::is_strong_rtl)
+        }
+    }
+}
+
+fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, set: &Set<'_>) -> Plan {
     let mut rows = Vec::new();
     let mut top = MARGIN;
     for (at, line) in lines.iter().enumerate().filter(|(at, _)| only.is_none_or(|only| only == *at)) {
@@ -134,7 +273,8 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, index: 
         let Some(master) = line.master.as_deref().filter(|id| doc.font.master(id).is_ok()).or(first) else { continue };
         // A line that is seen alone doesn't wrap.
         let room = only.is_none().then(|| (width - 2.0 * MARGIN).max(line.size * LONG) / scale);
-        let laid = match laid_out(doc, line, master, room, index) {
+        let right_to_left = from_right(doc, line, set.direction);
+        let laid = match laid_out(doc, line, master, room, set, right_to_left) {
             Ok(laid) => laid,
             Err(e) => {
                 log::warn!("line {at}: {e}");
@@ -142,21 +282,26 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, index: 
             }
         };
         let height = laid.line_height * scale;
+        // Where a line begins: at the left, or as far to the right as a line can reach.
+        let start = MARGIN + if right_to_left { room.unwrap_or_else(|| laid.lines.iter().map(|own| own.length).fold(0.0, f64::max)) * scale } else { 0.0 };
         for own in &laid.lines {
             let baseline = top + laid.ascender * scale;
-            let letters = own.items.clone().filter_map(|item| {
-                let placed = laid.placed.get(item)?;
-                Some(Letter {
-                    at: Place { line: at, letter: item },
-                    glyph: line.letters.get(item)?.clone(),
-                    x: MARGIN + placed.x * scale,
-                    baseline,
-                    advance: placed.advance * scale,
-                    kern: placed.kern * scale,
-                })
+            let mut letters = lettered(doc, line, &laid, own, (at, start, scale, baseline));
+            if let Some(marks) = set.marks {
+                accents::place(&doc.font, master, marks, scale, &mut letters);
+            }
+            rows.push(Row {
+                line: at,
+                master: master.to_owned(),
+                scale,
+                baseline,
+                top,
+                bottom: top + height,
+                first: own.items.start,
+                letters,
+                right_to_left,
+                start,
             });
-            let letters = letters.collect();
-            rows.push(Row { line: at, master: master.to_owned(), scale, baseline, top, bottom: top + height, first: own.items.start, letters });
             top += height;
         }
         top += line.size * 0.15;
@@ -164,11 +309,71 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, index: 
     Plan { rows }
 }
 
-fn laid_out(doc: &DocState, line: &Line, master: &str, room: Option<f64>, index: Option<&KernIndex>) -> Result<Layout, String> {
+/// The letters of a row. `start` is where the line of the layout begins on the canvas.
+fn lettered(doc: &DocState, line: &Line, laid: &Layout, own: &Laid, (at, start, scale, baseline): (usize, f64, f64, f64)) -> Vec<Letter> {
+    let mut letters: Vec<Letter> = Vec::new();
+    // The place among `letters` of the last one that is drawn, and how many parts of a ligature follow it.
+    let mut first = 0usize;
+    let mut parts = 0usize;
+    for item in own.items.clone() {
+        let (Some(placed), Some(typed)) = (laid.placed.get(item), line.letters.get(item)) else { continue };
+        let x = start + placed.x * scale;
+        // A letter the font has and that isn't drawn went into the ligature before it.
+        let part = placed.glyph.is_none() && !letters.is_empty() && doc.font.glyph(typed).is_some();
+        let advance = placed.advance * scale;
+        let more: Vec<(String, f64)> = placed.extra.iter().map(|(name, x, _)| (name.to_string(), start + x * scale)).collect();
+        let left = more.iter().map(|(_, x)| *x).fold(x, f64::min);
+        let edges = if laid.run_direction(item) == Direction::Rtl { [left + advance, left] } else { [left, left + advance] };
+        letters.push(Letter {
+            at: Place { line: at, letter: item },
+            glyph: placed.glyph.as_ref().map_or_else(|| typed.clone(), |glyph| glyph.to_string()),
+            x,
+            baseline: baseline - (placed.y - own.baseline) * scale,
+            advance,
+            kern: if placed.cursive { 0.0 } else { placed.kern * scale },
+            more,
+            edges,
+            part_of: None,
+        });
+        if part {
+            parts = parts.saturating_add(1);
+            share(&mut letters, first, parts);
+        } else {
+            (first, parts) = (letters.len().saturating_sub(1), 0);
+        }
+    }
+    letters
+}
+
+/// The letter at `first` is a ligature that shows `parts` more letters after it: each gets its share of the width.
+fn share(letters: &mut [Letter], first: usize, parts: usize) {
+    let Some(ligature) = letters.get(first) else { return };
+    let (place, right_to_left) = (ligature.at.letter, ligature.right_to_left());
+    let (into, out) = if right_to_left { (ligature.x + ligature.advance, ligature.x) } else { (ligature.x, ligature.x + ligature.advance) };
+    let step = (out - into) / parts.saturating_add(1) as f64;
+    let mut from = into;
+    for (at, letter) in letters.iter_mut().skip(first).enumerate() {
+        letter.edges = [from, from + step];
+        from += step;
+        letter.part_of = (at > 0).then_some(place);
+    }
+}
+
+fn laid_out(doc: &DocState, line: &Line, master: &str, room: Option<f64>, set: &Set<'_>, right_to_left: bool) -> Result<Layout, String> {
     let mut text = Text::new();
     text.insert(0, line.letters.iter().map(|name| Item::glyph(name)).collect()).map_err(|e| e.to_string())?;
     let whole = Options::default();
-    let kerning = if index.is_some() { KerningMode::Kerning } else { KerningMode::None };
-    let options = Options { kerning, line_width: room.unwrap_or(whole.line_width), single_line: room.is_none(), index, ..whole };
+    let kerning = if set.index.is_some() { KerningMode::Kerning } else { KerningMode::None };
+    let options = Options {
+        direction: if right_to_left { Direction::Rtl } else { Direction::Ltr },
+        bidi: set.direction == Way::Automatic,
+        cursive: true,
+        shaping: set.shaping,
+        kerning,
+        line_width: room.unwrap_or(whole.line_width),
+        single_line: room.is_none(),
+        index: set.index,
+        ..whole
+    };
     layout(&doc.font, master, &text, &options).map_err(|e| e.to_string())
 }

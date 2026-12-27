@@ -45,18 +45,18 @@ impl Page<'_> {
 pub fn fitted(tab: &Tab, plan: &Plan, room: Rect) -> Camera {
     let (width, height) = (f64::from(room.width()).max(1.0), f64::from(room.height()).max(1.0));
     let start = Camera { x: 0.0, y: 0.0, scale: 1.0, room: [width, height] };
-    let end = |row: &Row| row.letters.last().map_or(MARGIN, |last| last.x + last.advance);
     let found = tab.open_place().and_then(|place| plan.letter(place));
     let (left, right, row, scale) = match (tab.view(), found) {
         // The first line is seen whole, never larger than its own size.
         (View::AllLines, _) => {
-            let whole = plan.rows.first().map_or(1.0, |row| width / (end(row) + MARGIN).max(1.0));
+            let whole = plan.rows.first().map_or(1.0, |row| width / (row.ends().1 + MARGIN).max(1.0));
             return Camera { scale: whole.clamp(LEAST, 1.0), ..start };
         }
         (View::Letter, Some((row, letter))) => (letter.x, letter.x + letter.advance, row, letter_scale(row, letter, room)),
         _ => {
             let Some(row) = plan.rows.first() else { return start };
-            (MARGIN, end(row), row, filling(row, end(row) - MARGIN, room, LINE))
+            let (left, right) = row.ends();
+            (left, right, row, filling(row, right - left, room, LINE))
         }
     };
     Camera { x: (left + right) / 2.0 - width / scale / 2.0, y: (row.top + row.bottom) / 2.0 - height / scale / 2.0, scale, room: [width, height] }
