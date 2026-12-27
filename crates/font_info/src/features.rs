@@ -13,15 +13,15 @@ use glyphcraft_kit::engine::features::registry;
 use glyphcraft_kit::engine::model::{Features as Entries, Snippet};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, size};
-use glyphcraft_widgets::fields::Line;
+use glyphcraft_widgets::fields::{Cursor, Line};
 use glyphcraft_widgets::finder::{Choice, Finder};
-use glyphcraft_widgets::form::{row, section_plus};
+use glyphcraft_widgets::form::row;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign};
 
 use crate::code::{Code, Fault, Shown};
 use crate::find::Find;
 use crate::languages;
-use crate::masters::plus_menu;
+use crate::masters::{list_plus, plus_menu};
 use crate::sheet::{Hand, side_by_side};
 use crate::take_in::{TakeIn, export};
 
@@ -138,7 +138,8 @@ struct Next {
     choose: Option<Key>,
     /// Its name is in editing.
     name: bool,
-    go: Option<Range<usize>>,
+    /// Bytes of its code to go to, and whether the cursor goes along.
+    go: Option<(Range<usize>, bool)>,
 }
 
 pub struct Features {
@@ -153,6 +154,8 @@ pub struct Features {
     code: Code,
     find: Find,
     note: bool,
+    /// The field of the note gets the cursor.
+    note_cursor: Option<Cursor>,
     adding: Finder,
     /// The features the app could write for this font.
     writable: Beside<Vec<String>>,
@@ -173,6 +176,7 @@ impl Features {
             code: Code::default(),
             find: Find::default(),
             note: false,
+            note_cursor: None,
             adding: Finder::default(),
             writable: Beside::default(),
             language: Finder::default(),
@@ -194,8 +198,8 @@ impl Features {
             self.chosen = Some(key);
             self.also.clear();
         }
-        if let Some(bytes) = next.go {
-            self.code.go_to(bytes);
+        if let Some((bytes, cursor)) = next.go {
+            self.code.go_to(bytes, cursor);
         }
         self.chosen = self.chosen.as_ref().and_then(|key| key.now(all)).or_else(|| Key::all(all).next());
         self.also.retain(|key| key.entry(all).is_some());
@@ -291,19 +295,17 @@ impl Features {
 
     fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries, checked: &Checked) {
         let height = (ui.available_height() - size::CONTROL - gap::S).max(ROW);
-        // Under the rows, so that they take the clicks on them.
-        let ground = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
-        let ground = ui.interact(ground, ui.scope_id().with("ground"), Sense::click());
-        let any = Key::all(all).next().is_some();
-        context_menu(ui, &ground, "Features", |ui| self.file_rows(ui, cx, hand, any));
+        let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
+        let mut under = room.top();
         ScrollArea::vertical().id_salt("entries").auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
-            if section_plus(ui, "Prefix", "Add a prefix", |ui| self.rows(ui, cx, hand, Kind::Prefix, all, checked)) {
+            if list_plus(ui, "Prefix", all.prefixes.len(), "Add a prefix", |ui| self.rows(ui, cx, hand, Kind::Prefix, all, checked)) {
                 self.then_choose(cx, hand, "font.features.addPrefix", json!({}), true);
             }
             let mut class = None;
             plus_menu(
                 ui,
                 "Classes",
+                all.classes.len(),
                 "Add a class",
                 |ui| {
                     if menu_row(ui, "New Empty Class", true) {
@@ -323,10 +325,16 @@ impl Features {
                 Some(None) => self.then_choose(cx, hand, "font.features.addClass", json!({}), true),
                 None => {}
             }
-            if section_plus(ui, "Features", "Add a feature", |ui| self.rows(ui, cx, hand, Kind::Feature, all, checked)) {
+            if list_plus(ui, "Features", all.features.len(), "Add a feature", |ui| self.rows(ui, cx, hand, Kind::Feature, all, checked)) {
                 self.adding.open(ui);
             }
+            under = ui.cursor().top();
         });
+        // The rows have menus of their own.
+        let ground = room.with_min_y(under.clamp(room.top(), room.bottom()));
+        let ground = ui.interact(ground, ui.scope_id().with("ground"), Sense::click());
+        let any = Key::all(all).next().is_some();
+        context_menu(ui, &ground, "Features", |ui| self.file_rows(ui, cx, hand, any));
         ui.add_space(gap::XS);
         ui.horizontal(|ui| {
             if icon_button(ui, "minus", "Delete", self.chosen.is_some()) {
@@ -391,7 +399,7 @@ impl Features {
                 );
                 if sign.on_hover_text(format!("Line {}: {}", worst.line, worst.words)).clicked() {
                     self.code.save(cx, hand);
-                    *self.next.borrow_mut() = Next { choose: Some(key.clone()), name: false, go: Some(worst.range.clone()) };
+                    *self.next.borrow_mut() = Next { choose: Some(key.clone()), name: false, go: Some((worst.range.clone(), true)) };
                 }
                 right -= size::ICON + gap::XS;
             }
@@ -499,11 +507,12 @@ impl Features {
                 self.find.open();
             }
             if let Some(go) = self.find.show(ui, cx, hand, &key, &entry.code, &mut self.code) {
-                *self.next.borrow_mut() = Next { choose: Some(go.0), name: false, go: Some(go.1) };
+                // The cursor stays in the search, so that Return goes on to the next one.
+                *self.next.borrow_mut() = Next { choose: Some(go.0), name: false, go: Some((go.1, false)) };
                 ui.ctx().request_repaint();
             }
             let note = self.note || !entry.notes.is_empty();
-            let field = Line::new("Note", Some(&entry.notes)).lines(NOTE_LINES);
+            let field = Line::new("Note", Some(&entry.notes)).lines(NOTE_LINES).cursor(self.note_cursor.clone());
             let under = size::CONTROL + gap::S + if note { field.height() + gap::S } else { 0.0 };
             let faults: Vec<&Fault> = checked.faults.iter().filter(|fault| fault.entry.as_ref() == Some(&key)).collect();
             let found = self.find.found(&key);
@@ -516,6 +525,7 @@ impl Features {
             if note {
                 // The button for the note has the same name.
                 let typed = ui.push_id("note", |ui| field.show(ui, ui.available_width())).inner;
+                self.note_cursor.take_if(|cursor| cursor.granted());
                 if let Some(text) = typed {
                     self.run(cx, hand, "font.features.setNotes", key.with(&[("notes", json!(text))]));
                 }
@@ -651,6 +661,7 @@ impl Features {
         // A note that has words in it is always shown.
         if icon_toggle(ui, "tool-note", "Note", note) && entry.notes.is_empty() {
             self.note = !self.note;
+            self.note_cursor = self.note.then(Cursor::default);
         }
         let errors = checked.faults.iter().filter(|fault| fault.error).count();
         let warnings = checked.faults.len().saturating_sub(errors);
