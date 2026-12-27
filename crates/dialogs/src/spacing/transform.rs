@@ -88,7 +88,7 @@ impl Transform {
         }
         let side = SIDES.get(self.side).map_or("both", |(_, side)| *side);
         let params = json!({
-            "glyphs": names, "layers": masters, "width": typed.value, "relative": typed.relative, "difference": side, "keepLinked": true,
+            "glyphs": names, "layers": masters, "width": typed.value, "relative": typed.relative, "difference": side, "keepLinked": true, "keepComposites": true,
         });
         Ok(Wish { command: "glyph.transformMetrics", params, listed: names, masters })
     }
