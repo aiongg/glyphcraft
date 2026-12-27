@@ -583,7 +583,7 @@ fn paste_target_picks_the_command_for_where_the_paste_goes() {
     let v = target(&mut s, json!({"flavour": "drawing", "front": "canvas"}));
     assert_eq!(v["refused"], "Paste: select a glyph first");
     let v = target(&mut s, json!({"flavour": "corners", "front": "canvas", "editedGlyph": "C", "points": [[0, 1]]}));
-    assert_eq!(v, json!({"command": "edit.paste", "params": {"glyph": "C", "points": [[0, 1]]}}));
+    assert_eq!(v, json!({"command": "edit.paste", "params": {"glyph": "C", "points": [[0, 1]], "matchLayers": "together"}}));
     // Plain text on the canvas: the host may paste the clipboard's PDF instead.
     let v = target(&mut s, json!({"text": "hello", "front": "canvas", "editedGlyph": "C"}));
     assert_eq!(v["readsPdf"], true);

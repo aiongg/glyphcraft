@@ -4,12 +4,15 @@
 //! - A form without a drawing is not used: [`stands_in`]. A letter that is built keeps the plain mark until then
 //!   ([`crate::compose`]).
 //! - [`first_drawn`] finds the forms that a change made usable, by drawing them or by adding them with a drawing. Letters
-//!   that have the plain mark take them in the same step ([`take`]), with its placement and settings. Later the form is
-//!   there, so a mark that is chosen by hand afterwards stays.
+//!   that have the plain mark take them in the same step ([`take`]), with its placement and settings. This happens once: the
+//!   form is marked ([`FORM_TAKEN`]), and one that a letter had already is not new either. So a mark that is chosen by hand
+//!   afterwards stays, also when the form is emptied and drawn again.
 
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_model::fc_keys::FORM_TAKEN;
+use glyphcraft_model::plist::{Number, Value};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 
 use crate::compose::{components_for, is_mark, path_to, stands_as_capital};
@@ -61,14 +64,17 @@ pub(crate) fn usable(font: &Font, found: Vec<String>) -> Option<String> {
 }
 
 /// The forms among `names`, glyphs that `new` draws more of than `old`, that can stand for their plain mark in `new` and could
-/// not in `old`: by the name of the plain mark.
+/// not in `old`: by the name of the plain mark. Not those that letters could take before.
 pub(crate) fn first_drawn<'n>(old: &Font, new: &Font, data: &GlyphData, names: impl Iterator<Item = &'n str>) -> HashMap<String, Vec<String>> {
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     let mut seen: HashSet<&str> = HashSet::new();
     for form in names.filter(|name| seen.insert(name)) {
         let (plain, Some(_)) = data.split_suffix(form) else { continue };
         let there = new.glyph(plain).is_some() && is_mark(new, data, form) && is_mark(new, data, plain);
-        if there && stands_in(new, form, plain) && !(old.glyph(form).is_some() && stands_in(old, form, plain)) {
+        let offered = |g: &Glyph| g.info.user_data.get(FORM_TAKEN).is_some();
+        let used = || old.glyphs.iter().any(|g| kept_up(g).flat_map(parts).any(|part| part == form));
+        let known = new.glyph(form).is_some_and(|g| offered(g)) || old.glyph(form).is_some_and(|_| stands_in(old, form, plain));
+        if there && !known && stands_in(new, form, plain) && !used() {
             out.entry(plain.to_string()).or_default().push(form.to_string());
         }
     }
@@ -95,8 +101,8 @@ fn is_for(font: &Font, data: &GlyphData, glyph: &Glyph, form: &str) -> bool {
 }
 
 /// Gives the letters that have a plain mark of `forms` ([`first_drawn`]) the form of it that is for them. Locked letters stay
-/// as they are. Returns whether any changed.
-pub(crate) fn take(font: &mut Font, data: &GlyphData, forms: &HashMap<String, Vec<String>>) -> bool {
+/// as they are. Marks the forms, so that they are not given again.
+pub(crate) fn take(font: &mut Font, data: &GlyphData, forms: &HashMap<String, Vec<String>>) {
     let mut plans: Vec<(String, HashMap<String, String>)> = Vec::new();
     for glyph in font.glyphs.iter().filter(|g| !g.info.locked) {
         let plain: HashSet<&str> = kept_up(glyph).flat_map(parts).filter(|part| forms.contains_key(*part)).collect();
@@ -113,7 +119,11 @@ pub(crate) fn take(font: &mut Font, data: &GlyphData, forms: &HashMap<String, Ve
             plans.push((glyph.name.clone(), of_glyph));
         }
     }
-    let mut changed = false;
+    for form in forms.values().flatten() {
+        if let Ok(mut glyph) = font.glyph_mut(form) {
+            glyph.info.user_data.0.insert(FORM_TAKEN, Value::Number(Number::int(1)));
+        }
+    }
     for (name, forms) in plans {
         let Ok(mut glyph) = font.glyph_mut(&name) else { continue };
         for shape in glyph.layers.iter_mut().filter(|l| !l.is_backup_layer()).flat_map(|l| &mut l.shapes) {
@@ -121,9 +131,7 @@ pub(crate) fn take(font: &mut Font, data: &GlyphData, forms: &HashMap<String, Ve
                 && let Some(form) = forms.get(&c.glyph)
             {
                 c.glyph.clone_from(form);
-                changed = true;
             }
         }
     }
-    changed
 }
