@@ -38,7 +38,7 @@ fn selected(selection_shapes: bool, points: impl Fn(usize) -> bool, nodes: usize
 }
 
 pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, dragged: &mut Option<usize>) {
-    let Some(layer) = here.layer(here.master) else { return };
+    let Some(layer) = here.layer(here.open) else { return };
     // The rows from the top: the last shape of the drawing lies in front.
     let shown: Vec<usize> = (0..layer.shapes.len()).rev().take(MOST).collect();
     let mut rows: Vec<Rect> = Vec::with_capacity(shown.len());
@@ -83,7 +83,7 @@ fn reorder(cx: &Cx<'_>, here: &Here<'_>, count: usize, from: usize, was: usize, 
     let to = if to > was { to.saturating_sub(1) } else { to };
     front_first.insert(to.min(front_first.len()), from);
     let order: Vec<usize> = front_first.into_iter().rev().collect();
-    cx.run("glyph.setShapeOrder", json!({"glyph": here.glyph.name, "layer": here.master, "order": order}));
+    cx.run("glyph.setShapeOrder", json!({"glyph": here.glyph.name, "layer": here.open, "order": order}));
     // The selection names shapes by their places, which have changed.
     cx.change_tab(move |tab| {
         let moved = |old: usize| order.iter().position(|&at| at == old).unwrap_or(old);
@@ -112,7 +112,7 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
     let picture_box = picture::frame(ui, rect);
     match &outline {
         Some(outline) if ui.is_rect_visible(picture_box) => {
-            if let Some(whole) = cx.doc().and_then(|doc| cx.letters.outline(doc, &here.glyph.name, here.master)) {
+            if let Some(whole) = cx.doc().and_then(|doc| cx.letters.outline(doc, &here.glyph.name, here.open)) {
                 picture::paint(ui, picture_box, here.font.units_per_em, layer.width, &whole, look.edge);
             }
             picture::paint(ui, picture_box, here.font.units_per_em, layer.width, outline, look.ink);
@@ -131,7 +131,7 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
     words(ui, text, &seen.name, look.text);
     let set_lock = |on: bool| {
         let command = if on { "path.lockPath" } else { "path.unlockPath" };
-        cx.run(command, json!({"glyph": here.glyph.name, "layer": here.master, "shapes": [index]}));
+        cx.run(command, json!({"glyph": here.glyph.name, "layer": here.open, "shapes": [index]}));
     };
     let lockable = matches!(layer.shapes.get(index), Some(Shape::Path(_) | Shape::Component(_)));
     // An open lock shows only under the pointer.
