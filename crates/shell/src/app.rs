@@ -23,7 +23,7 @@ use glyphcraft_kit::engine::font_changes::ChangeKind;
 use glyphcraft_kit::engine::settings::MAX_RECENT_DOCUMENTS;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Registry, RowDef, json, list, theme};
+use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, theme};
 use glyphcraft_state::{Desk, Stand, Tool};
 
 use crate::asking::Asking;
@@ -119,6 +119,8 @@ pub struct App {
     pub(crate) kept: Kept,
     /// How often a font was changed.
     changes: u64,
+    /// The app was started light or dark: the setting doesn't count.
+    fixed_mode: bool,
 }
 
 impl App {
@@ -128,6 +130,7 @@ impl App {
         if let Some(dark) = options.dark {
             root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
         }
+        let fixed_mode = options.dark.is_some();
         let first = Window::new(windows.number(), None, &registry, &workspaces);
         windows.order.push(first.id);
         let mut session = Session::new();
@@ -156,6 +159,7 @@ impl App {
             workspaces,
             kept,
             changes: 0,
+            fixed_mode,
         };
         app.window.say = problem;
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
@@ -215,6 +219,22 @@ impl App {
         }
     }
 
+    /// 24.9: light or dark as the setting says, unless the app was started in one of them.
+    fn take_mode(&mut self) {
+        if self.fixed_mode {
+            return;
+        }
+        let mode = match self.session.settings().get("appearance.mode").ok().as_ref().and_then(Value::as_str) {
+            Some("light") => ModeChoice::Light,
+            Some("dark") => ModeChoice::Dark,
+            _ => ModeChoice::System,
+        };
+        if self.root.mode != mode {
+            self.root.mode = mode;
+            self.ctx.request_repaint();
+        }
+    }
+
     /// Does one thing. What the window said before goes once the thing changes a font or has something to say itself.
     pub(crate) fn act(&mut self, act: impl FnOnce(&mut App)) {
         let (said, changes) = (std::mem::take(&mut self.window.say), self.changes);
@@ -269,6 +289,7 @@ impl App {
                 self.note_opened(self.window.font);
             }
             Ask::Pick(pick, then) => self.pick_for_part(pick, then),
+            Ask::PickFolder(title, then) => self.pick_folder_for_part(title, then),
             Ask::Open(id) => self.window.open(id),
             Ask::Close(id) => self.window.close(id),
             Ask::Say(words) => self.window.say = words,
@@ -389,6 +410,7 @@ impl ShellApp for App {
         if self.gone {
             self.end();
         }
+        self.take_mode();
         self.take_picked();
         self.reopen_next();
         self.settle();
@@ -458,6 +480,14 @@ pub(crate) struct Split<'a> {
     pub window: &'a mut Window,
     pub registry: &'a Registry,
     pub cx: Cx<'a>,
+    pub lit: Lit,
+}
+
+/// What stays light while the app is dark.
+#[derive(Clone, Copy)]
+pub(crate) struct Lit {
+    pub letter: bool,
+    pub glyphs: bool,
 }
 
 impl App {
@@ -468,8 +498,10 @@ impl App {
         let font = self.window.font;
         let desk = self.desks.entry(font.unwrap_or(0)).or_default();
         let doc = self.session.documents().iter().find(|doc| Some(doc.id) == font);
+        let light = |id: &str| self.session.settings().get_bool(id) == Some(true);
+        let lit = Lit { letter: light("appearance.alwaysLightModeEditView"), glyphs: light("appearance.alwaysLightModeFontView") };
         let cx = Cx::new(doc, desk, &stand, &self.letters, &asks);
-        draw(Split { window: &mut self.window, registry: &self.registry, cx });
+        draw(Split { window: &mut self.window, registry: &self.registry, cx, lit });
         self.carry_out(asks.into_inner());
     }
 }
