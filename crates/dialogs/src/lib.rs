@@ -8,12 +8,11 @@ mod files;
 mod glyphs;
 mod shapes;
 
-use glyphcraft_kit::PartDef;
-
-pub use files::drawings::ROWS;
+use glyphcraft_kit::{PartDef, RowDef};
 
 /// The dialogs by their numbers. One that is missing here shows the names of its rows.
 pub const PARTS: &[PartDef] = &[
+    PartDef::new("23.1.1", || Box::new(shapes::filter::FilterWindow::default())),
     PartDef::new("23.1.3", || Box::new(shapes::size::Size::default())),
     PartDef::new("23.2.1", || Box::new(glyphs::add::Add::default())),
     PartDef::new("23.2.2", || Box::new(glyphs::already::Already)),
@@ -26,3 +25,8 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.5.1", || Box::new(files::languages::Languages::default())),
     PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph)),
 ];
+
+/// The menu rows that belong to the dialogs.
+pub fn rows() -> impl Iterator<Item = RowDef> {
+    files::drawings::ROWS.into_iter().chain(shapes::filter::ROWS)
+}

@@ -3459,6 +3459,7 @@ dependencies = [
  "glyphcraft-kit",
  "glyphcraft-tools",
  "glyphcraft-widgets",
+ "serde_json",
 ]
 
 [[package]]
