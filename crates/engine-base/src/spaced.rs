@@ -43,14 +43,17 @@ fn is_linked(glyph: &Glyph, layer: &Layer) -> bool {
 }
 
 /// Marks the master layers of `new` whose sides changed since `old` with the drawing as it was, where the width does not
-/// tell it.
-pub(crate) fn mark(old: &Font, new: &mut Font, data: &GlyphData) {
+/// tell it. Glyphs for which `put_back` holds are left as they are.
+pub(crate) fn mark(old: &Font, new: &mut Font, data: &GlyphData, put_back: &dyn Fn(&str) -> bool) {
     if old.units_per_em != new.units_per_em {
         return;
     }
     let mut found: Vec<(String, Vec<String>)> = Vec::new();
     for glyph in new.glyphs.as_arcs() {
         let Some(was) = old.glyph(&glyph.name).filter(|was| !Arc::ptr_eq(was, glyph)) else { continue };
+        if put_back(&glyph.name) {
+            continue;
+        }
         let layers: Vec<String> = glyph
             .layers
             .iter()

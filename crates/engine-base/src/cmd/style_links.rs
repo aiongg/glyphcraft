@@ -3,12 +3,13 @@
 //!
 //! When a style gets another name, the styles that an export puts into one family stay in one
 //! ([`StyleLinks::follow`]). What counts is what the export reads, before and after, not what a field says:
-//! a Link Style `Regular` is none to it, and a style without one is linked by its name.
+//! a style without a Link Style is linked by its name, and a bold or an italic whose name doesn't say so is linked
+//! to Regular.
 //!
 //! - The family is called after its regular. A new name of the regular is the family's new name; where
 //!   another regular of the old name stays, the family stays with that one.
-//! - A renamed bold or italic stays in its family. One that is in a family alone takes the family its new
-//!   name gives.
+//! - A renamed bold or italic stays in its family. One that is in a family alone stays alone, in the family of its new
+//!   name.
 //! - What the edit itself says about a style (Bold, Italic, Link Style) stands.
 //! - A stated style-linked family goes with a new family name when it is the one that Link Style or the name says, or
 //!   the one of a style that goes along.
@@ -22,7 +23,8 @@
 //! the static styles of the linked style's own family that have the name, else for those of other families,
 //! else for those that have it but for letter case.
 //!
-//! A copy of a linked style is a style of its own ([`unlink_copy`], [`own_families`]).
+//! A copy of a linked style is a style of its own ([`unlink_copy`], [`own_families`]). A style of its own whose name
+//! doesn't say that it is an italic has a Link Style to itself: with none it would be the italic of Regular.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -32,13 +34,15 @@ use glyphcraft_fontinfo::made_names::follow_style_names;
 use glyphcraft_fontinfo::target::instance_name;
 use glyphcraft_fontinfo::warnings::family_of;
 use glyphcraft_model::plist::{Str, Value as PlistValue};
+use glyphcraft_model::style_link::{linked_base, linked_style_words};
 use glyphcraft_model::{Font, Instance, PropertyValue, is_ufo_family};
 use serde_json::{Value, json};
 
 use super::instances::is_static;
 use super::made_names;
 
-/// The Link Style of a style whose base's name says nothing else. An export reads it as none.
+/// The Link Style of a style whose base's name says nothing else. On a style that is neither bold nor italic an export
+/// reads it as none.
 const REGULAR: &str = "Regular";
 /// The field of an export entry that states its style-linked family, over its Link Style.
 const FAMILY_FIELD: &str = "styleMapFamilyNames";
@@ -90,15 +94,24 @@ fn is_called_bold(name: &str) -> bool {
     name.split_whitespace().any(|word| word == "Bold")
 }
 
-/// Makes `copy`, a new copy of a style, a style of its own when a field links the original to another one, by Link
-/// Style or a stated style-linked family: that family would have two bolds else.
-pub fn unlink_copy(copy: &mut Instance) {
-    if !is_static(copy) || (copy.link_style.is_none() && !states_family(copy)) {
-        return;
+/// Links `inst` to no other style. A bold stays one only where its name calls it Bold.
+fn stand_alone(inst: &mut Instance) {
+    let name = name_of(inst);
+    inst.link_style = None;
+    inst.is_bold &= is_called_bold(&name);
+    let own = linked_style_words(&name, inst.is_bold, inst.is_italic);
+    if linked_base(&name, inst.is_bold, inst.is_italic, None) != own {
+        inst.link_style = Some(own);
     }
-    copy.link_style = None;
-    clear_family(copy);
-    copy.is_bold &= is_called_bold(&name_of(copy));
+}
+
+/// Makes `copy`, a new copy of a style, a style of its own: the family of the original would have two bolds or two
+/// italics else.
+pub fn unlink_copy(copy: &mut Instance) {
+    if is_static(copy) {
+        clear_family(copy);
+        stand_alone(copy);
+    }
 }
 
 /// Gives each new copy at `copies` a style-linked family of its own where the font or its master states the one that the
@@ -108,17 +121,17 @@ pub fn own_families(before: &Font, font: &mut Font, copies: &[usize]) {
     for &i in copies {
         let (Some(original), Some(copy)) = (old.instances.get(i), font.instances.get(i)) else { continue };
         let (Some(was), Some(now)) = (style_family(&old, i), style_family(&read, i)) else { continue };
-        if now.linked == now.by_name || now.linked != family_by_link(original, &was) || is_unnamed(&now.family) {
+        if now.linked == now.own || now.linked != family_by_link(original, &was) || is_unnamed(&now.family) {
             continue;
         }
         let (mut by_field, mut by_param) = (copy.clone(), copy.clone());
-        by_field.properties.set(FAMILY_FIELD, &now.by_name, true);
-        by_param.params.set(FAMILY_PARAM, PlistValue::String(Str::new(&now.by_name)));
+        by_field.properties.set(FAMILY_FIELD, &now.own, true);
+        by_param.params.set(FAMILY_PARAM, PlistValue::String(Str::new(&now.own)));
         for new in [by_field, by_param] {
             if let Some(place) = Arc::make_mut(&mut read.instances).get_mut(i) {
                 (place.properties, place.params) = (new.properties.clone(), new.params.clone());
             }
-            if style_family(&read, i).is_some_and(|f| f.linked == now.by_name)
+            if style_family(&read, i).is_some_and(|f| f.linked == now.own)
                 && let Some(copy) = Arc::make_mut(&mut font.instances).get_mut(i)
             {
                 *copy = new;
@@ -378,6 +391,11 @@ impl StyleLinks {
             }
         }
         let is_placed = |i: usize| placed.get(i).copied().unwrap_or(true);
+        // Whether the entry is alone in its family by its name. In the one of Regular it is linked to a style, also of another file.
+        let is_own = |i: usize| {
+            self.before.instances.get(i).is_some_and(|inst| inst.link_style.is_none() && !states_family(inst))
+                && at(&was, i).is_some_and(|f| f.linked == f.own && f.linked != f.family)
+        };
 
         let mut groups: BTreeMap<(&str, &str), Vec<usize>> = BTreeMap::new();
         for (i, place) in was.iter().enumerate() {
@@ -398,8 +416,10 @@ impl StyleLinks {
             let renamed = |i: &usize| at(&now, *i).is_some_and(|f| f.family == family && f.as_regular != linked);
             let moved = !bases.is_empty() && bases.iter().all(renamed);
             let to = match bases.first().filter(|_| moved) {
-                Some(&base) => at(&now, base).map(|f| if is_placed(base) { f.linked.clone() } else { f.by_name.clone() }),
-                None if bases.is_empty() && members.len() < 2 => None,
+                Some(&base) => at(&now, base).map(|f| if is_placed(base) { f.linked.clone() } else { f.own.clone() }),
+                None if bases.is_empty() && members.len() < 2 => {
+                    members.first().filter(|i| is_own(**i)).and_then(|i| at(&now, *i)).map(|f| f.own.clone())
+                }
                 None => Some(linked.to_string()),
             };
             let Some(to) = to else { continue };
@@ -452,11 +472,10 @@ impl StyleLinks {
         let mut out = Vec::with_capacity(linked.len());
         for i in linked {
             let Some(inst) = instances.get_mut(i) else { continue };
-            let name = name_of(inst);
             inst.link_style = None;
             self.relinked(inst, i);
-            inst.is_bold &= is_called_bold(&name);
-            out.push(name);
+            stand_alone(inst);
+            out.push(name_of(inst));
         }
         out
     }
