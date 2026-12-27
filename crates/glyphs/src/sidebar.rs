@@ -7,6 +7,7 @@ use std::rc::Rc;
 use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, keys_free, list_row, search, words, words_in};
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, filter_named};
+use glyphcraft_kit::engine::model::Review;
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
@@ -46,11 +47,12 @@ fn item(value: &Value) -> Option<Item> {
     })
 }
 
-/// The tags of the font and how many glyphs have each.
+/// The tags of the font and how many glyphs have each, and how many glyphs are to review.
 #[derive(Default)]
 struct Tags {
     of: Option<(u64, u64)>,
     counts: BTreeMap<String, usize>,
+    to_review: usize,
 }
 
 impl Tags {
@@ -62,8 +64,14 @@ impl Tags {
         self.of = Some((doc.id, doc.revision));
         self.counts.clear();
         for tag in doc.font.glyphs.iter().flat_map(|glyph| glyph.info.tags.iter()) {
-            *self.counts.entry(tag.clone()).or_default() += 1;
+            match self.counts.get_mut(tag) {
+                Some(count) => *count += 1,
+                None => {
+                    self.counts.insert(tag.clone(), 1);
+                }
+            }
         }
+        self.to_review = doc.font.glyphs.iter().filter(|glyph| glyph.info.review() == Some(Review::ToReview)).count();
     }
 }
 
@@ -92,7 +100,7 @@ impl Part for Sidebar {
         let params = json!({ "sidebar": true, "knownCompatibility": true, "work": COMPARED, "master": master });
         let answer = self.asked.get(ui, cx, "fontView.queryGlyphs", &params);
         if answer.as_ref().is_some_and(Answer::compares_on) {
-            self.asked.ask_on(ui);
+            self.asked.ask_when_compared(ui, cx);
         }
         if let Some(answer) = answer
             && self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value))

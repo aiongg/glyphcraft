@@ -3,7 +3,7 @@
 //! the values differ. The setters (`spacing.set*`, `kerning.set*Group`) take several glyphs and
 //! change them all in one undo step. Behaviour notes: `docs/spec/08-spacing-kerning.md` § 1.2.
 
-use glyphcraft_model::{Glyph, KernGroups, Layer};
+use glyphcraft_model::{Font, Glyph, KernGroups, Layer};
 use glyphcraft_spacing::{Field, derived_field, glyph_metric};
 use serde_json::{Map, Value, json};
 
@@ -14,6 +14,38 @@ use crate::params::Params;
 /// Measured metrics are compared after rounding to this many parts of a unit, the precision a
 /// field shows.
 const PARTS: f64 = 100.0;
+
+/// What a field shows for several glyphs.
+struct Shared {
+    key: Option<String>,
+    value: Option<f64>,
+    mixed: bool,
+}
+
+/// The key and the value of `f` that all of `layers` share. The rest is left unread once it can't change what is shown:
+/// with every glyph of a large font selected, two of them nearly always differ early.
+fn shared(font: &Font, layers: &[(&Glyph, &Layer)], f: Field) -> std::result::Result<Shared, String> {
+    let key_of = |g: &Glyph, l: &Layer| shown_key(font, g, l, f).map(|(_, _, shown)| shown);
+    let first_key = layers.first().and_then(|&(g, l)| key_of(g, l));
+    let (mut same_keys, mut same_values) = (true, true);
+    let mut value: Option<Option<f64>> = None;
+    for &(g, l) in layers {
+        same_keys = same_keys && key_of(g, l) == first_key;
+        if same_values {
+            let measured = glyph_metric(font, g, l, f).map_err(|e| format!("glyph `{}`: {e}", g.name))?;
+            let measured = measured.map(|x| (x * PARTS).round() / PARTS);
+            match value {
+                None => value = Some(measured),
+                Some(first) => same_values = first == measured,
+            }
+        }
+        if !same_values && (!same_keys || first_key.is_none()) {
+            break;
+        }
+    }
+    let mixed = !same_keys || first_key.is_none() && !same_values;
+    Ok(Shared { key: first_key.filter(|_| same_keys), value: value.flatten().filter(|_| same_values), mixed })
+}
 
 /// The item every entry of `items` equals, or `None` when two differ or `items` is empty.
 fn common<T: PartialEq>(items: &[T]) -> Option<&T> {
@@ -32,6 +64,23 @@ fn group<'a>(k: &'a KernGroups, side: &str) -> Option<&'a str> {
 }
 
 pub fn get_shared(s: &mut Session, v: &Value) -> Result<Value> {
+    let mut out = get_shared_fields(s, v)?;
+    let p = Params::new("spacing.getSharedMetrics", v)?;
+    let (font, data) = (s.font()?, s.glyph_data()?);
+    let names = p.opt_glyphs("glyphs", font)?.unwrap_or_default();
+    let layer = out.get("layer").and_then(Value::as_str).unwrap_or_default();
+    let read = names.iter().filter_map(|name| font.glyph(name)).filter_map(|g| Some((&**g, g.layers.iter().find(|l| l.id == layer)?)));
+    let layers: Vec<(&Glyph, &Layer)> = read.collect();
+    let derived: Vec<&str> =
+        Field::ALL.iter().filter(|&&f| layers.iter().any(|&(g, l)| derived_field(font, &data, g, l, f))).map(|f| f.name()).collect();
+    if let Some(out) = out.as_object_mut() {
+        out.insert("derived".into(), json!(derived));
+    }
+    Ok(out)
+}
+
+/// `spacing.getSharedMetrics` without `derived`, which looks at every glyph.
+pub fn get_shared_fields(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("spacing.getSharedMetrics", v)?;
     let font = s.font()?;
     let names = p.opt_glyphs("glyphs", font)?.ok_or_else(|| p.bad("`glyphs` is required"))?;
@@ -63,22 +112,8 @@ pub fn get_shared(s: &mut Session, v: &Value) -> Result<Value> {
 
     let mut fields = Map::new();
     for f in Field::ALL {
-        let mut keys = Vec::with_capacity(layers.len());
-        let mut values = Vec::with_capacity(layers.len());
-        for &(g, l) in &layers {
-            keys.push(shown_key(font, g, l, f).map(|(_, _, shown)| shown));
-            let measured = glyph_metric(font, g, l, f).map_err(|e| p.bad(format!("glyph `{}`: {e}", g.name)))?;
-            values.push(measured.map(|x| (x * PARTS).round() / PARTS));
-        }
-        let key = common(&keys);
-        let value = common(&values);
-        let mixed = match key {
-            None => true,
-            Some(Some(_)) => false,
-            Some(None) => value.is_none(),
-        };
-        let entry = json!({"key": key.cloned().flatten(), "value": value.copied().flatten(), "mixed": mixed});
-        fields.insert(f.name().into(), entry);
+        let Shared { key, value, mixed } = shared(font, &layers, f).map_err(|e| p.bad(e))?;
+        fields.insert(f.name().into(), json!({"key": key, "value": value, "mixed": mixed}));
     }
 
     let mut groups = Map::new();
@@ -88,15 +123,11 @@ pub fn get_shared(s: &mut Session, v: &Value) -> Result<Value> {
         groups.insert(side.into(), json!({"value": shared.copied().flatten(), "mixed": shared.is_none()}));
     }
 
-    let data = s.glyph_data()?;
-    let derived: Vec<&str> =
-        Field::ALL.iter().filter(|&&f| layers.iter().any(|&(g, l)| derived_field(font, &data, g, l, f))).map(|f| f.name()).collect();
     Ok(json!({
         "glyphs": read,
         "layer": layer,
         "missing": missing,
         "fields": fields,
         "groups": groups,
-        "derived": derived,
     }))
 }

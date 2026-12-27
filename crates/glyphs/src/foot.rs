@@ -4,6 +4,8 @@ use egui::{Align, Layout, Rect, UiBuilder, vec2};
 use glyphcraft_kit::controls::{bare_slider, caption, icon_toggle};
 use glyphcraft_kit::{Cx, Look, Ui, gap};
 
+use glyphcraft_widgets::acting;
+
 use crate::shown::List;
 use crate::{Glyphs, Show};
 
@@ -14,7 +16,7 @@ impl Glyphs {
         ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
         let inner = rect.shrink2(vec2(gap::S, 0.0));
         let total = cx.font().map_or(0, |font| font.glyphs.len());
-        let picked = cx.font().map_or(0, |font| cx.stand.picked.iter().filter(|name| font.glyph(name).is_some()).count());
+        let picked = acting::chosen(cx).len();
         let mut words = if list.len() == total { format!("{total} glyphs") } else { format!("{} of {total} glyphs shown", list.len()) };
         if picked > 0 {
             words = format!("{picked} selected · {words}");

@@ -141,6 +141,8 @@ pub struct InterpCache {
     reasons: HashMap<String, Arc<str>>,
     /// Every glyph has its answer in `compat`.
     all_checked: bool,
+    /// The glyphs before this position have theirs ([`InterpCache::check_some`]).
+    checked_to: usize,
     /// The masters the compatibility check covers ([`scope`]), built with the first check.
     scope: Option<Arc<MasterPairs>>,
     /// Keyed by glyph name and instance index, with the generation the layer was added in.
@@ -286,10 +288,14 @@ impl InterpCache {
         if self.all_checked || self.designspace_and_scope(font).is_err() {
             return false;
         }
-        let others = font.glyphs.iter().filter(|_| rest).map(|g| g.name.as_str());
+        let from = self.checked_to;
+        let others = font.glyphs.iter().enumerate().skip(from).filter(|_| rest).map(|(at, g)| (Some(at), g.name.as_str()));
         let mut spent = 0usize;
         let mut checked = false;
-        for name in first.iter().map(String::as_str).chain(others) {
+        for (at, name) in first.iter().map(|name| (None, name.as_str())).chain(others) {
+            if let Some(at) = at {
+                self.checked_to = at;
+            }
             if self.compat.contains_key(name) {
                 continue;
             }
@@ -732,6 +738,7 @@ impl InterpCache {
             self.reasons.remove(g);
         }
         self.all_checked = false;
+        self.checked_to = 0;
         self.instance_layers.retain(|(name, _), _| !names.contains(name.as_str()));
         self.instance_failed.retain(|(name, _)| !names.contains(name.as_str()));
         self.views.clear();
@@ -747,6 +754,7 @@ impl InterpCache {
         self.compat.clear();
         self.reasons.clear();
         self.all_checked = false;
+        self.checked_to = 0;
         self.scope = None;
         self.instance_layers.clear();
         self.instance_order.clear();
