@@ -39,7 +39,8 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>) {
 }
 
 pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
-    let files: Vec<PathBuf> = ui.input(|input| input.raw.dropped_files.iter().filter_map(|file| file.path().map(PathBuf::from)).collect());
+    let files: Vec<PathBuf> =
+        ui.input(|input| input.raw.dropped_files.iter().map(|file| file.path().to_path_buf()).filter(|file| !file.as_os_str().is_empty()).collect());
     let (here, at) = over(ui, page);
     if files.is_empty() || !here {
         return;
