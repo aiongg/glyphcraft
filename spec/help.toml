@@ -650,7 +650,7 @@
 "kerning.setRightGroup" = "Sets or clears the kerning group for the right side of glyphs."
 "kerning.setTopGroup" = "Sets or clears the kerning group for the top of glyphs, used in vertical text."
 "kerning.setBottomGroup" = "Sets or clears the kerning group for the bottom of glyphs, used in vertical text."
-"kerning.cleanUp" = "Deletes pairs that name missing glyphs or empty groups, in one master and writing direction."
+"kerning.cleanUp" = "Deletes pairs that name missing glyphs or empty groups, and on request pairs their groups already cover and very small values."
 "kerning.compress" = "Turns single-glyph kerning into group kerning where possible, keeping differing values as exceptions."
 "kerning.renameGroup" = "Renames a kerning group throughout the font, or points just one pair at another group name."
 "kerning.deleteGroup" = "Deletes a kerning group and either gives its kerning to its glyphs as pairs of their own or deletes it too."
