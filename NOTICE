@@ -49,7 +49,8 @@ The licence text of each bundled third-party file sits next to it, and the file 
   crates/glyphdata/data/han-sets.txt, the characters of the sets for China, Hong Kong, Japan and
   Taiwan, is taken from the Unihan database of the Unicode Character Database 18.0.0
   (https://www.unicode.org/Public/18.0.0/ucd/Unihan.zip): the fields kTGH, kHKGlyph, kJis0,
-  kJoyoKanji, kJinmeiyoKanji and kBigFive. Unicode License v3, Copyright (c) 1991-2026 Unicode, Inc.
+  kJoyoKanji, kJinmeiyoKanji and kBigFive. 彞 (U+5F5E) is added to the set for Taiwan because it is
+  in the Ministry of Education's list of common characters (1982). Unicode License v3, Copyright (c) 1991-2026 Unicode, Inc.
   (LICENSE-Unicode.txt).
 
   A release embeds the interface faces Noto Sans Arabic, Noto Sans Devanagari and Noto Sans Hebrew, Copyright 2022
