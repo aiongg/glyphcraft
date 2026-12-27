@@ -338,7 +338,7 @@ details = [
   "All letters follow while you type. *(ours)*",
   "The window’s button names the masters it changes: the one you see, with ⌥ all. *(ours)*",
   "Cancel or Esc restores outlines, sidebearings and widths. One Undo takes back all letters. *(ours)*",
-  "In the line with the Text tool: the selected letters, otherwise the one after the cursor.",
+  "In the line with the Text tool: the selected letters, otherwise the one before the cursor.",
   "A change to n shows in ñ through its component; ñ isn’t changed twice.",
   "Locked letters and letters where it fails are left as they were, and named. *(ours)*",
   "The values are kept for next time.",

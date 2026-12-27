@@ -265,7 +265,7 @@ rows = [
   { label = "Lock Angle", serves = ["3.1.1"] },
   { label = "Stays with", serves = ["3.1.1"], note = "*Left*, *Right* or *Middle*, when the width changes" },
   { label = "Show Distances", serves = ["3.1.1"], note = "between the outlines along the guide" },
-  { heading = "Cursor between two letters", serves = ["6.2.1", "6.2.2", "6.2.4", "6.2.10"], note = "left half: the letter after the cursor. Right half: the pair" },
+  { heading = "Cursor between two letters", serves = ["6.2.1", "6.2.2", "6.2.4", "6.2.10"], note = "left half: the letter before the cursor. Right half: the pair" },
   { label = "Left letter", serves = ["6.2.2", "6.2.4"], note = "name, group, lock" },
   { label = "Kerning value", serves = ["6.2.1"] },
   { label = "Right letter", serves = ["6.2.2", "6.2.4"], note = "name, group, lock" },
@@ -302,6 +302,7 @@ rows = [
   { label = "Tension in eight steps", key = "⌃⌥1 to ⌃⌥8", at = "letter", serves = ["1.2.6"], note = "only on a Mac" },
   { label = "Previous or next glyph in its place", key = "Home, End", at = "letter", serves = ["11.2"] },
   { label = "Preview", key = "Space", at = "letter", serves = ["11.6"], note = "while held" },
+  { label = "Move the page", key = "Space while dragging", at = "letter", serves = ["12.1.5"], note = "held before the drag begins; with the Text tool ⌥" },
   { label = "Back one step", key = "Esc", at = "letter", serves = ["11.2", "1.1.1", "12.1.5"], note = "in the path; ends an open path first. The letter stays open" },
 ]
 
@@ -320,7 +321,7 @@ rows = [
   { label = "Kerning", key = "⌃⌥←, ⌃⌥→", at = "line", serves = ["6.2.1"], note = "with ⇧ 10; on Windows and Linux Alt← and Alt→" },
   { label = "Jump by word", key = "⌥←, ⌥→", at = "line", serves = ["11.1"], note = "only on a Mac" },
   { label = "New Line", key = "Return", at = "line", serves = ["11.1"] },
-  { label = "Leave the text", key = "Esc", at = "line", serves = ["11.2", "1.1.6"], note = "changes to Select; the letter after the cursor opens, at the end of a line the one before" },
+  { label = "Leave the text", key = "Esc", at = "line", serves = ["11.2", "1.1.6"], note = "changes to Select; the letter before the cursor opens, at the start of a line the one after" },
   { heading = "Keys in Glyphs" },
   { label = "Open", key = "Return", at = "glyphs", serves = ["10.1.1", "11.9"], note = "in a new tab, or in the one that already holds only this glyph" },
   { label = "Go to another glyph", key = "Arrows", at = "glyphs", serves = ["10.1.1"] },

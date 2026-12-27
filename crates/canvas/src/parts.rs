@@ -4,11 +4,12 @@ use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2
 use glyphcraft_geom::{Segment, segments};
 use glyphcraft_kit::engine::cmd::layer_display::{Placeholder, State, canvas_outline, state};
 use glyphcraft_kit::engine::model::{Component, Shape as Part};
-use glyphcraft_kit::{gap, size};
+use glyphcraft_kit::letters::{BezPath, fill, is_styled};
+use glyphcraft_kit::{Look, Tool, gap, size};
 use glyphcraft_tools::{Selection, placeholder_box};
 
-use crate::DIRECTION;
 use crate::open::{Open, clear};
+use crate::{DIRECTION, drags};
 
 /// The most components whose state is looked up in every frame.
 const MOST: usize = 60;
@@ -31,16 +32,107 @@ fn middle_lines(painter: &Painter, open: &Open<'_>) {
     }
 }
 
-pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection, colored: bool) {
+/// The components of the letter with their places among its shapes.
+fn components<'a>(open: &'a Open<'_>) -> impl DoubleEndedIterator<Item = (usize, &'a Component)> {
+    open.layer.shapes.iter().enumerate().filter_map(|(at, shape)| if let Part::Component(own) = shape { Some((at, own)) } else { None })
+}
+
+/// Whether each component is a filled shape of its own color. Where a shape cuts others away the letter is filled as a whole,
+/// so that the cut is seen, and components have outlines.
+pub(crate) fn tinted(open: &Open<'_>) -> bool {
+    let cuts = |shape: &Part| match shape {
+        Part::Path(path) => path.info.attrs.mask.is_some() || path.info.attrs.reverse_paths,
+        Part::Component(own) => own.info.attrs.mask.is_some() || own.info.attrs.reverse_paths,
+        _ => false,
+    };
+    (1..=MOST).contains(&components(open).count()) && !open.layer.shapes.iter().any(cuts)
+}
+
+/// The color of a component: greenish when it is aligned by itself, gray when it is placed freely; stronger when selected.
+fn tint(look: &Look, how: State, chosen: bool) -> Color32 {
+    let own = if matches!(how, State::Aligned | State::Shiftable) { look.good.lerp_to_gamma(look.dot, 0.6) } else { look.dot };
+    if chosen { own.lerp_to_gamma(look.text, 0.35).gamma_multiply(0.85) } else { own.gamma_multiply(0.8) }
+}
+
+/// What a component draws, in units of the letter.
+fn drawn(open: &Open<'_>, at: usize, own: &Component) -> Option<BezPath> {
+    if !is_styled(open.doc, &open.layer) {
+        return open.doc.font.component_outline(own, &open.layer.master).ok();
+    }
+    let mut alone = open.layer.clone().into_owned();
+    alone.shapes.iter_mut().enumerate().filter(|(other, _)| *other != at).for_each(|(_, shape)| clear(shape));
+    Some(canvas_outline(&open.doc.font, &alone))
+}
+
+/// Fills the components, each in its color, and the paths pale.
+pub(crate) fn fills(painter: &Painter, open: &Open<'_>, selection: &Selection, pale: Color32) {
+    let scale = open.scale as f32;
+    if open.layer.shapes.iter().any(|shape| matches!(shape, Part::Path(path) if !path.nodes.is_empty())) {
+        let mut paths = open.layer.clone().into_owned();
+        paths.shapes.iter_mut().filter(|shape| !matches!(shape, Part::Path(_))).for_each(clear);
+        fill(painter, &canvas_outline(&open.doc.font, &paths), open.origin, scale, pale);
+    }
+    for (at, own) in components(open) {
+        let how = state(&open.doc.font, None, &open.glyph.name, &open.layer, at).unwrap_or(State::Manual);
+        if matches!(how, State::Placeholder(_)) {
+            continue;
+        }
+        if let Some(path) = drawn(open, at, own) {
+            fill(painter, &path, open.origin, scale, tint(&open.page.look, how, selection.shapes.contains(&at)));
+        }
+    }
+}
+
+/// The names of the selected components and of the one under the pointer, each above its shape.
+pub(crate) fn names(ui: &Ui, open: &Open<'_>, selection: &Selection) {
+    let (painter, look, room) = (ui.painter(), &open.page.look, ui.clip_rect());
+    let points = matches!(open.page.cx.tool(), Tool::Select | Tool::Lasso) && !drags(ui) && ui.rect_contains_pointer(room);
+    let pointer = ui.ctx().pointer_hover_pos().filter(|_| points && open.scale > 0.0);
+    let pointer = pointer.map(|at| (at - open.origin) / open.scale as f32).map(|by| kurbo::Point::new(f64::from(by.x), -f64::from(by.y)));
+    let mut under = pointer;
+    let mut taken: Vec<Rect> = Vec::new();
+    // The front one first: only it is pointed at.
+    for (at, own) in components(open).rev().take(MOST) {
+        let chosen = selection.shapes.contains(&at);
+        if !chosen && under.is_none() {
+            continue;
+        }
+        let Some(path) = drawn(open, at, own).filter(|path| !path.elements().is_empty()) else { continue };
+        let pointed = under.is_some_and(|at| kurbo::Shape::contains(&path, at));
+        if pointed {
+            under = None;
+        }
+        if !chosen && !pointed {
+            continue;
+        }
+        let bounds = kurbo::Shape::bounding_box(&path);
+        let corner = open.at(bounds.x0, bounds.y1);
+        if !(corner.x.is_finite() && corner.y.is_finite()) {
+            continue;
+        }
+        let color = if chosen { look.hold } else { look.text };
+        let galley = painter.layout_no_wrap(own.glyph.chars().take(60).collect(), FontId::proportional(size::SMALL), color);
+        // Above the handles of the box around it, and in sight while the shape is.
+        let place = Align2::LEFT_BOTTOM.anchor_size(corner - vec2(0.0, 12.0), galley.size());
+        let low = room.top() + gap::S;
+        let place = if place.top() < low { place.translate(vec2(0.0, low - place.top())) } else { place };
+        if taken.iter().any(|other| other.intersects(place)) {
+            continue;
+        }
+        taken.push(place);
+        painter.rect_filled(place.expand2(vec2(3.0, 1.0)), 3.0, look.paper.gamma_multiply(0.85));
+        painter.galley(place.min, galley, color);
+    }
+}
+
+pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection, colored: bool, tinted: bool) {
     let (cx, look) = (open.page.cx, &open.page.look);
     if colored && let Some(path) = open.outline() {
         // On its own colors the outline needs an edge to be seen.
         painter.extend(open.lines(&path, Stroke::new(open.outline_width() + 2.5, look.paper)));
     }
     let ink = Stroke::new(open.outline_width(), look.drawn.outline);
-    let components =
-        || open.layer.shapes.iter().enumerate().filter_map(|(at, shape)| if let Part::Component(own) = shape { Some((at, own)) } else { None });
-    if components().next().is_none() {
+    if components(open).next().is_none() {
         if let Some(path) = open.outline() {
             painter.extend(open.lines(&path, ink));
         }
@@ -62,10 +154,13 @@ pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection
                 }
             }
         }
-        let many = components().count() > MOST;
-        for (at, own) in components() {
+        let many = components(open).count() > MOST;
+        for (at, own) in components(open) {
             let how = if many { None } else { state(&open.doc.font, None, &open.glyph.name, &open.layer, at) };
-            component(painter, open, own, how.unwrap_or(State::Manual), selection.shapes.contains(&at));
+            let how = how.unwrap_or(State::Manual);
+            if !tinted || matches!(how, State::Placeholder(_)) {
+                component(painter, open, own, how, selection.shapes.contains(&at));
+            }
         }
     }
     if cx.is_on(DIRECTION) {
@@ -78,6 +173,7 @@ pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection
     }
 }
 
+/// A component as an outline, or as a crossed box when nothing can be drawn.
 fn component(painter: &Painter, open: &Open<'_>, own: &Component, how: State, chosen: bool) {
     let look = &open.page.look;
     let color = match how {

@@ -17,7 +17,7 @@ details = [
   "Left side: the drawing moves, and the width changes with it. The right side stays.",
   "Width: the right side takes the difference.",
   "In a field: ↑ and ↓ change by 1, with ⇧ by 10. Sums such as `50+10` work.",
-  "⌘← and ⌘→: the right side of the letter after the cursor.",
+  "⌘← and ⌘→: the right side of the letter before the cursor; at the start of a line, the one after it.",
   "⌥⌘← and ⌥⌘→: its left side. *(ours)*",
   "⌃⌘← and ⌃⌘→: move the drawing. The width stays.",
   "Changes count in the master you see.",

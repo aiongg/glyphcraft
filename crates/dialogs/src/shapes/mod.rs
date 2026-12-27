@@ -20,18 +20,17 @@ pub fn letters(cx: &Cx<'_>) -> Vec<String> {
     if !targets.is_empty() {
         return targets;
     }
-    after_caret(cx).map(|glyph| glyph.name.to_string()).into_iter().collect()
+    at_cursor(cx).map(|glyph| glyph.name.to_string()).into_iter().collect()
 }
 
 /// Whether there are [`letters`], without a list of them: a menu row asks in every frame.
 pub fn has_letters(cx: &Cx<'_>) -> bool {
-    acting::any(cx) || after_caret(cx).is_some()
+    acting::any(cx) || at_cursor(cx).is_some()
 }
 
-fn after_caret<'a>(cx: &Cx<'a>) -> Option<&'a Glyph> {
+fn at_cursor<'a>(cx: &Cx<'a>) -> Option<&'a Glyph> {
     let tab = cx.tab()?;
-    let caret = tab.caret();
-    let name = tab.lines().get(caret.line)?.letters.get(caret.at)?;
+    let name = tab.letter(tab.letter_at_cursor()?)?;
     cx.font()?.glyph(name).map(|glyph| &**glyph)
 }
 

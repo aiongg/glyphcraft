@@ -128,6 +128,13 @@ impl Plan {
         row.letters.iter().find(|letter| x >= letter.left() && x < letter.left() + letter.advance).map(|letter| letter.at)
     }
 
+    /// The place of the cursor behind all letters of a ligature that begins at `first`; `None` for any other letter.
+    pub fn behind_ligature(&self, first: Place) -> Option<usize> {
+        let (row, _) = self.letter(first)?;
+        let last = row.letters.iter().filter(|letter| letter.part_of == Some(first.letter)).map(|letter| letter.at.letter).max()?;
+        Some(last.saturating_add(1))
+    }
+
     /// The gap nearest to a point: before which letter of which line the cursor goes.
     pub fn gap_at(&self, x: f64, y: f64) -> Option<(usize, usize)> {
         let row = self.row_at(y)?;

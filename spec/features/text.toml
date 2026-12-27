@@ -38,7 +38,7 @@ details = [
   "It opens large. The neighbors stand filled black. They move when the width or kerning changes.",
   "The same letter elsewhere in the line changes while you draw.",
   "Double-click a neighbor to edit it instead.",
-  "From the Text tool: Esc or any drawing tool opens the letter after the cursor, at the size you see. *(ours)*",
+  "From the Text tool: Esc or any drawing tool opens the letter before the cursor, at the size you see. *(ours)*",
   "Esc goes back one step in the path, to the same place and size as before. The letter stays open. *(ours)*",
   "Home and End put the previous or next glyph of the font in its place.",
 ]

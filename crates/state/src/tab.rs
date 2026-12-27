@@ -169,6 +169,8 @@ pub struct Shown {
     pub letters: Vec<(Place, String, String)>,
     /// The letters at the cursor are read from right to left.
     pub right_to_left: bool,
+    /// The open letter, when it is a ligature, and the place of the cursor behind all of it.
+    pub behind: Option<(Place, usize)>,
     /// The component that is open, and how many glyphs use it.
     pub uses: Option<(String, usize)>,
 }
@@ -896,26 +898,29 @@ impl Tab {
         }
     }
 
-    /// From the Text tool to a drawing tool: the letter after the cursor opens; at the end of a line the one before; in an
-    /// empty line, the nearest letter of the tab.
+    /// The letter the cursor belongs to: the one before it, or the last one selected; at the start of a line the one after it.
+    /// `None` in an empty line.
+    pub fn letter_at_cursor(&self) -> Option<Place> {
+        let Caret { line, at } = self.text_selection().map_or(self.caret, |(_, end)| end);
+        let last = self.length(line).checked_sub(1)?;
+        Some(Place { line, letter: at.saturating_sub(1).min(last) })
+    }
+
+    /// From the Text tool to a drawing tool: the letter at the cursor opens; in an empty line, the nearest letter of the tab.
     pub fn leave_text(&mut self) {
-        let Caret { line, at } = self.caret;
-        let last = self.length(line).checked_sub(1);
-        let place = match last {
-            Some(last) => Some(Place { line, letter: at.min(last) }),
-            None => self.nearest(line),
-        };
-        match place {
+        match self.letter_at_cursor().or_else(|| self.nearest(self.caret.line)) {
             Some(place) => self.open_at(place),
             None => self.open = None,
         }
     }
 
-    /// From a drawing tool to the Text tool: the cursor stands before the open letter.
+    /// From a drawing tool to the Text tool: the cursor stands behind the open letter, so that [`Tab::leave_text`] comes
+    /// back to it.
     pub fn enter_text(&mut self) {
         self.go_outside(0);
         if let Some(place) = self.open {
-            self.set_caret(Caret { line: place.line, at: place.letter });
+            let ligature = self.shown.behind.filter(|(open, _)| *open == place).map(|(_, behind)| behind);
+            self.set_caret(Caret { line: place.line, at: ligature.unwrap_or(place.letter.saturating_add(1)) });
         }
     }
 
