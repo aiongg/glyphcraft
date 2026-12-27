@@ -13,8 +13,10 @@
 
 use glyphcraft_geom::{Affine, BezPath, Line, ParamCurve, Point, Rect, Shape as _};
 use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{Family, Font, Glyph, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, Shape, ShapeAttrs, metric, shown_metrics};
-use glyphcraft_pathops::{LayerShape, MaskMode, composite};
+use glyphcraft_model::{
+    Dimension, Family, Font, Glyph, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, Shape, ShapeAttrs, metric, shown_metrics,
+};
+use glyphcraft_pathops::{Cap, CapAxis, Join, LayerShape, MaskMode, StrokeStyle, composite};
 
 use crate::{EvalError, Field};
 
@@ -31,13 +33,58 @@ pub fn mask_mode(attrs: &ShapeAttrs, glyphs_version: u32) -> Option<MaskMode> {
     }
 }
 
+/// The native extra key that holds the axis a path's axis-aligned caps are forced to (`x` or
+/// `y`); without it the cap picks the nearer axis.
+pub const CAP_AXIS_KEY: &str = "lineCapAxis";
+
+/// A stroke size or position as a number. A stored expression that is not a plain number cannot
+/// be evaluated yet.
+pub fn number(d: &Option<Dimension>, what: &str) -> Result<Option<f64>, String> {
+    let Some(d) = d else { return Ok(None) };
+    match (d.number(), d) {
+        (Some(n), _) => Ok(Some(n)),
+        (None, Dimension::Number(n)) => Ok(Some(*n)),
+        (None, Dimension::Expression(e)) => Err(format!("the {what} `{e}` is an expression, which cannot be evaluated yet")),
+    }
+}
+
+/// The axis a path's axis-aligned caps are forced to.
+pub fn cap_axis(attrs: &ShapeAttrs) -> CapAxis {
+    attrs.extra.get(Family::Native, CAP_AXIS_KEY).and_then(Plist::as_str).and_then(CapAxis::from_name).unwrap_or_default()
+}
+
+/// The stroke that `attrs` describe, or `None`
+/// when there is no stroke width or it is 0 or less. Unknown join and cap codes read as miter
+/// and butt.
+pub fn stroke_style(attrs: &ShapeAttrs) -> Result<Option<StrokeStyle>, String> {
+    let Some(width) = number(&attrs.stroke_width, "stroke width")? else { return Ok(None) };
+    if width <= 0.0 {
+        return Ok(None);
+    }
+    let height = number(&attrs.stroke_height, "stroke height")?.unwrap_or(width);
+    // No stored position is a centred stroke in every format version.
+    let position = number(&attrs.stroke_pos, "stroke position")?.unwrap_or(0.0);
+    let cap = |code: Option<u8>| code.and_then(Cap::from_code).unwrap_or_default();
+    Ok(Some(StrokeStyle {
+        width,
+        height,
+        position,
+        join: attrs.line_join.and_then(Join::from_code).unwrap_or_default(),
+        cap_start: cap(attrs.line_cap_start),
+        cap_end: cap(attrs.line_cap_end),
+        cap_axis: cap_axis(attrs),
+        fill: attrs.fill,
+    }))
+}
+
 /// The outline of one layer (master or not), its components read from their glyphs' layers of
-/// the layer's master, its masks applied unless a shape of the layer is stroked. Bounded by the model's component-depth and outline-size limits.
+/// the layer's master, its masks applied; in a masked layer the
+/// stroked paths count as drawn, else by their middle lines. Bounded by the model's component-depth and outline-size limits.
 pub fn outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError> {
     let mut parts = Vec::with_capacity(layer.shapes.len());
     let mut budget = MAX_OUTLINE_ELEMENTS;
     let version = font.source.glyphs_version.unwrap_or(3);
-    let (mut masked, mut stroked) = (false, false);
+    let mut masked = false;
     for shape in &layer.shapes {
         let attrs = match shape {
             Shape::Path(p) => Some(&p.info.attrs),
@@ -46,7 +93,6 @@ pub fn outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError> {
         };
         let mask = attrs.and_then(|a| mask_mode(a, version));
         masked |= mask.is_some();
-        stroked |= attrs.is_some_and(|a| a.stroke_width.is_some());
         let part = match shape {
             Shape::Path(p) => p.to_bez().map_err(EvalError::Measure)?,
             Shape::Component(c) => {
@@ -59,15 +105,20 @@ pub fn outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError> {
             Shape::Image(_) | Shape::Raw(_) => continue,
         };
         budget = budget.checked_sub(part.elements().len()).ok_or_else(|| EvalError::Measure("the outline is too large to measure".into()))?;
-        parts.push((part, mask));
+        // A stroke that cannot be read counts as none.
+        let stroke = match shape {
+            Shape::Path(p) => stroke_style(&p.info.attrs).ok().flatten(),
+            _ => None,
+        };
+        parts.push((part, stroke, mask));
     }
-    if !masked || stroked {
-        return Ok(parts.into_iter().fold(BezPath::new(), |mut all, (part, _)| {
+    if !masked {
+        return Ok(parts.into_iter().fold(BezPath::new(), |mut all, (part, ..)| {
             all.extend(part);
             all
         }));
     }
-    let shapes: Vec<LayerShape> = parts.into_iter().map(|(part, mask)| LayerShape { outline: vec![part], stroke: None, mask }).collect();
+    let shapes: Vec<LayerShape> = parts.into_iter().map(|(part, stroke, mask)| LayerShape { outline: vec![part], stroke, mask }).collect();
     let drawn = composite(&shapes).map_err(|e| EvalError::Measure(e.to_string()))?;
     Ok(drawn.into_iter().fold(BezPath::new(), |mut all, part| {
         all.extend(part);
@@ -267,4 +318,22 @@ pub fn crossings(path: &BezPath, y: f64) -> Option<(f64, f64)> {
         }
     }
     (lo <= hi).then_some((lo, hi))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glyphcraft_model::{Dimension, Path};
+
+    #[test]
+    fn a_mask_counts_on_a_layer_with_a_stroke() {
+        let mut stroked = Path::rect(0.0, 0.0, 400.0, 400.0);
+        stroked.info.attrs.stroke_width = Some(Dimension::Number(20.0));
+        let mut mask = Path::rect(300.0, -50.0, 500.0, 500.0);
+        mask.info.attrs.mask = Some(1);
+        let mut layer = Layer::new("m", 500.0);
+        layer.shapes = vec![Shape::Path(stroked), Shape::Path(mask)];
+        let b = outline(&Font::new("Test"), &layer).map(|o| o.bounding_box());
+        assert!(matches!(b, Ok(b) if (b.x0 + 10.0).abs() < 1.0 && (b.x1 - 300.0).abs() < 1.0), "{b:?}");
+    }
 }

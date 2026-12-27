@@ -3,7 +3,7 @@
 //! each stroked path expanded to its stroke outline and each mask applied to the shapes before it
 //! ([`glyphcraft_pathops::composite`]). The editor's canvas draws the same outline.
 //!
-//! A path's stroke and mask are drawing attributes ([`ShapeAttrs`]) stored as the source's format
+//! A path's stroke and mask are drawing attributes ([`glyphcraft_model::ShapeAttrs`]) stored as the source's format
 //! version states them; [`stroke_style`] and [`mask_mode`] read them. The axis a forced
 //! axis-aligned cap uses has no model field and no known key in the reference format: it is kept
 //! as a native extra entry ([`CAP_AXIS_KEY`]).
@@ -23,61 +23,17 @@ use glyphcraft_model::link::{metrics_layer, metrics_source, stated_vertical};
 use glyphcraft_model::plist::{Number, Value as Plist};
 use glyphcraft_model::smart::{MAX_SMART_DRAWS_PER_LAYER, component_shapes};
 use glyphcraft_model::{
-    Component, Dimension, Family, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, ModelError, Resolved,
-    Shape, ShapeAttrs, Target, ufo_instance,
+    Component, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, ModelError, Resolved, Shape, Target,
+    ufo_instance,
 };
-use glyphcraft_pathops::{Cap, CapAxis, Join, LayerShape, StrokeStyle, composite};
-pub use glyphcraft_spacing::measure::{MASK_MODE_KEY, mask_mode};
-
-/// The native extra key that holds the axis a path's axis-aligned caps are forced to (`x` or
-/// `y`); without it the cap picks the nearer axis.
-pub const CAP_AXIS_KEY: &str = "lineCapAxis";
-
-/// A stroke size or position as a number. A stored expression that is not a plain number cannot
-/// be evaluated yet.
-fn number(d: &Option<Dimension>, what: &str) -> Result<Option<f64>, String> {
-    let Some(d) = d else { return Ok(None) };
-    match (d.number(), d) {
-        (Some(n), _) => Ok(Some(n)),
-        (None, Dimension::Number(n)) => Ok(Some(*n)),
-        (None, Dimension::Expression(e)) => Err(format!("the {what} `{e}` is an expression, which cannot be evaluated yet")),
-    }
-}
+use glyphcraft_pathops::{LayerShape, composite};
+pub use glyphcraft_spacing::measure::{CAP_AXIS_KEY, MASK_MODE_KEY, cap_axis, mask_mode, stroke_style};
 
 /// The `.glyphs` format version whose conventions the font's mask values
 /// follow. A font that did not come from a `.glyphs` file is written as version 3, so it follows
 /// version 3.
 pub fn format_version(font: &Font) -> u32 {
     font.source.glyphs_version.unwrap_or(3)
-}
-
-/// The axis a path's axis-aligned caps are forced to.
-pub fn cap_axis(attrs: &ShapeAttrs) -> CapAxis {
-    attrs.extra.get(Family::Native, CAP_AXIS_KEY).and_then(Plist::as_str).and_then(CapAxis::from_name).unwrap_or_default()
-}
-
-/// The stroke that `attrs` describe, or `None`
-/// when there is no stroke width or it is 0 or less. Unknown join and cap codes read as miter
-/// and butt.
-pub fn stroke_style(attrs: &ShapeAttrs) -> Result<Option<StrokeStyle>, String> {
-    let Some(width) = number(&attrs.stroke_width, "stroke width")? else { return Ok(None) };
-    if width <= 0.0 {
-        return Ok(None);
-    }
-    let height = number(&attrs.stroke_height, "stroke height")?.unwrap_or(width);
-    // No stored position is a centred stroke in every format version.
-    let position = number(&attrs.stroke_pos, "stroke position")?.unwrap_or(0.0);
-    let cap = |code: Option<u8>| code.and_then(Cap::from_code).unwrap_or_default();
-    Ok(Some(StrokeStyle {
-        width,
-        height,
-        position,
-        join: attrs.line_join.and_then(Join::from_code).unwrap_or_default(),
-        cap_start: cap(attrs.line_cap_start),
-        cap_end: cap(attrs.line_cap_end),
-        cap_axis: cap_axis(attrs),
-        fill: attrs.fill,
-    }))
 }
 
 /// Does any of `shapes` have a stroke or act as a mask? A stroke that cannot be read counts: the
