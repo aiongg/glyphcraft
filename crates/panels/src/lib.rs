@@ -2,6 +2,7 @@
 //! knows no other panel and nothing of the window; what two of them need lies in the kit. How to add one: `docs/window.md`.
 #![forbid(unsafe_code)]
 
+mod color;
 mod curves;
 mod glyph_list;
 mod history;
@@ -18,6 +19,7 @@ use glyphcraft_kit::PartDef;
 
 /// Every panel, by its number. One that is missing here shows the names of its rows.
 pub const PARTS: &[PartDef] = &[
+    PartDef::new("20.1.1", || Box::new(color::Color::default())),
     PartDef::new("20.1.2", || Box::new(curves::Curves::default())),
     PartDef::new("20.1.3", || Box::new(glyph_list::GlyphList::default())),
     PartDef::new("20.1.4", || Box::new(history::History::default())),
