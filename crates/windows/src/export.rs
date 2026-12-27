@@ -544,7 +544,7 @@ fn columns(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui))
 }
 
 fn title(ui: &mut Ui, name: &str) {
-    ui.label(egui::RichText::new(name).size(size::WORDS).strong());
+    ui.label(egui::RichText::new(name).size(size::WORDS).strong().color(Look::of(ui).text));
     ui.add_space(gap::XS);
 }
 
@@ -568,8 +568,9 @@ fn ticks(ui: &mut Ui, names: &[&str], on: &mut [bool]) {
 /// A line of the problems; `true` when it was clicked.
 fn line(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, message: &str, color: egui::Color32) -> bool {
     let (rect, response) = list_row(ui, id, false, size::CONTROL);
-    words(ui, rect, message, color);
-    response.on_hover_text(message).clicked()
+    let shown = message.replace('`', "");
+    words(ui, rect, &shown, color);
+    response.on_hover_text(shown).clicked()
 }
 
 impl Part for Export {
@@ -589,7 +590,7 @@ impl Part for Export {
         let pages: Vec<Entry<usize>> = PAGES.iter().enumerate().map(|(at, name)| Entry::new(at, (*name).to_owned())).collect();
         let mut chosen = None;
         ui.vertical_centered(|ui| {
-            chosen = Segmented::new("Export", Bind::given(self.page), &pages).id_salt("export-pages").show(ui).events.committed().copied();
+            chosen = Segmented::new("Export pages", Bind::given(self.page), &pages).id_salt("export-pages").show(ui).events.committed().copied();
         });
         if let Some(page) = chosen {
             self.page = page;
