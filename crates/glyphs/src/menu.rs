@@ -8,8 +8,10 @@ use glyphcraft_kit::controls::ask_paste;
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{menu_check, menu_color, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Ui, Value, json};
+use glyphcraft_kit::state::Question;
+use glyphcraft_kit::{Cx, Ui, Value, json, plain};
 use glyphcraft_widgets::acting::{targets, users};
+use glyphcraft_widgets::copied_glyphs;
 use glyphcraft_widgets::glyph_cell::{COLORS, label_color};
 
 use crate::rows::delete;
@@ -62,30 +64,34 @@ pub(crate) fn cut(cx: &Cx<'_>, ctx: &Context, glyphs: Vec<String>) {
     delete(cx, glyphs);
 }
 
-/// Pastes the text of the clipboard into the font: copied glyphs are added.
+/// Pastes the text of the clipboard into the font: copied glyphs are added. Where the font has some of their names, the
+/// dialog asks first, once for all.
 pub(crate) fn paste(text: String, cx: &Cx<'_>) {
     let Some(master) = cx.master() else { return };
     let params = json!({ "text": text, "front": "fontView", "glyphs": targets(cx), "master": master });
-    cx.work(move |session, _, stand| {
-        let plan = match session.query("edit.pasteTarget", &params) {
-            Ok(plan) => plan,
-            Err(e) => return Some(e.to_string()),
-        };
-        if let Some(refused) = plan.get("refused").and_then(Value::as_str) {
-            return Some(refused.to_owned());
-        }
-        let command = plan.get("command").and_then(Value::as_str)?;
-        let answer = match session.execute(command, plan.get("params").unwrap_or(&Value::Null)) {
-            Ok(answer) => answer,
-            Err(e) => return Some(e.to_string()),
-        };
-        // What came in is selected.
-        let added: Vec<&str> = answer.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-        if !added.is_empty() {
-            stand.picked = added.into_iter().map(str::to_owned).collect();
-        }
-        None
-    });
+    cx.work_then(
+        move |session, _, stand| {
+            let plan = session.query("edit.pasteTarget", &params).map_err(|e| plain(&e))?;
+            if let Some(refused) = plan.get("refused").and_then(Value::as_str) {
+                return Err(refused.to_owned());
+            }
+            let Some(command) = plan.get("command").and_then(Value::as_str) else { return Ok(false) };
+            let params = plan.get("params").unwrap_or(&Value::Null);
+            let there = if command == copied_glyphs::COMMAND { copied_glyphs::there(session, &text) } else { Vec::new() };
+            if !there.is_empty() {
+                stand.question = Some(Question { command: copied_glyphs::COMMAND, params: params.clone(), names: there });
+                return Ok(true);
+            }
+            let answer = session.execute(command, params).map_err(|e| plain(&e))?;
+            copied_glyphs::select(stand, &answer);
+            Ok(false)
+        },
+        |cx, asks| match asks {
+            Ok(true) => cx.open("23.2.2"),
+            Ok(false) => {}
+            Err(problem) => cx.say(problem),
+        },
+    );
 }
 
 impl Glyphs {
