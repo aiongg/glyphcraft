@@ -181,7 +181,7 @@ fn run_round<'r>(font: &mut Font, job: &Job<'_>, rules: Vec<&'r Rule>, report: &
             continue;
         }
         let masters = if existing.is_some() { &job.masters } else { &all_masters };
-        let built = match build_rule(font, Some(&job.data), &kern, rule, masters) {
+        let mut built = match build_rule(font, Some(&job.data), &kern, rule, masters) {
             Ok(b) => b,
             Err(e) => {
                 report.errors.push(rule_error(rule, e.to_string()));
@@ -194,7 +194,7 @@ fn run_round<'r>(font: &mut Font, job: &Job<'_>, rules: Vec<&'r Rule>, report: &
             glyph.kern_groups = groups_of(font, &job.data, &glyph, &mut metrics);
         }
         if rule.decompose
-            && let Err(message) = decompose_built(font, &mut glyph, &built)
+            && let Err(message) = decompose_built(font, &mut glyph, &mut built)
         {
             report.errors.push(rule_error(rule, message));
             continue;
@@ -227,13 +227,22 @@ fn clip(text: &str) -> String {
 }
 
 /// The built master layers of `glyph` with their components decomposed.
-fn decompose_built(font: &Font, glyph: &mut Glyph, built: &Built) -> std::result::Result<(), String> {
+fn decompose_built(font: &Font, glyph: &mut Glyph, built: &mut Built) -> std::result::Result<(), String> {
+    let mut made: Vec<(&str, Vec<Shape>)> = Vec::new();
     for b in &built.layers {
-        let Some(layer) = glyph.layer_mut(&b.master) else { continue };
+        let Some(layer) = glyph.layer(&b.master) else { continue };
         // The drawing a rule starts from (`>`) may hold a component of a glyph the font lacks: it draws nothing.
         let kept: Vec<Shape> = layer.shapes.iter().filter(|s| !matches!(s, Shape::Component(c) if font.glyph(&c.glyph).is_none())).cloned().collect();
-        let before = layer.clone();
-        layer.shapes = super::decompose::decompose_where(font, &before, &kept, |_| true)?;
+        made.push((&b.master, super::decompose::decompose_with_pens(font, layer, &kept, |_| true)?));
+    }
+    // The strokes of all the layers at once, so that they stay alike.
+    let mut layers: Vec<(&str, &mut Vec<Shape>)> = made.iter_mut().map(|(master, shapes)| (*master, shapes)).collect();
+    let done = super::decompose::outline_strokes(&mut layers, &mut super::decompose::CallBudget::new(), &mut built.warnings);
+    done.into_iter().collect::<std::result::Result<Vec<_>, _>>()?;
+    for (master, shapes) in made {
+        if let Some(layer) = glyph.layer_mut(master) {
+            layer.shapes = shapes;
+        }
     }
     Ok(())
 }

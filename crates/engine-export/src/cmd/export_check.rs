@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Export",
         [],
         None,
-        "{document?: title, path or reference, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that do not match, axes that turn back in a variable font, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"axis\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, axis?: tag (axis: it turns back in this variable font), instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of a refused export)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), rulesLeftOut?: [text] (those of the warnings that say which rules of the feature code are left out because they need glyphs that aren't exported: a line with the count, then a line for each rule), kerningLeftOut?: [text] (the same for the kerning pairs), files: how many font files it would write for the fonts checked (otf), installedElsewhere?: [path] (with testInstall in params: installed fonts of the same family that Test Install did not write and leaves as they are; at most 20)}",
+        "{document?: title, path or reference, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that do not match, axes that turn back in a variable font, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"axis\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, axis?: tag (axis: it turns back in this variable font), instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of a refused export)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), rulesLeftOut?: [text] (those of the warnings that say which rules of the feature code are left out because they need glyphs that aren't exported: a line with the count, then a line for each rule), kerningLeftOut?: [text] (the same for the kerning pairs), withoutColor?: [text] (of a color font: which common apps show letters without their color), files: how many font files it would write for the fonts checked (otf), installedElsewhere?: [path] (with testInstall in params: installed fonts of the same family that Test Install did not write and leaves as they are; at most 20)}",
         has_doc,
         export_check
     )]
@@ -126,6 +126,8 @@ fn not_all_checked(checked: usize, all: usize) -> String {
 struct Checked {
     skipped: Vec<Value>,
     warnings: Vec<String>,
+    /// Which common apps show letters without their color ([`glyphcraft_color::export::ExportPlan::without_color`]).
+    without_color: BTreeSet<&'static str>,
     /// How many files a static export would write; of a variable export, how many of the fonts
     /// checked are not skipped.
     files: usize,
@@ -166,7 +168,8 @@ impl Subject<'_> {
                 if jobs.len() < all {
                     report.warnings.push(not_all_checked(jobs.len(), all));
                 }
-                Ok(Checked { skipped: report.skipped, warnings: report.warnings, files: report.planned })
+                let without_color = jobs.iter().filter_map(|job| glyphcraft_color::export::plan(self.font, &job.target).without_color()).collect();
+                Ok(Checked { skipped: report.skipped, warnings: report.warnings, without_color, files: report.planned })
             }
             Build::Variable { settings, dest } => {
                 let mut warnings = Vec::new();
@@ -219,7 +222,11 @@ impl Subject<'_> {
                 if limit < settings.len() {
                     warnings.push(not_all_checked(limit, settings.len()));
                 }
-                Ok(Checked { skipped, warnings, files })
+                // A variable font has no SVG table: the color plan at the default master, without it.
+                let plan = font.default_master().map(|m| glyphcraft_color::export::plan(font, &Target::Master(m.id.clone())));
+                let plan = plan.map(|plan| glyphcraft_color::export::ExportPlan { svg: None, sbix: None, cbdt: None, ..plan });
+                let without_color = plan.ok().and_then(|plan| plan.without_color()).into_iter().collect();
+                Ok(Checked { skipped, warnings, without_color, files })
             }
         }
     }
@@ -429,6 +436,9 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
     }
     if tab == "otf" {
         out.insert("files".into(), json!(checked.files));
+    }
+    if !checked.without_color.is_empty() {
+        out.insert("withoutColor".into(), json!(checked.without_color));
     }
     let p = Params::new("file.exportCheck", &given)?;
     if p.bool_or("testInstall", false)?

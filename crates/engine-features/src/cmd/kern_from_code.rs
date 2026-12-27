@@ -3,7 +3,7 @@
 //! The export adds the kerning after the rules of the code, so a pair that is in both gets both values. A rule is therefore
 //! taken only when the font kerns the same afterwards; any other stays where it is and is named with the reason.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Take into Kerning",
             [],
             None,
-            "{} take the pair rules of the kern feature in the code into the left-to-right kerning of every master with kerning of its own, in one undo step. A class of several glyphs becomes the kerning group with those glyphs, made when there is none. A value `$name` is the master's number of that name. A rule the kerning cannot say, or that would change what the font kerns, stays in the code → {taken, pairs, groups: [{side, name, glyphs}], kept: [{rule, reason}], keptCount}",
+            "{} take the pair rules of the kern feature in the code into the left-to-right kerning of every master with kerning of its own, in one undo step. A class of several glyphs becomes the kerning group with those glyphs, made when there is none. A value `$name` is the master's number of that name. A rule the kerning cannot say, one that would change what the font kerns, or one of a lookup that is used in another place too stays in the code → {taken, pairs, groups: [{side, name, glyphs}], kept: [{rule, reason}], keptCount}",
             has_doc,
             take_from_code
         ),
@@ -124,6 +124,10 @@ struct Rule {
     range: Range<usize>,
     /// Rules of one lookup: the first that fits a pair wins. Those of two add up.
     lookup: usize,
+    /// The place in the lookup among the parts that `subtable` makes.
+    part: usize,
+    /// It is written with a class and without `enum`, so it stands in a table of classes ([`hides`]).
+    is_class: bool,
     /// `None` for a rule whose glyphs cannot be told.
     sides: Option<(Written, Written)>,
     /// Master id and value.
@@ -256,7 +260,7 @@ impl Reader<'_> {
             kept = Some("its lookup skips glyphs");
         }
         out.push(self.rules.len());
-        self.rules.push(Rule { place, range, lookup, sides, values, kept });
+        self.rules.push(Rule { place, range, lookup, part: 0, is_class: false, sides, values, kept });
     }
 
     /// The statements of `code` from the token `at` up to the `}` that closes them, into `kern`. Gives the token of that `}`.
@@ -264,6 +268,7 @@ impl Reader<'_> {
         let word = |i: usize| all.get(i).and_then(|t| code.get(t.range.clone())).unwrap_or_default();
         self.lookups += 1;
         let mut lookup = self.lookups;
+        let mut part = 0usize;
         let (mut language, mut flags) = (false, false);
         while at < all.len() {
             if word(at) == "}" {
@@ -313,6 +318,12 @@ impl Reader<'_> {
                 (_, Some(rest)) => {
                     let mut own = Vec::new();
                     self.pair(kern.place, range.clone(), lookup, rest, &mut own, language, flags);
+                    let is_class = words.first().is_some_and(|w| w.starts_with("pos")) && rest.iter().any(|w| w.starts_with(['[', '@']));
+                    for &i in &own {
+                        if let Some(rule) = self.rules.get_mut(i) {
+                            (rule.part, rule.is_class) = (part, is_class);
+                        }
+                    }
                     let none = own.is_empty();
                     match block.and_then(|b| kern.blocks.get_mut(b)) {
                         Some(b) => b.rules.extend(own),
@@ -320,7 +331,11 @@ impl Reader<'_> {
                     }
                     none
                 }
-                (Some("subtable") | None, _) => false,
+                (None, _) => false,
+                (Some("subtable"), _) => {
+                    part += 1;
+                    false
+                }
                 (Some("script" | "language"), _) => {
                     if !language && block.is_none() {
                         kern.marker_at = kern.marker_at.min(range.start);
@@ -443,6 +458,96 @@ fn rank(first: &Side, second: &Side) -> u8 {
     u8::from(first.is_group()) * 2 + u8::from(second.is_group())
 }
 
+/// The code of `font` that can use a lookup by its name: of the snippets, and in the parameters that add or replace some.
+fn code_with_lookups(font: &Font) -> Vec<String> {
+    let mut out: Vec<String> = font.features.prefixes.iter().chain(&font.features.features).map(|s| s.code.clone()).collect();
+    let params = std::iter::once(&font.info.params).chain(font.masters.iter().map(|m| &m.params)).chain(font.instances.iter().map(|i| &i.params));
+    for param in params.flat_map(|p| &p.0) {
+        param.value.visit(&mut |v| out.extend(v.as_str().map(str::to_string)));
+    }
+    out.retain(|code| code.contains("lookup"));
+    out
+}
+
+/// The names of the lookups that a feature or a rule uses besides the place that defines them: `lookup K;`, `A' lookup K`.
+fn used_lookups(font: &Font) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for code in code_with_lookups(font) {
+        let words: Vec<&str> = tokens(&code).into_iter().filter_map(|t| code.get(t.range)).collect();
+        for (i, word) in words.iter().enumerate() {
+            if *word == "lookup"
+                && let Some(name) = words.get(i + 1)
+                && !matches!(words.get(i + 2).copied(), Some("{" | "useExtension"))
+            {
+                out.insert((*name).to_string());
+            }
+        }
+    }
+    out
+}
+
+/// One table of classes of a lookup: the classes on one side.
+#[derive(Default)]
+struct Classes<'r> {
+    sets: HashSet<BTreeSet<&'r usize>>,
+    glyphs: HashSet<usize>,
+}
+
+impl<'r> Classes<'r> {
+    /// A glyph is in one class of a side.
+    fn has_room(&self, set: &BTreeSet<&'r usize>) -> bool {
+        self.sets.contains(set) || !set.iter().any(|g| self.glyphs.contains(*g))
+    }
+
+    fn add(&mut self, set: BTreeSet<&'r usize>) {
+        self.glyphs.extend(set.iter().map(|g| **g));
+        self.sets.insert(set);
+    }
+}
+
+/// Whether the class rules `list` of one lookup, in the order of the code, hide one of them for a pair that no rule before
+/// it kerns. Class rules go into one table as long as its classes don't overlap, and `subtable` starts another. A table
+/// ends the lookup for each first glyph it has, with whatever follows it, so a later table no longer reaches that glyph.
+/// The kerning has no such end. `at_pair` are the rules by pair, of which those that `stands` picks count.
+fn hides(
+    list: &[usize],
+    rules: &[Rule],
+    at_pair: &HashMap<(usize, usize), Vec<usize>>,
+    stands: &dyn Fn(usize) -> bool,
+    spent: &mut dyn FnMut(usize) -> Result<()>,
+) -> Result<bool> {
+    let mut ended: HashSet<usize> = HashSet::new();
+    let (mut firsts, mut seconds) = (Classes::default(), Classes::default());
+    let mut table = None;
+    for &i in list {
+        let Some(rule) = rules.get(i) else { continue };
+        let Some((first, second)) = &rule.sides else { continue };
+        let (a, b): (BTreeSet<&usize>, BTreeSet<&usize>) = (first.glyphs.iter().collect(), second.glyphs.iter().collect());
+        spent(a.len().saturating_add(b.len()))?;
+        // Values of zero can have a table of their own.
+        let kind = Some((rule.part, rule.values.iter().all(|(_, v)| *v == 0.0)));
+        if table != kind || !firsts.has_room(&a) || !seconds.has_room(&b) {
+            ended.extend(std::mem::take(&mut firsts).glyphs);
+            seconds = Classes::default();
+            table = kind;
+        }
+        for &&x in a.iter().filter(|g| ended.contains(**g)) {
+            for &&y in &b {
+                spent(1)?;
+                let is_kerned = |r: &usize| {
+                    *r != i && stands(*r) && rules.get(*r).is_some_and(|other| other.lookup == rule.lookup && (*r < i || !other.is_class))
+                };
+                if !at_pair.get(&(x, y)).into_iter().flatten().any(is_kerned) {
+                    return Ok(true);
+                }
+            }
+        }
+        firsts.add(a);
+        seconds.add(b);
+    }
+    Ok(false)
+}
+
 struct Plan {
     kerns: Vec<Kern>,
     rules: Vec<Rule>,
@@ -475,6 +580,15 @@ fn plan(p: &Params, font: &Font) -> Result<Plan> {
     let mut reader = Reader { font, masters, classes, rules: Vec::new(), lookups: 0 };
     let kerns = reader.kerns();
     let mut rules = reader.rules;
+    let used_elsewhere = used_lookups(font);
+    for kern in &kerns {
+        for block in kern.blocks.iter().filter(|b| used_elsewhere.contains(&b.name)) {
+            let inside = |r: &&mut Rule| r.place == block.place && block.range.start <= r.range.start && r.range.end <= block.range.end;
+            for rule in rules.iter_mut().filter(inside) {
+                rule.kept.get_or_insert("its lookup is used in another place too");
+            }
+        }
+    }
 
     let mut groups = Groups { font, made: Vec::new() };
     let stored: Vec<Option<(Side, Side)>> = rules
@@ -553,6 +667,20 @@ fn plan(p: &Params, font: &Font) -> Result<Plan> {
     for rule in rules.iter_mut().filter(|r| unknown.contains(&r.lookup)) {
         rule.kept.get_or_insert("its lookup has a rule whose glyphs are not known");
     }
+    const HIDDEN: &str = "its lookup leaves some of its glyphs without kerning, which the kerning cannot say";
+    let mut of_lookup: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (i, rule) in rules.iter().enumerate().filter(|(_, r)| r.is_class) {
+        of_lookup.entry(rule.lookup).or_default().push(i);
+    }
+    for list in of_lookup.values() {
+        if hides(list, &rules, &at_pair, &|_| true, &mut spent)? {
+            for &i in list {
+                if let Some(rule) = rules.get_mut(i) {
+                    rule.kept.get_or_insert(HIDDEN);
+                }
+            }
+        }
+    }
     let mut todo: Vec<usize> = rules.iter().enumerate().filter(|(_, r)| r.kept.is_some()).map(|(i, _)| i).collect();
     // Two rules that go: the same pair again is fine, and a narrow rule before a wide one in one lookup.
     for found in at_pair.values() {
@@ -575,18 +703,36 @@ fn plan(p: &Params, font: &Font) -> Result<Plan> {
             }
         }
     }
-    while let Some(k) = todo.pop() {
-        let Some((first, second)) = rules.get(k).and_then(|r| r.sides.clone()) else { continue };
-        for &a in &first.glyphs {
-            for &b in &second.glyphs {
-                for &i in at_pair.get(&(a, b)).into_iter().flatten() {
-                    spent(1)?;
-                    if let Some(rule) = rules.get_mut(i)
-                        && rule.kept.is_none()
-                    {
-                        rule.kept = Some("a rule that stays covers some of the same glyphs");
-                        todo.push(i);
+    while !todo.is_empty() {
+        while let Some(k) = todo.pop() {
+            let Some((first, second)) = rules.get(k).and_then(|r| r.sides.clone()) else { continue };
+            for &a in &first.glyphs {
+                for &b in &second.glyphs {
+                    for &i in at_pair.get(&(a, b)).into_iter().flatten() {
+                        spent(1)?;
+                        if let Some(rule) = rules.get_mut(i)
+                            && rule.kept.is_none()
+                        {
+                            rule.kept = Some("a rule that stays covers some of the same glyphs");
+                            todo.push(i);
+                        }
                     }
+                }
+            }
+        }
+        // Without the rules that go, those that stay can come into other tables, and hide each other there.
+        for list in of_lookup.values() {
+            let stays = |i: usize| rules.get(i).is_some_and(|r| r.kept.is_some());
+            let left: Vec<usize> = list.iter().copied().filter(|&i| stays(i)).collect();
+            if left.is_empty() || left.len() == list.len() || !hides(&left, &rules, &at_pair, &stays, &mut spent)? {
+                continue;
+            }
+            for &i in list {
+                if let Some(rule) = rules.get_mut(i)
+                    && rule.kept.is_none()
+                {
+                    rule.kept = Some(HIDDEN);
+                    todo.push(i);
                 }
             }
         }
@@ -673,15 +819,6 @@ fn rewritten(font: &Font, plan: &Plan) -> Vec<(Place, Option<String>)> {
             places.push(kern.place);
         }
     }
-    let all_code: Vec<&str> = font.features.prefixes.iter().chain(&font.features.features).map(|s| s.code.as_str()).collect();
-    // A lookup named elsewhere has to stay, empty or not.
-    let named_elsewhere = |b: &Block| {
-        all_code
-            .iter()
-            .map(|c| c.split(|ch: char| ch.is_whitespace() || ch == ';' || ch == '{' || ch == '}').filter(|w| *w == b.name).count())
-            .sum::<usize>()
-            > 2
-    };
     let mut out = Vec::new();
     for place in places {
         let Some(snippet) = place.snippet(font) else { continue };
@@ -693,7 +830,7 @@ fn rewritten(font: &Font, plan: &Plan) -> Vec<(Place, Option<String>)> {
             if !all.iter().any(|&i| plan.gone.get(i) == Some(&true)) {
                 continue;
             }
-            let block_goes = |b: &Block| b.place == place && !b.other && !b.rules.is_empty() && goes(&b.rules) && !named_elsewhere(b);
+            let block_goes = |b: &Block| b.place == place && !b.other && !b.rules.is_empty() && goes(&b.rules);
             let left = kern.other || !goes(&all) || kern.blocks.iter().any(|b| !block_goes(b));
             match (&kern.block, left) {
                 (Some(block), false) => cut.push(block.clone()),

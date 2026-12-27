@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Family Comparison Report",
             [],
             None,
-            "{documents?: [index|title|path|reference], attribute: componentNames|anchors|leftKerningGroup|rightKerningGroup|glyphs, filter?: all|missingInOne|ignoreIfMissingInOne, offset?: number, limit?: number} one glyph attribute across open documents (default: all, in the order they were opened), read from each document's first master. A cell is null when the value is empty and {missing: true} when the document has no such glyph. all: glyphs with a value in some document; missingInOne: glyphs absent from at least one document; ignoreIfMissingInOne: glyphs with a value that every document has → {columns: [{document, title, master}], total, rows: [{glyph, cells, same}]}",
+            "{documents?: [index|title|path|reference], attribute: componentNames|anchors|leftKerningGroup|rightKerningGroup|glyphs|drawing, master?: name (a document's master of that name, else its first; default the first of each), filter?: all|missingInOne|ignoreIfMissingInOne, offset?: number, limit?: number} one glyph attribute across open documents (default: all, in the order they were opened), read from one master of each document. A drawing cell is {paths, nodes, components, sameAs}, with sameAs the position in columns of the first font that draws the glyph the same. A cell is null when the value is empty and {missing: true} when the document has no such glyph. all: glyphs with a value in some document; missingInOne: glyphs absent from at least one document; ignoreIfMissingInOne: glyphs with a value that every document has → {columns: [{document, title, master}], total, rows: [{glyph, cells, same}]}",
             has_doc,
             report
         ),
@@ -1068,6 +1068,7 @@ enum Attribute {
     LeftKerningGroup,
     RightKerningGroup,
     Glyphs,
+    Drawing,
 }
 
 impl Attribute {
@@ -1078,6 +1079,7 @@ impl Attribute {
             "leftKerningGroup" => Attribute::LeftKerningGroup,
             "rightKerningGroup" => Attribute::RightKerningGroup,
             "glyphs" => Attribute::Glyphs,
+            "drawing" => Attribute::Drawing,
             _ => return None,
         })
     }
@@ -1108,6 +1110,21 @@ impl Attribute {
                 let (width, shapes) = layer.map_or((0.0, 0), |l| (l.width, l.shapes.len()));
                 json!({ "width": width, "shapes": shapes })
             }
+            Attribute::Drawing => {
+                let shapes = layer.map_or(&[][..], |l| &l.shapes);
+                let (mut paths, mut nodes, mut components) = (0usize, 0usize, 0usize);
+                for shape in shapes {
+                    match shape {
+                        Shape::Path(path) => {
+                            paths += 1;
+                            nodes += path.nodes.len();
+                        }
+                        Shape::Component(_) => components += 1,
+                        _ => {}
+                    }
+                }
+                if shapes.is_empty() { Value::Null } else { json!({ "paths": paths, "nodes": nodes, "components": components }) }
+            }
         }
     }
 }
@@ -1123,7 +1140,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("compareFamily.report", p)?;
     let attribute = p.str("attribute")?;
     let attribute = Attribute::parse(attribute).ok_or_else(|| {
-        p.bad(format!("unknown attribute `{attribute}`: use componentNames, anchors, leftKerningGroup, rightKerningGroup or glyphs"))
+        p.bad(format!("unknown attribute `{attribute}`: use componentNames, anchors, leftKerningGroup, rightKerningGroup, glyphs or drawing"))
     })?;
     let filter = match p.opt_str("filter")? {
         None | Some("all") => Filter::All,
@@ -1150,15 +1167,14 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
             out
         }
     };
+    let wanted = p.opt_str("master")?;
     let mut columns = Vec::with_capacity(indices.len());
     for &i in &indices {
         let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
-        let master = doc.font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
-        columns.push((
-            doc.font.clone(),
-            master,
-            json!({ "document": i, "title": doc.title, "master": doc.font.masters.first().map(|m| m.id.as_str()) }),
-        ));
+        let named = wanted.and_then(|name| doc.font.masters.iter().find(|m| m.name == name));
+        let master = named.or(doc.font.masters.first()).map(|m| m.id.clone());
+        let column = json!({ "document": i, "title": doc.title, "master": master.as_deref() });
+        columns.push((doc.font.clone(), master.unwrap_or_default(), column));
     }
     if columns.is_empty() {
         return Err(EngineError::NoDocument);
@@ -1178,7 +1194,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     for name in names {
         let mut present = 0usize;
         let mut relevant = false;
-        let cells: Vec<Value> = columns
+        let mut cells: Vec<Value> = columns
             .iter()
             .map(|(font, master, _)| match font.glyph(name) {
                 Some(g) => {
@@ -1200,6 +1216,14 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
         }
         total += 1;
         if total > offset && rows.len() < limit {
+            if attribute == Attribute::Drawing {
+                let drawings: Vec<_> = columns.iter().map(|(font, master, _)| font.glyph(name)?.layer(master).map(|l| &l.shapes)).collect();
+                for (cell, drawing) in cells.iter_mut().zip(&drawings) {
+                    if let Some(cell) = cell.as_object_mut().filter(|c| !c.contains_key("missing")) {
+                        cell.insert("sameAs".into(), json!(drawings.iter().position(|d| d == drawing)));
+                    }
+                }
+            }
             let same = cells.windows(2).all(|w| matches!(w, [a, b] if a == b));
             rows.push(json!({ "glyph": name, "cells": cells, "same": same }));
         }

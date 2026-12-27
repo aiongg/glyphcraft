@@ -223,6 +223,13 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent, every: bool) -> Option<Act
                 let mut params = crate::Selection::new().targets(scene);
                 params.insert("points".into(), json!(sel.points.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
                 Some(run(if m.alt { "path.deleteAndBreakInAllMasters" } else { "path.deleteAndBreak" }, params))
+            } else if sel.only_attachments(scene) {
+                // A serif, stroke end, segment or brush goes from every master, as it came.
+                let mut params = sel.targets(scene);
+                if crate::all_layers::reaches_others(scene) {
+                    params.insert("matchLayers".into(), json!(true));
+                }
+                Some(run("edit.delete", params))
             } else if m.alt {
                 let all = sel.targets(scene);
                 let mut params = Map::new();

@@ -292,6 +292,14 @@ impl Tab {
         result
     }
 
+    /// What is typed after a change of the font begins a step of its own, also when that change was taken back since.
+    pub(crate) fn stamp(&mut self, font_step: u64) {
+        if self.font_step != font_step {
+            self.font_step = font_step;
+            self.past.rest();
+        }
+    }
+
     /// Whether Undo takes back a change of the lines first: it came after `font`, the step of the font that is next.
     pub fn can_undo(&self, font: Option<u64>) -> bool {
         self.past.can_undo(font)

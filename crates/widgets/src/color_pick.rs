@@ -13,8 +13,16 @@ use egui::{Color32, Event, Key, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Value, size};
 
+use crate::fields::Line;
+
 /// A color as red, green, blue and opacity, a byte each.
 pub type Rgba = [u8; 4];
+
+/// The name of a color, and the command that writes another one.
+pub struct Name<'a> {
+    pub now: &'a str,
+    pub set: &'a dyn Fn(&str) -> (&'static str, Value),
+}
 
 /// What the one open picker holds.
 #[derive(Default)]
@@ -32,12 +40,34 @@ impl Picker {
 
     /// Shows the picker at `swatch` while `open`. `set` gives the command that writes a color, and its parameters.
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, swatch: &Response, open: &mut bool, color: Rgba, set: &dyn Fn(Rgba) -> (&'static str, Value)) {
+        self.show_named(ui, cx, (swatch, open), color, set, None);
+    }
+
+    /// As [`Picker::show`], with a field for the color's name below.
+    pub fn show_named(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Cx<'_>,
+        (swatch, open): (&Response, &mut bool),
+        color: Rgba,
+        set: &dyn Fn(Rgba) -> (&'static str, Value),
+        name: Option<Name<'_>>,
+    ) {
         let [r, g, b, a] = color.map(|part| f32::from(part) / 255.0);
         let now = self.dragged.unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
         // From what the window system sent: a field of the picker takes the key out of the events.
         let entered = ui.input(|input| input.raw.events.iter().any(|event| matches!(event, Event::Key { key: Key::Enter, pressed: true, .. })));
-        let shown =
-            ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(open)).show(ui);
+        let mut popover = ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(open));
+        if let Some(name) = name {
+            popover = popover.below(move |ui| {
+                let width = ui.available_width();
+                if let Some(typed) = Line::new("Name", Some(name.now)).gray("Name").show(ui, width) {
+                    let (command, params) = (name.set)(typed.trim());
+                    cx.run(command, params);
+                }
+            });
+        }
+        let shown = popover.show(ui);
         for event in shown.events.iter() {
             let color = event.value().map(bytes);
             let live = |live| cx.ask(Ask::Live(live));

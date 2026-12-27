@@ -3,7 +3,7 @@
 
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::message;
-use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json};
+use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json, plain};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, SEVERAL, SEVERAL_SHORT};
 use glyphcraft_widgets::{Answer, Asked, Entered, Keyed};
@@ -139,9 +139,7 @@ impl Shown {
             Some(Entered::Set(value)) => {
                 cx.enter(format!("{name} of {}", self.of), to, json!({ "glyphs": self.names, "layer": self.layer, "value": value }));
             }
-            Some(Entered::By(amount)) => {
-                cx.enter(format!("{name} of {}", self.of), by, json!({ "glyphs": self.names, "layer": self.layer, "amount": amount }));
-            }
+            Some(Entered::By(amount)) => step(cx, (word, by), self.names.clone(), self.layer.clone(), amount),
             None => {}
         }
         message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());
@@ -196,4 +194,49 @@ fn master(ui: &mut Ui, cx: &Cx<'_>) {
         let id = master.id.clone();
         cx.desk(move |desk, stand| desk.show_master(stand, &id));
     }
+}
+
+/// Adds `amount` to a side or the width of each letter. A letter whose number follows a link, or whose width does, keeps it: a
+/// link goes away when a number is typed, not by a step.
+fn step(cx: &Cx<'_>, (word, command): (&'static str, &'static str), names: Value, layer: Value, amount: f64) {
+    cx.work(move |session, _, _| {
+        let linked = |name: &Value| {
+            let answer = session.query("selection.describe", &json!({ "glyph": name, "layer": layer, "glyphs": [name] })).unwrap_or_default();
+            let fields = answer.get("glyphBox").and_then(|glyph_box| glyph_box.get("fields"));
+            [word, if word == "width" { "right" } else { "width" }]
+                .iter()
+                .any(|field| fields.and_then(|fields| fields.get(field)).and_then(|read| read.get("key")).is_some_and(Value::is_string))
+        };
+        let (left, free): (Vec<Value>, Vec<Value>) = names.as_array().cloned().unwrap_or_default().into_iter().partition(linked);
+        let skipped = if free.is_empty() {
+            0
+        } else {
+            match session.execute(command, &json!({ "glyphs": free, "layer": layer, "amount": amount })) {
+                Ok(reply) => reply.get("skipped").and_then(Value::as_array).map_or(0, Vec::len),
+                Err(e) => return Some(plain(&e)),
+            }
+        };
+        let follow = match left.len() {
+            0 => return left_out(skipped),
+            1 => "1 letter was left out: its spacing is linked to another letter".to_owned(),
+            many => format!("{many} letters were left out: their spacing is linked to other letters"),
+        };
+        Some(left_out(skipped).map_or(follow.clone(), |words| format!("{follow}. {words}")))
+    });
+}
+
+fn left_out(skipped: usize) -> Option<String> {
+    match skipped {
+        0 => None,
+        1 => Some("1 letter was left out: it is locked, or its components set its spacing".to_owned()),
+        many => Some(format!("{many} letters were left out: they are locked, or their components set their spacing")),
+    }
+}
+
+/// Changes something of the letters, and says how many letters the engine left as they are.
+pub fn set(cx: &Cx<'_>, command: &'static str, params: Value) {
+    cx.work(move |session, _, _| match session.execute(command, &params) {
+        Ok(reply) => left_out(reply.get("skipped").and_then(Value::as_array).map_or(0, Vec::len)),
+        Err(e) => Some(plain(&e)),
+    });
 }

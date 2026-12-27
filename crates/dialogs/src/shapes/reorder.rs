@@ -4,6 +4,7 @@ use egui::{Align2, CursorIcon, FontId, Pos2, Rect, ScrollArea, Sense, Shape as M
 use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
 use glyphcraft_tools::Selection;
+use glyphcraft_widgets::acting;
 use glyphcraft_widgets::asked::Asked;
 use glyphcraft_widgets::form::room_for;
 
@@ -24,7 +25,8 @@ pub const ROWS: [RowDef; 1] =
 fn state(cx: &Cx<'_>) -> RowState {
     let several =
         |name: &String| cx.font().and_then(|font| font.glyph(name)).is_some_and(|glyph| glyph.layers.iter().any(|layer| layer.shapes.len() > 1));
-    if matches!(&*letters(cx), [one] if several(one)) { RowState::ON } else { RowState::OFF }
+    let one = acting::chosen(cx).len() < 2;
+    if one && matches!(&*letters(cx), [one] if several(one)) { RowState::ON } else { RowState::OFF }
 }
 
 struct Shape {

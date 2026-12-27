@@ -439,7 +439,7 @@ fn selected_pieces(path: &Path, nodes: &BTreeSet<usize>, ends: &BTreeSet<usize>,
         }
     }
     out.extend(open_path(path, &run));
-    out.iter_mut().for_each(|(piece, _)| marks.put(piece, step));
+    marks.put_all(out.iter_mut().map(|(piece, _)| piece), step);
     out
 }
 

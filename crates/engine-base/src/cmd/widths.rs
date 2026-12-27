@@ -57,6 +57,13 @@ pub fn is_cjk(font: &Font, data: Option<&GlyphData>, glyph: &str) -> bool {
     script_of(font, data, glyph).is_some_and(|s| CJK_SCRIPTS.contains(&s.as_str()))
 }
 
+/// [`new_layer_width`] of a glyph in `font`, whose `script` is known already; `None` for one of the [`CJK_SCRIPTS`].
+pub fn new_width_unless_cjk(font: &Font, script: Option<&str>, glyph: &str, master: &str) -> Option<f64> {
+    let script = script.map(str::to_lowercase);
+    let cjk = script.as_deref().is_some_and(|s| CJK_SCRIPTS.contains(&s));
+    (!cjk).then(|| width_for(font, script.as_deref(), glyph, master))
+}
+
 /// An empty layer for every master of `font`, for a new glyph `name` with `unicodes`, each as
 /// wide as [`new_layer_width`] says for that master.
 pub fn new_glyph_layers(font: &Font, data: Option<&GlyphData>, name: &str, unicodes: &[u32]) -> Vec<Layer> {

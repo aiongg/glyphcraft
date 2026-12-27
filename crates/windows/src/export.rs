@@ -297,7 +297,6 @@ impl Export {
             let more = paths.len().saturating_sub(1);
             let more = if more > 0 { format!(" and {more} more") } else { String::new() };
             let words = format!("This family is already installed: {first}{more}. It stays as it is.");
-            ui.add(egui::Label::new(egui::RichText::new(words).color(Look::of(ui).warn)).wrap());
             ui.horizontal(|ui| {
                 if button(ui, "Cancel") {
                     answer = Some(false);
@@ -306,6 +305,7 @@ impl Export {
                     answer = Some(true);
                 }
             });
+            ui.add(egui::Label::new(egui::RichText::new(words).color(Look::of(ui).warn)).wrap());
         }
         if let Some(install) = answer {
             self.outcome.borrow_mut().install = None;

@@ -1,6 +1,8 @@
 //! Which glyphs a row, a menu or a dialog acts on, and which others use them.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
@@ -8,6 +10,40 @@ use glyphcraft_kit::{Cx, Value, plain};
 
 /// The most warnings that are shown.
 const SAID: usize = 3;
+
+/// The font, the state of it and the number of what is selected.
+type About = (u64, u64, u64);
+
+thread_local! {
+    /// What [`chosen`] gave last for the Glyphs view.
+    static CHOSEN: RefCell<Option<(About, Rc<Vec<String>>)>> = const { RefCell::new(None) };
+}
+
+/// What the glyphs selected in the Glyphs view depend on: the same as long as nothing changes, for whoever keeps something
+/// worked out from them.
+pub fn about(cx: &Cx<'_>) -> Option<About> {
+    cx.doc().map(|doc| (doc.id, doc.revision, cx.stand.picked.version()))
+}
+
+/// The [`targets`], for a part that looks at them in every frame: all 65,000 glyphs of a large font can be selected. In the
+/// Glyphs view the list is worked out once for as long as [`about`] is the same.
+pub fn chosen(cx: &Cx<'_>) -> Rc<Vec<String>> {
+    let (Some(about), None) = (about(cx), cx.tab()) else { return Rc::new(targets(cx)) };
+    CHOSEN.with_borrow_mut(|kept| match kept {
+        Some((of, names)) if *of == about => Rc::clone(names),
+        _ => Rc::clone(&kept.insert((about, Rc::new(targets(cx)))).1),
+    })
+}
+
+/// Whether there are [`targets`], without a list of them.
+pub fn any(cx: &Cx<'_>) -> bool {
+    let Some(font) = cx.font() else { return false };
+    let there = |name: &str| font.glyph(name).is_some();
+    match cx.tab() {
+        None => cx.stand.picked.iter().any(|name| there(name)),
+        Some(tab) => tab.open_letter().is_some_and(there) || !cx.selected_letters().is_empty(),
+    }
+}
 
 /// The glyphs a row or menu acts on: the selected ones, in the Glyphs view or in the text, else the open letter of the tab.
 pub fn targets(cx: &Cx<'_>) -> Vec<String> {
