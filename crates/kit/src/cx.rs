@@ -3,6 +3,7 @@
 //! reads the font.
 
 use std::cell::RefCell;
+use std::path::Path;
 
 use glyphcraft_engine::model::Font;
 use glyphcraft_engine::{DocState, Session};
@@ -23,6 +24,8 @@ pub enum Ask {
     Desk(DeskAsk),
     /// Works with the session itself, for what is more than one command: the pointer tools. Gives what to say, if anything.
     Work(WorkAsk),
+    /// Ask for a file, then do something with it on the session, with this window's font in front.
+    Pick(FilePick, PickAsk),
     /// Opens a panel, a window or a dialog by its number.
     Open(&'static str),
     /// Closes it.
@@ -31,7 +34,21 @@ pub enum Ask {
     Say(String),
 }
 
+/// The file window a part asks for ([`Cx::pick`]).
+#[derive(Clone, Debug, Default)]
+pub struct FilePick {
+    /// It asks where to save, not what to open.
+    pub saves: bool,
+    pub title: String,
+    /// The kinds of file, each with its name and its endings without the dot. The first ending is added to a new name.
+    pub kinds: Vec<(String, Vec<&'static str>)>,
+    /// The name a file to save starts with.
+    pub name: Option<String>,
+}
+
 type DeskAsk = Box<dyn FnOnce(&mut Desk, &mut Stand)>;
+/// What happens with the file that was chosen. It gives what the window says at its foot, if anything.
+pub type PickAsk = Box<dyn FnOnce(&mut Session, &Path) -> Option<String>>;
 type WorkAsk = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String>>;
 
 /// Why the engine refused something, in words for the person at the window: without the names of the command and of its
@@ -150,6 +167,11 @@ impl<'a> Cx<'a> {
                 stand.on.remove(row)
             };
         });
+    }
+
+    /// Shows the file window of the system; `then` runs on the session once a file is chosen, and not at all otherwise.
+    pub fn pick(&self, pick: FilePick, then: impl FnOnce(&mut Session, &Path) -> Option<String> + 'static) {
+        self.ask(Ask::Pick(pick, Box::new(then)));
     }
 
     pub fn open(&self, id: &'static str) {

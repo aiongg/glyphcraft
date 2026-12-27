@@ -118,6 +118,13 @@ fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
         if row.system && row.id != QUIT && row.id.starts_with("glyphcraft.") || row.system && row.id.starts_with("window.") {
             continue;
         }
+        if row.id == rows::RECENT_FONTS {
+            let fonts = app.recent.files.iter().enumerate();
+            nodes.extend(fonts.map(|(at, font)| {
+                Node::Item(Item::new(CommandRef::new(format!("{}{at}", rows::OPEN_RECENT)), font.name.clone()).platforms(Platforms::ALL))
+            }));
+            continue;
+        }
         // One row in the list stands for many here, such as the fonts opened last: nothing until something fills it.
         if row.note.is_some_and(|note| note.starts_with("one row each")) || mac && FROM_MAC.contains(&row.id) {
             continue;
