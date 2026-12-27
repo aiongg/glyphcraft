@@ -689,7 +689,7 @@ rows = [
   { heading = "Filter or folder", serves = ["10.2.3", "10.2.4"] },
   { label = "Edit…", serves = ["10.2.3", "10.2.4"] },
   { label = "Delete", key = "⌫", serves = ["10.2.3"] },
-  { label = "Copy from Other Font…", serves = ["10.2.3"] },
+  { label = "Copy from Other Font", serves = ["10.2.3"], note = "a submenu: the filters kept in the other open fonts" },
 ]
 
 [[group.f]]

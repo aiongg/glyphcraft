@@ -4,6 +4,8 @@ use egui::{Event, Key, Ui};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::{Mode, Tab};
 use glyphcraft_kit::{Caret, Cx, Place, View, clip, json, plain};
+use glyphcraft_spacing::kerning::KernIndex;
+use glyphcraft_widgets::pair_context::PairContext;
 
 use crate::{Page, behind};
 
@@ -166,6 +168,10 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
         if tab.mode == Mode::Spacing {
             page.cx.say("Kerning is off in the mode Spacing".to_owned());
         } else if let (Some(left), Some(right)) = (letter(at.checked_sub(1)), letter(Some(at))) {
+            if tab.mode == Mode::Context {
+                context(page, &tab.shown_line(line), at, &master, if wider { by } else { -by });
+                return true;
+            }
             let command = if wider { "kerning.increaseLeft" } else { "kerning.decreaseLeft" };
             let direction = if page.plan.reads_left(line, at) { "rtl" } else { "ltr" };
             page.cx.run(command, json!({ "left": left, "right": right, "master": master, "direction": direction, "amount": by }));
@@ -195,6 +201,20 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
         });
     }
     true
+}
+
+/// Kerns the pair before and after `at` by `by`, only beside the letters around it.
+fn context(page: &Page<'_>, letters: &[String], at: usize, master: &str, by: i32) {
+    let cx = page.cx;
+    let found = if page.plan.reads_left(cx.tab().map_or(0, |tab| tab.caret().line), at) {
+        None
+    } else {
+        cx.font().and_then(|font| PairContext::at(&KernIndex::new(font), master, letters, at))
+    };
+    match found {
+        Some(found) => cx.run("kerning.setContext", found.set(Some(found.value.unwrap_or(0.0) + f64::from(by)))),
+        None => cx.say("Context Kerning needs a letter beside the pair, in a line read from the left".to_owned()),
+    }
 }
 
 /// The glyphs of a text, and the characters the font has none for. `named`: `/a.sc` means the glyph of that name.

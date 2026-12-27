@@ -683,6 +683,10 @@ fn scope_with(font: &Font, designspace: &Designspace, settings: &OnceCell<Settin
             }
         }
     }
+    // Without any instance or setting a variable font is built of all masters.
+    if font.instances.is_empty() && ids.len() >= 2 {
+        needed.fill(true);
+    }
     let masters = ids.iter().zip(&needed).filter(|(_, n)| **n).map(|(id, _)| id.to_string()).collect();
     MasterPairs { masters, indicators }
 }

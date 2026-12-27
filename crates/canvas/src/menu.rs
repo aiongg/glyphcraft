@@ -17,6 +17,7 @@ use glyphcraft_tools::hint_drag::HintLayout;
 use glyphcraft_tools::hit::{Hit, hit_test_with_corners};
 use glyphcraft_tools::selection::path_points;
 use glyphcraft_tools::{Item, Scene, Selection};
+use glyphcraft_widgets::forms;
 use glyphcraft_widgets::shape_menu::{self, Act, Line, Right, all_users, draw, line, rows_of, tidy, whole};
 
 use crate::hand::{Held, NEAR, note_at};
@@ -180,6 +181,7 @@ fn under_pointer(
     let data = session.glyph_data().ok();
     let font = session.font().map_err(|e| plain(&e))?;
     let Some(mut scene) = seen(font, data.as_deref(), &edited, stand.on.contains(GUIDES)) else { return Ok(false) };
+    scene.hide_shapes(&session.hidden_shapes);
     scene.focus.clone_from(&focus);
     let hit = hit_test_with_corners(&scene, view, at, NEAR);
     // A note is taken like with the Select tool: what lies on the outline comes first.
@@ -296,7 +298,7 @@ fn text_row(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow) -> Option<L
         "delete" => line(row.label, Some(Act::Own("delete"))),
         // The clipboard goes to the cursor, which only the Text tool has.
         "paste" => line(row.label, (cx.tool() == Tool::Text).then_some(Act::Own("paste"))),
-        "add-form" => line(row.label, Some(Act::Rows(form_rows(font, std::slice::from_ref(glyph), &row.rows)))),
+        "add-form" => line(row.label, Some(Act::Rows(forms::rows(font, std::slice::from_ref(glyph), &row.rows)))),
         "open-in-new-tab" => line(row.label, Some(Act::Open(vec![glyph.clone()]))),
         "show-all-glyphs-that-use-this" => {
             let found = all_users(font, glyph);
@@ -325,7 +327,7 @@ fn several_row(cx: &Cx<'_>, right: &Right, several: &[String], row: &'static lis
             let one_line = cx.tab()?.selected_letters().len() == 1;
             line(row.label, (one_line && (2..=JOINED).contains(&several.len())).then_some(Act::Own("make-ligature")))
         }
-        "add-form" => line(row.label, Some(Act::Rows(form_rows(cx.font()?, several, &row.rows)))),
+        "add-form" => line(row.label, Some(Act::Rows(forms::rows(cx.font()?, several, &row.rows)))),
         slug @ ("export" | "lock" | "color-label") => whole(cx.font()?, several, row.label, slug),
         "open-in-new-tab" => line(row.label, Some(Act::Open(several.to_vec()))),
         "autohint" => line(row.label, Some(Act::Run("hint.ps.autohintGlyph", json!({ "glyphs": several, "layer": right.layer })))),
@@ -356,97 +358,13 @@ fn make_ligature(cx: &Cx<'_>, letters: Vec<String>) {
     });
 }
 
-/// The ending of a form that starts as a copy of the letter, by its row.
-const COPIES: [(&str, &str); 15] = [
-    ("start-of-a-word", "init"),
-    ("middle-of-a-word", "medi"),
-    ("end-of-a-word", "fina"),
-    ("tabular", "tf"),
-    ("old-style", "osf"),
-    ("tabular-old-style", "tosf"),
-    ("lining", "lf"),
-    ("capital-form", "case"),
-    ("vertical-form", "vert"),
-    ("left", "left"),
-    ("right", "right"),
-    ("top", "top"),
-    ("bottom", "bottom"),
-    ("middle", "middle"),
-    ("around", "around"),
-];
-
-/// The small figures: their ending, which is also their feature.
-const SMALL: [(&str, &str); 4] =
-    [("above-the-fraction-bar", "numr"), ("below-the-fraction-bar", "dnom"), ("superscript", "sups"), ("subscript", "subs")];
-
-fn form_rows(font: &Font, glyphs: &[String], rows: &'static [Node]) -> Vec<Option<Line>> {
-    let rows = rows.iter().filter_map(|node| {
-        let Node::Row(row) = node else { return Some(None) };
-        if !row.rows.is_empty() {
-            return line(row.label, Some(Act::Rows(form_rows(font, glyphs, &row.rows)))).map(Some);
-        }
-        let slug = row.id.rsplit('.').next().unwrap_or("");
-        let ending = COPIES.iter().chain(&SMALL).find(|(own, _)| *own == slug).map(|(_, ending)| *ending);
-        let act = match slug {
-            "other" => Some(Act::Dialog("23.2.1")),
-            "small-capital" => Some(Act::Own(slug_of(slug)?)),
-            "alternate" => Some(Act::Own(slug_of(slug)?)),
-            // A form the font has is not made again.
-            _ => ending.filter(|ending| !lacking(font, glyphs, ending).is_empty()).and_then(|_| Some(Act::Own(slug_of(slug)?))),
-        };
-        line(row.label, act).map(Some)
-    });
-    tidy(rows)
-}
-
-fn slug_of(slug: &str) -> Option<&'static str> {
-    let own = ["small-capital", "alternate"];
-    COPIES.iter().chain(&SMALL).map(|(own, _)| *own).chain(own).find(|own| *own == slug)
-}
-
-/// The letters whose form with this ending the font doesn't have yet.
-fn lacking(font: &Font, glyphs: &[String], ending: &str) -> Vec<String> {
-    // A space among several letters needs no form.
-    let several = glyphs.len() > 1;
-    glyphs.iter().filter(|glyph| !(several && *glyph == "space") && font.glyph(&format!("{glyph}.{ending}")).is_none()).cloned().collect()
-}
-
 /// Makes the form of one or more letters. The new ones stand in the line after `place`; a single one is open when a drawing
 /// tool is on, several are selected.
 fn add_form(cx: &Cx<'_>, glyphs: Vec<String>, place: Option<Place>, form: &'static str) {
     cx.work(move |session, desk, stand| {
-        let mut own: Vec<String> = Vec::new();
-        for glyph in glyphs {
-            if !own.contains(&glyph) {
-                own.push(glyph);
-            }
-        }
-        let without = |session: &Session, ending: &str| session.font().map(|font| lacking(font, &own, ending)).unwrap_or_default();
-        let names = |session: &Session| -> Vec<String> {
-            session.font().map(|font| font.glyphs.iter().map(|glyph| glyph.name.to_string()).collect()).unwrap_or_default()
-        };
-        let before: std::collections::HashSet<String> = names(session).into_iter().collect();
-        let (command, params) = if let Some((_, ending)) = SMALL.iter().find(|(own, _)| *own == form) {
-            ("glyph.addSubSuperscripts", json!({ "glyphs": without(session, ending), "suffix": ending, "feature": ending }))
-        } else if let Some((_, ending)) = COPIES.iter().find(|(own, _)| *own == form) {
-            ("glyph.duplicateGlyph", json!({ "glyphs": without(session, ending), "suffix": ending }))
-        } else if form == "alternate" {
-            ("glyph.makeAlternate", json!({ "glyphs": own }))
-        } else {
-            ("glyph.addSmallCaps", json!({ "glyphs": own }))
-        };
-        if let Err(e) = session.execute(command, &params) {
-            return Some(plain(&e));
-        }
-        let mut new: Vec<String> = names(session).into_iter().filter(|name| !before.contains(name)).collect();
-        // In the order of the letters they were made from: a form has the name of its letter, a point and its ending.
-        new.sort_by_key(|new| {
-            own.iter().position(|glyph| new.strip_prefix(glyph.as_str()).is_some_and(|rest| rest.starts_with('.'))).unwrap_or(usize::MAX)
-        });
-        let said = match new.as_slice() {
-            [] => return Some(if own.len() > 1 { "The font already has these forms" } else { "The font already has this form" }.to_owned()),
-            [one] => format!("Added {one}"),
-            many => format!("Added {} glyphs", many.len()),
+        let (new, said) = match forms::add(session, &glyphs, form) {
+            Ok(made) => made,
+            Err(words) => return Some(words),
         };
         if let (Some(place), Front::Tab(id)) = (place, stand.front)
             && let Some(tab) = desk.tab_mut(id)

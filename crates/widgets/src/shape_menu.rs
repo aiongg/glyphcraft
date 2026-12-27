@@ -448,7 +448,10 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
                 cx.desk(move |_, stand| stand.steps = steps);
             }
         }
-        Act::Run(command, params) => cx.run(command, params.clone()),
+        Act::Run(command, params) => {
+            let step = [json!({ "command": command, "params": params })];
+            cx.work(move |session, desk, stand| run_steps(session, desk, stand, &step));
+        }
         Act::Open(names) => open(cx, names.clone(), right.master.clone()),
         Act::Dialog(id) => cx.open(id),
         Act::Filter(row) => {

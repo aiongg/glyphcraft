@@ -413,6 +413,8 @@ fn hints_read_from_a_ufo_are_written_in_the_versions_form() {
     assert!(v2.contains("origin = \"{0, 0}\";") && v2.contains("target = \"{0, 3}\";"), "{v2}");
     let mut odd = ufo.as_dict().unwrap().clone();
     odd.insert("settings", Value::Dict(Dict::new()));
+    let kept = hint_value(&Hint::new(glyphcraft_model::Family::Ufo, Value::Dict(odd.clone())), 3).unwrap();
+    assert!(kept.as_dict().unwrap().get("settings").is_some(), "settings are a dictionary in every version");
     assert!(hint_from_ufo(&Value::Dict(odd), 3).is_none(), "a key the format's hint has no form for");
 }
 

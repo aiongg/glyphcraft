@@ -596,9 +596,28 @@ fn push_content(e: &mut Vec<(Str, Value)>, c: Content, version: u32, at: &str) -
 pub(crate) fn hint_value(h: &Hint, version: u32) -> Option<Value> {
     match h.family {
         glyphcraft_model::Family::Glyphs => Some(h.value.clone()),
-        glyphcraft_model::Family::Ufo => hint_from_ufo(&h.value, version),
+        glyphcraft_model::Family::Ufo => {
+            let mut d = h.value.as_dict()?.clone();
+            let settings = take_settings(&mut d);
+            Some(with_settings(hint_from_ufo(&Value::Dict(d), version)?, settings))
+        }
         _ => None,
     }
+}
+
+/// Takes a hint's `settings` out of it: a dictionary in every version, and none of glyphsLib's keys.
+pub(crate) fn take_settings(d: &mut Dict) -> Option<(Str, Value)> {
+    let at = d.entries.iter().position(|(k, _)| k.as_str() == "settings")?;
+    d.remove_at(at)
+}
+
+/// `hint` with the `settings` [`take_settings`] took out, at their place among its sorted keys.
+pub(crate) fn with_settings(mut hint: Value, settings: Option<(Str, Value)>) -> Value {
+    if let (Value::Dict(h), Some((key, value))) = (&mut hint, settings) {
+        let at = h.entries.iter().position(|(k, _)| k.as_str() > key.as_str()).unwrap_or(h.entries.len());
+        h.insert_at(at, key, value);
+    }
+    hint
 }
 
 /// A hint read from a UFO, glyphsLib's dictionary (`builder/hints.py`, Apache-2.0; see `NOTICE`),
@@ -621,11 +640,6 @@ pub(crate) fn hint_from_ufo(v: &Value, version: u32) -> Option<Value> {
         let item = match key {
             "horizontal" => x.as_bool()?.then(|| int(1)),
             "name" | "type" => Some(x.as_str()?).filter(|t| !t.is_empty()).map(string),
-            // Ours, in a hint read from a file of another version.
-            glyphcraft_model::attach::CAP_ALONG => match x.as_num()? {
-                n if n.as_f64() == 0.0 => None,
-                n => Some(number(n)?),
-            },
             "options" => match x.as_num()? {
                 n if n.as_f64() == 0.0 => None,
                 n => Some(number(n)?),

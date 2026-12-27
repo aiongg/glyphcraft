@@ -1,5 +1,5 @@
 //! Cap components (`capComponent.*`): attach a cap glyph to the two nodes that end a stroke,
-//! decompose it, swap its glyph, scale it, choose its alignment and turn Fit on or off.
+//! decompose it, swap its glyph, scale it, choose its alignment and its place along the stem, and turn Fit on or off.
 //!
 //! A cap component is a `Cap` hint on the layer (`glyphcraft_model::attach`); outline resolution
 //! fits it into the path. Commands address caps by their position in the layer's hint list
@@ -10,10 +10,10 @@
 
 pub use glyphcraft_engine_base::cmd::attach_cap::*;
 
-use glyphcraft_model::attach::{self, CAP_FIT_BIT, CapHint, MAX_CAP_ALONG, MAX_CAP_SCALE};
+use glyphcraft_model::attach::{self, CAP_FIT_BIT, CapHint, MAX_CAP_SCALE};
 use glyphcraft_model::corner::CornerAlignment;
 use glyphcraft_model::plist::{Dict, Number, Str, Value as Plist};
-use glyphcraft_model::{Font, Hint, LayerSide, MAX_LAYER_HINTS, Shape};
+use glyphcraft_model::{Font, Hint, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Shape};
 use serde_json::{Value, json};
 
 use super::attachment_match::{Attached, edit_matched};
@@ -68,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Cap Scale",
             [],
             None,
-            "{glyph: name, layer?: id, caps: [hint indices], scaleX?: percent, scaleY?: percent, flip?: \"horizontal\" | \"vertical\", along?: units, matchLayers?: bool} sets the horizontal (along the stroke end) and vertical scale of the listed caps, about the cap's origin or node1; a negative value mirrors the cap. `flip` then negates the horizontal or vertical scale of each cap; with Fit on a horizontal flip changes only the stored scale, and the computed one keeps its sign. `along` is how far the cap sits from its two nodes along the stroke, in font units: 0 at the nodes, positive past the end, negative back into the stroke, within ±32,768; one that is farther back than the stroke is long is refused. It is stored in a key of our own, so other apps draw the cap at its nodes. Give at least one; a scale is not 0 and within ±10,000 percent; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, caps: [hint indices], scaleX?: percent, scaleY?: percent, flip?: \"horizontal\" | \"vertical\", matchLayers?: bool} sets the horizontal (along the stroke end) and vertical scale of the listed caps, about the cap's origin or node1; a negative value mirrors the cap. `flip` then negates the horizontal or vertical scale of each cap; with Fit on a horizontal flip changes only the stored scale, and the computed one keeps its sign. Give at least one; a scale is not 0 and within ±10,000 percent; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_scale
         ),
@@ -80,6 +80,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer?: id, caps: [hint indices], mode: \"left\" | \"right\" | \"both\" | \"none\", matchLayers?: bool} sets how the listed caps turn: left follows the side before the first node, right the side after the second, both the line between the two nodes, none keeps the cap as drawn; Fit is kept; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_alignment
+        ),
+        cmd!(
+            "capComponent.setPlace",
+            "Set Cap Place",
+            [],
+            None,
+            "{glyph: name, layer?: id, caps: [hint indices], place: units, matchLayers?: bool} sets where the listed caps sit along the stem: `place` font units out of the stem from the two nodes, into it when negative, 0 on them. Each side of the stem goes straight on to the cap, or ends sooner, so slanted sides keep their slant; with Fit on the cap is as wide as the stem is there. The two nodes stay where they are drawn. Within ±1,000,000; a cap further in than a side of the stem is long cannot be fitted, is left out of the outline and named in `warning`; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            has_doc,
+            set_place
         ),
     ]
 }
@@ -381,41 +390,15 @@ fn set_scale(s: &mut Session, v: &Value) -> Result<Value> {
     let x = p.opt_f64("scaleX")?.map(|v| v / 100.0);
     let y = p.opt_f64("scaleY")?.map(|v| v / 100.0);
     let flip = parse_flip(&p)?;
-    let along = p.opt_f64("along")?;
-    let scales = x.is_some() || y.is_some() || flip.is_some();
-    if !scales && along.is_none() {
-        return Err(p.bad("give `scaleX`, `scaleY`, `flip` or `along`"));
-    }
-    if let Some(along) = along.filter(|v| !v.is_finite() || v.abs() > MAX_CAP_ALONG) {
-        return Err(p.bad(format!("`along` must lie within ±{MAX_CAP_ALONG} units, got {along}")));
+    if x.is_none() && y.is_none() && flip.is_none() {
+        return Err(p.bad("give `scaleX`, `scaleY` or `flip`"));
     }
     for (key, f) in [("scaleX", x), ("scaleY", y)] {
         if let Some(f) = f {
             check_factor(&p, key, f)?;
         }
     }
-    let change = |c: &CapHint, d: &mut Dict| {
-        if scales {
-            rescale(&p, c, d, x, y, flip)?;
-        }
-        if let Some(along) = along {
-            attach::set_along(d, along);
-        }
-        Ok(())
-    };
-    if along.is_some() {
-        let t = foreground_targets(&p, false, NO_LISTS)?;
-        let font = s.font()?;
-        let old = t.resolve(font)?.layer;
-        let mut new = old.clone();
-        change_caps(&p, &mut new, &cap_list(&p)?, change)?;
-        if let Err(why) = attach::insert_attachments(font, &new)
-            && attach::insert_attachments(font, old).is_ok()
-        {
-            return Err(p.bad(why.to_string()));
-        }
-    }
-    edit_caps(s, &p, "Set Cap Scale", change)
+    edit_caps(s, &p, "Set Cap Scale", |c, d| rescale(&p, c, d, x, y, flip))
 }
 
 fn set_alignment(s: &mut Session, v: &Value) -> Result<Value> {
@@ -423,6 +406,18 @@ fn set_alignment(s: &mut Session, v: &Value) -> Result<Value> {
     let mode = parse_mode(&p, p.str("mode")?, false)?;
     edit_caps(s, &p, "Set Cap Alignment", |c, d| {
         set_options(d, mode, c.fit);
+        Ok(())
+    })
+}
+
+fn set_place(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("capComponent.setPlace", v)?;
+    let place = p.f64("place")?;
+    if place.abs() > MAX_COORDINATE {
+        return Err(p.bad(format!("`place` must lie within ±{MAX_COORDINATE} units, got {place}")));
+    }
+    edit_caps(s, &p, "Set Cap Place", |_, d| {
+        attach::set_cap_place(d, place);
         Ok(())
     })
 }

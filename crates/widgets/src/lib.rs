@@ -21,6 +21,7 @@
 //! | [`language_list`] | languages and character sets to tick, with a search |
 //! | [`nine`] | the nine points of a box |
 //! | [`rules`] | rules that say which glyphs a filter, a guide or a metric line is for |
+//! | [`pair_context`] | the kerning of a pair beside certain letters |
 //! | [`page_tabs`] | the names of the pages at the top of a window |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`styled`] | the letters of a preview: at a master, an instance, in every instance or where sliders stand, and how they look |
@@ -29,6 +30,7 @@
 //! | [`changed_glyphs`] | the triangle for glyphs that changed since the features were updated |
 //! | [`changed_component`] | whether the selected component was changed, and how it was before |
 //! | [`kern_pairs`] | the sides of a kerning pair, the pairs selected in the panel, renamed groups and pasted pairs |
+//! | [`forms`] | the submenu Add Form and the glyphs it makes |
 //! | [`copied_glyphs`] | the glyphs on the clipboard, and pasting those whose names the font has |
 //! | [`beside`] | longer work on a copy of the font, on a thread of its own |
 #![forbid(unsafe_code)]
@@ -50,6 +52,7 @@ pub mod fields;
 pub mod files_in;
 pub mod finder;
 pub mod form;
+pub mod forms;
 pub mod glyph_cell;
 pub mod grip;
 pub mod kern_pairs;
@@ -58,6 +61,7 @@ pub mod language_list;
 pub mod name_field;
 pub mod nine;
 pub mod page_tabs;
+pub mod pair_context;
 pub mod print;
 pub mod rules;
 pub mod shape_menu;
