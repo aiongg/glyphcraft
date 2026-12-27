@@ -20,6 +20,7 @@ use glyphcraft_kit::{Cx, Look, Room, controls, gap, size, skeleton as skeletons}
 
 use crate::apart;
 use crate::app::{App, Split};
+use crate::closing::Then;
 
 /// The size a window opens with.
 const WINDOW: egui::Vec2 = vec2(860.0, 600.0);
@@ -133,14 +134,38 @@ impl App {
         self.window.close(id);
     }
 
-    /// Closes the dialogs of the window in hand while one of them shows a change, before its font goes.
-    pub(crate) fn take_back(&mut self) {
-        if self.session.interaction().is_some() {
-            let dialog = |id: &&'static str| list::surface(id).is_some_and(|surface| surface.kind == Kind::Dialog);
-            for id in self.window.open.clone().into_iter().filter(dialog) {
-                self.close_part(id);
+    /// Takes back a change that is shown but not confirmed in a font that `then` closes or reverts: its dialog closes, a
+    /// drag ends. A save can't end before that.
+    pub(crate) fn take_back(&mut self, then: Then) {
+        let here = self.window.id;
+        let windows: Vec<u64> = match then {
+            Then::Quit => self.windows.order.clone(),
+            Then::Close(id) => vec![id],
+            Then::Revert(font) => self.all().filter(|window| window.font == Some(font)).map(|window| window.id).collect(),
+        };
+        for id in windows {
+            if self.changing().is_some() && self.turn_to(id) && self.changing() == self.window.font {
+                let dialog = |id: &&'static str| list::surface(id).is_some_and(|surface| surface.kind == Kind::Dialog);
+                for part in self.window.open.clone().into_iter().filter(dialog) {
+                    self.close_part(part);
+                }
             }
         }
+        self.turn_to(here);
+        let Some(font) = self.changing() else { return };
+        let goes = match then {
+            Then::Quit => true,
+            Then::Close(id) => self.window_mut(id).is_some_and(|window| window.font == Some(font)) && !self.shown_beside(font, id),
+            Then::Revert(reverted) => reverted == font,
+        };
+        if goes && let Err(e) = self.session.cancel() {
+            log::warn!("a change that was not confirmed: {e}");
+        }
+    }
+
+    /// The font in which a change is shown that is not confirmed yet.
+    pub(crate) fn changing(&self) -> Option<u64> {
+        self.session.active().filter(|_| !self.session.can_end_save()).map(|doc| doc.id)
     }
 }
 
