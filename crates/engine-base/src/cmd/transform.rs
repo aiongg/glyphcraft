@@ -447,7 +447,7 @@ impl Transformations {
     /// The change of metrics, as Transform Metrics makes it.
     pub fn metrics_mode(&self) -> Option<tm::Mode> {
         match (self.width, self.lsb, self.rsb) {
-            (Some(width), _, _) => Some(tm::Mode::Width { width, both: false }),
+            (Some(width), _, _) => Some(tm::Mode::Width { width, difference: tm::Difference::Right }),
             (None, None, None) => None,
             (None, lsb, rsb) => Some(tm::Mode::Sides { lsb, rsb }),
         }
