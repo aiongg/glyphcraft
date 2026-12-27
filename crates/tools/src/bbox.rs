@@ -290,10 +290,18 @@ pub fn drawn_box(r: Rect, units_per_point: f64) -> Rect {
     Rect::new(r.x0 - d, r.y0 - d, r.x1 + d, r.y1 + d)
 }
 
-/// Where each knob is drawn, in font units.
-pub fn knob_points(r: Rect, units_per_point: f64) -> [(Knob, Point); 8] {
+/// Where each knob is drawn, in font units. A flat box, such as that of a straight line, has no knobs in the middle of its
+/// long sides: they would lie on the line and take every drag of it.
+pub fn knob_points(r: Rect, units_per_point: f64) -> Vec<(Knob, Point)> {
+    /// The least extent, in screen points, that is scaled by a knob of its own.
+    const FLAT: f64 = 8.0;
     let outer = drawn_box(r, units_per_point);
-    Knob::ALL.map(|k| (k, k.point_in(outer)))
+    let shown = |knob: &Knob| match knob {
+        Knob::Top | Knob::Bottom => r.height() >= FLAT * units_per_point,
+        Knob::Left | Knob::Right => r.width() >= FLAT * units_per_point,
+        _ => true,
+    };
+    Knob::ALL.into_iter().filter(shown).map(|k| (k, k.point_in(outer))).collect()
 }
 
 /// A percentage from a factor, rounded, within the engine's limit; 100 when it is not a number.

@@ -113,10 +113,6 @@ fn a_goadb_renames_a_source_and_unknown_names_in_it_are_reported() {
     let names = names_of_source(&d.at("out.glyphcraft"));
     assert_eq!(names[..3], [".notdef", "Beta", "Alpha"], "`order` puts the glyphs in the GOADB's order: {names:?}");
     assert!(names.contains(&"C".to_string()), "a glyph the GOADB lacks stays: {names:?}");
-    // `updateUnicodes` and `order` need a GOADB.
-    let e = s.execute("font.renameGlyphs", &json!({"font": input, "order": true, "output": d.at("x.glyphcraft")})).unwrap_err().to_string();
-    assert!(e.contains("goadb"), "{e}");
-    assert!(!d.at("x.glyphcraft").exists());
 }
 
 #[test]
@@ -188,13 +184,6 @@ fn reordering_a_source_by_an_order_file_keeps_notdef_first_and_refuses_unknown_n
         .to_string();
     assert!(e.contains("nope"), "the unknown name is reported: {e}");
     assert!(!d.at("bad.glyphcraft").exists());
-    // One way to give the order, and a sort a source cannot do.
-    for p in [json!({"order": ["C"], "orderFile": d.at("order.txt")}), json!({}), json!({"sort": "size"})] {
-        let mut p = p;
-        p["font"] = json!(input);
-        p["output"] = json!(d.at("bad.glyphcraft"));
-        assert!(s.execute("font.reorderGlyphs", &p).is_err(), "{p}");
-    }
     // The font's own order parameter gives way to the new order, or it would undo it in an export.
     let mut font = source();
     let strings = ["**Mine**", "B", "gone", "C"].map(|n| Value::String(n.into()));

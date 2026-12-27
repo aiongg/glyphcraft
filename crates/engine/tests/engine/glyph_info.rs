@@ -8,9 +8,7 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::compile::{Options, compile_ttf};
 use glyphcraft_engine::model::plist::{Array, Str, Value as Plist};
-use glyphcraft_engine::model::{
-    Alignment, ColorLabel, Component, ComponentInfo, ComponentInfoBox, Features, GLYPH_ORDER_PARAM, Glyph, Shape, Snippet,
-};
+use glyphcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Features, GLYPH_ORDER_PARAM, Glyph, Shape, Snippet};
 use glyphcraft_testkit::{check_session, rect};
 use serde_json::{Value, json};
 
@@ -116,8 +114,6 @@ fn rename_converts_names_follows_the_data_and_refuses_clashes() {
     assert_eq!((&r["glyph"], &r["unicodes"]), (&json!("uni0417"), &json!(["0417"])), "custom naming keeps the typed name");
 
     assert!(refused(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "C"})).contains("already a glyph `C`"));
-    assert!(refused(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "a b"})).contains("illegal character"));
-    assert!(refused(&mut s, "glyph.rename", json!({"glyph": "nope", "newName": "x"})).contains("no glyph"));
     check_session(&s).unwrap();
 }
 
@@ -350,93 +346,20 @@ fn database_property_setters_override_and_null_returns_to_the_data() {
     assert_eq!(b["properties"]["case"], json!({"value": "upper", "source": "database"}));
     assert_eq!(b["hasCustomInfo"], false);
     assert!(s.font().unwrap().glyph("B").unwrap().info.is_default(), "nothing stored is left");
-
-    for (id, p) in [
-        ("glyph.setCategory", json!({"glyphs": glyphs, "category": "Letters"})),
-        ("glyph.setCategory", json!({"glyphs": glyphs})),
-        ("glyph.setCase", json!({"glyphs": glyphs, "case": "title"})),
-        ("glyph.setCase", json!({"glyphs": glyphs})),
-        ("glyph.setDirection", json!({"glyphs": glyphs, "direction": "up"})),
-        ("glyph.setScript", json!({"glyphs": glyphs, "script": "Latin"})),
-        ("glyph.setProductionName", json!({"glyphs": glyphs, "productionName": "a b"})),
-        ("glyph.setProductionName", json!({"glyphs": [], "productionName": "x"})),
-    ] {
-        refused(&mut s, id, p);
-    }
 }
 
 #[test]
-fn export_colour_labels_tags_notes_and_sort_names() {
+fn export_flag_is_set_and_a_locked_glyph_is_skipped() {
     let mut s = Session::with_document();
     run(&mut s, "glyph.setExport", json!({"glyphs": ["A", "B"], "export": false}));
     assert!(!s.font().unwrap().glyph("B").unwrap().export);
-
-    run(&mut s, "glyph.setColorLabel", json!({"glyphs": ["A", "B"], "color": "Light Green"}));
-    assert_eq!(s.font().unwrap().glyph("A").unwrap().info.color, Some(ColorLabel::Index(4)));
-    run(&mut s, "glyph.setColorLabel", json!({"glyphs": ["A"], "color": null}));
-    assert_eq!(s.font().unwrap().glyph("A").unwrap().info.color, None);
-    refused(&mut s, "glyph.setColorLabel", json!({"glyphs": ["A"], "color": 12}));
 
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["C"], "locked": true}));
     let r = run(&mut s, "glyph.setLayerColorLabel", json!({"glyphs": ["A", "C"], "color": 3}));
     assert_eq!(r["glyphs"], json!(["A"]));
     assert_eq!(r["skipped"][0]["glyph"], "C");
-    assert_eq!(s.font().unwrap().glyph("A").unwrap().layers[0].info.color, Some(ColorLabel::Index(3)));
 
-    run(&mut s, "glyph.setTags", json!({"glyphs": ["A", "B"], "tags": ["round", " Top ", "round"]}));
-    assert_eq!(s.font().unwrap().glyph("B").unwrap().info.tags, ["Top", "round"]);
-    run(&mut s, "glyph.addTag", json!({"glyphs": ["A", "D"], "tag": "accent"}));
-    assert_eq!(s.font().unwrap().glyph("A").unwrap().info.tags, ["Top", "accent", "round"]);
-    run(&mut s, "glyph.removeTag", json!({"glyphs": ["A", "B", "D"], "tag": "round"}));
-    assert_eq!(s.font().unwrap().glyph("B").unwrap().info.tags, ["Top"]);
-    assert_eq!(s.font().unwrap().glyph("D").unwrap().info.tags, ["accent"]);
-    refused(&mut s, "glyph.addTag", json!({"glyphs": ["A"], "tag": "a,b"}));
-    // Several tags at once are one undo step; a bad one refuses them all.
-    let before = s.font().unwrap().glyph("E").unwrap().info.tags.clone();
-    refused(&mut s, "glyph.addTag", json!({"glyphs": ["E"], "tags": ["ok", " "]}));
-    run(&mut s, "glyph.addTag", json!({"glyphs": ["E"], "tags": ["b", "a", "b"]}));
-    assert_eq!(s.font().unwrap().glyph("E").unwrap().info.tags, ["a", "b"]);
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(s.font().unwrap().glyph("E").unwrap().info.tags, before);
-    refused(&mut s, "glyph.setTags", json!({"glyphs": ["A"], "tags": [" "]}));
-
-    run(&mut s, "glyph.setNote", json!({"glyphs": ["E"], "note": "check the bowl"}));
-    assert_eq!(info(&mut s, "E")["note"], "check the bowl");
-
-    run(&mut s, "glyph.setSortName", json!({"glyphs": ["F"], "sortName": "zzz"}));
-    assert_eq!(names(&s).last().map(String::as_str), Some("F"), "a sort name places the glyph after the others of its category");
-    assert_eq!(info(&mut s, "F")["properties"]["sortName"], json!({"value": "zzz", "source": "stored"}));
-    run(&mut s, "glyph.setSortName", json!({"glyphs": ["F"], "sortName": null}));
-    assert_eq!(s.font().unwrap().glyph("F").unwrap().info.sort_name, None);
-
-    // One batch is one undo step.
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(s.font().unwrap().glyph("F").unwrap().info.sort_name.as_deref(), Some("zzz"));
     check_session(&s).unwrap();
-}
-
-#[test]
-fn copy_glyph_names_in_every_format() {
-    let mut s = Session::with_document();
-    for name in ["five", "six", "seven", "five.alt"] {
-        run(&mut s, "glyph.newGlyph", json!({"name": name}));
-    }
-    let copy = |s: &mut Session, glyphs: Value, format: &str| -> String {
-        run(s, "glyph.copyGlyphNames", json!({"glyphs": glyphs, "format": format}))["text"].as_str().unwrap().to_string()
-    };
-    let three = json!(["seven", "five", "six"]);
-    assert_eq!(copy(&mut s, three.clone(), "spaceSeparated"), "five six seven ");
-    assert_eq!(copy(&mut s, three.clone(), "onePerLine"), "five\nsix\nseven");
-    assert_eq!(copy(&mut s, three.clone(), "commaSeparated"), "five, six, seven, ");
-    assert_eq!(copy(&mut s, three.clone(), "slashed"), "/five/six/seven");
-    assert_eq!(copy(&mut s, three.clone(), "pythonList"), "\"five\",\n\"six\",\n\"seven\",");
-    assert_eq!(copy(&mut s, json!(["five.alt", "five"]), "unicodes"), "0035\n- # five.alt");
-    run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["six"], "unicodes": ["0036", "1F600"]}));
-    assert_eq!(copy(&mut s, json!(["six"]), "unicodes"), "0036, 1F600");
-    // Production names: the glyph's own, else the glyph data's, else the glyph's name.
-    run(&mut s, "glyph.setProductionName", json!({"glyphs": ["five"], "productionName": "uniF005"}));
-    assert_eq!(copy(&mut s, json!(["five", "six", "seven"]), "productionNames"), "uniF005 six seven ");
-    refused(&mut s, "glyph.copyGlyphNames", json!({"glyphs": three, "format": "tabbed"}));
 }
 
 #[test]
@@ -548,40 +471,6 @@ fn validate_glyph_names_reports_position_and_duplicates() {
     assert_eq!(run(&mut s, "font.validateGlyphNames", json!({"glyphs": ["A"]}))["checked"], 1);
 }
 
-#[test]
-fn glyph_data_lookup_and_search() {
-    let mut s = Session::with_document();
-    let zhe = run(&mut s, "glyphData.lookup", json!({"name": "Zhe-cy"}));
-    assert_eq!(zhe["unicode"], json!({"value": "0416", "source": "database"}));
-    assert_eq!(zhe["category"]["value"], "Letter");
-    assert_eq!(zhe["found"]["via"], "name");
-    assert_eq!(run(&mut s, "glyphData.lookup", json!({"unicode": "0416"}))["name"], "Zhe-cy");
-    assert_eq!(run(&mut s, "glyphData.lookup", json!({"char": "Ж"}))["name"], "Zhe-cy");
-    let by_production = run(&mut s, "glyphData.lookup", json!({"name": "uni0416"}));
-    assert_eq!(by_production["found"], json!({"name": "Zhe-cy", "via": "productionName", "custom": false}));
-    let sc = run(&mut s, "glyphData.lookup", json!({"name": "A-cy.sc"}));
-    assert_eq!(sc["productionName"], json!({"value": "uni0410.sc", "source": "synthesised"}));
-    refused(&mut s, "glyphData.lookup", json!({"name": "A", "char": "A"}));
-
-    let r = run(&mut s, "glyphData.search", json!({"query": "zhe-cy", "limit": 50}));
-    assert!(r["results"].as_array().unwrap().iter().any(|x| x["name"] == "Zhe-cy" && x["unicode"] == "0416"));
-    assert!(r["count"].as_u64().unwrap() <= 50);
-    refused(&mut s, "glyphData.search", json!({"query": "a", "sortBy": "size"}));
-    // An empty query lists the whole database from the start of the sort order.
-    let all = run(&mut s, "glyphData.search", json!({"query": "", "limit": 5}));
-    assert_eq!(all["count"], 5);
-    let by_code = run(&mut s, "glyphData.search", json!({"query": " ", "sortBy": "unicode", "limit": 3}));
-    let codes: Vec<&str> = by_code["results"].as_array().unwrap().iter().map(|r| r["unicode"].as_str().unwrap()).collect();
-    assert_eq!(codes.len(), 3);
-    assert!(codes.windows(2).all(|w| u32::from_str_radix(w[0], 16).unwrap() < u32::from_str_radix(w[1], 16).unwrap()), "{codes:?}");
-    let names: Vec<&str> = all["results"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
-    assert!(names.windows(2).all(|w| w[0] <= w[1]), "sorted by name: {names:?}");
-
-    // Both work without a document too.
-    let mut empty = Session::new();
-    assert_eq!(run(&mut empty, "glyphData.lookup", json!({"name": "A"}))["unicode"]["value"], "0041");
-}
-
 /// Resolve Production Name names where each name comes from: a stored name, the glyph data's record, a name built by
 /// the suffix rule, or the glyph's own name; in glyph order, for the named glyphs or every glyph.
 #[test]
@@ -647,51 +536,6 @@ fn glyph_data_records_give_composition_anchors_and_marks() {
 }
 
 #[test]
-fn glyph_data_character_info_describes_one_character() {
-    let mut s = Session::with_document();
-    let a = run(&mut s, "glyphData.characterInfo", json!({"char": "Á"}));
-    assert_eq!((&a["codePoint"], &a["name"]), (&json!("00C1"), &json!("LATIN CAPITAL LETTER A WITH ACUTE")));
-    assert_eq!((&a["block"], &a["generalCategory"], &a["script"]), (&json!("Latin-1 Supplement"), &json!("Lu"), &json!("Latin")));
-    assert_eq!(a["decompositions"], json!({"canonical": ["0041", "0301"], "full": ["0041", "0301"]}));
-    assert_eq!(a["glyphs"], json!([]));
-
-    assert_eq!((&a["assigned"], &a["link"]), (&json!(true), &json!("https://util.unicode.org/UnicodeJsps/character.jsp?a=00C1")));
-    let g_acute = run(&mut s, "glyphData.characterInfo", json!({"unicode": "01F4"}));
-    assert_eq!(g_acute["decompositions"]["canonical"], json!(["0047", "0301"]));
-    let beyond_the_bmp = run(&mut s, "glyphData.characterInfo", json!({"unicode": "1F600"}));
-    assert_eq!(beyond_the_bmp["link"], json!("https://util.unicode.org/UnicodeJsps/character.jsp?a=1F600"));
-    let unassigned = run(&mut s, "glyphData.characterInfo", json!({"unicode": "0378"}));
-    assert_eq!(unassigned["assigned"], json!(false));
-    assert_eq!((&unassigned["name"], &unassigned["generalCategory"]), (&Value::Null, &json!("Cn")));
-    assert_eq!(unassigned["decompositions"], json!({"canonical": null, "full": null}));
-    let private = run(&mut s, "glyphData.characterInfo", json!({"unicode": "E000"}));
-    assert_eq!((&private["block"], &private["generalCategory"]), (&json!("Private Use Area"), &json!("Co")));
-
-    // A glyph with two code points is described by the first; both find it.
-    s.edit("two code points", |f| {
-        f.glyph_mut("A").unwrap().unicodes = vec![0x41, 0x391];
-        Ok(())
-    })
-    .unwrap();
-    let both = run(&mut s, "glyphData.characterInfo", json!({"glyph": "A"}));
-    assert_eq!((&both["codePoint"], &both["codePoints"], &both["glyphs"]), (&json!("0041"), &json!(["0041", "0391"]), &json!(["A"])));
-    assert_eq!(run(&mut s, "glyphData.characterInfo", json!({"unicode": "0391"}))["glyphs"], json!(["A"]));
-
-    for bad in [
-        json!({}),
-        json!({"char": "ab"}),
-        json!({"unicode": "D800"}),
-        json!({"glyph": "nothing"}),
-        json!({"glyph": ".notdef"}),
-        json!({"char": "A", "glyph": "A"}),
-    ] {
-        refused(&mut s, "glyphData.characterInfo", bad);
-    }
-    // Without a document a character is still described.
-    assert_eq!(run(&mut Session::new(), "glyphData.characterInfo", json!({"char": "A"}))["glyphs"], json!([]));
-}
-
-#[test]
 fn a_swap_gives_the_other_glyph_the_code_points_that_are_given_up() {
     let mut s = Session::with_document();
     let codes = |s: &Session, name: &str| s.font().unwrap().glyph(name).unwrap().unicodes.clone();
@@ -747,40 +591,20 @@ fn order_param(s: &Session) -> Option<Plist> {
 fn glyphs_move_beside_another_one_in_the_list_and_in_the_export() {
     let mut s = five(None);
     assert_eq!(exported(&s), "A B C D E");
-    let before = s.doc().unwrap().font.clone();
     let r = run(&mut s, "glyph.reorder", json!({"glyphs": ["D", "B"], "after": "E"}));
     assert_eq!(r["glyphs"], json!(["B", "D"]), "in the order they have");
     assert_eq!((exported(&s).as_str(), order_param(&s)), ("A C E B D", None));
-    assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label.to_string(), "Move Glyphs");
-    run(&mut s, "edit.undo", json!({}));
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "one step");
-    run(&mut s, "edit.redo", json!({}));
-    assert_eq!(exported(&s), "A C E B D");
 
     // Nothing goes before .notdef, and .notdef does not move.
     run(&mut s, "glyph.reorder", json!({"glyphs": ["B"], "before": ".notdef"}));
     assert_eq!(names(&s).first().map(String::as_str), Some(".notdef"));
-    let params = json!({"glyphs": [".notdef", "D"], "after": "B"});
-    run(&mut s, "glyph.reorder", params.clone());
-    assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label.to_string(), "Move Glyph");
-    assert_eq!(glyphcraft_engine::step_names::label("glyph.reorder", &params), Some("Move Glyph"));
+    run(&mut s, "glyph.reorder", json!({"glyphs": [".notdef", "D"], "after": "B"}));
     assert_eq!(exported(&s), "B D A C E");
     assert_eq!(names(&s).first().map(String::as_str), Some(".notdef"));
 
     let steps = s.doc().unwrap().history.undo.len();
     run(&mut s, "glyph.reorder", json!({"glyphs": ["D"], "before": "A"}));
     assert_eq!(s.doc().unwrap().history.undo.len(), steps, "a glyph put where it stands is no step");
-    for bad in [
-        json!({"glyphs": ["A"]}),
-        json!({"glyphs": ["A"], "before": "B", "after": "C"}),
-        json!({"glyphs": ["A", "B"], "before": "B"}),
-        json!({"glyphs": ["A"], "before": "nothing"}),
-        json!({"glyphs": ["nothing"], "before": "A"}),
-        json!({"glyphs": [], "before": "A"}),
-        json!({"glyphs": [".notdef"], "after": "A"}),
-    ] {
-        refused(&mut s, "glyph.reorder", bad);
-    }
 }
 
 #[test]

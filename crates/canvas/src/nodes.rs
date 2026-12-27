@@ -32,8 +32,8 @@ pub(crate) fn touching(
     if em < DOTS {
         return Vec::new();
     }
-    let half = size(em) * 2.6;
-    let color = look.hold.gamma_multiply(0.28);
+    let half = size(em) * look.drawn.nodes * 3.2;
+    let color = look.hold.gamma_multiply(0.45);
     let paths = layer.shapes.iter().filter_map(|shape| if let Part::Path(path) = shape { Some(path) } else { None });
     let nodes = paths.flat_map(|path| &path.nodes).filter(|node| node.on_curve());
     let mark = |node: &glyphcraft_kit::engine::model::Node| {
@@ -73,7 +73,7 @@ pub(crate) fn shapes(
     at: &dyn Fn(f64, f64) -> Pos2,
     clip: Rect,
 ) -> Vec<Shape> {
-    let marks = Marks { look, half: size(em), dots: small && em < DOTS };
+    let marks = Marks { look, half: size(em) * look.drawn.nodes, dots: small && em < DOTS };
     let hidden = if small { hidden_handles(layer, selection) } else { BTreeSet::new() };
     let (mut lines, mut handles, mut nodes, mut chosen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let clip = clip.expand(16.0);
@@ -148,7 +148,8 @@ impl Marks<'_> {
 
     /// A corner is a square, a smooth node a circle, a super-smooth one a star; the start of a path points where it goes.
     fn node(&self, at: Pos2, smooth: bool, star: bool, begins: Option<Vec2>, full: bool) -> Shape {
-        let (inside, edge) = self.colours(self.look.hold, full);
+        let own = if smooth { self.look.drawn.smooth } else { self.look.drawn.corner };
+        let (inside, edge) = self.colours(own, full);
         let half = self.half(full);
         match begins {
             _ if star => star_at(at, half, inside, edge),

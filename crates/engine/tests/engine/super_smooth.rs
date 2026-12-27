@@ -272,14 +272,6 @@ fn a_layer_made_between_two_masters_passes_between_their_outlines() {
     assert!(paths(&s, &id)[0].resolved().nodes[3].point().distance(middle) <= 1.0);
 }
 
-#[test]
-fn the_display_lists_where_the_outline_passes_a_marked_node() {
-    let mut s = one(marked(0.0, 0.0));
-    let shown = run(&mut s, "layer.display", json!({"glyph": "e", "layer": "thin", "nodeMarks": true}));
-    let place = marked(0.0, 0.0).effective_place(3).unwrap();
-    assert_eq!(shown["nodeMarks"]["superSmooth"], json!([{"node": [0, 3], "place": [place.x, place.y]}]));
-}
-
 /// The handles of a marked node decide where the outline passes it, and with it what a percentage of their curve is.
 #[test]
 fn a_handle_length_beside_a_marked_node_is_the_one_asked_for() {

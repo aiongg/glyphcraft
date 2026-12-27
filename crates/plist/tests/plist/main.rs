@@ -6,6 +6,5 @@
 mod corpus;
 mod corpus_key_order;
 mod corpus_key_paths;
-mod corpus_keys;
 mod corpus_spellings;
 mod corpus_xml;

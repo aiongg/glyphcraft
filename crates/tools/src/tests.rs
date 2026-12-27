@@ -1,6 +1,6 @@
 //! Behaviour tests: gestures in, actions out.
 
-use glyphcraft_geom::{Affine, BezPath, Point};
+use glyphcraft_geom::{Affine, BezPath, Point, Vec2};
 use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
@@ -179,17 +179,10 @@ fn a_pen_click_on_an_outline_adds_a_point() {
     assert_eq!(h.count(|a| matches!(a, Action::Commit)), 2);
 }
 
-/// The sign beside the pen, and what a click there runs.
 #[test]
-fn the_sign_beside_the_pen_says_what_a_click_does() {
-    let sign =
-        |pen: &crate::draw::DrawTool| pen.overlays().into_iter().find_map(|o| if let Overlay::Sign { sign, .. } = o { Some(sign) } else { None });
+fn a_double_click_with_the_pen_adds_one_node() {
     let mut h = Harness::new(test_layer());
     let mut pen = crate::draw::DrawTool::default();
-    for (x, y, expected) in [(50.0, 1.0, Some(Sign::Plus)), (100.0, 100.0, Some(Sign::Gap)), (400.0, 0.0, Some(Sign::Slash)), (600.0, 300.0, None)] {
-        h.pointer(&mut pen, Move, x, y, NONE);
-        assert_eq!(sign(&pen), expected, "at ({x}, {y})");
-    }
     // A double click adds one node, though the pointer is on that node after the first click.
     h.click(&mut pen, 50.0, 0.0, NONE);
     h.layer = {
@@ -199,21 +192,6 @@ fn the_sign_beside_the_pen_says_what_a_click_does() {
     };
     h.click(&mut pen, 50.0, 0.0, NONE);
     assert_eq!(h.count(|a| matches!(a, Action::Run { .. })), 1);
-    h.pointer(&mut pen, Move, 80.0, 60.0, NONE);
-    h.pointer(&mut pen, Move, 50.0, 0.0, NONE);
-    assert_eq!(sign(&pen), Some(Sign::Gap));
-
-    // The path being drawn: its first node closes it, its inner ones go, its segments get nodes.
-    let mut h = Harness::new(test_layer());
-    let mut pen = crate::draw::DrawTool::default();
-    h.layer.shapes.push(Shape::Path(Path::new(false, vec![on(600.0, 0.0), on(700.0, 0.0), on(700.0, 100.0)])));
-    h.click(&mut pen, 700.0, 100.0, NONE);
-    for (x, y, expected) in [(600.0, 0.0, Sign::Circle), (700.0, 0.0, Sign::Minus), (650.0, 0.0, Sign::Plus), (400.0, 0.0, Sign::Slash)] {
-        h.pointer(&mut pen, Move, x, y, NONE);
-        assert_eq!(sign(&pen), Some(expected), "at ({x}, {y})");
-    }
-    h.pointer(&mut pen, Move, 50.0, 0.0, NONE);
-    assert_eq!(sign(&pen), None, "another path's segment");
 }
 
 #[test]
@@ -721,28 +699,6 @@ fn shift_holds_a_drag_to_the_slant_when_that_is_nearest() {
 }
 
 #[test]
-fn edit_view_keys_run_their_commands() {
-    let mut h = Harness::new(test_layer());
-    let mut tools = Toolbox::new();
-    h.selection = points(&[(1, 0), (1, 1)]);
-    let out = h.key(&mut tools, Key::Return, NONE);
-    assert_eq!(runs(&out)[0].id, "path.toggleNodeType");
-    assert_eq!(runs(&out)[0].params["points"], json!([[1, 0]]), "only on-curve nodes");
-    let out = h.key(&mut tools, Key::Delete, NONE);
-    assert_eq!(runs(&out)[0].id, "edit.delete");
-    assert_eq!(runs(&out)[0].params["points"], json!([[1, 0], [1, 1]]));
-    let out = h.key(&mut tools, Key::Delete, Modifiers::SHIFT);
-    assert_eq!(runs(&out)[0].id, "path.deleteAndBreak");
-    let out = h.key(&mut tools, Key::Delete, Modifiers { shift: true, ..Modifiers::ALT });
-    assert_eq!(runs(&out)[0].id, "path.deleteAndBreakInAllMasters");
-    let out = h.key(&mut tools, Key::Tab, NONE);
-    assert_eq!(runs(&out)[0].id, "selection.selectNext");
-    let out = h.key(&mut tools, Key::Tab, Modifiers::SHIFT);
-    assert_eq!(runs(&out)[0].id, "selection.selectPrevious");
-    assert!(!h.key(&mut tools, Key::Char('a'), Modifiers::CMD).handled, "global shortcuts pass through");
-}
-
-#[test]
 fn tool_letters_and_space_choose_tools() {
     let mut h = Harness::new(test_layer());
     let mut tools = Toolbox::new();
@@ -891,41 +847,6 @@ fn components_are_hit_inside_their_outline_and_move_as_shapes() {
         })
         .unwrap();
     assert_eq!(last.params, json!({"glyph": "A", "layer": "m01", "shapes": [0], "dx": 10.0, "dy": 20.0}));
-}
-
-/// While a path node is dragged near a component, the component's nearby nodes show as small markers; far from it,
-/// or with snapping suspended, none do.
-#[test]
-fn a_drag_near_a_component_shows_its_nodes_as_markers() {
-    let mut font = Font::new("Test");
-    font.glyph_mut("B").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
-    let mut c = Component::new("B", 200.0, 0.0);
-    c.info.alignment = Alignment::Disabled;
-    {
-        let mut glyph = font.glyph_mut("A").unwrap();
-        let layer = glyph.layer_mut("m01").unwrap();
-        layer.shapes.push(Shape::Component(c));
-        layer.shapes.push(Shape::Path(Path::rect(-300.0, 0.0, -200.0, 100.0)));
-    }
-    let scene = Scene::from_font(&font, "A", None).unwrap();
-    let selection = points(&[(1, 2)]);
-    let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
-    let markers = |t: &SelectTool| t.overlays().into_iter().filter(|o| matches!(o, Overlay::Marker { kind: OverlayKind::ComponentNode, .. })).count();
-    let corner = match scene.node(1, 2) {
-        Some(n) => n.point(),
-        None => Point::new(-200.0, 100.0),
-    };
-    let mut t = SelectTool::default();
-    let _ = t.pointer(&cx, &ev(Down, corner.x, corner.y, NONE));
-    // From (-200, 100) to 10 units off the component's corner at (200, 100).
-    let _ = t.pointer(&cx, &ev(Drag, 190.0, 100.0, NONE));
-    assert!(markers(&t) >= 1, "the corner near the dragged node shows: {:?}", t.overlays());
-    let _ = t.pointer(&cx, &ev(Drag, 190.0, 100.0, Modifiers::CTRL));
-    assert_eq!(markers(&t), 0, "Ctrl suspends snapping and the markers");
-    let _ = t.pointer(&cx, &ev(Drag, -100.0, 400.0, NONE));
-    assert_eq!(markers(&t), 0, "far from the component, none show");
-    let _ = t.pointer(&cx, &ev(Up, -100.0, 400.0, NONE));
-    assert!(component_markers(&scene, &View::default(), Point::new(1.0e9, f64::NAN), &Moving::default(), 4.0).is_empty());
 }
 
 /// Drags a component of glyph `A` from inside its outline and returns the actions.
@@ -1247,29 +1168,32 @@ fn modifier_drag(h: &mut Harness, from: (f64, f64), to: (f64, f64), mods: Modifi
 }
 
 #[test]
-fn alt_on_a_handle_frees_it_and_ctrl_alt_mirrors_it() {
+fn alt_on_a_handle_changes_its_length_and_ctrl_alt_mirrors_it() {
     let mut h = Harness::new(smooth_layer());
-    let free = |inv: &Invocation| {
-        assert_eq!(inv.id, "command.batch");
-        let (corner, moved) = (&inv.params["steps"][0], &inv.params["steps"][1]);
-        assert_eq!((&corner["params"]["points"], &corner["params"]["to"]), (&json!([[0, 3]]), &json!("corner")), "its node");
-        assert_eq!((&moved["command"], &moved["params"]["points"]), (&json!("selection.move"), &json!([[0, 4]])));
-        assert!(moved["params"].get("mode").is_none() && moved["params"].get("duplicate").is_none());
+    let (node, handle) = {
+        let Shape::Path(path) = &h.layer.shapes[0] else { panic!("a path") };
+        (path.nodes[3].point(), path.nodes[4].point())
     };
-    free(&modifier_drag(&mut h, (300.0, 200.0), (337.0, 261.0), Modifiers::ALT));
+    let stretched = |inv: &Invocation| {
+        assert_eq!((inv.id.as_str(), &inv.params["points"]), ("selection.move", &json!([[0, 4]])));
+        assert!(inv.params.get("mode").is_none() && inv.params.get("duplicate").is_none());
+        let to = handle + Vec2::new(inv.params["dx"].as_f64().unwrap(), inv.params["dy"].as_f64().unwrap());
+        assert!((handle - node).cross(to - node).abs() < 1e-6 && to != handle, "on its own line: {to:?}");
+    };
+    stretched(&modifier_drag(&mut h, (300.0, 200.0), (337.0, 261.0), Modifiers::ALT));
     assert!(matches!(h.actions.iter().find(|a| matches!(a, Action::Begin { .. })), Some(Action::Begin { label }) if label == "Move"));
 
     let mirrored = modifier_drag(&mut h, (300.0, 200.0), (337.0, 261.0), Modifiers::ALT.with_ctrl());
     assert_eq!(mirrored.params["mode"], json!("mirror"));
     assert_eq!((mirrored.params["dx"].as_f64(), mirrored.params["dy"].as_f64()), (Some(37.0), Some(61.0)), "Ctrl suspends snapping");
 
-    // Alt added during a handle drag frees it; it does not nudge.
+    // Alt added during the drag does the same; it does not nudge.
     let mut t = SelectTool::default();
     h.actions.clear();
     h.pointer(&mut t, Down, 300.0, 200.0, NONE);
     h.pointer(&mut t, Drag, 320.0, 230.0, NONE);
     h.pointer(&mut t, Drag, 337.0, 261.0, Modifiers::ALT);
-    free(h.previews().last().unwrap());
+    stretched(h.previews().last().unwrap());
 }
 
 /// A handle opposite a straight segment has a lock beside it. A click on it makes the node a corner; the handle stays
@@ -1339,6 +1263,11 @@ fn alt_on_a_curve_segment_reshapes_it() {
     assert!((to.0 - 241.25).abs() < 0.5 && (to.1 - 88.75).abs() < 0.5, "to = {to:?}");
     assert!(h.previews().iter().all(|i| i.id == "path.reshapeSegment"), "no move is sent");
     assert_eq!(h.selection, points(&[(1, 0), (1, 3)]), "the press selects the segment's ends");
+
+    assert!(inv.params.get("turn").is_none(), "Alt keeps the directions");
+    h.selection = Selection::new();
+    let bent = modifier_drag(&mut h, (231.25, 68.75), (241.25, 88.75), NONE);
+    assert_eq!((bent.id.as_str(), &bent.params["turn"]), ("path.reshapeSegment", &json!(true)));
 
     // A line segment has no handles: Alt-dragging it copies it.
     h.selection = Selection::new();

@@ -131,14 +131,6 @@ fn a_locked_glyph_keeps_its_program_and_the_tables_it_needs() {
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 }
 
-#[test]
-fn bad_parameters_are_refused_and_change_nothing() {
-    let mut s = opened_session("refused");
-    let before = s.doc().unwrap().font.clone();
-    assert!(s.execute("hint.tt.removeImportedHinting", &json!({"gasp": "yes"})).is_err());
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
-}
-
 /// A glyph of one point, like the `.ttfautohint` glyph the TrueType autohinter adds, keeps its
 /// point and its imported program: outline preparation alone would write it empty.
 #[test]

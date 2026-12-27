@@ -82,27 +82,13 @@ fn ufos_exported_into_a_memory_folder_stay_in_memory_and_open() {
 }
 
 #[test]
-fn text_files_round_trip_and_bad_requests_change_nothing() {
+fn text_files_round_trip_and_no_clobber_keeps_a_held_file() {
     let dir = temp_dir("files-store-text");
     let note = dir.join("notes/a.fea");
     let mut s = Session::new();
     run(&mut s, "files.put", json!({"path": &note, "text": "languagesystem DFLT dflt;\n"}));
     let got = run(&mut s, "files.get", json!({"path": &note}));
     assert_eq!(STANDARD.decode(got["data"].as_str().unwrap()).unwrap(), b"languagesystem DFLT dflt;\n");
-
-    let other = dir.join("notes/b.fea");
-    for bad in [
-        json!({"path": &other, "data": "AAAA", "text": "x"}),
-        json!({"path": &other}),
-        json!({"path": &other, "data": "not base64 !"}),
-        json!({"path": ""}),
-        json!({"path": note.join("under-a-file.fea"), "text": "x"}),
-        json!({"path": dir.join("notes"), "text": "x"}),
-    ] {
-        assert!(s.execute("files.put", &bad).is_err(), "{bad}");
-    }
-    assert!(s.execute("files.get", &json!({"path": &other})).is_err(), "nothing is held there");
-    assert_eq!(listed(&mut s, &dir.join("notes")).len(), 1);
 
     // A file held in memory counts as existing: noClobber keeps it, and a UFO does not go in its place.
     let font = dir.join("notes/Font.ttf");

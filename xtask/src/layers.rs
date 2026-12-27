@@ -117,6 +117,7 @@ pub const TABLE: &[(&str, Class)] = &[
 /// takes the preview types and pages from `host`; its tests reach the window with the client of `mcp`.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["components", "spacing"],
+    &["pathops", "spacing"],
     &["components", "glyphquery"],
     &["spacing", "textlayout"],
     &["spacing", "features"],

@@ -22,6 +22,7 @@ pub mod font_view_rows;
 pub mod glyph;
 pub mod glyph_artwork;
 pub mod glyph_data_file;
+pub mod glyph_find;
 pub mod glyph_info;
 pub mod glyph_menu;
 pub mod glyph_order;

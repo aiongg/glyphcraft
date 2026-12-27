@@ -6,8 +6,9 @@ use std::rc::Rc;
 
 use egui::{Align, Layout, ScrollArea, Sense, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, pick, words};
+use glyphcraft_kit::engine::model::{Anchor, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Front, Look, Part, Tool, Ui, Value, gap, json, size};
 
 use glyphcraft_widgets::fields::Num;
 
@@ -40,19 +41,33 @@ const CENTERS: [(&str, &str, &str); 7] = [
     ("metrics", "xHeight", "x-Height"),
     ("metrics", "halfCapHeight", "Half Cap Height"),
     ("metrics", "capHeight", "Cap Height"),
-    ("reference", "", "Clicked Point"),
+    (CLICKED, "", "Clicked Point"),
 ];
+const CLICKED: &str = "reference";
+/// The tool whose click in the letter sets the center.
+const PLACES: Tool = Tool::Rotate;
+
+/// While the center is to be clicked in the letter.
+struct Placing {
+    /// The tool that comes back then.
+    before: Tool,
+    /// The point there was.
+    old: Option<[f64; 2]>,
+    /// The tool that places it is in hand.
+    held: bool,
+}
 
 pub struct Transform {
     /// How far the direction buttons move, right and up.
     step: [f64; 2],
     /// The session's values for this panel, as they were after the last frame.
     settings: Rc<RefCell<TransformSettings>>,
+    placing: Option<Placing>,
 }
 
 impl Default for Transform {
     fn default() -> Self {
-        Transform { step: [STEP, STEP], settings: Rc::default() }
+        Transform { step: [STEP, STEP], settings: Rc::default(), placing: None }
     }
 }
 
@@ -62,6 +77,7 @@ impl Part for Transform {
         let on = target.is_some();
         let settings = self.settings.borrow().clone();
         let origin = settings.origin_param();
+        self.placed(cx, settings.point);
         // Runs a command of the engine on the target, about the chosen center.
         let turn = |command: &'static str, more: Value| {
             if let Some(target) = &target {
@@ -74,7 +90,7 @@ impl Part for Transform {
             row(ui, "Center", NINE, |ui| {
                 nine_points(ui, cx, &origin);
                 ui.add_space(gap::XS);
-                center_menu(ui, cx, &origin, settings.point.is_some());
+                self.center_menu(ui, cx, &origin, settings.point);
             });
 
             row(ui, "Right", size::CONTROL, |ui| {
@@ -175,6 +191,69 @@ impl Part for Transform {
     }
 }
 
+impl Transform {
+    /// Once the center is clicked, the tool one had before comes back; picking another tool gives the click up.
+    fn placed(&mut self, cx: &Cx<'_>, point: Option<[f64; 2]>) {
+        let Some(placing) = &mut self.placing else { return };
+        if cx.tool() == PLACES {
+            placing.held = true;
+            if point != placing.old {
+                let before = placing.before;
+                self.placing = None;
+                cx.desk(move |_, stand| stand.tool = before);
+            }
+        } else if placing.held {
+            self.placing = None;
+        }
+    }
+
+    fn center_menu(&mut self, ui: &mut Ui, cx: &Cx<'_>, origin: &Value, point: Option<[f64; 2]>) {
+        let clickable = cx.tab().is_some_and(|tab| tab.open_letter().is_some());
+        // Without a letter to click in, only a point clicked before can be the center.
+        let centers = if point.is_some() || clickable { &CENTERS[..] } else { CENTERS.split_last().map_or(&CENTERS[..], |(_, rest)| rest) };
+        let mode = origin["mode"].as_str().unwrap_or("box");
+        let metric = origin["metric"].as_str().unwrap_or("");
+        let now = centers.iter().position(|(m, h, _)| *m == mode && (mode != "metrics" || *h == metric)).unwrap_or(0);
+        let mut names: Vec<String> = centers.iter().map(|(_, _, name)| (*name).to_owned()).collect();
+        if clickable && mode == CLICKED {
+            names.push("Click Another Point".to_owned());
+        }
+        let width = (ui.available_width() - gap::S).clamp(FIELD, 140.0);
+        let Some(picked) = pick(ui, "Center", now, &names, width) else { return };
+        match centers.get(picked) {
+            Some((mode, metric, _)) if *mode != CLICKED || point.is_some() => {
+                let mut params = json!({"mode": mode});
+                if *mode == "metrics" {
+                    params = with(params, json!({"metric": metric}));
+                }
+                cx.run("transform.setOrigin", params);
+            }
+            _ => self.place(cx, point),
+        }
+    }
+
+    /// The next click in the letter is the center: a click with the Rotate tool, which is in hand until then.
+    fn place(&mut self, cx: &Cx<'_>, old: Option<[f64; 2]>) {
+        cx.say("Click the center in the letter");
+        let now = cx.tool();
+        // These two set the center with a click already.
+        if matches!(now, Tool::Rotate | Tool::Scale) {
+            return;
+        }
+        let before = if now == Tool::Text { Tool::Select } else { now };
+        self.placing = Some(Placing { before, old, held: false });
+        cx.desk(move |desk, stand| {
+            stand.tool = PLACES;
+            if now == Tool::Text
+                && let Front::Tab(id) = stand.front
+                && let Some(tab) = desk.tab_mut(id)
+            {
+                tab.leave_text();
+            }
+        });
+    }
+}
+
 /// A row `height` high with its name at the left.
 fn row(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::left_to_right(Align::Center), |ui| {
@@ -214,23 +293,6 @@ fn nine_points(ui: &mut Ui, cx: &Cx<'_>, origin: &Value) {
     }
 }
 
-fn center_menu(ui: &mut Ui, cx: &Cx<'_>, origin: &Value, placed: bool) {
-    // The clicked point is offered once there is one.
-    let centers = if placed { &CENTERS[..] } else { CENTERS.split_last().map_or(&CENTERS[..], |(_, rest)| rest) };
-    let mode = origin["mode"].as_str().unwrap_or("box");
-    let metric = origin["metric"].as_str().unwrap_or("");
-    let now = centers.iter().position(|(m, h, _)| *m == mode && (mode != "metrics" || *h == metric)).unwrap_or(0);
-    let names: Vec<String> = centers.iter().map(|(_, _, name)| (*name).to_owned()).collect();
-    let width = (ui.available_width() - gap::S).clamp(FIELD, 140.0);
-    if let Some((mode, metric, _)) = pick(ui, "Center", now, &names, width).and_then(|at| centers.get(at)) {
-        let mut params = json!({"mode": mode});
-        if *mode == "metrics" {
-            params = with(params, json!({"metric": metric}));
-        }
-        cx.run("transform.setOrigin", params);
-    }
-}
-
 /// Moves the selection, the whole letter or every selected glyph.
 fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, dx: f64, dy: f64) {
     match target {
@@ -238,7 +300,12 @@ fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, dx: f64, dy: f64) {
             let Some(target) = target else { return };
             let mut params = with(target.params(cx), json!({"dx": dx, "dy": dy}));
             if !chosen {
-                params = with(params, everything(layer));
+                let all = match &layer.info.background {
+                    Some(back) if cx.in_background() => everything(&back.shapes, &back.anchors),
+                    None if cx.in_background() => return,
+                    _ => everything(&layer.shapes, &layer.anchors),
+                };
+                params = with(params, all);
             }
             cx.run("selection.move", params);
         }
@@ -248,7 +315,7 @@ fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, dx: f64, dy: f64) {
                 let done = session.one_step("Move", |session| {
                     glyphs.iter().try_for_each(|glyph| {
                         let layer = session.font()?.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == master));
-                        let Some(all) = layer.map(everything) else { return Ok(()) };
+                        let Some(all) = layer.map(|layer| everything(&layer.shapes, &layer.anchors)) else { return Ok(()) };
                         if all == json!({"shapes": [], "anchors": []}) {
                             return Ok(());
                         }
@@ -264,8 +331,8 @@ fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, dx: f64, dy: f64) {
 }
 
 /// Every shape and anchor of a drawing, as `selection.move` names them.
-fn everything(layer: &glyphcraft_kit::engine::model::Layer) -> Value {
-    let shapes: Vec<usize> = (0..layer.shapes.len()).collect();
-    let anchors: Vec<&str> = layer.anchors.iter().map(|anchor| anchor.name.as_str()).collect();
+fn everything(shapes: &[Shape], anchors: &[Anchor]) -> Value {
+    let shapes: Vec<usize> = (0..shapes.len()).collect();
+    let anchors: Vec<&str> = anchors.iter().map(|anchor| anchor.name.as_str()).collect();
     json!({"shapes": shapes, "anchors": anchors})
 }

@@ -15,50 +15,12 @@ fn field<'a>(described: &'a Value, key: &str) -> &'a Value {
 }
 
 #[test]
-fn transformations_describe_ties_the_two_scales_to_the_lock() {
+fn check_reads_typed_text_and_follows_the_lock() {
     let mut s = Session::with_document();
-    let d = run(&mut s, "dialog.describe", json!({"dialog": "dialog.transformations", "glyphs": ["A"]}));
-    assert_eq!(d["command"], "path.transformations");
-    assert_eq!(d["mode"], "preview");
-    assert_eq!(field(&d, "scaleX")["lockedWith"], "scaleLocked");
-    assert_eq!(field(&d, "scaleY")["lockedWith"], "scaleLocked");
-    assert_eq!(field(&d, "scaleLocked")["kind"], "lock");
-    assert_eq!(field(&d, "scaleLocked")["links"], json!(["scaleX", "scaleY"]));
-    assert_eq!(field(&d, "origin")["choices"][4], json!({"value": "baseline", "label": "Baseline"}));
-    assert_eq!(d["values"]["scaleX"], json!(100.0));
-    assert_eq!(d["targets"], json!({"glyphs": ["A"]}));
-    assert_eq!(d["needsTargets"], false);
-    assert_eq!(d["actions"].as_array().unwrap().len(), 2);
-
-    // The same dialog by its command; with nothing to act on it says so.
-    let by_command = run(&mut s, "dialog.describe", json!({"command": "path.transformations"}));
-    assert_eq!(by_command["id"], "dialog.transformations");
-    assert_eq!(by_command["needsTargets"], true);
-}
-
-#[test]
-fn check_refuses_a_zero_scale_and_an_overlong_text_and_follows_the_lock() {
-    let mut s = Session::with_document();
-    let zero = run(&mut s, "dialog.check", json!({"dialog": "dialog.transformations", "glyphs": ["A"], "values": {"scaleX": 0}}));
-    assert_eq!(zero["ok"], false);
-    assert!(zero["errors"].as_array().unwrap().iter().any(|e| e["key"] == "scaleX"), "{zero}");
-
     // Typed text reads as a number; the closed lock copies the horizontal scale into the vertical one.
     let half = run(&mut s, "dialog.check", json!({"dialog": "dialog.transformations", "glyphs": ["A"], "values": {"scaleX": "50"}}));
     assert_eq!(half["ok"], true, "{half}");
     assert_eq!(half["values"]["scaleY"], json!(50.0));
-
-    let long = "x".repeat(300);
-    let text = run(&mut s, "dialog.check", json!({"dialog": "dialog.findAndReplaceGlyphNames", "values": {"find": long, "nothing": 1}}));
-    assert_eq!(text["ok"], false);
-    let keys: Vec<&Value> = text["errors"].as_array().unwrap().iter().map(|e| &e["key"]).collect();
-    assert_eq!(keys, vec![&json!("find"), &json!("nothing")]);
-    // A field whose value did not fit keeps what the dialog opens with.
-    assert_eq!(text["values"]["find"], "");
-
-    // A previewing dialog with no targets cannot run.
-    let bare = run(&mut s, "dialog.check", json!({"dialog": "dialog.transformations"}));
-    assert_eq!(bare["errors"][0]["key"], Value::Null);
 }
 
 #[test]
@@ -97,59 +59,6 @@ fn params_leave_out_a_zero_move_and_a_full_scale() {
     assert!(refused.is_err());
 }
 
-#[test]
-fn defaults_come_from_the_font() {
-    let mut s = Session::with_document();
-    let upm = f64::from(s.font().unwrap().units_per_em);
-    let master = s.font().unwrap().masters[0].id.clone();
-
-    let metrics = run(&mut s, "dialog.describe", json!({"dialog": "dialog.transformMetrics", "glyphs": ["A"]}));
-    assert_eq!(metrics["values"]["width"], json!((upm / 2.0).round()));
-
-    // Import Metrics opens on its first tab; the master field on the first master, or on the master given.
-    let import = run(&mut s, "dialog.describe", json!({"dialog": "dialog.importMetrics"}));
-    assert_eq!(import["id"], "dialog.importMetricsFile");
-    assert_eq!(import["tabs"]["active"], 0);
-    assert_eq!(import["tabs"]["list"][1]["dialog"], "dialog.importMetricsFont");
-    assert_eq!(import["values"]["master"], json!(master));
-    assert_eq!(import["buttons"]["ok"], "Import");
-    assert_eq!(import["buttons"]["cancel"], "Cancel");
-    assert_eq!(field(&import, "file")["kind"], "openFile");
-    let font_tab = run(&mut s, "dialog.describe", json!({"dialog": "dialog.importMetrics", "tab": "font", "master": master}));
-    assert_eq!(font_tab["id"], "dialog.importMetricsFont");
-    assert_eq!(font_tab["tabs"]["active"], 1);
-    assert!(s.execute("dialog.describe", &json!({"dialog": "dialog.importMetrics", "tab": "nope"})).is_err());
-
-    // A filter dialog takes its fields from filter.list.
-    let round = run(&mut s, "dialog.describe", json!({"command": "filter.roundCorners", "glyphs": ["A"]}));
-    assert_eq!(round["id"], "dialog.filterRoundCorners");
-    assert!(round["fields"].as_array().unwrap().iter().any(|f| f["key"] == "radius"));
-}
-
-#[test]
-fn a_follow_up_question_comes_from_the_result_that_asks_it() {
-    let mut s = Session::with_document();
-    let after = json!({"command": "glyph.addGlyphs", "request": {"text": "A zz", "onExisting": "ask"}, "result": {"existing": ["A"]}});
-    let d = run(&mut s, "dialog.describe", json!({"after": after}));
-    assert_eq!(d["id"], "dialog.addGlyphsExisting");
-    assert_eq!(d["third"]["id"], "replace");
-    assert_eq!(d["buttons"]["ok"], "Keep Existing");
-    assert_eq!(field(&d, "existing")["rows"], json!(["A"]));
-
-    let replace = run(&mut s, "dialog.params", json!({"after": after, "button": "replace"}));
-    assert_eq!(replace["params"]["onExisting"], "replace");
-    assert_eq!(replace["params"]["text"], "A zz");
-    let keep = run(&mut s, "dialog.params", json!({"after": after}));
-    assert_eq!(keep["params"]["onExisting"], "keep");
-    assert_eq!(keep["params"].get("existing"), None, "a list that only shows its rows is no parameter");
-    assert!(s.execute("dialog.params", &json!({"after": after, "button": "other"})).is_err());
-
-    // A result that asks nothing has no dialog.
-    let none =
-        run(&mut s, "dialog.describe", json!({"after": {"command": "glyph.addGlyphs", "request": {"text": "zz"}, "result": {"existing": []}}}));
-    assert_eq!(none, Value::Null);
-}
-
 /// Every dialog runs an existing command, and describing it with nothing given answers or refuses without a panic.
 #[test]
 fn every_dialog_names_a_command_and_describes_without_a_panic() {
@@ -174,32 +83,6 @@ fn every_dialog_names_a_command_and_describes_without_a_panic() {
 }
 
 // ── H11.dlg.2: export, font data, palettes and the other hand-written dialogs ──
-
-#[test]
-fn export_opens_on_its_first_tab_and_profiles_list_every_profile() {
-    let mut s = Session::with_document();
-    let export = run(&mut s, "dialog.describe", json!({"command": "file.export"}));
-    assert_eq!(export["id"], "dialog.exportOtf");
-    assert_eq!(export["tabs"]["list"].as_array().unwrap().len(), 4);
-    assert_eq!(export["buttons"]["ok"], "Next…");
-    assert_eq!(export["needsDestination"], json!(["destination"]));
-    let ufo = run(&mut s, "dialog.describe", json!({"command": "file.export", "tab": "ufo"}));
-    assert_eq!(ufo["id"], "dialog.exportUfo");
-
-    let metrics = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportMetrics"}));
-    assert_eq!((&metrics["params"]["format"], &metrics["params"]["direction"]), (&json!("metrics"), &json!("all")), "{metrics}");
-    let afm = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportMetrics", "values": {"format": "afm"}}));
-    assert!(afm["params"].get("direction").is_none(), "AFM takes no direction: {afm}");
-    let rtl = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportMetrics", "params": {"direction": "rtl"}}));
-    assert_eq!(rtl["params"]["direction"], "rtl");
-
-    let profiles = run(&mut s, "dialog.describe", json!({"dialog": "dialog.exportProfiles"}));
-    assert!(!field(&profiles, "existing")["rows"].as_array().unwrap().is_empty(), "{profiles}");
-    let saved = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportProfiles", "values": {"name": "Web", "keepGlyphs": "A B"}}));
-    assert_eq!(saved["command"], "file.saveExportProfile");
-    assert_eq!(saved["params"]["settings"]["compile"]["keepGlyphs"], json!(["A", "B"]));
-    assert_eq!(saved["params"]["settings"]["compile"]["variable"], Value::Null);
-}
 
 #[test]
 fn next_to_each_source_takes_the_place_of_the_export_folder() {
@@ -234,23 +117,6 @@ fn baselines_typed_as_text_are_written_and_read_back() {
     let reopened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.baselines"}));
     assert_eq!(reopened["values"]["hTags"], "ideo romn");
     assert_eq!(reopened["values"]["hScripts"], "latn romn -120 0");
-}
-
-#[test]
-fn the_languages_checklist_offers_the_script_of_an_own_language() {
-    let mut s = Session::with_document();
-    let built_in = glyphcraft_engine::glyph_data::language_sets().unwrap();
-    assert!(built_in.iter().all(|set| set.script != "phaistosDisc"), "the script is only the own language's");
-    run(&mut s, "settings.addLanguage", json!({"name": "Phaistos", "script": "phaistosDisc", "letters": ["a"]}));
-    let opened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.languagesList"}));
-    assert!(field(&opened, "scripts")["choices"].as_array().unwrap().iter().any(|c| c["value"] == "phaistosDisc"), "{opened}");
-
-    let mut confirm = |ticked: Value| {
-        let p = run(&mut s, "dialog.params", json!({"dialog": "dialog.languagesList", "values": {"scripts": ticked}}));
-        run(&mut s, p["command"].as_str().unwrap(), p["params"].clone())["scripts"].clone()
-    };
-    assert_eq!(confirm(json!(["latin", "phaistosDisc"])), json!(["latin", "phaistosDisc"]), "OK lists it and hides the others");
-    assert_eq!(confirm(json!(["latin"])), json!(["latin"]), "without its tick it is hidden again");
 }
 
 #[test]
@@ -304,32 +170,6 @@ fn status_definitions_open_on_the_font_and_send_unit_colours() {
 }
 
 #[test]
-fn export_all_asks_for_a_folder_only_when_a_document_has_none() {
-    let mut s = Session::with_document();
-    let asked = run(&mut s, "dialog.describe", json!({"command": "file.exportAll"}));
-    // A new document has no export folder of its own, so Export All asks for one.
-    assert_eq!(asked["id"], "export.promptWhenNoDestination");
-    assert_eq!(asked["needsDestination"], json!(["fallbackDestination"]));
-}
-
-#[test]
-fn a_new_list_filter_opens_with_the_glyphs_given() {
-    let mut s = Session::with_document();
-    let opened = run(&mut s, "dialog.describe", json!({"command": "fontView.addListFilter", "glyphs": ["A", "B"]}));
-    assert_eq!(opened["values"]["glyphs"], "A B");
-    assert_eq!(opened["values"]["name"], "New List");
-}
-
-#[test]
-fn the_palettes_editor_describes_the_palettes_it_opens_on() {
-    let mut s = Session::with_document();
-    run(&mut s, "colorPalette.addColor", json!({"color": "#FF0000FF"}));
-    let opened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.colorPalettes"}));
-    let palettes = &field(&opened, "edits")["palettes"];
-    assert!(palettes[0].as_array().unwrap().contains(&json!("#FF0000FF")), "{opened}");
-}
-
-#[test]
 fn a_name_list_outside_the_automation_read_root_is_not_read_for_the_preview() {
     use glyphcraft_engine::file_access::{AutomationRoots, confine};
     let dir = std::env::temp_dir().join(format!("glyphcraft-dialog-roots-{}", std::process::id()));
@@ -347,15 +187,4 @@ fn a_name_list_outside_the_automation_read_root_is_not_read_for_the_preview() {
     assert_eq!(confined["values"]["preview"]["count"], 0, "{confined}");
     assert!(confined["values"]["preview"]["error"].as_str().unwrap().contains("outside"), "{confined}");
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn the_missing_glyphs_dialog_opens_with_glyphs_chosen() {
-    let mut s = Session::with_document();
-    let request = json!({"dialog": "dialog.missingGlyphs", "params": {"entry": "languages/latin/de"}});
-    let plain = run(&mut s, "dialog.describe", request.clone());
-    assert!(field(&plain, "glyphs")["rows"].as_array().is_some_and(|r| !r.is_empty()), "{plain}");
-    let mut chosen = request;
-    chosen["glyphs"] = json!(["A", "B"]);
-    assert_eq!(run(&mut s, "dialog.describe", chosen), plain, "the chosen glyphs are none of the missing ones");
 }

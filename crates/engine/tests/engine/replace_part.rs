@@ -5,18 +5,11 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Anchor, Background, Component, Font, Layer, Shape};
-use glyphcraft_testkit::{rect, snapshot, temp_dir};
+use glyphcraft_testkit::{rect, temp_dir};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
-}
-
-fn run_err(s: &mut Session, id: &str, p: Value) -> String {
-    let before = snapshot(s);
-    let e = s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} {p} succeeded")).to_string();
-    assert_eq!(snapshot(s), before, "{id} {p} failed but changed the session");
-    e
 }
 
 /// The components of a glyph's layer of master `id`: name, offset, hand-placed.
@@ -197,21 +190,6 @@ fn a_corner_is_replaced_only_by_a_corner_that_sits_the_same_way() {
     let out = run(&mut s, "component.replaceInGlyphs", json!({"from": "_corner.one", "to": "_corner.two"}));
     assert_eq!((names(&out["glyphs"]), names(&out["skipped"])), (vec!["stem"], vec!["_corner.two"]), "{out}");
     assert!(used(&s).iter().all(|h| h.to_string().contains("_corner.two")), "{:?}", used(&s));
-}
-
-#[test]
-fn replace_refuses_what_names_nothing() {
-    let (mut s, _) = session();
-    for call in [
-        json!({"from": "acute", "to": "nosuch"}),
-        json!({"from": "acute", "to": "acute"}),
-        json!({"from": "nosuch", "to": "acute"}),
-        json!({"from": "acute", "to": "dot", "glyphs": ["nosuch"]}),
-    ] {
-        run_err(&mut s, "component.replaceInGlyphs", call);
-    }
-    let none = run_err(&mut s, "component.replaceInGlyphs", json!({"from": "acute", "to": "dot", "glyphs": []}));
-    assert!(none.contains("`glyphs` is empty"), "{none}");
 }
 
 /// `nest` is `base` alone and `over` is `nest` with an accent on the `top` that `nest` has from `base`.

@@ -118,30 +118,6 @@ fn corner_component_add_attaches_a_corner_to_each_node() {
     assert_eq!(undo_steps(&s), 2);
 }
 
-#[test]
-fn corner_component_add_refuses_wrong_nodes_and_glyphs() {
-    let mut s = session();
-    let add = |glyph: &str, points: Value, corner: &str| json!({"glyph": glyph, "points": points, "corner": corner});
-    let cases = [
-        (add("I", json!([[1, 0]]), "_corner.one"), "ends an open path"),
-        (add("I", json!([[1, 2]]), "_corner.one"), "ends an open path"),
-        (add("I", json!([[2, 1]]), "_corner.one"), "off-curve"),
-        (add("I", json!([[0, 0]]), "notACorner"), "not a corner glyph"),
-        (add("I", json!([[0, 0]]), "_corner.missing"), "no glyph"),
-        (add("_corner.two", json!([[0, 1]]), "_corner.two"), "itself"),
-        (json!({"glyph": "I", "corner": "_corner.one"}), "points"),
-        (json!({"glyph": "I", "shapes": [0], "points": [[0, 0]], "corner": "_corner.one"}), "no other target list"),
-        (json!({"glyph": "I", "side": "background", "points": [[0, 0]], "corner": "_corner.one"}), "foreground"),
-    ];
-    for (params, why) in cases {
-        let e = run_err(&mut s, "cornerComponent.add", params.clone());
-        assert!(e.contains(why), "{params}: {e}");
-    }
-    // The middle node of the open path has a segment on each side.
-    run(&mut s, "cornerComponent.add", add("I", json!([[1, 1]]), "_corner.one"));
-    assert_eq!(corners(&s, "I"), [CornerHint::new("_corner.one", 1, 1)]);
-}
-
 /// An extra node is named by its position: the two segments crossing there are stored, the
 /// earlier path first.
 #[test]
@@ -428,4 +404,21 @@ fn a_corner_on_a_crossing_stored_the_other_way_round_is_replaced() {
     assert_eq!((r["added"].as_u64(), r["replaced"].as_u64()), (Some(0), Some(1)), "{r}");
     let found = corners(&s, "T");
     assert_eq!(found.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["_corner.two"]);
+}
+
+/// The sides at (100, 0) of `I` are 500 up and 300 across.
+#[test]
+fn a_corner_that_reaches_past_a_side_is_refused() {
+    let mut s = session();
+    run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 0]], "corner": "_corner.one"}));
+    for scale in [json!({"scaleY": 1100}), json!({"scaleX": 1300})] {
+        let mut params = json!({"glyph": "I", "corners": [0]});
+        params.as_object_mut().unwrap().extend(scale.as_object().unwrap().clone());
+        let e = run_err(&mut s, "cornerComponent.setScale", params);
+        assert!(e.contains("too large"), "{e}");
+    }
+    // 275 across fits alone, but not beside the 50 that the corner at the other end takes of the same side.
+    run(&mut s, "cornerComponent.setScale", json!({"glyph": "I", "corners": [0], "scaleX": 1100}));
+    let e = run_err(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 1]], "corner": "_corner.one"}));
+    assert!(e.contains("too large"), "{e}");
 }

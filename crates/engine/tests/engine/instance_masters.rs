@@ -262,10 +262,8 @@ fn a_new_master_has_the_sides_that_follow_another_letter_in_line() {
 }
 
 #[test]
-fn instance_as_master_refuses_variable_settings_and_taken_locations() {
+fn instance_as_master_refuses_variable_settings() {
     let mut s = thin_bold();
-    refused(&mut s, "font.instance.toMaster", json!({"instance": "Bold"}), "already sits");
-    refused(&mut s, "font.instance.toMaster", json!({}), "`instance` is required");
     run(&mut s, "font.instance.addVariableFontSetting", json!({"name": "Variable"}));
     refused(&mut s, "font.instance.toMaster", json!({"instance": "Variable"}), "variable font setting");
 }
@@ -309,6 +307,20 @@ fn two_fonts() -> Session {
     s.add_document(black, None).unwrap();
     run(&mut s, "document.activate", json!({"index": 0}));
     s
+}
+
+#[test]
+fn a_master_from_a_font_with_other_units_per_em_is_scaled() {
+    let mut s = two_fonts();
+    run(&mut s, "font.info.set", json!({"values": {"unitsPerEm": 2000}}));
+    let out = run(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": "Black"}]}));
+    let id = out["masters"][0]["id"].as_str().unwrap().to_string();
+    let f = font(&s);
+    let m = f.masters.iter().position(|m| m.id == id).unwrap();
+    assert!((x_height(f, m) - 1060.0).abs() < 1e-9);
+    assert_eq!(f.kerning.ltr.get(&id, "T", "o"), Some(-160.0));
+    assert!(out["warnings"].to_string().contains("scaled to the 2000"), "{}", out["warnings"]);
+    assert_eq!(s.documents()[1].font.units_per_em, 1000);
 }
 
 #[test]

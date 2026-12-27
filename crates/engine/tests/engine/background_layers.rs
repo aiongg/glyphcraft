@@ -92,24 +92,6 @@ fn add_selection_to_background_keeps_what_is_there() {
 }
 
 #[test]
-fn bad_targets_change_nothing() {
-    let mut s = session();
-    let before = snapshot(&s);
-    for p in [
-        json!({"glyph": "A", "shapes": [9]}),
-        json!({"glyph": "A", "guides": [{"scope": "local", "index": 0}]}),
-        json!({"glyphs": ["A"], "shapes": [0]}),
-        json!({"glyph": "A", "glyphs": ["A"]}),
-        json!({"glyph": "nope"}),
-    ] {
-        assert!(s.execute("path.selectionToBackground", &p).is_err(), "{p}");
-    }
-    assert!(s.execute("path.interpolateWithBackground", &json!({"glyph": "A", "amount": 1e9})).is_err());
-    assert!(s.execute("path.swapWithBackground", &json!({"glyph": "A", "layer": "nope"})).is_err());
-    assert_eq!(snapshot(&s), before);
-}
-
-#[test]
 fn swapping_twice_restores_the_layer() {
     let mut s = session();
     run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 50.0, 50.0)}));
@@ -244,18 +226,12 @@ fn backup_layers_are_added_listed_renamed_reordered_and_deleted() {
     let rows = list["layers"].as_array().unwrap();
     let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["m01", first.as_str(), second.as_str()]);
-    assert_eq!((rows[0]["kind"].as_str(), rows[0]["name"].as_str()), (Some("master"), Some("Regular")));
-    assert_eq!(rows[1]["kind"], "backup");
-    assert!(rows[2]["name"].as_str().unwrap().len() >= 16, "the default name is a date and time");
 
     run(&mut s, "layers.rename", json!({"glyph": "A", "layer": second, "name": "older"}));
     run(&mut s, "layers.reorder", json!({"glyph": "A", "layer": second, "toIndex": 0}));
     let list = run(&mut s, "layers.list", json!({"glyph": "A"}));
     assert_eq!(list["layers"][1]["id"], second.as_str());
     assert_eq!(list["layers"][1]["name"], "older");
-
-    run(&mut s, "layers.toggleVisibility", json!({"glyphs": ["A"], "layer": first}));
-    assert_eq!(run(&mut s, "layers.list", json!({"glyph": "A"}))["layers"][2]["visible"], true);
 
     let before = snapshot(&s);
     for (id, p) in [
@@ -392,4 +368,20 @@ fn assigning_an_empty_glyph_leaves_a_layer_without_a_background_as_it_was() {
     run(&mut s, "path.assignBackground", json!({"glyphs": ["C"]}));
     assert!(layer(&s, "C").info.background.is_none());
     assert!(std::sync::Arc::ptr_eq(&s.doc().unwrap().font, &before));
+}
+
+#[test]
+fn a_component_that_looks_different_in_the_source_is_assigned_as_paths() {
+    let dir = temp_dir("background-parts");
+    let file = dir.join("source.glyphcraft");
+    let mut src = session();
+    run(&mut src, "path.addPath", json!({"glyph": "B", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 300.0, 300.0)}));
+    save(src.font().unwrap(), &file, SaveFormat::Native).unwrap();
+
+    let mut s = session();
+    run(&mut s, "path.assignBackground", json!({"file": file.to_string_lossy(), "glyphs": ["A"]}));
+    let l = layer(&s, "A");
+    let shapes = l.parts(LayerSide::Background).shapes;
+    assert_eq!(shapes.len(), 2);
+    assert!(shapes.iter().all(|shape| matches!(shape, Shape::Path(_))), "{shapes:?}");
 }

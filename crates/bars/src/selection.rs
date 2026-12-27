@@ -8,11 +8,11 @@ use glyphcraft_kit::controls::{choice, icon_button, pick};
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide, Shape};
 use glyphcraft_kit::engine::view_state::TransformSettings;
-use glyphcraft_kit::{Cx, NoteKind, Part, Tool, Ui, Value, json, plain};
+use glyphcraft_kit::{Cx, NoteKind, Part, Tool, Ui, Value, json, plain, size};
 use glyphcraft_tools::{Selection as Chosen, annotate, side_view};
 use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::nine::{NINE, nine_points};
-use glyphcraft_widgets::{Answer, Asked};
+use glyphcraft_widgets::{Answer, Asked, NameButton};
 
 use crate::grid::{self, Column, Fit, Group, line};
 use crate::hint::Hint;
@@ -89,6 +89,8 @@ pub struct Selection {
     asked: Asked,
     component: Asked,
     hint: Hint,
+    /// The search for another glyph of a component.
+    finder: RefCell<NameButton>,
     /// Width and height keep their proportions.
     lock: bool,
     more: bool,
@@ -198,6 +200,7 @@ impl Part for Selection {
             component: component.as_ref().and_then(|answer: &Answer| answer.get("component")).unwrap_or(&Value::Null),
             of: asked.to_string(),
             origin: settings.origin_param(),
+            finder: &self.finder,
             point,
             kind,
             layer,
@@ -235,6 +238,7 @@ struct Shown<'a> {
     of: String,
     /// What turning is about, and the point of the box if it is one.
     origin: Value,
+    finder: &'a RefCell<NameButton>,
     point: Option<String>,
     kind: Kind,
     layer: Option<&'a Layer>,
@@ -419,9 +423,15 @@ impl Shown<'_> {
             Kind::Anchor(anchor) => ("anchor", "Anchor", Some(anchor.as_str()), true),
             Kind::Shapes | Kind::Guide(_) => return,
         };
-        let width = ui.available_width();
-        let line = Line::new(name, now).icon(icon).enabled(self.open && enabled).of(&self.of).tip(name);
-        let Some(new) = line.show(ui, width).map(|new| new.trim().to_owned()).filter(|new| !new.is_empty() && now != Some(new.as_str())) else {
+        let enabled = self.open && enabled;
+        let search = matches!(self.kind, Kind::Components(_));
+        let width = ui.available_width() - if search { size::CONTROL + NEAR } else { 0.0 };
+        let line = Line::new(name, now).icon(icon).enabled(enabled).of(&self.of).tip(name);
+        let mut new = line.show(ui, width).map(|new| new.trim().to_owned());
+        if search && let Some(found) = self.finder.borrow_mut().show(ui, self.cx, enabled) {
+            new = Some(found);
+        }
+        let Some(new) = new.filter(|new| !new.is_empty() && now != Some(new.as_str())) else {
             return;
         };
         match &self.kind {

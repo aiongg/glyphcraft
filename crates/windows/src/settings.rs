@@ -4,12 +4,16 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use craft::behavior::GesturePhase;
+use craft::color_ui::ui::{ColorPopover, PickedColor};
+use craft::theme::Srgba;
 use craft::ui::contract::{Bind, ShowContainer as _};
 use craft::ui::dialog::Dialog;
 use craft::ui::sections::{DialogRole, FooterButton};
-use egui::{Align, Align2, Event, FontId, Key, Layout, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{button, check, icon_button, list_row, search, segments, words, words_in};
+use egui::{Align, Align2, Event, FontId, Key, Layout, ScrollArea, Sense, Ui, pos2, vec2};
+use glyphcraft_kit::controls::{button, button_if, check, icon_button, list_row, search, segments, words, words_in};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, gap, json, plain, size};
+use glyphcraft_widgets::color_pick::{hex, paint_swatch, parse};
 use glyphcraft_widgets::{Asked, asked, form};
 
 const SECTIONS: [&str; 2] = ["Appearance", "Shortcuts"];
@@ -19,6 +23,13 @@ const MODE: &str = "appearance.mode";
 const MODES: [(&str, &str); 3] = [("As the Computer", "system"), ("Light", "light"), ("Dark", "dark")];
 const LETTER_LIGHT: &str = "appearance.alwaysLightModeEditView";
 const GLYPHS_LIGHT: &str = "appearance.alwaysLightModeFontView";
+const TEXT_SIZE: (&str, [(&str, &str); 3]) = ("appearance.textSize", [("Normal", "normal"), ("Large", "large"), ("Larger", "larger")]);
+const HANDLE_SIZE: (&str, [(&str, &str); 3]) = ("appearance.handleSize", [("Small", "small"), ("Regular", "regular"), ("Large", "large")]);
+const CONTRAST: &str = "appearance.highContrast";
+const MOTION: &str = "appearance.lessMotion";
+const COLOR: &str = "appearance.color.";
+/// The width of a column of swatches.
+const SWATCHES: f32 = 64.0;
 
 const SHOWN: [&str; 3] = ["All", "Changed", "Clashes"];
 
@@ -44,6 +55,9 @@ pub struct Settings {
     list: Asked,
     find: String,
     shown: usize,
+    /// The color setting whose picker is open, and the color a drag in it is at.
+    picking: Option<String>,
+    dragged: Option<PickedColor>,
     /// The command waiting for its keys.
     recording: Option<String>,
     told: Rc<RefCell<Told>>,
@@ -64,6 +78,7 @@ impl Part for Settings {
                     if response.clicked() {
                         self.section = at;
                         self.recording = None;
+                        self.picking = None;
                         self.told.borrow_mut().words.clear();
                     }
                 }
@@ -81,24 +96,91 @@ impl Part for Settings {
 
 impl Settings {
     fn appearance(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let Some(answer) = self.values.get(ui, cx, "settings.get", &json!({})) else { return };
-        let all = answer.get("settings");
-        let value = |id: &str| all.and_then(|all| all.get(id));
-        let mode = value(MODE).and_then(Value::as_str).unwrap_or("system");
-        let now = MODES.iter().position(|one| one.1 == mode).unwrap_or(0);
-        form::row(ui, "Mode", |ui| {
-            let names: Vec<&str> = MODES.iter().map(|one| one.0).collect();
-            if let Some((_, mode)) = segments(ui, "Mode", now, &names, 360.0).and_then(|at| MODES.get(at)) {
-                set(cx, MODE, json!(mode));
+        let Some(answer) = self.values.get(ui, cx, "settings.schema", &json!({})) else { return };
+        let all: Vec<&Value> = answer.get("settings").and_then(Value::as_array).into_iter().flatten().collect();
+        let value = |id: &str| all.iter().find(|one| text(one, "id") == id).and_then(|one| one.get("value"));
+        ScrollArea::vertical().id_salt("appearance").auto_shrink(false).show(ui, |ui| {
+            choice(ui, cx, "Mode", MODE, &MODES, value(MODE), 360.0);
+            for (label, id) in [("Drawing Area Always Light", LETTER_LIGHT), ("Glyphs Always Light", GLYPHS_LIGHT)] {
+                switch(ui, cx, label, id, value(id));
+            }
+            choice(ui, cx, "Text Size", TEXT_SIZE.0, &TEXT_SIZE.1, value(TEXT_SIZE.0), 270.0);
+            choice(ui, cx, "Handle Size", HANDLE_SIZE.0, &HANDLE_SIZE.1, value(HANDLE_SIZE.0), 270.0);
+            switch(ui, cx, "High Contrast", CONTRAST, value(CONTRAST));
+            switch(ui, cx, "Less Motion", MOTION, value(MOTION));
+            ui.add_space(gap::M);
+            self.colors(ui, cx, &all);
+        });
+    }
+
+    /// Each color of the drawing, for the light and for the dark appearance.
+    fn colors(&mut self, ui: &mut Ui, cx: &Cx<'_>, all: &[&Value]) {
+        let colors: Vec<&Value> = all.iter().copied().filter(|one| text(one, "id").starts_with(COLOR)).collect();
+        let quiet = Look::of(ui).quiet;
+        form::row(ui, "Colors", |ui| {
+            for name in ["Light", "Dark"] {
+                let (rect, _) = ui.allocate_exact_size(vec2(SWATCHES, size::CONTROL), Sense::hover());
+                words_in(ui, rect, name, FontId::proportional(size::WORDS), quiet, Align2::LEFT_CENTER);
             }
         });
-        for (label, id) in [("Drawing Area Always Light", LETTER_LIGHT), ("Glyphs Always Light", GLYPHS_LIGHT)] {
-            form::row(ui, "", |ui| {
-                let on = value(id).and_then(Value::as_bool).unwrap_or(false);
-                if let Some(on) = check(ui, label, on) {
-                    set(cx, id, json!(on));
+        for light in colors.iter().filter(|one| text(one, "id").ends_with(".light")) {
+            let Some(stem) = text(light, "id").strip_suffix(".light") else { continue };
+            let label = text(light, "label");
+            let label = label.rsplit_once(", ").map_or(label, |(label, _)| label);
+            form::row(ui, label, |ui| {
+                for side in [".light", ".dark"] {
+                    let id = format!("{stem}{side}");
+                    if let Some(one) = colors.iter().find(|one| text(one, "id") == id) {
+                        self.swatch(ui, cx, &id, text(one, "label"), text(one, "value"));
+                    }
                 }
             });
+        }
+        let changed: Vec<String> =
+            colors.iter().filter(|one| one.get("isSet").and_then(Value::as_bool) == Some(true)).map(|one| text(one, "id").to_owned()).collect();
+        form::row(ui, "", |ui| {
+            if button_if(ui, "Reset Colors", !changed.is_empty()) {
+                for id in changed {
+                    set(cx, id, Value::Null);
+                }
+            }
+        });
+    }
+
+    fn swatch(&mut self, ui: &mut Ui, cx: &Cx<'_>, id: &str, label: &str, value: &str) {
+        let (cell, _) = ui.allocate_exact_size(vec2(SWATCHES, size::CONTROL), Sense::hover());
+        let rect = egui::Rect::from_min_size(cell.min, vec2(SWATCHES - gap::L, cell.height())).shrink(2.0);
+        let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        let picking = self.picking.as_deref() == Some(id);
+        let dragged = self.dragged.filter(|_| picking);
+        paint_swatch(ui, rect, dragged.map_or_else(|| parse(value), |picked| bytes(&picked)));
+        let look = Look::of(ui);
+        ui.painter().rect_stroke(rect, size::RADIUS, look.rule(), egui::StrokeKind::Inside);
+        if response.clicked() {
+            self.picking = (!picking).then(|| id.to_owned());
+            self.dragged = None;
+        }
+        if self.picking.as_deref() != Some(id) {
+            return;
+        }
+        let [r, g, b, a] = parse(value).map(|part| f32::from(part) / 255.0);
+        let now = dragged.unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
+        let mut open = true;
+        let shown = ColorPopover::new("Change Color", Bind::given(now))
+            .picker(|picker| picker.alpha(true))
+            .anchor(&response, Bind::bound(&mut open))
+            .show(ui);
+        for event in shown.events.iter() {
+            let Some(picked) = event.value().copied() else { continue };
+            self.dragged = Some(picked);
+            // A drag is written once, when it ends.
+            if matches!(event.phase(), None | Some(GesturePhase::Commit)) {
+                set(cx, id.to_owned(), json!(hex(bytes(&picked))));
+            }
+        }
+        if !open {
+            self.picking = None;
         }
     }
 
@@ -118,17 +200,21 @@ impl Settings {
         }
         // The buttons stay at the foot: the list takes what they leave.
         let rows = answer.as_ref().and_then(|answer| answer.get("shortcuts")?.as_array()).map(|all| shown(all, self.shown));
-        let count = rows.as_ref().map_or(0, Vec::len);
-        let (list, row) = form::listing_above(ui, size::CONTROL + gap::S + ui.spacing().item_spacing.y * 2.0, size::CONTROL, count);
-        list.id_salt("shortcuts").show_rows(ui, row, count, |ui, seen| {
-            for one in rows.iter().flatten().take(seen.end).skip(seen.start) {
-                self.row(ui, cx, one);
-            }
-        });
+        let lines = rows.as_deref().map(under_headings).unwrap_or_default();
+        let count = lines.len();
         if rows.is_some() && count == 0 {
             let none = if self.shown == 0 { "No command found." } else { "None." };
             ui.label(egui::RichText::new(none).size(size::WORDS).color(Look::of(ui).quiet));
         }
+        let (list, row) = form::listing_above(ui, size::CONTROL + gap::S + ui.spacing().item_spacing.y * 2.0, size::CONTROL, count);
+        list.id_salt("shortcuts").show_rows(ui, row, count, |ui, seen| {
+            for line in lines.iter().take(seen.end).skip(seen.start) {
+                match *line {
+                    Line::Heading(name) => heading(ui, name),
+                    Line::Command(path, one) => self.row(ui, cx, path, one),
+                }
+            }
+        });
         ui.add_space(gap::S);
         ui.horizontal(|ui| {
             if button(ui, "Reset All") {
@@ -143,7 +229,7 @@ impl Settings {
         });
     }
 
-    fn row(&mut self, ui: &mut Ui, cx: &Cx<'_>, row: &Value) {
+    fn row(&mut self, ui: &mut Ui, cx: &Cx<'_>, path: &str, row: &Value) {
         let look = Look::of(ui);
         let command = text(row, "command");
         let params = row.get("params").cloned().unwrap_or(Value::Null);
@@ -154,10 +240,11 @@ impl Settings {
         let buttons = 2.0 * size::CONTROL + gap::XS;
         let keys =
             egui::Rect::from_min_max(pos2(rect.right() - buttons - gap::S - 130.0, rect.top()), pos2(rect.right() - buttons - gap::S, rect.bottom()));
-        let name = egui::Rect::from_min_max(rect.min, pos2(keys.left() - gap::S, rect.bottom()));
-        let split = name.left() + (name.width() * 0.62).floor();
-        words(ui, name.with_max_x(split - gap::S), text(row, "label"), look.text);
-        words_in(ui, name.with_min_x(split), text(row, "section"), FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
+        let name = egui::Rect::from_min_max(pos2(rect.left() + gap::M, rect.top()), pos2(keys.left() - gap::S, rect.bottom()));
+        match path {
+            "" => words(ui, name, text(row, "label"), look.text),
+            path => words(ui, name, &format!("{path} › {}", text(row, "label")), look.text),
+        }
         let shortcut = text(row, "display");
         let press = if fixed { Sense::hover() } else { Sense::click() };
         let response = ui.interact(keys, ui.scope_id().with(("keys", &key, fixed)), press);
@@ -176,27 +263,32 @@ impl Settings {
             self.recording = (!recording).then_some(key);
             self.told.borrow_mut().words.clear();
         }
-        if fixed {
+        // The buttons show on the row under the pointer alone.
+        if fixed || !ui.rect_contains_pointer(rect) {
             return;
         }
         let place = egui::Rect::from_min_max(pos2(keys.right() + gap::S, rect.top()), rect.max);
-        ui.scope_builder(
-            egui::UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Center)).id_salt(("row", command, params.to_string())),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = gap::XS;
-                let changed = row.get("customized").and_then(Value::as_bool).unwrap_or(false);
-                let mut of = json!({ "command": command });
-                if !params.is_null() {
-                    insert(&mut of, "params", params.clone());
-                }
-                if icon_button(ui, "close", "Remove the shortcut", !shortcut.is_empty()) {
-                    self.run(cx, "settings.removeShortcut", of.clone());
-                }
-                if icon_button(ui, "reset", "Reset to the start value", changed) {
-                    self.run(cx, "settings.resetShortcut", of);
-                }
-            },
-        );
+        // A child that takes no room in the list: the row has its room already, with buttons or without.
+        let mut buttons = ui.new_child(egui::UiBuilder::new().max_rect(place).layout(Layout::left_to_right(Align::Center)).id_salt((
+            "row",
+            command,
+            params.to_string(),
+        )));
+        {
+            let ui = &mut buttons;
+            ui.spacing_mut().item_spacing.x = gap::XS;
+            let changed = row.get("customized").and_then(Value::as_bool).unwrap_or(false);
+            let mut of = json!({ "command": command });
+            if !params.is_null() {
+                insert(&mut of, "params", params.clone());
+            }
+            if !shortcut.is_empty() && icon_button(ui, "close", "Remove the shortcut", true) {
+                self.run(cx, "settings.removeShortcut", of.clone());
+            }
+            if changed && icon_button(ui, "reset", "Reset to the start value", true) {
+                self.run(cx, "settings.resetShortcut", of);
+            }
+        }
     }
 
     /// Takes the next combination for the command that waits for one. Esc keeps the old one.
@@ -271,7 +363,7 @@ impl Settings {
         let mut open = true;
         let shown = Dialog::new("Shortcut in Use".to_owned()).opened(Bind::bound(&mut open)).buttons(buttons).show(ui, |ui, _| {
             ui.set_width(320.0);
-            ui.add(egui::Label::new(format!("{} is the shortcut of {}.", taken.shortcut, taken.others)).wrap());
+            ui.add(egui::Label::new(format!("{} is the shortcut of {}.", spoken(&taken.shortcut), taken.others)).wrap());
         });
         if shown.picked.is_none() && shown.closed.is_none() {
             return;
@@ -283,8 +375,63 @@ impl Settings {
     }
 }
 
-fn set(cx: &Cx<'_>, id: &'static str, value: Value) {
+/// A line of the list of shortcuts.
+enum Line<'a> {
+    Heading(&'a str),
+    /// The submenus on the way to the command, and its row.
+    Command(&'a str, &'a Value),
+}
+
+/// The rows, each run of one menu under its name. A section names the menu, then the submenus: `File › Import`.
+fn under_headings<'a>(rows: &[&'a Value]) -> Vec<Line<'a>> {
+    let mut lines = Vec::new();
+    let mut now = "";
+    for &row in rows {
+        let section = text(row, "section");
+        let (menu, path) = section.split_once(" › ").unwrap_or((section, ""));
+        if menu != now {
+            now = menu;
+            lines.push(Line::Heading(now));
+        }
+        lines.push(Line::Command(path, row));
+    }
+    lines
+}
+
+fn heading(ui: &mut Ui, name: &str) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
+    words_in(ui, rect, name, FontId::proportional(size::WORDS), Look::of(ui).quiet, Align2::LEFT_CENTER);
+}
+
+/// A setting of three choices, each by its word and its value.
+fn choice(ui: &mut Ui, cx: &Cx<'_>, label: &str, id: &'static str, choices: &[(&str, &str)], value: Option<&Value>, width: f32) {
+    let value = value.and_then(Value::as_str).unwrap_or_default();
+    let now = choices.iter().position(|one| one.1 == value).unwrap_or(0);
+    form::row(ui, label, |ui| {
+        let names: Vec<&str> = choices.iter().map(|one| one.0).collect();
+        if let Some((_, value)) = segments(ui, label, now, &names, width).and_then(|at| choices.get(at)) {
+            set(cx, id, json!(value));
+        }
+    });
+}
+
+fn switch(ui: &mut Ui, cx: &Cx<'_>, label: &str, id: &'static str, value: Option<&Value>) {
+    form::row(ui, "", |ui| {
+        if let Some(on) = check(ui, label, value.and_then(Value::as_bool).unwrap_or(false)) {
+            set(cx, id, json!(on));
+        }
+    });
+}
+
+fn bytes(picked: &PickedColor) -> [u8; 4] {
+    let color = picked.color;
+    [color.r, color.g, color.b, color.a].map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+fn set(cx: &Cx<'_>, id: impl Into<String> + 'static, value: Value) {
     cx.work(move |session, _, _| {
+        let id: String = id.into();
         let refused = session.execute("settings.set", &json!({ "id": id, "value": value })).err();
         asked::settings_changed();
         refused.map(|e| plain(&e))
@@ -307,9 +454,9 @@ fn give(cx: &Cx<'_>, told: Rc<RefCell<Told>>, command: String, params: Value, sh
                 let all = reply.get("conflicts").and_then(Value::as_array);
                 let fixed = all.into_iter().flatten().any(|one| one.get("fixed").and_then(Value::as_bool) == Some(true));
                 if let Some(reason) = reply.get("system").and_then(Value::as_str) {
-                    told.words = format!("{shortcut} is taken by the system: {reason}");
+                    told.words = format!("{} is taken by the system: {reason}", spoken(&shortcut));
                 } else if fixed {
-                    told.words = format!("{shortcut} is a fixed key of {}.", names(&reply));
+                    told.words = format!("{} is a fixed key of {}.", spoken(&shortcut), names(&reply));
                 } else {
                     told.taken = Some(Taken { command, params, shortcut, others: names(&reply) });
                 }
@@ -323,13 +470,19 @@ fn give(cx: &Cx<'_>, told: Rc<RefCell<Told>>, command: String, params: Value, sh
 /// The commands a reply names as having the keys.
 fn names(reply: &Value) -> String {
     let all = reply.get("conflicts").and_then(Value::as_array);
-    all.into_iter().flatten().filter_map(|one| one.get("label").and_then(Value::as_str)).collect::<Vec<_>>().join(", ")
+    let labels = all.into_iter().flatten().filter_map(|one| one.get("label").and_then(Value::as_str));
+    labels.map(|label| label.trim_end_matches('…')).collect::<Vec<_>>().join(", ")
+}
+
+/// A combination as this computer's keys are called.
+fn spoken(shortcut: &str) -> String {
+    if cfg!(target_os = "macos") { shortcut.to_owned() } else { shortcut.replace("Cmd+", "Ctrl+") }
 }
 
 /// A combination as the engine reads it: `Cmd` is Ctrl outside the Mac.
 fn chord(key: Key, held: egui::Modifiers) -> String {
     let mut out = String::new();
-    for (on, name) in [(held.command, "Cmd+"), (held.ctrl && !held.command, "Ctrl+"), (held.alt, "Alt+"), (held.shift, "Shift+")] {
+    for (on, name) in [(held.command, "Cmd+"), (held.ctrl && (held.mac_cmd || !held.command), "Ctrl+"), (held.alt, "Alt+"), (held.shift, "Shift+")] {
         if on {
             out.push_str(name);
         }

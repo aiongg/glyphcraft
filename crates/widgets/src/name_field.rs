@@ -1,0 +1,402 @@
+//! The field in which one names a glyph: by a character, a name, plain words or a Unicode number, several names with spaces
+//! between them. Under it stands what fits, each glyph with its picture. The first row is what was typed, where that names
+//! glyphs. The engine reads the words (`glyph.find`).
+
+use std::rc::Rc;
+
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::popover::Popover;
+use craft::ui::text::TextField;
+use egui::{Align, Align2, FontId, Key, Layout, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, vec2};
+use glyphcraft_kit::controls::{fresh, icon_control, list_row, words, words_in};
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::letters::Letters;
+use glyphcraft_kit::{Caret, Cx, Front, Look, Place, Tool, Value, gap, json, plain, size};
+
+use crate::asked::Asked;
+use crate::fields::{self, Cursor};
+use crate::form;
+
+/// The height of a row: two lines of words.
+const ROW: f32 = 38.0;
+/// The room of the list in a popover.
+const POPOVER: egui::Vec2 = vec2(360.0, 300.0);
+/// The most letters the engine reads.
+const MOST: usize = 256;
+/// The most rows under a field that takes more than names.
+const SUGGESTED: usize = 3;
+/// The words shown before anything is typed.
+const EXAMPLES: &str = "é, eacute, e acute, small a, 00E9";
+
+/// A glyph that was chosen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub name: String,
+    pub in_font: bool,
+}
+
+/// One row of the list: a glyph, or all that were typed.
+struct Row {
+    glyphs: Vec<Named>,
+    what: String,
+    /// The character and its code, or when the font uses the glyph.
+    when: String,
+    character: Option<char>,
+}
+
+impl Row {
+    fn of(glyph: &Value) -> Option<Row> {
+        let text = |key: &str| glyph.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let code = text("unicode");
+        let character = u32::from_str_radix(&code, 16).ok().and_then(char::from_u32).filter(|c| !c.is_control() && !c.is_whitespace());
+        let when = match character {
+            // The code first: a letter written from right to left would turn the two around, an accent has nothing to stand on.
+            Some(character) => format!("{code}  {character}"),
+            None if code.is_empty() => first_large(&text("when")),
+            None => code,
+        };
+        Some(Row { glyphs: vec![named(glyph)?], what: text("what"), when, character })
+    }
+
+    /// What was typed: one glyph as any other row, several in one.
+    fn typed(glyphs: &[Value]) -> Option<Row> {
+        match glyphs {
+            [] => None,
+            [one] => Row::of(one),
+            several => Some(Row {
+                glyphs: several.iter().filter_map(named).collect(),
+                what: format!("{} glyphs", several.len()),
+                when: String::new(),
+                character: None,
+            }),
+        }
+    }
+
+    fn name(&self) -> String {
+        self.glyphs.iter().map(|glyph| glyph.name.as_str()).collect::<Vec<_>>().join(", ")
+    }
+
+    fn missing(&self) -> bool {
+        self.glyphs.iter().any(|glyph| !glyph.in_font)
+    }
+
+    /// The picture, what it is, when the font uses it, and the name.
+    fn paint(&self, ui: &Ui, rect: Rect, cx: &Cx<'_>, doc: &DocState, master: &str) {
+        let look = Look::of(ui);
+        let (place, rest) = rect.split_left_right_at_x(rect.left() + rect.height());
+        if let [one] = self.glyphs.as_slice() {
+            picture(ui, place.shrink(2.0), cx.letters, doc, &one.name, master, self.character);
+        }
+        let (said, named) = rest.shrink2(vec2(gap::S, 3.0)).split_left_right_at_fraction(0.62);
+        let (large, small) = (FontId::proportional(size::WORDS), FontId::proportional(size::SMALL));
+        let (first, second) = said.split_top_bottom_at_fraction(0.5);
+        words_in(ui, if self.when.is_empty() { said } else { first }, &self.what, large.clone(), look.text, Align2::LEFT_CENTER);
+        // A computer can have no font for a script; the code stands alone then.
+        let when = match self.character.filter(|character| !ui.fonts_mut(|fonts| fonts.has_glyph(&small, *character))) {
+            Some(_) => self.when.split_whitespace().next().unwrap_or_default(),
+            None => &self.when,
+        };
+        words_in(ui, second, when, small.clone(), look.quiet, Align2::LEFT_CENTER);
+        let (first, second) = named.split_top_bottom_at_fraction(0.5);
+        words_in(ui, if self.missing() { first } else { named }, &self.name(), large, look.quiet, Align2::RIGHT_CENTER);
+        if self.missing() {
+            words_in(ui, second, "Add to Font", small, look.hold, Align2::RIGHT_CENTER);
+        }
+    }
+}
+
+fn named(glyph: &Value) -> Option<Named> {
+    let in_font = glyph.get("inFont").and_then(Value::as_bool).unwrap_or(false);
+    Some(Named { name: glyph.get("name")?.as_str()?.to_owned(), in_font })
+}
+
+fn first_large(words: &str) -> String {
+    let mut rest = words.chars();
+    rest.next().map(|first| first.to_uppercase().chain(rest).collect()).unwrap_or_default()
+}
+
+/// The field and its list, with what is typed and chosen.
+#[derive(Default)]
+pub struct NameField {
+    typed: String,
+    cursor: Cursor,
+    /// Only glyphs of the font are offered.
+    in_font: bool,
+    asked: Asked,
+    /// The answer the rows were made of.
+    of: Option<Rc<Value>>,
+    /// The words the rows are for.
+    words: String,
+    rows: Vec<Row>,
+    /// The first row is what was typed.
+    names: bool,
+    /// The glyphs typed before the word the rows are for.
+    before: Vec<Named>,
+    chosen: usize,
+}
+
+impl NameField {
+    /// A field that offers only what the font has.
+    pub fn in_font() -> NameField {
+        NameField { in_font: true, ..NameField::default() }
+    }
+
+    /// The glyphs that are taken now, in their order; none while the list is still for other words.
+    pub fn named(&self) -> Vec<Named> {
+        if self.words != self.typed.trim() {
+            return Vec::new();
+        }
+        let Some(row) = self.rows.get(self.chosen) else { return Vec::new() };
+        self.before.iter().chain(&row.glyphs).cloned().collect()
+    }
+
+    /// Whether the font lacks one of the glyphs that are taken now.
+    pub fn adds(&self) -> bool {
+        self.named().iter().any(|glyph| !glyph.in_font)
+    }
+
+    /// Draws the field and the list that fills the rest of a dialog; `true` when a row was double-clicked.
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) -> bool {
+        fields::finding(ui, "Name field", &mut self.typed, "Find Glyph", &self.cursor, ui.available_width());
+        self.read(ui, cx);
+        ui.add_space(gap::S);
+        if !self.has_words(ui) {
+            return false;
+        }
+        let moved = self.keys(ui);
+        let (list, height) = form::listing(ui, ROW, self.rows.len());
+        self.list(ui, cx, list, height, moved)
+    }
+
+    /// Reads the words of another field, one that takes more than names, and keeps those rows that are no names in it.
+    pub fn follow(&mut self, ui: &Ui, cx: &Cx<'_>, typed: &str) {
+        if self.typed != typed {
+            typed.clone_into(&mut self.typed);
+        }
+        self.read(ui, cx);
+    }
+
+    /// The glyph several plain words describe best, such as `small a`; `None` when they are names or describe nothing.
+    pub fn described(&self) -> Option<&str> {
+        let plain = !self.names && self.before.is_empty() && self.typed.split_whitespace().nth(1).is_some();
+        let row = self.rows.first().filter(|_| plain && self.words == self.typed.trim())?;
+        row.glyphs.first().map(|glyph| glyph.name.as_str())
+    }
+
+    /// The height of [`NameField::suggest`].
+    pub fn suggestions_height(&self) -> f32 {
+        match self.suggestions().count() {
+            0 => 0.0,
+            count => gap::S + size::CONTROL + count as f32 * ROW,
+        }
+    }
+
+    fn suggestions(&self) -> impl Iterator<Item = &Row> {
+        self.rows.iter().skip(usize::from(self.names || self.described().is_some())).take(SUGGESTED)
+    }
+
+    /// The first glyphs that fit the words read with [`NameField::follow`], besides those they name. Gives the text after
+    /// a click on one: its name in the place of the words that found it.
+    pub fn suggest(&self, ui: &mut Ui, cx: &Cx<'_>) -> Option<String> {
+        let (doc, master) = cx.doc().zip(cx.master())?;
+        self.suggestions().next()?;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.add_space(gap::S);
+        let look = Look::of(ui);
+        let (heading, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        words(ui, heading.shrink2(vec2(gap::S, 0.0)), "Also Found", look.quiet);
+        let mut taken = None;
+        for (at, row) in self.suggestions().enumerate() {
+            let (rect, response) = list_row(ui, ("suggested", at), false, ROW);
+            row.paint(ui, rect, cx, doc, master);
+            if response.clicked() {
+                let before = self.before.iter().map(|glyph| glyph.name.as_str());
+                taken = Some(before.chain([row.name().as_str()]).collect::<Vec<_>>().join(" "));
+            }
+        }
+        taken
+    }
+
+    /// The same in a popover, with a list of a fixed height; `true` also when Return was pressed.
+    fn show_in_popover(&mut self, ui: &mut Ui, cx: &Cx<'_>) -> bool {
+        ui.set_width(POPOVER.x);
+        let field = TextField::search("Name field".to_owned(), Bind::bound(&mut self.typed))
+            .placeholder("Find Glyph".to_owned())
+            .sizing(Sizing::FillWidth)
+            .limit(MOST)
+            .default_stop()
+            .show(ui);
+        self.read(ui, cx);
+        ui.add_space(gap::S);
+        let moved = self.keys(ui);
+        let (area, _) = ui.allocate_exact_size(POPOVER, Sense::hover());
+        let mut inner = ui.new_child(UiBuilder::new().id_salt("list").max_rect(area).layout(Layout::top_down(Align::Min)));
+        let taken = self.has_words(&mut inner) && self.list(&mut inner, cx, ScrollArea::vertical().auto_shrink(false), ROW, moved);
+        (taken || field.submitted) && !self.named().is_empty()
+    }
+
+    /// Whether there are rows; otherwise says why not.
+    fn has_words(&self, ui: &mut Ui) -> bool {
+        let said = if self.typed.trim().is_empty() {
+            EXAMPLES
+        } else if self.rows.is_empty() && self.of.is_some() {
+            "No glyph found"
+        } else {
+            return !self.rows.is_empty();
+        };
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        words(ui, rect.shrink2(vec2(gap::S, 0.0)), said, Look::of(ui).quiet);
+        false
+    }
+
+    /// Asks for what fits the words, and makes the rows when the answer is another.
+    fn read(&mut self, ui: &Ui, cx: &Cx<'_>) {
+        let typed = self.typed.trim();
+        if typed.is_empty() {
+            (self.of, self.chosen) = (None, 0);
+            self.words.clear();
+            self.rows.clear();
+            self.before.clear();
+            self.names = false;
+            return;
+        }
+        // The engine takes bytes, the field letters.
+        let mut end = typed.len().min(MOST);
+        while !typed.is_char_boundary(end) {
+            end = end.saturating_sub(1);
+        }
+        let query = typed.get(..end).unwrap_or_default();
+        let Some(answer) = self.asked.get(ui, cx, "glyph.find", &json!({ "query": query, "inFont": self.in_font })) else { return };
+        if self.of.as_ref().is_some_and(|of| Rc::ptr_eq(of, &answer.value)) {
+            return;
+        }
+        let list = |key: &str| answer.get(key).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        self.before = list("before").iter().filter_map(named).collect();
+        let typed_row = Row::typed(list("typed"));
+        self.names = typed_row.is_some();
+        self.rows = typed_row.into_iter().chain(list("results").iter().filter_map(Row::of)).collect();
+        if answer.asked.get("query").and_then(Value::as_str) == Some(query) {
+            typed.clone_into(&mut self.words);
+        }
+        self.chosen = 0;
+        self.of = Some(answer.value);
+    }
+
+    /// The arrow keys move in the list while the cursor stays in the field; `true` when they did.
+    fn keys(&mut self, ui: &Ui) -> bool {
+        if !fresh(ui) {
+            return false;
+        }
+        let (down, up) = ui.input(|input| (input.key_pressed(Key::ArrowDown), input.key_pressed(Key::ArrowUp)));
+        if down {
+            self.chosen = self.chosen.saturating_add(1).min(self.rows.len().saturating_sub(1));
+        }
+        if up {
+            self.chosen = self.chosen.saturating_sub(1);
+        }
+        down || up
+    }
+
+    fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, list: ScrollArea, height: f32, moved: bool) -> bool {
+        let Some((doc, master)) = cx.doc().zip(cx.master()) else { return false };
+        let mut taken = false;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        list.show(ui, |ui| {
+            for (at, row) in self.rows.iter().enumerate() {
+                let (rect, response) = list_row(ui, ("found", at), at == self.chosen, height);
+                let name = row.name();
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, at == self.chosen, &name));
+                if moved && at == self.chosen {
+                    response.scroll_to_me(None);
+                }
+                if response.clicked() {
+                    self.chosen = at;
+                }
+                taken |= response.double_clicked();
+                if !ui.is_rect_visible(rect) {
+                    continue;
+                }
+                row.paint(ui, rect, cx, doc, master);
+            }
+        });
+        taken
+    }
+}
+
+/// A magnifier beside a field that takes the name of one glyph of the font: it opens the name field in a popover.
+#[derive(Default)]
+pub struct NameButton {
+    open: Option<(Pos2, NameField)>,
+}
+
+impl NameButton {
+    /// Draws the button, and the popover while it is open; gives the name that was taken.
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, enabled: bool) -> Option<String> {
+        let button = icon_control(ui, "search", "Find Glyph", enabled);
+        if button.clicked() {
+            self.open = Some((button.rect.left_bottom() + vec2(0.0, gap::XS), NameField::in_font()));
+        }
+        let (at, field) = self.open.as_mut()?;
+        let (mut open, mut taken) = (true, false);
+        let _ = Popover::new("Find Glyph".to_owned(), Bind::bound(&mut open)).at_point(*at).id_salt("name-field").show(ui, |ui, _| {
+            taken |= field.show_in_popover(ui, cx);
+        });
+        let name = Some(taken).filter(|taken| *taken).and_then(|_| field.named().into_iter().next()).map(|glyph| glyph.name);
+        if taken || !open {
+            self.open = None;
+        }
+        name
+    }
+}
+
+/// The small picture of a glyph in a list: its drawing, or its character in gray while it has none.
+pub fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str, master: &str, character: Option<char>) {
+    let look = Look::of(ui);
+    let empty = letters.outline(doc, glyph, master).is_none_or(|path| path.elements().is_empty());
+    match character.filter(|_| empty) {
+        Some(character) => {
+            let font = FontId::proportional(place.height() * 0.6);
+            if ui.fonts_mut(|fonts| fonts.has_glyph(&font, character)) {
+                ui.painter().text(place.center(), Align2::CENTER_CENTER, character, font, look.pale);
+            }
+        }
+        None => letters.paint_in(ui.painter(), doc, glyph, master, place, look.ink),
+    }
+}
+
+/// Puts glyphs into the line: at the cursor while one types, else the first in the place of the open letter and the others
+/// after it. Those the font lacks are added to it first.
+pub fn put(cx: &Cx<'_>, glyphs: Vec<Named>) {
+    let typing = cx.tool() == Tool::Text;
+    cx.work(move |session, desk, stand| {
+        let missing: Vec<&str> = glyphs.iter().filter(|glyph| !glyph.in_font).map(|glyph| glyph.name.as_str()).collect();
+        if !missing.is_empty()
+            && let Err(e) = session.execute("glyph.addGlyphs", &json!({ "text": missing.join(" "), "onExisting": "keep" }))
+        {
+            return Some(plain(&e));
+        }
+        let Front::Tab(id) = stand.front else { return None };
+        let tab = desk.tab_mut(id)?;
+        let mut rest = glyphs.into_iter();
+        if let Some(open) = tab.open_place().filter(|_| !typing)
+            && let Some(first) = rest.next()
+        {
+            // Undo that takes the glyph out of the font puts the letter back that stood here.
+            tab.replace(open, first.name, !first.in_font);
+            tab.set_caret(Caret { line: open.line, at: open.letter.saturating_add(1) });
+        }
+        for glyph in rest {
+            let at = tab.caret();
+            if glyph.in_font {
+                tab.insert([glyph.name]);
+            } else {
+                // Undo takes the glyph out of the font and out of the line.
+                tab.insert_added(Place { line: at.line, letter: at.at }, glyph.name);
+                tab.set_caret(Caret { at: at.at.saturating_add(1), ..at });
+            }
+        }
+        // A tab without an open letter opens one.
+        tab.insert([]);
+        None
+    });
+}
