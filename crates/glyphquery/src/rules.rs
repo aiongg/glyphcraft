@@ -69,6 +69,8 @@ pub enum Property {
     GlyphName,
     CountOfPaths,
     CountOfComponents,
+    /// Placed pictures on the layer of the shown master and in its background.
+    CountOfImages,
     Tags,
     Script,
     /// Category & Subcategory: `Letter` or `Letter/Uppercase`.
@@ -89,6 +91,8 @@ pub enum Property {
     HasCustomGlyphInfo,
     HasAnnotations,
     IsAutoAligned,
+    /// Automatic alignment on every master layer.
+    IsAutoAlignedEverywhere,
     HasMetricsKeys,
     /// Read from the set the caller gives `Env::with_out_of_sync`.
     MetricsKeysOutOfSync,
@@ -115,6 +119,8 @@ pub enum Property {
     Top,
     Bottom,
     Height,
+    /// How far the vertical origin is moved from the ascender, on the layer of the shown master.
+    VerticalOrigin,
     /// A glyph predicate as text.
     Custom,
 }
@@ -152,6 +158,7 @@ impl Property {
         Property::GlyphName,
         Property::CountOfPaths,
         Property::CountOfComponents,
+        Property::CountOfImages,
         Property::Tags,
         Property::Script,
         Property::Category,
@@ -168,6 +175,7 @@ impl Property {
         Property::HasCustomGlyphInfo,
         Property::HasAnnotations,
         Property::IsAutoAligned,
+        Property::IsAutoAlignedEverywhere,
         Property::HasMetricsKeys,
         Property::MetricsKeysOutOfSync,
         Property::MetricsKeysInvalid,
@@ -187,6 +195,7 @@ impl Property {
         Property::Top,
         Property::Bottom,
         Property::Height,
+        Property::VerticalOrigin,
         Property::Custom,
     ];
 
@@ -195,6 +204,7 @@ impl Property {
             Property::GlyphName => "glyphName",
             Property::CountOfPaths => "countOfPaths",
             Property::CountOfComponents => "countOfComponents",
+            Property::CountOfImages => "countOfImages",
             Property::Tags => "tags",
             Property::Script => "script",
             Property::Category => "category",
@@ -209,6 +219,7 @@ impl Property {
             Property::HasAnchors => "hasAnchors",
             Property::ContainsComponent => "containsComponent",
             Property::IsAutoAligned => "isAutoAligned",
+            Property::IsAutoAlignedEverywhere => "isAutoAlignedEverywhere",
             Property::HasCustomGlyphInfo => "hasCustomGlyphInfo",
             Property::HasAnnotations => "hasAnnotations",
             Property::HasMetricsKeys => "hasMetricsKeys",
@@ -230,6 +241,7 @@ impl Property {
             Property::Top => "top",
             Property::Bottom => "bottom",
             Property::Height => "height",
+            Property::VerticalOrigin => "verticalOrigin",
             Property::Custom => "custom",
         }
     }
@@ -244,6 +256,7 @@ impl Property {
             Property::GlyphName => "Glyph Name",
             Property::CountOfPaths => "Count of Paths",
             Property::CountOfComponents => "Count of Components",
+            Property::CountOfImages => "Count of Pictures",
             Property::Tags => "Tags",
             Property::Script => "Script",
             Property::Category => "Category & Subcategory",
@@ -260,6 +273,7 @@ impl Property {
             Property::HasCustomGlyphInfo => "Has Custom Glyph Info",
             Property::HasAnnotations => "Has Annotations",
             Property::IsAutoAligned => "Is Auto-Aligned",
+            Property::IsAutoAlignedEverywhere => "Is Auto-Aligned in All Masters",
             Property::HasMetricsKeys => "Has Metrics Keys",
             Property::MetricsKeysOutOfSync => "Metrics Keys Out of Sync",
             Property::MetricsKeysInvalid => "Metrics Keys Invalid",
@@ -279,6 +293,7 @@ impl Property {
             Property::Top => "Top",
             Property::Bottom => "Bottom",
             Property::Height => "Height",
+            Property::VerticalOrigin => "Vertical Origin",
             Property::Custom => "Custom",
         }
     }
@@ -331,12 +346,14 @@ impl Property {
             Property::Case => Kind::Case,
             Property::CountOfPaths
             | Property::CountOfComponents
+            | Property::CountOfImages
             | Property::LeftSideBearing
             | Property::RightSideBearing
             | Property::Width
             | Property::Top
             | Property::Bottom
-            | Property::Height => Kind::Number,
+            | Property::Height
+            | Property::VerticalOrigin => Kind::Number,
             Property::ExportGlyph
             | Property::HasUnicode
             | Property::HasComponents
@@ -348,6 +365,7 @@ impl Property {
             | Property::HasCustomGlyphInfo
             | Property::HasAnnotations
             | Property::IsAutoAligned
+            | Property::IsAutoAlignedEverywhere
             | Property::HasMetricsKeys
             | Property::MetricsKeysOutOfSync
             | Property::MetricsKeysInvalid
@@ -734,6 +752,8 @@ impl Rule {
                     Property::Top => Attr::Layer(LayerAttr::MaxY),
                     Property::Bottom => Attr::Layer(LayerAttr::MinY),
                     Property::Height => Attr::Layer(LayerAttr::Height),
+                    Property::VerticalOrigin => Attr::Layer(LayerAttr::VertOrigin),
+                    Property::CountOfImages => Attr::Layer(LayerAttr::CountOfImages),
                     _ => Attr::CountOfComponents,
                 };
                 let op = match self.op {
@@ -770,6 +790,7 @@ impl Rule {
                     Property::HasCorners => Attr::Layer(LayerAttr::HasCorners),
                     Property::HasAnchors => Attr::Layer(LayerAttr::HasAnchors),
                     Property::IsAutoAligned => Attr::Layer(LayerAttr::IsAligned),
+                    Property::IsAutoAlignedEverywhere => Attr::Flag(Flag::IsAligned),
                     _ => Attr::Layer(LayerAttr::HasAnnotations),
                 };
                 Ok(polar(test(attr, Op::Eq, Literal::Bool(*b))?))
