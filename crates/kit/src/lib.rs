@@ -8,6 +8,7 @@
 //! | [`list`] | every menu row, panel, window and dialog by name and number, from `spec/features` |
 //! | [`look`] | colours, distances and sizes |
 //! | [`controls`] | buttons, fields, rows and sections |
+//! | [`menu`] | a part's context menus and the menus under its buttons |
 //! | [`letters`] | drawing letters |
 //! | [`icons`] | the icons |
 //! | [`skeleton`] | what a part shows until it is built |
@@ -20,6 +21,7 @@ pub mod icons;
 pub mod letters;
 pub mod list;
 pub mod look;
+pub mod menu;
 pub mod part;
 pub mod skeleton;
 
