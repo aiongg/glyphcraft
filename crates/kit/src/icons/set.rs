@@ -105,6 +105,8 @@ icon_set![
     "minus",
     "more",
     "move-down",
+    "move-left",
+    "move-right",
     "move-up",
     "node-add",
     "node-corner",
