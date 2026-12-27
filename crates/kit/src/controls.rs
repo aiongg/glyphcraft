@@ -3,7 +3,7 @@
 
 use craft::behavior::EditEvent;
 use craft::ui::buttons::{Button, ButtonOutput, IconButton};
-use craft::ui::choice::Checkbox;
+use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::form::SliderField;
 use craft::ui::pickers::Select;
@@ -190,6 +190,13 @@ pub fn pick(ui: &mut Ui, name: &str, now: usize, choices: &[String], width: f32)
     let entries: Vec<Entry<usize>> = choices.iter().enumerate().map(|(at, label)| Entry::new(at, label.clone())).collect();
     let select = Select::new(name.to_owned(), Bind::given(now), &entries).sizing(Sizing::FillWidth).id_salt(name.to_owned());
     wide(ui, width, |ui| select.show(ui)).events.committed().copied()
+}
+
+/// A row of segments, one of them chosen, such as the pages of a panel; gives the place of the one picked.
+pub fn segments(ui: &mut Ui, name: &str, now: usize, choices: &[&str], width: f32) -> Option<usize> {
+    let entries: Vec<Entry<usize>> = choices.iter().enumerate().map(|(at, label)| Entry::new(at, (*label).to_owned())).collect();
+    let control = Segmented::new(name.to_owned(), Bind::given(now), &entries).sizing(Sizing::FillWidth).id_salt(name.to_owned());
+    wide(ui, width, |ui| control.show(ui)).events.committed().copied()
 }
 
 /// A section of a panel with its heading; it can be folded.

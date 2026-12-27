@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use egui::{Color32, Mesh, Painter, Pos2, Rect, pos2, vec2};
 use glyphcraft_engine::DocState;
+use glyphcraft_engine::cmd::layer_display::canvas_outline;
+use glyphcraft_engine::model::{Layer, Shape};
 pub use kurbo::BezPath;
 use kurbo::{Affine, PathEl, Shape as _};
 
@@ -52,11 +54,38 @@ impl Letters {
         self.kept.borrow_mut().remove(&font);
     }
 
-    /// The outline of a glyph with its components, in font units. `None` for a glyph the master lacks.
-    pub fn outline(&self, doc: &DocState, glyph: &str, master: &str) -> Option<Arc<BezPath>> {
+    /// The outline of a glyph with its components, in font units: in a master, or that of another of its layers by its id.
+    /// `None` for a glyph the font lacks.
+    pub fn outline(&self, doc: &DocState, glyph: &str, layer: &str) -> Option<Arc<BezPath>> {
         let mut kept = self.fresh(doc);
-        let key = (glyph.to_owned(), master.to_owned());
-        kept.paths.entry(key).or_insert_with(|| doc.font.outline(glyph, master).ok().map(Arc::new)).clone()
+        let key = (glyph.to_owned(), layer.to_owned());
+        let made = || {
+            let own = doc.font.glyph(glyph)?;
+            let found = own.layers.iter().find(|other| other.id == layer);
+            let path = match found {
+                Some(found) if is_styled(doc, found) => Ok(canvas_outline(&doc.font, found)),
+                Some(found) => doc.font.layer_outline_of(own, found),
+                None => doc.font.outline_of(own, layer),
+            };
+            path.ok().map(Arc::new)
+        };
+        kept.paths.entry(key).or_insert_with(made).clone()
+    }
+
+    /// The outline of what lies in the background of a layer.
+    pub fn background(&self, doc: &DocState, glyph: &str, layer: &str) -> Option<Arc<BezPath>> {
+        let own = doc.font.glyph(glyph)?;
+        let front = own.layers.iter().find(|other| other.id == layer)?;
+        let behind = front.info.background.as_ref().filter(|behind| !behind.shapes.is_empty())?;
+        let mut kept = self.fresh(doc);
+        // No id of a layer holds a line break.
+        let key = (glyph.to_owned(), format!("{layer}\n"));
+        let made = || {
+            let mut alone = Layer::new(front.master.clone(), front.width);
+            alone.shapes = behind.shapes.clone();
+            doc.font.layer_outline_of(own, &alone).ok().map(Arc::new)
+        };
+        kept.paths.entry(key).or_insert_with(made).clone()
     }
 
     /// Fills a glyph with its origin at `at` and `scale` points for one font unit.
@@ -101,6 +130,13 @@ impl Letters {
         let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
         self.paint(&painter.with_clip_rect(painter.clip_rect().intersect(rect)), doc, glyph, master, at, scale, colour);
     }
+}
+
+/// Whether a path of the layer, or of a component in it, has a stroke or cuts others away.
+pub fn is_styled(doc: &DocState, layer: &Layer) -> bool {
+    let own = |layer: &Layer| layer.shapes.iter().any(|shape| matches!(shape, Shape::Path(path) if !path.info.attrs.is_empty()));
+    let base = |name: &str| doc.font.glyph(name).and_then(|glyph| glyph.layer(&layer.master)).is_some_and(own);
+    own(layer) || layer.shapes.iter().any(|shape| matches!(shape, Shape::Component(part) if !part.info.attrs.is_empty() || base(&part.glyph)))
 }
 
 /// Fills an outline that is no glyph of a master, such as one calculated for an instance: its origin at `at`, `scale` points

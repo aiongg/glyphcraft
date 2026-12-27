@@ -16,12 +16,12 @@
 //! renames the glyphs selected in Font View; with none selected, and without `glyphs` in the dialog's params, it
 //! renames every glyph of the font (never only the glyph the edit view shows).
 
-use crate::Session;
-use crate::cmd::encodings::{BUILTIN_NAMELISTS, NameSource, PlannedRename, preview_renames};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field};
 use super::spec::{DialogSpec, Fields, Shaped};
+use crate::cmd::encodings::{BUILTIN_NAMELISTS, NameSource, PlannedRename, preview_renames};
+use glyphcraft_engine_base::Session;
 
 /// The command the dialog runs.
 pub const COMMAND: &str = "font.renameGlyphsByNamelist";

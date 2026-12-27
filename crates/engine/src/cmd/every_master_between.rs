@@ -19,7 +19,8 @@ use glyphcraft_pathops::coverage_difference;
 use serde_json::{Map, Value, json};
 
 use super::{holds, layer_of, on_layer, put_font};
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Result};
+use glyphcraft_engine_base::Session;
 
 /// The box round two drawings is compared at this many pixels along its longer side at most.
 const PIXELS: f64 = 400.0;

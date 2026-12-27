@@ -62,7 +62,7 @@ pub fn parse_table(table: &Value) -> Result<Palettes, String> {
     Palettes::new(rows).map_err(|e| e.to_string())
 }
 
-fn fields(session: &crate::Session) -> Vec<Field> {
+fn fields(session: &glyphcraft_engine_base::Session) -> Vec<Field> {
     let palettes = session.font().ok().and_then(|f| color_palette::read(f, None).ok()).unwrap_or_default();
     vec![Field::custom(
         EDITS,
@@ -75,7 +75,7 @@ fn fields(session: &crate::Session) -> Vec<Field> {
 }
 
 /// The editor opens only on palettes it can read; `edits` is its one parameter.
-fn given(session: &crate::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+fn given(session: &glyphcraft_engine_base::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let font = session.font().map_err(|e| e.to_string())?;
     color_palette::read(font, None).map_err(|e| format!("the font's Color Palettes cannot be edited: {e}"))?;
     if let Some(key) = p.keys().find(|k| *k != EDITS) {

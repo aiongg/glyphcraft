@@ -387,7 +387,7 @@ fn a_file_one_document_writes_counts_for_another_that_includes_it() {
         ("a job", |s, change| {
             let away = s.detached().unwrap();
             let job = move || {
-                let mut own = away.session();
+                let mut own = glyphcraft_engine::Session::from(away.session());
                 run(&mut own, SET, change);
                 run(&mut own, WRITE, json!({}));
             };
@@ -481,7 +481,7 @@ fn an_image_that_an_export_replaces_counts_as_changed() {
     assert!(dir.join("B.png").is_file());
     let second = number(&s);
     assert!(second.0 != first.0 && second.1 == first.1, "{first:?} {second:?}");
-    let mut away = s.detached().unwrap().session();
+    let mut away = glyphcraft_engine::Session::from(s.detached().unwrap().session());
     export(&mut away, 512);
     assert_ne!(number(&s).0, second.0);
     std::fs::remove_dir_all(&dir).unwrap();

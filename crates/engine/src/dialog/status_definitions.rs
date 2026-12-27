@@ -9,13 +9,13 @@
 //! code ([`apply`] makes those edits). Nothing changes while the dialog is open (run on OK): OK runs the command once, one undo step, and a list the
 //! command refuses (a code or name used twice) keeps the dialog open with the message. Cancel changes nothing.
 
-use crate::Session;
-use crate::cmd::status::{MAX_STATUS_CODE, MAX_STATUS_DEFINITIONS, StatusDef, definitions};
 use serde_json::{Map, Value, json};
 
 use super::common::{Rgba8, hex, parse_hex};
 use super::fields::{Custom, Field};
 use super::spec::{DialogSpec, Fields, Shaped};
+use crate::cmd::status::{MAX_STATUS_CODE, MAX_STATUS_DEFINITIONS, StatusDef, definitions};
+use glyphcraft_engine_base::Session;
 
 /// The field holding the list.
 pub const STATUSES: &str = "statuses";
