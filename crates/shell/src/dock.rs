@@ -49,6 +49,8 @@ const ICONS: &[(PanelId, &str)] = &[
 ];
 /// How many of them stand in the column at the start.
 const IN_COLUMN: usize = 7;
+/// How tall a panel opens beside its icon.
+const FLYOUT: f32 = 360.0;
 /// The room of the icon column.
 const COLUMN: f32 = 36.0;
 
@@ -79,7 +81,12 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
     let group = |panel: &PanelId| Group::new(vec![*panel], 0);
     let left = Column::new(left.iter().map(group).collect()).with_width(size::LEFT);
     let right = Column::new(right.iter().map(group).collect()).with_width(size::RIGHT);
-    let icons = ICONS.iter().take(IN_COLUMN).map(|(panel, _)| panel).filter(|panel| Some(**panel) != without).map(group);
+    let icons = ICONS.iter().take(IN_COLUMN).map(|(panel, _)| panel).filter(|panel| Some(**panel) != without);
+    let icons = icons.map(|panel| {
+        let mut group = group(panel);
+        group.flyout_height = Some(FLYOUT);
+        group
+    });
     let icons = Column::new(icons.collect()).with_width(size::RIGHT).with_iconic(true);
     // Columns are named from the edge of the window inwards.
     let end = Node::dock(DockEdge::End, vec![right, icons]);
@@ -97,7 +104,8 @@ impl PanelSpecs<PanelId> for Specs {
         if *panel == PAGE {
             return PanelSpec::new("Page").canvas();
         }
-        let spec = PanelSpec::new(list::surface(panel.0).map_or(panel.0, |surface| surface.name));
+        // craft measures a panel of the icon column before it shows it; `host_body` lets egui see its controls only once.
+        let spec = PanelSpec::new(list::surface(panel.0).map_or(panel.0, |surface| surface.name)).host_body();
         match ICONS.iter().find(|(id, _)| id == panel) {
             Some((_, icon)) => spec.icon(IconSpec::svg(icons::id(icon))),
             None => spec,
@@ -119,6 +127,9 @@ struct Panels<'a, 'b> {
 
 impl DockPanels<PanelId> for Panels<'_, '_> {
     fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        let room = ui.max_rect();
+        ui.painter().rect_filled(room, 0.0, Look::of(ui).pane);
+        let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(room.shrink(gap::S)).id_salt(panel.0));
         if *panel == GLYPHS
             && self.cx.tab().is_none()
             && let Some(sidebar) = self.parts.sidebar(self.registry)

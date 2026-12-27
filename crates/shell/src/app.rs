@@ -6,18 +6,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::behavior::placement::Defaults;
+use craft::theme::ModeChoice;
 use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandRef, Fired, Scope};
 use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::{AppSpec, ShellApp};
-use craft::theme::ModeChoice;
 use craft_ext::ui::shell::app::WindowApp;
 use egui::Ui;
-use glyphcraft_state::{Desk, Stand, Tool};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Registry, json, list};
+use glyphcraft_state::{Desk, Stand, Tool};
 
 use crate::control::Control;
 use crate::window::Window;
@@ -42,6 +42,7 @@ pub struct Options {
 pub fn run(options: Options, registry: Registry) -> Result<(), String> {
     const WINDOW: [f32; 2] = [1440.0, 900.0];
     const WINDOW_MIN: [f32; 2] = [800.0, 520.0];
+    let _ = craft::platform::logs::install(craft::platform::logs::LogNames::new("glyphcraft"));
     let mut spec = AppSpec::new(APP_ID, "GlyphCraft", Defaults::new(options.size.unwrap_or(WINDOW), WINDOW_MIN));
     if cfg!(target_os = "macos") {
         use craft::window::policy::{TitleBarPref, decide_for};

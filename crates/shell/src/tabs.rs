@@ -3,10 +3,10 @@
 use craft::ui::contract::ShowContainer as _;
 use craft::ui::menu::Menu;
 use egui::{Align2, FontId, Id, Key, Rect, Sense, Ui, pos2, vec2};
-use glyphcraft_state::{Front, TabId};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Look, gap, icons, size};
+use glyphcraft_state::{Front, TabId};
 
 use crate::menus;
 
@@ -154,7 +154,8 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &C
 fn name_field(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &Cx<'_>) {
     ground(ui, rect, chosen, false);
     let Some((_, name)) = &mut tabs.naming else { return };
-    let field = egui::TextEdit::singleline(name).id(Id::unique(("tab.name", id.number()))).font(FontId::proportional(size::WORDS)).hint_text("First line");
+    let field =
+        egui::TextEdit::singleline(name).id(Id::unique(("tab.name", id.number()))).font(FontId::proportional(size::WORDS)).hint_text("First line");
     let field = ui.put(rect.shrink2(vec2(gap::S, 4.0)), field);
     let (enter, escape) = ui.input(|input| (input.key_pressed(Key::Enter), input.key_pressed(Key::Escape)));
     if !(field.lost_focus() || enter || escape) {

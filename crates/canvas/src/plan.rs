@@ -125,7 +125,7 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, index: 
         let first = doc.font.masters.first().map(|master| master.id.as_str());
         let Some(master) = line.master.as_deref().filter(|id| doc.font.master(id).is_ok()).or(first) else { continue };
         // A line that is seen alone doesn't wrap.
-        let room = if only.is_some() { f64::from(u32::MAX) } else { ((width - 2.0 * MARGIN).max(line.size) / scale).max(1.0) };
+        let room = only.is_none().then(|| (width - 2.0 * MARGIN).max(line.size) / scale);
         let laid = match laid_out(doc, line, master, room, index) {
             Ok(laid) => laid,
             Err(e) => {
@@ -155,9 +155,10 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, index: 
     Plan { rows }
 }
 
-fn laid_out(doc: &DocState, line: &Line, master: &str, room: f64, index: Option<&KernIndex>) -> Result<Layout, String> {
+fn laid_out(doc: &DocState, line: &Line, master: &str, room: Option<f64>, index: Option<&KernIndex>) -> Result<Layout, String> {
     let mut text = Text::new();
     text.insert(0, line.letters.iter().map(|name| Item::glyph(name)).collect()).map_err(|e| e.to_string())?;
-    let options = Options { line_width: room, index, ..Options::default() };
+    let whole = Options::default();
+    let options = Options { line_width: room.unwrap_or(whole.line_width), single_line: room.is_none(), index, ..whole };
     layout(&doc.font, master, &text, &options).map_err(|e| e.to_string())
 }

@@ -2,7 +2,7 @@
 //! none, and the menus stand in the window.
 
 use craft::keymap::Chord;
-use craft::menu::{Gate, LayoutOptions, Layout, MenuBar, NativeMenu, Node, mac_layout};
+use craft::menu::{Gate, Layout, LayoutOptions, MenuBar, NativeMenu, Node, mac_layout};
 use craft::ui::runtime::commands::{chord, holder, keymap_generation};
 use craft::ui::runtime::windows::WindowHost;
 use egui::Context;

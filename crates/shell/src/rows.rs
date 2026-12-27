@@ -50,7 +50,11 @@ fn arrange(app: &mut App, name: &str) {
 }
 
 fn bar(app: &mut App, below: bool) {
-    if below { app.window.stand.on.insert(BAR_BELOW) } else { app.window.stand.on.remove(BAR_BELOW) };
+    if below {
+        app.window.stand.on.insert(BAR_BELOW)
+    } else {
+        app.window.stand.on.remove(BAR_BELOW)
+    };
 }
 
 static ROWS: &[ShellRow] = &[
@@ -65,13 +69,17 @@ static ROWS: &[ShellRow] = &[
             });
         },
     },
-    ShellRow { row: "edit.undo", state: |app| when(app.session.active().is_some_and(|doc| !doc.history.undo.is_empty())), run: |app| run(app, "edit.undo") },
-    ShellRow { row: "edit.redo", state: |app| when(app.session.active().is_some_and(|doc| !doc.history.redo.is_empty())), run: |app| run(app, "edit.redo") },
     ShellRow {
-        row: "view.glyphs",
-        state: |app| ticked(app.window.stand.front == Front::Glyphs),
-        run: |app| app.window.stand.front = Front::Glyphs,
+        row: "edit.undo",
+        state: |app| when(app.session.active().is_some_and(|doc| !doc.history.undo.is_empty())),
+        run: |app| run(app, "edit.undo"),
     },
+    ShellRow {
+        row: "edit.redo",
+        state: |app| when(app.session.active().is_some_and(|doc| !doc.history.redo.is_empty())),
+        run: |app| run(app, "edit.redo"),
+    },
+    ShellRow { row: "view.glyphs", state: |app| ticked(app.window.stand.front == Front::Glyphs), run: |app| app.window.stand.front = Front::Glyphs },
     ShellRow { row: "view.new-tab", state: on, run: new_tab },
     ShellRow { row: "view.next-tab", state: on, run: |app| front(app, |desk, now| desk.step(now, 1)) },
     ShellRow { row: "view.previous-tab", state: on, run: |app| front(app, |desk, now| desk.step(now, -1)) },
@@ -107,11 +115,7 @@ static ROWS: &[ShellRow] = &[
             }
         },
     },
-    ShellRow {
-        row: "window.control-bar.above-the-tabs",
-        state: |app| ticked(!app.window.stand.on.contains(BAR_BELOW)),
-        run: |app| bar(app, false),
-    },
+    ShellRow { row: "window.control-bar.above-the-tabs", state: |app| ticked(!app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, false) },
     ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, true) },
     ShellRow { row: "window.hide-panels", state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
 ];

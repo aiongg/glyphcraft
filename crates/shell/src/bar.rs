@@ -12,9 +12,7 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::BAR), Sense::hover());
         ui.painter().rect_filled(rect, 0.0, look.pane);
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
-        let mut row = ui.new_child(
-            egui::UiBuilder::new().max_rect(rect.shrink2(vec2(gap::M, 0.0))).layout(Layout::left_to_right(Align::Center)),
-        );
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(gap::M, 0.0))).layout(Layout::left_to_right(Align::Center)));
         row.set_clip_rect(rect);
         row.spacing_mut().item_spacing.x = gap::XS;
         if let Some(letter) = part.window.parts.letter_bar(part.registry) {

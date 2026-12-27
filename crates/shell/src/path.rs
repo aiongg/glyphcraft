@@ -3,8 +3,8 @@
 use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
 use egui::{FontId, Id, Rect, Sense, Ui, pos2, vec2};
-use glyphcraft_state::{Place, View};
 use glyphcraft_kit::{Cx, Look, gap, icons, size};
+use glyphcraft_state::{Place, View};
 
 use crate::tabs::written;
 

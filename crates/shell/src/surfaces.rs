@@ -113,16 +113,16 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
 /// `true` when it was closed.
 fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     let Split { window, registry, cx } = part;
-    let shown = ViewportWindow::new(surface.name)
-        .kind(ViewportWindowKind::App)
-        .overlay(|overlay| overlay.size(WINDOW).min_size(WINDOW_LEAST))
-        .show(ui, |ui, _| {
+    let shown = ViewportWindow::new(surface.name).kind(ViewportWindowKind::App).overlay(|overlay| overlay.size(WINDOW).min_size(WINDOW_LEAST)).show(
+        ui,
+        |ui, _| {
             window.viewports.insert(surface.id, ui.ctx().viewport_id());
             egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 window.parts.show(ui, surface.id, registry, &cx);
             });
-        });
+        },
+    );
     shown.close_requested.is_some()
 }
 
