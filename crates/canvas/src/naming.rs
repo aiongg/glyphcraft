@@ -97,6 +97,8 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
             .background_color(look.paper)
             .text_color(look.text)
             .hint_text("Name of the anchor")
+            // Tab takes a suggestion.
+            .lock_focus(true)
             .char_limit(MOST);
         let field = ui.put(place, field);
         let mut y = place.bottom() + gap::S / 2.0;

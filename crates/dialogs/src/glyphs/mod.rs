@@ -6,9 +6,14 @@ pub mod delete;
 pub mod filters;
 pub mod languages;
 pub mod missing;
+pub mod part;
+pub mod paste;
 pub mod rename;
+pub mod replace;
 
 use egui::{Align2, FontId, Rect};
+use glyphcraft_kit::engine::model::glyphdata::{NameProblem, validate};
+use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::engine::{DocState, EngineError, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::{Cx, Look, Ui, Value, json};
@@ -68,4 +73,24 @@ fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str,
         }
         None => letters.paint_in(ui.painter(), doc, glyph, master, place, look.ink),
     }
+}
+
+/// The character a glyph stands for, if it has one.
+fn character(font: &Font, glyph: &str) -> Option<char> {
+    font.glyph(glyph).and_then(|glyph| glyph.unicodes.first().copied()).and_then(char::from_u32)
+}
+
+/// Why a glyph can't have this name, whether or not another has it.
+fn wrong_name(name: &str, exports: bool) -> Option<String> {
+    if name.is_empty() {
+        return Some("no name left".to_owned());
+    }
+    if name.len() > MAX_NAME_LEN {
+        return Some("too long".to_owned());
+    }
+    validate(name, exports).err().map(|e| match e.character {
+        Some(first) if e.problem == NameProblem::FirstCharacter => format!("begins with {first}"),
+        Some(character) => format!("{character} not allowed"),
+        None => e.to_string(),
+    })
 }

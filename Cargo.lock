@@ -4456,6 +4456,7 @@ dependencies = [
  "glyphcraft-craft-ext",
  "glyphcraft-engine-core",
  "glyphcraft-kit",
+ "glyphcraft-tools",
 ]
 
 [[package]]
