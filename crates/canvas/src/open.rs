@@ -11,11 +11,12 @@ use glyphcraft_kit::engine::model::{self, Glyph, Layer, LayerSide, Master};
 use glyphcraft_kit::letters::{BezPath, flatten};
 use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
 use glyphcraft_tools::{Scene, side_view};
+use glyphcraft_widgets::Asked;
 use kurbo::Affine;
 
 use crate::hand::Hand;
 use crate::plan::{Letter, Row};
-use crate::{Page, behind, marks, nodes, notes, parts};
+use crate::{Page, behind, hints, marks, nodes, notes, parts};
 
 /// The width of the outline, of a small letter and of a large one.
 const OUTLINE: (f32, f32) = (1.0, 1.3);
@@ -85,11 +86,15 @@ impl<'a> Open<'a> {
     }
 }
 
-pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand) {
+pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     let cx = page.cx;
     let (Some(open), Some(tab)) = (Open::of(page), cx.tab()) else { return };
     let (painter, look) = (ui.painter(), &page.look);
     behind::paint(painter, &open, &tab.selection);
+    let hinted = hints::marks(ui, &open, asked);
+    if let Some(marks) = &hinted {
+        hints::bands(painter, &open, marks, &tab.selection.hints);
+    }
     if open.side == LayerSide::Foreground {
         cx.letters.paint(painter, open.doc, &open.glyph.name, &open.layer.id, open.origin, open.scale as f32, look.ink.gamma_multiply(0.12));
     }
@@ -105,6 +110,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand) {
     let size = (page.em(open.row), open.small);
     painter.extend(nodes::shapes(&open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect()));
     parts::anchors(ui, &open, &tab.selection);
+    if let Some(marks) = &hinted {
+        hints::labels(painter, &open, marks, &tab.selection.hints);
+    }
     if cx.tool() == Tool::Select {
         painter.extend(selection_box(&open, tab));
     }

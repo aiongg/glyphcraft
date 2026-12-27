@@ -15,6 +15,7 @@ use glyphcraft_widgets::nine::{NINE, nine_points};
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::grid::{self, Column, Fit, Group, line};
+use crate::hint::Hint;
 
 #[derive(Clone, Copy)]
 enum Field {
@@ -87,6 +88,7 @@ const UPRIGHT: [Press; 3] = [
 pub struct Selection {
     asked: Asked,
     component: Asked,
+    hint: Hint,
     /// Width and height keep their proportions.
     lock: bool,
     more: bool,
@@ -162,6 +164,9 @@ impl Kind {
 
 impl Part for Selection {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        if self.hint.show(ui, cx) {
+            return;
+        }
         line(ui);
         let settings = self.settings.borrow().clone();
         let point = settings.origin_param().get("boxPoint").and_then(Value::as_str).map(str::to_owned);

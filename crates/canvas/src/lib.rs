@@ -32,6 +32,7 @@ pub mod edit;
 mod faults;
 mod foot;
 mod hand;
+mod hints;
 mod input;
 mod letters;
 mod marks;
@@ -45,6 +46,7 @@ mod open;
 mod pairs;
 mod parts;
 pub mod plan;
+mod stems;
 mod typing;
 
 use egui::Rect;
@@ -58,7 +60,7 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 15] = [
+pub const ROWS: [RowDef; 18] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.go(View::Letter))).when(in_tab),
@@ -71,6 +73,9 @@ pub const ROWS: [RowDef; 15] = [
     RowDef::new(DIRECTION, |cx| cx.switch(DIRECTION, !cx.is_on(DIRECTION))).when(|cx| ticked(cx, DIRECTION)),
     RowDef::new(COMPATIBILITY, |cx| cx.switch(COMPATIBILITY, !cx.is_on(COMPATIBILITY))).when(|cx| ticked(cx, COMPATIBILITY)),
     RowDef::new(MISTAKES, |cx| cx.switch(MISTAKES, !cx.is_on(MISTAKES))).when(|cx| ticked(cx, MISTAKES)),
+    RowDef::new(HINTS, |cx| cx.switch(HINTS, !cx.is_on(HINTS))).when(|cx| ticked(cx, HINTS)),
+    RowDef::new(STEMS, |cx| cx.switch(STEMS, !cx.is_on(STEMS))).when(|cx| ticked(cx, STEMS)),
+    RowDef::new(COUNTERS, |cx| cx.switch(COUNTERS, !cx.is_on(COUNTERS))).when(|cx| ticked(cx, COUNTERS)),
     RowDef::new(MEASUREMENT_LINE, |cx| cx.switch(MEASUREMENT_LINE, !cx.is_on(MEASUREMENT_LINE))).when(|cx| ticked(cx, MEASUREMENT_LINE)),
     RowDef::new(GROUP_MEMBERS, |cx| cx.switch(GROUP_MEMBERS, !cx.is_on(GROUP_MEMBERS))).when(|cx| ticked(cx, GROUP_MEMBERS)),
     RowDef::new(PREVIEW, |cx| cx.switch(PREVIEW, !cx.is_on(PREVIEW))).when(|cx| ticked(cx, PREVIEW)),
@@ -84,6 +89,9 @@ pub(crate) const BACKGROUND: &str = "view.show-background";
 pub(crate) const DIRECTION: &str = "view.show-path-direction";
 pub(crate) const COMPATIBILITY: &str = "view.show-master-compatibility";
 pub(crate) const MISTAKES: &str = "view.show-mistakes";
+pub(crate) const HINTS: &str = "view.show-hints";
+pub(crate) const STEMS: &str = "view.show-stems";
+pub(crate) const COUNTERS: &str = "view.show-counters";
 pub(crate) const MEASUREMENT_LINE: &str = "view.show-measurement-line";
 pub(crate) const GROUP_MEMBERS: &str = "view.show-group-members";
 pub(crate) const PREVIEW: &str = "view.show-preview";
@@ -106,6 +114,8 @@ struct Canvas {
     accents: glyphcraft_widgets::Asked,
     faults: faults::Faults,
     level: pairs::Level,
+    hints: glyphcraft_widgets::Asked,
+    stems: stems::Stems,
     /// How the masters of the open letter match.
     matching: glyphcraft_widgets::Asked,
     /// What each guide that shows distances crosses.
@@ -195,8 +205,8 @@ impl Part for Canvas {
         if !bare {
             matching::paint(&inner, &page, &self.matching);
             cloud::paint(&inner, &page, &self.accents);
-            open::paint(&inner, &page, &self.hand.borrow());
-            typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand);
+            open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
+            typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
             self.faults.show(&mut inner, &page, &self.hand);
             measure::guides(&inner, &page, &mut self.guides);
             measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);
