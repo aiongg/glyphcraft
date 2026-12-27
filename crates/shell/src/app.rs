@@ -440,8 +440,9 @@ impl App {
                 self.clip_to(at, row, None);
                 continue;
             }
-            // The field has done it already: craft gives the keys of a field that isn't its own to the menus as well.
-            if self.window.field_has_keys && fired.source == FireSource::Key && rows::OF_FIELDS.contains(&row) {
+            // The field has done it already.
+            let at = self.apart().or(self.window.viewport);
+            if fired.source == FireSource::Key && rows::OF_FIELDS.contains(&row) && at.is_some_and(|at| self.window.fields.contains(&at)) {
                 continue;
             }
             self.act(row, |app| app.run_row(row));
