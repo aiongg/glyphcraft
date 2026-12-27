@@ -805,7 +805,8 @@ the check in the reference app that would settle it.
    **Guess:** missing glyphs get empty layers; coordinates matched by axis tag.
 7. Value given to existing masters, instances and special layers when an axis is added; what
    happens to them when an axis is removed or reordered.
-   **Guess:** 0 on a new axis (intermediate layers inherit); removal drops the coordinate;
+   **Ours:** the usual number of the axis (400 on Weight, 100 on Width, 12 on Optical Size), 0 on
+   any other (intermediate layers inherit); removal drops the coordinate;
    reordering permutes every list, `Local Interpolation` values included.
 8. Contents of the predefined axis list.
    **Ours:** the registered OpenType axes (ital, opsz, slnt, wdth, wght) plus the axes the
