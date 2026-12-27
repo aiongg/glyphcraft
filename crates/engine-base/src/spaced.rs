@@ -26,7 +26,7 @@ pub fn is_unspaced(font: &Font, data: &GlyphData, glyph: &Glyph, script: Option<
         && !layer.shapes.is_empty()
         && layer.info.user_data.get(SPACED).is_none()
         && !is_linked(glyph, layer)
-        && new_width_unless_cjk(font, script, &glyph.name, &layer.master) == Some(layer.width)
+        && new_width_unless_cjk(font, data, script, glyph, &layer.master) == Some(layer.width)
         && metrics_source(font, &master.id).is_none_or(|source| source.id == master.id)
         && !font.info.params.get("isFixedPitch").and_then(param_flag).unwrap_or(false)
         && !derives_metrics(font, data, glyph, layer)

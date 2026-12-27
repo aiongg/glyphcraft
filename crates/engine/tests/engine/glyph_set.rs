@@ -239,8 +239,11 @@ fn new_glyphs_take_the_default_layer_width() {
     // Without the parameter, the built-in widths.
     let mut s = Session::with_document();
     run(&mut s, "glyph.newGlyph", json!({"name": "_corner.serif"}));
-    run(&mut s, "glyph.addGlyphs", json!({"text": "uni4E00 be-cy"}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "uni4E00 be-cy A.full wavedash u20000 a-kata.half"}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "A.full.alt"}));
     let first = |s: &Session, name: &str| glyph(s, name).layers[0].width;
+    let east_asian = ["A.full", "wavedash", "u20000", "A.full.alt", "a-kata.half"].map(|name| first(&s, name));
+    assert_eq!(east_asian, [1000.0, 1000.0, 1000.0, 1000.0, 500.0], "full and half width forms, whatever their script");
     assert_eq!([first(&s, "_corner.serif"), first(&s, "uni4E00"), first(&s, "be-cy")], [200.0, 1000.0, 600.0]);
 }
 
