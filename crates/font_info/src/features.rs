@@ -5,24 +5,25 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use egui::{FontId, Id, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{button, check, icon_button, icon_toggle, list_row, rename_field, words, words_in};
+use glyphcraft_kit::controls::{button, check, fresh, icon_button, icon_toggle, keys_free, list_row, rename_field, words, words_in};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::features::EntryKind;
 use glyphcraft_kit::engine::features::auto::is_generated;
 use glyphcraft_kit::engine::features::registry;
 use glyphcraft_kit::engine::model::{Features as Entries, Snippet};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
-use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, size};
+use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, size};
 use glyphcraft_widgets::fields::Line;
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form::{row, section_plus};
-use glyphcraft_widgets::{Asked, Beside};
+use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign};
 
 use crate::code::{Code, Fault, Shown};
 use crate::find::Find;
 use crate::languages;
 use crate::masters::plus_menu;
 use crate::sheet::{Hand, side_by_side};
+use crate::take_in::{TakeIn, export};
 
 const ROW: f32 = 26.0;
 /// The room of a feature's tag in its row, before its name.
@@ -142,9 +143,13 @@ struct Next {
 
 pub struct Features {
     chosen: Option<Key>,
+    /// More entries chosen with the command key.
+    also: Vec<Key>,
+    take_in: TakeIn,
     next: Rc<RefCell<Next>>,
     naming: Option<(Key, String)>,
     checked: Beside<Checked>,
+    changed: ChangedGlyphs,
     code: Code,
     find: Find,
     note: bool,
@@ -159,9 +164,12 @@ impl Features {
     pub fn new() -> Features {
         Features {
             chosen: None,
+            also: Vec::new(),
+            take_in: TakeIn::default(),
             next: Rc::default(),
             naming: None,
             checked: Beside::default(),
+            changed: ChangedGlyphs::default(),
             code: Code::default(),
             find: Find::default(),
             note: false,
@@ -184,11 +192,15 @@ impl Features {
         if let Some(key) = next.choose {
             self.naming = next.name.then(|| (key.clone(), key.name.clone()));
             self.chosen = Some(key);
+            self.also.clear();
         }
         if let Some(bytes) = next.go {
             self.code.go_to(bytes);
         }
         self.chosen = self.chosen.as_ref().and_then(|key| key.now(all)).or_else(|| Key::all(all).next());
+        self.also.retain(|key| key.entry(all).is_some());
+        self.take_in.show(ui, cx);
+        self.keys(ui, cx, hand);
         // The last check stands until the next is there, and nothing is checked while someone types.
         let fresh = if self.code.is_typing() { None } else { self.checked.get(ui, cx, "", look_through) };
         let checked = fresh.or_else(|| self.checked.last(cx));
@@ -202,6 +214,63 @@ impl Features {
             }
         });
         self.search_features(ui, cx, hand, all);
+    }
+
+    /// All entries that are chosen, as the commands name them.
+    fn targets(&self) -> Vec<Value> {
+        self.chosen.iter().chain(&self.also).map(Key::json).collect()
+    }
+
+    /// The entries a menu on `key` is about: all that are chosen when it is one of them.
+    fn targets_at(&self, key: &Key) -> Vec<Value> {
+        if self.is_chosen(key) { self.targets() } else { vec![key.json()] }
+    }
+
+    fn is_chosen(&self, key: &Key) -> bool {
+        self.chosen.as_ref() == Some(key) || self.also.contains(key)
+    }
+
+    /// Copy and Paste for the list, while no field has the keys.
+    fn keys(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand) {
+        if !fresh(ui) || !keys_free(ui) {
+            return;
+        }
+        for event in ui.input(|input| input.events.clone()) {
+            match event {
+                egui::Event::Copy => self.copy(ui, cx, hand, self.targets()),
+                egui::Event::Paste(text) => {
+                    self.code.save(cx, hand);
+                    self.take_in.paste(cx, hand, text);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn copy(&self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, entries: Vec<Value>) {
+        if entries.is_empty() {
+            return;
+        }
+        let ctx = ui.ctx().clone();
+        hand.work(cx, move |session| {
+            let answer = session.query("font.features.copyEntries", &json!({"entries": entries})).map_err(|e| glyphcraft_kit::plain(&e))?;
+            if let Some(text) = answer.get("text").and_then(Value::as_str) {
+                ctx.copy_text(text.to_owned());
+            }
+            Ok(())
+        });
+    }
+
+    /// 21.2.19: the rows of the list's menu that are about files.
+    fn file_rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, any: bool) {
+        if menu_row(ui, "Import…", true) {
+            self.code.save(cx, hand);
+            self.take_in.import(cx, hand);
+        }
+        if menu_row(ui, "Export…", any) {
+            self.code.save(cx, hand);
+            export(cx, hand);
+        }
     }
 
     /// Runs a command after what was typed is in the font, and chooses the entry its answer names.
@@ -222,6 +291,11 @@ impl Features {
 
     fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries, checked: &Checked) {
         let height = (ui.available_height() - size::CONTROL - gap::S).max(ROW);
+        // Under the rows, so that they take the clicks on them.
+        let ground = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
+        let ground = ui.interact(ground, ui.scope_id().with("ground"), Sense::click());
+        let any = Key::all(all).next().is_some();
+        context_menu(ui, &ground, "Features", |ui| self.file_rows(ui, cx, hand, any));
         ScrollArea::vertical().id_salt("entries").auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
             if section_plus(ui, "Prefix", "Add a prefix", |ui| self.rows(ui, cx, hand, Kind::Prefix, all, checked)) {
                 self.then_choose(cx, hand, "font.features.addPrefix", json!({}), true);
@@ -255,18 +329,16 @@ impl Features {
         });
         ui.add_space(gap::XS);
         ui.horizontal(|ui| {
-            if icon_button(ui, "minus", "Delete", self.chosen.is_some())
-                && let Some(key) = &self.chosen
-            {
-                self.run(cx, hand, "font.features.remove", json!({"entries": [key.json()]}));
+            if icon_button(ui, "minus", "Delete", self.chosen.is_some()) {
+                self.run(cx, hand, "font.features.remove", json!({"entries": self.targets()}));
             }
             if button(ui, "Update") {
                 self.run(cx, hand, "font.features.update", json!({}));
             }
-            if checked.stale {
-                let (place, sign) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
-                icons::paint(ui.painter(), place.center(), "warning", size::ICON, Look::of(ui).warn);
-                sign.on_hover_text("The code written by the app is out of date.");
+            // A font just opened can have code that is out of date, and nothing says which glyphs changed.
+            let old = || checked.stale.then(|| "The code written by the app is out of date.".to_owned());
+            if let Some(words) = self.changed.words(ui, cx).or_else(old) {
+                changed_sign(ui, &words);
             }
         });
     }
@@ -279,7 +351,7 @@ impl Features {
         let mut dragged = None;
         for (index, entry) in entries.iter().enumerate() {
             let key = Key { kind, index, name: entry.name.clone() };
-            let chosen = self.chosen.as_ref() == Some(&key);
+            let chosen = self.is_chosen(&key);
             let (rect, response) = list_row(ui, (kind.id(), index), chosen, ROW);
             response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, &entry.name));
             places.push(response.rect);
@@ -346,7 +418,14 @@ impl Features {
                     words_in(ui, rest, known.name, FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);
                 }
             }
-            if response.clicked() && !chosen {
+            if response.clicked() && ui.input(|input| input.modifiers.command) {
+                // Of the last one the code stays in view.
+                if self.also.contains(&key) && fresh(ui) {
+                    self.also.retain(|other| *other != key);
+                } else if !chosen && fresh(ui) {
+                    self.also.push(key.clone());
+                }
+            } else if response.clicked() && (!chosen || !self.also.is_empty()) {
                 self.code.save(cx, hand);
                 *self.next.borrow_mut() = Next { choose: Some(key.clone()), name: false, go: None };
                 ui.ctx().request_repaint();
@@ -362,12 +441,16 @@ impl Features {
                     self.naming = Some((key.clone(), entry.name.clone()));
                 }
                 if menu_row(ui, if entry.disabled { "Switch On" } else { "Switch Off" }, true) {
-                    self.run(cx, hand, "font.features.setDisabled", json!({"entries": [key.json()], "disabled": !entry.disabled}));
+                    self.run(cx, hand, "font.features.setDisabled", json!({"entries": self.targets_at(&key), "disabled": !entry.disabled}));
+                }
+                if menu_row(ui, "Copy", true) {
+                    self.copy(ui, cx, hand, self.targets_at(&key));
+                }
+                if menu_row(ui, "Delete", true) {
+                    self.run(cx, hand, "font.features.remove", json!({"entries": self.targets_at(&key)}));
                 }
                 menu_line(ui);
-                if menu_row(ui, "Delete", true) {
-                    self.run(cx, hand, "font.features.remove", json!({"entries": [key.json()]}));
-                }
+                self.file_rows(ui, cx, hand, true);
             });
         }
         let Some(((from, dropped), pointer)) = dragged.zip(ui.input(|input| input.pointer.latest_pos())) else { return };
@@ -678,6 +761,10 @@ pub struct ReplaceCode {
 }
 
 impl Part for ReplaceCode {
+    fn room(&self) -> Room {
+        Room::Wide(440.0)
+    }
+
     fn show(&mut self, ui: &mut Ui, _cx: &Cx<'_>) {
         self.about = ui.data(|data| data.get_temp::<Key>(asked_about()));
         let name = self.about.as_ref().map(|key| key.name.clone()).unwrap_or_default();
