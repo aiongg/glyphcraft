@@ -188,12 +188,14 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     if app.asks() {
         return;
     }
+    // They keep every window from clicks and keys, so they stand in the one that opened last, which is in front: Recover opens one.
+    let newest = app.windows.order.last() == Some(&app.window.id);
     if app.services.recover {
-        if app.windows.order.first() == Some(&app.window.id) {
+        if newest {
             recover(ui, app);
         }
     } else if app.services.crashed {
-        if app.windows.order.first() == Some(&app.window.id) {
+        if newest {
             crate::crash::show(ui, app);
         }
     } else if app.services.changed.as_ref().is_some_and(|changed| app.window_of(changed.font) == Some(app.window.id)) {
