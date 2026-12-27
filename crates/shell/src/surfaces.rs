@@ -179,7 +179,10 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         _ if strong => DialogRole::Accept,
         _ => DialogRole::Other,
     };
-    let footer: Vec<FooterButton> = buttons.iter().map(|(label, strong)| FooterButton::new(*label, role(label, *strong))).collect();
+    let mut ready = |label: &str| window.parts.of(surface.id, registry).is_none_or(|part| part.ready(label, &cx));
+    let buttons: Vec<(&str, bool, bool)> = buttons.iter().map(|(label, strong)| (*label, *strong, ready(label))).collect();
+    let footer: Vec<FooterButton> =
+        buttons.iter().map(|(label, strong, ready)| FooterButton::new((*label).to_owned(), role(label, *strong)).enabled(*ready)).collect();
     // Without a state of its own the dialog would remember that it was closed, and not open a second time.
     let mut open = true;
     let shown = Dialog::new(surface.name)
@@ -188,13 +191,13 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         .resizable(true)
         .default_body_size(DIALOG)
         .buttons(footer)
-        .close_on_enter(buttons.iter().any(|(_, strong)| *strong))
+        .close_on_enter(buttons.iter().any(|(_, strong, ready)| *strong && *ready))
         .show(ui, |ui, body| {
             window.viewports.insert(surface.id, ui.ctx().viewport_id());
             undo(body, &cx);
             window.parts.show(ui, surface.id, registry, &cx);
         });
-    if let Some((label, _)) = shown.picked.and_then(|at| buttons.get(at)) {
+    if let Some((label, ..)) = shown.picked.and_then(|at| buttons.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
     }
     shown.closed.is_some()
