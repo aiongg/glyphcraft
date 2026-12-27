@@ -340,25 +340,31 @@ pub(crate) fn v2_attrs(name: &str) -> LayerAttrs {
     a
 }
 
-/// `name` for a layer that has `attrs` now, without what says more in a version 2 file ([`v2_attrs`]): the coordinates,
-/// the bracket rules or the color. `None` when nothing is left.
-pub fn name_for(name: &str, attrs: &LayerAttrs) -> Option<String> {
-    let color = |a: &LayerAttrs| a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some();
-    if color(&v2_attrs(name)) && !color(attrs) {
-        return None;
-    }
+/// `name` for a layer whose attributes were `before` and are `now`, without what would give the layer a status in a version
+/// 2 file ([`v2_attrs`]) that it lost or that only taking the lost one out would add: coordinates, a bracket rule or a
+/// color. What the name said of a layer that never was one stays, as the user typed it. `None` when nothing is left.
+pub fn name_for(name: &str, before: &LayerAttrs, now: &LayerAttrs) -> Option<String> {
+    let says = v2_attrs(name);
+    let goes = |has: fn(&LayerAttrs) -> bool| !has(now) && (has(before) || !has(&says));
+    let has_color = |a: &LayerAttrs| a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some();
+    let (coordinates, rules, color) = (goes(|a| !a.coordinates.is_empty()), goes(|a| !a.axis_rules.is_empty()), goes(has_color));
     let mut out = name.to_string();
-    while attrs.coordinates.is_empty()
-        && !v2_attrs(&out).coordinates.is_empty()
-        && let (Some(open), Some(close)) = (out.find('{'), out.find('}'))
-        && open < close
-    {
-        out.replace_range(open..=close, "");
-    }
-    while attrs.axis_rules.is_empty()
-        && let Some((at, _, _)) = v2_bracket(&out)
-    {
-        out.replace_range(at, "");
+    loop {
+        let read = v2_attrs(&out);
+        if color && has_color(&read) {
+            return None;
+        }
+        if coordinates
+            && !read.coordinates.is_empty()
+            && let (Some(open), Some(close)) = (out.find('{'), out.find('}'))
+            && open < close
+        {
+            out.replace_range(open..=close, "");
+        } else if rules && let Some((at, _, _)) = v2_bracket(&out) {
+            out.replace_range(at, "");
+        } else {
+            break;
+        }
     }
     if out != name {
         out = out.trim().to_string();
