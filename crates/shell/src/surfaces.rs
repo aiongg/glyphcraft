@@ -21,6 +21,8 @@ use glyphcraft_kit::{Cx, Look, Room, controls, gap, size, skeleton as skeletons}
 use crate::apart;
 use crate::app::{App, Split};
 use crate::closing::Then;
+use crate::rows::{REDO, UNDO};
+use crate::undo::Steps;
 
 /// The size a window opens with.
 const WINDOW: egui::Vec2 = vec2(860.0, 600.0);
@@ -178,15 +180,14 @@ pub fn pressed(ui: &Ui) -> bool {
 
 /// Undo and Redo of the font, where craft gives a window the keys: after a text field that has a step of its own.
 /// While a change is being shown (`live`) the keys do nothing: Cancel takes it back.
-fn undo(ui: &Ui, body: &mut BodyCx<'_>, cx: &Cx<'_>, live: bool) {
-    let steps = |list: fn(&glyphcraft_kit::engine::DocState) -> bool| cx.doc().is_some_and(list);
-    let (back, forth) = (steps(|doc| !doc.history.undo.is_empty()), steps(|doc| !doc.history.redo.is_empty()));
+fn undo(ui: &Ui, body: &mut BodyCx<'_>, cx: &Cx<'_>, steps: &Steps, live: bool) {
+    let (back, forth) = (steps.next(UNDO).is_some(), steps.next(REDO).is_some());
     while let Some(step) = body.take_step(back, forth) {
         // A plain field has taken its own step back already.
         if live || apart::plain_field(ui.ctx()) {
             continue;
         }
-        cx.row(if step == Step::Undo { "edit.undo" } else { "edit.redo" });
+        cx.row(if step == Step::Undo { UNDO } else { REDO });
     }
 }
 
@@ -198,9 +199,9 @@ fn undo_unfocused(ui: &Ui, cx: &Cx<'_>) {
     let taken = |modifiers| ui.input_mut(|input| input.consume_key(modifiers, Key::Z));
     // The one with more keys first: the other would take it too.
     if taken(Modifiers::COMMAND | Modifiers::SHIFT) {
-        cx.row("edit.redo");
+        cx.row(REDO);
     } else if taken(Modifiers::COMMAND) {
-        cx.row("edit.undo");
+        cx.row(UNDO);
     }
 }
 
@@ -217,7 +218,7 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             // The scope makes the window one that can take Undo.
             let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
                 apart::hand_over(ui, &mut window.clips);
-                undo(ui, body, &cx, false);
+                undo(ui, body, &cx, &window.steps, false);
                 undo_unfocused(ui, &cx);
                 egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
@@ -294,7 +295,7 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             window.part_in_front = Some(surface.id);
         }
         apart::hand_over(ui, &mut window.clips);
-        undo(ui, body, &cx, live);
+        undo(ui, body, &cx, &window.steps, live);
         // The window opens as large as what this measures; from then on what stands in it fills the window.
         let measuring = measure::active(ui.ctx());
         // craft gives the body a height without an end; the window shows what lies in the clip.
