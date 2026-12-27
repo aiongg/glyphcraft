@@ -132,7 +132,7 @@
 "6.1.1" = { engine = "complete", window = "partial", old_window = "mostly" }
 "6.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Letters linked to a changed glyph follow only after Update Metrics" }
 "6.1.3" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: Paste Special onto several letters and Transform Metrics work; +10, links and group names on several not tried" }
-"6.1.4" = { engine = "mostly", window = "mostly", old_window = "complete", missing = "Without a selection fraction bars are spaced like figures and lose their negative sides" }
+"6.1.4" = { engine = "mostly", window = "mostly", old_window = "complete", missing = "Larger: A designer has to check T, L, F, P and M with serifs, and the right side of c, s and z in some old-style faces" }
 "6.1.5" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: Transform Metrics works; a width typed for several in the control bar not tried" }
 "6.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "Doesn't know which letters were never spaced" }
 "6.2.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: value, bar in the gap and keys work; no context kerning, no right-to-left" }
@@ -401,8 +401,8 @@
 "23.2.14" = { window = "complete" }
 "23.2.15" = { window = "complete" }
 "23.3.1" = { window = "none" }
-"23.3.2" = { window = "mostly", missing = "Waits for the engine: a locked letter that is built from a selected one stops the whole change" }
-"23.3.3" = { window = "mostly", missing = "Waits for the engine: without a selection fraction bars are spaced like figures and lose their negative sides" }
+"23.3.2" = { window = "mostly", missing = "Not tried since the engine leaves marks of width 0 alone and a locked letter no longer stops the change" }
+"23.3.3" = { window = "mostly", missing = "Larger: A designer has to check T, L, F, P and M with serifs, and the right side of c, s and z in some old-style faces (6.1.4)" }
 "23.3.4" = { window = "none" }
 "23.3.5" = { window = "mostly", missing = "Waits for the panel Kerning: it doesn’t hand over the pairs selected in it yet" }
 "23.3.6" = { window = "none" }
