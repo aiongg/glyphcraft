@@ -337,7 +337,10 @@ impl Hand {
                         pointed.is_some() && {
                             let data = session.glyph_data().ok();
                             let guides = stand.on.contains(GUIDES);
-                            let scene = session.font().ok().and_then(|font| seen(font, data.as_deref(), self.tools.edit_target(), guides));
+                            let mut scene = session.font().ok().and_then(|font| seen(font, data.as_deref(), self.tools.edit_target(), guides));
+                            if let Some(scene) = &mut scene {
+                                scene.hide_shapes(&session.hidden_shapes);
+                            }
                             scene.is_some_and(|scene| hit_test(&scene, &view, event.pos, NEAR).is_none())
                         }
                     }
