@@ -7,6 +7,7 @@ use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::form::SliderField;
 use craft::ui::pickers::Select;
+use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::sections::Section;
 use craft::ui::style::GlyphRole;
 use craft::ui::text::{NumberField, TextField};
@@ -50,11 +51,24 @@ pub fn icon_button(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> bool {
 /// The icon button itself, for what opens under it. Its drawing is `size::ICON` high on whole pixels, one unit of the
 /// drawing on one point.
 pub(crate) fn icon_control(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> ButtonOutput {
+    icon_placed(ui, icon, tip, enabled, None)
+}
+
+/// As [`icon_control`]; `on` is for a button that shows which of several is on.
+fn icon_placed(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, on: Option<bool>) -> ButtonOutput {
     let (place, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
     let drawing = icons::on_pixels(place.center(), size::ICON, ui.ctx().pixels_per_point());
     let place = place.translate(drawing.center() - place.center());
     let button = IconButton::new(icons::id(icon)).tooltip(tip.to_owned()).enabled(enabled).glyphs(GlyphRole::Tool).id_salt(tip.to_owned());
-    button.show_at(ui, place)
+    match on {
+        Some(on) => button.selected(on).show_at(ui, place),
+        None => button.show_at(ui, place),
+    }
+}
+
+/// An icon button that shows which of several is on.
+pub fn icon_toggle(ui: &mut Ui, icon: &str, tip: &str, on: bool) -> bool {
+    icon_placed(ui, icon, tip, true, Some(on)).clicked()
 }
 
 /// Room of `width` for a field that fills it.
@@ -103,6 +117,18 @@ pub fn slider(ui: &mut Ui, label: &str, value: f64, range: std::ops::RangeInclus
 pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> Option<String> {
     let field = TextField::new(name.to_owned(), Bind::given(value.to_owned())).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
     wide(ui, width, |ui| field.show(ui)).events.committed().cloned()
+}
+
+/// A search field: what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
+/// when the words changed.
+pub fn search(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f32) -> bool {
+    let before = words.clone();
+    let mut field = TextField::search(name.to_owned(), Bind::bound(&mut *words)).sizing(Sizing::FillWidth).limit(256).id_salt(name.to_owned());
+    if focus {
+        field = field.request_focus(FocusRequest::Take);
+    }
+    wide(ui, width, |ui| field.show(ui));
+    *words != before
 }
 
 pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {
