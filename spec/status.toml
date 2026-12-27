@@ -352,7 +352,7 @@
 "21.2.9" = { window = "mostly", missing = "No Cut and Copy: the clipboard holds no notes" }
 "21.2.10" = { window = "complete" }
 "21.2.11" = { window = "mostly", missing = "For a Language is built, not tried" }
-"21.2.12" = { window = "mostly", missing = "Putting in the form chosen in the dialog not tried" }
+"21.2.12" = { window = "complete" }
 "21.2.13" = { window = "complete" }
 "21.2.14" = { window = "mostly", missing = "Window: Add Form opens an empty submenu; repaired, not seen yet" }
 "21.2.15" = { window = "mostly", missing = "Window: the submenu in the right-click menu is not seen yet; under + it works" }
