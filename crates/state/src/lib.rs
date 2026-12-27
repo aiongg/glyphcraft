@@ -4,11 +4,13 @@
 //! The windows of a font share its [`Desk`]; which tab a window shows is the window's own ([`Front`]).
 #![forbid(unsafe_code)]
 
+mod kept;
 mod tab;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests;
 
+pub use kept::KeptDesk;
 pub use tab::{Camera, Caret, Direction, Line, Mode, Place, Tab, View};
 
 /// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
@@ -235,6 +237,17 @@ pub struct Stand {
     pub overview: Overview,
     /// What a dialog is asking about before a command runs.
     pub question: Option<Question>,
+    /// The rectangle or ellipse whose size is asked for (23.1.3), and the width and height typed last.
+    pub shape: Option<NewShape>,
+    pub shape_size: Option<[f64; 2]>,
+}
+
+/// A shape that waits for its size.
+#[derive(Clone, Debug)]
+pub struct NewShape {
+    pub command: &'static str,
+    /// The command's parameters without `width` and `height`.
+    pub params: serde_json::Value,
 }
 
 /// A command that waits until it is said what happens to the glyphs the font already has (23.2.2).

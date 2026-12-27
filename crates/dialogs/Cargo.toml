@@ -13,5 +13,6 @@ workspace = true
 [dependencies]
 glyphcraft-glyphquery.workspace = true
 glyphcraft-kit.workspace = true
+glyphcraft-tools.workspace = true
 glyphcraft-widgets.workspace = true
 egui.workspace = true

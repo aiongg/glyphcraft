@@ -8,6 +8,8 @@ use glyphcraft_kit::controls::{pick, search, words};
 use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, Value, gap, json, size};
 use glyphcraft_widgets::{Asked, GlyphCell, Signs};
 
+use crate::kerning::Dragged;
+
 /// The side of a small cell at least; the cells of a row share its width.
 const CELL: f32 = 40.0;
 /// The most entries of the menu.
@@ -90,6 +92,8 @@ impl Part for GlyphList {
                     let signs = Signs::of(doc, glyph, master);
                     let cell = GlyphCell { glyph, chosen, current: false, named: false, more: &[], nameless: false, signs };
                     let response = cell.show(ui, rect, cx, master).on_hover_text(name);
+                    // Onto a group of the panel Kerning.
+                    response.dnd_set_drag_payload(Dragged(vec![name.clone()]));
                     if response.double_clicked() {
                         put(cx, name.clone());
                     }

@@ -1,15 +1,17 @@
-//! The dialogs about glyphs, spacing and kerning (23.2, 23.3). A folder for each group.
+//! The dialogs about shapes, glyphs, spacing and kerning (23.1 to 23.3). A folder for each group.
 //!
 //! A dialog takes what it is about from the window: the selection of the Glyphs view, or the question in
 //! `Stand::question`. It is made new each time it opens.
 #![forbid(unsafe_code)]
 
 mod glyphs;
+mod shapes;
 
 use glyphcraft_kit::PartDef;
 
 /// The dialogs by their numbers. One that is missing here shows the names of its rows.
 pub const PARTS: &[PartDef] = &[
+    PartDef::new("23.1.3", || Box::new(shapes::size::Size::default())),
     PartDef::new("23.2.1", || Box::new(glyphs::add::Add::default())),
     PartDef::new("23.2.2", || Box::new(glyphs::already::Already)),
     PartDef::new("23.2.3", || Box::new(glyphs::languages::Languages::default())),
