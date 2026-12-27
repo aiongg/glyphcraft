@@ -426,3 +426,19 @@ fn a_drawing_without_an_advance_is_not_narrowed_and_gets_no_width_from_a_change_
     assert_eq!(width(&mut s, "o"), 0.0);
     assert_ne!(points(&mut s, "o"), before, "its strokes still get thinner");
 }
+
+#[test]
+fn change_x_height_moves_the_line_only_with_every_small_letter() {
+    let mut s = fixture();
+    let line = |s: &Session| {
+        let font = s.font().unwrap();
+        font.metric_pos(&font.masters[0], glyphcraft_engine::model::metric::X_HEIGHT, 0.0)
+    };
+    let before = line(&s);
+    run(&mut s, "filter.changeXHeight", json!({"glyph": "x", "to": 540}));
+    assert_eq!(line(&s), before, "o is a small letter too");
+    run(&mut s, "filter.changeXHeight", json!({"glyphs": ["o", "x"], "to": 560}));
+    assert_eq!(line(&s), 560.0);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(line(&s), before, "one step for the outlines and the line");
+}

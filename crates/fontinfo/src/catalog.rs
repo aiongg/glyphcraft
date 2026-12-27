@@ -165,6 +165,16 @@ pub fn lookup(name: &str) -> Option<&'static ParamSpec> {
     index().get(name).and_then(|i| PARAMS.get(*i))
 }
 
+/// The entry that `name`, which names none, differs from only in case, spaces and punctuation.
+pub fn nearly(name: &str) -> Option<&'static ParamSpec> {
+    let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let given = plain(name);
+    if lookup(name).is_some() || given.is_empty() {
+        return None;
+    }
+    PARAMS.iter().find(|p| std::iter::once(p.name).chain(p.aliases.iter().copied()).any(|s| plain(s) == given))
+}
+
 /// The canonical spelling of `name` (itself, or the name its alias stands for).
 pub fn canonical(name: &str) -> Option<&'static str> {
     lookup(name).map(|p| p.name)

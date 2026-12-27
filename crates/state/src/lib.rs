@@ -52,6 +52,8 @@ pub struct Desk {
     next: u64,
     /// The shapes of the letters that are hidden from sight, as the engine has them.
     pub hidden: HashSet<ShapeId>,
+    /// The id of the font's first master, which a line without one shows.
+    pub first_master: Option<String>,
 }
 
 impl Desk {
@@ -167,18 +169,30 @@ impl Desk {
         to.checked_sub(1).and_then(|at| self.tabs.get(at)).map_or(Front::Glyphs, |tab| Front::Tab(tab.id))
     }
 
-    /// Shows the master `id` in the line one works in, or in the Glyphs view, and in the open letter the drawing of it.
+    /// Shows the master `id`: with the Text tool in the selected letters, else in the line one works in; in the Glyphs view in
+    /// all of it. Where the open letter stands side by side in several masters, the one in `id` opens.
     pub fn show_master(&mut self, stand: &mut Stand, id: &str) {
+        self.in_front(stand, id, Tab::show_master);
+    }
+
+    /// The same for the open letter alone, or the selected letters.
+    pub fn show_letter_master(&mut self, stand: &mut Stand, id: &str) {
+        self.in_front(stand, id, Tab::show_letter_master);
+    }
+
+    fn in_front(&mut self, stand: &mut Stand, id: &str, show: impl FnOnce(&mut Tab, &str, bool)) {
+        let first = self.first_master.clone();
         let tab = match stand.front {
             Front::Glyphs => None,
             Front::Tab(tab) => self.tab_mut(tab),
         };
-        let tab = tab.map(|tab| {
-            tab.open_drawing(Drawing::default());
-            tab
-        });
-        match tab.and_then(|tab| tab.line_mut(tab.line_now())) {
-            Some(line) => line.master = Some(id.to_owned()),
+        match tab {
+            Some(tab) => {
+                if let Some(first) = first {
+                    tab.name_first(&first);
+                }
+                show(tab, id, stand.tool == Tool::Text);
+            }
             None => stand.master = Some(id.to_owned()),
         }
     }
@@ -296,6 +310,8 @@ pub struct Stand {
     pub attributes: Option<String>,
     /// The pairs selected in the panel Kerning, for the dialogs about kerning.
     pub pairs: KernPairs,
+    /// The picture behind the open letter is selected.
+    pub picture: bool,
 }
 
 /// Kerning pairs of a font, each side as the commands spell it: a glyph's name or `@group`.

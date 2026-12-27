@@ -32,6 +32,11 @@ struct Kind {
 const SERIF: Kind = Kind { key: "corner", heading: "Serif", list: "corners", scale: "cornerComponent.setScale" };
 const END: Kind = Kind { key: "cap", heading: "Stroke End", list: "caps", scale: "capComponent.setScale" };
 
+/// How a brush covers its line.
+const COVERS: [&str; 2] = ["Stretch", "Repeat"];
+/// The most copies of a brush that the engine takes.
+const MOST_COPIES: f64 = 1000.0;
+
 #[derive(Default)]
 pub struct Attached {
     about: Asked,
@@ -60,7 +65,7 @@ impl Attached {
         }
         let brush = &answer.value["brush"];
         if let Some(name) = brush["name"].as_str() {
-            section(ui, "Brush", |ui| named(ui, "Shape", name));
+            brushed(ui, cx, glyph, layer, name, brush);
         }
     }
 }
@@ -70,6 +75,34 @@ fn named(ui: &mut Ui, label: &str, name: &str) {
     row(ui, label, |ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), size::CONTROL), egui::Sense::hover());
         words(ui, rect, name, Look::of(ui).text);
+    });
+}
+
+fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, name: &str, brush: &Value) {
+    let set = |repeat: bool, copies: Option<f64>| {
+        let mut params = json!({"glyph": glyph, "layer": layer, "brushes": brush["brushes"], "repeat": repeat});
+        if let (Some(params), Some(copies)) = (params.as_object_mut(), copies) {
+            params.insert("copies".to_owned(), json!(copies.round().clamp(1.0, MOST_COPIES)));
+        }
+        cx.run("brush.setRepeat", params);
+    };
+    section(ui, "Brush", |ui| {
+        ui.spacing_mut().item_spacing.y = gap::S;
+        named(ui, "Shape", name);
+        let repeat = brush["repeat"].as_bool();
+        row(ui, "Along the Line", |ui| {
+            if let Some(at) = choice(ui, "Along the Line", repeat.map(usize::from), &COVERS) {
+                set(at == 1, None);
+            }
+        });
+        if repeat == Some(true) {
+            row(ui, "Copies", |ui| {
+                let width = ui.available_width().min(size::CONTROL * 3.0);
+                if let Some(copies) = Num::shared("Copies", brush["copies"].as_f64()).decimals(0).show(ui, width) {
+                    set(true, Some(copies));
+                }
+            });
+        }
     });
 }
 
@@ -117,6 +150,12 @@ fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: 
             row(ui, "", |ui| {
                 if let Some(on) = check(ui, "Fit", fit == Some(true)) {
                     set("capComponent.setFit", "fit", json!(on));
+                }
+            });
+            row(ui, "Place", |ui| {
+                let field = Num::shared("Place", part["place"].as_f64()).tip("Out of the stem, or into it below 0");
+                if let Some(place) = field.show(ui, width) {
+                    set("capComponent.setPlace", "place", json!(place.clamp(-10_000.0, 10_000.0)));
                 }
             });
         }

@@ -27,6 +27,8 @@ const LONG: f64 = 14.0;
 pub struct Letter {
     pub at: Place,
     pub glyph: String,
+    /// The master it is shown in: its own, or that of its line.
+    pub master: String,
     /// Its origin, and its width.
     pub x: f64,
     pub baseline: f64,
@@ -299,9 +301,9 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, set: &S
         let start = MARGIN + if right_to_left { longest.max(seen) } else { 0.0 };
         for own in &laid.lines {
             let baseline = top + laid.ascender * scale;
-            let mut letters = lettered(doc, line, &laid, own, (at, start, scale, baseline));
+            let mut letters = lettered(doc, (line, master), &laid, own, (at, start, scale, baseline));
             if let Some(marks) = set.marks {
-                accents::place(&doc.font, master, marks, scale, &mut letters);
+                accents::place(&doc.font, marks, scale, &mut letters);
             }
             rows.push(Row {
                 line: at,
@@ -323,7 +325,13 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, set: &S
 }
 
 /// The letters of a row. `start` is where the line of the layout begins on the canvas.
-fn lettered(doc: &DocState, line: &Line, laid: &Layout, own: &Laid, (at, start, scale, baseline): (usize, f64, f64, f64)) -> Vec<Letter> {
+fn lettered(
+    doc: &DocState,
+    (line, master): (&Line, &str),
+    laid: &Layout,
+    own: &Laid,
+    (at, start, scale, baseline): (usize, f64, f64, f64),
+) -> Vec<Letter> {
     let mut letters: Vec<Letter> = Vec::new();
     // The place among `letters` of the last one that is drawn, and how many parts of a ligature follow it.
     let mut first = 0usize;
@@ -340,6 +348,7 @@ fn lettered(doc: &DocState, line: &Line, laid: &Layout, own: &Laid, (at, start, 
         letters.push(Letter {
             at: Place { line: at, letter: item },
             glyph: placed.glyph.as_ref().map_or_else(|| typed.clone(), |glyph| glyph.to_string()),
+            master: line.own.get(&item).filter(|id| doc.font.master(id).is_ok()).map_or(master, String::as_str).to_owned(),
             x,
             baseline: baseline - (placed.y - own.baseline) * scale,
             advance,
@@ -386,6 +395,7 @@ fn laid_out(doc: &DocState, line: &Line, master: &str, room: Option<f64>, set: &
         line_width: room.unwrap_or(whole.line_width),
         single_line: room.is_none(),
         index: set.index,
+        masters: Some(&line.own),
         ..whole
     };
     layout(&doc.font, master, &text, &options).map_err(|e| e.to_string())

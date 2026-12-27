@@ -1,6 +1,5 @@
 //! 20.1.5 Kerning: every pair and group of the master in hand, and the pairs that collide. A click on a pair puts its
-//! letters into the line; a right click opens the row's menu (21.2.17). In the mode *Context Kerning* the list shows the
-//! pairs that count only beside certain letters.
+//! letters into the line; a right click opens the row's menu (21.2.17).
 
 mod collisions;
 mod contexts;
@@ -101,14 +100,11 @@ fn facing<'a>(glyph: &'a Glyph, direction: &str, first: bool) -> Option<&'a str>
     side.as_deref()
 }
 
-/// The letters the sides of pairs are shown as; for a group its member named like it, else the first.
-struct Faces<'a> {
-    font: &'a Font,
-    groups: [HashMap<&'a str, &'a str>; 2],
-}
+/// The letter each group is shown as, by the side of the pair: the member named like it, else the first.
+struct Shown<'a>([HashMap<&'a str, &'a str>; 2]);
 
-impl<'a> Faces<'a> {
-    fn of(font: &'a Font, direction: &str) -> Faces<'a> {
+impl<'a> Shown<'a> {
+    fn of(font: &'a Font, direction: &str) -> Shown<'a> {
         let mut groups: [HashMap<&str, &str>; 2] = [HashMap::new(), HashMap::new()];
         for glyph in font.glyphs.iter() {
             for (first, shown) in [true, false].into_iter().zip(&mut groups) {
@@ -120,15 +116,14 @@ impl<'a> Faces<'a> {
                 }
             }
         }
-        Faces { font, groups }
+        Shown(groups)
     }
 
-    /// The letter of a side as the commands spell it; `None` for a group without a glyph.
-    fn letter(&self, side: &str, first: bool) -> Option<String> {
-        let [firsts, seconds] = &self.groups;
+    /// The glyph a side is shown as; `None` for a group without one.
+    fn letter(&self, font: &Font, side: &str, at: usize) -> Option<String> {
         match side.strip_prefix('@') {
-            Some(group) => if first { firsts } else { seconds }.get(group).map(|name| (*name).to_owned()),
-            None => self.font.glyph(side).map(|glyph| glyph.name.clone()),
+            Some(group) => self.0.get(at)?.get(group).map(|name| (*name).to_owned()),
+            None => font.glyph(side).map(|glyph| glyph.name.to_string()),
         }
     }
 }
