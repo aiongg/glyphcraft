@@ -51,7 +51,7 @@ pub struct Settings {
 
 impl Part for Settings {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let height = ui.available_height();
+        let height = form::listing_room(ui, 0.0);
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(vec2(SECTIONS_WIDE, height), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(SECTIONS_WIDE);
@@ -88,7 +88,7 @@ impl Settings {
         let now = MODES.iter().position(|one| one.1 == mode).unwrap_or(0);
         form::row(ui, "Mode", |ui| {
             let names: Vec<&str> = MODES.iter().map(|one| one.0).collect();
-            if let Some((_, mode)) = segments(ui, "Mode", now, &names, 300.0).and_then(|at| MODES.get(at)) {
+            if let Some((_, mode)) = segments(ui, "Mode", now, &names, 360.0).and_then(|at| MODES.get(at)) {
                 set(cx, MODE, json!(mode));
             }
         });
@@ -112,36 +112,34 @@ impl Settings {
         });
         ui.add_space(gap::S);
         let answer = self.list.get(ui, cx, "settings.listShortcuts", &json!({ "search": self.find }));
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            ui.horizontal(|ui| {
-                if button(ui, "Reset All") {
-                    self.run(cx, "settings.resetShortcut", json!({}));
-                }
-                if button(ui, "Save Set…") {
-                    self.pick(cx, true, "Save Shortcuts", "settings.exportShortcuts");
-                }
-                if button(ui, "Load Set…") {
-                    self.pick(cx, false, "Load Shortcuts", "settings.importShortcuts");
-                }
-            });
-            let told = self.told.borrow().words.clone();
-            if !told.is_empty() {
-                ui.add(egui::Label::new(egui::RichText::new(told).size(size::WORDS).color(Look::of(ui).warn)).wrap());
+        let told = self.told.borrow().words.clone();
+        if !told.is_empty() {
+            ui.add(egui::Label::new(egui::RichText::new(told).size(size::WORDS).color(Look::of(ui).warn)).wrap());
+        }
+        // The buttons stay at the foot: the list takes what they leave.
+        let rows = answer.as_ref().and_then(|answer| answer.get("shortcuts")?.as_array()).map(|all| shown(all, self.shown));
+        let count = rows.as_ref().map_or(0, Vec::len);
+        let (list, row) = form::listing_above(ui, size::CONTROL + gap::S + ui.spacing().item_spacing.y * 2.0, size::CONTROL, count);
+        list.id_salt("shortcuts").show_rows(ui, row, count, |ui, seen| {
+            for one in rows.iter().flatten().take(seen.end).skip(seen.start) {
+                self.row(ui, cx, one);
             }
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                let Some(answer) = &answer else { return };
-                let Some(all) = answer.get("shortcuts").and_then(Value::as_array) else { return };
-                let rows = shown(all, self.shown);
-                if rows.is_empty() {
-                    let none = if self.shown == 0 { "No command found." } else { "None." };
-                    ui.label(egui::RichText::new(none).size(size::WORDS).color(Look::of(ui).quiet));
-                }
-                ScrollArea::vertical().id_salt("shortcuts").auto_shrink(false).show_rows(ui, size::CONTROL, rows.len(), |ui, seen| {
-                    for row in rows.get(seen).unwrap_or_default() {
-                        self.row(ui, cx, row);
-                    }
-                });
-            });
+        });
+        if rows.is_some() && count == 0 {
+            let none = if self.shown == 0 { "No command found." } else { "None." };
+            ui.label(egui::RichText::new(none).size(size::WORDS).color(Look::of(ui).quiet));
+        }
+        ui.add_space(gap::S);
+        ui.horizontal(|ui| {
+            if button(ui, "Reset All") {
+                self.run(cx, "settings.resetShortcut", json!({}));
+            }
+            if button(ui, "Save Set…") {
+                self.pick(cx, true, "Save Shortcuts", "settings.exportShortcuts");
+            }
+            if button(ui, "Load Set…") {
+                self.pick(cx, false, "Load Shortcuts", "settings.importShortcuts");
+            }
         });
     }
 
