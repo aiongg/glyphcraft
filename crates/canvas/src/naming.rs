@@ -196,7 +196,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
 }
 
 /// Marks a part of the text; without a length it is where the cursor stands.
-fn mark(ui: &Ui, id: egui::Id, from: usize, to: usize) {
+pub(crate) fn mark(ui: &Ui, id: egui::Id, from: usize, to: usize) {
     use egui::text::{CCursor, CCursorRange};
     let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
     state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(from), CCursor::new(to))));

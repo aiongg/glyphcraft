@@ -5,6 +5,7 @@
 use std::sync::OnceLock;
 
 use egui::{Context, PointerButton, Response, Ui, ViewportCommand};
+use glyphcraft_editing::marks::ps_marks;
 use glyphcraft_editing::target::EditTarget;
 use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::Session;
@@ -13,6 +14,7 @@ use glyphcraft_kit::engine::model::{Font, LayerSide, Shape};
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row, submenu};
 use glyphcraft_kit::{Caret, Cx, Front, Place, Stand, Tool, Value, View, json, plain};
+use glyphcraft_tools::hint_drag::HintLayout;
 use glyphcraft_tools::hit::{Hit, hit_test_with_corners};
 use glyphcraft_tools::selection::path_points;
 use glyphcraft_tools::{Item, Scene, Selection};
@@ -21,7 +23,7 @@ use glyphcraft_widgets::color_rows::color_rows;
 
 use crate::hand::{Held, NEAR, note_at};
 use crate::naming::Naming;
-use crate::{GUIDES, NOTES, Page, sided};
+use crate::{GUIDES, HINTS, NOTES, Page, sided};
 
 /// How near to the place between two letters a click means the pair, in points.
 const PAIR: f64 = 6.0;
@@ -234,6 +236,15 @@ fn under_pointer(
     view: &glyphcraft_tools::View,
     focus: Option<Vec<usize>>,
 ) -> Result<bool, String> {
+    let edited = EditTarget {
+        glyph: Some(right.glyph.clone()),
+        layer: Some(right.layer.clone()),
+        master: Some(right.master.clone()),
+        side: right.side,
+        focus: None,
+    };
+    // The label of a hint lies beside the drawing and is asked first, as with the Select tool.
+    let hint = ps_marks(session, &edited, stand.on.contains(HINTS), HintLayout::default()).hit(view, right.at, NEAR);
     let data = session.glyph_data().ok();
     let font = session.font().map_err(|e| plain(&e))?;
     let Some(mut scene) = Scene::from_font_side(font, data.as_deref(), &right.glyph, Some(&right.layer), right.side) else {
@@ -243,7 +254,8 @@ fn under_pointer(
     scene.focus.clone_from(&focus);
     let hit = hit_test_with_corners(&scene, view, right.at, NEAR);
     // A note is taken like with the Select tool: what lies on the outline comes first.
-    let note = note_at(&scene.layer, view, right.at, selection).filter(|_| hit.is_none() && stand.on.contains(NOTES));
+    let hit = hit.filter(|_| hint.is_none());
+    let note = note_at(&scene.layer, view, right.at, selection).filter(|_| hint.is_none() && hit.is_none() && stand.on.contains(NOTES));
     if let Some(note) = note {
         if !selection.contains(&Item::Annotation(note)) {
             *selection = Selection::from_items([Item::Annotation(note)]);
@@ -251,7 +263,12 @@ fn under_pointer(
         right.number = "21.2.9";
         return Ok(true);
     }
-    if let Some(hit) = &hit {
+    if let Some(hint) = &hint {
+        if !selection.contains(&Item::Hint(hint.index)) {
+            *selection = Selection::from_items([Item::Hint(hint.index)]);
+        }
+        right.number = "21.2.7";
+    } else if let Some(hit) = &hit {
         if !hit.selected_in(selection) {
             *selection = match hit.hit {
                 Hit::Segment { shape, .. } => path_points(&scene, shape),
@@ -283,7 +300,7 @@ fn under_pointer(
     }
     let question = json!({
         "glyph": right.glyph, "layer": right.layer, "selection": json!(selection),
-        "at": [right.at.x, right.at.y], "tool": "select",
+        "at": [right.at.x, right.at.y], "tool": "select", "hintsShown": true,
     });
     let mut question = sided(question, right.side);
     if let Some(map) = question.as_object_mut() {
@@ -293,6 +310,9 @@ fn under_pointer(
                 object.insert("at".to_owned(), json!([hit.at.x, hit.at.y]));
             }
             map.insert("object".to_owned(), object);
+        }
+        if let Some(hint) = &hint {
+            map.insert("object".to_owned(), json!({ "kind": "hint", "index": hint.index }));
         }
         if let Some(focus) = focus {
             map.insert("focus".to_owned(), json!(focus));
@@ -308,11 +328,11 @@ fn under_pointer(
         right.kink = kinks.unwrap_or_default().iter().any(here).then_some([*shape, *node]);
     }
     right.items = session.query("contextMenu.items", &question).map_err(|e| plain(&e))?;
-    Ok(hit.is_some())
+    Ok(hit.is_some() || hint.is_some())
 }
 
 /// The commands behind a row, with the one for every master. The first that applies counts.
-const COMMANDS: [(&str, &[(&str, &str)], Option<&str>); 17] = [
+const COMMANDS: [(&str, &[(&str, &str)], Option<&str>); 18] = [
     ("make-node-first", &[("path.makeNodeFirst", "")], Some("path.makeNodeFirstInAllMasters")),
     ("open-corner", &[("path.openCorner", "")], Some("path.openCornerInAllMasters")),
     ("sharpen-corner", &[("path.sharpenCorner", "")], None),
@@ -320,6 +340,7 @@ const COMMANDS: [(&str, &[(&str, &str)], Option<&str>); 17] = [
     ("reconnect-nodes", &[("path.reconnectNodes", "")], Some("path.reconnectNodesInAllMasters")),
     ("add-horizontal-hint", &[("hint.ps.addHorizontalHint", "")], None),
     ("add-vertical-hint", &[("hint.ps.addVerticalHint", "")], None),
+    ("make-ghost-hint", &[("hint.ps.makeGhostHint", "")], None),
     ("reverse-contours", &[("path.reverseContours", "")], None),
     ("close-open-paths", &[("path.closeOpenPaths", "")], Some("path.closeOpenPathsInAllMasters")),
     ("add-width-point", &[("path.addPenPoint", "")], None),
@@ -640,6 +661,12 @@ fn carry_out(ctx: &Context, page: &Page<'_>, held: &Held, right: &Right, act: &A
         }
         Act::Steps(steps) => {
             let (steps, held) = (steps.clone(), std::rc::Rc::clone(held));
+            // Who adds a hint wants to see it.
+            let hints =
+                steps.iter().any(|step| step.get("command").and_then(Value::as_str).is_some_and(|command| command.starts_with("hint.ps.add")));
+            if hints && !cx.is_on(HINTS) {
+                cx.switch(HINTS, true);
+            }
             cx.work(move |session, desk, stand| {
                 let Front::Tab(id) = stand.front else { return None };
                 held.borrow_mut().steps(session, desk.tab_mut(id)?, &steps)

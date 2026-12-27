@@ -22,7 +22,7 @@ use crate::edit::Letter;
 use crate::menu::Right;
 use crate::naming::Naming;
 use crate::notes::{Writing, enter};
-use crate::{BACKGROUND, GUIDES, NOTES, Page};
+use crate::{BACKGROUND, GUIDES, HINTS, NOTES, Page};
 
 /// The tool for notes that adds none: Select has it while the pointer is on a note.
 const NOTE_SELECT: &str = "annotationSelect";
@@ -246,9 +246,13 @@ impl Hand {
         let mut said = None;
         // What isn't seen can't be touched; the box around the selection always is.
         let notes = stand.on.contains(NOTES);
-        for (key, on) in
-            [("annotations", notes), ("guides", stand.on.contains(GUIDES)), ("background", stand.on.contains(BACKGROUND)), ("boundingBox", true)]
-        {
+        for (key, on) in [
+            ("annotations", notes),
+            ("guides", stand.on.contains(GUIDES)),
+            ("background", stand.on.contains(BACKGROUND)),
+            ("boundingBox", true),
+            ("hints", stand.on.contains(HINTS)),
+        ] {
             session.set_view_switch(key, on);
         }
         self.tools.set_view(view, Some(size));
