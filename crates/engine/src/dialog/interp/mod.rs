@@ -9,11 +9,12 @@ pub mod masters;
 pub mod special;
 pub mod variation;
 
-use crate::{DocState, Session, doc_ref};
 use serde_json::{Map, Value};
 
 use super::fields::MAX_CHOICES;
 use super::spec::DialogSpec;
+use crate::{DocState, doc_ref};
+use glyphcraft_engine_base::Session;
 
 pub const SPECS: &[DialogSpec] = &[
     location::AXIS_LOCATION_DIALOG,

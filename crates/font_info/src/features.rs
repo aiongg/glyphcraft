@@ -431,7 +431,9 @@ impl Features {
             }
             ui.add_space(gap::S);
             if note {
-                if let Some(text) = field.show(ui, ui.available_width()) {
+                // The button for the note has the same name.
+                let typed = ui.push_id("note", |ui| field.show(ui, ui.available_width())).inner;
+                if let Some(text) = typed {
                     self.run(cx, hand, "font.features.setNotes", key.with(&[("notes", json!(text))]));
                 }
                 ui.add_space(gap::S);
@@ -645,13 +647,12 @@ fn read_fault(found: &Value) -> Option<Fault> {
 /// Checks all the code of a copy of the font, and whether *Update* would write something else.
 fn look_through(session: &mut Session) -> Result<Checked, String> {
     let before = session.font().map_err(|e| glyphcraft_kit::plain(&e))?.features.clone();
-    // Any entry will do: its own code is the draft.
-    let Some(key) = Key::all(&before).find(|key| key.entry(&before).is_some_and(|entry| !entry.automatic)).or_else(|| Key::all(&before).next())
-    else {
+    if Key::all(&before).next().is_none() {
         return Ok(Checked { faults: Vec::new(), stale: false });
-    };
-    let code = key.entry(&before).map(|entry| entry.code.clone()).unwrap_or_default();
-    let answer = session.query("font.features.check", &key.with(&[("code", json!(code))])).map_err(|e| glyphcraft_kit::plain(&e))?;
+    }
+    // Only errors of a compiled font come with repairs.
+    session.execute("font.features.compile", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
+    let answer = session.query("font.features.listErrors", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
     let faults = answer.get("diagnostics").and_then(Value::as_array).into_iter().flatten().filter_map(read_fault).collect();
     let writes = Key::all(&before).any(|key| key.entry(&before).is_some_and(|entry| entry.automatic));
     let stale = writes

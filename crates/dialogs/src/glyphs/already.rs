@@ -1,9 +1,13 @@
 //! 23.2.2 Glyphs already there: one question for all of them.
 
-use egui::{Label, RichText, ScrollArea};
+use egui::{Align2, FontId, Label, RichText, ScrollArea, Sense, vec2};
+use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
 
-use super::add_glyphs;
+use super::{add_glyphs, picture};
+
+/// The height of one glyph of the list.
+const ROW: f32 = 30.0;
 
 pub struct Already;
 
@@ -17,13 +21,18 @@ impl Part for Already {
         };
         ui.add(Label::new(RichText::new(head).color(look.text)).wrap());
         ui.add_space(gap::S);
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            // A thousand names are enough to know what is meant; the rest is counted.
-            let mut text = question.names.iter().take(1000).map(String::as_str).collect::<Vec<_>>().join(", ");
-            if question.names.len() > 1000 {
-                text.push_str(&format!(" and {} more", question.names.len() - 1000));
+        let drawn = cx.doc().zip(cx.master());
+        ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, question.names.len(), |ui, shown| {
+            for name in question.names.get(shown).unwrap_or_default() {
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+                let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
+                if let Some((doc, master)) = drawn {
+                    let code = doc.font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied());
+                    picture(ui, place, cx.letters, doc, name, master, code.and_then(char::from_u32));
+                }
+                let name_place = rest.shrink2(vec2(gap::S, 0.0));
+                words_in(ui, name_place, name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
             }
-            ui.add(Label::new(RichText::new(text).size(size::SMALL).color(look.quiet)).wrap());
         });
     }
 

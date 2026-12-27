@@ -1,29 +1,47 @@
-//! 19.2.1 Fields of the letter: name, left side, width, right side and the two kerning groups. In the Glyphs view they are
-//! those of all chosen letters.
+//! 19.2.1 Fields of the letter: name and master, sides and width, the two kerning groups and the character. In the Glyphs
+//! view they are those of all chosen letters.
 
-use glyphcraft_kit::controls::{caption, text};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Part, Ui, Value, json, plain};
+use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, SEVERAL, SEVERAL_SHORT};
-use glyphcraft_widgets::{Asked, Entered, Keyed};
+use glyphcraft_widgets::{Answer, Asked, Entered, Keyed};
 
-const NAME: f32 = 110.0;
-/// A number and a group, in a narrow window and in one with room for `=n (80)`.
-const FIELD: (f32, f32) = (52.0, 78.0);
-/// From this width of the bar on the fields are the wider ones.
-const ROOMY: f32 = 1250.0;
+use crate::grid::{self, Column, Fit, Group};
 
-/// The fields: a letter, its name, its word in the engine, and the commands that set it and change it by a number.
-const NUMBERS: [(&str, &str, &str, &str, &str); 3] = [
-    ("L", "Left", "left", "spacing.setLeftSidebearing", "spacing.increaseLeftSidebearing"),
-    ("W", "Width", "width", "spacing.setWidth", "spacing.increaseRightSidebearing"),
-    ("R", "Right", "right", "spacing.setRightSidebearing", "spacing.increaseRightSidebearing"),
+#[derive(Clone, Copy)]
+enum Field {
+    Name,
+    Master,
+    Left,
+    Width,
+    Right,
+    LeftGroup,
+    RightGroup,
+    Unicode,
+}
+use Field::{LeftGroup, Master, Name, Right, RightGroup, Unicode, Width};
+
+const COLUMNS: &Group<Field> = &[
+    Column::two(150.0, Name, Master),
+    Column::two(79.0, Field::Left, LeftGroup).grows(),
+    Column::two(79.0, Width, Unicode).grows(),
+    Column::two(79.0, Right, RightGroup).grows(),
 ];
-const GROUPS: [(&str, &str, &str); 2] = [("Left Group", "left", "kerning.setLeftGroup"), ("Right Group", "right", "kerning.setRightGroup")];
+/// From this width of the bar on the fields for sides have room for a long link.
+const ROOMY: f32 = 1250.0;
+const EXTRA: f32 = 20.0;
+
+/// A side or the width: icon, name, its word in the engine, and the commands that set it and change it by a number.
+type Metric = (&'static str, &'static str, &'static str, &'static str, &'static str);
+const LEFT: Metric = ("side-left", "Left", "left", "spacing.setLeftSidebearing", "spacing.increaseLeftSidebearing");
+const WIDTH: Metric = ("advance", "Width", "width", "spacing.setWidth", "spacing.increaseRightSidebearing");
+const RIGHT: Metric = ("side-right", "Right", "right", "spacing.setRightSidebearing", "spacing.increaseRightSidebearing");
 
 #[derive(Default)]
 pub struct Letter {
     asked: Asked,
+    more: bool,
 }
 
 /// The letters the bar is about.
@@ -46,47 +64,126 @@ fn question(cx: &Cx<'_>) -> Option<Value> {
 impl Part for Letter {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let answer = question(cx).and_then(|question| self.asked.get(ui, cx, "selection.describe", &question));
-        let asked = answer.as_ref().map_or(&Value::Null, |answer| &*answer.asked);
-        let shown = answer.as_ref().and_then(|answer| answer.get("glyphBox")).unwrap_or(&Value::Null);
-        // What the fields show and what is typed into them is about these letters, also when others were chosen since.
-        let (names, layer) = (asked.get("glyphs").cloned().unwrap_or_default(), asked.get("layer").cloned().unwrap_or_default());
-        let several = names.as_array().is_some_and(|names| names.len() > 1);
-        let one = asked.get("glyph").and_then(Value::as_str).unwrap_or("");
-        let locked = !several && cx.font().and_then(|font| font.glyph(one)).is_some_and(|glyph| glyph.info.locked);
-        let any = !shown.is_null();
-        let of = asked.to_string();
-        let width = if ui.available_width() < ROOMY { FIELD.0 } else { FIELD.1 };
+        let shown = Shown::of(cx, answer.as_ref());
+        let fit = Fit { extra: if ui.available_width() < ROOMY { 0.0 } else { EXTRA } };
+        grid::show(ui, &[COLUMNS], fit, &mut self.more, |ui, field| match field {
+            Name => shown.name(ui, cx),
+            Master => master(ui, cx),
+            Field::Left => shown.metric(ui, cx, LEFT),
+            Width => shown.metric(ui, cx, WIDTH),
+            Right => shown.metric(ui, cx, RIGHT),
+            LeftGroup => shown.group(ui, cx, "Left Group", "left", "kerning.setLeftGroup"),
+            RightGroup => shown.group(ui, cx, "Right Group", "right", "kerning.setRightGroup"),
+            Unicode => shown.unicode(ui, cx),
+        });
+    }
+}
 
-        if several {
-            let _ = Line::new("Name", Some("")).gray(SEVERAL).enabled(false).show(ui, NAME);
-        } else if let Some(new) = text(ui, "Name", one, any && !locked, NAME) {
-            set(cx, "glyph.rename", json!({ "glyph": one, "newName": new.trim() }));
+/// What the fields show. What is typed into them is about these letters, also when others were chosen since.
+struct Shown {
+    names: Value,
+    layer: Value,
+    /// The only letter, or the first.
+    one: String,
+    several: bool,
+    locked: bool,
+    glyph_box: Value,
+    of: String,
+}
+
+impl Shown {
+    fn of(cx: &Cx<'_>, answer: Option<&Answer>) -> Shown {
+        let asked = answer.map_or(&Value::Null, |answer| &*answer.asked);
+        let names = asked.get("glyphs").cloned().unwrap_or_default();
+        let several = names.as_array().is_some_and(|names| names.len() > 1);
+        let one = asked.get("glyph").and_then(Value::as_str).unwrap_or("").to_owned();
+        Shown {
+            locked: !several && cx.font().and_then(|font| font.glyph(&one)).is_some_and(|glyph| glyph.info.locked),
+            layer: asked.get("layer").cloned().unwrap_or_default(),
+            glyph_box: answer.and_then(|answer| answer.get("glyphBox")).cloned().unwrap_or_default(),
+            of: asked.to_string(),
+            names,
+            several,
+            one,
         }
-        let open = any && !locked && shown.get("linked").is_none_or(Value::is_null);
-        for (label, tip, field, to, by) in NUMBERS {
-            caption(ui, label);
-            match Keyed::of(shown, field).show(ui, tip, &of, open, width) {
-                Some(Entered::Set(value)) => set(cx, to, json!({ "glyphs": names, "layer": layer, "value": value })),
-                Some(Entered::By(amount)) => set(cx, by, json!({ "glyphs": names, "layer": layer, "amount": amount })),
-                None => {}
-            }
+    }
+
+    fn any(&self) -> bool {
+        !self.glyph_box.is_null()
+    }
+
+    fn name(&self, ui: &mut Ui, cx: &Cx<'_>) {
+        let width = ui.available_width();
+        if self.several {
+            let _ = Line::new("Name", Some("")).gray(SEVERAL).enabled(false).show(ui, width);
+        } else if let Some(new) = Line::new("Name", Some(&self.one)).enabled(self.any() && !self.locked).of(&self.of).tip("Name").show(ui, width) {
+            set(cx, "glyph.rename", json!({ "glyph": self.one, "newName": new.trim() }));
         }
-        for (tip, side, command) in GROUPS {
-            let group = shown.get("groups").and_then(|groups| groups.get(side)).and_then(Value::as_str).unwrap_or("");
-            let mixed = shown.get("mixedGroups").and_then(Value::as_array).is_some_and(|sides| sides.iter().any(|name| name == side));
-            let mut line = Line::new(tip, Some(group)).enabled(any).of(&of).tip(tip);
-            if mixed {
-                line = line.gray(SEVERAL_SHORT);
-            }
-            if let Some(new) = line.show(ui, width).filter(|new| new.trim() != group) {
-                set(cx, command, json!({ "glyphs": names, "group": new.trim() }));
-            }
+    }
+
+    fn metric(&self, ui: &mut Ui, cx: &Cx<'_>, (icon, name, word, to, by): Metric) {
+        grid::sign(ui, icon, name);
+        let open = self.any() && !self.locked && self.glyph_box.get("linked").is_none_or(Value::is_null);
+        let width = ui.available_width();
+        match Keyed::of(&self.glyph_box, word).show(ui, name, &self.of, open, width) {
+            Some(Entered::Set(value)) => set(cx, to, json!({ "glyphs": self.names, "layer": self.layer, "value": value })),
+            Some(Entered::By(amount)) => set(cx, by, json!({ "glyphs": self.names, "layer": self.layer, "amount": amount })),
+            None => {}
+        }
+    }
+
+    fn group(&self, ui: &mut Ui, cx: &Cx<'_>, name: &str, side: &str, command: &'static str) {
+        grid::sign(ui, if side == "left" { "kern-group-left" } else { "kern-group-right" }, name);
+        let group = self.glyph_box.get("groups").and_then(|groups| groups.get(side)).and_then(Value::as_str).unwrap_or("");
+        let mixed = self.glyph_box.get("mixedGroups").and_then(Value::as_array).is_some_and(|sides| sides.iter().any(|name| name == side));
+        let mut line = Line::new(name, Some(group)).enabled(self.any()).of(&self.of).tip(name);
+        if mixed {
+            line = line.gray(SEVERAL_SHORT);
+        }
+        let width = ui.available_width();
+        if let Some(new) = line.show(ui, width).filter(|new| new.trim() != group) {
+            set(cx, command, json!({ "glyphs": self.names, "group": new.trim() }));
+        }
+    }
+
+    fn unicode(&self, ui: &mut Ui, cx: &Cx<'_>) {
+        grid::letter(ui, "U+", "Unicode");
+        let codes = cx.font().and_then(|font| font.glyph(&self.one)).map_or(&[][..], |glyph| glyph.unicodes.as_slice());
+        let codes: Vec<String> = codes.iter().map(|code| format!("{code:04X}")).collect();
+        let shown = if self.several { String::new() } else { codes.join(" ") };
+        let tip = if codes.len() > 1 && !self.several { format!("Unicode: {shown}") } else { "Unicode".to_owned() };
+        let line = Line::new("Unicode", Some(&shown)).enabled(self.any() && !self.several && !self.locked).of(&self.of).tip(&tip);
+        let line = if self.several { line.gray(SEVERAL_SHORT) } else { line };
+        let width = ui.available_width();
+        if let Some(new) = line.show(ui, width).filter(|new| *new != shown) {
+            let codes: Vec<&str> = new.split([' ', ',']).filter(|code| !code.is_empty()).collect();
+            set(cx, "glyph.setUnicodes", json!({ "glyphs": [self.one], "unicodes": codes }));
         }
     }
 }
 
+/// The master of the line, or of the Glyphs view, each with its small n.
+fn master(ui: &mut Ui, cx: &Cx<'_>) {
+    let Some(doc) = cx.doc() else { return };
+    let masters = &doc.font.masters;
+    let now = cx.master().and_then(|now| masters.iter().position(|master| master.id == now)).unwrap_or(0);
+    let key = |at: usize| if at < 9 { format!("⌘{}", at.saturating_add(1)) } else { String::new() };
+    let rows: Vec<Row> = masters.iter().enumerate().map(|(at, master)| Row { name: master.name.clone(), key: key(at), gray: false }).collect();
+    let ink = glyphcraft_kit::Look::of(ui).text;
+    let paint = |painter: &egui::Painter, at: usize, rect: egui::Rect| {
+        if let Some(master) = masters.get(at) {
+            cx.letters.paint_in(painter, doc, "n", &master.id, rect, ink);
+        }
+    };
+    let width = ui.available_width();
+    if let Some(master) = choose(ui, "Master", now, &rows, !rows.is_empty(), width, Some(&paint)).and_then(|at| masters.get(at)) {
+        let id = master.id.clone();
+        cx.desk(move |desk, stand| desk.show_master(stand, &id));
+    }
+}
+
 /// Changes something of the letters, and says how many letters the engine left as they are.
-fn set(cx: &Cx<'_>, command: &'static str, params: Value) {
+pub fn set(cx: &Cx<'_>, command: &'static str, params: Value) {
     cx.work(move |session, _, _| match session.execute(command, &params) {
         Ok(reply) => match reply.get("skipped").and_then(Value::as_array).map_or(0, Vec::len) {
             0 => None,

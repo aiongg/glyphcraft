@@ -1,75 +1,116 @@
-//! The open letter: its box and heights, the pale fill, the outline, nodes and handles.
+//! The open letter: its ground, what lies behind it (`behind`), the pale fill, the outline and its parts (`parts`), nodes and
+//! handles, and the box around what is selected.
 
-use egui::{Align2, FontId, Shape, Stroke, Ui, pos2};
-use glyphcraft_kit::engine::model;
-use glyphcraft_kit::engine::model::shown_metrics::shown_metrics;
-use glyphcraft_kit::letters::flatten;
-use glyphcraft_kit::{Tool, size};
+use std::sync::Arc;
+
+use egui::{Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2};
+use glyphcraft_kit::Tool;
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::{self, Glyph, Layer, LayerSide, Master};
+use glyphcraft_kit::letters::{BezPath, flatten};
+use glyphcraft_tools::Scene;
+use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
 use kurbo::Affine;
 
 use crate::hand::Hand;
-use crate::{METRICS, Page, marks, nodes};
+use crate::plan::{Letter, Row};
+use crate::{Page, behind, marks, nodes, parts};
+
+/// The width of the outline, of a small letter and of a large one.
+const OUTLINE: (f32, f32) = (1.0, 1.3);
+/// Half the side of a handle of the box.
+const KNOB: f32 = 2.5;
+
+/// The open letter on the screen.
+pub(crate) struct Open<'a> {
+    pub page: &'a Page<'a>,
+    pub doc: &'a DocState,
+    pub row: &'a Row,
+    pub glyph: &'a Arc<Glyph>,
+    pub master: &'a Master,
+    pub layer: &'a Layer,
+    /// Points for one unit of the font.
+    pub scale: f64,
+    pub origin: Pos2,
+    /// Only the handles of selected nodes show.
+    pub small: bool,
+}
+
+impl<'a> Open<'a> {
+    /// `None` while there is none, as with the Text tool.
+    pub fn of(page: &'a Page<'a>) -> Option<Open<'a>> {
+        let (doc, tab) = (page.cx.doc().filter(|_| page.cx.tool() != Tool::Text)?, page.cx.tab()?);
+        let (row, letter): (&Row, &Letter) = page.plan.letter(tab.open_place()?)?;
+        let glyph = doc.font.glyph(&letter.glyph)?;
+        Some(Open {
+            page,
+            doc,
+            row,
+            glyph,
+            master: doc.font.master(&row.master).ok()?,
+            layer: glyph.layers.iter().find(|layer| layer.id == row.master)?,
+            scale: row.scale * page.camera.scale,
+            origin: page.screen(letter.x, letter.baseline),
+            small: page.little_room(row, letter),
+        })
+    }
+
+    pub fn at(&self, x: f64, y: f64) -> Pos2 {
+        pos2(self.origin.x + (x * self.scale) as f32, self.origin.y - (y * self.scale) as f32)
+    }
+
+    /// The contours of a path on the screen, as lines.
+    pub fn lines(&self, path: &BezPath, stroke: Stroke) -> impl Iterator<Item = Shape> + use<> {
+        let placed = Affine::new([self.scale, 0.0, 0.0, -self.scale, f64::from(self.origin.x), f64::from(self.origin.y)]);
+        flatten(path, placed).into_iter().map(move |contour| Shape::line(contour, stroke))
+    }
+
+    pub fn outline_width(&self) -> f32 {
+        if self.small { OUTLINE.0 } else { OUTLINE.1 }
+    }
+}
 
 pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand) {
     let cx = page.cx;
-    if cx.tool() == Tool::Text {
-        return;
-    }
-    let (Some(doc), Some(tab)) = (cx.doc(), cx.tab()) else { return };
-    let Some((row, letter)) = tab.open_place().and_then(|place| page.plan.letter(place)) else { return };
-    let (Some(glyph), Ok(master)) = (doc.font.glyph(&letter.glyph), doc.font.master(&row.master)) else { return };
-    let Some(layer) = glyph.layers.iter().find(|layer| layer.id == row.master) else { return };
-    let painter = ui.painter();
-    let look = &page.look;
-    let scale = row.scale * page.camera.scale;
-    let origin = page.screen(letter.x, letter.baseline);
-    let at = |x: f64, y: f64| pos2(origin.x + (x * scale) as f32, origin.y - (y * scale) as f32);
-    let (left, right) = (origin.x, at(layer.width, 0.0).x);
-
-    if cx.is_on(METRICS) {
-        let line = Stroke::new(1.0, look.level);
-        let heights = shown_metrics(&doc.font, master, glyph, None);
-        for metric in &heights {
-            let y = at(0.0, metric.y).y;
-            painter.hline(left..=right, y, line);
-            // The numbers of the heights only where there is room for them.
-            if scale > 0.3 {
-                let words = format!("{}", metric.y.round());
-                painter.text(pos2(left - 4.0, y), Align2::RIGHT_CENTER, words, FontId::proportional(size::SMALL), look.quiet);
-            }
-        }
-        let y = |pick: fn(f64, f64) -> f64| heights.iter().map(|metric| metric.y).reduce(pick);
-        if let Some((low, high)) = y(f64::min).zip(y(f64::max)) {
-            let sides = at(0.0, high).y..=at(0.0, low).y;
-            painter.vline(left, sides.clone(), line);
-            painter.vline(right, sides, line);
-        }
-    }
-
-    cx.letters.paint(painter, doc, &letter.glyph, &row.master, origin, scale as f32, look.ink.gamma_multiply(0.12));
-    let placed = Affine::new([scale, 0.0, 0.0, -scale, f64::from(origin.x), f64::from(origin.y)]);
-    if let Some(path) = cx.letters.outline(doc, &letter.glyph, &row.master) {
-        for contour in flatten(&path, placed) {
-            painter.add(Shape::line(contour, Stroke::new(1.0, look.ink)));
-        }
-    }
-    for shape in &layer.shapes {
+    let (Some(open), Some(tab)) = (Open::of(page), cx.tab()) else { return };
+    let (painter, look) = (ui.painter(), &page.look);
+    behind::paint(painter, &open, &tab.selection);
+    cx.letters.paint(painter, open.doc, &open.glyph.name, &open.layer.id, open.origin, open.scale as f32, look.ink.gamma_multiply(0.12));
+    parts::outlines(painter, &open, &tab.selection);
+    for shape in &open.layer.shapes {
         if let model::Shape::Path(path) = shape
             && let Some(drawn) = nodes::drawn_way(path)
         {
-            for contour in flatten(&drawn, placed) {
-                painter.add(Shape::line(contour, Stroke::new(1.0, look.level)));
-            }
+            painter.extend(open.lines(&drawn, Stroke::new(1.0, look.between)));
         }
     }
-    painter.extend(nodes::shapes(
-        layer,
-        &tab.selection,
-        hand.focus.as_deref(),
-        (page.em(row), page.little_room(row, letter)),
-        look,
-        &at,
-        painter.clip_rect(),
-    ));
+    let at = |x: f64, y: f64| open.at(x, y);
+    let size = (page.em(open.row), open.small);
+    painter.extend(nodes::shapes(open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect()));
+    parts::anchors(ui, &open, &tab.selection);
+    if cx.tool() == Tool::Select {
+        painter.extend(selection_box(&open, tab));
+    }
     marks::paint(ui, page, &hand.overlays, &at);
+}
+
+/// The box around several selected things with its eight handles, where the Select tool finds them.
+fn selection_box(open: &Open<'_>, tab: &glyphcraft_kit::state::Tab) -> Vec<Shape> {
+    if tab.selection.len() < 2 && tab.selection.shapes.is_empty() {
+        return Vec::new();
+    }
+    let units = 1.0 / open.scale;
+    let scene = Scene::from_font_side(&open.doc.font, None, &open.glyph.name, Some(&open.layer.id), LayerSide::Foreground);
+    let Some(frame) = scene.and_then(|scene| shown_box(&scene, &tab.selection)).filter(|_| units.is_finite()) else { return Vec::new() };
+    let look = &open.page.look;
+    let drawn = drawn_box(frame, units);
+    let corners = Rect::from_two_pos(open.at(drawn.x0, drawn.y0), open.at(drawn.x1, drawn.y1));
+    let mut out = vec![Shape::rect_stroke(corners, 0.0, Stroke::new(1.0, look.dot), egui::StrokeKind::Middle)];
+    if !open.glyph.info.locked {
+        out.extend(knob_points(frame, units).into_iter().map(|(_, knob)| {
+            let square = Rect::from_center_size(open.at(knob.x, knob.y), Vec2::splat(2.0 * KNOB));
+            Shape::Rect(egui::epaint::RectShape::new(square, 0.0, look.paper, Stroke::new(1.0, look.between), egui::StrokeKind::Middle))
+        }));
+    }
+    out
 }

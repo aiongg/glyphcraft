@@ -15,6 +15,7 @@ mod font;
 mod languages;
 mod masters;
 mod notes;
+mod other_glyphs;
 mod scale;
 mod sheet;
 mod sync_metrics;
@@ -31,6 +32,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("22.1", || Box::new(FontInfo::new())),
     PartDef::new("23.4.1", || Box::<axis_mappings::AxisMappings>::default()),
     PartDef::new("23.4.2", || Box::<add_instances::AddInstances>::default()),
+    PartDef::new("23.4.3", || Box::<other_glyphs::OtherGlyphs>::default()),
     PartDef::new("23.4.4", || Box::<scale::Scale>::default()),
     PartDef::new("23.4.5", || Box::<sync_metrics::SyncMetrics>::default()),
     PartDef::new("23.4.7", || Box::<features::ReplaceCode>::default()),

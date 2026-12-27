@@ -15,13 +15,14 @@
 //!
 //! Nothing runs until the confirm button; Cancel changes nothing. File fields take a typed path or Choose….
 
-use crate::cmd::features_io::{MissingGlyph, SameTag, import_questions};
-use crate::{Session, doc_ref};
 use serde_json::{Map, Value, json};
 
 use super::common::master_field;
 use super::fields::{Field, Kind, MAX_CHOICES};
 use super::spec::{After, DialogSpec, Fields, Shaped, Tab};
+use crate::cmd::features_io::{MissingGlyph, SameTag, import_questions};
+use crate::doc_ref;
+use glyphcraft_engine_base::Session;
 
 pub const SPECS: &[DialogSpec] = &[
     DialogSpec::new("dialog.importMetrics", "Import Metrics", "file.importMetrics", Fields::Tabs(&TABS)),

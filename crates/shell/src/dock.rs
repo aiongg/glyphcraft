@@ -119,6 +119,7 @@ impl PanelSpecs<PanelId> for Specs {
 
 struct Panels<'a, 'b> {
     parts: &'a mut Parts,
+    places: &'a mut Vec<(PanelId, egui::ViewportId)>,
     tabs: &'a mut Tabs,
     say: &'a mut String,
     registry: &'a Registry,
@@ -127,6 +128,7 @@ struct Panels<'a, 'b> {
 
 impl DockPanels<PanelId> for Panels<'_, '_> {
     fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        self.places.push((*panel, ui.ctx().viewport_id()));
         let room = ui.max_rect();
         ui.painter().rect_filled(room, 0.0, Look::of(ui).pane);
         let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(room.shrink(gap::S)).id_salt(panel.0));
@@ -199,8 +201,9 @@ fn said(ui: &mut Ui, rect: Rect, say: &mut String) {
 
 pub fn show(ui: &mut Ui, app: &mut App) {
     app.draw(|part| {
-        let Window { workspace, flyout, specs, parts, tabs, say, bare, .. } = part.window;
-        let mut panels = Panels { parts, tabs, say, registry: part.registry, cx: &part.cx };
+        let Window { workspace, flyout, specs, parts, tabs, say, bare, places, .. } = part.window;
+        places.clear();
+        let mut panels = Panels { parts, places, tabs, say, registry: part.registry, cx: &part.cx };
         let config = DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32")));
         let hide = if *bare { HidePanels::All } else { HidePanels::None };
         let out = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide).show(ui);

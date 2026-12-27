@@ -72,8 +72,10 @@ Nothing below L6 may depend on a UI toolkit. Everything from L0 to L6 builds for
 | L3 | `render` | today (M3.2) | glyph layers and lines of glyphs to RGBA images and PNG (tiny-skia, nonzero fill): `ui.render`, Edit View's filled glyphs, coverage measures |
 | L4 | `tools` | today (M3.3: Select, Lasso Select, Hand, Zoom) | pointer tools: events in, commands and overlays out; hit testing, snapping, the selection and the Edit View keys |
 | L4 | `window` | today | the state of a window: for each open font and side the place on the axes, the letter, the texts, what is held in them and open inside that; the tabs with their master and layers; the selection. The actions that change it, the one function that applies them, and the one that brings it in line with a changed font. No UI toolkit, no fonts, no shaped text. Same-layer order: keeps the selection type of `tools` |
-| L5 | `engine-core` | today | the session-free parts of the engine: `EngineError`, command parameters, user settings, the edit clock and the panic guard. Same-layer order: `engine` builds on it and re-exports each at its old path |
-| L5 | `engine` | today | sessions, history, the command registry |
+| L5 | `engine-core` | today | the session-free parts of the engine: `EngineError`, command parameters, user settings, the edit clock and the panic guard. Same-layer order: `engine-base` builds on it |
+| L5 | `engine-base` | today | what two or more command areas use: `Session` and `DocState` with all their methods, history, files, the type of a command and the registry, shared functions. Same-layer order: builds on `engine-core` |
+| L5 | `engine-layers`, `engine-spacing`, `engine-drawing`, `engine-color`, `engine-features`, `engine-glyphs`, `engine-export`, `engine-masters`, `engine-automation`, `engine-fonttools`, `engine-audit`, `engine-hinting` | today | the commands, one crate per area. Same-layer order: each builds on `engine-base` and on no other area, so an edit in one rebuilds that one and `engine` |
+| L5 | `engine` | today | puts the command tables of the areas together, holds the dialogs and the menus, and offers all of the engine under one path (`glyphcraft_engine::…`), which is what the UI, the CLI and the other hosts use. Its `Session` wraps the one of `engine-base` and installs the commands when it is made |
 | L5 | `editing` | today (H.draw.1) | editing state without a window: the edit target (glyph, layer, side, path focus) resolved against a font, the scene the tools work on, the command targets a selection supplies, and the selection's upkeep after edits. Same-layer order: builds on `engine` |
 | L6 | `ui` | today | the UI on the craft framework ([ui.md](ui.md)). Same-layer order: uses `craft-ext` and `host` |
 | L6 | `craft-ext` | today (UI.34) | framework pieces craft lacks, in craft-libs' layout and free of GlyphCraft code, used by `ui` ([decision 0009](decisions/0009-framework-gaps-staged-here.md)) |
@@ -150,15 +152,15 @@ Bézier segments or says what is wrong with it; nothing else interprets node lis
 ## Commands (L5)
 
 A command is a `CommandSpec { id, label, menu, shortcut, params, enabled, run, journal }`
-(`crates/engine/src/cmd/mod.rs`). `run` is `fn(&mut Session, &Value) -> Result<Value>`: JSON in,
+(`crates/engine-base/src/cmd/mod.rs`). `run` is `fn(&mut Session, &Value) -> Result<Value>`: JSON in,
 JSON out. Ids follow the reference's menu structure (`file.*`, `edit.*`, `glyph.*`, `path.*`,
 `filter.*`, `view.*`…), and noun prefixes for what has no menu (`kerning.*`, `font.info.*`,
 `hint.tt.*`, `audit.*`, `tables.*`).
 
-Each command module has a table (`specs()`), and `COMMAND_TABLES` in `cmd/mod.rs` lists the
-tables in registry order: the order listings show commands in. The menus have an order of their own, the
+Each command module has a table (`specs()`) in the crate of its area, and `COMMAND_TABLES` in
+`crates/engine/src/cmd/mod.rs` lists the tables in registry order: the order listings show commands in. The menus have an order of their own, the
 table of groups and submenus in `crates/engine/src/menu_layout.rs`. The tables are installed
-once per process (`cmd::install`, called when a session is created); `cmd::registry` builds the
+once per process (when a `glyphcraft_engine::Session` is made); `cmd::registry` builds the
 registry from them, refuses an id registered twice, and answers lookups.
 `crates/engine/tests/engine/command_ids.txt` pins the full id order.
 
@@ -167,7 +169,7 @@ or write, and its form), and `writes_files` marks a command that writes to disk,
 included. The catalogue carries both (`file_params`, `writes_files`). The automation roots
 (`crates/engine/src/file_access/`, `--automation-read-root` and `--automation-write-root` on the
 MCP server and the desktop app's control channel) and the MCP server's `--read-only` read nothing
-else. A test in `crates/engine/src/cmd/file_params.rs`
+else. A test in `crates/engine-base/src/cmd/file_params.rs`
 fails when a params doc names a path-like parameter that is not declared.
 
 What `Session::execute` guarantees for every command, checked for the whole registry by
@@ -201,7 +203,7 @@ Rules for writing one ([decision 0004](decisions/0004-commands.md)):
   as one transaction and one undo step per document it changed; actions and scripts build on it.
   A window tells its session which commands it runs itself (`Session::set_host_steps`, `runs_itself` in
   `crates/ui/src/shell/commands.rs`), and the engine refuses a batch, macro or script with such a step before
-  the first one runs (`crates/engine/src/cmd/host_steps.rs`); hosts without a window run the engine's own.
+  the first one runs (`crates/engine-base/src/cmd/host_steps.rs`); hosts without a window run the engine's own.
 - **The tab that shows.** A command that works on the showing Edit View tab when its parameters name none has
   `.on_showing_tab(…)` in its table, and asks `Session::shown_tab` for the tab, which knows none for a command without
   that. A window keeps its tabs itself: by itself such a command gets the window's (`ON_LIVE_TAB` in
