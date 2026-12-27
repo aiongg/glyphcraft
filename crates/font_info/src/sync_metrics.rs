@@ -95,7 +95,7 @@ fn cell(ui: &mut Ui, width: f32, text: &str, color: egui::Color32) {
 /// The entries with their values, or with a word in their place while these are calculated.
 fn table(ui: &mut Ui, plan: Option<&Plan>, typo: &mut bool) {
     let look = Look::of(ui);
-    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+    ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         row(ui, "", |ui| {
             cell(ui, COLUMN, "Old", look.quiet);
