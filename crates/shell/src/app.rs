@@ -16,6 +16,7 @@ use craft_ext::ui::shell::app::WindowApp;
 use egui::Ui;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::font_changes::ChangeKind;
+use glyphcraft_kit::engine::settings::MAX_RECENT_DOCUMENTS;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Registry, json, list, theme};
@@ -25,6 +26,8 @@ use crate::asking::Asking;
 use crate::closing::{Closing, Then};
 use crate::control::Control;
 use crate::files::Files;
+use crate::recent::Recent;
+use crate::services::Services;
 use crate::window::Window;
 use crate::windows::Windows;
 use crate::{menus, native, rows, surfaces, tools, windows};
@@ -89,6 +92,9 @@ pub struct App {
     pub(crate) gone: bool,
     /// The app was started with a control channel.
     pub(crate) tried: bool,
+    /// The fonts opened last.
+    pub(crate) recent: Recent,
+    pub(crate) services: Services,
     /// How often a font was changed.
     changes: u64,
 }
@@ -103,6 +109,7 @@ impl App {
         windows.order.push(first.id);
         let mut session = Session::new();
         session.report_font_changes();
+        let (services, problem) = Services::open(&mut session, ctx);
         let mut app = App {
             session,
             window: first,
@@ -121,8 +128,11 @@ impl App {
             asking: Vec::new(),
             closing: None,
             gone: false,
+            recent: Recent::default(),
+            services,
             changes: 0,
         };
+        app.window.say = problem;
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
         if let Some(file) = options.file {
             app.open_file(&file);
@@ -232,6 +242,7 @@ impl App {
                 }
                 self.note_opened(self.window.font);
             }
+            Ask::Pick(pick, then) => self.pick_for_part(pick, then),
             Ask::Open(id) => self.window.open(id),
             Ask::Close(id) => self.window.close(id),
             Ask::Say(words) => self.window.say = words,
@@ -246,6 +257,10 @@ impl App {
         }
         if let Some(surface) = id.strip_prefix(rows::OPEN_PART).and_then(list::surface) {
             self.window.open(surface.id);
+        } else if let Some(at) = id.strip_prefix(rows::OPEN_RECENT).and_then(|at| at.parse::<usize>().ok()) {
+            if let Some(path) = self.recent.files.get(at).map(|file| file.path.clone()) {
+                self.open_recent(&path);
+            }
         } else if let Some(def) = self.registry.rows.iter().find(|def| def.row == id).copied() {
             self.with_cx(|cx| {
                 if (def.state)(cx).enabled {
@@ -292,6 +307,9 @@ fn keys() -> CommandInput {
         }
         defs.push(def);
     }
+    defs.extend((0..MAX_RECENT_DOCUMENTS).map(|at| {
+        CommandDef::new(CommandRef::new(format!("{}{at}", rows::OPEN_RECENT)), "Open Recent", Scope::app()).with_modal(ModalRule::InDialogs)
+    }));
     for tool in Tool::ALL {
         let name = format!("{tool:?}");
         defs.push(CommandDef::new(tools::command(tool), name, tools::SCOPE.scope().unwrap_or_else(Scope::app)));
@@ -336,6 +354,10 @@ impl ShellApp for App {
         native::update(self, ctx);
     }
 
+    fn tick(&mut self, _: std::time::Instant) -> Option<std::time::Instant> {
+        self.serve()
+    }
+
     fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.show_windows(ui);
@@ -346,17 +368,26 @@ impl ShellApp for App {
 
     fn close_requested(&mut self) -> CloseDecision {
         if self.gone {
+            self.end_services();
             return CloseDecision::Close;
         }
         // Without a root window craft asks this too when the last window is gone. A Mac app goes on then.
         if self.windows.order.is_empty() {
-            return if cfg!(target_os = "macos") { CloseDecision::Hold } else { CloseDecision::Close };
+            if cfg!(target_os = "macos") {
+                return CloseDecision::Hold;
+            }
+            self.end_services();
+            return CloseDecision::Close;
         }
         match self.windows.order.first() {
             Some(first) if !self.windows.rootless => self.leave(Then::Close(*first)),
             _ => self.leave(Then::Quit),
         }
-        if self.gone { CloseDecision::Close } else { CloseDecision::Hold }
+        if !self.gone {
+            return CloseDecision::Hold;
+        }
+        self.end_services();
+        CloseDecision::Close
     }
 
     fn opened(&mut self, _: &egui::Context, requests: Vec<craft::platform::open::Intake>) {
