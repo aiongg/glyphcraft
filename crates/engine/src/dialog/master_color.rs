@@ -38,7 +38,7 @@ pub const SPECS: &[DialogSpec] = &[DialogSpec {
 /// A colour field: `#RRGGBBAA` text, shown as a swatch beside its text.
 pub const COLOR_KIND: Custom = Custom { name: "color", check };
 
-fn fields(_: &crate::Session) -> Vec<Field> {
+fn fields(_: &glyphcraft_engine_base::Session) -> Vec<Field> {
     vec![Field::custom(
         COLOR,
         "Color",
@@ -87,7 +87,7 @@ fn resolve<'f>(font: &'f glyphcraft_model::Font, target: &Value) -> Option<&'f g
     }
 }
 
-fn given(session: &crate::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+fn given(session: &glyphcraft_engine_base::Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let font = session.font().map_err(|e| e.to_string())?;
     if let Some(key) = p.keys().find(|k| !matches!(k.as_str(), "targets" | "name" | COLOR)) {
         return Err(format!("unknown parameter `{key}`: the picker takes targets, name and color"));

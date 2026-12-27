@@ -1,24 +1,44 @@
-//! The lines: every letter black but the open one, the blue edge of the line one works in, and the text cursor.
+//! The lines: every letter black but the open one, the ground and the blue edge of the line one works in, kerning, and the
+//! text cursor.
 
 use egui::{Align2, FontId, Rect, Stroke, Ui, pos2, vec2};
-use glyphcraft_kit::{Tool, View, gap, size};
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::Glyph;
+use glyphcraft_kit::{Tool, View, gap, icons, size};
 
-use crate::Page;
+use crate::open::Open;
+use crate::plan::{Letter, Row};
+use crate::{NUMBERS, Page, behind};
 
 /// The width of the blue edge.
 const EDGE: f32 = 3.0;
+/// The largest size a letter of the window's own font is drawn in.
+const LARGEST: f32 = 600.0;
 
 pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     let (Some(doc), Some(tab)) = (page.cx.doc(), page.cx.tab()) else { return };
     let painter = ui.painter();
     let typing = page.cx.tool() == Tool::Text;
     let open = tab.open_place().filter(|_| !typing && !bare);
+    if tab.view() == View::AllLines {
+        for row in page.plan.rows.iter().filter(|row| row.line == tab.line_now()) {
+            let ground = page.screen(0.0, row.top).y..=page.screen(0.0, row.bottom).y;
+            painter.rect_filled(Rect::from_x_y_ranges(page.room.x_range(), ground), 0.0, page.look.pane.gamma_multiply(0.6));
+        }
+    }
+    if let Some(open) = Open::of(page).filter(|_| !bare) {
+        behind::ground(painter, &open);
+    }
     for row in &page.plan.rows {
         let (top, bottom) = (page.screen(0.0, row.top).y, page.screen(0.0, row.bottom).y);
         if bottom < page.room.top() || top > page.room.bottom() {
             continue;
         }
         let scale = (row.scale * page.camera.scale) as f32;
+        let here = tab.view() == View::AllLines && row.line == tab.line_now();
+        if typing {
+            kerning(ui, page, row, (top, bottom));
+        }
         for letter in row.letters.iter().filter(|letter| Some(letter.at) != open) {
             let at = page.screen(letter.x, letter.baseline);
             let advance = (letter.advance * page.camera.scale) as f32;
@@ -26,13 +46,25 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
             if at.x > page.room.right() + (bottom - top) || at.x + advance < page.room.left() - (bottom - top) {
                 continue;
             }
-            if doc.font.glyph(&letter.glyph).is_none() {
-                missing(ui, page, Rect::from_min_max(pos2(at.x, top), pos2(at.x + advance, bottom)), &letter.glyph);
+            let room = Rect::from_min_max(pos2(at.x, top), pos2(at.x + advance, bottom));
+            let Some(glyph) = doc.font.glyph(&letter.glyph) else {
+                missing(ui, page, room, &letter.glyph);
                 continue;
+            };
+            if !pale(ui, page, doc, (glyph, &row.master), at, scale) {
+                page.cx.letters.paint(painter, doc, &letter.glyph, &row.master, at, scale, page.look.ink);
             }
-            page.cx.letters.paint(painter, doc, &letter.glyph, &row.master, at, scale, page.look.ink);
         }
-        if tab.view() == View::AllLines && row.line == tab.line_now() {
+        for letter in &row.letters {
+            let at = page.screen(letter.x, letter.baseline);
+            if doc.font.glyph(&letter.glyph).is_some_and(|glyph| glyph.info.locked) {
+                icons::paint(painter, pos2(at.x + (letter.advance * page.camera.scale) as f32 / 2.0, top + 9.0), "lock", 12.0, page.look.quiet);
+            }
+        }
+        if page.cx.is_on(NUMBERS) {
+            numbers(ui, page, doc, row, bottom);
+        }
+        if here {
             painter.rect_filled(Rect::from_min_max(pos2(page.room.left(), top), pos2(page.room.left() + EDGE, bottom)), 0.0, page.look.hold);
         }
     }
@@ -53,6 +85,64 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     }
     if typing {
         cursor(ui, page);
+    }
+}
+
+/// A letter nobody drew yet: its character in the window's own font.
+fn pale(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str), at: egui::Pos2, scale: f32) -> bool {
+    if page.cx.letters.outline(doc, &glyph.name, master).is_some_and(|path| !path.elements().is_empty()) {
+        return false;
+    }
+    let character = glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
+    let em = scale * f32::from(doc.font.units_per_em);
+    let Some(character) = character.filter(|_| em > 4.0 && em < LARGEST) else { return false };
+    let galley = ui.painter().layout_no_wrap(character.to_string(), FontId::proportional(em), page.look.pale);
+    let ascent = galley.rows.first().and_then(|row| row.glyphs.first()).map_or(em * 0.8, |glyph| glyph.pos.y);
+    ui.painter().galley(at - vec2(0.0, ascent), galley, page.look.pale);
+    true
+}
+
+/// Pale bars where kerning moved two letters: blue closer, yellow wider. The pair at the cursor is stronger and says its value.
+fn kerning(ui: &Ui, page: &Page<'_>, row: &Row, (top, bottom): (f32, f32)) {
+    let caret = page.cx.tab().map(|tab| tab.caret()).filter(|caret| caret.line == row.line);
+    for letter in row.letters.iter().filter(|letter| letter.kern != 0.0) {
+        // Closer: the letters share this room. Wider: it is empty.
+        let (from, to) = (page.screen(letter.x - letter.kern, row.top).x, page.screen(letter.x, row.top).x);
+        let here = caret.is_some_and(|caret| caret.at == letter.at.letter);
+        let color = if letter.kern < 0.0 { page.look.side } else { page.look.wider };
+        let bar = Rect::from_x_y_ranges(from.min(to)..=from.max(to).max(from.min(to) + 1.0), top..=bottom);
+        ui.painter().rect_filled(bar, 0.0, if here { color } else { color.gamma_multiply(0.45) });
+        if here && row.scale > 0.0 {
+            let words = format!("{}", (letter.kern / row.scale).round());
+            ui.painter().text(pos2(bar.center().x, bottom + 2.0), Align2::CENTER_TOP, words, FontId::proportional(size::SMALL), page.look.hold);
+        }
+    }
+}
+
+/// Left side, width and right side under each letter that has room for them.
+fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) {
+    let small = FontId::proportional(size::SMALL);
+    let place = |letter: &Letter| {
+        let left = page.screen(letter.x, row.bottom).x;
+        (left, left + (letter.advance * page.camera.scale) as f32)
+    };
+    for letter in &row.letters {
+        let (left, right) = place(letter);
+        if right < page.room.left() || left > page.room.right() {
+            continue;
+        }
+        let width = letter.advance / row.scale;
+        let bounds = page.cx.letters.outline(doc, &letter.glyph, &row.master).filter(|path| !path.elements().is_empty());
+        let bounds = bounds.map(|path| kurbo::Shape::bounding_box(&*path));
+        let words =
+            |number: f64, at: Align2, x: f32, y: f32, color| ui.painter().text(pos2(x, y), at, format!("{}", number.round()), small.clone(), color);
+        if right - left > 26.0 {
+            words(width, Align2::CENTER_TOP, (left + right) / 2.0, bottom + 14.0, page.look.quiet);
+        }
+        if let Some(bounds) = bounds.filter(|_| right - left > 40.0) {
+            words(bounds.x0, Align2::LEFT_TOP, left + 2.0, bottom + 1.0, page.look.text);
+            words(width - bounds.x1, Align2::RIGHT_TOP, right - 2.0, bottom + 1.0, page.look.text);
+        }
     }
 }
 

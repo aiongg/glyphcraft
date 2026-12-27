@@ -3480,8 +3480,117 @@ dependencies = [
  "craft-settings",
  "fs4",
  "glyphcraft-audit",
- "glyphcraft-autohint",
+ "glyphcraft-color",
+ "glyphcraft-compile",
+ "glyphcraft-components",
+ "glyphcraft-decompile",
+ "glyphcraft-engine-audit",
+ "glyphcraft-engine-automation",
+ "glyphcraft-engine-base",
+ "glyphcraft-engine-color",
+ "glyphcraft-engine-drawing",
+ "glyphcraft-engine-export",
+ "glyphcraft-engine-features",
+ "glyphcraft-engine-fonttools",
+ "glyphcraft-engine-glyphs",
+ "glyphcraft-engine-hinting",
+ "glyphcraft-engine-layers",
+ "glyphcraft-engine-masters",
+ "glyphcraft-engine-spacing",
+ "glyphcraft-fea",
+ "glyphcraft-features",
+ "glyphcraft-fontinfo",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-hinting",
+ "glyphcraft-imagery",
+ "glyphcraft-interp",
+ "glyphcraft-io-bitmap",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-io-pdf",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-plugins",
+ "glyphcraft-render",
+ "glyphcraft-shaping",
+ "glyphcraft-spacing",
+ "glyphcraft-tables",
+ "glyphcraft-testkit",
+ "glyphcraft-textlayout",
+ "glyphcraft-tools",
+ "log",
+ "miniz_oxide 0.8.9",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "skrifa 0.48.0",
+ "toml",
+ "wat",
+]
+
+[[package]]
+name = "glyphcraft-engine-audit"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "glyphcraft-audit",
  "glyphcraft-cff",
+ "glyphcraft-compile",
+ "glyphcraft-components",
+ "glyphcraft-container",
+ "glyphcraft-decompile",
+ "glyphcraft-engine",
+ "glyphcraft-engine-base",
+ "glyphcraft-fea",
+ "glyphcraft-features",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-interp",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-plugins",
+ "glyphcraft-proof",
+ "glyphcraft-render",
+ "glyphcraft-shaping",
+ "glyphcraft-spacing",
+ "glyphcraft-tables",
+ "glyphcraft-testkit",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "skrifa 0.48.0",
+ "toml",
+]
+
+[[package]]
+name = "glyphcraft-engine-automation"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "glyphcraft-compile",
+ "glyphcraft-engine",
+ "glyphcraft-engine-base",
+ "glyphcraft-format",
+ "glyphcraft-hinting",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-model",
+ "glyphcraft-plugins",
+ "glyphcraft-textlayout",
+ "glyphcraft-tools",
+ "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-engine-base"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "craft-atomic",
+ "glyphcraft-audit",
  "glyphcraft-color",
  "glyphcraft-compile",
  "glyphcraft-components",
@@ -3508,23 +3617,41 @@ dependencies = [
  "glyphcraft-plugins",
  "glyphcraft-proof",
  "glyphcraft-render",
- "glyphcraft-shaping",
  "glyphcraft-spacing",
  "glyphcraft-tables",
- "glyphcraft-testkit",
  "glyphcraft-textlayout",
  "glyphcraft-tools",
  "log",
  "miniz_oxide 0.8.9",
  "regex",
- "rustix 1.1.6",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "skrifa 0.48.0",
  "thiserror 2.0.21",
  "toml",
- "wat",
+]
+
+[[package]]
+name = "glyphcraft-engine-color"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "glyphcraft-color",
+ "glyphcraft-compile",
+ "glyphcraft-components",
+ "glyphcraft-decompile",
+ "glyphcraft-engine-base",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-imagery",
+ "glyphcraft-interp",
+ "glyphcraft-io-bitmap",
+ "glyphcraft-io-pdf",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-render",
+ "glyphcraft-tables",
+ "glyphcraft-tools",
+ "serde_json",
 ]
 
 [[package]]
@@ -3544,6 +3671,246 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "unicode-normalization",
+]
+
+[[package]]
+name = "glyphcraft-engine-drawing"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "glyphcraft-color",
+ "glyphcraft-compile",
+ "glyphcraft-components",
+ "glyphcraft-engine",
+ "glyphcraft-engine-base",
+ "glyphcraft-features",
+ "glyphcraft-fontinfo",
+ "glyphcraft-geom",
+ "glyphcraft-hinting",
+ "glyphcraft-imagery",
+ "glyphcraft-interp",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-spacing",
+ "glyphcraft-testkit",
+ "glyphcraft-tools",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-engine-export"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "glyphcraft-color",
+ "glyphcraft-compile",
+ "glyphcraft-components",
+ "glyphcraft-container",
+ "glyphcraft-engine",
+ "glyphcraft-engine-base",
+ "glyphcraft-fea",
+ "glyphcraft-features",
+ "glyphcraft-fontinfo",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-hinting",
+ "glyphcraft-interp",
+ "glyphcraft-io-svg",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-proof",
+ "glyphcraft-render",
+ "glyphcraft-spacing",
+ "glyphcraft-tables",
+ "miniz_oxide 0.8.9",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "skrifa 0.48.0",
+]
+
+[[package]]
+name = "glyphcraft-engine-features"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "glyphcraft-compile",
+ "glyphcraft-components",
+ "glyphcraft-engine",
+ "glyphcraft-engine-base",
+ "glyphcraft-fea",
+ "glyphcraft-features",
+ "glyphcraft-fontinfo",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-hinting",
+ "glyphcraft-interp",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-spacing",
+ "regex",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-engine-fonttools"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "glyphcraft-compile",
+ "glyphcraft-container",
+ "glyphcraft-decompile",
+ "glyphcraft-engine",
+ "glyphcraft-engine-base",
+ "glyphcraft-fea",
+ "glyphcraft-features",
+ "glyphcraft-fontinfo",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-hinting",
+ "glyphcraft-io-svg",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-spacing",
+ "glyphcraft-tables",
+ "serde",
+ "serde_json",
+ "skrifa 0.48.0",
+]
+
+[[package]]
+name = "glyphcraft-engine-glyphs"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "glyphcraft-color",
+ "glyphcraft-compile",
+ "glyphcraft-components",
+ "glyphcraft-container",
+ "glyphcraft-decompile",
+ "glyphcraft-engine",
+ "glyphcraft-engine-base",
+ "glyphcraft-features",
+ "glyphcraft-fontinfo",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-hinting",
+ "glyphcraft-imagery",
+ "glyphcraft-interp",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-io-pdf",
+ "glyphcraft-io-svg",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-plugins",
+ "glyphcraft-proof",
+ "glyphcraft-render",
+ "glyphcraft-spacing",
+ "glyphcraft-tables",
+ "glyphcraft-textlayout",
+ "glyphcraft-tools",
+ "serde",
+ "serde_json",
+ "skrifa 0.48.0",
+]
+
+[[package]]
+name = "glyphcraft-engine-hinting"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "glyphcraft-autohint",
+ "glyphcraft-compile",
+ "glyphcraft-decompile",
+ "glyphcraft-engine-base",
+ "glyphcraft-fontinfo",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-hinting",
+ "glyphcraft-interp",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-render",
+ "glyphcraft-tables",
+ "serde_json",
+ "skrifa 0.48.0",
+]
+
+[[package]]
+name = "glyphcraft-engine-layers"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "glyphcraft-color",
+ "glyphcraft-engine",
+ "glyphcraft-engine-base",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-hinting",
+ "glyphcraft-imagery",
+ "glyphcraft-interp",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-spacing",
+ "glyphcraft-tools",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-engine-masters"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "glyphcraft-audit",
+ "glyphcraft-color",
+ "glyphcraft-compile",
+ "glyphcraft-components",
+ "glyphcraft-engine",
+ "glyphcraft-engine-base",
+ "glyphcraft-features",
+ "glyphcraft-fontinfo",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-glyphquery",
+ "glyphcraft-imagery",
+ "glyphcraft-interp",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-spacing",
+ "glyphcraft-tables",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-engine-spacing"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "glyphcraft-compile",
+ "glyphcraft-components",
+ "glyphcraft-engine-base",
+ "glyphcraft-engine-core",
+ "glyphcraft-format",
+ "glyphcraft-geom",
+ "glyphcraft-hinting",
+ "glyphcraft-interp",
+ "glyphcraft-io-glyphs",
+ "glyphcraft-io-ufo",
+ "glyphcraft-model",
+ "glyphcraft-pathops",
+ "glyphcraft-spacing",
+ "glyphcraft-textlayout",
+ "serde_json",
 ]
 
 [[package]]

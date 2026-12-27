@@ -3,7 +3,7 @@
 ## Build, test, run
 
 ```sh
-cargo check -p glyphcraft-engine                  # while working: the crate you changed, nothing else
+cargo check -p glyphcraft-engine-drawing          # while working: the crate you changed, nothing else
 cargo fmt --all                                  # before each commit
 cargo xtask ci                                   # the gate, once before a version (see below)
 cargo test -p glyphcraft-engine --test engine kerning_pairs::   # one module of the crate's integration tests

@@ -20,7 +20,8 @@ use super::super::pathops::{PAIRING_WORK, pairs_up};
 use super::between::{self, Pair, Step};
 use super::order::{Guide, Order, is_as_listed, is_sure, order_of, put_in_order, spots};
 use super::{Part, layer_of};
-use crate::{Result, Session};
+use crate::Result;
+use glyphcraft_engine_base::Session;
 
 /// The commands that work out on each drawing how many nodes there are, or which paths.
 pub(super) const BY_DRAWING: &[&str] = &[

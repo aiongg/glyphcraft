@@ -4,6 +4,8 @@
 //!
 //! Whether a layer takes the edits is [`layer_match`]'s answer, the one `matchLayers` works from.
 
+pub use super::node::{LayerMatch, Takers, layer_match, takers};
+
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Node};
 use serde_json::{Value, json};
@@ -11,7 +13,6 @@ use serde_json::{Value, json};
 use super::layer_display::{canvas_outline, resolved};
 use super::layers::{kind, palette_order};
 use super::masters::stroke_colors;
-pub use super::node::{LayerMatch, Takers, layer_match, takers};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
 
