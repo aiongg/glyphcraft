@@ -4,7 +4,7 @@
 //! A row is drawn from an [`Answer`] and changes what that answer is about. So a field that is still being edited when another
 //! master is chosen goes to the master it was opened for.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use craft::ui::choice::Switch;
@@ -19,12 +19,14 @@ use glyphcraft_widgets::form::{LABEL, note, row, tall_row, warn};
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::carry::{self, Arrived};
+use crate::values::Values;
 use crate::{entries, languages};
 
 /// The language that counts for every language a name has no text in.
 const MAIN: &str = "dflt";
 /// The column of the names of rare entries, which are longer.
 const ENTRY: f32 = 210.0;
+const UNKNOWN: &str = "unknown. It is kept in the file and changes nothing in the export.";
 
 /// Changes the font for the window, and keeps what the engine refused: the foot of the window says it.
 #[derive(Clone, Default)]
@@ -116,7 +118,15 @@ pub fn row_step(scope: &str, at: &Value, key: &str, edit: Value) -> (&'static st
 
 /// What an answer has under `warnings`, a line for each.
 pub fn warnings(answer: &Value) -> String {
-    answer.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")
+    answer
+        .get("warnings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(glyphcraft_kit::sentence)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// One row of the engine's answer.
@@ -148,15 +158,15 @@ impl<'a> Row<'a> {
         self.0.get(key).and_then(Value::as_f64)
     }
 
-    fn occurrence(self) -> u64 {
+    pub fn occurrence(self) -> u64 {
         self.0.get("occurrence").and_then(Value::as_u64).unwrap_or(0)
     }
 
-    fn editor(self, key: &str) -> Option<&'a Value> {
+    pub fn editor(self, key: &str) -> Option<&'a Value> {
         self.0.get("editor")?.get(key)
     }
 
-    fn editor_kind(self) -> &'a str {
+    pub fn editor_kind(self) -> &'a str {
         self.editor("kind").and_then(Value::as_str).unwrap_or_default()
     }
 
@@ -255,6 +265,9 @@ pub struct Sheet {
     adding: Option<Adding>,
     /// The row that was just added gets the cursor.
     focus: Option<(String, Cursor)>,
+    /// The rows on show are still those of what was chosen before.
+    late: Cell<bool>,
+    values: Values,
     /// The rows chosen for Copy, and what they are of.
     marked: Vec<Mark>,
     of: Option<Rc<Value>>,
@@ -300,6 +313,8 @@ impl Sheet {
             finder: Finder::default(),
             adding: None,
             focus,
+            late: Cell::new(false),
+            values: Values::default(),
             marked: Vec::new(),
             of: None,
             arrived: Arrived::default(),
@@ -312,7 +327,9 @@ impl Sheet {
         if let (Some(targets), Some(params)) = (targets, params.as_object_mut()) {
             params.insert("targets".to_owned(), targets);
         }
-        self.rows.get(ui, cx, "font.info.rows", &params)
+        let answer = self.rows.get(ui, cx, "font.info.rows", &params);
+        self.late.set(answer.as_ref().is_some_and(|answer| *answer.asked != params));
+        answer
     }
 
     /// Draws a row that a click on its name chooses, with the command key beside others. `name` is where the name stands.
@@ -371,6 +388,7 @@ impl Sheet {
         if self.of.as_ref() != Some(about) {
             self.of = Some(Rc::clone(about));
             self.marked.clear();
+            self.values.close();
         }
         if !keys_free(ui) {
             return;
@@ -415,7 +433,7 @@ impl Sheet {
         if self.focus.as_ref().is_some_and(|(_, cursor)| cursor.granted()) {
             self.focus = None;
         }
-        self.focus.as_ref().filter(|(wanted, _)| wanted == key).map(|(_, cursor)| cursor.clone())
+        self.focus.as_ref().filter(|(wanted, _)| wanted == key && !self.late.get()).map(|(_, cursor)| cursor.clone())
     }
 
     /// Opens the search for everything that can be added.
@@ -500,8 +518,27 @@ impl Sheet {
         }
     }
 
+    /// Rare entries, and what the gray names among them mean.
+    pub fn entries<'a>(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entries: impl Iterator<Item = Row<'a>>) {
+        let mut unknown = 0;
+        for entry in entries {
+            unknown += usize::from(entry.is("unknown"));
+            self.entry(ui, cx, hand, answer, entry);
+        }
+        if unknown > 0 {
+            let names = if unknown == 1 { "The entry with the gray name is unknown." } else { "The entries with gray names are unknown." };
+            let what = if unknown == 1 {
+                "It is kept in the file and changes nothing in the export."
+            } else {
+                "They are kept in the file and change nothing in the export."
+            };
+            ui.add_space(gap::XS);
+            note_wide(ui, &format!("{names} {what}"));
+        }
+    }
+
     /// A rare entry: a switch, its name, a field for its kind of value, and −.
-    pub fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
+    fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
         // The switch at the start of the row stays free.
         let from = size::CONTROL + 2.0 * gap::S;
         let to = from + ENTRY.min(ui.available_width() * 0.35);
@@ -532,13 +569,16 @@ impl Sheet {
                 }
                 let (place, response) = ui.allocate_exact_size(vec2(ENTRY.min(width * 0.35), size::CONTROL), Sense::hover());
                 let label = entry.label();
-                words(ui, place, label, if on { Look::of(ui).text } else { Look::of(ui).quiet });
-                response.on_hover_text(label);
+                let known = !entry.is("unknown");
+                words(ui, place, label, if on && known { Look::of(ui).text } else { Look::of(ui).quiet });
+                response.on_hover_text(if known { label.to_owned() } else { format!("{label}: {UNKNOWN}") });
                 let width = ui.available_width() - size::CONTROL - gap::S;
                 ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(width);
                     ui.spacing_mut().item_spacing.y = gap::XS;
-                    edits.extend(value(ui, cx, entry, cursor));
+                    if !self.values.show(ui, cx, hand, &answer.asked, entry) {
+                        edits.extend(value(ui, cx, entry, cursor));
+                    }
                 });
                 if entry.is("removable") && icon_button(ui, "minus", "Remove", true) {
                     edits.push(json!({"kind": "remove"}));
@@ -720,6 +760,11 @@ fn part(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui, f32)) {
             add(ui, width);
         });
     });
+}
+
+/// A quiet sentence over the whole width.
+fn note_wide(ui: &mut Ui, sentence: &str) {
+    glyphcraft_kit::message::under(ui, 0.0, sentence, Look::of(ui).quiet);
 }
 
 /// A quiet sentence under a row.

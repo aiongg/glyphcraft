@@ -1,6 +1,7 @@
 //! 18.2 The Glyphs view: every glyph of the font in a grid or a table, the sidebar beside it and the foot below.
 #![forbid(unsafe_code)]
 
+mod drop;
 mod foot;
 mod grid;
 mod keys;
@@ -95,6 +96,7 @@ impl Part for Glyphs {
                 words_in(ui, line, &words, egui::FontId::proportional(size::WORDS), Look::of(ui).quiet, egui::Align2::CENTER_CENTER);
             }
         }
+        drop::files(ui, cx, page);
         let foot = Rect::from_min_max(foot.min, room.max);
         glyphcraft_kit::theme::as_window(ui, foot, |ui| self.foot(ui, foot, cx, &list));
     }

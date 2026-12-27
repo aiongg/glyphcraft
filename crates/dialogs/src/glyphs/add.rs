@@ -214,7 +214,7 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
 
 impl Part for Add {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        fields::finding(ui, "Name field", &mut self.text, "Find glyph", &self.cursor, ui.available_width());
+        fields::finding(ui, "Name field", &mut self.text, "Find Glyph", &self.cursor, ui.available_width());
         self.found.follow(ui, cx, &self.text);
         self.look(ui, cx);
         if let Some(text) = self.list(ui, cx) {

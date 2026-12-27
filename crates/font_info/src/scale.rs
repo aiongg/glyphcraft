@@ -18,7 +18,7 @@ pub struct Scale {
 
 impl Part for Scale {
     fn room(&self) -> Room {
-        Room::Wide(440.0)
+        Room::Size([440.0, 240.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -30,7 +30,6 @@ impl Part for Scale {
                 self.units = Some(units.round().clamp(LEAST, MOST));
             }
         });
-        // The dialog keeps the height it opens with, so the sentence is there from the start.
         note(
             ui,
             &format!("Now {now}. Everything is scaled to {} %.", (units / now.max(1.0) * 1000.0).round() / 10.0),

@@ -1090,7 +1090,7 @@ impl<'a> Catalog<'a> {
             let names = path_names(&g.categories, |n| Category::parse(n).is_some());
             categories.children.extend(g.categories.iter().zip(names).map(|(e, n)| self.group_item(e, n, vec!["categories".into()])));
         }
-        let mut languages = item(vec!["languages".into()], "Languages".into(), "section", total);
+        let mut languages = item(vec!["languages".into()], "Glyph Sets".into(), "section", total);
         languages.children = self.script_items();
         if let Some(g) = self.groups {
             let shown = self.shown_scripts();
