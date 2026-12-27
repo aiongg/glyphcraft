@@ -3749,6 +3749,7 @@ dependencies = [
 name = "glyphcraft-engine-features"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "glyphcraft-audit",
  "glyphcraft-compile",
  "glyphcraft-components",
  "glyphcraft-engine",
