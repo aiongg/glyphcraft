@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod grid;
+mod hint;
 mod letter;
 mod pair;
 mod selection;

@@ -194,7 +194,11 @@ fn filter_string(text: &str) -> Result<(), String> {
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
         return Err(format!("`{name}` is not a filter name: the value starts with one, then its arguments after semicolons"));
     }
-    let args: Vec<&str> = parts.collect();
+    let mut args: Vec<&str> = parts.collect();
+    // A filter written by the app ends with a semicolon.
+    if args.last().is_some_and(|last| last.is_empty()) {
+        args.pop();
+    }
     for (i, arg) in args.iter().enumerate() {
         let limit = arg.strip_prefix("include:").or_else(|| arg.strip_prefix("exclude:"));
         if let Some(names) = limit {
@@ -524,6 +528,7 @@ mod tests {
         }
         let f = spec("Filter", ParamKind::String);
         assert!(check_json(&f, json!("RoundCorner; 20; 1; include: a, b")).is_ok());
+        assert!(check_json(&f, json!("RoundCorner;20;1;include:a,b;")).is_ok());
         assert!(check_json(&f, json!("; 20")).is_err());
         assert!(check_json(&f, json!("RemoveOverlap; exclude: x; 20")).is_err());
         let v = spec("versionString", ParamKind::String);
