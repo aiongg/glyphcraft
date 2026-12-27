@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tab?: id (default: the showing tab's, else \"1\"), master?: id (default: the one the tab draws in, else the first), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items shown in another layer of their glyph for this call), origin?: \"text\" | \"edited\" (default \"text\": the first line's baseline at y = 0; \"edited\": the edited item's origin at 0, 0), selection?: {start, end} (default: the tab's), metrics?: bool (default false), measurement?: bool | {height?: units} (default: whether Show Measurement Line is on; height default: the tab's, set by dragging the line with editView.pointer, else half the master's x-height), groupMembers?: bool (default: whether Show Group Members is on)} \
              the tab's text laid out as Edit View draws it, y up → {tab, master, origin, direction, bidi (the tab has lines of both directions on: editView.setWritingDirection), levels: [UAX #9 level per item of the text, line breaks included] | null (with `bidi`; an item at an odd level reads right to left, one at an even level left to right; null when every item runs in the tab's direction), lineHeight, ascender, descender, edited: {index, glyph, x, y} | null (the item that shows the current glyph, in text coordinates), \
              items: [{index, glyph, layer, x, y, advance, line, missing?: char, extra?: [{glyph, x, y}]}] (every item but line breaks; `layer` is the layer of its glyph it draws, `glyph` null for a missing character), \
-             kerned: [{box: [x0, y0, x1, y1], negative}] (the stretch kerning adds or takes between an item and the one before it in its run, while the tab shows kerning), selection: [box] (the selected items' advance boxes, one per item, so a selection over runs of both directions can leave gaps), caret: [[x, y], [x, y]] | null (the cursor, while nothing is selected), \
+             kerned: [{box: [x0, y0, x1, y1], negative, contextual}] (the stretch kerning adds or takes between an item and the one before it in its run, while the tab shows kerning; `contextual` where the letters beside the pair decide it, kerning.setContext), selection: [box] (the selected items' advance boxes, one per item, so a selection over runs of both directions can leave gaps), caret: [[x, y], [x, y]] | null (the cursor, while nothing is selected), \
              rect: box | null (every glyph's advance box from the descender to the ascender), labels: [{item, box, sides: [start, end] | null, advance, overlap: [start, end]}] (with `metrics`: left and right sidebearings, top and bottom in vertical text, null for an empty layer; `overlap` is how far a neighbor's negative kerning reaches into the box at its left and right), \
              measurement: {height, rules: [y], glyphs: [{item, x0, x1, bottom, top, y, sides: [left, right] | null}]} | null (horizontal text only), members: [{glyph, item, side, x, y}] (with `groupMembers`: the edited glyph's group on its side facing the glyph before it and, in the same run, that glyph's group facing it, each member's facing side lined up with the glyph it stands for), features: [tags] (the tab's active preview features, set with editView.setFeature; the text is shaped with them through the master's preview font), shapingError: string | null (why the text is not shaped as the features ask)}. Boxes are [x0, y0, x1, y1] from the descender to the ascender of each line, one line height wide in vertical text",
             has_doc,
@@ -106,7 +106,10 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
         .collect();
 
     let kerned: Vec<Value> = if laid.session.kerning.shows_kerning() {
-        geometry::kerned(layout, heights).into_iter().map(|(b, negative)| json!({"box": laid.rect(b), "negative": negative})).collect()
+        geometry::kerned(layout, heights)
+            .into_iter()
+            .map(|(b, negative, contextual)| json!({"box": laid.rect(b), "negative": negative, "contextual": contextual}))
+            .collect()
     } else {
         Vec::new()
     };

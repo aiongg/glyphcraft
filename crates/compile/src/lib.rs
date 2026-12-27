@@ -966,7 +966,7 @@ pub(crate) fn layout_tables(
             Some(v) => v.layout.masters().iter().map(|m| m.id.as_str()).collect(),
             None => vec![resolved.master.as_str()],
         };
-        kern::warn_contextual(font, &masters, warnings);
+        kern::warn_contextual(font, &masters, !options.skip_features, warnings);
     }
     if options.skip_features {
         return Ok(layout::LayoutTables::default());

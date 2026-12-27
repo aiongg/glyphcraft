@@ -13,40 +13,21 @@ use std::collections::BTreeMap;
 use glyphcraft_fea::{GlyphClass, GlyphId16};
 use glyphcraft_features::{FEATURE_WRITERS_KEY, KernGlyph, KernLimits, KernTags, MarkSpacing, kern_tags};
 use glyphcraft_model::link::metrics_source;
-use glyphcraft_model::{Font, ResolvedGlyph, noun};
+use glyphcraft_model::{Font, KernContext, KernPattern, ResolvedGlyph, noun};
 
-/// Most contexts the warning about contextual kerning names, and most characters of each: both
-/// come from the file.
-const MAX_NAMED_CONTEXTS: usize = 10;
-const MAX_CONTEXT_CHARS: usize = 80;
-
-/// Warns that the export leaves contextual kerning out (the model keeps a context as stored, so
-/// no writer can read it): the contexts with a value where one of `masters`, the masters of the
-/// font being written, takes its kerning from ([`metrics_source`]).
-pub(crate) fn warn_contextual(font: &Font, masters: &[&str], warnings: &mut Vec<String>) {
+/// Warns of the contextual kerning that the export leaves out: the contexts with a value where one of `masters`, the
+/// masters of the font being written, takes its kerning from ([`metrics_source`]). With layout tables `written` those are
+/// the contexts in a form the app does not read ([`KernPattern`]); the kern writer says itself what it leaves out of the
+/// others.
+pub(crate) fn warn_contextual(font: &Font, masters: &[&str], written: bool, warnings: &mut Vec<String>) {
     let sources: Vec<&str> = masters.iter().map(|id| metrics_source(font, id).map_or(*id, |m| m.id.as_str())).collect();
-    let mut lost = font.kerning.context.iter().filter(|c| c.values.iter().any(|(m, _)| sources.contains(&m.as_str())));
-    let named: Vec<String> = lost
-        .by_ref()
-        .take(MAX_NAMED_CONTEXTS)
-        .map(|c| {
-            let mut chars = c.context.chars().map(|c| if c.is_control() { ' ' } else { c });
-            let text: String = chars.by_ref().take(MAX_CONTEXT_CHARS).collect();
-            let cut = if chars.next().is_some() { "…" } else { "" };
-            format!("`{text}{cut}`")
-        })
-        .collect();
-    if named.is_empty() {
-        return;
+    let is_lost =
+        |c: &&KernContext| c.values.iter().any(|(m, _)| sources.contains(&m.as_str())) && !(written && KernPattern::parse(&c.context).is_some());
+    let lost: Vec<&str> = font.kerning.context.iter().filter(is_lost).map(|c| c.context.as_str()).collect();
+    if !lost.is_empty() {
+        let pairs = noun(lost.len(), "pair was", "pairs were");
+        warnings.push(format!("{} contextual kerning {pairs} left out of the font: {}", lost.len(), glyphcraft_features::named_contexts(&lost)));
     }
-    let more = lost.count();
-    let count = named.len().saturating_add(more);
-    let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
-    warnings.push(format!(
-        "{count} contextual kerning {pairs} left out of the font: {list}{rest}",
-        pairs = noun(count, "pair was", "pairs were"),
-        list = named.join(", ")
-    ));
 }
 
 #[cfg(test)]

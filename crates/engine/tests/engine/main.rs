@@ -90,6 +90,7 @@ mod component_instance;
 mod confined_told;
 mod construction;
 mod context_menu;
+mod contextual_kerning;
 mod corner;
 mod corner_helpers;
 mod corpus_alignment;
