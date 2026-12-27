@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
+use egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use glyphcraft_geom::{NodeType, segments};
 use glyphcraft_kit::Look;
 use glyphcraft_kit::engine::model::{Layer, Path, Shape as Part};
@@ -16,12 +16,14 @@ const GROW: (f64, f64) = (120.0, 700.0);
 const NODE: (f32, f32) = (1.6, 3.5);
 const HANDLE: f32 = 0.75;
 /// How much a selected node is larger.
-const CHOSEN: f32 = 1.3;
+const CHOSEN: f32 = 1.15;
+/// Under this height of the em the nodes are dots; above it marks with an edge.
+const DOTS: f64 = 150.0;
 
 struct Marks<'a> {
     look: &'a Look,
     half: f32,
-    small: bool,
+    dots: bool,
 }
 
 /// The nodes and handles of `layer`, back to front. With `focus` only those of the shapes it names. `em` is the em in points
@@ -36,7 +38,7 @@ pub(crate) fn shapes(
     clip: Rect,
 ) -> Vec<Shape> {
     let grown = ((em - GROW.0) / (GROW.1 - GROW.0)).clamp(0.0, 1.0) as f32;
-    let marks = Marks { look, half: NODE.0 + (NODE.1 - NODE.0) * grown, small };
+    let marks = Marks { look, half: NODE.0 + (NODE.1 - NODE.0) * grown, dots: small && em < DOTS };
     let hidden = if small { hidden_handles(layer, selection) } else { BTreeSet::new() };
     let (mut lines, mut handles, mut nodes, mut chosen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let clip = clip.expand(16.0);
@@ -63,11 +65,11 @@ pub(crate) fn shapes(
             let ends = !path.closed && (Some(index) == first || Some(index) == last);
             if let Some(along) = heading(path, &places, index, Some(index) == first).filter(|_| ends) {
                 let across = along.rot90() * marks.half * 2.2;
-                lines.push(Shape::line_segment([*place - across, *place + across], Stroke::new(2.0, look.warn)));
+                lines.push(Shape::line_segment([*place - across, *place + across], Stroke::new(2.0, look.hold)));
             }
             let passed = if node.is_super_smooth() { path.effective_place(index).ok() } else { None };
             if let Some(passed) = passed {
-                handles.push(Shape::circle_filled(at(passed.x, passed.y), marks.half * HANDLE, look.good));
+                handles.push(Shape::circle_filled(at(passed.x, passed.y), marks.half * HANDLE, look.between));
             }
             let begins = if Some(index) == first { heading(path, &places, index, true) } else { None };
             if full { &mut chosen } else { &mut nodes }.push(marks.node(*place, node.smooth, passed.is_some(), begins, full));
@@ -75,7 +77,7 @@ pub(crate) fn shapes(
         if !small {
             // A node nobody drew: halfway between two handles of a TrueType curve.
             let halfway = path.implied_nodes().into_iter().map(|(_, point)| at(point.x, point.y)).filter(|place| clip.contains(*place));
-            handles.extend(halfway.map(|place| Shape::circle_stroke(place, marks.half * HANDLE, Stroke::new(1.0, look.good))));
+            handles.extend(halfway.map(|place| Shape::circle_stroke(place, marks.half * HANDLE, Stroke::new(1.0, look.between))));
         }
     }
     lines.extend(handles);
@@ -85,19 +87,19 @@ pub(crate) fn shapes(
 }
 
 impl Marks<'_> {
-    /// The fill and the edge: a selected mark is full; the dots of a small letter are full too, in their own colour.
+    /// The fill and the edge: a selected mark is full.
     fn colours(&self, own: Color32, full: bool) -> (Color32, Stroke) {
-        match (full, self.small) {
+        match (full, self.dots) {
             // The rim of paper sets a selected dot off from the outline and the dots beside it.
             (true, true) => (self.look.hold, Stroke::new(1.0, self.look.paper)),
-            (true, false) => (self.look.hold, Stroke::new(1.25, self.look.hold)),
+            (true, false) => (self.look.hold, Stroke::new(1.2, self.look.hold)),
             (false, true) => (own, Stroke::NONE),
-            (false, false) => (self.look.paper, Stroke::new(1.25, own)),
+            (false, false) => (self.look.paper, Stroke::new(1.2, own)),
         }
     }
 
     fn half(&self, full: bool) -> f32 {
-        match (full, self.small) {
+        match (full, self.dots) {
             (true, true) => self.half * CHOSEN + 1.5,
             (true, false) => self.half * CHOSEN,
             (false, _) => self.half,
@@ -105,43 +107,62 @@ impl Marks<'_> {
     }
 
     fn handle(&self, at: Pos2, full: bool) -> Shape {
-        let (inside, edge) = self.colours(self.look.quiet, full);
+        let (inside, edge) = self.colours(self.look.between, full);
         ring(at, self.half(full) * HANDLE, inside, edge)
     }
 
     /// A corner is a square, a smooth node a circle, a super-smooth one a star; the start of a path points where it goes.
     fn node(&self, at: Pos2, smooth: bool, star: bool, begins: Option<Vec2>, full: bool) -> Shape {
-        let (inside, edge) = self.colours(if smooth { self.look.good } else { self.look.hold }, full);
+        let (inside, edge) = self.colours(self.look.hold, full);
         let half = self.half(full);
-        if star {
-            return Shape::convex_polygon(star_at(at, half * 1.7), inside, edge);
-        }
         match begins {
-            Some(along) => {
-                let (tip, across) = (along * half * 1.9, along.rot90() * half * 1.4);
-                Shape::convex_polygon(vec![at + tip, at - along * half + across, at - along * half - across], inside, edge)
-            }
-            None if smooth => ring(at, half, inside, edge),
+            _ if star => star_at(at, half, inside, edge),
+            Some(along) => Shape::convex_polygon(start_at(at, along, smooth, half), inside, edge),
+            None if smooth => ring(at, half * 1.14, inside, edge),
             None => {
-                Shape::Rect(egui::epaint::RectShape::new(Rect::from_center_size(at, Vec2::splat(half * 1.8)), 0.0, inside, edge, StrokeKind::Middle))
+                Shape::Rect(egui::epaint::RectShape::new(Rect::from_center_size(at, Vec2::splat(half * 2.0)), 0.0, inside, edge, StrokeKind::Middle))
             }
         }
     }
+}
+
+/// The start of a path, along the unit vector `along`: a triangle, for a smooth node a drop.
+fn start_at(at: Pos2, along: Vec2, smooth: bool, half: f32) -> Vec<Pos2> {
+    let to = |ahead: f32, aside: f32| at + (along * ahead + along.rot90() * aside) * half;
+    let mut out = vec![to(1.86, 0.0)];
+    if smooth {
+        // The sides of the drop touch its round back.
+        let from = (1.26f32 / 1.86).acos();
+        let step = (std::f32::consts::TAU - 2.0 * from) / 16.0;
+        out.extend((0..=16u8).map(|n| from + step * f32::from(n)).map(|angle| to(1.26 * angle.cos(), 1.26 * angle.sin())));
+    } else {
+        out.extend([to(-1.0, 1.37), to(-1.0, -1.37)]);
+    }
+    out
+}
+
+/// A star with five tips. It isn't convex, so its inside is a fan of triangles.
+fn star_at(at: Pos2, half: f32, inside: Color32, edge: Stroke) -> Shape {
+    let step = std::f32::consts::PI / 5.0;
+    let corner = |n: u8| at + Vec2::angled(f32::from(n) * step - std::f32::consts::FRAC_PI_2) * half * if n % 2 == 0 { 1.9 } else { 0.92 };
+    let corners: Vec<Pos2> = (0..10).map(corner).collect();
+    let mut fan = egui::Mesh::default();
+    fan.colored_vertex(at, inside);
+    for (corner, n) in corners.iter().zip(0u32..) {
+        fan.colored_vertex(*corner, inside);
+        fan.add_triangle(0, n + 1, (n + 1) % 10 + 1);
+    }
+    Shape::Vec(vec![Shape::mesh(fan), Shape::closed_line(corners, edge)])
 }
 
 fn ring(center: Pos2, radius: f32, fill: Color32, stroke: Stroke) -> Shape {
     egui::epaint::CircleShape { center, radius, fill, stroke }.into()
 }
 
-/// A square standing on its tip: the mark of a super-smooth node.
-fn star_at(at: Pos2, reach: f32) -> Vec<Pos2> {
-    [vec2(0.0, -reach), vec2(reach, 0.0), vec2(0.0, reach), vec2(-reach, 0.0)].into_iter().map(|by| at + by).collect()
-}
-
 /// The line from each handle to its node; the handles of a TrueType curve are joined in their order.
 fn arms(path: &Path, places: &[Pos2], look: &Look, hides: &dyn Fn(usize) -> bool, clip: Rect, out: &mut Vec<Shape>) {
     let points = path.node_points();
-    let stroke = Stroke::new(1.0, look.quiet.gamma_multiply(0.7));
+    let stroke = Stroke::new(1.0, look.between);
     for segment in segments(&points, path.closed).into_iter().filter(|segment| !segment.handles.is_empty()) {
         let cubic = segment.handles.len() == 2 && points.get(segment.end).is_some_and(|end| end.kind == NodeType::Curve);
         let way: Vec<usize> = std::iter::once(segment.start).chain(segment.handles.iter().copied()).chain(std::iter::once(segment.end)).collect();

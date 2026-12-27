@@ -2,7 +2,8 @@
 
 use egui::{Event, Key, Ui};
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::{Caret, View};
+use glyphcraft_kit::state::Mode;
+use glyphcraft_kit::{Caret, Place, View, json, plain};
 
 use crate::Page;
 
@@ -15,6 +16,8 @@ enum Typed {
     Back,
     Forward,
     Step(isize),
+    /// To the next space, or the one before.
+    Word(bool),
     /// A line up or down.
     Up(bool),
     /// The start or the end of the line.
@@ -24,6 +27,9 @@ enum Typed {
 pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let Some(font) = page.cx.font() else { return };
     if ui.ctx().egui_wants_keyboard_input() {
+        return;
+    }
+    if spaced(ui, page) {
         return;
     }
     let mut typed = Vec::new();
@@ -36,6 +42,8 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                     Key::Enter => Some(Typed::Line),
                     Key::Backspace => Some(Typed::Back),
                     Key::Delete => Some(Typed::Forward),
+                    Key::ArrowLeft if modifiers.alt => Some(Typed::Word(false)),
+                    Key::ArrowRight if modifiers.alt => Some(Typed::Word(true)),
                     Key::ArrowLeft => Some(Typed::Step(-1)),
                     Key::ArrowRight => Some(Typed::Step(1)),
                     Key::ArrowUp => Some(Typed::Up(true)),
@@ -72,6 +80,16 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                     }
                 }
                 Typed::Step(by) => tab.step_caret(by),
+                Typed::Word(on) => {
+                    let letters = tab.lines().get(line).map(|line| line.letters.as_slice()).unwrap_or_default();
+                    let space = |at: usize| letters.get(at).is_some_and(|letter| letter == "space");
+                    let at = if on {
+                        (at.saturating_add(1)..letters.len()).find(|at| space(*at)).unwrap_or(letters.len())
+                    } else {
+                        (1..at).rev().find(|at| space(at.saturating_sub(1))).unwrap_or(0)
+                    };
+                    tab.set_caret(Caret { line, at });
+                }
                 Typed::Up(true) => tab.set_caret(Caret { line: line.saturating_sub(1), at }),
                 Typed::Up(false) => tab.set_caret(Caret { line: line.saturating_add(1), at }),
                 Typed::End(end) => tab.set_caret(Caret { line, at: if end { usize::MAX } else { 0 } }),
@@ -80,6 +98,55 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
         tab.leave_text();
     });
     ui.ctx().request_repaint();
+}
+
+/// ← and → with ⌘ change the right side of the letter after the cursor, with ⌥⌘ its left side, with ⌃⌘ they move its
+/// drawing, and with ⌃⌥ they kern the pair at the cursor; off a Mac that is Alt alone. ⇧ takes 10. `true` when one was pressed.
+fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
+    let mac = cfg!(target_os = "macos");
+    let pressed = ui.input(|input| {
+        input.events.iter().find_map(|event| match event {
+            Event::Key { key: key @ (Key::ArrowLeft | Key::ArrowRight), pressed: true, modifiers, .. } => Some((*key == Key::ArrowRight, *modifiers)),
+            _ => None,
+        })
+    });
+    let (Some((wider, held)), Some(tab)) = (pressed, page.cx.tab()) else { return false };
+    let kerns = if mac { held.ctrl && held.alt && !held.command } else { held.alt && !held.ctrl };
+    let (Caret { line, at }, by) = (tab.caret(), if held.shift { 10 } else { 1 });
+    let letter = |at: Option<usize>| at.and_then(|letter| tab.letter(Place { line, letter })).map(str::to_owned);
+    let Some(master) = page.plan.rows.iter().find(|row| row.line == line).map(|row| row.master.clone()) else { return false };
+    if kerns {
+        if tab.mode == Mode::Spacing {
+            page.cx.say("Kerning is off in the mode Spacing".to_owned());
+        } else if let (Some(left), Some(right)) = (letter(at.checked_sub(1)), letter(Some(at))) {
+            let command = if wider { "kerning.increaseLeft" } else { "kerning.decreaseLeft" };
+            page.cx.run(command, json!({ "left": left, "right": right, "master": master, "direction": "ltr", "amount": by }));
+        }
+        return true;
+    }
+    if !held.command {
+        return false;
+    }
+    let command = match (mac && held.ctrl, held.alt, wider) {
+        (true, _, true) => "spacing.shiftOutlineRight",
+        (true, _, false) => "spacing.shiftOutlineLeft",
+        (_, true, true) => "spacing.increaseLeftSidebearing",
+        (_, true, false) => "spacing.decreaseLeftSidebearing",
+        (_, _, true) => "spacing.increaseRightSidebearing",
+        (_, _, false) => "spacing.decreaseRightSidebearing",
+    };
+    if tab.mode == Mode::Kerning {
+        page.cx.say("Spacing is locked in the mode Kerning".to_owned());
+    } else if let Some(name) = letter(Some(at)) {
+        page.cx.work(move |session, _, _| match session.execute(command, &json!({ "glyphs": [name], "layer": master, "amount": by })) {
+            Ok(reply) if reply.get("skipped").and_then(|skipped| skipped.as_array()).is_some_and(|skipped| !skipped.is_empty()) => {
+                Some(format!("{name} keeps its sides: it is locked, or its components set them"))
+            }
+            Ok(_) => None,
+            Err(e) => Some(plain(&e)),
+        });
+    }
+    true
 }
 
 /// The glyphs of a text, and the characters the font has none for.
