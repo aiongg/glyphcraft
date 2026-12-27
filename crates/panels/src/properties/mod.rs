@@ -72,7 +72,9 @@ fn head(ui: &mut Ui, cx: &Cx<'_>) {
     let look = Look::of(ui);
     let glyph = cx.letter().and_then(|name| doc.font.glyph(name));
     let Some((glyph, master)) = glyph.zip(cx.master()) else {
-        let many = if cx.tab().is_none() { cx.stand.picked.len() } else { 0 };
+        // An Undo can take away glyphs that are still selected.
+        let there = cx.stand.picked.iter().filter(|name| doc.font.glyph(name).is_some());
+        let many = if cx.tab().is_none() { there.count() } else { 0 };
         if many > 1 {
             words(ui, inner, &format!("{many} glyphs"), look.text);
         }
