@@ -108,7 +108,7 @@ fn moved(ui: &Ui, response: &Response, page: &Page<'_>) {
 }
 
 /// Esc leaves the text, or goes one step back on the way. Home and End put another glyph into the place of the open one;
-/// ⌃⌥1 to ⌃⌥8 set the tension of the selected curves.
+/// on a Mac ⌃⌥1 to ⌃⌥8 set the tension of the selected curves.
 fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
     let cx = page.cx;
     if !busy && escape(ui) {
@@ -143,7 +143,8 @@ fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
             Event::Key { key, physical_key, pressed: true, .. } => digits.iter().position(|digit| digit == key || Some(*digit) == *physical_key),
             _ => None,
         });
-        (other, pressed.filter(|_| held))
+        // Elsewhere ⌃⌥1 would be Ctrl+Alt+1, the key of the Glyphs view.
+        (other, pressed.filter(|_| held && cfg!(target_os = "macos")))
     });
     if let Some(on) = other {
         other_glyph(page, on);
