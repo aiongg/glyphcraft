@@ -490,11 +490,12 @@ fn unknown_names(font: &Font, entry: &Entry<'_>) -> Option<String> {
 /// The parameters of `font` (with its linked sources) that do nothing in the exports `builds`,
 /// one text each: those these exports do not read from where they are set, those no export
 /// supports yet, and those that name what the font lacks. Left out are parameters used elsewhere (by the editor, when saving, in the other
-/// kind of export), switched-off and repeated rows, and names the catalogue does not know. A
+/// kind of export), switched-off and repeated rows, and names the catalogue does not know, unless one looks misspelled. A
 /// build whose levels cannot be worked out is passed over: its export reports why.
 pub fn warnings(font: &Font, builds: &[Build]) -> Result<Vec<String>> {
     let marks = marked(font);
     let mut seen: HashSet<String> = HashSet::new();
+    let mut slips: HashMap<String, Option<&'static str>> = HashMap::new();
     let mut out = Vec::new();
     for build in builds {
         crate::work::check()?;
@@ -507,7 +508,7 @@ pub fn warnings(font: &Font, builds: &[Build]) -> Result<Vec<String>> {
             Build::Static(Target::Instance(i)) | Build::Variable(Some(i)) => *i,
             Build::Static(Target::Master(_)) | Build::Variable(None) => 0,
         };
-        for entry in found.entries.iter().filter(|e| !e.expected || e.effect == Effect::Applies) {
+        for entry in found.entries.iter().filter(|e| !e.expected || matches!(e.effect, Effect::Applies | Effect::Unknown)) {
             let Some(place @ (level, _)) = entry.place else { continue };
             let index = match level {
                 Scope::Font => 0,
@@ -517,6 +518,20 @@ pub fn warnings(font: &Font, builds: &[Build]) -> Result<Vec<String>> {
             if entry.effect == Effect::Applies {
                 if let Some(text) = unknown_names(font, entry) {
                     let text = format!("the custom parameter `{}` of {} {text}", entry.name, where_(level, font, index));
+                    if seen.insert(text.clone()) {
+                        out.push(text);
+                    }
+                }
+                continue;
+            }
+            if entry.effect == Effect::Unknown {
+                let meant = *slips.entry(entry.name.to_string()).or_insert_with(|| catalog::misspelled(&entry.name).map(|p| p.name));
+                if let Some(meant) = meant {
+                    let text = format!(
+                        "the custom parameter `{}` of {} does nothing: no parameter has this name. Did you mean `{meant}`?",
+                        entry.name,
+                        where_(level, font, index)
+                    );
                     if seen.insert(text.clone()) {
                         out.push(text);
                     }
