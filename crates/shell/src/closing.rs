@@ -139,7 +139,7 @@ impl App {
             Then::Close(id) if cfg!(target_os = "macos") || !self.is_last(id) => self.drop_window(id),
             Then::Quit | Then::Close(_) => {
                 self.gone = true;
-                self.ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+                self.end();
             }
             Then::Revert(font) => {
                 if let Err(e) = self.execute_on(Some(font), "file.revertToSaved", &json!({})) {
@@ -147,6 +147,15 @@ impl App {
                 }
             }
         }
+    }
+}
+
+impl App {
+    /// Asks for the end of the app, in every frame until it comes: craft refuses it while a dialog still counts as open,
+    /// which the question that was just answered does for one frame more.
+    pub(crate) fn end(&self) {
+        self.ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+        self.ctx.request_repaint_of(ViewportId::ROOT);
     }
 }
 
