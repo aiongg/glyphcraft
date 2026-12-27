@@ -2,7 +2,7 @@
 //! open a panel, a window or a dialog.
 
 use craft::ui::runtime::windows::WindowHost;
-use glyphcraft_kit::{Desk, Front, RowState, Tool, View, json};
+use glyphcraft_kit::{Desk, Fit, Front, RowState, Tool, json};
 use glyphcraft_state::{Drawing, Tab};
 
 use crate::app::App;
@@ -164,8 +164,8 @@ static ROWS: &[ShellRow] = &[
             let masters: Vec<String> = app.doc().into_iter().flat_map(|doc| doc.font.masters.iter()).map(|master| master.id.clone()).collect();
             change_tab(app, |tab| {
                 tab.show_masters(&masters);
-                if tab.view() == View::Letter {
-                    tab.go(View::Line);
+                if tab.shown.large {
+                    tab.fit = Some(Fit::Line);
                 }
             });
         },
@@ -233,7 +233,7 @@ pub fn needs(id: &str) -> Option<&'static str> {
         "edit.cut" | "edit.copy" | "edit.deselect-all" => "Select something first",
         "edit.paste" | "edit.delete" | "edit.paste-after" | "edit.add-placeholder" => "Open a letter first",
         "view.zoom-to-selection" => "Select something in the open letter first",
-        "view.zoom-in" | "view.zoom-out" | "view.zoom-to-letter" | "view.actual-size" => "Open a tab first",
+        "view.zoom-in" | "view.zoom-out" | "view.zoom-to-letter" | "view.zoom-to-all-lines" | "view.actual-size" => "Open a tab first",
         "glyph.delete-glyph" => "Select glyphs in the Glyphs view first",
         "glyph.duplicate"
         | "glyph.update-glyph-info"

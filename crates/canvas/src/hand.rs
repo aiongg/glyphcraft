@@ -15,7 +15,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Layer, LayerSide, Shape};
 use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Tab;
-use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value, json, plain, sentence};
+use glyphcraft_kit::{Desk, Front, NoteKind, Place as At, Stand, Tool, Value, json, plain, sentence};
 use glyphcraft_tools::annotate::{handle, hits};
 use glyphcraft_tools::hit::{Hit, hit_test};
 use glyphcraft_tools::width_drag::Place;
@@ -23,10 +23,10 @@ use glyphcraft_tools::{Item, Key, KeyEvent, Modifiers, Overlay, PointerEvent, Po
 
 use crate::edit::Letter;
 use crate::inside::can_open;
-use crate::menu::{Clicked, seen};
+use crate::menu::{Clicked, Touched, seen, touched};
 use crate::naming::Naming;
 use crate::notes::{Writing, enter};
-use crate::{BACKGROUND, GUIDES, HINTS, IMAGE, NOTES, Page};
+use crate::{BACKGROUND, GUIDES, HINTS, IMAGE, NOTES, Page, matching};
 
 /// The tool for notes that adds none: Select has it while the pointer is on a note.
 const NOTE_SELECT: &str = "annotationSelect";
@@ -73,6 +73,58 @@ pub(crate) struct Hand {
     width: Option<(String, Place)>,
     /// What Copy and Cut put on the clipboard.
     copied: Option<String>,
+    /// The letter that opens if the press that is down ends as a click.
+    next: Option<At>,
+    /// The letter the last click opened, until the next one: two clicks bring it large into the window.
+    pub opened: Option<At>,
+}
+
+/// The letters under a press.
+#[derive(Clone, Copy, Default)]
+struct Under {
+    /// The one whose black it is on, other than the open one.
+    ink: Option<At>,
+    /// It is in the box of the open letter.
+    own: bool,
+    /// The one in whose box it is, other than the open one.
+    boxed: Option<At>,
+}
+
+impl Under {
+    fn of(page: &Page<'_>, at: Pos2) -> Under {
+        let (Some(doc), Some(open)) = (page.cx.doc(), page.cx.tab().and_then(Tab::open_place)) else { return Under::default() };
+        let (x, y) = page.canvas(at);
+        // The other masters stand in the place of the letters beside the open one.
+        let hidden = |line: usize| line == open.line && matching::is_on(page);
+        let boxes = || page.plan.letters_at(x, y).map(|letter| letter.at);
+        let on = |letter: &&crate::plan::Letter, scale: f64, high: f64| {
+            let near = letter.left() - high <= x && x <= letter.left() + letter.advance + high;
+            near && letter.part_of.is_none()
+                && page
+                    .cx
+                    .letters
+                    .outline(doc, &letter.glyph, &letter.master)
+                    .is_some_and(|path| kurbo::Shape::contains(&*path, kurbo::Point::new((x - letter.x) / scale, (letter.baseline - y) / scale)))
+        };
+        let rows = page.plan.rows.iter().filter(|row| (row.top..row.bottom).contains(&y) && row.scale > 0.0 && !hidden(row.line));
+        let mut inks = rows.flat_map(|row| row.letters.iter().filter(move |letter| on(letter, row.scale, row.bottom - row.top)));
+        Under {
+            ink: inks.find(|letter| letter.at != open).map(|letter| letter.at),
+            own: boxes().any(|place| place == open),
+            boxed: boxes().find(|place| *place != open && !hidden(place.line)),
+        }
+    }
+
+    /// The letter a click here opens. What the open letter has under the pointer goes first, except its picture, which lies
+    /// behind the black of the others.
+    fn opens(self, touched: Touched) -> Option<At> {
+        match touched {
+            Touched::Thing => None,
+            Touched::Picture => self.ink,
+            Touched::Nothing if self.own => self.ink,
+            Touched::Nothing => self.ink.or(self.boxed),
+        }
+    }
 }
 
 pub(crate) type Held = Rc<RefCell<Hand>>;
@@ -147,6 +199,10 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     let view = View::new(row.scale * page.camera.scale, Point::new(f64::from(origin.x), f64::from(origin.y)));
     let mut did = Vec::new();
     let before = held.borrow().mods;
+    // Asked at the press, before the tool deselects.
+    let pressed = ui.input(|input| input.pointer.button_pressed(PointerButton::Primary).then(|| input.pointer.press_origin()).flatten());
+    let under = pressed.filter(|_| matches!(tool, "select" | "lasso") && !pans).map_or_else(Under::default, |at| Under::of(page, at));
+    let clicked = response.clicked();
     if !pans {
         held.borrow_mut().mods = pointer(ui, response, view, doubles, before, &mut did);
     }
@@ -201,7 +257,7 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     ui.ctx().request_repaint();
     cx.work(move |session, desk, stand| {
         let mut hand = held.borrow_mut();
-        let said = hand.work(session, desk, stand, tool, target, (view, size, small), did);
+        let said = hand.work(session, desk, stand, tool, target, (view, size, small), (under, clicked), did);
         if let Some(text) = hand.copied.take() {
             ctx.copy_text(text);
         }
@@ -356,6 +412,7 @@ impl Hand {
         tool: &'static str,
         target: EditTarget,
         (view, size, small): (View, (f64, f64), bool),
+        (under, clicked): (Under, bool),
         did: Vec<Did>,
     ) -> Option<String> {
         let Front::Tab(id) = stand.front else { return None };
@@ -387,7 +444,22 @@ impl Hand {
         if *self.tools.selection() != tab.selection {
             self.tools.set_selection(session, tab.selection.clone());
         }
+        let mut opens = None;
         for did in did {
+            match &did {
+                Did::Pointer(event) if event.kind == PointerKind::Down => {
+                    self.next = None;
+                    if (under.ink.is_some() || under.boxed.is_some()) && !event.mods.shift {
+                        let edited = (self.tools.edit_target(), self.focus.as_deref());
+                        self.next = under.opens(touched(session, stand, edited, self.tools.selection(), &view, event.pos));
+                    }
+                }
+                Did::Pointer(event) if event.kind == PointerKind::Up => {
+                    opens = self.next.take().filter(|_| clicked);
+                    self.opened = None;
+                }
+                _ => {}
+            }
             let pointed = match &did {
                 Did::Pointer(event) if notes && matches!(event.kind, PointerKind::Down | PointerKind::DoubleClick) => {
                     let open = session.font().ok().and_then(|font| font.glyph(&glyph));
@@ -510,6 +582,11 @@ impl Hand {
         tab.selection = report.selection;
         self.width = report.width_point.map(|place| (glyph.clone(), place));
         self.image = report.image_selected.then_some(glyph);
+        if let Some(place) = opens {
+            tab.open_at(place);
+            self.opened = Some(place);
+            (self.overlays, self.busy, self.image, self.width) = (Vec::new(), false, None, None);
+        }
         said.map(|said| in_words(&said))
     }
 

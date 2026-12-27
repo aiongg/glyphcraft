@@ -5,7 +5,7 @@
 //! |---|---|
 //! | [`app`] | the app loop: a frame is drawn, then what the parts asked for is carried out |
 //! | `window` | what one window remembers, and its frame |
-//! | `title`, `bar`, `tabs`, `path`, `tools` | the fixed parts, from top to bottom |
+//! | `title`, `bar`, `tabs`, `tools` | the fixed parts, from top to bottom |
 //! | `dock` | the panels, the icon column and the page between them; the workspaces |
 //! | `workspaces` | arrangements of the panels under a name, and what was moved in each |
 //! | `kept` | panels, workspaces, open fonts and tabs from one run to the next |
@@ -41,7 +41,6 @@ mod keys;
 mod menus;
 mod narrow;
 mod native;
-mod path;
 mod recent;
 mod rows;
 mod saving;
