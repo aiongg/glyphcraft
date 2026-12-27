@@ -35,13 +35,13 @@
 //!   the same structure ([`same_structure`], [`PaintVariation`]); an interpolated instance mixes
 //!   its colour layers' paint attributes with the master weights ([`interpolate_paint_attrs`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
 use glyphcraft_model::{Color, Component, Dimension, Extend, Font, Glyph, Gradient, GradientKind, Layer, PaletteEntry, Shape, ShapeAttrs};
 
 use crate::layers::{ColorLayerKind, export_kind};
-use crate::palette::FOREGROUND_INDEX;
+use crate::palette::{FOREGROUND_INDEX, Rgba};
 use crate::{ColorError, MAX_LAYER_GLYPHS, Palettes};
 
 /// A node of the paint graph.
@@ -720,6 +720,30 @@ pub fn numbered_shape_refs(paint: &Paint) -> Vec<(usize, &ShapeRef)> {
     let mut out = Vec::new();
     collect(paint, 0, &mut 0, &mut out);
     out
+}
+
+/// How many different colors `paints` have that are not in the palettes; `CPAL` gets an entry for each.
+pub fn own_colors<'a>(paints: impl Iterator<Item = &'a Paint>) -> usize {
+    fn collect(paint: &Paint, depth: usize, out: &mut HashSet<Rgba>) {
+        if depth > crate::MAX_PAINT_DEPTH {
+            return;
+        }
+        let mut add = |color: &ColorRef| {
+            if let ColorRef::Rgba(c) = color {
+                out.insert(Rgba::from_fractions(*c));
+            }
+        };
+        match paint {
+            Paint::Layers(list) => list.iter().for_each(|p| collect(p, depth + 1, out)),
+            Paint::Glyph { paint, .. } => collect(paint, depth + 1, out),
+            Paint::ColrGlyph { .. } => {}
+            Paint::Solid(color) => add(color),
+            Paint::Linear { line, .. } | Paint::Radial { line, .. } | Paint::Sweep { line, .. } => line.stops.iter().for_each(|s| add(&s.color)),
+        }
+    }
+    let mut out = HashSet::new();
+    paints.for_each(|p| collect(p, 0, &mut out));
+    out.len()
 }
 
 /// The glyphs `paint` paints by reference ([`Paint::ColrGlyph`]), in order.
