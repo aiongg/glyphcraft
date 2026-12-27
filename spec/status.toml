@@ -91,7 +91,7 @@
 "3.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the mark of a node inside a band not looked at" }
 "3.2.3" = { engine = "complete", window = "none", old_window = "partial" }
 "3.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
-"3.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Larger: several squares sized by the em; the guide setting in Glyphs files is a margin, so it needs a setting of its own" }
+"3.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Larger: several squares sized by the em; the guide setting in version 3 files is a margin, so it needs a setting of its own" }
 "3.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Can't be filled from the drawings" }
