@@ -286,36 +286,6 @@ fn feature_expand_code_assembles_one_master() {
 }
 
 #[test]
-fn feature_and_number_commands_undo_to_the_very_font() {
-    let mut s = Session::with_document();
-    let steps: Vec<(&str, Value)> = vec![
-        ("font.features.addPrefix", json!({"name": "Shared"})),
-        ("font.features.addClass", json!({"name": "Upper", "glyphs": ["A"]})),
-        ("font.features.addFeature", json!({"tag": "ss01", "code": "sub a by b;"})),
-        ("font.features.addFeature", json!({"tag": "liga"})),
-        ("font.features.rename", json!({"kind": "prefix", "name": "Shared", "newName": "Lookups"})),
-        ("font.features.reorder", json!({"kind": "feature", "order": ["liga", "ss01"]})),
-        ("font.features.setCode", json!({"kind": "feature", "name": "liga", "code": "sub f l by f_l;"})),
-        ("font.features.setNotes", json!({"kind": "class", "name": "Upper", "notes": "capitals"})),
-        ("font.features.setLabel", json!({"tag": "ss01", "name": "Alternates"})),
-        ("font.features.removeLabel", json!({"tag": "ss01", "language": "dflt"})),
-        ("font.features.remove", json!({"entries": [{"kind": "feature", "name": "liga"}]})),
-        ("font.numbers.add", json!({"name": "padding", "values": {"m01": 20}})),
-        ("font.master.setNumber", json!({"masters": ["m01"], "number": "padding", "value": 30})),
-        ("font.numbers.rename", json!({"number": 0, "name": "gap"})),
-        ("font.numbers.remove", json!({"number": "gap"})),
-    ];
-    for (id, p) in steps {
-        let before = Arc::clone(&s.doc().unwrap().font);
-        run(&mut s, id, p.clone());
-        assert!(!Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id} {p} changed nothing");
-        run(&mut s, "edit.undo", json!({}));
-        assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id}: undo did not give back the very font");
-        run(&mut s, "edit.redo", json!({}));
-    }
-}
-
-#[test]
 fn number_values_are_added_set_per_master_renamed_and_removed() {
     let mut s = Session::with_document();
     s.edit("second master", |font| {

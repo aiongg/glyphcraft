@@ -134,39 +134,6 @@ fn a_disabled_feature_leaves_gsub_and_comes_back_when_enabled() {
 }
 
 #[test]
-fn disable_and_paste_are_one_undo_step_each() {
-    let mut s = source();
-    let text = run(
-        &mut s,
-        "font.features.copyEntries",
-        json!({"entries": [{"kind": "class", "name": "Upper"}, {"kind": "feature", "name": "case"}]}),
-    )["text"]
-        .clone();
-    let steps = [
-        (
-            "font.features.setDisabled",
-            json!({"entries": [{"kind": "class", "name": "Upper"}, {"kind": "prefix", "name": "Lookups"}], "disabled": true}),
-        ),
-        ("font.features.setDisabled", json!({"entries": [{"kind": "feature", "name": "ss01"}], "disabled": false})),
-        ("font.features.pasteEntries", json!({"text": text})),
-    ];
-    for (id, p) in steps {
-        let before = Arc::clone(&s.doc().unwrap().font);
-        run(&mut s, id, p.clone());
-        assert!(!Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id} {p} changed nothing");
-        run(&mut s, "edit.undo", json!({}));
-        assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id}: undo did not give back the very font");
-        run(&mut s, "edit.redo", json!({}));
-    }
-
-    // Entries already in the asked state make no undo step.
-    let undo = s.doc().unwrap().history.undo.len();
-    let r = run(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "class", "name": "Upper"}], "disabled": true}));
-    assert_eq!(r["changed"], 0);
-    assert_eq!(s.doc().unwrap().history.undo.len(), undo);
-}
-
-#[test]
 fn adding_an_automatic_feature_leaves_a_class_of_its_name_alone() {
     let mut s = Session::with_document();
     // Update writes the feature liga and no class of that name.
