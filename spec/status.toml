@@ -124,8 +124,8 @@
 "5.2.10" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Larger: only the window can do it, a script has no command for it. The change goes back through Undo, not to when the glyph was opened" }
 "5.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Waits for the engine: a serif that stops fitting when the stem is changed, or is pasted onto a low stem, spoils the outline. Window: a drawn serif becomes one with Create Component from Selection, the rest not tried. A pasted serif is not turned" }
 "5.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Pasting a serif reaches only the open master" }
-"5.3.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "The place along the stem was not tried in the app. Window: size, flip and Fit are set in Properties, typing the size was not tried; no place along the stem" }
-"5.3.4" = { engine = "mostly", window = "none", old_window = "partial", missing = "Repeating was not tried in the app" }
+"5.3.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: size, flip and Fit are set in Properties, typing the size was not tried; no place along the stem" }
+"5.3.4" = { engine = "complete", window = "none", old_window = "partial" }
 "5.3.5" = { engine = "complete", window = "none", old_window = "mostly" }
 "5.4.1" = { engine = "complete", window = "none", old_window = "partial" }
 "5.5.1" = { engine = "none", window = "none", old_window = "none", missing = "Larger: there is no data about the parts of characters, so each component must be placed by hand" }
@@ -140,7 +140,7 @@
 "6.2.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "6.2.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "6.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: vertical and right-to-left pairs were not tried; with ⌥ in all masters is built, not tried" }
-"6.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Pairs of single letters are not measured" }
+"6.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Letters that touch without kerning are not found" }
 "6.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: A designer has to check f before capitals and accented vowels, and pairs with an open side such as F z, L v and T v, which get too tight in condensed fonts" }
 "6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with a letter open ⌘C copies the letter, not the pairs selected in Kerning; Copy in the right-click menu copies them" }
 "6.2.9" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -199,7 +199,7 @@
 "10.1.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.1.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.1.5" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
+"10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "The hint for an ending no feature uses is missing for capitals" }
 "10.1.7" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.1.8" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.1.9" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Entering a free code was not tried" }
