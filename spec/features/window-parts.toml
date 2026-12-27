@@ -213,8 +213,8 @@ rows = [
   { label = "Left", serves = ["6.1.1", "6.1.2"], note = "number or link, shown as `=n (80)`; *auto* in an accented letter" },
   { label = "Width", serves = ["6.1.1", "6.1.2", "6.1.5"] },
   { label = "Right", serves = ["6.1.1", "6.1.2"] },
-  { label = "Left group", serves = ["6.2.2"], note = "below the left side" },
-  { label = "Right group", serves = ["6.2.2"], note = "below the right side" },
+  { label = "Left group", serves = ["6.2.2"], note = "below the left side; `@o` in blue, empty: *Group* in gray; no icon" },
+  { label = "Right group", serves = ["6.2.2"], note = "below the right side; the same" },
   { label = "Button in each group field", level = 1, serves = ["6.2.2"], note = "opens the window Kerning Groups on this side, with this group in view" },
   { label = "Unicode", serves = ["10.1.9"], note = "below the width; several with a space" },
 ]

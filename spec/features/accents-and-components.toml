@@ -155,6 +155,7 @@ ref = "Glyphs"
 details = [
   "Search by name or character. The component lands on its anchor, otherwise at 0, 0.",
   "It follows its glyph, in each master that master’s drawing.",
+  "Filled in a tint, without an outline: greenish when aligned, gray when free. Its name stands at the shape when you point at it or select it.",
   "With ⌥: all masters. On the Glyphs view: into all selected glyphs.",
   "Components can contain components.",
   "A glyph can’t contain itself: a message. *(ours)*",
