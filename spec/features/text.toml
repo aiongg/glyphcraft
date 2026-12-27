@@ -160,7 +160,7 @@ details = [
   "The first tab is *Glyphs*, the overview. It can’t be closed or moved.",
   "Until you name it, a tab shows its first line of text, also after you change that text. An empty one is called *New Tab*. *(ours)*",
   "A name you typed stays. Clear it, and the tab shows its first line again. *(ours)*",
-  "A glyph opened from the overview gets a new tab. If a tab already holds only that glyph, the app goes there. *(ours)*",
+  "A glyph opened from the overview gets a new tab. If a tab already holds only that glyph, the app goes there.",
   "From a line of text: right-click a letter › *Open in New Tab*.",
   "The tabs have a row of their own, below the control bar and above the path. It is always there.",
   "All tabs have the same width and stand at the left. When the row is full, they all get narrower together, down to a smallest width. *(ours)*",
