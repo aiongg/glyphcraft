@@ -12,7 +12,7 @@ use glyphcraft_spacing::kerning::{Contextual, Direction, KernError, KernIndex, T
 use glyphcraft_spacing::metrics_source;
 
 use crate::bidi::{self, Embedding};
-use crate::cursive;
+use crate::cursive::{self, Ends, Meeting};
 use crate::linebreak::{self, Break};
 use crate::measure::{self, Measure};
 use crate::shape::{Shaping, shape_items};
@@ -89,8 +89,8 @@ pub struct Options<'a> {
     /// Edit View: the substitutions of the compiled preview font, applied before the items are
     /// placed ([`crate::shape`]). With `bidi`, each run is shaped in its own direction.
     pub shaping: Option<Shaping<'a>>,
-    /// Edit View: in right-to-left text (with `bidi`, in right-to-left runs), attach each glyph's
-    /// `entry` anchor to the `exit` anchor of the glyph before it ([`crate::cursive`]).
+    /// Edit View: attach each glyph's `entry` anchor to the `exit` anchor of the glyph before it in
+    /// the same run, as the exported font does ([`crate::cursive`]). Not in vertical text.
     pub cursive: bool,
     /// Text Preview: lines break at the opportunities of the Unicode Line Breaking Algorithm
     /// ([`crate::linebreak`]), and a word wider than the line breaks between two clusters. Off,
@@ -149,8 +149,8 @@ pub struct Placed {
     pub advance: f64,
     /// The distance along the line from its start to the start of this item's advance.
     pub offset: f64,
-    /// The kerning applied between the previous item and this one; with [`Placed::cursive`], the
-    /// shift that cursive attachment applied instead.
+    /// The kerning applied between the previous item and this one; with [`Placed::cursive`], that of
+    /// the glyph it is attached to and this one.
     pub kern: f64,
     /// The kerning is that of a context ([`glyphcraft_model::KernPattern`]), which counts here in place of the pair's.
     pub contextual: bool,
@@ -158,9 +158,11 @@ pub struct Placed {
     /// Shaping made this item several glyphs: the ones after [`Placed::glyph`], each with its
     /// origin.
     pub extra: Vec<(Arc<str>, f64, f64)>,
-    /// The glyph is attached to the one before it by cursive attachment, which replaces the
-    /// kerning between them.
+    /// The glyph is attached to the one before it by cursive attachment.
     pub cursive: bool,
+    /// What cursive attachment moved this item along the line by, from where it stands by the
+    /// advances; the kerning comes on top.
+    pub joined: f64,
     /// The part of [`Placed::advance`] that the active features added to the width; zero in a line shaped whole ([`crate::shape_line`]).
     pub spacing: f64,
 }
@@ -382,16 +384,32 @@ struct Metrics {
     moved: (f64, f64),
     /// Shaping merged the item's glyph into an earlier item's.
     merged: bool,
-    /// The first glyph's `entry` anchor and the last glyph's `exit` anchor, for cursive
-    /// attachment.
-    entry: Option<(f64, f64)>,
-    exit: Option<(f64, f64)>,
+    /// The cursive anchors of the first glyph, whose `entry` counts, and of the last one, whose
+    /// `exit` does; `None` where nothing is attached.
+    ends: Option<(Arc<Ends>, Arc<Ends>)>,
     advance: f64,
     width: f64,
     /// From the glyph's origin up to the top of its vertical advance box.
     top: f64,
     is_break: bool,
     is_space: bool,
+}
+
+impl Metrics {
+    /// The advance of the first glyph.
+    fn first_advance(&self) -> f64 {
+        self.advance - self.extra.iter().map(|e| e.advance).sum::<f64>()
+    }
+
+    /// The advance of the last glyph.
+    fn last_advance(&self) -> f64 {
+        self.extra.last().map_or(self.advance, |e| e.advance)
+    }
+
+    /// What features moved the last glyph by.
+    fn last_moved(&self) -> (f64, f64) {
+        self.extra.last().map_or(self.moved, |e| e.moved)
+    }
 }
 
 fn finite_or_zero(v: f64) -> f64 {
@@ -494,6 +512,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     };
 
     let current = text.current_glyph().and_then(|n| font.glyph(n).map(|g| (Arc::<str>::from(n), g)));
+    let reader = (options.cursive && direction != Direction::Vertical).then(|| cursive::Reader::new(font));
     let metrics_of = |name: Arc<str>, glyph: &Glyph, item: usize| {
         let own = options.masters.and_then(|masters| masters.get(&item)).and_then(|id| font.masters.iter().position(|m| m.id == *id));
         let (picked, home) = match own.and_then(|own| font.masters.get(own)) {
@@ -513,7 +532,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         let advance = if direction == Direction::Vertical { vw } else { width };
         let kern_id = index.and_then(|i| i.glyph_id(&name));
         let is_space = glyph.unicodes.first().is_some_and(|u| char::from_u32(*u).is_some_and(char::is_whitespace));
-        let (entry, exit) = if options.cursive { cursive::anchors(layer) } else { (None, None) };
+        let ends = reader.as_ref().map(|r| r.ends(glyph, layer)).map(|e| (Arc::clone(&e), e));
         Metrics {
             glyph: Some(name),
             kern_id,
@@ -524,8 +543,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             spacing: 0.0,
             moved: (0.0, 0.0),
             merged: false,
-            entry,
-            exit,
+            ends,
             advance,
             width,
             top: asc - vo,
@@ -543,8 +561,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         spacing: 0.0,
         moved: (0.0, 0.0),
         merged: false,
-        entry: None,
-        exit: None,
+        ends: None,
         advance,
         width: advance,
         top: 0.0,
@@ -596,7 +613,9 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 first.spacing += more.spacing;
                 first.kern_last = more.kern_id;
                 first.master_last = more.master_last;
-                first.exit = more.exit;
+                if let (Some((_, last)), Some((_, of))) = (&mut first.ends, more.ends) {
+                    *last = of;
+                }
                 if let Some(name) = more.glyph {
                     first.extra.push(ExtraGlyph { name, advance: more.advance, width: more.width, top: more.top, moved: more.moved });
                 }
@@ -644,23 +663,28 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             free.insert([of(direction), other.and_then(|_| of(opposite))]);
         }
     }
-    let attaches = options.cursive && (direction == Direction::Rtl || levels.is_some());
 
-    // The cursive attachment of item `i` to the item before it in the same right-to-left run: the
-    // shift along the run that puts its entry anchor on that item's exit anchor, and the rise from
-    // that anchor to its own.
-    let attachment = |i: usize, levels: Option<&[u8]>| -> Option<(f64, f64)> {
-        if !attaches || items.get(i)?.merged {
+    // The cursive attachment of item `i`: the item it is attached to, the nearest one before it that is no mark, in the
+    // same run, and where the two meet. Shaped widths hold the compiled attachment already.
+    let attachment = |i: usize, levels: Option<&[u8]>| -> Option<(usize, Meeting<'_>)> {
+        let item = items.get(i)?;
+        let (entry, _) = item.ends.as_ref()?;
+        if measured.get(i).copied().unwrap_or(false) {
             return None;
         }
-        let p = before.get(i).copied().flatten()?;
         let level = |k: usize| levels.and_then(|l| l.get(k).copied());
-        if level(p) != level(i) || bidi::direction_at(direction, level(i)) != Direction::Rtl {
-            return None;
+        let mut p = before.get(i).copied().flatten()?;
+        loop {
+            if level(p) != level(i) {
+                return None;
+            }
+            let (_, exit) = items.get(p)?.ends.as_ref()?;
+            if !exit.mark {
+                let run_ltr = bidi::direction_at(direction, level(i)) == Direction::Ltr;
+                return cursive::meet(exit, entry, run_ltr).map(|met| (p, met));
+            }
+            p = before.get(p).copied().flatten()?;
         }
-        let (Some(exit), Some(entry)) = (items.get(p)?.exit, items.get(i)?.entry) else { return None };
-        let between = items.get(p + 1..i).map_or(0.0, |merged| merged.iter().map(|m| m.advance).sum::<f64>());
-        Some((cursive::shift(exit, entry, items.get(i)?.advance) - between, exit.1 - entry.1))
     };
     // The glyphs a kerning context is looked for in: every glyph of the text in order, `None` where a line ends or a
     // glyph is missing, and the places of each item's first and last glyph. A wrapped line reaches on into the next one.
@@ -678,13 +702,11 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     }
     // Kerning between item `i` and the one before it, when both are glyphs (and, with bidi, at
     // the same level: two such items stand side by side in the same run), and whether a context
-    // gave it. Cursive attachment replaces it.
+    // gave it. An attached item kerns with the one it is attached to.
     let kern = |i: usize, levels: Option<&[u8]>| -> (f64, bool) {
         const NONE: (f64, bool) = (0.0, false);
-        if let Some((shift, _)) = attachment(i, levels) {
-            return (shift, false);
-        }
-        let Some(p) = (if options.shaping.is_some() { before.get(i).copied().flatten() } else { i.checked_sub(1) }) else { return NONE };
+        let attached = attachment(i, levels).map(|(p, _)| p);
+        let Some(p) = attached.or(if options.shaping.is_some() { before.get(i).copied().flatten() } else { i.checked_sub(1) }) else { return NONE };
         // The shaped widths hold the compiled kerning already.
         if measured.get(i).copied().unwrap_or(false) && measured.get(p).copied().unwrap_or(false) {
             return NONE;
@@ -723,6 +745,17 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         }
     };
     let kerns: Vec<(f64, bool)> = (0..items.len()).map(|i| kern(i, levels.as_deref())).collect();
+    // The shift along the run that puts item `i`'s entry anchor on the exit anchor it is attached to, both as drawn, on a
+    // line that begins with item `start` and has the kerning `used`.
+    let shift = |i: usize, start: usize, levels: Option<&[u8]>, used: &[(f64, bool)]| -> f64 {
+        let Some((p, met)) = attachment(i, levels).filter(|(p, _)| *p >= start) else { return 0.0 };
+        let (Some(first), Some(second)) = (items.get(p), items.get(i)) else { return 0.0 };
+        // What lies between the two: marks, and the merged parts of a ligature.
+        let between: f64 = (p + 1..i).map(|k| items.get(k).map_or(0.0, |m| m.advance) + used.get(k).map_or(0.0, |u| u.0)).sum();
+        let (exit, entry) = (met.exit.0 + first.last_moved().0, met.entry.0 + second.moved.0);
+        let ltr = bidi::direction_at(direction, levels.and_then(|l| l.get(i).copied())) == Direction::Ltr;
+        finite_or_zero(if ltr { exit - entry - first.last_advance() - between } else { entry - exit - second.first_advance() - between })
+    };
 
     // Lines: greedy. A line breaks after the last space of a line that overflows, else before the
     // glyph that overflows; with break opportunities, at the last opportunity, else before the
@@ -735,6 +768,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     let continues = |i: usize| i.checked_sub(1).and_then(|p| breaks?.get(p)) == Some(&Break::Never) || joined.get(i).copied().unwrap_or(false);
     let mut offsets = vec![0.0; n];
     let mut used = vec![(0.0, false); n];
+    let mut shifts = vec![0.0f64; n];
     let mut line_of = vec![0usize; n];
     let mut lines: Vec<(Range<usize>, f64)> = Vec::new();
     let (mut i, mut start, mut pen, mut last_space) = (0usize, 0usize, 0.0f64, None::<usize>);
@@ -753,7 +787,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             continue;
         }
         let kern = if i == start { (0.0, false) } else { kerns.get(i).copied().unwrap_or((0.0, false)) };
-        let k = kern.0;
+        let moved = if i == start { 0.0 } else { shift(i, start, levels.as_deref(), &used) };
+        let k = kern.0 + moved;
         let end = pen + k + m.advance;
         if wrap && end > width_limit && i > start && !m.is_space {
             let b = match breaks {
@@ -768,9 +803,10 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 continue;
             }
         }
-        if let (Some(o), Some(u), Some(l)) = (offsets.get_mut(i), used.get_mut(i), line_of.get_mut(i)) {
+        if let (Some(o), Some(u), Some(s), Some(l)) = (offsets.get_mut(i), used.get_mut(i), shifts.get_mut(i), line_of.get_mut(i)) {
             *o = pen + k;
             *u = kern;
+            *s = moved;
             *l = lines.len();
         }
         pen = end;
@@ -807,14 +843,19 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 if let Some(u) = used.get_mut(i) {
                     *u = kern(i, Some(levels));
                 }
+                let moved = shift(i, range.start, Some(levels), &used);
+                if let Some(s) = shifts.get_mut(i) {
+                    *s = moved;
+                }
             }
             let order = bidi::visual_order(range.clone(), levels, rtl);
             let mut along = 0.0;
             let mut prev: Option<usize> = None;
             for &i in &order {
+                let gap_before = |k: usize| used.get(k).map_or(0.0, |u| u.0) + shifts.get(k).copied().unwrap_or(0.0);
                 let gap = match prev {
-                    Some(a) if a + 1 == i => used.get(i).map_or(0.0, |u| u.0),
-                    Some(a) if i + 1 == a => used.get(a).map_or(0.0, |u| u.0),
+                    Some(a) if a + 1 == i => gap_before(i),
+                    Some(a) if i + 1 == a => gap_before(a),
                     _ => 0.0,
                 };
                 along += gap;
@@ -838,29 +879,49 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
 
     // `+ 0.0` keeps the first line at 0 rather than −0.
     let base = |line: usize| -(line as f64 * lh) + 0.0;
-    // Cursive rises add up along a chain of attached glyphs on one line.
-    let mut rises = vec![0.0f64; n];
+    // Attached glyphs stand as high as their anchors ask, chain by chain. The glyph on the baseline is
+    // the one a shaper leaves there: each lookup in turn hangs one glyph of a pair on the other, with
+    // all that was hung on it before.
+    let mut heights = vec![0.0f64; n];
     let mut attached = vec![false; n];
-    if attaches {
-        for i in 0..n {
-            let Some((_, rise)) = attachment(i, levels.as_deref()) else { continue };
-            let Some(p) = before.get(i).copied().flatten() else { continue };
-            if line_of.get(p) != line_of.get(i) || line_of.get(i).and_then(|l| lines.get(*l)).is_some_and(|(r, _)| r.start == i) {
-                continue;
-            }
-            let from = rises.get(p).copied().unwrap_or(0.0);
-            if let (Some(r), Some(a)) = (rises.get_mut(i), attached.get_mut(i)) {
-                *r = finite_or_zero(from + rise);
-                *a = true;
-            }
+    let mut hung: Vec<(cursive::Lookup<'_>, usize, usize)> = Vec::new();
+    for i in 0..n {
+        let line = line_of.get(i).and_then(|l| lines.get(*l)).map_or(0, |(r, _)| r.start);
+        let Some((p, met)) = attachment(i, levels.as_deref()).filter(|(p, _)| *p >= line) else { continue };
+        let from = heights.get(p).copied().unwrap_or(0.0);
+        if let (Some(h), Some(a)) = (heights.get_mut(i), attached.get_mut(i)) {
+            *h = finite_or_zero(from + met.exit.1 - met.entry.1);
+            *a = true;
+        }
+        let (stands, hangs) = if met.ends_on_baseline() { (i, p) } else { (p, i) };
+        hung.push((met.lookup, stands, hangs));
+    }
+    hung.sort_by_key(|(lookup, ..)| *lookup);
+    let mut stands_on: Vec<usize> = (0..n).collect();
+    for (_, stands, hangs) in hung {
+        let (stands, hangs) = (cursive::root(&mut stands_on, stands), cursive::root(&mut stands_on, hangs));
+        if let Some(on) = stands_on.get_mut(hangs) {
+            *on = stands;
         }
     }
+    // A feature that moved a glyph up or down moves the chain it carries, not a glyph that hangs.
+    let rises: Vec<f64> = (0..n)
+        .map(|i| {
+            let root = cursive::root(&mut stands_on, i);
+            let drawn = |k: usize| heights.get(k).copied().unwrap_or(0.0) - items.get(k).map_or(0.0, |m| m.moved.1);
+            if root == i {
+                0.0
+            } else {
+                finite_or_zero(heights.get(i).copied().unwrap_or(0.0) - items.get(i).map_or(0.0, |m| m.moved.1) - drawn(root))
+            }
+        })
+        .collect();
     let placed = items
         .iter()
         .zip(offsets.iter().zip(used.iter()).zip(line_of.iter()))
-        .zip(rises.iter().zip(attached.iter()))
+        .zip(rises.iter().zip(attached.iter()).zip(shifts.iter()))
         .enumerate()
-        .map(|(i, ((m, ((offset, (kern, contextual)), line)), (rise, cursive)))| {
+        .map(|(i, ((m, ((offset, (kern, contextual)), line)), ((rise, cursive), joined)))| {
             let (x, y) = match direction {
                 Direction::Ltr => (*offset, base(*line) + rise),
                 Direction::Rtl => (-offset - m.advance, base(*line) + rise),
@@ -869,7 +930,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             // The first glyph of several stands at the start of the item's advance as the item
             // reads: on the right in a right-to-left run, at the top in vertical text.
             let reads = bidi::direction_at(direction, levels.as_ref().and_then(|l| l.get(i).copied()));
-            let first_advance = m.advance - m.extra.iter().map(|e| e.advance).sum::<f64>();
+            let first_advance = m.first_advance();
             let (x, y) = match reads {
                 Direction::Rtl if !m.extra.is_empty() => (x + m.advance - first_advance, y),
                 _ => (x, y),
@@ -901,6 +962,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 line: *line,
                 extra,
                 cursive: *cursive,
+                joined: *joined,
                 spacing: m.spacing,
             }
         })
