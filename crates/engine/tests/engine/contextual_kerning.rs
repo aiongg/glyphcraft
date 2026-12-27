@@ -8,8 +8,9 @@ use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_compile::{Flavour, Options, compile};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Target;
-use glyphcraft_model::{Axis, AxisRule, Instance, Layer, Master, PerAxis};
+use glyphcraft_model::{Axis, AxisRule, Font, Instance, KernContext, Layer, Master, PerAxis};
 use glyphcraft_shaping::{Direction, ShapeRequest, ShapingFont, Tag, shape};
+use glyphcraft_spacing::kerning::{self, KernIndex};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -113,7 +114,7 @@ fn set_contexts(s: &mut Session, contexts: &[(&str, &str, &str, &[&str], f64)]) 
     }
 }
 
-fn variable(font: &glyphcraft_model::Font) -> ShapingFont {
+fn variable(font: &Font) -> ShapingFont {
     let made = compile_variable(font, None, &Options::default(), &VariableOptions::default()).unwrap();
     assert!(!made.compiled.warnings.iter().any(|w| w.contains("kerning")), "{:?}", made.compiled.warnings);
     ShapingFont::new(Arc::from(made.compiled.bytes.as_slice()), &[]).unwrap()
@@ -206,4 +207,123 @@ fn contexts_hold_where_a_variable_font_shows_alternate_layers() {
     {
         assert_eq!([&thin, &bold].map(|f| kern_of(f, text, 0)), [in_light, in_bold], "{text}");
     }
+}
+
+/// What the text line kerns between the two glyphs in the middle of texts of up to five letters, in both masters.
+fn text_line(font: &Font) -> Vec<(String, f64)> {
+    let index = KernIndex::new(font);
+    let id = |name: &str| index.glyph_id(name).unwrap();
+    let mut out = Vec::new();
+    for master in ["m01", "bold"] {
+        let table = index.table(kerning::Direction::Ltr, master).unwrap();
+        for before in ["", "C", "T"] {
+            for first in ["O", "D", "C", "G"] {
+                for second in ["V", "W", "T"] {
+                    for after in [&[][..], &["T"], &["C"], &["T", "C"]] {
+                        let at = |i: usize| after.get(i).map(|n| id(n));
+                        let left = |i: usize| (i == 0 && !before.is_empty()).then(|| id(before));
+                        let contextual = table.contextual(id(first), id(second), &left, &at).map(|c| c.value);
+                        let value = contextual.or_else(|| table.lookup(id(first), id(second)).map(|p| p.value)).unwrap_or(0.0);
+                        out.push((format!("{master}: {before} ({first} {second}) {}", after.join(" ")), value));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Contexts of groups, of single glyphs that differ from them, of glyphs beside groups on either side, before and after
+/// the pair, some in one master alone.
+fn many_contexts() -> Session {
+    let mut s = font();
+    run(&mut s, "kerning.setRightGroup", json!({"glyphs": ["C", "G"], "group": "C"}));
+    type Context<'a> = (&'a str, &'a str, &'a str, &'a [&'a str], &'a [&'a str], i32);
+    let contexts: [Context; 11] = [
+        ("m01", "@O", "@V", &[], &["T"], 5),
+        ("bold", "@O", "@V", &[], &["T"], 7),
+        ("m01", "O", "@V", &[], &["T"], 9),
+        ("m01", "@O", "V", &[], &["T"], 11),
+        ("m01", "@O", "@V", &["C"], &[], 13),
+        ("bold", "@O", "V", &["C"], &[], 15),
+        ("bold", "O", "@V", &[], &["C"], 17),
+        ("m01", "@C", "@V", &[], &["T"], 19),
+        ("bold", "@C", "@V", &[], &["T"], 7),
+        ("bold", "@C", "T", &["T"], &["C"], 21),
+        ("bold", "G", "@V", &[], &["T"], 23),
+    ];
+    for (master, first, second, before, after, value) in contexts {
+        run(
+            &mut s,
+            "kerning.setContext",
+            json!({"first": first, "second": second, "before": before, "after": after, "value": value, "master": master}),
+        );
+    }
+    s
+}
+
+#[test]
+fn glyphs_keep_their_contextual_kerning_when_their_group_is_deleted_or_joined() {
+    for (command, params) in [
+        ("kerning.deleteGroup", json!({"side": "right", "group": "O"})),
+        ("kerning.deleteGroup", json!({"side": "left", "group": "V"})),
+        ("kerning.joinGroups", json!({"side": "right", "into": "O", "from": "C"})),
+        ("kerning.joinGroups", json!({"side": "right", "into": "O", "from": "C", "values": "from"})),
+        ("kerning.joinGroups", json!({"side": "right", "into": "C", "from": "O"})),
+    ] {
+        let mut s = many_contexts();
+        let before = Arc::clone(&s.doc().unwrap().font);
+        // The place of the pair in each.
+        let texts = [("OVT", 0), ("DVT", 0), ("DWT", 0), ("GWT", 0), ("COV", 1), ("CDWC", 1), ("TCTC", 1)];
+        let kerned = |font: &Font| {
+            let var = variable(font);
+            let at = [100.0, 900.0].map(|wght| var.at_location(&[(Tag::new(b"wght"), wght)]));
+            texts.map(|(text, place)| at.each_ref().map(|f| kern_of(f, text, place)))
+        };
+        let out = run(&mut s, command, params.clone());
+        assert!(!out["contexts"].is_null(), "{command} {params}: {out}");
+        let after = Arc::clone(&s.doc().unwrap().font);
+        for (was, is) in text_line(&before).into_iter().zip(text_line(&after)) {
+            assert_eq!(was, is, "{command} {params}");
+        }
+        assert_eq!(kerned(&before), kerned(&after), "{command} {params}");
+        let gone = params["group"].as_str().or(params["from"].as_str()).unwrap();
+        let of_side = if params["side"] == "left" { format!("@MMK_R_{gone}") } else { format!("@MMK_L_{gone}") };
+        assert!(!after.kerning.context.iter().any(|c| c.context.split(' ').any(|side| side == of_side)), "{:?}", after.kerning.context);
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.doc().unwrap().font.kerning, before.kerning);
+    }
+}
+
+#[test]
+fn a_group_goes_with_its_contexts_or_takes_those_of_the_other() {
+    let mut s = many_contexts();
+    let out =
+        run(&mut s, "kerning.joinGroups", json!({"side": "right", "into": "O", "from": "C", "values": "from", "keepOthers": false, "apply": false}));
+    let differences = out["contexts"]["differences"].as_array().unwrap();
+    assert!(differences.contains(&json!({"context": "@MMK_L_O @MMK_R_V | T", "master": "m01", "into": 5.0, "from": 19.0, "value": 19.0})), "{out}");
+    assert_eq!(out["contexts"]["written"], 0);
+    run(&mut s, "kerning.deleteGroup", json!({"side": "right", "group": "O", "keepKerning": false}));
+    let contexts = &s.font().unwrap().kerning.context;
+    assert!(contexts.iter().any(|c| c.context == "O @MMK_R_V | T"), "a glyph keeps its own: {contexts:?}");
+    assert!(!contexts.iter().any(|c| c.context.contains("@MMK_L_O")), "{contexts:?}");
+}
+
+/// The contexts of the glyphs would not fit in the font, so nothing changes.
+#[test]
+fn a_group_whose_glyphs_need_too_many_contexts_stays() {
+    let mut s = many_contexts();
+    s.edit("contexts", |font| {
+        let letters: Vec<String> = ('A'..='Z').map(String::from).collect();
+        let after = letters.iter().flat_map(|a| letters.iter().flat_map(move |b| letters.iter().map(move |c| format!("{a} {b} {c}"))));
+        let contexts = &mut Arc::make_mut(&mut font.kerning).context;
+        let more = after.take(kerning::MAX_CONTEXTS - contexts.len());
+        contexts.extend(more.map(|after| KernContext { context: format!("@MMK_L_O A | {after}"), values: vec![("m01".into(), 1.0)] }));
+        Ok(())
+    })
+    .unwrap();
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let refused = s.execute("kerning.deleteGroup", &json!({"side": "right", "group": "O"})).unwrap_err().to_string();
+    assert!(refused.contains("kerning contexts"), "{refused}");
+    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font));
 }
