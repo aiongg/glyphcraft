@@ -198,8 +198,12 @@ pub struct DesignPart {
 
 impl FeatureAxes {
     /// The axes and masters of `font`, for its static fonts: the axis maps and ranges the font states
-    /// (`glyphcraft_model::axes::mapping`), drawn out to masters outside them.
+    /// (`glyphcraft_model::axes::mapping`), drawn out to masters outside them. Each axis has its default where the
+    /// variable font has it: a value without a location stands there, so an instance gets what the variable font shows
+    /// at its place.
     pub fn from_font(font: &Font) -> FeatureAxes {
+        let design = Designspace::new(font).ok();
+        let defaults = |i: usize| design.as_ref()?.axes().iter().find(|a| a.font_axis == i).map(|a| (a.external.default, a.internal.default));
         let axes = font
             .axes
             .iter()
@@ -209,9 +213,11 @@ impl FeatureAxes {
                 let mapping = glyphcraft_model::axes::mapping(font, i);
                 let masters = font.masters.iter().map(|m| m.location.design(&font.axes, i));
                 let external = drawn_out(glyphcraft_model::axes::range(font, i), &mapping, masters);
+                let (default, internal_default) = defaults(i).unwrap_or((external.default, mapping.to_design(external.default)));
+                let external = AxisRange { default, ..external };
                 let internal = AxisRange {
                     minimum: mapping.to_design(external.minimum),
-                    default: mapping.to_design(external.default),
+                    default: internal_default,
                     maximum: mapping.to_design(external.maximum),
                 };
                 let map = if mapping.is_identity() { Vec::new() } else { mapping.into_pairs() };
