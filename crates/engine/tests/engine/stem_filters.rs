@@ -374,7 +374,7 @@ fn a_drawing_without_room_for_a_change_of_weight_gets_less_and_is_named() {
 #[test]
 fn a_level_stroke_can_get_less_than_an_upright_one() {
     let mut s = fixture();
-    run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 30, "horizontal": 10, "counters": "squish"}));
+    run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 30, "horizontal": 10, "keep": "width"}));
     let h = points(&mut s, "H");
     assert_eq!(bounds(&mut s, "H"), (-15.0, 0.0, 615.0, 700.0));
     let bar: Vec<f64> = h.iter().filter(|p| p.0 == 95.0 && p.1 > 100.0 && p.1 < 600.0).map(|p| p.1).collect();
