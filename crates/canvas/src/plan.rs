@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::state::{Line, Tab, TabId};
+use glyphcraft_kit::state::{Line, Mode, Tab, TabId};
 use glyphcraft_kit::{Place, View};
 use glyphcraft_spacing::kerning::KernIndex;
-use glyphcraft_textlayout::layout::{Layout, Options, layout};
+use glyphcraft_textlayout::layout::{KerningMode, Layout, Options, layout};
 use glyphcraft_textlayout::text::{Item, Text};
 
 /// The canvas beside and above the lines, in points.
@@ -91,6 +91,7 @@ struct Of {
     only: Option<usize>,
     lines: Vec<Line>,
     width: u64,
+    kerned: bool,
 }
 
 /// The plan of the tab seen last, and the kerning of its font.
@@ -105,7 +106,8 @@ impl Kept {
     pub fn of(&mut self, doc: &DocState, tab: &Tab, width: f64) -> Arc<Plan> {
         let font = (doc.id, doc.revision);
         let only = (tab.view() != View::AllLines).then(|| tab.line_now());
-        let same = |of: &Of| of.font == font && of.tab == tab.id && of.only == only && of.width == width.to_bits() && of.lines == tab.lines();
+        let kerned = tab.mode != Mode::Spacing;
+        let same = |of: &Of| of.font == font && of.tab == tab.id && of.only == only && of.width == width.to_bits() && of.kerned == kerned && of.lines == tab.lines();
         if self.of.as_ref().is_some_and(same) {
             return Arc::clone(&self.plan);
         }
@@ -113,8 +115,8 @@ impl Kept {
             self.kerning = Some((font, KernIndex::new(&doc.font)));
         }
         let index = self.kerning.as_ref().map(|(_, index)| index);
-        self.plan = Arc::new(made(doc, tab.lines(), only, width, index));
-        self.of = Some(Of { font, tab: tab.id, only, lines: tab.lines().to_vec(), width: width.to_bits() });
+        self.plan = Arc::new(made(doc, tab.lines(), only, width, index.filter(|_| kerned)));
+        self.of = Some(Of { font, tab: tab.id, only, lines: tab.lines().to_vec(), width: width.to_bits(), kerned });
         Arc::clone(&self.plan)
     }
 }
@@ -161,6 +163,7 @@ fn laid_out(doc: &DocState, line: &Line, master: &str, room: Option<f64>, index:
     let mut text = Text::new();
     text.insert(0, line.letters.iter().map(|name| Item::glyph(name)).collect()).map_err(|e| e.to_string())?;
     let whole = Options::default();
-    let options = Options { line_width: room.unwrap_or(whole.line_width), single_line: room.is_none(), index, ..whole };
+    let kerning = if index.is_some() { KerningMode::Kerning } else { KerningMode::None };
+    let options = Options { kerning, line_width: room.unwrap_or(whole.line_width), single_line: room.is_none(), index, ..whole };
     layout(&doc.font, master, &text, &options).map_err(|e| e.to_string())
 }

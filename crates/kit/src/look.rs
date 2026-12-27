@@ -12,6 +12,8 @@ pub struct Look {
     pub frame: Color32,
     /// Panels and the control bar.
     pub pane: Color32,
+    /// The ground of a field.
+    pub field: Color32,
     /// What letters stand on.
     pub paper: Color32,
     /// The letters.
@@ -55,6 +57,7 @@ impl Look {
         Look {
             frame: on_pane(T::SurfaceChrome),
             pane: colour(pane),
+            field: on_pane(T::SurfaceSunken),
             paper,
             ink,
             text: on_pane(T::TextNormal),
@@ -89,8 +92,8 @@ pub mod gap {
 
 /// The sizes of the window's fixed parts, in points.
 pub mod size {
-    /// The control bar.
-    pub const BAR: f32 = 36.0;
+    /// The control bar: two rows of controls.
+    pub const BAR: f32 = 60.0;
     /// The row of tabs, and the widest and narrowest tab.
     pub const TABS: f32 = 30.0;
     pub const TAB: f32 = 160.0;
