@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
@@ -26,6 +27,8 @@ const METRICS: [(&str, &str); 2] = [("Text File", "metrics"), ("AFM", "afm")];
 /// The problems shown; the rest are counted.
 const PROBLEMS: usize = 200;
 const PROBLEMS_HIGH: f32 = 140.0;
+/// The start of the name of the folder for the fonts of a collection; a folder the engine kept with it is not offered.
+const ASIDE: &str = "glyphcraft-collection-";
 
 thread_local! {
     /// The folder each font was last exported into, while the app runs: the engine keeps only those of the fonts.
@@ -53,6 +56,8 @@ pub struct Export {
     autohint: bool,
     web_page: bool,
     name_list: bool,
+    /// One file for all instances of a format.
+    collection: bool,
     /// TrueType curves in the variable font, else PostScript.
     truetype: bool,
     /// TTF, WOFF2, WOFF of the variable font.
@@ -85,6 +90,7 @@ impl Default for Export {
             autohint: true,
             web_page: false,
             name_list: false,
+            collection: false,
             truetype: true,
             variable: [true, false, false],
             selected_only: false,
@@ -127,7 +133,7 @@ impl Export {
             self.remove_overlap = otf.get("removeOverlap").and_then(Value::as_bool).unwrap_or(true);
             self.autohint = otf.get("autohint").and_then(Value::as_bool).unwrap_or(true);
         }
-        let destination = |tab: &str| kept.get(tab)?.get("destination")?.as_str().filter(|folder| !folder.is_empty());
+        let destination = |tab: &str| kept.get(tab)?.get("destination")?.as_str().filter(|folder| !folder.is_empty() && !folder.contains(ASIDE));
         if let Some(folder) = destination("otf").or_else(|| destination("variable")) {
             self.folder = folder.to_owned();
         }
@@ -236,6 +242,7 @@ impl Export {
             web_page: !install && self.web_page && self.page <= VARIABLE,
             name_list: !install && self.name_list && self.page == STATIC,
             install,
+            collection: cfg!(not(target_arch = "wasm32")) && !install && self.page == STATIC && self.collection && self.collects(cx),
             folder: self.folder.trim().to_owned(),
             family: cx.font().map(|font| font.family_name.clone()).unwrap_or_default(),
         };
@@ -254,6 +261,12 @@ impl Export {
                 Err(words) => outcome.borrow_mut().refused = Some(words),
             },
         );
+    }
+
+    /// Whether a collection can be made: several instances, and only plain font files.
+    fn collects(&self, cx: &Cx<'_>) -> bool {
+        let [_, _, woff2, woff] = self.formats;
+        !woff2 && !woff && cx.font().is_some_and(|font| font.instances.len() > 1)
     }
 
     fn static_page(&mut self, ui: &mut Ui, cx: &Cx<'_>, names: &[String]) {
@@ -290,6 +303,9 @@ impl Export {
                     switch(ui, "Autohint", &mut self.autohint);
                     switch(ui, "Web Page", &mut self.web_page);
                     switch(ui, "List of Names and Codes", &mut self.name_list);
+                    if names.len().saturating_sub(self.left_out.len()) > 1 && !self.formats[2] && !self.formats[3] {
+                        switch(ui, "Font Collection", &mut self.collection);
+                    }
                 });
             },
         );
@@ -449,6 +465,7 @@ struct After {
     web_page: bool,
     name_list: bool,
     install: bool,
+    collection: bool,
     folder: String,
     family: String,
 }
@@ -459,14 +476,27 @@ fn export(session: &mut Session, runs: Vec<Run>, after: &After) -> Result<String
     let mut written = 0_usize;
     let mut installed = 0_usize;
     let mut skipped = 0_usize;
+    // The single fonts of a collection are written aside and removed again.
+    let aside = after.collection.then(aside);
     for (command, mut params) in runs {
+        if let Some(aside) = &aside {
+            set(&mut params, "destination", json!(aside));
+        }
         if after.install {
             set(&mut params, "testInstall", json!(true));
             if let Some(map) = params.as_object_mut() {
                 map.remove("destination");
             }
         }
-        let reply = session.execute(command, &params).map_err(|e| plain(&e))?;
+        let reply = match session.execute(command, &params) {
+            Ok(reply) => reply,
+            Err(e) => {
+                if let Some(aside) = &aside {
+                    let _ = std::fs::remove_dir_all(aside);
+                }
+                return Err(plain(&e));
+            }
+        };
         installed += reply.get("installed").and_then(Value::as_array).map_or(0, Vec::len);
         skipped += reply.get("skipped").and_then(Value::as_array).map_or(0, Vec::len);
         let mut paths = Vec::new();
@@ -477,7 +507,13 @@ fn export(session: &mut Session, runs: Vec<Run>, after: &After) -> Result<String
     if after.install {
         return Ok(format!("{installed} test font{} installed", s(installed)));
     }
-    if after.web_page {
+    if let Some(aside) = aside {
+        let packed = pack(session, &files, after);
+        let _ = std::fs::remove_dir_all(aside);
+        files = packed?;
+        written = files.len();
+    }
+    if after.web_page && !after.collection {
         let fonts: Vec<&String> = files.iter().filter(|path| [".ttf", ".otf", ".woff", ".woff2"].iter().any(|end| path.ends_with(end))).collect();
         session
             .execute("file.exportWebPage", &json!({ "files": fonts }))
@@ -485,8 +521,7 @@ fn export(session: &mut Session, runs: Vec<Run>, after: &After) -> Result<String
         written += 1;
     }
     if after.name_list {
-        let name: String = after.family.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
-        let path = PathBuf::from(&after.folder).join(format!("{name}.nam"));
+        let path = PathBuf::from(&after.folder).join(format!("{}.nam", file_stem(&after.family)));
         session
             .execute("font.exportNamelist", &json!({ "path": path }))
             .map_err(|e| format!("The fonts are written; the list of names is not: {}", plain(&e)))?;
@@ -494,6 +529,32 @@ fn export(session: &mut Session, runs: Vec<Run>, after: &After) -> Result<String
     }
     let left = if skipped > 0 { format!(", {skipped} left out") } else { String::new() };
     Ok(format!("{written} file{} written to {}{left}", s(written), after.folder))
+}
+
+/// A folder of its own for files that are not kept.
+fn aside() -> PathBuf {
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    let at = MADE.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("{ASIDE}{}-{at}", std::process::id()))
+}
+
+/// One collection for the TrueType fonts of `files`, one for the PostScript fonts.
+fn pack(session: &mut Session, files: &[String], after: &After) -> Result<Vec<String>, String> {
+    let mut packed = Vec::new();
+    for (end, collection) in [(".ttf", "ttc"), (".otf", "otc")] {
+        let fonts: Vec<&String> = files.iter().filter(|path| path.ends_with(end)).collect();
+        if fonts.is_empty() {
+            continue;
+        }
+        let output = PathBuf::from(&after.folder).join(format!("{}.{collection}", file_stem(&after.family)));
+        session.execute("collection.pack", &json!({ "fonts": fonts, "output": output })).map_err(|e| plain(&e))?;
+        packed.push(output.display().to_string());
+    }
+    Ok(packed)
+}
+
+fn file_stem(family: &str) -> String {
+    family.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect()
 }
 
 fn s(count: usize) -> &'static str {
