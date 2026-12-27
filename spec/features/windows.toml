@@ -41,7 +41,7 @@ rows = [
   { label = "Hidden", level = 1, serves = ["9.1.7"] },
   { label = "Axis Mappings…", level = 1, serves = ["9.1.6"] },
   { label = "Use Custom Naming", serves = ["10.1.6"] },
-  { label = "+", serves = ["8.2"], note = "search field for rare entries, on every page; each can be switched off or removed" },
+  { label = "+", serves = ["8.2"], note = "search field for rare entries, on every page, which also finds their names in Glyphs; each can be switched off or removed" },
   { label = "Color Palettes", level = 1, serves = ["16.1.1"] },
   { label = "Virtual Master", level = 1, serves = ["9.1.1"] },
   { label = "Disable Automatic Alignment", level = 1, serves = ["5.1.4"] },

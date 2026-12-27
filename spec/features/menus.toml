@@ -379,11 +379,11 @@ rows = [
   { label = "Connect Nodes", serves = ["1.1.4"], note = "two ends selected" },
   { label = "Reconnect Nodes", serves = ["2.1.4"], note = "two nodes selected" },
   { line = true },
-  { label = "Add Serif", serves = ["5.3.1", "5.3.2"] },
-  { label = "Serifs of the font", level = 1, serves = ["5.3.1"], note = "one row each, with a picture" },
+  { label = "Add Corner Component", serves = ["5.3.1", "5.3.2"] },
+  { label = "Corner components of the font", level = 1, serves = ["5.3.1"], note = "one row each, with a picture" },
   { line = true, level = 1 },
-  { label = "Make Serif from Selection…", level = 1, serves = ["5.3.1"] },
-  { label = "Add Stroke End", serves = ["5.3.3"], note = "both end nodes of a stroke selected; the stroke ends of the font" },
+  { label = "Make Corner Component from Selection…", level = 1, serves = ["5.3.1"] },
+  { label = "Add Cap Component", serves = ["5.3.3"], note = "both end nodes of a stroke selected; the cap components of the font" },
   { label = "Add Segment", serves = ["5.3.5"], note = "two neighboring nodes selected; the segments of the font" },
   { line = true },
   { label = "Add Anchor…", serves = ["5.1.3", "5.4.1"], note = "at this node" },
@@ -447,8 +447,8 @@ rows = [
 
 [[group.f]]
 id = "21.2.4"
-name = "Serif, stroke end or brush"
-what = "The same rows for all four."
+name = "Corner, cap or brush"
+what = "The same rows for a corner component, a cap component, a brush and a shared segment."
 how = "Right-click it on the outline."
 when = "v1"
 ref = "Glyphs"

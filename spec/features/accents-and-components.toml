@@ -253,13 +253,13 @@ open = [
 [[group.f]]
 id = "5.2.6"
 name = "Show components"
-what = "Bowls, serifs, stroke ends and brushes together."
+what = "Bowls, corner components, cap components and brushes together."
 how = "Glyphs view › sidebar › *Components*"
 when = "v1"
 ref = "Glyphs"
 details = [
   "Components are ordinary glyphs: draw, rename, copy and delete them as usual.",
-  "Grouped by kind: shapes, serifs, stroke ends, brushes. In a font with characters also their components, such as 木.",
+  "Grouped by kind: shapes, corner components, cap components, brushes. In a font with characters also their components, such as 木.",
   "Order: *Most Useful First* or *Name*. The first counts how many glyphs of your font need the component, drawn or not. *(ours)*",
   "Names such as `_part.bowl`, `_corner.serif`, `_cap.round`, `_brush.pen` put them there.",
   "They aren’t exported. Their cells are crossed out.",
@@ -332,62 +332,64 @@ details = [
 
 [[group]]
 number = "5.3"
-title = "Serifs, stroke ends, brushes"
+title = "Corner components, cap components, brushes"
 
 [[group.f]]
 id = "5.3.1"
-name = "Add serif"
+name = "Add corner component"
 what = "One serif for many letters. Works for any corner."
-how = ["Select one or more nodes", "Right-click › *Add Serif* › choose it, or *Make Serif from Selection*", "To change one: click it › width, height and *flip* in *Properties*", "To change all: double-click it › edit it"]
+how = ["Select one or more nodes", "Right-click › *Add Corner Component* › choose it, or *Make Corner Component from Selection*", "To change one: click it › width, height and *flip* in *Properties*", "To change all: double-click it › edit it"]
 when = "v1"
 ref = "Glyphs"
 fix = "In Glyphs, you have to flip every second one."
 details = [
-  "The serif is a glyph such as `_corner.serif`: an open line drawn around 0, 0.",
-  "From a drawn one: select it › *Make Serif from Selection*. *(ours)*",
-  "Each serif is turned to fit its corner, pointing the right way. *(ours)*",
-  "One serif: width and height in %, *flip*, and which side follows a slanted stem.",
+  "**Corner Component:** a glyph such as `_corner.serif`, an open line drawn around 0, 0.",
+  "From a drawn one: select it › *Make Corner Component from Selection*. *(ours)*",
+  "Each is turned to fit its corner, pointing the right way. *(ours)*",
+  "One of them: width and height in %, *flip*, and which side follows a slanted stem.",
   "Also for ink traps and joins, and where two shapes cross.",
-  "It moves with its node. ⌫ removes the serif; the corner returns.",
+  "It moves with its node. ⌫ removes it; the corner returns.",
   "Click its name to swap it. Copy and paste it onto other nodes.",
-  "Anchors `left` and `right` in the serif set where the outline continues, for example for cupped serifs.",
-  "A serif that can’t fit: the corner stays, and a sentence says why.",
+  "Anchors `left` and `right` in it set where the outline continues, for example for cupped serifs.",
+  "One that can’t fit: the corner stays, and a sentence says why.",
   "Right-click › *Decompose* makes it outline. Exported fonts have outlines.",
+  "Searching the commands for *serif* finds it too. *(ours)*",
 ]
 
 [[group.f]]
 id = "5.3.2"
-name = "Serif in all masters"
+name = "Corner in all masters"
 what = "Added in one master, present in all."
 how = "As in 5.3.1"
 when = "v1"
 ref = "ours"
 fix = "In Glyphs, you add it again in every master."
 details = [
-  "The serif glyph has its own drawing in each master, so Bold can have a heavier serif.",
+  "The glyph of the corner component has its own drawing in each master, so Bold can have a heavier serif.",
   "Removing or swapping it also counts for all masters.",
   "Width and height: the master you see, with ⌥ all.",
   "A master that lacks the node: a sentence names it.",
 ]
 open = [
-  ["What does Bold show while the serif has no drawing there?", "the drawing of the first master."],
+  ["What does Bold show while the corner component has no drawing there?", "the drawing of the first master."],
 ]
 
 [[group.f]]
 id = "5.3.3"
-name = "Add stroke end"
+name = "Add cap component"
 what = "One round or slanted end for many strokes."
-how = ["Select both end nodes of a stroke", "Right-click › *Add Stroke End* › choose it", "To fit it to the stem: *Properties › Fit*"]
+how = ["Select both end nodes of a stroke", "Right-click › *Add Cap Component* › choose it", "To fit it to the stem: *Properties › Fit*"]
 when = "v1"
 ref = "Glyphs"
 details = [
-  "The stroke end is a glyph such as `_cap.round`: an open line.",
+  "**Cap Component:** a glyph such as `_cap.round`, an open line for the end of a stroke.",
   "It replaces the straight line between the two nodes. Other selections don’t offer it.",
   "*Fit*: its width follows the stem. Without it, the drawn width stays.",
   "One end: width and height in %, *flip*, and its place along the stem.",
   "Anchors `node1` and `node2` in the glyph say which points meet the two nodes.",
-  "Added in all masters, like a serif.",
+  "Added in all masters, like a corner component.",
   "Double-click to edit all ends. *Decompose* turns one into outline.",
+  "Searching the commands for *stroke end* finds it too. *(ours)*",
 ]
 open = [
   ["What does the place along the stem measure?", "font units from the two nodes, 0 at first: more moves the end out of the stem, less than 0 into it. The nodes stay; each side of the stem goes on to the end or stops sooner."],

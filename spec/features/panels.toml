@@ -139,7 +139,7 @@ rows = [
   { label = "Version", level = 1, serves = ["4.1.1", "4.1.2"], note = "named by date and time; double-click to rename" },
   { label = "Component axis", level = 1, serves = ["5.2.5"], note = "in a component: name and range, 0 to 100 at first" },
   { heading = "Shapes in the letter", serves = ["4.1.4"] },
-  { label = "Shape, component, serif, stroke end, brush", serves = ["4.1.4", "5.3.1", "2.1.3"], note = "a row each; drag to reorder; a mask cuts what is below it" },
+  { label = "Shape, component, corner component, cap component, brush", serves = ["4.1.4", "5.3.1", "2.1.3"], note = "a row each; drag to reorder; a mask cuts what is below it" },
   { label = "Hide", serves = ["4.1.4"], note = "on each row" },
   { label = "Lock", serves = ["4.1.4", "1.3.8"], note = "on each row" },
   { heading = "Foot" },
@@ -290,18 +290,18 @@ rows = [
 
 [[group.f]]
 id = "20.2.5"
-name = "Serif, stroke end, brush"
+name = "Corner, cap, brush"
 what = "A selected shape that belongs to a stroke."
 how = "At the right from the start. *Window › Properties*."
 when = "v1"
 ref = "Glyphs"
 serves = []
 rows = [
-  { heading = "A serif", serves = ["5.3.1"] },
+  { heading = "A corner component", serves = ["5.3.1"] },
   { label = "Width and height", serves = ["5.3.1"], note = "in percent" },
   { label = "Flip", serves = ["5.3.1"] },
   { label = "Follow", serves = ["5.3.1"], note = "which side of a slanted stem" },
-  { heading = "A stroke end", serves = ["5.3.3"] },
+  { heading = "A cap component", serves = ["5.3.3"] },
   { label = "Width and height", serves = ["5.3.3"], note = "in percent" },
   { label = "Flip", serves = ["5.3.3"] },
   { label = "Fit", serves = ["5.3.3"], note = "the width follows the stem" },
