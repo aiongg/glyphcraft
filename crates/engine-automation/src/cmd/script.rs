@@ -105,7 +105,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Record Macro",
             ["Script"],
             None,
-            "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries, undo and redo are left out); a letter, layer, master or part that is what the person has chosen in the window is recorded as {\"$chosen\": word}, so the macro works on what is chosen as it runs, and every other target by name; stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message. A command that names an open document or project by its session id is recorded without the id when that was the active one, and is not recorded otherwise; one on the text of a tab in the window is not recorded: leftOut counts both → {recording: bool, macro?, steps?: count, full?: bool, leftOut?: count, message?: string, path?: path}",
+            "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries are left out, and so is a step for as long as it is undone); a letter, layer, master or part that is what the person has chosen in the window is recorded as {\"$chosen\": word}, so the macro works on what is chosen as it runs, and every other target by name; stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message. A command that names an open document or project by its session id is recorded without the id when that was the active one, and is not recorded otherwise; one on the text of a tab in the window is not recorded: leftOut counts both → {recording: bool, macro?, steps?: count, full?: bool, leftOut?: count, message?: string, path?: path}",
             always,
             record_macro
         ).own_text(const { &["macro"] }).writes_files(),
@@ -587,7 +587,9 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
             }
             work::seal()?;
             let letters = s.font().ok().map(|font| font.glyphs.iter().map(|g| g.name.clone()).collect());
-            s.extensions_mut().recording = Some(Recording { letters, ..Recording::new() });
+            let mut recording = Recording::new();
+            recording.letters = letters;
+            s.extensions_mut().recording = Some(recording);
             Ok(json!({ "recording": true }))
         }
         "cancel" => {

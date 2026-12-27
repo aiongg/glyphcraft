@@ -148,6 +148,19 @@ pub(crate) fn entry_param(param: &Param) -> Option<(EntryKind, Vec<String>, &str
     Some((kind, if replaces { vec![bare(target)] } else { Vec::new() }, code))
 }
 
+/// The parameter of `params` that brings the code of `entry`, an entry of the group `kind` after
+/// [`apply_instance_params`], with its place in the list. `None` for code of the font itself.
+pub fn brings<'a>(params: &'a Params, kind: EntryKind, entry: &Snippet) -> Option<(usize, &'a Param)> {
+    // A later Replace parameter wins over an earlier one.
+    params.0.iter().enumerate().rev().filter(|(_, param)| !param.disabled).find(|(_, param)| {
+        let brought = entry_param(param).filter(|_| !matches!(param.name.as_str(), REMOVE_CLASSES | REMOVE_PREFIXES | REMOVE_FEATURES));
+        brought.is_some_and(|(of, _, code)| {
+            let named = name_and_code(&param.name, &param.value).is_ok_and(|(name, _)| strip_at(name) == strip_at(&entry.name));
+            of == kind && named && code == entry.code
+        })
+    })
+}
+
 /// The entries of the font that `param`, a Replace parameter, Remove Classes or Remove Prefixes, names and that are neither
 /// in `entries` nor brought by a parameter of `all`: it does nothing for them. Remove Features also keeps features
 /// from being generated ([`removed_features`]), so nothing is said of it.
