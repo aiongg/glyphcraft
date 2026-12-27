@@ -821,8 +821,8 @@ fn metrics_and_vertical_metrics_follow_the_masters() {
 mod hinting {
     use std::sync::Arc;
 
-    use glyphcraft_compile::Compiled;
     use glyphcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
+    use glyphcraft_compile::{CffOptions, Compiled};
     use glyphcraft_hinting::settings::CVT_TABLE;
     use glyphcraft_hinting::{Edge, NodeRef, PsHint, PsHintKind, ps_hints, set_ps_hints};
     use glyphcraft_model::plist::{Str, Value};
@@ -892,6 +892,27 @@ mod hinting {
         let location = font.axes().location([("wght", wght)]);
         let (_, params) = cff.subfont_hinted(0, location.coords()).unwrap();
         params.blues.values().iter().map(|(lo, hi)| (lo.to_i32(), hi.to_i32())).collect()
+    }
+
+    #[test]
+    fn cff2_outlines_are_rounded_to_whole_units_at_every_master() {
+        let mut f = two_masters();
+        {
+            let mut h = f.glyph_mut("H").unwrap();
+            h.layers[0].shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.75, 744.75))];
+            h.layers[1].shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 300.5, 744.75))];
+        }
+        let cff = CffOptions { round_tolerance: Some(0.0), ..Default::default() };
+        let options = Options { cff, ..Options::default() };
+        let var = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
+        let bytes = compile_variable(&f, None, &options, &var).unwrap().compiled.bytes;
+        let back = decompile(&bytes, None).unwrap().font;
+        let h = back.glyph("H").unwrap();
+        for (master, corner) in [("m01", (101.0, 745.0)), ("m02", (301.0, 745.0))] {
+            let layer = h.layers.iter().find(|l| l.master == master).unwrap();
+            let Shape::Path(p) = &layer.shapes[0] else { panic!("a path") };
+            assert!(p.nodes.iter().any(|n| (n.x, n.y) == corner), "{master}: {:?}", p.nodes);
+        }
     }
 
     #[test]
