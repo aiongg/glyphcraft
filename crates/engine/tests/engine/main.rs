@@ -389,6 +389,7 @@ mod ufo_images;
 mod ufo_strikes;
 mod ufo_tt_hints;
 mod undo_steps;
+mod undo_sweep;
 mod unnamed_masters;
 mod url_scheme;
 mod variation_sequences;
