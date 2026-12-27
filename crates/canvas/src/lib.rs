@@ -192,10 +192,10 @@ pub(crate) fn drags(ui: &egui::Ui) -> bool {
 }
 
 impl Page<'_> {
-    /// The layer of the open letter that is worked on, `row` being its line, and its side.
-    pub fn drawing(&self, row: &plan::Row) -> (String, LayerSide) {
+    /// The layer of the open letter that is worked on, and its side.
+    pub fn drawing(&self, letter: &plan::Letter) -> (String, LayerSide) {
         let side = if self.cx.in_background() { LayerSide::Background } else { LayerSide::Foreground };
-        (self.cx.layer().unwrap_or(&row.master).to_owned(), side)
+        (self.cx.layer().unwrap_or(&letter.master).to_owned(), side)
     }
 }
 
@@ -317,6 +317,9 @@ impl Part for Canvas {
             matching::paint(&inner, &page, &self.matching);
             cloud::paint(&inner, &page, &self.accents);
             let selected = self.hand.borrow().image_selected(tab);
+            if cx.stand.picture != selected {
+                cx.desk(move |_, stand| stand.picture = selected);
+            }
             self.images.paint(&inner, &page, selected);
             open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
             typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);

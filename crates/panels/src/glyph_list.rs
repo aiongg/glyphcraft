@@ -7,7 +7,7 @@ use egui::{Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{pick, search, words};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
 use glyphcraft_widgets::name_field::put;
-use glyphcraft_widgets::{Asked, GlyphCell, Named, Signs};
+use glyphcraft_widgets::{Asked, GlyphCell, Marks, Named, Signs};
 
 use crate::kerning::Dragged;
 
@@ -34,6 +34,7 @@ pub struct GlyphList {
     list_from: Option<Rc<Value>>,
     names: Vec<String>,
     sections: Vec<(usize, String)>,
+    marks: Marks,
     /// The letter the list was last scrolled to.
     shown: Option<String>,
 }
@@ -76,7 +77,10 @@ impl Part for GlyphList {
         }
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         scroll.show_rows(ui, side, rows.len(), |ui, seen| {
-            for row in rows.iter().skip(seen.start).take(seen.len()) {
+            let seen = rows.iter().skip(seen.start).take(seen.len());
+            let cells = seen.clone().filter_map(|row| if let Row::Cells(from, to) = row { self.names.get(*from..*to) } else { None }).flatten();
+            let marks = self.marks.of(ui, cx, &cells.map(String::as_str).collect::<Vec<_>>(), master);
+            for row in seen {
                 let (place, _) = ui.allocate_exact_size(vec2(room, side), egui::Sense::hover());
                 let (from, to) = match row {
                     Row::Title(title) => {
@@ -90,7 +94,7 @@ impl Part for GlyphList {
                     let Some(glyph) = doc.font.glyph(name) else { continue };
                     let rect = Rect::from_min_size(pos2(place.left() + column as f32 * side, place.top()), vec2(side, side));
                     let chosen = open == Some(name.as_str());
-                    let signs = Signs::of(doc, glyph, master);
+                    let signs = Signs::of(doc, glyph, master).with(marks.get(name));
                     let cell = GlyphCell { glyph, chosen, current: false, named: false, more: &[], nameless: false, signs };
                     let response = cell.show(ui, rect, cx, master).on_hover_text(name);
                     // Onto a group of the panel Kerning.
@@ -143,7 +147,8 @@ impl GlyphList {
     }
 }
 
-/// The entries of the sidebar as rows of a menu: path and label, a child set in under its parent.
+/// The entries of the sidebar as rows of a menu: path and label, a child set in under its parent. The languages of a script are
+/// left out: there can be more than a thousand.
 fn entries(list: &Value, depth: usize, out: &mut Vec<(String, String)>) {
     for item in list.as_array().into_iter().flatten() {
         if out.len() >= MOST_ENTRIES || depth > 3 {
@@ -151,6 +156,9 @@ fn entries(list: &Value, depth: usize, out: &mut Vec<(String, String)>) {
         }
         let path: Vec<&str> = item["path"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let path = path.join("/");
+        if item["kind"].as_str() == Some("language") {
+            continue;
+        }
         let section = item["kind"].as_str() == Some("section");
         if !section
             && path != "all"

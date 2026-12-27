@@ -11,19 +11,19 @@ use crate::plan::Letter;
 const MOST: usize = 32;
 
 /// Puts the accents of a row on the letters before them. They take no room of their own. `marks` names the accents.
-pub(crate) fn place(font: &Font, master: &str, marks: &HashSet<String>, scale: f64, letters: &mut [Letter]) {
+pub(crate) fn place(font: &Font, marks: &HashSet<String>, scale: f64, letters: &mut [Letter]) {
     if !letters.iter().any(|letter| marks.contains(&letter.glyph)) {
         return;
     }
-    let anchors = |glyph: &str| effective_anchors(font, glyph, master).unwrap_or_default();
+    let anchors = |letter: &Letter| effective_anchors(font, &letter.glyph, &letter.master).unwrap_or_default();
     // What an accent can stand on: its place among `letters`, which part of a ligature it is, and its anchors.
     let mut under: Vec<(usize, usize, Vec<EffectiveAnchor>)> = Vec::new();
     for at in 0..letters.len() {
         let Some(letter) = letters.get(at).cloned() else { return };
-        let own = anchors(&letter.glyph);
+        let own = anchors(&letter);
         if !marks.contains(&letter.glyph) || letter.part_of.is_some() {
             let drawn = letter.part_of.and_then(|first| letters.iter().position(|other| other.at.letter == first)).unwrap_or(at);
-            let own = if drawn == at { own } else { letters.get(drawn).map(|first| anchors(&first.glyph)).unwrap_or_default() };
+            let own = if drawn == at { own } else { letters.get(drawn).map(&anchors).unwrap_or_default() };
             under = vec![(drawn, at.saturating_sub(drawn), own)];
             continue;
         }

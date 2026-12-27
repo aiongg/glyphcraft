@@ -42,6 +42,8 @@ pub fn rows(font: &Font, glyphs: &[String], rows: &'static [Node]) -> Vec<Option
         let slug = row.id.rsplit('.').next().unwrap_or("");
         let ending = COPIES.iter().chain(&SMALL).find(|(own, _)| *own == slug).map(|(_, ending)| *ending);
         let act = match slug {
+            // A form belongs to one letter there.
+            "for-a-language" => glyphs.first().filter(|_| glyphs.len() == 1).map(|glyph| Act::Languages(glyph.clone())),
             "other" => Some(Act::Dialog("23.2.1")),
             "small-capital" => Some(Act::Own(slug_of(slug)?)),
             "alternate" => Some(Act::Own(slug_of(slug)?)),

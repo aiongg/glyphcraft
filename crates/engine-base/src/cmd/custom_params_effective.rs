@@ -29,6 +29,8 @@ use crate::EngineError;
 
 /// Most warnings [`warnings`] gives.
 const MAX_WARNINGS: usize = 100;
+/// Most names one of them lists of a parameter with feature code.
+const MAX_NAMED: usize = 10;
 
 // ---------- marks ----------
 
@@ -465,9 +467,29 @@ pub fn effective<'f>(font: &'f Font, marks: &Font, build: &Build) -> Result<Effe
     Ok(Effective { entries, master, steps, interpolated: info.interpolated })
 }
 
+/// What to say of a parameter that is read and names glyphs, masters, axes, classes, prefixes or features `font` lacks:
+/// nothing happens for them.
+fn unknown_names(font: &Font, entry: &Entry<'_>) -> Option<String> {
+    let (mut names, mut count) = glyphcraft_fontinfo::names::unknown(font, &entry.name, &entry.value);
+    if count == 0 {
+        let param = Param::new(entry.name.clone(), entry.value.clone().into_owned());
+        let lists = [&font.info.params].into_iter().chain(font.masters.iter().map(|m| &m.params)).chain(font.instances.iter().map(|i| &i.params));
+        let all = lists.flat_map(|list| list.0.iter());
+        names = glyphcraft_features::params::missing_entries(&font.features, all, &param);
+        count = names.len();
+        names.truncate(MAX_NAMED);
+    }
+    if count == 0 {
+        return None;
+    }
+    let more = count.saturating_sub(names.len());
+    let more = if more == 0 { String::new() } else { format!(" and {more} more") };
+    Some(format!("names what the font does not have, and does nothing for it: {}{more}", names.join(", ")))
+}
+
 /// The parameters of `font` (with its linked sources) that do nothing in the exports `builds`,
-/// one text each: those these exports do not read from where they are set, and those no export
-/// supports yet. Left out are parameters used elsewhere (by the editor, when saving, in the other
+/// one text each: those these exports do not read from where they are set, those no export
+/// supports yet, and those that name what the font lacks. Left out are parameters used elsewhere (by the editor, when saving, in the other
 /// kind of export), switched-off and repeated rows, and names the catalogue does not know. A
 /// build whose levels cannot be worked out is passed over: its export reports why.
 pub fn warnings(font: &Font, builds: &[Build]) -> Result<Vec<String>> {
@@ -485,13 +507,22 @@ pub fn warnings(font: &Font, builds: &[Build]) -> Result<Vec<String>> {
             Build::Static(Target::Instance(i)) | Build::Variable(Some(i)) => *i,
             Build::Static(Target::Master(_)) | Build::Variable(None) => 0,
         };
-        for entry in found.entries.iter().filter(|e| !e.expected) {
+        for entry in found.entries.iter().filter(|e| !e.expected || e.effect == Effect::Applies) {
             let Some(place @ (level, _)) = entry.place else { continue };
             let index = match level {
                 Scope::Font => 0,
                 Scope::Master => found.steps.filter(|_| row_of(place).1).or(found.master).unwrap_or(0),
                 Scope::Instance => instance,
             };
+            if entry.effect == Effect::Applies {
+                if let Some(text) = unknown_names(font, entry) {
+                    let text = format!("the custom parameter `{}` of {} {text}", entry.name, where_(level, font, index));
+                    if seen.insert(text.clone()) {
+                        out.push(text);
+                    }
+                }
+                continue;
+            }
             let what = if entry.effect == Effect::Unsupported { "is not supported" } else { "has no effect in this export" };
             let reason = entry.reason.as_deref().unwrap_or_default();
             let text = format!("the custom parameter `{}` of {} {what}: {reason}", entry.name, where_(level, font, index));

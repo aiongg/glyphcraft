@@ -297,7 +297,7 @@ impl Glyphs {
             let names: Vec<&str> =
                 list.names.iter().skip(seen.start).take(seen.len()).map(String::as_str).filter(|name| doc.font.glyph(name).is_some()).collect();
             let lines = self.table.lines(ui, cx, &names, master);
-            let marks = self.marks(ui, cx, &names, master);
+            let marks = self.marks.of(ui, cx, &names, master);
             for name in list.names.iter().skip(seen.start).take(seen.len()) {
                 let (line, _) = ui.allocate_exact_size(vec2(width.max(ui.available_width()), ROW), Sense::hover());
                 let to_review = marks.get(name.as_str()).is_some_and(review::is_to_review);

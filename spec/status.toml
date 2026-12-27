@@ -30,7 +30,7 @@
 
 "1.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.1.2" = { engine = "complete", window = "complete", old_window = "complete" }
-"1.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: closing a line by ending on its start not tried" }
+"1.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: a stroke begun on the end of an open path starts a new path" }
 "1.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A drawing app can't read what you copy" }
 "1.1.6" = { engine = "n/a", window = "partial", old_window = "mostly", missing = "Window: letters nobody drew yet are pale, not tried; no picture or notes" }
@@ -41,27 +41,27 @@
 "1.2.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.4" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: TrueType curves not tried" }
 "1.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Unequal handles show one averaged number" }
+"1.2.6" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: unequal handles show one averaged number" }
 "1.2.7" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: the message about other masters not tried" }
 "1.2.8" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Outlines made of straight pieces stay unchanged; no corner angle setting. Window: works for several letters in all masters; no corner angle" }
-"1.2.9" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: ⌥ and ⇧-click with the Pen not tried" }
+"1.2.9" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.10" = { engine = "n/a", window = "none", old_window = "complete" }
-"1.2.12" = { engine = "complete", window = "none", old_window = "complete" }
-"1.3.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: ⇧ to take something out of the selection not tried" }
+"1.2.12" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: both ways work and Undo takes them back; that all masters change together not tried" }
+"1.3.1" = { engine = "mostly", window = "complete", old_window = "mostly" }
 "1.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Move Along Slant not tried" }
 "1.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: snaps to nodes and lets go with ⌃; components and the background not tried" }
-"1.3.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: two nodes align; ⌥ for all masters not tried" }
+"1.3.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: ⌥ for all masters not tried" }
 "1.3.5" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: the opposite handle of a smooth node not tried" }
 "1.3.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't work for backgrounds" }
-"1.3.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: ending the focus not tried" }
-"1.3.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Filters for stems and weight leave out a letter with a locked shape. Lock and unlock in the rows of Layers are built, not tried" }
+"1.3.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a click on another shape ends the focus" }
+"1.3.8" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: lock and unlock in the rows of Layers are built, not tried" }
 "1.3.9" = { engine = "none", window = "partial", old_window = "none", missing = "One Undo for the whole font; in one letter it undoes another" }
-"1.4.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the second width, the position beside the line and Fill not tried" }
+"1.4.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the second width and the position beside the line not tried" }
 "1.4.2" = { engine = "partial", window = "partial", old_window = "partial", missing = "Waits for the engine: a width between two nodes, its angle and how quickly it changes. Window: widths at nodes are built, not tried" }
 "1.4.3" = { engine = "complete", window = "partial", old_window = "complete", missing = "Ends and corners are built, not tried" }
 "1.4.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The middle line is lost; no copy is kept" }
 "1.5.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: a picture shows behind the letter, faded when locked, a PDF too; it is moved by dragging, cropped by numbers in Properties and removed from Layers; scaling and cropping it by hand and the mark for a missing file not tried" }
-"1.5.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No speck size setting; photos give very many nodes" }
+"1.5.2" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: Trace is not there yet" }
 "1.5.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several files dragged onto the page go to their letters; several chosen in the file window not tried" }
 "2.1.1" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Window: ⌥⇧⌘O did nothing; repaired, not tried" }
 "2.1.2" = { engine = "mostly", window = "mostly", old_window = "mostly" }
@@ -81,17 +81,17 @@
 "2.4.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "2.4.4" = { engine = "complete", window = "none", old_window = "complete" }
 "2.5.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.5.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Window: after a restart the last filter is forgotten; repaired, not tried" }
+"2.5.2" = { engine = "partial", window = "complete", old_window = "partial" }
 "2.5.3" = { engine = "mostly", window = "complete", old_window = "mostly" }
 "3.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for one check: in a font from a version 3 file, what a letter's own middle guide counts from; there it stays put" }
 "3.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.1.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: rules by category, script, case, name or a typed condition; a group of rules not tried by hand" }
-"3.1.4" = { engine = "complete", window = "none", old_window = "complete" }
+"3.1.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "3.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the mark of a node on a line not looked at" }
 "3.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the mark of a node inside a band not looked at" }
 "3.2.3" = { engine = "complete", window = "none", old_window = "partial" }
 "3.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
-"3.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Only one square, set as a percentage of the glyph width" }
+"3.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Larger: several squares sized by the em; the guide setting in Glyphs files is a margin, so it needs a setting of its own" }
 "3.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Can't be filled from the drawings" }
@@ -100,7 +100,7 @@
 "4.1.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Undo after it not tried" }
 "4.1.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "4.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: hiding a shape is built, not tried; message about order blames path direction" }
-"4.2.1" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: adding with ⌥⌘J not tried" }
+"4.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
 "4.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several glyphs and another units per em not tried" }
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the width of a text by its handle not tried" }
@@ -170,13 +170,13 @@
 "7.2.13" = { engine = "complete", window = "none", old_window = "complete" }
 "7.2.14" = { engine = "complete", window = "none", old_window = "mostly" }
 "7.2.15" = { engine = "complete", window = "none", old_window = "complete" }
-"8.1" = { engine = "mostly", window = "complete", old_window = "mostly" }
+"8.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "8.2" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"8.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: all styles share one localized name" }
+"8.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: to try again, the engine now gives each style its own localized name" }
 "8.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "8.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"8.6" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "The command doesn't switch on Use Typo Metrics; the window does" }
-"8.7" = { engine = "mostly", window = "complete", old_window = "mostly" }
+"8.6" = { engine = "complete", window = "complete", old_window = "mostly" }
+"8.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "8.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -194,27 +194,27 @@
 "9.2.7" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: Copy to This Master with width and anchors not tried" }
 "9.2.8" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Waits for the engine: the Slanter doesn't correct diagonals" }
 "9.2.9" = { engine = "mostly", window = "none", old_window = "none" }
-"10.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"10.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.1.2" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Larger: no search by a Chinese or Japanese reading" }
-"10.1.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"10.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.1.4" = { engine = "complete", window = "mostly", old_window = "complete" }
-"10.1.5" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"10.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
 "10.1.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Your own feature code changes only when asked, and the window doesn't ask" }
 "10.1.8" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.1.9" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Entering a free code was not tried" }
-"10.1.10" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"10.1.11" = { engine = "complete", window = "mostly", old_window = "complete" }
-"10.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"10.2.2" = { engine = "complete", window = "partial", old_window = "mostly" }
+"10.1.10" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: names copied as `/a/b` and pasted into a line come in as letters and slashes, not as those glyphs" }
+"10.1.11" = { engine = "complete", window = "complete", old_window = "complete" }
+"10.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
+"10.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone. Window: no copying from another font; filters can't be dragged into folders; the filter made of similar glyphs is kept on the computer, not in the font" }
-"10.2.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No rules for pictures and vertical origin" }
+"10.2.4" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "No rules for pictures and vertical origin" }
 "10.2.5" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
-"10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
-"10.2.8" = { engine = "complete", window = "none", old_window = "none", missing = "Window: no rows to set the marks, no sign on the cell" }
-"10.3.1" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: Paste Special works in one font, into another font not tried. No Keep Existing" }
-"10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed" }
+"10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed. Window: a missing component has no sign" }
+"10.2.8" = { engine = "complete", window = "complete", old_window = "none" }
+"10.3.1" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: what a paste leaves out or scales is said only by Paste Special" }
+"10.3.2" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 "11.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "11.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
@@ -263,12 +263,12 @@
 "14.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.7" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise" }
 "14.1.8" = { engine = "mostly", window = "complete", old_window = "partial" }
-"14.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A missing space glyph is not added; no button that shows the files" }
+"14.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The check before the export doesn't name two styles that get one file name. Window: no button that shows the files" }
 "14.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "One Autohint switch is not offered for the variable font" }
 "14.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Export Without It and Update not tried; useless settings not named" }
 "14.2.4" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Not tried; no question when the family is installed from elsewhere" }
-"14.2.5" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Not tried" }
-"14.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "SemiBold as Bold of Regular gets a family of its own" }
+"14.2.5" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: not tried" }
+"14.2.6" = { engine = "complete", window = "partial", old_window = "mostly" }
 "14.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "An error in added code doesn't name the setting" }
 "14.2.8" = { engine = "complete", window = "none", old_window = "none" }
 "14.2.9" = { engine = "mostly", window = "none", old_window = "mostly" }
@@ -281,13 +281,13 @@
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 "16.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Single colors have no names. Window: the preview has no switch for the palettes" }
-"16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Components lose their colors in the font. Window: no gradient handles on the page" }
+"16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Not tried: the message about shadows. Window: no gradient handles on the page" }
 "16.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An empty normal drawing under a colored letter is not reported. Window: a click on the master in Layers goes back to the normal drawing; export without color was not tried" }
 "16.1.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't name apps without color" }
 "16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
 "16.1.6" = { engine = "complete", window = "none", old_window = "complete" }
 "16.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Mismatch warnings can't be switched off" }
-"16.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "SVG colors are lost without a message; new icons are added, not replaced" }
+"16.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "16.2.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Icons drawn with strokes are exported as an empty SVG; no colors" }
 "16.2.3" = { engine = "none", window = "none", old_window = "none", missing = "No SF Symbols template import or export" }
 "17.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Scripts are lists of commands only; none come with the app" }
@@ -319,9 +319,9 @@
 "19.3.4" = { window = "complete" }
 "20.1.1" = { window = "complete" }
 "20.1.2" = { window = "complete" }
-"20.1.3" = { window = "mostly", missing = "Of the menu of which glyphs only a category was picked" }
+"20.1.3" = { window = "mostly", missing = "The filters in the menu could not be reached; repaired, not tried" }
 "20.1.4" = { window = "mostly", missing = "Waits for the engine: in a letter all steps are listed, those of other letters pale" }
-"20.1.5" = { window = "mostly", missing = "Waits for the engine: pairs that count only beside a third letter aren't listed" }
+"20.1.5" = { window = "mostly", missing = "The list of the mode Context Kerning is built, not tried" }
 "20.1.6" = { window = "mostly", missing = "Hiding a shape is built, not tried" }
 "20.1.7" = { window = "complete" }
 "20.1.8" = { window = "complete" }
@@ -331,7 +331,7 @@
 "20.2.3" = { window = "mostly", missing = "Waits for the engine: no width points between the nodes of a stroke" }
 "20.2.4" = { window = "partial", missing = "Scale Strokes is built, not tried; choosing an anchor and the sliders of a smart glyph were not tried" }
 "20.2.5" = { window = "partial", missing = "A brush only shows its shape; repeating it and the place of a stroke end along the stem work in the engine and are not in the window; Flip and Follow were not tried" }
-"20.2.6" = { window = "mostly", missing = "Shows only while nothing is selected, below the section of the glyph" }
+"20.2.6" = { window = "mostly", missing = "A selected picture alone in the panel, the mark for a missing file and Undo of a crop are built, not tried" }
 "21.1.1" = { window = "complete" }
 "21.1.2" = { window = "complete", missing = "Larger: What Is Missing is gray" }
 "21.1.3" = { window = "complete" }
@@ -343,23 +343,23 @@
 "21.1.9" = { window = "none" }
 "21.1.10" = { window = "complete" }
 "21.1.11" = { window = "none", missing = "Larger: the handbook and its search" }
-"21.2.1" = { window = "mostly", missing = "Make Serif from Selection not tried, no pictures of the serifs" }
+"21.2.1" = { window = "mostly", missing = "The pictures of the serifs are built, not tried" }
 "21.2.2" = { window = "mostly", missing = "Waits for the engine: Add Width Point" }
-"21.2.3" = { window = "mostly", missing = "No ⌥ for all masters" }
-"21.2.4" = { window = "partial", missing = "Built, not tried" }
-"21.2.5" = { window = "mostly", missing = "Window: Paste of a copied anchor not tried; Cut works" }
-"21.2.6" = { window = "mostly", missing = "Larger: Link Nodes comes later. Window: Guide Scope and Make Global Guide work; Lock and Paste not tried" }
+"21.2.3" = { window = "mostly", missing = "⌥ for all masters is built, not tried" }
+"21.2.4" = { window = "mostly", missing = "A pasted serif is not turned to fit its new corner" }
+"21.2.5" = { window = "complete" }
+"21.2.6" = { window = "mostly", missing = "Larger: Link Nodes comes later" }
 "21.2.7" = { window = "complete" }
 "21.2.8" = { window = "mostly", missing = "Waits for the engine: a picture can not be cut or copied" }
 "21.2.9" = { window = "mostly", missing = "No Cut and Copy: the clipboard holds no notes" }
 "21.2.10" = { window = "complete" }
-"21.2.11" = { window = "mostly", missing = "No For a Language" }
+"21.2.11" = { window = "mostly", missing = "For a Language is built, not tried" }
 "21.2.12" = { window = "mostly", missing = "Putting in the form chosen in the dialog not tried" }
 "21.2.13" = { window = "complete" }
 "21.2.14" = { window = "mostly", missing = "Window: Add Form, Autohint and Remove Hints are built, not tried" }
 "21.2.15" = { window = "mostly", missing = "Window: Copy from Other Font is built, not tried" }
-"21.2.16" = { window = "mostly", missing = "Some rows of the menus were not tried" }
-"21.2.17" = { window = "mostly", missing = "⌥ for all masters is built, not tried" }
+"21.2.16" = { window = "mostly", missing = "A shape has no Hide" }
+"21.2.17" = { window = "complete" }
 "21.2.18" = { window = "none" }
 "21.2.19" = { window = "complete" }
 "21.2.20" = { window = "complete" }
@@ -388,18 +388,18 @@
 "23.1.5" = { window = "complete" }
 "23.1.6" = { window = "mostly", missing = "A group of rules and several selected guides not tried" }
 "23.2.1" = { window = "complete" }
-"23.2.2" = { window = "partial", missing = "Asked only when adding: pasting adds a copy without asking" }
+"23.2.2" = { window = "complete" }
 "23.2.3" = { window = "complete" }
 "23.2.4" = { window = "complete" }
 "23.2.5" = { window = "complete" }
 "23.2.6" = { window = "complete" }
-"23.2.7" = { window = "mostly", missing = "Changed glyphs are not marked To Review: the engine has no such marks (10.2.8). Axis values, locked glyphs and a large font not tried" }
-"23.2.8" = { window = "mostly", missing = "No row Make Serif from Selection opens it (21.2.1); a selected drawn serif becomes one with Create Component from Selection" }
-"23.2.9" = { window = "mostly", missing = "A click on one and renaming by a double click not tried" }
+"23.2.7" = { window = "complete" }
+"23.2.8" = { window = "complete" }
+"23.2.9" = { window = "complete" }
 "23.2.10" = { window = "complete" }
-"23.2.11" = { window = "mostly", missing = "Background, Left, Right, Links and Kerning Groups not tried" }
+"23.2.11" = { window = "complete" }
 "23.2.12" = { window = "complete" }
-"23.2.13" = { window = "mostly", missing = "No rule for To Review and Reviewed: the engine has no such marks (10.2.8)" }
+"23.2.13" = { window = "complete" }
 "23.2.14" = { window = "complete" }
 "23.2.15" = { window = "complete" }
 "23.3.1" = { window = "none" }
@@ -449,12 +449,12 @@
 
 "24.1" = { window = "complete" }
 "24.2" = { window = "complete" }
-"24.3" = { window = "mostly" }
+"24.3" = { window = "complete" }
 "24.4" = { window = "complete" }
 "24.5" = { window = "complete" }
 "24.6" = { window = "complete" }
 "24.7" = { window = "mostly", missing = "Larger: the filter Incompatible counts only glyphs that were on the screen" }
-"24.8" = { window = "none" }
+"24.8" = { window = "partial", missing = "Larger: no Components with Most Useful First, no search by reading" }
 "24.9" = { window = "complete" }
 "24.10" = { window = "complete" }
 "24.11" = { window = "complete" }
