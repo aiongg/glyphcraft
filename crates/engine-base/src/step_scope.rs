@@ -109,9 +109,17 @@ impl Session {
         let mut links = self.slot_mut::<SpacingState>().take_links(doc_id);
         let mut upkeep = std::mem::take(&mut self.upkeep);
         let followed = match self.docs.get_mut(at) {
-            Some(doc) => {
-                super::realigned(&step.label, &current, &restored, &data, (&mut links, (doc_id, &self.stated)), &mut doc.ids, None, &mut upkeep)
-            }
+            Some(doc) => super::realigned(
+                &step.label,
+                &current,
+                &restored,
+                &data,
+                (&mut links, (doc_id, &self.stated)),
+                &mut doc.ids,
+                None,
+                &mut upkeep,
+                false,
+            ),
             None => Err(EngineError::NoDocument),
         };
         self.upkeep = upkeep;
