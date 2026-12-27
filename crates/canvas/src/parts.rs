@@ -2,9 +2,8 @@
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
 use glyphcraft_geom::{Segment, segments};
-use glyphcraft_kit::engine::cmd::layer_display::{Placeholder, State, state};
+use glyphcraft_kit::engine::cmd::layer_display::{Placeholder, State, canvas_outline, state};
 use glyphcraft_kit::engine::model::{Component, Shape as Part};
-use glyphcraft_kit::letters::is_styled;
 use glyphcraft_kit::{gap, size};
 use glyphcraft_tools::{Selection, placeholder_box};
 
@@ -20,6 +19,18 @@ const NEAR: f32 = 8.0;
 /// With more anchors than this their names stand where they fall.
 const MOST_NAMES: usize = 200;
 
+/// The line that was drawn, inside its stroke.
+fn middle_lines(painter: &Painter, open: &Open<'_>) {
+    for shape in &open.layer.shapes {
+        if let Part::Path(path) = shape
+            && !path.info.attrs.is_empty()
+            && let Ok(path) = path.to_bez()
+        {
+            painter.extend(open.lines(&path, Stroke::new(1.0, open.page.look.between)));
+        }
+    }
+}
+
 pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection, colored: bool) {
     let (cx, look) = (open.page.cx, &open.page.look);
     if colored && let Some(path) = open.outline() {
@@ -33,18 +44,21 @@ pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection
         if let Some(path) = open.outline() {
             painter.extend(open.lines(&path, ink));
         }
-        if is_styled(open.doc, &open.layer) {
-            // The line that was drawn, inside its stroke.
-            let drawn = open.layer.shapes.iter().filter_map(|shape| if let Part::Path(path) = shape { path.to_bez().ok() } else { None });
-            drawn.for_each(|path| painter.extend(open.lines(&path, Stroke::new(1.0, look.between))));
-        }
+        middle_lines(painter, open);
     } else {
         // Each part has the color of how it is placed.
-        for shape in &open.layer.shapes {
-            if let Part::Path(path) = shape
-                && let Ok(path) = path.to_bez()
-            {
-                painter.extend(open.lines(&path, ink));
+        if open.layer.shapes.iter().any(|shape| matches!(shape, Part::Path(path) if !path.info.attrs.is_empty())) {
+            let mut paths = open.layer.clone();
+            paths.shapes.retain(|shape| matches!(shape, Part::Path(_)));
+            painter.extend(open.lines(&canvas_outline(&open.doc.font, &paths), ink));
+            middle_lines(painter, open);
+        } else {
+            for shape in &open.layer.shapes {
+                if let Part::Path(path) = shape
+                    && let Ok(path) = path.to_bez()
+                {
+                    painter.extend(open.lines(&path, ink));
+                }
             }
         }
         let many = components().count() > MOST;

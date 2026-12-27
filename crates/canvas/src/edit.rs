@@ -89,15 +89,16 @@ impl Letter<'_> {
 
     /// Adds what the text of the clipboard holds. What came in is selected. `after`: a copied glyph comes to the right of the
     /// letter, which gets wider.
-    pub fn paste(&self, session: &mut Session, now: &Selection, text: &str, after: bool) -> Result<Option<Selection>, String> {
+    /// With them come the parameters of the `selection.move` that brings what lies far outside the letter into it.
+    pub fn paste(&self, session: &mut Session, now: &Selection, text: &str, after: bool) -> Result<(Option<Selection>, Option<Value>), String> {
         let text = clip::own(text);
         if after {
             let params = json!({ "glyph": self.glyph, "layer": self.layer, "text": text });
-            return session.execute("edit.pasteAfter", &params).map(|_| None).map_err(|e| plain(&e));
+            return session.execute("edit.pasteAfter", &params).map(|_| (None, None)).map_err(|e| plain(&e));
         }
         // The selected nodes say where a corner or a cap goes; everything else is added to the drawing, whatever is selected.
         let targets = |selection: &Selection| self.scene(session).map(|scene| selection.targets(&scene));
-        let (Some(whole), Some(chosen)) = (targets(&Selection::new()), targets(now)) else { return Ok(None) };
+        let (Some(whole), Some(chosen)) = (targets(&Selection::new()), targets(now)) else { return Ok((None, None)) };
         let mut question = json!({ "text": text, "front": "canvas", "editedGlyph": self.glyph, "master": self.master, "points": chosen.get("points"), "targets": whole });
         if let Some(map) = question.as_object_mut() {
             map.retain(|_, value| !value.is_null());
@@ -106,8 +107,17 @@ impl Letter<'_> {
         if let Some(refused) = plan.get("refused").and_then(Value::as_str) {
             return Err(refused.to_owned());
         }
-        let Some(command) = plan.get("command").and_then(Value::as_str) else { return Ok(None) };
+        let Some(command) = plan.get("command").and_then(Value::as_str) else { return Ok((None, None)) };
         let answer = session.execute(command, plan.get("params").unwrap_or(&Value::Null)).map_err(|e| plain(&e))?;
-        Ok(answer.get("selection").and_then(|selection| Selection::from_reply(selection).ok()))
+        let pasted = answer.get("selection").and_then(|selection| Selection::from_reply(selection).ok());
+        let back = || {
+            let by = |at: usize| answer.get("correction")?.get(at)?.as_f64();
+            let mut params = self.scene(session).map(|scene| pasted.as_ref().map(|pasted| pasted.targets(&scene)))??;
+            params.insert("dx".to_owned(), json!(by(0)?));
+            params.insert("dy".to_owned(), json!(by(1)?));
+            Some(Value::Object(params))
+        };
+        let back = back();
+        Ok((pasted, back))
     }
 }
