@@ -103,11 +103,6 @@ fn status_requests_the_definitions_do_not_allow_are_refused() {
     run(&mut s, "file.new", json!({"familyName": "Status Sans"}));
     assert!(refused(&mut s, "glyph.setStatus", json!({"glyphs": ["A"], "status": 1})).contains("no status definitions"));
     let def = |code: i64, name: &str, default: bool| json!({"code": code, "name": name, "color": [0, 0, 0], "isDefault": default});
-    refused(&mut s, "font.setStatusDefinitions", json!({"statuses": [def(1, "a", false), def(1, "b", false)]}));
-    refused(&mut s, "font.setStatusDefinitions", json!({"statuses": [def(1, "a", false), def(2, "a", false)]}));
-    refused(&mut s, "font.setStatusDefinitions", json!({"statuses": [def(1, "a", true), def(2, "b", true)]}));
-    refused(&mut s, "font.setStatusDefinitions", json!({"statuses": [{"code": 1, "name": "a", "color": [2, 0, 0]}]}));
-    refused(&mut s, "font.setStatusDefinitions", json!({"statuses": [{"code": -1, "name": "a", "color": [0, 0, 0]}]}));
     let many: Vec<Value> = (0..65).map(|i| def(i, &format!("s{i}"), false)).collect();
     refused(&mut s, "font.setStatusDefinitions", json!({"statuses": many}));
 

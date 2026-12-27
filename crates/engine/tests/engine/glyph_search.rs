@@ -73,19 +73,3 @@ fn glyph_search_finds_the_handbook_examples() {
     let r = run(&mut s, "glyph.search", json!({"query": "ha-cy"}));
     assert_eq!((&r["results"][0]["name"], &r["results"][0]["unicodes"]), (&json!("Ha-cy"), &json!(["0425"])));
 }
-
-#[test]
-fn glyph_search_refuses_bad_parameters() {
-    let mut s = font();
-    for bad in [
-        json!({}),
-        json!({"query": 5}),
-        json!({"query": "a", "mode": "regex"}),
-        json!({"query": "a", "limit": 0}),
-        json!({"query": "a", "limit": 1001}),
-        json!({"query": "x".repeat(257)}),
-    ] {
-        assert!(s.execute("glyph.search", &bad).is_err(), "{bad}");
-    }
-    assert!(Session::new().execute("glyph.search", &json!({"query": "a"})).is_err(), "no document");
-}

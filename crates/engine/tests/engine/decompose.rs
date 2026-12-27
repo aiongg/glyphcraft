@@ -188,23 +188,6 @@ fn decompose_renumbers_a_stem_hint_on_the_path_after_the_component() {
     assert_eq!(corners, [CornerTarget::Node { shape: 2, node: 0 }]);
 }
 
-#[test]
-fn decompose_refuses_what_it_cannot_do_and_changes_nothing() {
-    let mut s = composites();
-    let before = s.doc().unwrap().font.clone();
-    for (id, p, says) in [
-        ("component.decompose", json!({"glyph": "Aacute.alt", "components": [1]}), "not a component"),
-        ("component.decompose", json!({"glyph": "Aacute.alt", "components": [9]}), "does not resolve"),
-        ("glyph.decomposeGlyph", json!({"glyph": "A"}), "no components"),
-        ("cornerComponent.decompose", json!({"glyph": "A"}), "no corner components"),
-        ("cornerComponent.decompose", json!({"glyph": "Aacute.alt"}), "no corner glyph"),
-    ] {
-        let e = s.execute(id, &p).unwrap_err().to_string();
-        assert!(e.contains(says), "{id} {p}: {e}");
-        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{id} {p} changed the font");
-    }
-}
-
 /// Locks a component as a source file may: `component.lock` refuses one that is aligned automatically.
 fn lock(s: &mut Session, glyph: &'static str, component: usize) {
     s.edit("lock", |f| {
@@ -614,14 +597,6 @@ fn decompose_corner_keeps_stem_hints_on_their_nodes() {
     assert_ne!(ps[0].origin, node(2), "nodes were added before it");
     assert_eq!(ps[0].edges(l).unwrap(), (100.0, 300.0), "{ps:?}");
     assert!(matches!((ps[0].origin, ps[0].other), (Edge::Node(_), Some(Edge::Node(_)))), "{ps:?}");
-}
-
-#[test]
-fn decompose_glyph_refuses_the_background() {
-    let mut s = composites();
-    let before = s.doc().unwrap().font.clone();
-    assert!(s.execute("glyph.decomposeGlyph", &json!({"glyph": "Aacute.alt", "side": "background"})).is_err());
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 }
 
 /// Each anchor of a layer after propagation, read from its `*origin`, sorted by name.

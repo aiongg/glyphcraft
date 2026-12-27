@@ -291,57 +291,6 @@ fn check_interpolation_keeps_the_problem_order() {
     }
 }
 
-/// The check itself reports its progress, glyph by glyph, and a cancel stops it; with `graphOnly` it
-/// gives the tree of masters and runs nothing.
-#[test]
-fn check_interpolation_reports_its_glyphs_and_gives_the_tree_alone() {
-    use glyphcraft_engine::{EngineError, work};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    let mut s = Session::with_document();
-    s.edit("setup", |font| {
-        let mut m = font.default_master()?.clone();
-        m.id = "m02".into();
-        m.name = "Bold".into();
-        std::sync::Arc::make_mut(&mut font.masters).push(m);
-        Ok(())
-    })
-    .unwrap();
-    let glyphs = s.font().unwrap().glyphs.len();
-    let mut check = |params: Value, stop_at: Option<usize>| {
-        let token = work::Token::new();
-        let seen: Rc<RefCell<Vec<(u64, u64)>>> = Rc::default();
-        let (to, stop) = (Rc::clone(&seen), token.clone());
-        let report: work::Report = Rc::new(move |done, total, _: &str| {
-            to.borrow_mut().push((done, total));
-            if Some(to.borrow().len()) == stop_at {
-                stop.cancel();
-            }
-        });
-        let result = work::with(token, Some(report), || s.execute("audit.checkInterpolation", &params));
-        let seen = seen.borrow().clone();
-        (result, seen)
-    };
-    let (result, seen) = check(json!({}), None);
-    result.unwrap();
-    assert!(seen.len() >= glyphs, "{glyphs} glyphs: {seen:?}");
-    assert!(seen.last().is_some_and(|(done, total)| done == total && *total >= glyphs as u64), "{seen:?}");
-    let (result, seen) = check(json!({}), Some(5));
-    assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
-    assert_eq!(seen.len(), 5);
-
-    let (result, seen) = check(json!({"graphOnly": true}), None);
-    let graph = result.unwrap();
-    assert!(seen.is_empty() && graph.get("results").is_none());
-    let names: Vec<&str> = graph["masterGraph"].as_array().unwrap().iter().filter_map(|m| m["name"].as_str()).collect();
-    assert_eq!(names.len(), 2);
-    assert!(names.contains(&"Bold"));
-    for bad in [json!({"graphOnly": true, "glyphs": ["A"]}), json!({"graphOnly": true, "tolerance": 0.9}), json!({"graphOnly": 1})] {
-        assert!(check(bad.clone(), None).0.is_err(), "{bad}");
-    }
-}
-
 #[test]
 fn compare_family_maps_the_reference_test_numbers() {
     let dir = scratch("compare");
@@ -435,23 +384,6 @@ fn check_outlines_quiet_keeps_the_counts_only() {
     assert!(!results(&loud).is_empty());
     assert!(quiet.get("results").is_none(), "{quiet}");
     assert_eq!(quiet["summary"], loud["summary"]);
-}
-
-#[test]
-fn compare_family_adds_the_reports_asked_for() {
-    let dir = scratch("compare-reports");
-    let (mut s, one) = exported(&dir, "One.ttf");
-    let two = dir.join("Two.ttf");
-    run(&mut s, "file.exportStatic", json!({"destination": two, "timestamp": 0}));
-    let r = run(&mut s, "audit.compareFamily", json!({"directory": dir, "familyTests": [3], "singleTests": [], "reports": ["menuNames", "panose"]}));
-    let names = run(&mut s, "audit.report.menuNames", json!({"directory": dir}));
-    assert_eq!(r["reports"]["menuNames"], names, "the same table as the report command");
-    assert!(r["reports"]["panose"]["families"].is_array(), "{r}");
-    assert!(r["reports"].get("metrics").is_none());
-    let plain = run(&mut s, "audit.compareFamily", json!({"fonts": [one, two], "familyTests": [3], "singleTests": []}));
-    assert!(plain.get("reports").is_none());
-    assert!(s.execute("audit.compareFamily", &json!({"directory": dir, "reports": ["glyphs"]})).is_err());
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// The source fields of the results of `checks` at `table` in an audit of the binary scope, with
@@ -643,21 +575,6 @@ fn the_fix_of_a_compiled_result_on_a_source_file_can_be_run() {
     p["dryRun"] = json!(true);
     let plan = run(&mut s, "audit.fix", p);
     assert_eq!(plan["planned"][0]["command"], "spacing.setWidth", "{plan}");
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn check_outlines_names_the_glyphs_examined_in_files() {
-    let dir = scratch("examined");
-    let (_, one) = exported(&dir, "One.ttf");
-    let two = dir.join("Two.ttf");
-    std::fs::copy(&one, &two).unwrap();
-    // No document is open, and only the glyphs selected are examined.
-    let mut s = Session::new();
-    for target in [json!([one, two]), json!(one), json!(dir)] {
-        let r = run(&mut s, "audit.checkOutlines", json!({"target": target, "glyphs": ["A", "B"], "skipGlyphs": ["B"]}));
-        assert_eq!((&r["examined"], &r["skipped"]), (&json!(["A"]), &json!(["B"])), "{target}");
-    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

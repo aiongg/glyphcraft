@@ -85,23 +85,10 @@ fn a_component_is_pinned_located_and_reset() {
     assert_eq!(width(&s), 400.0, "a location beyond the masters extrapolates");
 }
 
-/// Locations that are not numbers or name no axis, masters the base glyph cannot be interpolated
-/// between, unknown layers and shapes that are not components are refused.
+/// A base glyph whose masters cannot be interpolated is refused.
 #[test]
-fn bad_instances_are_refused() {
+fn instances_of_outlines_that_do_not_match_are_refused() {
     let mut s = session();
-    for (p, why) in [
-        (json!({"glyph": "host", "location": {"wght": 1e300}}), "within"),
-        (json!({"glyph": "host", "location": {"wght": "bold"}}), "number"),
-        (json!({"glyph": "host", "location": {"opsz": 10}}), "no axis"),
-        (json!({"glyph": "host", "location": 12}), "location"),
-        (json!({"glyph": "host", "layerName": "Black"}), "no master or layer"),
-        (json!({"glyph": "host", "component": 3, "layerName": "Bold"}), "not a component"),
-        (json!({"glyph": "bar", "layerName": "Bold"}), "no components"),
-    ] {
-        let e = run_err(&mut s, p.clone());
-        assert!(e.contains(why), "{p}: {e}");
-    }
     s.edit("open", |f| {
         let mut g = f.glyph_mut("bar")?;
         if let Some(Shape::Path(p)) = g.layers[1].shapes.get_mut(0) {

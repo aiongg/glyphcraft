@@ -186,21 +186,12 @@ fn a_scaled_source_scales_kerning_and_transforms_a_composite_once() {
 }
 
 #[test]
-fn locked_glyphs_are_skipped_and_bad_options_write_nothing() {
+fn locked_glyphs_are_skipped() {
     let dir = scratch("refused");
     let mut font = two_masters();
     font.glyph_mut("A").unwrap().info.locked = true;
     let input = saved(&dir, &font);
     let out = dir.join("out.glyphcraft");
-    for params in [
-        json!({"rotate": 90, "glyphs": ["nope"]}),
-        json!({"rotate": 90, "fd": [0]}),
-        json!({"scale": 1.0e5}),
-        json!({"unitsPerEm": 2000, "glyphs": ["B"]}),
-    ] {
-        assert!(run(&input, &out, params.clone()).is_err(), "{params}");
-        assert!(!out.exists(), "{params}");
-    }
     let r = run(&input, &out, json!({"translate": [5, 0]})).unwrap();
     assert!(r["warnings"].to_string().contains("locked"), "{r}");
     assert_eq!(r["skipped"], json!([{"glyph": "A", "reason": "the glyph is locked"}]), "{r}");

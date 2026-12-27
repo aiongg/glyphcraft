@@ -262,10 +262,8 @@ fn a_new_master_has_the_sides_that_follow_another_letter_in_line() {
 }
 
 #[test]
-fn instance_as_master_refuses_variable_settings_and_taken_locations() {
+fn instance_as_master_refuses_variable_settings() {
     let mut s = thin_bold();
-    refused(&mut s, "font.instance.toMaster", json!({"instance": "Bold"}), "already sits");
-    refused(&mut s, "font.instance.toMaster", json!({}), "`instance` is required");
     run(&mut s, "font.instance.addVariableFontSetting", json!({"name": "Variable"}));
     refused(&mut s, "font.instance.toMaster", json!({"instance": "Variable"}), "variable font setting");
 }

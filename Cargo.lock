@@ -4355,6 +4355,7 @@ dependencies = [
  "glyphcraft-components",
  "glyphcraft-geom",
  "glyphcraft-model",
+ "glyphcraft-pathops",
  "thiserror 2.0.21",
 ]
 

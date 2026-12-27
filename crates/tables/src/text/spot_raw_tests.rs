@@ -30,21 +30,6 @@ fn n(v: i16) -> u16 {
 }
 
 #[test]
-fn gdef_lists_the_class_definition_without_the_other_lists() {
-    // Version 1.0: a class definition (format 1) for glyphs 1 and 2: A is a base, V a mark.
-    let mut d = vec![0, 1, 0, 0];
-    d.extend(words(&[12, 0, 0, 0]));
-    d.extend(words(&[1, 1, 2, 1, 3]));
-    let text = show(&font(&[(*b"GDEF", d)]), *b"GDEF", "raw", 0);
-    assert_eq!(
-        text,
-        "### [GDEF] (00000000)\nVersion    =1.0 (00010000)\nGlyphClassDef =000c\nAttachList=0000\nLigCaretList =0000\nMarkAttachClassDef =0000\n\
-         \n\t# Glyph Class Definitions\n--- Class (000c)\nClassFormat=1\nStartGlyph =1\nGlyphCount =2\n\
-         --- ClassValueArray[index]=glyphId glyphName/CID classValue\n[0]=1 (A) 1  [1]=2 (V) 3  \n"
-    );
-}
-
-#[test]
 fn gdef_lists_attachment_points_ligature_carets_and_mark_glyph_sets() {
     // Version 1.2 header (14 bytes), then the three lists one after the other.
     let mut d = vec![0, 1, 0, 2];

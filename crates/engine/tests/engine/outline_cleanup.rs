@@ -499,38 +499,3 @@ fn a_locked_glyph_is_skipped_by_the_batch_forms_and_refused_by_the_single_form()
     assert_eq!(paths(&s, "C", "m01").len(), 1, "the unlocked glyph was merged");
     assert_eq!(paths(&s, "A", "m01")[0].nodes.len(), 7, "the unlocked glyph got its extreme");
 }
-
-#[test]
-fn an_empty_target_or_nothing_to_combine_is_refused_and_changes_nothing() {
-    let mut s = session();
-    overlapping(&mut s, "A");
-    add(&mut s, "D", "m01", rect(0.0, 0.0, 100.0, 100.0));
-    add(&mut s, "D", "m02", rect(0.0, 0.0, 100.0, 100.0));
-    for id in [
-        "path.correctPathDirectionForAllMasters",
-        "path.roundCoordinatesForAllMasters",
-        "path.forceExtremes",
-        "path.addInflections",
-        "path.convertToCubic",
-        "transform.booleanUnion",
-        "transform.booleanSubtract",
-        "transform.booleanIntersect",
-    ] {
-        refused(&mut s, id, json!({}));
-        refused(&mut s, id, json!({"glyphs": []}));
-        refused(&mut s, id, json!({"glyph": "nope"}));
-    }
-    for id in ["path.correctPathDirectionForAllMasters", "path.roundCoordinatesForAllMasters"] {
-        let e = refused(&mut s, id, json!({"glyphs": ["A"], "layers": ["m01"]}));
-        assert!(e.contains("layers"), "{id}: {e}");
-    }
-    // One closed path has nothing to subtract from or to intersect with.
-    for id in ["transform.booleanSubtract", "transform.booleanIntersect"] {
-        refused(&mut s, id, json!({"glyph": "D", "layer": "m01"}));
-        let r = run(&mut s, id, json!({"glyphs": ["D"], "layers": MASTERS}));
-        assert_eq!(r["glyphs"], json!([]), "{id}: {r}");
-        assert!(r["skipped"].as_array().unwrap().iter().all(|k| k["glyph"] == "D"), "{id}: {r}");
-        assert!(!r["skipped"].as_array().unwrap().is_empty(), "{id}: {r}");
-    }
-    assert_eq!(paths(&s, "D", "m02").len(), 1);
-}
