@@ -4,8 +4,8 @@
 //!
 //! An entry is addressed by a path whose first segment names the section: `all`,
 //! `categories/Letter`, `categories/Letter/Uppercase`, `languages/latin`, `languages/latin/de`,
-//! `filters/Folder/My filter`, `fileFilters/Title/My filter` (a filter file beside the source; read only). The CJK Unicode blocks are entries under the Han script
-//! (`languages/han/cjk-ext-a`, [`CJK_BLOCKS`]). Entries of a `Groups*.plist` file follow the built-in ones in
+//! `filters/Folder/My filter`, `fontFilters/Folder/My filter` (kept in the font), `fileFilters/Title/My filter` (a filter
+//! file beside the source; read only). The CJK Unicode blocks are entries under the Han script (`languages/han/cjk-ext-a`, [`CJK_BLOCKS`]). Entries of a `Groups*.plist` file follow the built-in ones in
 //! Categories and Languages, by name. Where an entry before it on the same row, or a built-in entry
 //! there, has that name, a group entry is addressed as `name 2`, `name 3`…
 //!
@@ -33,6 +33,10 @@ use crate::{
 use glyphcraft_glyphdata::{Block, Category, GlyphData, SubCategory, block_named, parse_code_point_name};
 use glyphcraft_model::{data_props, glyph_order};
 use glyphcraft_plist::Value as Plist;
+
+/// The section of the filters kept in the user settings, and the first part of the paths of those the font keeps itself.
+const FILTERS: &str = "filters";
+pub const FONT_FILTERS: &str = "fontFilters";
 
 /// The scripts the Languages section lists until the user chooses others. Scripts the font has
 /// glyphs for are listed as well.
@@ -466,6 +470,7 @@ pub struct Catalog<'a> {
     env: Env<'a>,
     subjects: Vec<Subject<'a>>,
     filters: &'a [Filter],
+    font_filters: &'a [Filter],
     filter_files: &'a [FilterFile],
     languages: &'a [LanguageSet],
     /// The languages named through the glyph data: shared, or built when first needed.
@@ -505,6 +510,7 @@ impl<'a> Catalog<'a> {
             env,
             subjects,
             filters: &[],
+            font_filters: &[],
             filter_files: &[],
             languages: &[],
             index: None,
@@ -528,6 +534,22 @@ impl<'a> Catalog<'a> {
     pub fn with_filters(mut self, filters: &'a [Filter]) -> Self {
         self.filters = filters;
         self
+    }
+
+    /// The filters the font keeps itself. They follow the others in the Filters section, under paths that start with
+    /// [`FONT_FILTERS`].
+    pub fn with_font_filters(mut self, filters: &'a [Filter]) -> Self {
+        self.font_filters = filters;
+        self
+    }
+
+    /// The filters of the section a path starts with; `None` for another section.
+    fn filters_in(&self, section: &str) -> Option<&'a [Filter]> {
+        match section {
+            FILTERS => Some(self.filters),
+            FONT_FILTERS => Some(self.font_filters),
+            _ => None,
+        }
     }
 
     /// The filter files beside the document's source; each is a section of its own.
@@ -748,8 +770,8 @@ impl<'a> Catalog<'a> {
                 let (member, expected) = self.language(rest)?;
                 Ok(entry(Section::Languages, member, expected))
             }
-            "filters" => {
-                let f = filter_at(self.filters, rest)?;
+            FILTERS | FONT_FILTERS => {
+                let f = filter_at(self.filters_in(section).unwrap_or_default(), rest)?;
                 let expected = match f {
                     Filter::List { glyphs, .. } => Some(glyphs.iter().map(|n| Expected { name: n.clone(), code_point: None }).collect()),
                     _ => None,
@@ -760,7 +782,10 @@ impl<'a> Catalog<'a> {
                 let (member, expected) = self.file_filter(rest)?;
                 Ok(entry(Section::Filters, member, expected))
             }
-            _ => fail(format!("`{}`: a sidebar path starts with all, categories, languages, filters or fileFilters", short(&path.join("/")))),
+            _ => fail(format!(
+                "`{}`: a sidebar path starts with all, categories, languages, filters, fontFilters or fileFilters",
+                short(&path.join("/"))
+            )),
         }
     }
 
@@ -888,9 +913,9 @@ impl<'a> Catalog<'a> {
     /// Whether [`Catalog::select`] gives these entries in a list filter's order instead of glyph order.
     pub fn keeps_list_order(&self, entries: &[Vec<String>]) -> bool {
         entries.iter().any(|path| match path.split_first() {
-            Some((section, rest)) if section == "filters" => matches!(filter_at(self.filters, rest), Ok(Filter::List { .. })),
             Some((section, _)) if section == "fileFilters" => matches!(self.resolve(path), Ok(Entry { member: Member::Names { .. }, .. })),
-            _ => false,
+            Some((section, rest)) => self.filters_in(section).is_some_and(|own| matches!(filter_at(own, rest), Ok(Filter::List { .. }))),
+            None => false,
         })
     }
 
@@ -975,8 +1000,9 @@ impl<'a> Catalog<'a> {
             let names = path_names(&g.languages, |n| shown.iter().any(|s| s == n));
             languages.children.extend(g.languages.iter().zip(names).map(|(e, n)| self.group_item(e, n, vec!["languages".into()])));
         }
-        let mut filters = item(vec!["filters".into()], "Filters".into(), "section", total);
-        filters.children = self.filters.iter().map(|f| self.filter_item(f, vec!["filters".into()])).collect();
+        let mut filters = item(vec![FILTERS.into()], "Filters".into(), "section", total);
+        let kept = [(FILTERS, self.filters), (FONT_FILTERS, self.font_filters)];
+        filters.children = kept.iter().flat_map(|(at, own)| own.iter().map(|f| self.filter_item(f, vec![(*at).into()]))).collect();
         let mut out = vec![item(vec!["all".into()], "All".into(), "all", total), categories, languages, filters];
         out.extend(self.filter_files.iter().map(|f| {
             let path = vec!["fileFilters".to_string(), f.title.clone()];
