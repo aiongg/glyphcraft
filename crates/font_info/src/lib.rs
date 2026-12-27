@@ -32,7 +32,7 @@ mod values;
 
 use egui::{Align2, FontId, ScrollArea, Sense, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
-use glyphcraft_widgets::code_place::take_code_place;
+use glyphcraft_widgets::code_place::{take_code_place, take_letter};
 
 use sheet::Hand;
 
@@ -103,6 +103,11 @@ impl Part for FontInfo {
         if let Some(place) = take_code_place(ui, doc.id) {
             self.features.save(cx, &self.hand);
             self.features.go_to(&doc.font.features, &place);
+            self.page = FEATURES;
+        }
+        if let Some(letter) = take_letter(ui, doc.id) {
+            self.features.save(cx, &self.hand);
+            self.features.show_languages(letter);
             self.page = FEATURES;
         }
         let chosen = tabs(ui, self.page);

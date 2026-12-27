@@ -99,7 +99,7 @@ pub use open_corners::{
     find_open_corners,
 };
 pub use quadratic::{QUADRATIC_TOLERANCE, contours_quadratic, make_quadratic};
-pub use simplify::{MAX_SIMPLIFY, simplify};
+pub use simplify::{Corners, MAX_CORNER_DEGREES, MAX_SIMPLIFY, simplify, simplify_from_angle};
 pub use stroke::{
     Cap, CapAxis, Join, MAX_PEN_RATIO, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle, position_from_stored,
     position_to_stored, stroke_outline,

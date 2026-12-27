@@ -186,6 +186,7 @@ mod font_view_rows;
 mod fonts_by_id;
 mod format_modules;
 mod format_warnings;
+mod freehand;
 mod geometry_helpers;
 mod global_output;
 mod glyph_artwork;

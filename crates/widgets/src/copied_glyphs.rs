@@ -4,6 +4,8 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::state::Stand;
 use glyphcraft_kit::{Value, json, plain};
 
+use crate::acting::warned;
+
 pub const COMMAND: &str = "edit.paste";
 
 /// What a paste does with a glyph whose name the font has.
@@ -53,9 +55,24 @@ pub fn paste_with(session: &mut Session, stand: &mut Stand, params: &Value, exis
         Err(e) => return Some(plain(&e)),
     };
     select(stand, &answer);
-    match answer.get("skipped").and_then(Value::as_array).map_or(0, Vec::len) {
+    told(&answer)
+}
+
+/// What is said after a paste: glyphs that stay as they were, drawings scaled to this font, and the warnings.
+pub fn told(answer: &Value) -> Option<String> {
+    let left = match answer.get("skipped").and_then(Value::as_array).map_or(0, Vec::len) {
         0 => None,
         1 => Some("1 glyph could not be replaced and stays as it is".to_owned()),
         count => Some(format!("{count} glyphs could not be replaced and stay as they are")),
-    }
+    };
+    let said: Vec<String> = left.into_iter().chain(scaled(answer)).chain(warned(answer)).collect();
+    (!said.is_empty()).then(|| said.join("\n"))
+}
+
+/// Says that the drawings were scaled, when the other font has another number of units per em.
+pub fn scaled(answer: &Value) -> Option<String> {
+    let scaled = answer.get("scaled").filter(|scaled| !scaled.is_null())?;
+    let units = |key: &str| scaled.get(key).and_then(Value::as_f64);
+    let (from, to) = units("from").zip(units("to"))?;
+    Some(format!("Drawings and spacing are scaled from {from} to {to} units per em"))
 }

@@ -248,6 +248,7 @@ ref = "ours"
 details = [
   "Pairs: selected rows, selected letters, or your own text.",
   "The aim is the distance between n and n, for capitals between H and H.",
+  "It moves two letters apart only where they would touch.",
   "Values are rounded to 5. You can leave out small ones.",
   "Existing pairs stay.",
   "You see a list first and can untick rows.",

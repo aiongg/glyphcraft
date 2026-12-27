@@ -7,6 +7,7 @@
 //! |---|---|
 //! | a glyph | glyph names and ranges ([`crate::glyph_refs`]), `${glyph:…}` |
 //! | a class | `@Name`, `class(Name)` in a predicate token |
+//! | a kerning group | `@MMK_L_Name`, `@MMK_R_Name` ([`Subject::Class`]) |
 //! | a feature | `feature tag;` in `aalt` |
 //! | a prefix | the lookup of its name, when its code defines one: `lookup Name { … } Name;`, `lookup Name;`, `a' lookup Name` |
 //! | a number value | `$name` and the expressions of `${…}` |
@@ -46,6 +47,9 @@ pub enum Subject<'a> {
     Entry { entry: EntryRef, to: &'a str },
     /// A number value.
     Number { from: &'a str, to: &'a str },
+    /// A class the assembler defines because code names it, such as the `MMK_L_A` of a kerning group, without its `@`.
+    /// Code that defines the class itself goes on by its own definition and is left alone.
+    Class { from: &'a str, to: &'a str },
 }
 
 /// Which code is rewritten. Uses found in other code are reported as still using the old name.
@@ -94,6 +98,23 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
         Subject::Glyphs { known, map } => Rewriter::Glyphs(Renamer::new(known, map)),
         Subject::Number { from, to } if from == to => return Ok(CodeUses::default()),
         Subject::Number { from, to } => Rewriter::Label(Label { what: What::Number, from, to }),
+        Subject::Class { from, to } if from == to => return Ok(CodeUses::default()),
+        Subject::Class { from, to } => {
+            let label = Label { what: What::Class, from, to };
+            let names = |name: &str| before.classes.iter().any(|c| !c.disabled && c.name.strip_prefix('@').unwrap_or(&c.name) == name);
+            if names(from) || label.defined_in(from, &before, &own, font).is_some() {
+                return Ok(CodeUses::default());
+            }
+            if scope != Scope::Nothing {
+                if names(to) {
+                    return Err(format!("the font already has {} of its own", label.written(to)));
+                }
+                if let Some(place) = label.defined_in(to, &before, &own, font) {
+                    return Err(format!("the code already defines {} in {place}", label.written(to)));
+                }
+            }
+            Rewriter::Label(label)
+        }
         Subject::Entry { entry, to } => {
             let Some(renamed) = group(&before, entry.kind).get(entry.index) else { return Err("the entry is gone".into()) };
             if renamed.name == to {
@@ -498,7 +519,7 @@ impl Label<'_> {
     fn used_in_params(&self, font: &Font, subject: &Subject, in_code: bool, out: &mut Vec<GlyphReference>) {
         let renamed = match subject {
             Subject::Entry { entry, .. } => Some(entry.kind),
-            Subject::Glyphs { .. } | Subject::Number { .. } => None,
+            Subject::Glyphs { .. } | Subject::Number { .. } | Subject::Class { .. } => None,
         };
         for i in font.instances.iter() {
             for p in &i.params.0 {

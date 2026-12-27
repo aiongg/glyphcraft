@@ -32,10 +32,13 @@ pub fn font_filters(font: &Font) -> Vec<Filter> {
     stored.filter(|items| gq::validate_filters(items).is_ok()).unwrap_or_default()
 }
 
-/// Checks the whole tree and stores it; a refused tree changes nothing.
+/// Checks the whole tree and stores it, which Undo takes back; a refused tree changes nothing.
 pub fn store_filters(s: &mut Session, p: &Params, items: &[Filter]) -> Result<()> {
     gq::validate_filters(items).map_err(|e| p.bad(e.to_string()))?;
+    let before = stored_filters(s)?;
     s.settings_mut().set_reserved(Reserved::Filters, items)?;
+    let label = registry::find(p.command()).map_or("Filters", |c| c.label);
+    s.filters_changed(label, before, items.to_vec());
     Ok(())
 }
 

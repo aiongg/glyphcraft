@@ -64,7 +64,9 @@ pub(crate) struct Letter<'a> {
 
 impl Letter<'_> {
     fn scene<'a>(&self, session: &'a Session) -> Option<Scene<'a>> {
-        Scene::from_font_side(session.font().ok()?, None, self.glyph, Some(self.layer), self.side)
+        let mut scene = Scene::from_font_side(session.font().ok()?, None, self.glyph, Some(self.layer), self.side)?;
+        scene.hide_shapes(&session.hidden_shapes);
+        Some(scene)
     }
 
     /// The paths; if they are all selected, the anchors and components too.

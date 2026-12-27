@@ -209,6 +209,9 @@ positions of the hand (`path.setNodes`). For any other path there is Simplify. W
 the pens alike the thickness is that of the selected path when it has a stroke (`path.setStroke`).
 Both numbers also hold for the next line.
 
+Headless: `path.drawFreehand` with the positions of the hand. It fits them as the Pencil does, closes a line that ends
+within 6 screen points of its start, and goes on from the end of an open path named in `continue`.
+
 ### Primitives (`rectangle`, `ellipse`, `F`)
 
 One toolbar button with two modes. `Shift+F`, click-and-hold on the button, or the context-menu
@@ -271,7 +274,8 @@ follow the handbook.
   node's: the closing segment's handle mirrors the pointer, the start node's existing outgoing
   handle follows it.
 - **Pencil.** The stroke is fitted with cubic curves within one screen point (a quadratic spline
-  through the samples, simplified with kurbo), so the path stays node-heavy. A stroke that ends on
+  through the samples, simplified with kurbo). Turns of 60° or more, read 8 screen points before and
+  after, stay corners, and curves get nodes at their extremes by the rules of Add Extremes. A stroke that ends on
   its start, within the hit tolerance, gives a closed path. One stroke is one undo step.
 - **Primitives.** The press and the pointer snap like dragged points (`Ctrl` suspends it). A click
   asks for `dialog.primitiveMeasurements` with the click's position.

@@ -120,13 +120,16 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
     match &outline {
         Some(outline) if ui.is_rect_visible(picture_box) => {
             picture::paint_glyph(ui, cx, picture_box, layer.width, &here.glyph.name, here.open, look.edge);
-            picture::paint(ui, picture_box, here.font.units_per_em, layer.width, outline, look.ink);
+            let ink = if cx.desk.hidden.contains(&layer.shapes.get(index).map(Shape::id).unwrap_or_default()) { look.quiet } else { look.ink };
+            picture::paint(ui, picture_box, here.font.units_per_em, layer.width, outline, ink);
         }
         Some(_) => {}
         None => icons::paint(ui.painter(), picture_box.center(), seen.icon, size::ICON, look.quiet),
     }
     let lock = Rect::from_min_size(pos2(rect.right() - size::ICON, rect.top()), square);
-    let mut right = lock.left() - gap::XS;
+    // Hiding is for the eye alone: a hidden shape is exported as before.
+    let sight = lock.translate(vec2(-size::ICON - gap::XS, 0.0));
+    let mut right = sight.left() - gap::XS;
     if seen.mask {
         let mask = Rect::from_min_size(pos2(right - size::ICON, rect.top()), square);
         icons::paint(ui.painter(), mask.center(), "cut-shape", size::ICON, look.quiet);
@@ -146,7 +149,20 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
             set_lock(!seen.locked);
         }
     }
-    if response.clicked() && fresh(ui) {
+    let id = layer.shapes.get(index).map(Shape::id).unwrap_or_default();
+    let hidden = cx.desk.hidden.contains(&id);
+    if hidden || ui.rect_contains_pointer(response.rect) {
+        let (icon, tip, colour) = if hidden { ("eye-off", "Show", look.text) } else { ("eye", "Hide", look.quiet) };
+        if row_icon(ui, sight, index, icon, tip, colour) {
+            cx.run("view.setShapeHidden", json!({"glyph": here.glyph.name, "layer": here.open, "shapes": [index], "hidden": !hidden}));
+            // What isn't seen is not selected.
+            cx.change_tab(move |tab| {
+                tab.selection.shapes.remove(&index);
+                tab.selection.points.retain(|&(shape, _)| shape != index);
+            });
+        }
+    }
+    if !hidden && response.clicked() && fresh(ui) {
         let more = ui.input(|input| input.modifiers.shift || input.modifiers.command);
         cx.change_tab(move |tab| {
             let had = selected(tab.selection.shapes.contains(&index), |node| tab.selection.points.contains(&(index, node)), nodes);

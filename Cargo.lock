@@ -4000,6 +4000,7 @@ dependencies = [
  "glyphcraft-geom",
  "glyphcraft-model",
  "miniz_oxide 0.8.9",
+ "rustix 1.1.6",
  "serde",
  "serde_ignored",
  "serde_json",
@@ -4040,6 +4041,7 @@ name = "glyphcraft-glyphs"
 version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
+ "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-widgets",
 ]
@@ -4158,6 +4160,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "craft",
  "egui",
+ "glyphcraft-craft-ext",
  "glyphcraft-engine",
  "glyphcraft-geom",
  "glyphcraft-state",

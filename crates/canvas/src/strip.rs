@@ -29,8 +29,8 @@ pub(crate) struct Strip {
     middle: Option<(TabId, Place)>,
 }
 
-/// A letter with its place in the tab; `false` when its masters don't match.
-type Placed = (Place, Item, bool);
+/// A letter with its place in the tab, and its master; `false` when its masters don't match.
+type Placed<'a> = (Place, Item, bool, &'a str);
 
 impl Strip {
     pub fn height(&self, page: f32) -> f32 {
@@ -57,11 +57,11 @@ impl Strip {
         let at_work = at_work(tab, cx.tool());
         let mut line = in_one_line(page, tab.line_now());
         if !self.styled.of_master() {
-            let names: Vec<&str> = line.iter().map(|(_, item, _)| item.glyph.as_str()).collect();
-            let current = line.iter().find(|(place, ..)| Some(*place) == at_work).or(line.first()).map(|(_, item, _)| item.glyph.as_str());
+            let names: Vec<&str> = line.iter().map(|(_, item, ..)| item.glyph.as_str()).collect();
+            let current = line.iter().find(|(place, ..)| Some(*place) == at_work).or(line.first()).map(|(_, item, ..)| item.glyph.as_str());
             let items = self.styled.line(ui, cx, doc, &row.master, (&names, row.right_to_left), current).unwrap_or_default();
             line = if self.styled.shows == Shows::All {
-                items.into_iter().map(|item| (Place::default(), item, true)).collect()
+                items.into_iter().map(|item| (Place::default(), item, true, row.master.as_str())).collect()
             } else {
                 matched(line, items, |glyph| self.styled.fails(glyph))
             };
@@ -74,9 +74,9 @@ impl Strip {
         let em = rect.height() / LINE;
         let scale = em / f32::from(doc.font.units_per_em.max(1));
         let ends =
-            line.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (_, item, _)| (low.min(item.x), high.max(item.x + item.advance)));
+            line.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (_, item, ..)| (low.min(item.x), high.max(item.x + item.advance)));
         let center = match line.iter().find(|(place, ..)| Some(*place) == at_work && self.styled.shows != Shows::All) {
-            Some((_, item, _)) => item.x + item.advance / 2.0,
+            Some((_, item, ..)) => item.x + item.advance / 2.0,
             None if ends.0 < ends.1 => (ends.0 + ends.1) / 2.0,
             None => 0.0,
         };
@@ -91,7 +91,7 @@ impl Strip {
             self.along = if self.styled.turned { self.along.clamp(left, right) } else { self.along.clamp(-right, -left) };
         }
         let baseline = rect.top() + em * BASELINE;
-        for (_, item, whole) in &line {
+        for (_, item, whole, master) in &line {
             let mut at = pos2(letters.center().x + (item.x - center) as f32 * scale, baseline);
             if self.styled.turned {
                 at = pos2(2.0 * letters.center().x - at.x, 2.0 * letters.center().y - at.y);
@@ -102,17 +102,17 @@ impl Strip {
                 continue;
             }
             if *whole {
-                self.styled.paint(&painter, cx, doc, &row.master, item, at, scale, ink);
+                self.styled.paint(&painter, cx, doc, master, item, at, scale, ink);
             } else {
                 // Its masters don't match: the drawing of the master, marked red.
-                cx.letters.paint(&painter, doc, &item.glyph, &row.master, at, scale, look.bad);
+                cx.letters.paint(&painter, doc, &item.glyph, master, at, scale, look.bad);
             }
         }
 
         if let Some(at) = response.interact_pointer_pos().filter(|_| response.double_clicked() && self.styled.shows != Shows::All) {
             let from = if self.styled.turned { -1.0 } else { 1.0 };
             let x = center + f64::from((at.x - self.along - letters.center().x) * from / scale);
-            let hit = line.iter().find(|(_, item, _)| (item.x..item.x + item.advance).contains(&x)).map(|(place, ..)| *place);
+            let hit = line.iter().find(|(_, item, ..)| (item.x..item.x + item.advance).contains(&x)).map(|(place, ..)| *place);
             if let Some(place) = hit {
                 let typing = cx.tool() == Tool::Text;
                 cx.change_tab(move |tab| {
@@ -147,7 +147,7 @@ fn at_work(tab: &Tab, tool: Tool) -> Option<Place> {
 }
 
 /// The letters of a line as the page shows them, in font units, without its breaks.
-fn in_one_line(page: &Page<'_>, line: usize) -> Vec<Placed> {
+fn in_one_line<'a>(page: &Page<'a>, line: usize) -> Vec<Placed<'a>> {
     let mut out = Vec::new();
     let mut end = 0.0;
     for row in page.plan.rows.iter().filter(|row| row.line == line && row.scale > 0.0) {
@@ -158,7 +158,12 @@ fn in_one_line(page: &Page<'_>, line: usize) -> Vec<Placed> {
         end = if row.right_to_left { start } else { end + width };
         for letter in row.letters.iter().filter(|letter| letter.part_of.is_none()) {
             let mut put = |glyph: &str, x: f64, advance: f64| {
-                out.push((letter.at, Item::of_master(glyph.to_owned(), start + (x - left) / row.scale, advance / row.scale), true));
+                out.push((
+                    letter.at,
+                    Item::of_master(glyph.to_owned(), start + (x - left) / row.scale, advance / row.scale),
+                    true,
+                    letter.master.as_str(),
+                ));
             };
             put(&letter.glyph, letter.x, letter.advance);
             for (glyph, x) in &letter.more {
@@ -171,19 +176,19 @@ fn in_one_line(page: &Page<'_>, line: usize) -> Vec<Placed> {
 
 /// The letters between the masters with their places in the tab. One whose masters don't match stands in the line as in the
 /// master.
-fn matched(line: Vec<Placed>, items: Vec<Item>, fails: impl Fn(&str) -> bool) -> Vec<Placed> {
+fn matched(line: Vec<Placed<'_>>, items: Vec<Item>, fails: impl Fn(&str) -> bool) -> Vec<Placed<'_>> {
     let mut items = items.into_iter().peekable();
     let (mut out, mut end, mut by) = (Vec::with_capacity(line.len()), 0.0, 0.0);
-    for (place, mut own, _) in line {
+    for (place, mut own, _, master) in line {
         if let Some(mut item) = items.next_if(|item| item.glyph == own.glyph) {
             item.x += by;
             end = item.x + item.advance;
-            out.push((place, item, true));
+            out.push((place, item, true, master));
         } else if fails(&own.glyph) {
             own.x = end;
             by += own.advance;
             end += own.advance;
-            out.push((place, own, false));
+            out.push((place, own, false, master));
         }
     }
     out

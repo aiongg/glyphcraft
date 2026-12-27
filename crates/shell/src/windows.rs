@@ -376,6 +376,11 @@ impl App {
         }
         apart::hand_over(ui, &mut self.window.clips);
         window::show(ui, self);
+        let ctx = ui.ctx();
+        // Only a list keeps the arrow keys for itself; a field does too, but takes its own words from the clipboard.
+        let list = ctx.memory(|memory| memory.focused().is_some() && memory.focus_lock_filter().is_some_and(|filter| filter.vertical_arrows));
+        self.window.list_has_keys = list && !ctx.text_edit_focused();
+        apart::note_field(ui, &mut self.window.fields);
         pressed
     }
 
