@@ -920,46 +920,88 @@ impl<'a> Catalog<'a> {
 
     fn script_expected(&self, script: &str) -> Option<Vec<Expected>> {
         let named = self.named();
-        named.scripts.get(script).map(|ids| ids.iter().map(|&id| named.expected(id, self.env.data)).collect())
+        let chosen = self.chosen_by_script().into_iter().find(|(own, _)| *own == script);
+        let (ids, sets) = match chosen {
+            Some((_, chosen)) => self.wanted(script, &chosen),
+            None => (named.scripts.get(script)?.clone(), Vec::new()),
+        };
+        let mut out: Vec<Expected> = ids.iter().map(|&id| named.expected(id, self.env.data)).collect();
+        out.extend(sets);
+        Some(out)
     }
 
-    /// Every character the languages of the listed scripts need, each once, as the index's
-    /// characters, with the category, subcategory and case the glyph data gives its glyph.
-    fn expected_pool(&self) -> Vec<(usize, &DataClass)> {
+    /// What the chosen languages and character sets of `script` need: the languages' characters, as the index's, and the
+    /// glyphs the sets add to those.
+    fn wanted(&self, script: &str, chosen: &HashSet<&str>) -> (Vec<usize>, Vec<Expected>) {
+        let named = self.named();
+        let mut seen = HashSet::new();
+        let mut ids = Vec::new();
+        for (set, own) in self.languages.iter().zip(&named.sets) {
+            if set.script == script && chosen.contains(set.id.as_str()) {
+                ids.extend(own.iter().copied().filter(|&id| seen.insert(id)));
+            }
+        }
+        let sets = builtin().map(|data| data.glyph_sets.as_slice()).unwrap_or_default();
+        let mut sets = sets.iter().filter(|set| set.script == script && chosen.contains(set.id.as_str())).peekable();
+        let mut extra = Vec::new();
+        if sets.peek().is_some() {
+            let mut names: HashSet<String> = ids.iter().map(|&id| named.name(id, self.env.data).to_string()).collect();
+            for set in sets {
+                extra.extend(self.set_expected(set).into_iter().filter(|expected| names.insert(expected.name.clone())));
+            }
+        }
+        (ids, extra)
+    }
+
+    /// What the languages of the font need, each once: of the listed scripts, the chosen languages and sets, or all languages
+    /// of a script none is chosen for.
+    fn counted(&self) -> (Vec<usize>, Vec<Expected>) {
         let shown = self.shown_scripts();
+        let chosen: HashMap<&str, HashSet<&str>> = self.chosen_by_script().into_iter().collect();
         let named = self.named();
         let mut seen = vec![false; named.cps.len()];
-        let mut out = Vec::new();
-        for (set, ids) in self.languages.iter().zip(&named.sets) {
-            if !shown.contains(&set.script) {
-                continue;
-            }
-            for &id in ids {
+        let (mut ids, mut extra) = (Vec::new(), Vec::new());
+        for script in &shown {
+            let (own, sets) = match chosen.get(script.as_str()) {
+                Some(chosen) => self.wanted(script, chosen),
+                None => (named.scripts.get(script).cloned().unwrap_or_default(), Vec::new()),
+            };
+            for id in own {
                 if let Some(s) = seen.get_mut(id)
                     && !*s
                 {
                     *s = true;
-                    if let Some(class) = named.class(id, self.env.data) {
-                        out.push((id, class));
-                    }
+                    ids.push(id);
                 }
             }
+            extra.extend(sets);
         }
-        out
+        let mut names: HashSet<String> = HashSet::new();
+        if !extra.is_empty() {
+            names.extend(ids.iter().map(|&id| named.name(id, self.env.data).to_string()));
+            extra.retain(|expected| names.insert(expected.name.clone()));
+        }
+        (ids, extra)
     }
 
-    /// A category entry's expected glyphs: those the languages of the listed scripts need that
-    /// belong to it. `None` without language data.
+    /// The category, subcategory and case the glyph data gives the glyph of a set.
+    fn class_of(&self, expected: &Expected) -> DataClass {
+        let codes: Vec<u32> = expected.code_point.into_iter().collect();
+        let p = data_props(&expected.name, &codes, self.env.data, false);
+        (p.category.value, p.sub_category.value, p.case.value)
+    }
+
+    /// A category entry's expected glyphs: those the languages of the font need that belong to it. `None` without
+    /// language data.
     fn category_expected(&self, cat: &str, child: Option<&str>) -> Option<Vec<Expected>> {
         let named = self.named();
-        let out: Vec<Expected> = self
-            .expected_pool()
-            .into_iter()
-            .filter(|(_, (c, sub, case))| {
-                c.as_deref() == Some(cat) && child.is_none_or(|ch| child_labels(sub.as_deref(), case.as_deref()).any(|l| l == ch))
-            })
-            .map(|(id, _)| named.expected(id, self.env.data))
-            .collect();
+        let belongs = |(c, sub, case): &DataClass| {
+            c.as_deref() == Some(cat) && child.is_none_or(|ch| child_labels(sub.as_deref(), case.as_deref()).any(|l| l == ch))
+        };
+        let (ids, extra) = self.counted();
+        let mut out: Vec<Expected> =
+            ids.into_iter().filter(|&id| named.class(id, self.env.data).is_some_and(belongs)).map(|id| named.expected(id, self.env.data)).collect();
+        out.extend(extra.into_iter().filter(|expected| belongs(&self.class_of(expected))));
         if out.is_empty() { None } else { Some(out) }
     }
 
@@ -1136,14 +1178,18 @@ impl<'a> Catalog<'a> {
                 Some(label) => children.iter().find(|(l, _)| *l == label).map_or(0, |(_, n)| *n),
             }
         };
-        let pool = self.expected_pool();
-        let mut expected: HashMap<&str, Vec<usize>> = HashMap::new();
-        let mut child_expected: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
-        for (id, (cat, sub, case)) in pool {
+        let named = self.named();
+        let (ids, extra) = self.counted();
+        let classes: Vec<DataClass> = extra.iter().map(|e| self.class_of(e)).collect();
+        let pool = ids.iter().filter_map(|&id| Some((named.expected(id, self.env.data), named.class(id, self.env.data)?)));
+        let pool: Vec<(Expected, &DataClass)> = pool.chain(extra.into_iter().zip(&classes)).collect();
+        let mut expected: HashMap<&str, Vec<&Expected>> = HashMap::new();
+        let mut child_expected: HashMap<(&str, &str), Vec<&Expected>> = HashMap::new();
+        for (glyph, (cat, sub, case)) in &pool {
             let Some(cat) = cat.as_deref() else { continue };
-            expected.entry(cat).or_default().push(id);
+            expected.entry(cat).or_default().push(glyph);
             for label in child_labels(sub.as_deref(), case.as_deref()) {
-                child_expected.entry((cat, label)).or_default().push(id);
+                child_expected.entry((cat, label)).or_default().push(glyph);
             }
         }
         let labels: Vec<&str> = CASE_GROUPS
@@ -1168,7 +1214,7 @@ impl<'a> Catalog<'a> {
                 children: Vec::new(),
                 problem: None,
             };
-            self.badge_ids(&mut it, exp.map_or(&[], Vec::as_slice));
+            self.badge(&mut it, exp.into_iter().flatten().copied());
             for label in &labels {
                 let key = (cat, *label);
                 let n = count_of(cat, Some(*label));
@@ -1187,7 +1233,7 @@ impl<'a> Catalog<'a> {
                     children: Vec::new(),
                     problem: None,
                 };
-                self.badge_ids(&mut child, exp.map_or(&[], Vec::as_slice));
+                self.badge(&mut child, exp.into_iter().flatten().copied());
                 it.children.push(child);
             }
             out.push(it);
@@ -1218,7 +1264,10 @@ impl<'a> Catalog<'a> {
                     problem: None,
                 };
                 let named = self.named();
-                self.badge_ids(&mut it, named.scripts.get(&script).map_or(&[], Vec::as_slice));
+                match chosen {
+                    Some(_) => self.badge(&mut it, &self.script_expected(&script).unwrap_or_default()),
+                    None => self.badge_ids(&mut it, named.scripts.get(&script).map_or(&[], Vec::as_slice)),
+                }
                 for (set, ids) in self.languages.iter().zip(&named.sets).filter(|(l, _)| l.script == script) {
                     if chosen.is_some_and(|ids| !ids.contains(set.id.as_str())) {
                         continue;

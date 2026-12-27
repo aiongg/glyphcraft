@@ -25,7 +25,7 @@ const LOCKED: f32 = 0.5;
 /// The pixels a point of a PDF page gets.
 const PDF: f64 = 4.0;
 /// The side of the mark for a file that isn't there.
-const MARK: f32 = 48.0;
+pub(crate) const MARK: f32 = 48.0;
 /// Half the side of a handle.
 const KNOB: f32 = 2.5;
 
@@ -80,7 +80,7 @@ impl Images {
                 continue;
             }
             let geom = self.draw(ui, &open, &own.master, image);
-            if let Some(geom) = geom.filter(|_| selected && side == open.side) {
+            if let Some(geom) = geom.filter(|geom| selected && !geom.locked && side == open.side) {
                 frame(ui, &open, &geom);
             }
         }
@@ -177,11 +177,9 @@ fn frame(ui: &Ui, open: &Open<'_>, geom: &ImageGeom) {
     let Some(corners) = corners(open, geom) else { return };
     let look = &open.page.look;
     ui.painter().add(Shape::closed_line(corners.to_vec(), Stroke::new(1.0, look.hold)));
-    if !geom.locked {
-        for (_, knob) in geom.knobs() {
-            let square = Rect::from_center_size(open.at(knob.x, knob.y), Vec2::splat(2.0 * KNOB));
-            ui.painter().rect(square, 0.0, look.paper, Stroke::new(1.0, look.hold), StrokeKind::Middle);
-        }
+    for (_, knob) in geom.knobs() {
+        let square = Rect::from_center_size(open.at(knob.x, knob.y), Vec2::splat(2.0 * KNOB));
+        ui.painter().rect(square, 0.0, look.paper, Stroke::new(1.0, look.hold), StrokeKind::Middle);
     }
 }
 

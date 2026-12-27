@@ -1,20 +1,25 @@
 //! 19.1.6 Foot of a tab: the preview, the features, the direction and the zoom.
 
 use egui::{Align, Layout, Rect, UiBuilder, vec2};
-use glyphcraft_kit::controls::{icon_button, number, pick};
+use glyphcraft_kit::controls::{icon_toggle, number, pick};
 use glyphcraft_kit::{Direction, Ui, gap};
+use glyphcraft_widgets::styled::Styled;
 
 use crate::features::Shaped;
 use crate::{PREVIEW, Page, camera};
 
-pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shaped) {
+pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shaped, strip: &mut Styled) {
     let (cx, look) = (page.cx, &page.look);
     ui.painter().rect_filled(rect, 0.0, look.frame);
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
     let inner = rect.shrink2(vec2(gap::S, 0.0));
     let mut row = ui.new_child(UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)).id_salt("foot"));
-    if icon_button(&mut row, "eye", "Show Preview", true) {
+    if icon_toggle(&mut row, "eye", "Show Preview", cx.is_on(PREVIEW)) {
         cx.row(PREVIEW);
+    }
+    if let Some(doc) = cx.doc().filter(|_| cx.is_on(PREVIEW)) {
+        strip.choose(&mut row, doc, true, 160.0);
+        strip.looks(&mut row);
     }
     features.show(&mut row, cx);
     let ways = [Direction::Automatic, Direction::LeftToRight, Direction::RightToLeft];
