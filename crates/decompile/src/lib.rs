@@ -534,6 +534,22 @@ struct CubicPen {
     segments: Vec<Segment>,
 }
 
+/// The path of one contour. `closes`: the last segment comes back to the start and closes the path
+/// on it. `None` for a single point.
+fn contour(start: (f64, f64), mut segments: Vec<Segment>, closes: bool) -> Option<Path> {
+    let closing = if closes { segments.pop() } else { None };
+    let first_kind = closing.as_ref().map_or(NodeKind::Line, |(_, _, k)| *k);
+    let mut nodes = vec![Node::new(start.0, start.1, first_kind)];
+    for (offs, end, kind) in segments {
+        nodes.extend(offs.into_iter().map(|(x, y)| Node::new(x, y, NodeKind::OffCurve)));
+        nodes.push(Node::new(end.0, end.1, kind));
+    }
+    if let Some((offs, _, _)) = closing {
+        nodes.extend(offs.into_iter().map(|(x, y)| Node::new(x, y, NodeKind::OffCurve)));
+    }
+    (nodes.len() > 1).then(|| Path::new(true, nodes))
+}
+
 impl CubicPen {
     fn start_at(&mut self, x: f64, y: f64) {
         self.flush();
@@ -551,24 +567,9 @@ impl CubicPen {
 
     fn flush(&mut self) {
         let Some(start) = self.start.take() else { return };
-        let mut segments = std::mem::take(&mut self.segments);
-        // A final segment that comes back to the start closes the path on it.
-        let closing = match segments.last() {
-            Some((_, end, _)) if *end == start => segments.pop(),
-            _ => None,
-        };
-        let first_kind = closing.as_ref().map_or(NodeKind::Line, |(_, _, k)| *k);
-        let mut nodes = vec![Node::new(start.0, start.1, first_kind)];
-        for (offs, end, kind) in segments {
-            nodes.extend(offs.into_iter().map(|(x, y)| Node::new(x, y, NodeKind::OffCurve)));
-            nodes.push(Node::new(end.0, end.1, kind));
-        }
-        if let Some((offs, _, _)) = closing {
-            nodes.extend(offs.into_iter().map(|(x, y)| Node::new(x, y, NodeKind::OffCurve)));
-        }
-        if nodes.len() > 1 {
-            self.paths.push(Path::new(true, nodes));
-        }
+        let segments = std::mem::take(&mut self.segments);
+        let closes = segments.last().is_some_and(|(_, end, _)| *end == start);
+        self.paths.extend(contour(start, segments, closes));
     }
 
     fn finish(mut self) -> Vec<Path> {

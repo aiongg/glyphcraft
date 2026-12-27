@@ -916,6 +916,35 @@ mod hinting {
     }
 
     #[test]
+    fn a_cff2_font_with_points_on_one_place_in_one_master_opens_compatible_and_exports_again() {
+        let var = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
+        let corners = [(0.0, 0.0), (400.0, 0.0), (500.0, 300.0), (400.0, 700.0), (0.0, 700.0)];
+        let outline = |corners: &[(f64, f64)]| {
+            Shape::Path(Path::new(true, corners.iter().map(|&(x, y)| glyphcraft_model::Node::new(x, y, glyphcraft_model::NodeKind::Line)).collect()))
+        };
+        for master in 0..2 {
+            for i in 0..corners.len() {
+                let mut f = two_masters();
+                let mut moved = corners;
+                moved[i] = corners[(i + 1) % corners.len()];
+                {
+                    let mut h = f.glyph_mut("H").unwrap();
+                    h.layers[master].shapes = vec![outline(&moved)];
+                    h.layers[1 - master].shapes = vec![outline(&corners)];
+                }
+                let bytes = compile_variable(&f, None, &Options::default(), &var).unwrap().compiled.bytes;
+                let back = decompile(&bytes, None).unwrap().font;
+                let h = back.glyph("H").unwrap();
+                for layer in &h.layers {
+                    let Shape::Path(p) = &layer.shapes[0] else { panic!("a path") };
+                    assert_eq!(p.nodes.len(), corners.len(), "master {master}, corner {i}: {:?}", p.nodes);
+                }
+                compile_variable(&back, None, &Options::default(), &var).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn each_master_of_an_opened_cff2_font_keeps_its_zones_and_stems() {
         let node = |p, n| Edge::Node(NodeRef::new(p, n));
         let mut f = two_masters();
