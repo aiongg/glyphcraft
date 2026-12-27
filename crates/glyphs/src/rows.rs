@@ -86,11 +86,11 @@ fn in_glyphs(cx: &Cx<'_>) -> RowState {
 }
 
 fn has_targets(cx: &Cx<'_>) -> RowState {
-    enabled(!targets(cx).is_empty())
+    enabled(acting::any(cx))
 }
 
 fn picked_in_glyphs(cx: &Cx<'_>) -> RowState {
-    enabled(cx.tab().is_none() && !targets(cx).is_empty())
+    enabled(cx.tab().is_none() && acting::any(cx))
 }
 
 fn enabled(on: bool) -> RowState {

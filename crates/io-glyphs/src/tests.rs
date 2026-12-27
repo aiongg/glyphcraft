@@ -914,15 +914,46 @@ fn a_version_4_package_keeps_contextual_kerning_in_its_kerning_file() {
     assert!(back.files.is_empty(), "the kerning file is read, not kept");
 }
 
+/// Versions 2 and 3 have no key for it, so it travels in the font's user data and comes back in the same order.
 #[test]
-fn contextual_kerning_is_reported_lost_before_version_4() {
-    let mut font = read(V4_CONTEXT).unwrap();
-    assert!(info_losses(&font).is_empty());
+fn contextual_kerning_is_kept_in_the_user_data_before_version_4() {
+    let font = read(V4_CONTEXT).unwrap();
     for version in [3, 2] {
-        font.source.glyphs_version = Some(version);
-        assert!(info_losses(&font).iter().any(|l| l.starts_with("contextual kerning (2 contexts)")), "{:?}", info_losses(&font));
-        assert!(!write(&font).unwrap().contains("kerningContext"), "version {version} has no place for it");
+        let mut old = font.clone();
+        set_format_version(&mut old, version);
+        assert!(!info_losses(&old).iter().any(|l| l.contains("contextual")), "{:?}", info_losses(&old));
+        let text = write(&old).unwrap();
+        assert!(!text.contains("kerningContext") && text.contains("com.glyphcraft.kerning.contextual"), "{text}");
+        let (mut back, warnings) = read_reporting(&text).unwrap();
+        assert!(!warnings.iter().any(|w| w.contains("contextual")), "{warnings:?}");
+        assert_eq!(back.kerning.context, font.kerning.context);
+        assert!(back.info.user_data.get("com.glyphcraft.kerning.contextual").is_none(), "typed, not user data");
+        assert_eq!(read(&write(&back).unwrap()).unwrap().kerning.context, font.kerning.context);
+        if version == 3 {
+            assert_eq!(read_package(&write_package(&back).unwrap()).unwrap().kerning.context, font.kerning.context, "in a package");
+        }
+
+        // Without contexts nothing is left behind, and version 4 has its own key again.
+        let mut none = back.clone();
+        std::sync::Arc::make_mut(&mut none.kerning).context.clear();
+        assert!(!write(&none).unwrap().contains("kerning.contextual"));
+        set_format_version(&mut back, 4);
+        let four = write(&back).unwrap();
+        assert!(four.contains("kerningContext = {") && !four.contains("kerning.contextual"), "{four}");
     }
+}
+
+/// The value of our key in a form we do not write stays what it is: user data.
+#[test]
+fn user_data_that_is_not_contextual_kerning_stays() {
+    let mut font = read(V4_CONTEXT).unwrap();
+    set_format_version(&mut font, 3);
+    let text = write(&font).unwrap().replace("m01 = -20;", "m01 = odd;");
+    let (back, warnings) = read_reporting(&text).unwrap();
+    assert!(back.kerning.context.is_empty());
+    assert!(back.info.user_data.get("com.glyphcraft.kerning.contextual").is_some());
+    assert!(warnings.iter().any(|w| w.contains("does not hold contextual kerning")), "{warnings:?}");
+    assert!(write(&back).unwrap().contains("m01 = odd;"));
 }
 
 /// [`V3`] with a stylistic set whose names are labels.

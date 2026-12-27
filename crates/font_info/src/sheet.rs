@@ -143,7 +143,7 @@ impl<'a> Row<'a> {
     }
 
     pub fn label(self) -> &'a str {
-        self.text("label")
+        entries::label(self.key()).unwrap_or_else(|| self.text("label"))
     }
 
     pub fn is(self, key: &str) -> bool {
@@ -613,7 +613,11 @@ impl Sheet {
                     match kind {
                         "field" => hand.run(cx, "font.info.addField", with(about, &[("key", json!(key))])),
                         "switch" => return Some(key.to_owned()),
-                        _ => hand.run(cx, "font.customParameters.add", with(about, &[("name", json!(key))])),
+                        _ => {
+                            let mut more = vec![("name", json!(key))];
+                            more.extend(entries::first_value(key).map(|value| ("value", value)));
+                            hand.run(cx, "font.customParameters.add", with(about, &more));
+                        }
                     }
                 } else if self.finder.is_open() {
                     self.adding = Some(Adding::Entry);

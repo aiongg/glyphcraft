@@ -1,6 +1,6 @@
 //! What the search behind the **+** offers: the names a font can have, then the rare entries of the engine's catalog.
 
-use glyphcraft_kit::Value;
+use glyphcraft_kit::{Value, json};
 use glyphcraft_widgets::finder::Choice;
 
 /// The name rows of the page Font, in their order. A row is there as soon as the font has it.
@@ -51,6 +51,22 @@ const WHAT: &[(&str, &str)] = &[
     ("familyNames", "The family name of this style, when it differs from the font’s."),
 ];
 
+const SQUARE_GRID: &str = "CJK Grid";
+
+/// The name an entry has in the window, where that is another than the engine's.
+pub fn label(key: &str) -> Option<&'static str> {
+    (key == SQUARE_GRID).then_some("Square Grid")
+}
+
+/// What an entry begins with, where the engine's empty value shows nothing.
+pub fn first_value(key: &str) -> Option<Value> {
+    match key {
+        SQUARE_GRID => Some(json!(8)),
+        "Square Guide" => Some(json!("80")),
+        _ => None,
+    }
+}
+
 /// The names that aren’t there yet, those of the page first.
 pub fn fields(offered: Option<&Value>) -> Vec<Choice> {
     let list = offered.and_then(|all| all.get("fields")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -76,7 +92,15 @@ pub fn entries(described: Option<&Value>) -> Vec<Choice> {
     let choice = |entry: &Value| {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let also: Vec<&str> = entry.get("aliases").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-        Choice { key: format!("entry:{}", text("name")), name: text("name"), also: also.join(" "), what: text("summary") }
+        let (name, also) = (text("name"), also.join(" "));
+        let key = format!("entry:{name}");
+        match label(&name) {
+            Some(label) => {
+                let what = "A grid behind the drawing of Han, kana, Hangul and Bopomofo characters. The number counts its rows and its columns.";
+                Choice { key, name: label.to_owned(), also: format!("{name} {also}"), what: what.to_owned() }
+            }
+            None => Choice { key, name, also, what: text("summary") },
+        }
     };
     list.iter().filter(|entry| !is_name(entry)).map(choice).collect()
 }

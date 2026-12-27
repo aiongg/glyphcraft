@@ -36,7 +36,7 @@ fn bring_in(cx: &Cx<'_>, command: &'static str, params: Value) {
             Ok(answer) => answer,
             Err(e) => return Some(e.to_string()),
         };
-        let came: std::collections::BTreeSet<String> = ["added", "replaced"].iter().flat_map(|key| names(&answer, key)).collect();
+        let came: glyphcraft_kit::state::Picked = ["added", "replaced"].iter().flat_map(|key| names(&answer, key)).collect();
         if !came.is_empty() {
             stand.picked = came;
         }

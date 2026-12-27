@@ -44,8 +44,18 @@ impl Default for NewVersion {
     }
 }
 
+/// The list of versions; a debug build reads the file `GLYPHCRAFT_RELEASES` names in its place, to try the dialog.
+fn published() -> Result<Vec<u8>, String> {
+    if cfg!(debug_assertions)
+        && let Some(file) = std::env::var_os("GLYPHCRAFT_RELEASES")
+    {
+        return std::fs::read(file).map_err(|e| e.to_string());
+    }
+    glyphcraft_net::fetch(LIST, MAX_ANSWER, "en")
+}
+
 fn look() -> Result<Found, String> {
-    let answer = glyphcraft_net::fetch(LIST, MAX_ANSWER, "en").inspect_err(|e| log::warn!("looking for a new version: {e}"));
+    let answer = published().inspect_err(|e| log::warn!("looking for a new version: {e}"));
     let answer = answer.map_err(|_| "The list of versions could not be read. Try again when the computer is online.".to_owned())?;
     let list: Value = serde_json::from_slice(&answer).map_err(|e| format!("The list of versions could not be read: {e}"))?;
     if list.as_array().is_some_and(Vec::is_empty) {

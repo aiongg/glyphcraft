@@ -10,6 +10,7 @@ use craft::ui::runtime::env::{AgeStyle, Env};
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Context, Ui};
 use glyphcraft_host::services::{Host, Notice, Options};
+use glyphcraft_kit::controls::check;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Value, json, plain};
 
@@ -25,14 +26,23 @@ pub struct Services {
     host: Option<Host>,
     watch: Watch,
     started: Instant,
-    /// Whether unsaved work of an earlier run waits for an answer.
-    recover: bool,
+    /// The copies of unsaved work of an earlier run that wait for an answer.
+    recover: Vec<Unsaved>,
     /// Whether to ask about the report of a crash.
     pub crashed: bool,
     /// The report was copied, which the dialog says.
     pub copied: bool,
     /// What changed in the file of a font, while that is asked about.
     changed: Option<Changed>,
+}
+
+struct Unsaved {
+    key: String,
+    title: String,
+    /// How old the copy was at the start, in seconds.
+    age: u64,
+    /// Whether the buttons are about it.
+    ticked: bool,
 }
 
 struct Changed {
@@ -53,7 +63,9 @@ impl Services {
         let options = Options { settings_dir: Some(folder.map(OsString::from).unwrap_or_default()), recovery: true, ..Options::default() };
         let ctx = ctx.clone();
         let (host, notices) = Host::open(session, &options, Arc::new(move || ctx.request_repaint()));
-        let recover = !session.recovery_pending().is_empty();
+        let recover = session.recovery_pending().iter();
+        let recover =
+            recover.map(|copy| Unsaved { key: copy.key.clone(), title: copy.title.clone(), age: copy.age.as_secs(), ticked: true }).collect();
         let crashed = !session.crash_pending().is_empty();
         let services =
             Services { host: Some(host), watch: Watch::default(), started: Instant::now(), recover, crashed, copied: false, changed: None };
@@ -106,7 +118,11 @@ impl App {
 
     /// Whether a question or a file window waits for an answer.
     pub(crate) fn waits(&self) -> bool {
-        self.asks() || self.services.recover || self.services.crashed || self.services.changed.is_some() || self.session.interaction().is_some()
+        self.asks()
+            || !self.services.recover.is_empty()
+            || self.services.crashed
+            || self.services.changed.is_some()
+            || self.session.interaction().is_some()
     }
 
     /// Whether something else is asked at the moment.
@@ -120,7 +136,12 @@ impl App {
         if gone {
             self.services.changed = None;
         }
-        if self.services.changed.is_some() || self.services.recover || self.services.crashed || self.asks() || self.session.interaction().is_some() {
+        if self.services.changed.is_some()
+            || !self.services.recover.is_empty()
+            || self.services.crashed
+            || self.asks()
+            || self.session.interaction().is_some()
+        {
             return;
         }
         let Some(font) = self.services.watch.changed() else { return };
@@ -188,7 +209,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     if app.asks() {
         return;
     }
-    if app.services.recover {
+    if !app.services.recover.is_empty() {
         if app.windows.order.first() == Some(&app.window.id) {
             recover(ui, app);
         }
@@ -201,30 +222,38 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     }
 }
 
+/// Each copy with its time. The buttons are about the ticked ones; the others are asked about again, until none is left.
 fn recover(ui: &mut Ui, app: &mut App) {
     let env = Env::of(ui);
-    let copies: Vec<(String, String)> = app
-        .session
-        .recovery_pending()
-        .iter()
-        .map(|copy| (copy.key.clone(), format!("{}  ·  {}", copy.title, env.relative_age(copy.age.as_secs(), AgeStyle::Long))))
-        .collect();
-    let buttons = vec![FooterButton::new("Discard", DialogRole::Other), FooterButton::new("Recover", DialogRole::Accept)];
+    let copies = &mut app.services.recover;
+    let ready = copies.iter().any(|copy| copy.ticked);
+    let buttons =
+        vec![FooterButton::new("Discard", DialogRole::Other).enabled(ready), FooterButton::new("Recover", DialogRole::Accept).enabled(ready)];
+    let several = copies.len() > 1;
     let given = dialog(ui, "Recover Work", buttons, |ui| {
         paragraph(ui, "The app ended before these changes were saved:");
-        for (_, copy) in &copies {
-            paragraph(ui, copy);
+        for copy in copies.iter_mut() {
+            let words = format!("{}  ·  {}", copy.title, env.relative_age(copy.age, AgeStyle::Long));
+            if several {
+                let ticked = ui.push_id(&copy.key, |ui| check(ui, &words, copy.ticked)).inner;
+                copy.ticked = ticked.unwrap_or(copy.ticked);
+            } else {
+                paragraph(ui, &words);
+            }
         }
     });
-    let answer = match given {
+    let (answer, answered) = match given {
         Given::Nothing => return,
-        Given::Closed => "later",
-        Given::Button(0) => "discard",
-        Given::Button(_) => "recover",
+        Given::Closed => ("later", std::mem::take(copies)),
+        Given::Button(at) => {
+            let (answered, mut left): (Vec<_>, Vec<_>) = std::mem::take(copies).into_iter().partition(|copy| copy.ticked);
+            left.iter_mut().for_each(|copy| copy.ticked = true);
+            *copies = left;
+            (if at == 0 { "discard" } else { "recover" }, answered)
+        }
     };
-    app.services.recover = false;
-    for (key, _) in copies {
-        app.open_with("app.recoverDocuments", &json!({ "key": key, "answer": answer }));
+    for copy in answered {
+        app.open_with("app.recoverDocuments", &json!({ "key": copy.key, "answer": answer }));
     }
 }
 
