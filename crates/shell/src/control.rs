@@ -204,6 +204,8 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
                 "view": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| format!("{:?}, {} lines, {}", tab.view(), tab.lines().len(), tab.open_letter().unwrap_or("no letter"))),
                 "camera": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)?.camera).map(|camera| [camera.x, camera.y, camera.scale]),
                 "tool": format!("{:?}", app.window.stand.tool),
+                "text": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| tab.lines().iter().map(|line| line.letters.join(" ")).collect::<Vec<_>>()),
+                "caret": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| [tab.caret().line, tab.caret().at]),
                 "open": app.window.open,
                 "asks": app.asked_about(),
                 "question": !app.asking.is_empty(),

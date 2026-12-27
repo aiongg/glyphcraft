@@ -4472,6 +4472,7 @@ dependencies = [
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-render",
+ "glyphcraft-spacing",
  "glyphcraft-tools",
 ]
 
@@ -4491,8 +4492,10 @@ dependencies = [
 name = "glyphcraft-windows"
 version = "0.1.0-alpha.1"
 dependencies = [
+ "base64 0.22.1",
  "craft",
  "egui",
+ "glyphcraft-io-pdf",
  "glyphcraft-kit",
  "glyphcraft-widgets",
  "serde_json",

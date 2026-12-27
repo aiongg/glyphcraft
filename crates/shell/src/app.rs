@@ -184,7 +184,15 @@ impl App {
 
     /// The tabs of the font of the window in hand.
     pub(crate) fn desk(&mut self) -> &mut Desk {
-        self.desks.entry(self.window.font.unwrap_or(0)).or_default()
+        let step = self.font_step();
+        let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
+        desk.stamp(step);
+        desk
+    }
+
+    /// The number of the font's newest step of Undo, 0 for none.
+    pub(crate) fn font_step(&self) -> u64 {
+        self.doc().and_then(|doc| doc.history.undo.last()).map_or(0, |entry| entry.step)
     }
 
     pub(crate) fn desk_now(&self) -> Option<&Desk> {
