@@ -255,6 +255,8 @@ pub struct Stand {
     /// The rectangle or ellipse whose size is asked for (23.1.3), and the width and height typed last.
     pub shape: Option<NewShape>,
     pub shape_size: Option<[f64; 2]>,
+    /// The row of the menu Filter that the filter window (23.1.1) opens for: `filter.round-corners`.
+    pub filter: Option<&'static str>,
     /// What a click with the Note tool adds.
     pub note: NoteKind,
     /// A menu row that the open letter carries out when it is drawn next, as it has the tools and the clipboard: `edit.copy`.
