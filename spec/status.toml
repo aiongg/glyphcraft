@@ -70,9 +70,9 @@
 "2.1.5" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: with ⌥ in all masters not tried" }
 "2.1.6" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: Open Corner works; Sharpen Corner is built, not tried" }
 "2.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: the box scales and turns, Rotate and Scale work; several letters and all masters not tried" }
-"2.2.2" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: a component aligned to a node not tried" }
+"2.2.2" = { engine = "complete", window = "complete", old_window = "complete" }
 "2.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first. Window: tried on one letter; Take Stems from the Drawing works" }
-"2.3.1" = { engine = "complete", window = "partial", old_window = "mostly" }
+"2.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x. Window: Condense / Extend works for several letters in all masters" }
 "2.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "x-height in Font Info stays" }
@@ -80,8 +80,8 @@
 "2.4.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.4.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "2.4.4" = { engine = "complete", window = "none", old_window = "complete" }
-"2.5.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: letters selected with the Text tool not tried" }
-"2.5.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "The menu doesn't name the filter" }
+"2.5.1" = { engine = "complete", window = "complete", old_window = "mostly" }
+"2.5.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Window: after a restart the last filter is forgotten; repaired, not tried" }
 "2.5.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: a variable font not tried" }
 "3.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for a look at Glyphs: in a font from a Glyphs 3 file, what a letter's own middle guide counts from; there it stays put. Window: staying with the right side not tried" }
 "3.1.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Add Global Guide with ⌥ not tried" }
@@ -153,7 +153,7 @@
 "7.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An unknown language code, such as .loclXYZ, is accepted. Window: the languages stand in the menu of Features; one chosen in a line not tried" }
 "7.1.5" = { engine = "complete", window = "none", old_window = "mostly" }
 "7.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "No Alternates in Turn; rules must be written by hand" }
-"7.1.7" = { engine = "complete", window = "none", old_window = "mostly" }
+"7.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.1.8" = { engine = "partial", window = "complete", old_window = "partial", missing = "No command lists the missing forms" }
 "7.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Indian half forms land in Half Widths. Window: after reopening a font the triangle shows only when Update would change the code" }
 "7.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The text preview by command ignores the language. Window: no spacing by features" }
@@ -161,29 +161,29 @@
 "7.2.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning for an empty class; export error names no line. Window: an unfinished last line has no line; export was not tried" }
 "7.2.5" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "7.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: the ready-made lists lack letters, accents, Arabic and Devanagari" }
-"7.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Lists with the same name are renamed; unreadable lines arrive as code without a message; the window does not offer to take the pairs of a kern feature into the kerning. Window: export has no kerning" }
+"7.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Lists with the same name are renamed; unreadable lines arrive as code without a message" }
 "7.2.8" = { engine = "complete", window = "none", old_window = "complete" }
 "7.2.9" = { engine = "none", window = "none", old_window = "none", missing = "Nothing lists which features and rules changed a letter" }
-"7.2.10" = { engine = "complete", window = "none", old_window = "complete" }
+"7.2.10" = { engine = "complete", window = "complete", old_window = "complete" }
 "7.2.11" = { engine = "complete", window = "none", old_window = "complete" }
 "7.2.12" = { engine = "complete", window = "none", old_window = "none" }
 "7.2.13" = { engine = "complete", window = "none", old_window = "complete" }
 "7.2.14" = { engine = "complete", window = "none", old_window = "mostly" }
 "7.2.15" = { engine = "complete", window = "none", old_window = "complete" }
 "8.1" = { engine = "mostly", window = "complete", old_window = "mostly" }
-"8.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Color Palettes, TTFStems, TTFZones and Master Color show only their raw value" }
+"8.2" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "8.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: all styles share one localized name" }
 "8.4" = { engine = "complete", window = "complete", old_window = "complete" }
-"8.5" = { engine = "complete", window = "partial", old_window = "mostly" }
+"8.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "8.6" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "The command doesn't switch on Use Typo Metrics; the window does" }
-"8.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Pasted exports keep their internal numbers, which is wrong in a font with another scale" }
+"8.7" = { engine = "mostly", window = "complete", old_window = "mostly" }
 "8.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.1.1" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Every master gets 0 on a new axis" }
 "9.1.2" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "No message when two masters are put at one place" }
-"9.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Other units per em are not scaled" }
+"9.1.3" = { engine = "mostly", window = "complete", old_window = "mostly" }
 "9.1.4" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Add Instance for Each Master adds instances that exist already" }
 "9.1.5" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: the letters that don't match are named first; how they look in the new font was not checked" }
-"9.1.6" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"9.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.1.7" = { engine = "complete", window = "complete", old_window = "complete" }
 "9.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: ⌘1 and ⌘2 work; Show All Masters and the menu from six masters on not tried" }
 "9.2.2" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: the sliders of the panel Preview work; the strip under the page was not checked" }
@@ -279,7 +279,7 @@
 "15.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "PostScript and TrueType hints are removed separately" }
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
-"16.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Single colors have no names. Window: in the Color panel; a master can't be given palettes of its own, the preview has no switch for them, removing a color in use was not tried" }
+"16.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Single colors have no names. Window: the preview has no switch for the palettes" }
 "16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Components lose their colors in the font. Window: no gradient handles on the page" }
 "16.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An empty normal drawing under a colored letter is not reported. Window: a click on the master in Layers goes back to the normal drawing; export without color was not tried" }
 "16.1.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't name apps without color" }
@@ -361,8 +361,8 @@
 "21.2.18" = { window = "none" }
 "21.2.19" = { window = "complete" }
 "21.2.20" = { window = "complete" }
-"22.1.1" = { window = "mostly", missing = "Color Palettes, TTFStems, TTFZones and Master Color show only their raw value" }
-"22.1.2" = { window = "mostly", missing = "The fields of Vertical Metrics were not tried" }
+"22.1.1" = { window = "mostly", missing = "Larger: TTFStems and TTFZones show only their raw value" }
+"22.1.2" = { window = "complete" }
 "22.1.3" = { window = "complete" }
 "22.1.4" = { window = "complete" }
 "22.1.5" = { window = "complete" }
@@ -410,13 +410,13 @@
 "23.3.8" = { window = "none" }
 "23.3.9" = { window = "none" }
 "23.4.1" = { window = "complete" }
-"23.4.2" = { window = "mostly", missing = "A name can show another number than the place has, and two instances can get the same name" }
-"23.4.3" = { window = "mostly", missing = "Only tried with one other font" }
+"23.4.2" = { window = "complete" }
+"23.4.3" = { window = "complete" }
 "23.4.4" = { window = "complete" }
 "23.4.5" = { window = "complete" }
 "23.4.6" = { window = "mostly", missing = "Keep Both doubles a feature the app writes, too" }
 "23.4.7" = { window = "mostly" }
-"23.4.8" = { window = "none", missing = "Window only: the engine has kerning.pairsInCode and kerning.takeFromCode" }
+"23.4.8" = { window = "complete" }
 "23.5.1" = { window = "mostly", missing = "Names in scripts the app has no letters for are left out" }
 "23.5.2" = { window = "complete" }
 "23.5.3" = { window = "partial", missing = "Only Open and Save As; never tried with the real file windows" }
