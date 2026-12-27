@@ -353,6 +353,8 @@ fn placed(raw: &Value, source: &Source) -> Result<Value> {
         layout: proof_placed::LAYOUT.to_string(),
         pages: pages.count(),
         files: vec![(PathBuf::new(), pdf)],
+        // The caller gives glyphs, not characters.
+        missing: Vec::new(),
     };
     answer_document(&p, made, &extra, &[], &req)
 }

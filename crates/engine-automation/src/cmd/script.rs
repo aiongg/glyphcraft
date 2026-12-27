@@ -587,7 +587,9 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
             }
             work::seal()?;
             let letters = s.font().ok().map(|font| font.glyphs.iter().map(|g| g.name.clone()).collect());
-            s.extensions_mut().recording = Some(Recording { letters, ..Recording::new() });
+            let mut recording = Recording::new();
+            recording.letters = letters;
+            s.extensions_mut().recording = Some(recording);
             Ok(json!({ "recording": true }))
         }
         "cancel" => {
