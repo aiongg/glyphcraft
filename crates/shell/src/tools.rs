@@ -1,13 +1,13 @@
-//! The tools at the left: eleven buttons in six groups, from the list. A letter key chooses a tool while no field has the
+//! The tools at the left: eleven buttons in one column, from the list. A letter key chooses a tool while no field has the
 //! keyboard and no text is typed.
 
-use craft::ui::contract::{BodyCx, Gap, Props as _, ShowContainer as _, Tracked};
+use craft::ui::contract::{BodyCx, Gap, ShowContainer as _, Tracked};
 use craft::ui::layout_components::Stack;
 use craft::ui::primitives::IconSpec;
 use craft::ui::rails::{LastUsed, RailTool, ToolRail, ToolSlot};
 use craft::ui::runtime::commands::{CommandRef, CommandScope, CommandState, Commands as _};
-use egui::{Key, Modifiers, Sense, Ui, vec2};
-use glyphcraft_kit::{Look, gap, icons, list};
+use egui::{Key, Modifiers, Ui};
+use glyphcraft_kit::{icons, list};
 use glyphcraft_state::{Front, Tool};
 
 use crate::app::App;
@@ -16,8 +16,6 @@ use crate::app::App;
 pub const SCOPE: CommandScope = CommandScope::new("Tools");
 /// The number of the row of tools in the list.
 const ENTRY: &str = "19.1.4";
-/// The room of the line between two groups.
-const LINE: f32 = 5.0;
 
 /// A tool as the list names it.
 pub struct ListedTool {
@@ -26,8 +24,8 @@ pub struct ListedTool {
 }
 
 pub struct Tools {
-    /// The groups, a line between them. craft keeps a tool as its place in [`Tool::ALL`].
-    groups: Vec<Tracked<Vec<ToolSlot<usize>>>>,
+    /// The buttons, each with its variants. craft keeps a tool as its place in [`Tool::ALL`].
+    slots: Tracked<Vec<ToolSlot<usize>>>,
     last_used: Tracked<LastUsed<usize>>,
     listed: Vec<ListedTool>,
 }
@@ -35,15 +33,10 @@ pub struct Tools {
 impl Tools {
     pub fn new() -> Tools {
         let rows = list::entry(ENTRY).map(|entry| entry.rows.as_slice()).unwrap_or_default();
-        let mut groups: Vec<Vec<ToolSlot<usize>>> = vec![Vec::new()];
-        let mut count = 0;
+        let mut slots: Vec<ToolSlot<usize>> = Vec::new();
         let mut listed = Vec::new();
         // What stands under a heading comes later and has no button.
         for row in rows.iter().take_while(|row| row.heading.is_none()) {
-            if row.line {
-                groups.push(Vec::new());
-            }
-            let Some(slots) = groups.last_mut() else { continue };
             let Some(label) = row.label.as_deref() else { continue };
             let Some((at, tool)) = Tool::ALL.into_iter().enumerate().find(|(_, tool)| format!("{tool:?}") == label) else { continue };
             listed.push(ListedTool { tool, key: row.key.as_deref() });
@@ -51,13 +44,10 @@ impl Tools {
             button.icon = Some(IconSpec::svg(icons::of_tool(tool)));
             match slots.last_mut().filter(|_| row.level > 0) {
                 Some(slot) => slot.tools.push(button),
-                None => {
-                    slots.push(ToolSlot::new(count, vec![button]));
-                    count += 1;
-                }
+                None => slots.push(ToolSlot::new(u32::try_from(slots.len()).unwrap_or(u32::MAX), vec![button])),
             }
         }
-        Tools { groups: groups.into_iter().map(Tracked::new).collect(), last_used: Tracked::new(LastUsed::default()), listed }
+        Tools { slots: Tracked::new(slots), last_used: Tracked::new(LastUsed::default()), listed }
     }
 
     pub fn listed(&self) -> &[ListedTool] {
@@ -70,30 +60,18 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
         for tool in Tool::ALL {
             cx.publish(command(tool), CommandState::new().enabled(works(app, tool)));
         }
-        rails(ui, app);
+        rail(ui, app);
     });
 }
 
-fn rails(ui: &mut Ui, app: &mut App) {
-    let look = Look::of(ui);
+fn rail(ui: &mut Ui, app: &mut App) {
     let now = Tool::ALL.iter().position(|tool| *tool == app.window.stand.tool).unwrap_or(0);
-    let (mut chosen, mut last_used) = (None, None);
-    ui.spacing_mut().item_spacing.y = 0.0;
-    for (at, slots) in app.window.tools.groups.iter().enumerate() {
-        if at > 0 {
-            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), LINE), Sense::hover());
-            ui.painter().hline(rect.shrink2(vec2(gap::S, 0.0)).x_range(), rect.center().y, look.rule());
-        }
-        let rail = || ToolRail::new("Tools", slots, &now, &app.window.tools.last_used).id_salt(("tools", at));
-        let size = rail().measure_rail(ui, ui.available_width(), |_, _| {});
-        let out = ui.allocate_ui(vec2(ui.available_width(), size.y), |ui| rail().show_rail(ui, |_, _| {})).inner;
-        chosen = out.select.or(chosen);
-        last_used = out.last_used.or(last_used);
-    }
-    if let Some(last_used) = last_used {
+    let tools = &app.window.tools;
+    let out = ToolRail::new("Tools", &tools.slots, &now, &tools.last_used).show_rail(ui, |_, _| {});
+    if let Some(last_used) = out.last_used {
         app.window.tools.last_used = Tracked::new(last_used);
     }
-    if let Some(tool) = chosen.and_then(|at| Tool::ALL.get(at)) {
+    if let Some(tool) = out.select.and_then(|at| Tool::ALL.get(at)) {
         choose(app, *tool);
     }
     keys(ui, app);

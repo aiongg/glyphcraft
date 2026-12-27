@@ -52,7 +52,7 @@ pub fn opened_by(row: &MenuRow) -> Option<&'static Surface> {
     list::surfaces().iter().find(|surface| surface.kind != Kind::Panel && surface.name == name)
 }
 
-/// What a part of the list shows until the app has it: its headings and rows.
+/// What a part of the list shows until the app has it.
 pub fn skeleton(ui: &mut Ui, id: &str) {
     let entries: Vec<&'static Entry> = match list::surface(id) {
         Some(surface) => surface.entries.clone(),
@@ -94,7 +94,7 @@ pub fn skeleton(ui: &mut Ui, id: &str) {
 }
 
 fn scrolled(ui: &mut Ui, entry: &'static Entry) {
-    ScrollArea::vertical().id_salt(&entry.id).auto_shrink(false).show(ui, |ui| skeletons::show(ui, entry));
+    ScrollArea::vertical().id_salt(&entry.id).auto_shrink(false).show(ui, |ui| skeletons::show(ui));
 }
 
 /// Shows every window and dialog that is open.
@@ -178,14 +178,18 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     let footer: Vec<FooterButton> = buttons.iter().map(|(label, strong)| FooterButton::new(*label, role(label, *strong))).collect();
     // Without a state of its own the dialog would remember that it was closed, and not open a second time.
     let mut open = true;
-    let shown = Dialog::new(surface.name).opened(Bind::bound(&mut open)).viewport().resizable(true).default_body_size(DIALOG).buttons(footer).close_on_enter(buttons.iter().any(|(_, strong)| *strong)).show(
-        ui,
-        |ui, body| {
+    let shown = Dialog::new(surface.name)
+        .opened(Bind::bound(&mut open))
+        .viewport()
+        .resizable(true)
+        .default_body_size(DIALOG)
+        .buttons(footer)
+        .close_on_enter(buttons.iter().any(|(_, strong)| *strong))
+        .show(ui, |ui, body| {
             window.viewports.insert(surface.id, ui.ctx().viewport_id());
             undo(body, &cx);
             window.parts.show(ui, surface.id, registry, &cx);
-        },
-    );
+        });
     if let Some((label, _)) = shown.picked.and_then(|at| buttons.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
     }

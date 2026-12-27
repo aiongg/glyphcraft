@@ -18,7 +18,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::font_changes::ChangeKind;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Registry, json, list};
+use glyphcraft_kit::{Ask, Cx, Registry, json, list, theme};
 use glyphcraft_state::{Desk, Stand, Tool};
 
 use crate::asking::Asking;
@@ -93,7 +93,7 @@ pub struct App {
 
 impl App {
     fn open(ctx: &egui::Context, options: Options, registry: Registry, mut windows: Windows) -> App {
-        let mut root = RootEnv::default();
+        let mut root = theme::dress(RootEnv::default());
         if let Some(dark) = options.dark {
             root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
         }

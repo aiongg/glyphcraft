@@ -54,11 +54,7 @@ impl FontInfo {
             0 => scrolled(ui, |ui| self.font.show(ui, cx, &self.hand)),
             1 => self.masters.show(ui, cx, &self.hand),
             2 => self.exports.show(ui, cx, &self.hand),
-            at => {
-                if let Some(entry) = PAGES.get(at).and_then(|id| list::entry(id)) {
-                    scrolled(ui, |ui| skeleton::show(ui, entry));
-                }
-            }
+            _ => scrolled(ui, skeleton::show),
         }
     }
 }
