@@ -123,7 +123,26 @@ impl Source {
     pub fn letters(&self, p: &Params<'_>, built: &Built) -> Result<Letters> {
         let (_, target) = document_target(&self.font, p)?;
         let units_per_em = crate::preview_font::units_per_em(&built.bytes).unwrap_or_else(|| f64::from(self.font.units_per_em));
-        Ok(Letters::new(Arc::clone(&self.font), self.revision, target, Arc::clone(&self.assets), &built.names, units_per_em))
+        let font = self.filtered(&target)?.map_or_else(|| Arc::clone(&self.font), Arc::new);
+        Ok(Letters::new(font, self.revision, target, Arc::clone(&self.assets), &built.names, units_per_em))
+    }
+
+    /// The font whose color layers the export of `target` draws, where its filters or its size change them.
+    fn filtered(&self, target: &Target) -> Result<Option<Font>> {
+        if !self.font.glyphs.iter().any(|g| glyphcraft_color::layers::glyph_color(g) != glyphcraft_color::GlyphColor::None) {
+            return Ok(None);
+        }
+        let job = super::compile::Job { label: String::new(), source: "proof", target: target.clone() };
+        let options = Options { glyph_data: DataRef(Some(Arc::clone(&self.glyph_data))), ..Options::default() };
+        let ctx = crate::export_steps::StepContext { data: &self.glyph_data };
+        // The build of the same letters has reported what there is to say.
+        let mut said = Vec::new();
+        let prepared = glyphcraft_compile::prepare_source(&self.font, &mut said);
+        let fonts = crate::export_steps::job_fonts(&self.font, &prepared, &job, &options, &ctx, &mut said)??;
+        Ok(match fonts.source {
+            std::borrow::Cow::Owned(font) => Some(font),
+            std::borrow::Cow::Borrowed(_) => None,
+        })
     }
 
     /// What a build at `target` is kept by; `None` when nothing tells whether it still stands.
