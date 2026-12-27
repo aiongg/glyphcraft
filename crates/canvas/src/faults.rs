@@ -188,7 +188,7 @@ fn uneven_widths(open: &Open<'_>) -> Option<String> {
     }
     for shape in 0..open.layer.shapes.len() {
         let Some(own) = path(&open.layer, shape).filter(|own| own.nodes.iter().any(width_points::stated)) else { continue };
-        for master in &open.doc.font.masters {
+        for master in open.doc.font.masters.iter() {
             let Some(other) = open.glyph.layers.iter().find(|layer| layer.id == master.id).and_then(|layer| path(layer, shape)) else { continue };
             if let Err(unlike) = width_points::matched(&[own, other])
                 && let [here, there] = unlike.counts.as_slice()

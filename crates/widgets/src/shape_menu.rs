@@ -414,7 +414,14 @@ pub fn whole(font: &Font, names: &[String], label: &str, slug: &str) -> Option<L
 
 fn parts(right: &Right, label: &str, command: &'static str, starts: &'static str, key: &'static str) -> Option<Line> {
     let item = right.item(command).filter(|item| item.get("enabled").and_then(Value::as_bool) == Some(true))?;
-    line(label, Some(Act::Parts(command, right.of_layer(item.get("params").cloned().unwrap_or_default()), starts, key)))
+    let mut params = right.of_layer(item.get("params").cloned().unwrap_or_default());
+    if let Some(params) = params.as_object_mut() {
+        params.insert("matchLayers".to_owned(), true.into());
+        if command == SERIF {
+            params.insert("mirrored".to_owned(), "auto".into());
+        }
+    }
+    line(label, Some(Act::Parts(command, params, starts, key)))
 }
 
 /// Both ends of each open corner among the selected nodes, as shape and node.
