@@ -37,6 +37,7 @@ use super::keep_marks::{Marks, as_drawn, settled_shapes};
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
+use crate::settings::Reserved;
 
 /// The parameters that say where a filter runs; everything else configures it.
 const TARGET_KEYS: [&str; 12] =
@@ -95,7 +96,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Filters",
             [],
             None,
-            "{} every filter → {filters: [{name (export name), command, label, menu, origin: \"built-in\", selection: bool (takes points and segments), params: [{key, label, kind: \"number\" | \"integer\" | \"bool\" | \"choice\", min?, max?, choices?, default (null with sameAs: key when it takes that parameter's value), sameAs?, required, slot: {position: n} | {key: name} | null (not in the export string), doc}], string?: an export string with the defaults (absent when the filter has no string form), doc}]}",
+            "{} every filter → {filters: [{name (export name), command, label, menu, origin: \"built-in\", selection: bool (takes points and segments), params: [{key, label, kind: \"number\" | \"integer\" | \"bool\" | \"choice\", min?, max?, choices?, default (null with sameAs: key when it takes that parameter's value), sameAs?, required, slot: {position: n} | {key: name} | null (not in the export string), doc}], string?: an export string with the defaults (absent when the filter has no string form), doc}], last: {command, label} of the filter that filter.repeatLastFilter would run, or null}",
             always,
             list
         ),
@@ -115,8 +116,8 @@ pub fn specs() -> Vec<CommandSpec> {
 
 // ── Filter commands ─────────────────────────────────────────────────────────────────────────────
 
-fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Value> {
-    let p = Params::new(f.id(), v)?;
+fn run_filter(s: &mut Session, params: &Value, f: &'static dyn Filter) -> Result<Value> {
+    let p = Params::new(f.id(), params)?;
     let mut given: Vec<(&str, Input)> = Vec::new();
     for param in f.params() {
         if let Some(value) = p.get(param.key) {
@@ -179,6 +180,7 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
     {
         o.insert("string".into(), json!(FilterString::write(f, &args, &[], &[])));
     }
+    remember_filter(s, f.id(), params);
     Ok(v)
 }
 
@@ -596,7 +598,7 @@ const MAX_REPORTED: usize = 1_000;
 
 // ── filter.list ─────────────────────────────────────────────────────────────────────────────────
 
-fn list(_: &mut Session, _: &Value) -> Result<Value> {
+fn list(s: &mut Session, _: &Value) -> Result<Value> {
     let mut out: Vec<Value> = filters::registry()
         .iter()
         .map(|f| {
@@ -631,7 +633,7 @@ fn list(_: &mut Session, _: &Value) -> Result<Value> {
             "doc": spec.params,
         }));
     }
-    Ok(json!({"filters": out}))
+    Ok(json!({"filters": out, "last": last_named(s)}))
 }
 
 fn param_json(p: &Param) -> Value {
@@ -685,24 +687,65 @@ fn param_json(p: &Param) -> Value {
 /// layers (`everyMaster: false` or `"listed"`) is given with `matchLayers: false` when the steps with this filter don't
 /// name all the masters: repeated, it is for the layer in hand alone.
 pub fn last_filter(s: &Session) -> Option<(String, Value)> {
-    let is_filter = |id: &str| id == "filter.apply" || filters::registry().iter().any(|f| f.id() == id);
-    s.journal().iter().rev().find_map(|(id, params)| {
-        if is_filter(id) {
-            return Some((id.clone(), params.clone()));
-        }
-        let steps = params.get("steps").filter(|_| id == "command.batch")?.as_array()?;
-        let names_layers = params.get("everyMaster").is_some_and(|every| *every == Value::Bool(false) || every.as_str() == Some("listed"));
-        steps.iter().rev().find_map(|step| {
-            let id = step.get("command")?.as_str().filter(|id| is_filter(id))?;
-            let mut params = step.get("params").cloned().unwrap_or_default();
-            let of_it = steps.iter().filter(|other| other.get("command") == step.get("command"));
-            let chosen = names_layers && !for_all_masters(s, of_it);
-            if let Some(map) = params.as_object_mut().filter(|_| chosen) {
-                map.insert("matchLayers".into(), Value::Bool(false));
+    let kept = || s.settings().reserved::<(String, Value)>(Reserved::LastFilter).ok().flatten().filter(|(id, _)| is_filter(id));
+    s.journal()
+        .iter()
+        .rev()
+        .find_map(|(id, params)| {
+            if is_filter(id) {
+                return Some((id.clone(), params.clone()));
             }
-            Some((id.to_string(), params))
+            let steps = params.get("steps").filter(|_| id == "command.batch")?.as_array()?;
+            let names_layers = params.get("everyMaster").is_some_and(|every| *every == Value::Bool(false) || every.as_str() == Some("listed"));
+            steps.iter().rev().find_map(|step| {
+                let id = step.get("command")?.as_str().filter(|id| is_filter(id))?;
+                let mut params = step.get("params").cloned().unwrap_or_default();
+                let of_it = steps.iter().filter(|other| other.get("command") == step.get("command"));
+                let chosen = names_layers && !for_all_masters(s, of_it);
+                if let Some(map) = params.as_object_mut().filter(|_| chosen) {
+                    map.insert("matchLayers".into(), Value::Bool(false));
+                }
+                Some((id.to_string(), params))
+            })
         })
-    })
+        .or_else(kept)
+}
+
+/// The filters outside the registry; with those in it, what runs again.
+const OTHER_FILTERS: [&str; 7] = [
+    "filter.apply",
+    "filter.adjustStems",
+    "filter.changeWeight",
+    "filter.condenseExtend",
+    "filter.changeXHeight",
+    "filter.nonLinearTransform",
+    "path.simplify",
+];
+
+fn is_filter(id: &str) -> bool {
+    OTHER_FILTERS.contains(&id) || filters::registry().iter().any(|f| f.id() == id)
+}
+
+/// Keeps the filter that has just run and its settings, so that it can be repeated after a restart.
+pub(super) fn remember_filter(s: &mut Session, id: &str, params: &Value) {
+    let mut params = params.as_object().cloned().unwrap_or_default();
+    for key in TARGET_KEYS {
+        params.remove(key);
+    }
+    // Settings too large to keep leave nothing to repeat, not an older filter.
+    if s.settings_mut().set_reserved(Reserved::LastFilter, &(id, params)).is_err() {
+        s.settings_mut().clear_reserved(Reserved::LastFilter);
+    }
+}
+
+/// The last filter and the name the menu gives it.
+fn last_named(s: &Session) -> Value {
+    let Some((id, params)) = last_filter(s) else { return Value::Null };
+    let named = params.get("filter").and_then(Value::as_str).filter(|_| id == "filter.apply");
+    let label = named
+        .and_then(|name| filters::registry().iter().find(|f| f.name() == name || f.id() == name).map(|f| f.label()))
+        .or_else(|| super::registry::find(&id).map(|c| c.label));
+    json!({"command": id, "label": label})
 }
 
 /// Whether `steps` of a batch name every master of the font between them; one that names no layer is for the first.
