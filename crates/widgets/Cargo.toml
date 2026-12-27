@@ -14,5 +14,6 @@ workspace = true
 glyphcraft-craft-ext.workspace = true
 glyphcraft-engine-core.workspace = true
 glyphcraft-kit.workspace = true
+glyphcraft-tools.workspace = true
 egui.workspace = true
 craft = { workspace = true, features = ["ui"] }
