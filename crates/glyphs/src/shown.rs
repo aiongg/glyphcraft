@@ -8,6 +8,7 @@ use glyphcraft_kit::{Cx, Overview, Ui, Value, json};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::asked::COMPARED;
 
+use crate::own_filters::{Filters, Left};
 use crate::review;
 
 #[derive(Default)]
@@ -68,8 +69,9 @@ pub(crate) fn query(overview: &Overview, master: &str) -> Value {
 #[derive(Default)]
 pub(crate) struct Lister {
     asked: Asked,
-    /// The answer the list was read from.
-    from: Option<Rc<Value>>,
+    filters: Filters,
+    /// The answer the list was read from, and what the window's own filters left of it.
+    from: Option<(Rc<Value>, Left)>,
     list: Arc<List>,
     /// Why the search shows nothing, such as a broken expression.
     pub problem: Option<String>,
@@ -79,19 +81,27 @@ impl Lister {
     /// The list as last answered. It is empty until the first answer.
     pub fn list(&mut self, ui: &Ui, cx: &Cx<'_>) -> Arc<List> {
         let Some(master) = cx.master() else { return Arc::default() };
+        let left = match self.filters.read(ui, cx) {
+            Ok(Some(left)) => left,
+            Ok(None) => return self.list.clone(),
+            Err(problem) => {
+                (self.problem, self.from, self.list) = (Some(problem), None, Arc::default());
+                return self.list.clone();
+            }
+        };
         match self.asked.get(ui, cx, "fontView.queryGlyphs", &query(&cx.stand.overview, master)) {
             Some(answer) => {
                 self.problem = None;
                 if answer.compares_on() {
                     self.asked.ask_on(ui);
                 }
-                if self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value)) {
+                if self.from.as_ref().is_none_or(|(from, own)| !Rc::ptr_eq(from, &answer.value) || *own != left) {
                     let listed = answer.get("glyphs").and_then(Value::as_array);
-                    let names: Vec<String> = listed.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+                    let names = left.of(listed.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect());
                     if names != self.list.names {
                         self.list = Arc::new(List::new(names));
                     }
-                    self.from = Some(answer.value);
+                    self.from = Some((answer.value, left));
                 }
             }
             None => {

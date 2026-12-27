@@ -38,16 +38,20 @@ pub struct Signs {
     pub wrong: Option<Cow<'static, str>>,
 }
 
+/// Whether the glyph differs from the one last saved, or is new since then.
+pub fn is_changed(doc: &DocState, glyph: &Glyph) -> bool {
+    doc.saved.glyphs.get(&glyph.name).is_none_or(|saved| !std::ptr::eq(saved.as_ref(), glyph) && saved.as_ref() != glyph)
+}
+
 impl Signs {
     pub fn of(doc: &DocState, glyph: &Glyph, master: &str) -> Signs {
-        let saved = doc.saved.glyphs.get(&glyph.name);
         Signs {
             color: glyph.info.color,
             layer_color: glyph.layer(master).and_then(|layer| layer.info.color),
             mismatch: false,
             not_exported: !glyph.export,
             locked: glyph.info.locked,
-            changed: saved.is_none_or(|saved| !std::ptr::eq(saved.as_ref(), glyph) && saved.as_ref() != glyph),
+            changed: is_changed(doc, glyph),
             note: !glyph.info.note.trim().is_empty(),
             to_review: false,
             code: (!glyph.unicodes.is_empty()).then(String::new),
