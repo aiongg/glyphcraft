@@ -125,6 +125,14 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// The glyphs of the letters that are selected in the text with the Text tool; empty when none are. A command for several
+    /// glyphs acts on them as on those selected in the Glyphs view.
+    pub fn selected_letters(&self) -> std::collections::BTreeSet<String> {
+        let Some((tab, font)) = self.tab().filter(|_| self.tool() == Tool::Text).zip(self.font()) else { return Default::default() };
+        let names = tab.selected_letters().into_iter().flatten().filter_map(|place| tab.letter(place));
+        names.filter(|name| font.glyph(name).is_some()).map(str::to_owned).collect()
+    }
+
     /// The id of the master in hand: that of the line one works in, or that of the Glyphs view; else the font's first.
     pub fn master(&self) -> Option<&'a str> {
         let font = self.font()?;
