@@ -10,7 +10,7 @@ title = "Drawing and filters"
 id = "23.1.1"
 name = "Filter Window"
 what = "One window for all filters. The letters follow while you type."
-how = "Any row in *Filter*, or *Trace…* on a picture."
+how = "Any row in *Filter*, or *Trace Image…* on a picture."
 when = "v1"
 ref = "Glyphs"
 serves = ["2.5.1", "2.5.3"]
@@ -29,7 +29,7 @@ rows = [
   { label = "Extrude", serves = ["2.4.3"], note = "length, angle; *Don’t Subtract*" },
   { label = "Hatch", serves = ["2.4.3"], note = "spacing, angle, thickness, starting point; *Open Lines*" },
   { label = "Roughen", serves = ["2.4.3"], note = "length of the pieces, limits sideways and up and down" },
-  { label = "Trace", serves = ["1.5.2"], note = "how dark counts as ink, smallest speck, how closely" },
+  { label = "Trace Image", serves = ["1.5.2"], note = "how dark counts as ink, smallest speck, how closely" },
   { heading = "Several steps", serves = ["2.5.1"] },
   { label = "**+**", serves = ["2.5.1"], note = "adds a filter or a *Path* command; drag to reorder" },
   { label = "Save Steps…", serves = ["2.5.1"], note = "under a name" },
@@ -207,7 +207,7 @@ rows = [
 id = "23.2.8"
 name = "Component Name"
 what = "The name of the new glyph."
-how = "*Create Component from Selection…*, or *Make Serif from Selection…*"
+how = "*Create Component from Selection…*, or *Make Corner Component from Selection…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["5.2.2", "5.3.1"]
@@ -296,7 +296,11 @@ when = "v1"
 ref = "Glyphs"
 serves = ["10.1.2", "11.4"]
 buttons = "*Cancel*, **Insert** (**Add to Font** for a glyph the font doesn’t have yet)"
+details = [
+  "Pinned, it stays open beside your work, and *Insert* doesn’t close it.",
+]
 rows = [
+  { label = "Pin", serves = ["11.4"], note = "off at the start" },
   { label = "Name field", serves = ["10.1.2", "11.4"], note = "the field of 19.1.9 with its list; several names go in together" },
 ]
 
@@ -327,7 +331,11 @@ when = "v1"
 ref = "Glyphs"
 serves = ["11.3"]
 buttons = "*Cancel*, **Use**"
+details = [
+  "Pinned, it stays open beside your work, and *Use* doesn’t close it.",
+]
 rows = [
+  { label = "Pin", serves = ["11.3"], note = "off at the start" },
   { label = "Lists", serves = ["11.3"], note = "those of the app and your own" },
   { label = "Texts", serves = ["11.3"], note = "↓ for the next one" },
   { label = "Edit Lists…", serves = ["11.3"], note = "opens Settings" },
@@ -366,7 +374,7 @@ rows = [
 id = "23.3.4"
 name = "Suggest Groups"
 what = "A list to look through before it counts."
-how = "Kerning › *Suggest Groups…*"
+how = "*Suggest Groups…* in the window Kerning Groups, or in the menu of the panel Kerning."
 when = "v1"
 ref = "ours"
 serves = ["6.2.3"]
@@ -560,6 +568,20 @@ when = "v1"
 ref = "Glyphs"
 serves = ["7.2.7"]
 buttons = "*Keep as Code*, **Take into Kerning**"
+
+[[group.f]]
+id = "23.4.9"
+name = "Add Name Particles"
+what = "A name for each place on each axis, and the styles they make."
+how = "Font Info › *Exports › + › Add Name Particles…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["9.1.8"]
+buttons = "*Cancel*, **Add**"
+rows = [
+  { label = "Axis", serves = ["9.1.8"], note = "a list for each: number and name; **+** and **−**" },
+  { label = "Styles", serves = ["9.1.8"], note = "the joined names, to tick" },
+]
 
 [[group]]
 number = "23.5"
@@ -875,12 +897,11 @@ details = [
 ]
 rows = [
   { label = "Masters don’t match", serves = ["9.2.3", "1.2.3", "1.2.7", "1.2.8", "2.1.1", "5.2.8", "4.1.4"], note = "*Extra Light has 2 shapes, Regular 1*" },
-  { label = "You are in a version", serves = ["4.1.1"] },
   { label = "The letter is locked", serves = ["1.3.8"], note = "*Unlock*" },
   { label = "An accent held by its anchor", serves = ["5.1.4"], note = "*Free It*" },
   { label = "Missing anchor", serves = ["5.1.6"], note = "names the letter and the anchor" },
   { label = "Form for this place is missing", serves = ["5.5.1"], note = "the component had to shrink a lot" },
-  { label = "Serif that can’t fit", serves = ["5.3.1"] },
+  { label = "Corner component that can’t fit", serves = ["5.3.1"] },
   { label = "Master that lacks the node", serves = ["5.3.2", "1.4.2"] },
   { label = "Shape pasted far outside", serves = ["1.1.5"], note = "*Move into the Letter*" },
   { label = "No glyph `pixel` yet", serves = ["1.1.7"], when = "later" },
@@ -917,9 +938,9 @@ what = "What happened, and what was left out."
 how = "At the foot of the window, for a few seconds. Never in the way of the next click."
 when = "v1"
 ref = "Glyphs"
-serves = ["2.5.1", "14.2.1"]
+serves = ["2.5.1", "14.2.5"]
 rows = [
-  { label = "Files written", serves = ["14.2.1"], note = "how many, with *Show in Folder*" },
+  { label = "Files written", serves = ["14.2.5", "14.1.8"], note = "pictures or metrics: how many, with *Show in Folder*; fonts have the window Export Report" },
   { label = "Letters left as they were", serves = ["2.5.1", "2.3.1", "9.2.7", "6.1.3"], note = "names them" },
   { label = "Files without a glyph", serves = ["1.5.3"] },
   { label = "Glyphs the other font lacks", serves = ["4.2.2", "6.2.8", "14.1.8"] },

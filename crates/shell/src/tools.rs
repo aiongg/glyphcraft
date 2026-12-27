@@ -6,7 +6,7 @@ use craft::ui::layout_components::Stack;
 use craft::ui::primitives::IconSpec;
 use craft::ui::rails::{LastUsed, RailTool, ToolRail, ToolSlot};
 use craft::ui::runtime::commands::{CommandRef, CommandScope, CommandState, CommandStates};
-use egui::{Key, Modifiers, Ui};
+use egui::{Event, ImeEvent, Key, Modifiers, Ui};
 use glyphcraft_kit::{icons, list};
 use glyphcraft_state::{Front, Tool};
 
@@ -28,6 +28,53 @@ pub struct Tools {
     slots: Tracked<Vec<ToolSlot<usize>>>,
     last_used: Tracked<LastUsed<usize>>,
     listed: Vec<ListedTool>,
+    chooser: Chooser,
+}
+
+/// The key that chose the Text tool, until it comes up. The system says what a press types beside the press itself, and says it
+/// again while the key is held: none of that is meant for the page.
+#[derive(Default)]
+struct Chooser {
+    key: Option<Key>,
+    /// The last key pressed was this one: the text that comes now is its text.
+    last: bool,
+}
+
+impl Chooser {
+    /// The press `events[at]` of `key` chose the tool. What was typed before it was meant for another tool.
+    fn chose(&mut self, key: Key, at: usize, events: &mut Vec<Event>) {
+        let mut later = events.split_off(at.saturating_add(1).min(events.len()));
+        events.retain(|event| !types(event));
+        *self = Chooser { key: Some(key), last: true };
+        self.take_out(&mut later);
+        events.append(&mut later);
+    }
+
+    /// Takes out of `events` what this key types.
+    fn take_out(&mut self, events: &mut Vec<Event>) {
+        if self.key.is_none() {
+            return;
+        }
+        events.retain(|event| {
+            match event {
+                Event::Key { key, pressed: true, repeat, .. } => {
+                    self.last = Some(*key) == self.key;
+                    // Pressed again: now it is a letter.
+                    if self.last && !repeat {
+                        self.key = None;
+                    }
+                }
+                Event::Key { key, pressed: false, .. } if Some(*key) == self.key => self.key = None,
+                Event::WindowFocused(false) => self.key = None,
+                _ => {}
+            }
+            !(self.key.is_some() && self.last && types(event))
+        });
+    }
+}
+
+fn types(event: &Event) -> bool {
+    matches!(event, Event::Text(_) | Event::Ime(ImeEvent::Commit(_)))
 }
 
 impl Tools {
@@ -47,7 +94,7 @@ impl Tools {
                 None => slots.push(ToolSlot::new(u32::try_from(slots.len()).unwrap_or(u32::MAX), vec![button])),
             }
         }
-        Tools { slots: Tracked::new(slots), last_used: Tracked::new(LastUsed::default()), listed }
+        Tools { slots: Tracked::new(slots), last_used: Tracked::new(LastUsed::default()), listed, chooser: Chooser::default() }
     }
 
     pub fn listed(&self) -> &[ListedTool] {
@@ -99,7 +146,7 @@ pub fn command(tool: Tool) -> CommandRef {
     CommandRef::new(format!("tool.{}", format!("{tool:?}").to_lowercase()))
 }
 
-/// Changes the tool. From the Text tool the letter at the cursor opens; to it the cursor stands before the open letter.
+/// Changes the tool. From the Text tool the letter at the cursor opens; to it the cursor stands behind the open letter.
 pub fn choose(app: &mut App, tool: Tool) {
     let before = std::mem::replace(&mut app.window.stand.tool, tool);
     let Front::Tab(id) = app.window.stand.front else { return };
@@ -113,18 +160,18 @@ pub fn choose(app: &mut App, tool: Tool) {
 
 /// The letter keys of the tools: a second press goes to the variant behind the button.
 fn keys(ui: &Ui, app: &mut App) {
-    if !glyphcraft_kit::controls::fresh(ui)
-        || app.window.stand.front == Front::Glyphs
-        || app.window.stand.tool == Tool::Text
-        || ui.ctx().egui_wants_keyboard_input()
-    {
+    if !glyphcraft_kit::controls::fresh(ui) {
+        return;
+    }
+    ui.input_mut(|input| app.window.tools.chooser.take_out(&mut input.events));
+    if app.window.stand.front == Front::Glyphs || app.window.stand.tool == Tool::Text || ui.ctx().egui_wants_keyboard_input() {
         return;
     }
     let now = app.window.stand.tool;
     let mut chosen = None;
     ui.input(|input| {
-        for event in &input.events {
-            let egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } = event else { continue };
+        for (at, event) in input.events.iter().enumerate() {
+            let Event::Key { key, pressed: true, repeat: false, modifiers, .. } = event else { continue };
             if !(modifiers.is_none() || *modifiers == Modifiers::SHIFT) {
                 continue;
             }
@@ -135,10 +182,49 @@ fn keys(ui: &Ui, app: &mut App) {
                 with_shift == shift && Key::from_name(letter) == Some(*key)
             };
             let all: Vec<Tool> = app.window.tools.listed().iter().filter(on_key).map(|listed| listed.tool).collect();
-            chosen = all.iter().find(|tool| **tool != now).or_else(|| all.first()).copied().or(chosen);
+            let tool = all.iter().find(|tool| **tool != now).or_else(|| all.first()).copied().filter(|tool| works(app, *tool));
+            chosen = tool.map(|tool| (tool, *key, at)).or(chosen);
+            // The keys after it are letters, also in the same frame.
+            if tool == Some(Tool::Text) {
+                break;
+            }
         }
     });
-    if let Some(tool) = chosen.filter(|tool| works(app, *tool)) {
+    if let Some((tool, key, at)) = chosen {
+        if tool == Tool::Text {
+            ui.input_mut(|input| app.window.tools.chooser.chose(key, at, &mut input.events));
+        }
         choose(app, tool);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(key: Key, repeat: bool) -> [Event; 2] {
+        let text = Event::Text(key.name().to_lowercase());
+        [Event::Key { key, physical_key: None, pressed: true, repeat, modifiers: Modifiers::NONE }, text]
+    }
+
+    fn typed(events: &[Event]) -> String {
+        events.iter().filter_map(|event| if let Event::Text(text) = event { Some(text.as_str()) } else { None }).collect()
+    }
+
+    /// The key that chooses the Text tool types nothing, however long it is held; the letters after it stay.
+    #[test]
+    fn the_key_of_the_text_tool_types_nothing() {
+        let up = Event::Key { key: Key::T, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE };
+        let mut chooser = Chooser::default();
+        let mut first = [press(Key::V, false), press(Key::T, false), press(Key::H, false)].concat();
+        chooser.chose(Key::T, 2, &mut first);
+        assert_eq!(typed(&first), "h");
+        let mut held = [press(Key::T, true), press(Key::T, true)].concat();
+        chooser.take_out(&mut held);
+        assert_eq!(typed(&held), "");
+        let mut after = vec![up];
+        after.extend([press(Key::T, false), press(Key::T, true)].concat());
+        chooser.take_out(&mut after);
+        assert_eq!(typed(&after), "tt");
     }
 }

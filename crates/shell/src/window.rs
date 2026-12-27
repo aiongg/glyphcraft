@@ -52,6 +52,8 @@ pub struct Window {
     pub folded: Vec<PanelId>,
     /// The panel of the icon column that is open.
     pub flyout: Option<PanelId>,
+    /// A panel that was just opened, whose own window comes to the front.
+    pub raised: Option<PanelId>,
     /// The specs of the panels, which the dock reads again when they change.
     pub specs: Tracked<dock::Specs>,
     /// The workspace it shows (`workspaces`).
@@ -184,7 +186,8 @@ impl Window {
             workspace: Arc::new(dock::essentials()),
             folded: Vec::new(),
             flyout: None,
-            specs: Tracked::new(dock::Specs),
+            raised: None,
+            specs: Tracked::new(dock::Specs::default()),
             workspace_id: dock::ESSENTIALS.to_owned(),
             noted: None,
             bare: false,
@@ -225,6 +228,7 @@ impl Window {
                 }
                 let shown = self.shows(panel);
                 let _ = Arc::make_mut(&mut self.workspace).set_visible(panel, !shown, None, false, dock::permissions);
+                self.raised = Some(panel).filter(|_| !shown);
             }
             Some(Kind::Window | Kind::Dialog) => {
                 self.open.retain(|open| *open != id);
