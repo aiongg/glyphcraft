@@ -9,5 +9,9 @@ mod glyphs;
 use glyphcraft_kit::PartDef;
 
 /// The dialogs by their numbers. One that is missing here shows the names of its rows.
-pub const PARTS: &[PartDef] =
-    &[PartDef::new("23.2.1", || Box::new(glyphs::add::Add::default())), PartDef::new("23.2.2", || Box::new(glyphs::already::Already))];
+pub const PARTS: &[PartDef] = &[
+    PartDef::new("23.2.1", || Box::new(glyphs::add::Add::default())),
+    PartDef::new("23.2.2", || Box::new(glyphs::already::Already)),
+    PartDef::new("23.2.5", || Box::new(glyphs::rename::Rename::default())),
+    PartDef::new("23.2.6", || Box::new(glyphs::delete::Delete::default())),
+];

@@ -83,7 +83,12 @@ fn found<'a>(choices: &'a [Choice], query: &str) -> Vec<&'a Choice> {
 fn body(ui: &mut Ui, title: &str, choices: &[Choice], query: &mut String, chosen: &mut usize) -> Option<String> {
     ui.set_width(LIST + gap::M + TEXT);
     let before = query.clone();
-    let field = TextField::search(title.to_owned(), Bind::bound(&mut *query)).sizing(Sizing::FillWidth).limit(256).default_stop().show(ui);
+    let field = TextField::search(title.to_owned(), Bind::bound(&mut *query))
+        .placeholder("Search".to_owned())
+        .sizing(Sizing::FillWidth)
+        .limit(256)
+        .default_stop()
+        .show(ui);
     if *query != before {
         *chosen = 0;
     }

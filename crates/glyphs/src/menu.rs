@@ -8,9 +8,10 @@ use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{menu_check, menu_color, menu_line, menu_row, submenu};
 use glyphcraft_kit::{Cx, Ui, Value, json};
+use glyphcraft_widgets::acting::{targets, users};
 use glyphcraft_widgets::glyph_cell::label_color;
 
-use crate::rows::{delete, targets, users};
+use crate::rows::delete;
 use crate::shown::List;
 use crate::{Glyphs, open};
 
@@ -134,7 +135,8 @@ impl Glyphs {
                     }
                 }
                 "show-all-glyphs-that-use-this" => {
-                    let found: Vec<String> = cx.font().map(|font| users(font, glyphs).map(str::to_owned).collect()).unwrap_or_default();
+                    let found: Vec<String> =
+                        cx.font().map(|font| users(font, glyphs).into_iter().map(|user| user.glyph.to_owned()).collect()).unwrap_or_default();
                     if menu_row(ui, row.label, !found.is_empty()) {
                         open(found, cx);
                     }

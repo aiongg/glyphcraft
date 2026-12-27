@@ -11,6 +11,8 @@ use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::sections::Section;
 use craft::ui::style::GlyphRole;
 use craft::ui::text::{NumberField, TextField};
+use egui::text::{CCursor, CCursorRange};
+use egui::text_edit::TextEditState;
 use egui::{Align, Align2, FontId, Layout, Rect, Response, Sense, Ui, vec2};
 
 use crate::icons;
@@ -181,6 +183,10 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
     }
     if !field.has_focus() {
         field.request_focus();
+        // The old name is selected, so that what is typed takes its place.
+        let mut state = TextEditState::load(ui.ctx(), field.id).unwrap_or_default();
+        state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(name.chars().count()))));
+        state.store(ui.ctx(), field.id);
     }
     None
 }

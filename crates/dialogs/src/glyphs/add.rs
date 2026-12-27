@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use egui::{Align2, FontId, ScrollArea, Sense, vec2};
+use egui::{Align2, FontId, Sense, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::Session;
@@ -183,7 +183,7 @@ impl Part for Add {
         }
         ui.label(egui::RichText::new(count).size(size::SMALL).color(look.quiet));
         let drawn = preview.copy.as_ref().and_then(|copy| copy.active()).zip(cx.master());
-        ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, preview.rows.len(), |ui, shown| {
+        form::listing(ui).show_rows(ui, ROW, preview.rows.len(), |ui, shown| {
             for row in preview.rows.get(shown).unwrap_or_default() {
                 let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
                 let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
