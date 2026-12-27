@@ -6,6 +6,7 @@ use craft::ui::contract::{Bind, BodyCx, ShowContainer as _};
 use craft::ui::dialog::Dialog;
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::commands::{CommandScope, Commands as _};
+use craft::ui::runtime::measure;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
@@ -94,7 +95,7 @@ pub fn skeleton(ui: &mut Ui, id: &str) {
 }
 
 fn scrolled(ui: &mut Ui, entry: &'static Entry) {
-    ScrollArea::vertical().id_salt(&entry.id).auto_shrink(false).show(ui, |ui| skeletons::show(ui));
+    ScrollArea::vertical().id_salt(&entry.id).auto_shrink([false, true]).show(ui, |ui| skeletons::show(ui));
 }
 
 /// Shows every window and dialog that is open.
@@ -190,7 +191,7 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     let room = window.parts.of(surface.id, registry).map_or(Room::Size([440.0, 300.0]), |part| part.room());
     let shown = Dialog::new(surface.name).opened(Bind::bound(&mut open)).viewport();
     let shown = match room {
-        Room::Size(size) => shown.resizable(true).default_body_size(size.into()),
+        Room::Size(_) => shown.resizable(true),
         Room::Wide(_) => shown.resizable(false),
     };
     let shown = shown.buttons(footer).close_on_enter(buttons.iter().any(|(_, strong, ready)| *strong && *ready)).show(ui, |ui, body| {
@@ -200,8 +201,14 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         }
         apart::hand_over(ui, &mut window.clips);
         undo(body, &cx);
-        if let Room::Wide(width) = room {
-            ui.set_width(width);
+        // The window opens as large as what this measures, and grows with it; from then on what stands in it fills the window.
+        match room {
+            Room::Size([width, tallest]) if measure::active(ui.ctx()) => {
+                ui.set_width(width);
+                ui.set_max_height(tallest);
+            }
+            Room::Size(_) => {}
+            Room::Wide(width) => ui.set_width(width),
         }
         window.parts.show(ui, surface.id, registry, &cx);
         apart::keep(ui, &mut window.clips);

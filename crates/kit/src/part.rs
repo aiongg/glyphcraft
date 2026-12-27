@@ -30,9 +30,9 @@ pub trait Part {
 /// The room of a dialog, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Room {
-    /// This width and height; it can be made larger.
+    /// This width, and as high as what it shows, up to this height: a list that is longer scrolls. It can be made larger.
     Size([f32; 2]),
-    /// This width, and as high as what it shows: for a question or a few fields.
+    /// This width, and as high as what it shows, however much that is: for a question or a few fields.
     Wide(f32),
 }
 

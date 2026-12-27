@@ -127,6 +127,7 @@ pub struct App {
 impl App {
     fn open(ctx: &egui::Context, options: Options, registry: Registry, mut windows: Windows, kept: Before) -> App {
         let Before { folder, kept, workspaces, view } = kept;
+        theme::scroll_bars(ctx);
         let mut root = theme::dress(RootEnv::default());
         if let Some(dark) = options.dark {
             root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
