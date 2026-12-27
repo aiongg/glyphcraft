@@ -37,6 +37,7 @@ use crate::EngineError;
 use crate::params::Params;
 
 const SYNC_VERTICAL: &str = "font.info.syncVerticalMetrics";
+const TYPO_METRICS: &str = "Use Typo Metrics";
 const SYNC_VERSION: &str = "font.info.syncVersion";
 const SYNC_STYLE_LINKING: &str = "font.instance.syncStyleLinking";
 const SYNC_FAMILY: &str = "font.info.syncFamilyValues";
@@ -151,7 +152,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Sync Vertical Metrics",
             [],
             None,
-            "{masters?: [id|name] (default every master), dryRun?: bool = false} gives each master one consistent set of vertical metrics, keeping its current line height: the typo and hhea ascenders become the hhea ascender plus the hhea line gap the master compiles to today, both descenders its hhea descender, both line gaps 0, and winAscent and winDescent the highest and lowest point of any exported glyph of any master, a part of a unit rounded outward. All eight are written as the master's custom parameters; without `masters` the same parameters are removed from the instances, which would override them. One undo step → {changed: [{scope: \"font\"|\"master\"|\"instance\", target, field, old, new}], dryRun}",
+            "{masters?: [id|name] (default every master), dryRun?: bool = false} gives the masters one set of vertical metrics, with the current line height of the master that has the largest: the typo and hhea ascenders become the highest hhea ascender plus hhea line gap a master compiles to today, both descenders the lowest hhea descender, both line gaps 0, and winAscent and winDescent the highest and lowest point of any exported glyph of any master, a part of a unit rounded outward. All eight are written as the master's custom parameters; without `masters` the same parameters are removed from the instances, which would override them, and Use Typo Metrics is set in the font and removed from its masters and instances. One undo step → {changed: [{scope: \"font\"|\"master\"|\"instance\", target, field, old, new}], dryRun}",
             has_doc,
             sync_vertical_metrics
         ),
@@ -412,27 +413,33 @@ fn sync_vertical_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         top = top.max(high);
         bottom = bottom.max(-low);
     }
-    let plans: Vec<(usize, [f64; 8])> = picked
-        .iter()
-        .filter_map(|&i| {
-            let m = font.masters.get(i)?;
-            let now = Vertical::of(font, m);
-            let [ha, hd, hg] = now.hhea;
-            let (ascent, descent) = (ha + hg, hd);
-            Some((i, [ascent, descent, 0.0, ascent, descent, 0.0, top, bottom]))
-        })
-        .collect();
+    // One set for all of them: the widest line any of them has, so that no style gets a tighter one.
+    let lines = picked.iter().filter_map(|&i| {
+        let [ha, hd, hg] = Vertical::of(font, font.masters.get(i)?).hhea;
+        Some((ha + hg, hd))
+    });
+    let Some((ascent, descent)) = lines.reduce(|(top, low), (ascent, descent)| (top.max(ascent), low.min(descent))) else {
+        return Err(p.bad("no master was chosen"));
+    };
+    let values = [ascent, descent, 0.0, ascent, descent, 0.0, top, bottom];
     apply(s, "Sync Vertical Metrics", dry, |font, log| {
         let masters = Arc::make_mut(&mut font.masters);
-        for (i, values) in &plans {
+        for i in &picked {
             let Some(m) = masters.get_mut(*i) else { continue };
             let name = m.name.clone();
             for (key, value) in VERTICAL_KEYS.iter().zip(values) {
-                set_param(&mut m.params, key, int(*value), ("master", &name), log);
+                set_param(&mut m.params, key, int(value), ("master", &name), log);
             }
         }
         if whole {
+            // Without it some Windows apps take the win values for the line.
+            for m in Arc::make_mut(&mut font.masters).iter_mut().filter(|m| m.params.get(TYPO_METRICS).is_some()) {
+                let name = m.name.clone();
+                remove_param(&mut m.params, TYPO_METRICS, ("master", &name), log);
+            }
+            set_param(&mut Arc::make_mut(&mut font.info).params, TYPO_METRICS, int(1.0), ("font", ""), log);
             remove_from_instances(font, &VERTICAL_KEYS, log);
+            remove_from_instances(font, &[TYPO_METRICS], log);
         }
         Ok(())
     })
