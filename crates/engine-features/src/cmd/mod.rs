@@ -2,6 +2,7 @@
 
 pub mod feature_code_edit;
 pub mod features;
+pub mod features_changed;
 pub mod features_check;
 pub mod features_compile;
 pub mod features_dots;
