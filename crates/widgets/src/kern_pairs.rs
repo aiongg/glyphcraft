@@ -44,6 +44,12 @@ pub fn selected<'a>(ctx: &Context, cx: &Cx<'a>) -> Option<&'a KernPairs> {
     (drawn && !pairs.sides.is_empty() && cx.doc()?.id == pairs.font).then_some(pairs)
 }
 
+/// Opens the window Kerning Groups at a side of the letters, `left` or `right`, with a group in view.
+pub fn open_groups(cx: &Cx<'_>, side: &'static str, group: Option<String>) {
+    cx.desk(move |_, stand| stand.groups_at = Some((side, group)));
+    cx.open("22.2.14");
+}
+
 /// Gives a group another name everywhere, or asks whether to merge the two where another group has it. `first` is the side
 /// of the pair that is read first.
 pub fn rename_group(cx: &Cx<'_>, direction: &str, first: bool, from: &str, to: &str) {

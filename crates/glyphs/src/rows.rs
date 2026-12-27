@@ -127,6 +127,8 @@ fn reviewed(cx: &Cx<'_>) {
 }
 
 pub const ROWS: &[RowDef] = &[
+    RowDef::new("view.zoom-in", |cx| wish(cx, "view.zoom-in")).when(in_glyphs),
+    RowDef::new("view.zoom-out", |cx| wish(cx, "view.zoom-out")).when(in_glyphs),
     RowDef::new("edit.cut", |cx| wish(cx, "edit.cut")).when(picked_in_glyphs),
     RowDef::new("edit.copy", |cx| wish(cx, "edit.copy")).when(picked_in_glyphs),
     RowDef::new("edit.paste", |cx| wish(cx, "edit.paste")).when(in_glyphs),
