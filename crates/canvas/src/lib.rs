@@ -63,7 +63,13 @@ pub fn part() -> Box<dyn Part> {
 pub const ROWS: [RowDef; 20] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
-    RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.go(View::Letter))).when(in_tab),
+    RowDef::new("view.zoom-to-letter", |cx| {
+        cx.change_tab(|tab| {
+            tab.go(View::Letter);
+            tab.camera = None;
+        });
+    })
+    .when(in_tab),
     RowDef::new(TO_SELECTION, |cx| cx.desk(|_, stand| stand.wish = Some(TO_SELECTION)))
         .when(|cx| if cx.tool() != Tool::Text && cx.tab().is_some_and(|tab| !tab.selection.is_empty()) { RowState::ON } else { RowState::OFF }),
     RowDef::new("edit.add-placeholder", |cx| {

@@ -118,7 +118,10 @@ fn pale(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str
     let galley = ui.painter().layout_no_wrap(character.to_string(), FontId::proportional(points), page.look.pale);
     let ascent = galley.rows.first().and_then(|row| row.glyphs.first()).map_or(points * 0.8, |glyph| glyph.pos.y);
     let mut letter = egui::Shape::galley(egui::Pos2::ZERO - vec2(0.0, ascent), galley, page.look.pale);
-    letter.transform(egui::emath::TSTransform::new(at.to_vec2(), em / points));
+    // In the middle of its box, whose width was set without looking at this face.
+    let width = glyph.layer(master).map_or(0.0, |layer| layer.width as f32 * scale);
+    let beside = (width - letter.visual_bounding_rect().width() * em / points) / 2.0;
+    letter.transform(egui::emath::TSTransform::new(at.to_vec2() + vec2(if beside.is_finite() { beside } else { 0.0 }, 0.0), em / points));
     ui.painter().add(letter);
     true
 }
