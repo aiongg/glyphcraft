@@ -3466,6 +3466,7 @@ dependencies = [
  "glyphcraft-kit",
  "glyphcraft-net",
  "glyphcraft-spacing",
+ "glyphcraft-textlayout",
  "glyphcraft-tools",
  "glyphcraft-widgets",
  "log",
