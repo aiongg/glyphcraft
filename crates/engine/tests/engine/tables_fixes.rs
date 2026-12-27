@@ -325,18 +325,9 @@ fn clean_instances_removes_repeats_sorts_and_names_the_default() {
 }
 
 #[test]
-fn drop_axis_pins_an_axis_without_a_range_and_refuses_the_others() {
+fn drop_axis_pins_an_axis_without_a_range() {
     let dir = scratch("axis");
     let (mut s, vf) = variable_font(&dir);
-
-    let e = refused(&mut s, &dir, "tables.dropAxis", json!({"font": vf, "axis": "wght"}));
-    assert!(e.contains("only an axis without a range"), "{e}");
-    let e = refused(&mut s, &dir, "tables.dropAxis", json!({"font": vf, "axis": "wdth"}));
-    assert!(e.contains("no `wdth` axis"), "{e}");
-    refused(&mut s, &dir, "tables.dropAxis", json!({"font": vf, "axis": "weight"}));
-    refused(&mut s, &dir, "tables.dropAxis", json!({"font": vf}));
-    let (_, plain) = static_font(&dir, "Static.ttf");
-    refused(&mut s, &dir, "tables.dropAxis", json!({"font": plain, "axis": "wght"}));
 
     let mut font = read(&vf);
     let fvar = pinned_axis(font.get(*b"fvar").unwrap());

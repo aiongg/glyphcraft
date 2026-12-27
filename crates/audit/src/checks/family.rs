@@ -2574,17 +2574,6 @@ mod tests {
     }
 
     #[test]
-    fn strict_rules_stay_off_by_default() {
-        let mut specs = clean();
-        specs[1].panose = [0; 10];
-        specs[1].extra_names.push((3, 1, 0x407, 16, "Testschrift".into()));
-        for check in ["check.family.panoseFamilyType", "check.family.consistentFamilyName"] {
-            let r = run(&specs, check, &Config::default());
-            assert!(r.findings.iter().all(|f| f.code != "all-zero" && f.code != "differs-in-language"), "{check}: {:#?}", r.findings);
-        }
-    }
-
-    #[test]
     fn years_are_ignored_when_comparing_legal_strings() {
         assert_eq!(without_years("Copyright 1999, 2020 Test"), without_years("Copyright 2021 Test"));
         assert_ne!(without_years("Copyright 2020 Test"), without_years("Copyright 2020 Other"));

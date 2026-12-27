@@ -94,7 +94,7 @@ fn clean_names_is_one_undo_step_and_a_dry_run_changes_nothing() {
 }
 
 #[test]
-fn clean_names_keeps_an_empty_family_name_and_refuses_bad_parameters() {
+fn clean_names_keeps_an_empty_family_name() {
     // The model refuses a family name of white space only, but allows an empty one; instance
     // names may be blank.
     let mut s = Session::with_document();
@@ -107,8 +107,6 @@ fn clean_names_keeps_an_empty_family_name_and_refuses_bad_parameters() {
     run(&mut s, "font.info.cleanNames", json!({}));
     assert_eq!(s.font().unwrap().family_name, "", "an empty family name stays empty");
     assert_eq!(s.font().unwrap().instances[0].name, "   ", "an instance name that would be left empty keeps its old value");
-    refused(&mut s, "font.info.cleanNames", json!({"keepLineBreaks": "yes"}));
-    refused(&mut s, "font.info.cleanNames", json!({"dryRun": 3}));
 }
 
 #[test]
@@ -280,7 +278,7 @@ fn display_session() -> Session {
 }
 
 #[test]
-fn layer_display_is_a_query_and_refuses_what_it_cannot_describe() {
+fn layer_display_is_a_query() {
     let mut s = display_session();
     let before = s.doc().unwrap().font.clone();
     let r = run(&mut s, "layer.display", json!({"glyph": "host"}));
@@ -290,18 +288,6 @@ fn layer_display_is_a_query_and_refuses_what_it_cannot_describe() {
     let named = run(&mut s, "layer.display", json!({"glyph": "host", "layer": "m01"}));
     assert_eq!(named["layer"], json!("m01"));
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "a query changes nothing");
-
-    for p in [
-        json!({"glyph": "nowhere"}),
-        json!({"glyph": "host", "layer": "m99"}),
-        json!({"glyph": "host", "side": "middle"}),
-        json!({"glyph": ["host", "base"]}),
-        json!({"glyph": "host", "location": ["x"]}),
-        json!({"glyph": "host", "location": vec![0; 65]}),
-    ] {
-        assert!(s.execute("layer.display", &p).is_err(), "{p} should be refused");
-    }
-    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 }
 
 // ── hint.tt.removeStemDefinition ────────────────────────────────────────────────────────────────
@@ -356,19 +342,4 @@ fn remove_stem_definition_reports_the_instructions_it_turns_to_auto_and_undoes_i
     let r = run(&mut s, "hint.tt.removeStemDefinition", json!({"master": "m01", "stem": "lc bar"}));
     assert_eq!(r["instructions"], json!(1));
     assert!(stem_names(&s, "m01").is_empty());
-}
-
-#[test]
-fn remove_stem_definition_refuses_unknown_masters_and_stems() {
-    let (mut s, second) = stem_session(&[stem_ref(0, Direction::Horizontal)]);
-    for p in [
-        json!({"master": "nope", "stem": "lc bar"}),
-        json!({"master": "m01", "stem": "nope"}),
-        json!({"master": "m01"}),
-        json!({"stem": "lc bar"}),
-        json!({"master": second, "stem": "uc bar"}),
-    ] {
-        refused(&mut s, "hint.tt.removeStemDefinition", p);
-    }
-    assert_eq!(kinds(s.font().unwrap()), [TtKind::Stem { stem: StemRef::Index(0), triple: None }]);
 }

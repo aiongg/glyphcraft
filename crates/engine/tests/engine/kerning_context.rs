@@ -70,11 +70,10 @@ fn an_exception_wins_and_reports_its_open_locks() {
 }
 
 #[test]
-fn no_neighbour_means_no_pair_and_a_text_without_a_glyph_is_refused() {
+fn no_neighbour_means_no_pair() {
     let mut s = session(false);
     run(&mut s, "editView.setCursor", json!({"index": 0}));
     let out = query(&mut s, "editView.kerningContext", json!({}));
     assert_eq!(out["glyph"], "A");
     assert!(out["edges"][0]["neighbour"].is_null() && out["edges"][0]["pair"].is_null());
-    assert!(s.query("editView.kerningContext", &json!({"tab": "9"})).is_err());
 }

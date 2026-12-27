@@ -86,11 +86,20 @@ opened it: a dialog that pastes by itself asks once its own window is there.
 Two controls with the same name in one place need `ui.push_id(at, …)`, such as the rows of a list: in a debug build craft
 ends the app over two equal ids.
 
+A field in which one names a glyph is always the name field of `crates/widgets/src/name_field.rs`: a character, a name, plain
+words or a Unicode number, with the glyphs that fit under it. A dialog holds a `NameField`, calls `show` and takes `named()`
+when its button is pressed (`crates/dialogs/src/glyphs/find.rs`). Beside a field for one name in a bar or a page stands a
+`NameButton`, which opens the same in a popover. `name_field::put` puts glyphs into the line and adds those the font lacks.
+
 A button that is only an icon always comes from the kit (`controls::icon_button`, `menu::menu_button`), and an icon a part
 paints itself is `size::ICON` high: 16 points, the grid the drawings are made on. Only small arrows are smaller.
 
 The drawing area stays light in a dark app. `Look::of(ui)` knows it; what stands in the page but belongs to the window, such as
 its foot, is drawn inside `theme::as_window`.
+
+A person can choose the colors of the drawing area and the size of nodes in Settings. While the page is drawn, `look.drawn` has
+them, for nodes, outlines, heights, zones, background and other layers. Take them from there and not from the other colors of
+`Look`.
 
 Controls come from `kit::controls`; colors from `Look::of(ui)`, distances from `gap`, sizes from `size`. A row allocates its
 full height at once, because a section is measured before it is shown.
@@ -167,3 +176,9 @@ settings should have is a setting there.
 `cargo run -p glyphcraft -- --control 7985 font.glyphs` opens the control channel; the table at the top of
 `crates/shell/src/control.rs` has its methods, such as `ui.screenshot`, `ui.click` and `app.open {"part": "20.1.6"}`. The
 client signs in with the token from `GLYPHCRAFT_CONTROL_TOKEN`. In a debug build the menu *Parts* opens every part.
+
+`app.times` gives how long each part of the window and each query took since it was asked last, in milliseconds; the first call
+starts the measuring. Put `times::timed("name", || …)` around what you want to see in it.
+
+Inside `ui.data(…)`, `ui.input(…)` and the like the context is locked: a call in there that asks `ui` or `ctx` for anything stops
+the app. Work it out before.

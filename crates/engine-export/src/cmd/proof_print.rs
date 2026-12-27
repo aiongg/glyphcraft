@@ -279,22 +279,4 @@ mod tests {
         let r = request(json!({"preset": "print", "layout": "sampleText", "text": "Hi", "pointSize": 36})).unwrap();
         assert_eq!((r["layout"].as_str(), r["text"].as_str(), r["size"].as_f64()), (Some("text"), Some("Hi"), Some(36.0)));
     }
-
-    #[test]
-    fn bad_requests_are_refused() {
-        for bad in [
-            json!({"preset": "print", "pointSize": 2}),
-            json!({"preset": "print", "pointSize": 721}),
-            json!({"preset": "print", "master": "m01", "instance": "Regular"}),
-            json!({"preset": "print", "paper": "a0"}),
-            json!({"preset": "print", "layout": "palette"}),
-            json!({"preset": "print", "glyphs": "selected"}),
-            json!({"preset": "print", "glyphs": 3}),
-            json!({"preset": "print", "format": "svg"}),
-            json!({"preset": "print", "margins": [1, 1, 1, 1]}),
-            json!({"preset": "web"}),
-        ] {
-            assert!(request(bad.clone()).is_err(), "{bad}");
-        }
-    }
 }

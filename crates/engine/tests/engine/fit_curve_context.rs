@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
+use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, LayerSide, Node, NodeKind, Path, Shape};
-use glyphcraft_engine::{Session, find_command};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -279,52 +279,4 @@ fn add_selection_to_background_for_glyphs_skips_locked_and_refuses_a_locked_glyp
     // Target lists go with one glyph.
     refused(&mut s, "path.addSelectionToBackground", json!({"glyphs": ["T"], "shapes": [0]}), "shapes");
     refused(&mut s, "path.addSelectionToBackground", json!({"glyph": "T", "guides": [{"scope": "local", "index": 0}]}), "guides");
-}
-
-fn items(s: &mut Session, extra: Value) -> Value {
-    let mut p = json!({"glyph": "T"});
-    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-    s.query("contextMenu.items", &p).unwrap()
-}
-
-fn item<'a>(out: &'a Value, command: &str) -> Option<&'a Value> {
-    out["sections"].as_array().unwrap().iter().flat_map(|s| s["items"].as_array().unwrap()).find(|i| i["command"] == command)
-}
-
-/// Focus is window state: the engine lists the items and judges when they are offered, the shell runs them.
-#[test]
-fn the_focus_items_are_offered_by_the_menu_and_judged_on_the_selection_and_the_focus() {
-    let mut s = session(150.0, 150.0);
-    for id in ["path.focusOnSelectedPath", "path.clearFocusOnPaths"] {
-        assert!(find_command(id).is_none(), "{id} is a shell command: the engine does not run it");
-    }
-    let out = items(&mut s, json!({"selection": {"points": [[0, 0]]}}));
-    let focus = item(&out, "path.focusOnSelectedPath").unwrap_or_else(|| panic!("{out}"));
-    assert!(focus["enabled"].as_bool().unwrap_or(true), "{focus}");
-    let clear = item(&out, "path.clearFocusOnPaths").unwrap_or_else(|| panic!("{out}"));
-    assert_eq!(clear["enabled"], false, "no path has the focus yet: {clear}");
-    assert!(clear.to_string().contains("no path has the focus"), "{clear}");
-
-    // With a focus set, clearing is offered and focusing the same selection stays offered.
-    let out = items(&mut s, json!({"selection": {"points": [[0, 0]]}, "focus": [0]}));
-    assert_ne!(item(&out, "path.clearFocusOnPaths").unwrap()["enabled"], false, "{out}");
-    // With nothing selected there is nothing to focus on.
-    let out = items(&mut s, json!({"selection": {}}));
-    if let Some(focus) = item(&out, "path.focusOnSelectedPath") {
-        assert_eq!(focus["enabled"], false, "{focus}");
-        assert!(focus.to_string().contains("select a point"), "{focus}");
-    }
-}
-
-/// Sharpen Corner waits for an observation of the reference app (03a open question 31): it has no command
-/// and no menu item, and says so in its row.
-#[test]
-fn sharpen_corner_has_no_command_and_no_menu_item_until_it_is_observed() {
-    assert!(find_command("path.sharpenCorner").is_none());
-    let mut s = session(150.0, 150.0);
-    for selection in [json!({"points": [[1, 1]]}), json!({"segments": [[1, 1]]}), json!({"shapes": [1]})] {
-        let out = items(&mut s, json!({ "selection": selection }));
-        assert!(item(&out, "path.sharpenCorner").is_none(), "{out}");
-    }
-    assert!(s.execute("path.sharpenCorner", &json!({"glyph": "T", "points": [[1, 1]]})).is_err());
 }

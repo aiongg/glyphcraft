@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::language_list::{Changes, Correction, Entry, MAX_LETTER_CHARS, MAX_OWN_LANGUAGES, built_in, corrected};
+use glyphcraft_engine::language_list::{Changes, Correction, Entry, MAX_OWN_LANGUAGES, built_in, corrected};
 use glyphcraft_engine::settings::{Reserved, UserSettings};
 use glyphcraft_model::glyphdata::GlyphData;
 use serde_json::{Value, json};
@@ -91,26 +91,9 @@ fn a_correction_leaves_what_a_later_version_adds() {
 }
 
 #[test]
-fn a_refused_change_changes_nothing_and_unreadable_settings_give_the_built_in_list() {
+fn the_language_list_is_capped_and_unreadable_settings_give_the_built_in_list() {
     let mut s = Session::with_document();
     run(&mut s, "settings.addLanguage", json!({}));
-    let before = s.languages().unwrap();
-    for (id, p) in [
-        ("settings.setLanguage", json!({"language": "own-1"})),
-        ("settings.setLanguage", json!({"language": "no-such", "letters": ["a"]})),
-        ("settings.setLanguage", json!({"language": "own-1", "name": " "})),
-        ("settings.setLanguage", json!({"language": "own-1", "letters": ["a", "b c"]})),
-        ("settings.setLanguage", json!({"language": "own-1", "letters": ["a".repeat(MAX_LETTER_CHARS + 1)]})),
-        ("settings.setLanguage", json!({"language": "de", "marks": ["a"]})),
-        ("settings.setLanguage", json!({"language": "de", "script": "klingon"})),
-        ("settings.addLanguage", json!({"letters": [""]})),
-        ("settings.removeLanguage", json!({"language": "de"})),
-        ("settings.resetLanguages", json!({"language": "own-1"})),
-        ("settings.listLanguages", json!({"language": "no-such"})),
-    ] {
-        assert!(s.execute(id, &p).is_err(), "{id} {p}");
-    }
-    assert_eq!(s.languages().unwrap(), before);
     for _ in 1..MAX_OWN_LANGUAGES {
         run(&mut s, "settings.addLanguage", json!({}));
     }

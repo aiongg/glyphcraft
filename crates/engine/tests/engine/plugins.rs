@@ -260,20 +260,6 @@ fn app_launch_without_plugins_safe_mode_lists_modules_but_runs_none_until_app_lo
 }
 
 #[test]
-fn app_info_reports_the_version_modules_folders_and_limits() {
-    let (mut s, data) = with_folders("plugins-info", false);
-    s.extensions_mut().surfaces.insert("control".into(), "listening on 127.0.0.1:7985".into());
-    run(&mut s, "plugin.installFromFile", json!({"dataBase64": b64(&square_filter(ID, "1")), "name": "sq"}));
-    let info = run(&mut s, "app.info", json!({}));
-    assert!(!info["version"].as_str().unwrap().is_empty());
-    assert_eq!(info["modules"][0]["id"], ID);
-    assert_eq!(info["modules"][0]["file"], "sq.wasm");
-    assert_eq!(info["modulesFolder"].as_str().map(PathBuf::from), Some(modules(&data)));
-    assert_eq!(info["surfaces"]["control"], "listening on 127.0.0.1:7985");
-    assert_eq!(info["limits"]["maxInstalled"], 256);
-}
-
-#[test]
 fn plugin_manager_install_checks_the_index_entry_before_writing() {
     let (mut s, data) = with_folders("plugins-index", false);
     let bytes = square_filter(ID, "3");

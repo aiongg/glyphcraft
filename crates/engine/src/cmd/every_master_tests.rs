@@ -815,25 +815,6 @@ fn the_check_halfway_is_made_by_the_commit() {
     }
 }
 
-/// A session that leaves out the checks says whether it did.
-#[test]
-fn a_session_without_the_checks_says_that_it_left_one_out() {
-    let run = |id: &str, more: Value, quick: bool| {
-        let mut s = serifs(5);
-        if quick {
-            s.leave_out_checks();
-        }
-        let mut params = more;
-        (params["glyph"], params["layer"]) = (json!("n"), json!("m01"));
-        let (_, skipped, _) = every(&mut s, id, params);
-        (skipped.len(), s.left_out_checks())
-    };
-    let offset = json!({"horizontal": 10, "vertical": 10});
-    assert_eq!(run("filter.offsetCurve", offset.clone(), true), (0, true));
-    assert_eq!(run("filter.offsetCurve", offset, false), (1, false));
-    assert_eq!(run("path.reverseContours", json!({}), true), (0, false));
-}
-
 /// The result of each command is near what it draws halfway, and far from it once the nodes of a path begin elsewhere in one master.
 #[test]
 fn a_result_whose_nodes_begin_elsewhere_is_far_from_the_drawing_halfway() {

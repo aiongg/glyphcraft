@@ -167,6 +167,14 @@ pub struct Drawing {
     pub background: bool,
 }
 
+/// A letter whose glyph was added with it, and the letter that stood there, if it took the place of one.
+#[derive(Clone, Debug)]
+struct Came {
+    place: Place,
+    letter: String,
+    before: Option<String>,
+}
+
 /// A tab with lines.
 #[derive(Clone, Debug)]
 pub struct Tab {
@@ -189,7 +197,7 @@ pub struct Tab {
     /// Written by the page.
     pub shown: Shown,
     /// Letters that came into a line together with their glyph: they go again when Undo takes the glyph away.
-    came: Vec<(Place, String)>,
+    came: Vec<Came>,
     /// What is selected in the open letter.
     pub selection: Selection,
     /// The drawing chosen, and the letter it was chosen in.
@@ -333,26 +341,56 @@ impl Tab {
 
     /// Puts a letter in whose glyph was added with it.
     pub fn insert_added(&mut self, place: Place, letter: String) {
-        /// Only the last steps of Undo are likely to be taken back.
-        const MOST: usize = 32;
         if let Some(line) = self.lines.get_mut(place.line).filter(|line| line.letters.len() < MAX_LETTERS) {
             line.insert(place.letter, letter.clone());
-            self.came.truncate(MOST - 1);
-            self.came.insert(0, (place, letter));
+            self.came(Came { place, letter, before: None });
         }
+    }
+
+    /// Puts a letter in the place of another; `added` when its glyph was added with it.
+    pub fn replace(&mut self, place: Place, letter: String, added: bool) {
+        if added {
+            // Undo of the font takes it back with its glyph.
+            self.put_over(place, letter, added);
+        } else {
+            self.as_one(|tab| tab.put_over(place, letter, added));
+        }
+    }
+
+    fn put_over(&mut self, place: Place, letter: String, added: bool) {
+        let Some(slot) = self.lines.get_mut(place.line).and_then(|line| line.letters.get_mut(place.letter)) else { return };
+        let before = Some(std::mem::replace(slot, letter.clone()));
+        if added {
+            self.came(Came { place, letter, before });
+        }
+        if self.open == Some(place) {
+            self.selection = Selection::new();
+        }
+    }
+
+    fn came(&mut self, came: Came) {
+        /// Only the last steps of Undo are likely to be taken back.
+        const MOST: usize = 32;
+        self.came.truncate(MOST - 1);
+        self.came.insert(0, came);
     }
 
     /// Whether a letter came with a glyph that the font no longer has; `has` says which it has.
     pub fn undone(&self, has: impl Fn(&str) -> bool) -> bool {
-        self.came.iter().any(|(_, letter)| !has(letter))
+        self.came.iter().any(|came| !has(&came.letter))
     }
 
-    /// Takes these letters out again, where they still stand.
+    /// Takes these letters out again, where they still stand, or puts back what stood there before.
     pub fn drop_undone(&mut self, has: impl Fn(&str) -> bool) {
-        for (place, letter) in std::mem::take(&mut self.came) {
-            if has(&letter) {
-                self.came.push((place, letter));
-            } else if self.letter(place) == Some(letter.as_str()) {
+        for came in std::mem::take(&mut self.came) {
+            let place = came.place;
+            if has(&came.letter) {
+                self.came.push(came);
+            } else if self.letter(place) == Some(came.letter.as_str()) {
+                if let Some(before) = came.before {
+                    self.put_over(place, before, false);
+                    continue;
+                }
                 if let Some(line) = self.lines.get_mut(place.line) {
                     line.remove(place.letter);
                 }

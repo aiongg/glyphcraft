@@ -6,12 +6,14 @@ use std::f32::consts::TAU;
 use std::rc::Rc;
 
 use egui::{Color32, Pos2, ScrollArea, Sense, pos2, vec2};
-use glyphcraft_kit::controls::{Slide, icon_toggle, pick, slider};
+use glyphcraft_kit::controls::{Slide, field_row, icon_toggle, pick, slider};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
 use kurbo::Affine;
+
+use crate::color_letters::{ColorLetters, Way};
 
 /// The most letters shown.
 const MOST_LETTERS: usize = 200;
@@ -22,6 +24,8 @@ const SMALL: f32 = 44.0;
 const LEAST: f32 = 20.0;
 /// How far a blurred letter spreads, as a share of the em.
 const BLUR: f32 = 0.022;
+/// How much of its color each of the copies has that a blurred letter is made of.
+const FAINT: f32 = 0.13;
 
 /// One letter of the line, in font units.
 struct Item {
@@ -39,6 +43,10 @@ pub struct Preview {
     swapped: bool,
     turned: bool,
     blurred: bool,
+    /// The palette of the color letters.
+    palette: usize,
+    palettes: Asked,
+    colors: ColorLetters,
     line: Asked,
     outlines: Asked,
     from: Option<Rc<Value>>,
@@ -93,6 +101,9 @@ impl Part for Preview {
         if !own {
             self.read(ui, cx, &items, &answer["location"]);
         }
+        if own {
+            self.choose_palette(ui, cx, master);
+        }
         let rtl = answer["direction"].as_str() == Some("rtl");
         self.paint(ui, cx, doc, answer.asked["master"].as_str().unwrap_or(master), own, rtl, &items);
     }
@@ -128,6 +139,20 @@ impl Preview {
                 self.blurred = !self.blurred;
             }
         });
+    }
+
+    /// Which palette the color letters take their colors from, in a font with several. Letters between the masters are in one
+    /// color.
+    fn choose_palette(&mut self, ui: &mut Ui, cx: &Cx<'_>, master: &str) {
+        let Some(answer) = self.palettes.get(ui, cx, "colorPalette.list", &json!({"master": master})) else { return };
+        let named = |(at, info): (usize, &Value)| info["name"].as_str().map_or_else(|| format!("Palette {}", at + 1), str::to_owned);
+        let names: Vec<String> = answer["info"].as_array().into_iter().flatten().enumerate().map(named).collect();
+        self.palette = self.palette.min(names.len().saturating_sub(1));
+        if names.len() > 1
+            && let Some(palette) = field_row(ui, "Palette", |ui| pick(ui, "Palette", self.palette, &names, ui.available_width()))
+        {
+            self.palette = palette;
+        }
     }
 
     /// A slider for each axis, from the smallest to the largest value of the masters.
@@ -213,6 +238,15 @@ impl Preview {
         if !painter.clip_rect().expand(upm_points(doc, scale)).contains(at) {
             return;
         }
+        // A blurred letter is made of faint copies around its place, so that its edges run out.
+        let copies: Vec<(Pos2, f32)> = match self.blurred {
+            true => around(at, upm_points(doc, scale) * BLUR).map(|at| (at, FAINT)).collect(),
+            false => vec![(at, 1.0)],
+        };
+        let way = Way { palette: self.palette, text: ink, upside_down: self.turned };
+        if own && self.colors.paint(painter, doc, (glyph, master), scale, &way, &copies) {
+            return;
+        }
         if own && !self.turned && !self.blurred {
             cx.letters.paint(painter, doc, glyph, master, at, scale, ink);
             return;
@@ -226,20 +260,20 @@ impl Preview {
         } else {
             path
         };
-        if !self.blurred {
-            fill(painter, path, at, scale, ink);
-            return;
-        }
-        // Faint copies around the place of the letter, so that its edges run out.
-        let spread = upm_points(doc, scale) * BLUR;
-        let faint = ink.gamma_multiply(0.13);
-        fill(painter, path, at, scale, faint);
-        for step in 0..12 {
-            let angle = TAU * step as f32 / 12.0;
-            let far = if step % 2 == 0 { spread } else { spread / 2.0 };
-            fill(painter, path, at + vec2(angle.cos(), angle.sin()) * far, scale, faint);
+        for (at, share) in copies {
+            fill(painter, path, at, scale, if self.blurred { ink.gamma_multiply(share) } else { ink });
         }
     }
+}
+
+/// `at`, and twelve places around it, near and far in turn.
+fn around(at: Pos2, spread: f32) -> impl Iterator<Item = Pos2> {
+    let ring = (0..12).map(move |step| {
+        let angle = TAU * step as f32 / 12.0;
+        let far = if step % 2 == 0 { spread } else { spread / 2.0 };
+        at + vec2(angle.cos(), angle.sin()) * far
+    });
+    std::iter::once(at).chain(ring)
 }
 
 /// The em in points.

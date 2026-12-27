@@ -17,6 +17,7 @@ pub struct ShellRow {
 }
 
 /// The control bar stands below the page.
+pub const HIDE_PANELS: &str = "window.hide-panels";
 pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
 /// The row that quits.
 pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
@@ -221,7 +222,7 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: DELETE_WORKSPACE, state: |_| when(false), run: |_| {} },
     ShellRow { row: "window.control-bar.above-the-tabs", state: |app| ticked(!app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, false) },
     ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, true) },
-    ShellRow { row: "window.hide-panels", state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
+    ShellRow { row: HIDE_PANELS, state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
 ];
 
 /// Why a row of the shell is gray when it is.
@@ -236,6 +237,17 @@ pub fn needs(id: &str) -> Option<&'static str> {
         "edit.new-line" => "Open a tab first",
         "edit.show-all-masters" => "Needs an open letter and a font with several masters",
         DELETE_WORKSPACE => "You have no workspace of your own",
+        "edit.cut" | "edit.copy" | "edit.deselect-all" => "Select something first",
+        "edit.paste" | "edit.delete" | "edit.paste-after" | "edit.add-placeholder" => "Open a letter first",
+        "view.zoom-to-selection" => "Select something in the open letter first",
+        "view.zoom-in" | "view.zoom-out" | "view.zoom-to-letter" | "view.actual-size" => "Open a tab first",
+        "glyph.delete-glyph" => "Select glyphs in the Glyphs view first",
+        "glyph.duplicate"
+        | "glyph.update-glyph-info"
+        | "glyph.create-composite"
+        | "glyph.decompose"
+        | "glyph.set-anchors"
+        | "glyph.reset-anchors" => "Open a letter or select glyphs first",
         _ => return None,
     })
 }

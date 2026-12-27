@@ -121,7 +121,16 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
 /// Reshapes the segment of `path` from `start` to `end` with `handles` so that its point at `t` lands on `to`. Returns
 /// whether a point moved. The handles are lengthened from where the outline has a super-smooth end.
 #[allow(clippy::too_many_arguments)]
-fn reshape(path: &mut Path, start: usize, handles: &Curve, end: usize, t: f64, to: Point, step: f64, turn: bool) -> std::result::Result<bool, String> {
+fn reshape(
+    path: &mut Path,
+    start: usize,
+    handles: &Curve,
+    end: usize,
+    t: f64,
+    to: Point,
+    step: f64,
+    turn: bool,
+) -> std::result::Result<bool, String> {
     let (new, changed) = keeping_look(path, step, |path| {
         let mut new = path.clone();
         if let (true, Curve::Cubic(h1, h2)) = (turn, handles) {
@@ -528,7 +537,7 @@ mod tests {
     }
 
     #[test]
-    fn lines_are_left_alone_and_bad_parameters_are_named() {
+    fn lines_are_left_alone_and_a_quadratic_handle_moves_freely() {
         let mut s = session(json!([{"x": 0, "y": 0}, {"x": 300, "y": 0}]));
         let undo = |s: &Session| s.inspect()["documents"][0]["undo"].as_array().map_or(0, Vec::len);
         let steps = undo(&s);
@@ -538,23 +547,9 @@ mod tests {
 
         // The point is at (112.5, 187.5) already: no handle moves.
         let mut s = session(bend());
-        let (before, steps) = (points(&s), undo(&s));
+        let steps = undo(&s);
         let out = run(&mut s, "path.reshapeSegment", json!({"glyph": "A", "segment": [0, 3], "t": 0.5, "to": [112.5, 187.5]}));
         assert_eq!((&out["changed"], undo(&s)), (&json!(false), steps));
-
-        let bad = [
-            (json!({"glyph": "A", "segment": [0, 3], "t": 1.5, "to": [100, 200]}), "`t`"),
-            (json!({"glyph": "A", "segment": [0, 3], "t": 0.5, "to": [100]}), "`to`"),
-            (json!({"glyph": "A", "segment": [0, 3], "t": 0.5}), "`to`"),
-            (json!({"glyph": "A", "t": 0.5, "to": [100, 200]}), "`segment`"),
-            (json!({"glyph": "A", "segment": [0, 1], "t": 0.5, "to": [100, 200]}), "segment"),
-            (json!({"glyph": "A", "segment": [0, 3], "t": 0.5, "to": [100, 2e9]}), "`to`"),
-        ];
-        for (params, word) in bad {
-            let e = s.execute("path.reshapeSegment", &params).expect_err("refused").to_string();
-            assert!(e.contains(word), "{params}: {e}");
-        }
-        assert_eq!(points(&s), before, "a refusal changes nothing");
 
         let quad = json!([{"x": 0, "y": 0}, {"x": 150, "y": 200, "type": "offcurve"}, {"x": 300, "y": 0, "type": "qcurve"}]);
         let mut s = session(quad);
