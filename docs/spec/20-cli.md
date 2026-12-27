@@ -2,8 +2,7 @@
 
 Design of the subcommand set, its shared conventions, the mapping from every option of the reference
 command-line tools (AFDKO, fontTools, fontmake, fontc) to ours, what is left out, and how each subcommand
-is tested against a reference tool. Rows: `spec/inventory/20-cli.toml` (`[[cli]]`, `[[command]]`,
-`[[behavior]] cli.global.*`).
+is tested against a reference tool.
 
 Shape of the command line:
 
@@ -99,7 +98,7 @@ several operations on one kind of object (`tables`, `glyphs`, `outlines`, `check
 
 ## Conventions
 
-These hold for every subcommand. Each paragraph names the `[[behavior]]` row that records it.
+These hold for every subcommand. Each heading names the behaviour id.
 
 ### Inputs are recognised by content (`cli.global.inputDetection`)
 
@@ -253,15 +252,15 @@ editor and exporting it again, which rebuilds everything.
 A subcommand is a thin translation from options to the parameter object of one engine command. The table
 at the top lists the command behind each subcommand. Rows marked "(shell)" either only dispatch to their
 actions, or orchestrate other commands and external programs (`oracle`, `bench`, `run`, `mcp`).
-Commands defined in other inventory files and reused here: `autohint.ps.run`, `autohint.ps.reportStems`,
-`autohint.ps.reportZones`, `autohint.ps.listFdDicts`, `autohint.tt.run` (hinting inventories) and
+Commands defined in other chapters and reused here: `autohint.ps.run`, `autohint.ps.reportStems`,
+`autohint.ps.reportZones`, `autohint.ps.listFdDicts`, `autohint.tt.run` (hinting notes) and
 `audit.run`, `audit.fix`, `audit.export`, `audit.list`, `audit.describe`, `audit.profile.list`,
 `audit.checkOutlines`, `audit.checkInterpolation`, `audit.compareFamily`, `audit.report.*`,
-`audit.clearCache` (QA inventory).
+`audit.clearCache` (QA notes).
 
 ## Subcommand reference
 
-Each section gives the usage line, behaviour the options alone do not convey, and the mapping from reference options to ours. The full option list with one-line meanings is the `options` field of the matching `[[cli]]` row in `spec/inventory/20-cli.toml`. Every subcommand also takes the global options described under *Conventions*.
+Each section gives the usage line, behaviour the options alone do not convey, and the mapping from reference options to ours. Every subcommand also takes the global options described under *Conventions*.
 
 `cargo xtask cli-options` counts the mapping tables against what the binary accepts
 (`glyphcraft-cli commands --cli --json`) and writes `docs/cli-options.md`. It reads each **Ours** cell this way:
@@ -2304,8 +2303,7 @@ Adds hints automatically. For CFF, CFF2, Type 1 and cubic UFO input it runs the 
 glyphcraft-cli autohint INPUT... [-o OUT...] [--glyphs LIST] [--all] [--reference FONT] [--allow-changes] [--report-only] [options]
 ```
 
-The hinting algorithm, its inputs and each option's effect are specified with the PostScript hinting
-inventory (`autohint.ps.*` rows); this section only fixes the command-line surface.
+The hinting algorithm, its inputs and each option's effect are specified with PostScript hinting (`autohint.ps.*`); this section only fixes the command-line surface.
 
 **Which glyphs.** All glyphs are candidates, but a glyph that was hinted before and whose outline has not
 changed since is skipped, so that manual hinting survives a second run; `--all` re-hints everything and
@@ -2469,7 +2467,7 @@ both usage errors and unreadable targets; the suite-wide scheme of this document
 for unreadable input. This needs one decision (open question 20).
 
 Engine commands: `audit.run`, `audit.fix`, `audit.export`, `audit.list`, `audit.describe`,
-`audit.profile.list` (all defined in the QA inventory).
+`audit.profile.list` (all defined in the QA notes).
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|
@@ -2712,7 +2710,7 @@ copy N of the `digi` layout. The frequently used settings have the dedicated opt
 | `--error-log FILE` | all | glyphs the font lacks are left out and listed in FILE |
 
 `--open` prints the path of each file written, also under `--quiet`, and starts no viewer. These
-readings are guesses recorded in the `font.proof` row.
+readings are guesses.
 
 **Glyph ranges.** In this subcommand `zero-nine` style name ranges are accepted as well as `zero..nine`
 and are resolved by glyph index, as in the reference.
@@ -3492,11 +3490,11 @@ before implementation.
    restored after overlap removal.
    **Answered (M12 plan, from the Apache-2.0 source of AFDKO 5.0.1):** coincident points, flat curves, collinear lines, overlap removal repeated until the rounded point list stops changing, tiny contours, collinear lines again; coordinates rounded (three decimals with `-d`); points closer than one unit merged; then unchanged contours are put back at their old index and the others sorted.
 7. **`comparefamily` tests** are specified here only by title. Each needs its rule extracted from the
-   source into a `[[check]]` row (single test 29 is an empty placeholder in the reference).
-   **Answered (M12 plan):** AFDKO 5.0.1 has single-face tests 1 to 34 and family tests 1 to 21; every one maps to `[[check]]` rows (`21-qa.md` § 6). Package M12.58 reads each rule from the source.
+   source into a check (single test 29 is an empty placeholder in the reference).
+   **Answered (M12 plan):** AFDKO 5.0.1 has single-face tests 1 to 34 and family tests 1 to 21; every one maps to checks (`21-qa.md` § 6). Package M12.58 reads each rule from the source.
 8. **`pyftsubset` default feature list** includes "features required for script shaping"; the full list
    must be taken from the source (`--layout-features=?` prints it).
-   **Answered (M12 plan):** fontTools 4.66.1 keeps 64 layout features by default (listed in the `subset` row's notes) plus four internal pseudo-tags we do not carry over.
+   **Answered (M12 plan):** fontTools 4.66.1 keeps 64 layout features by default plus four internal pseudo-tags we do not carry over.
 9. **`varLib.interpolatable` thresholds.** What `--tolerance` and `--kinkiness` measure precisely, and
    how master pairs are chosen, is recorded in `docs/spec/21-qa.md` from the implementation; the illustrated
    PDF/HTML report of the reference has no counterpart yet.
@@ -3510,13 +3508,13 @@ before implementation.
    **Answer (`docs/plans/M12.md` § 7, question 5):** Type 1 is read, never written.
 12. **Resource-fork fonts.** Reading `.dfont` (data-fork suitcases) is listed as not carried over along
     with the other Mac containers; reconsider if users still need it.
-   **Answered (M12 plan, our decision):** not carried over; nothing in the corpus or the rows needs it.
+   **Answered (M12 plan, our decision):** not carried over; nothing in the corpus or the plans needs it.
 13. **TrueType autohinter options.** fontmake passes a ttfautohint argument string. Whether
     `--tt-options` accepts that syntax unchanged depends on the TrueType autohinter design.
    **Answered (M12.39):** yes. `--tt-options` hands the string unchanged to the TrueType autohinter, which reads ttfautohint's long command-line options, as fontmake passes them.
 14. **fontmake output layout.** `--output-layout by-format` must reproduce fontmake's folder and file
     naming exactly to be a drop-in; the rules need to be observed for each format.
-   **Not M12:** `--output-layout` belongs to the `compile` row (M2).
+   **Not M12:** `--output-layout` belongs to `compile` (M2).
    **Answered (M2.8):** from fontmake's `font_project.py` (`_output_dir`, `_output_path`): `variable_`, else `instance_` when the run interpolates or builds masters as instances, else `master_`, then the extension and `_interpolatable` for those formats. Not yet compared with a fontmake run on corpus sources.
 15. **Filter and feature-writer names.** The built-in names accepted by `--filter` and
     `--feature-writer` must be defined so that the specs found in existing UFO libs
@@ -3533,11 +3531,11 @@ before implementation.
     `pyftsubset` and translate the old option syntax? Not designed here; the mapping tables would make
     it mechanical.
    **Answered (M12 plan, our decision):** no shims in M12; the mapping tables keep them possible later.
-17. **Schema.** `[[cli]]` ids of action rows contain a space (`tables list`); the README does not say
-    whether that is allowed. The `command` field holds one id although `check`, `autohint` and `stems`
+17. **Ids of actions.** `cli` ids of actions contain a space (`tables list`).
+    The `command` field holds one id although `check`, `autohint` and `stems`
     dispatch a small family of commands (listed in their sections). Subcommands that reuse commands from
-    other inventory files (`autohint.*`, `audit.*`) rely on those ids staying as they are.
-   **Answered:** ids with a space pass `cargo xtask spec`; `command` names the main command and the sections list the others.
+    other chapters (`autohint.*`, `audit.*`) rely on those ids staying as they are.
+   **Answered:** ids with a space are allowed; `command` names the main command and the sections list the others.
 18. **Overlap between editor and whole-font commands.** `outlines.*`, `font.transform` and
     `audit.checkInterpolation` do for files what `path.removeOverlap`, `path.correctPathDirection`,
     `path.addExtremes`, `glyph.decomposeGlyph`, `path.transformations`, `font.info.scaleToUnitsPerEm`
@@ -3548,6 +3546,6 @@ before implementation.
     reference checkouts but would strengthen the `subset`, `optimize` and `features` tests.
    **Answered (M12 plan):** HarfBuzz's subsetter and shaper are used through uharfbuzz (installed with FontBakery) as second oracles for `subset` and the layout checks; the OpenType Sanitizer runs only when installed and asked for (`check.files.sanitiser`).
 20. **Exit status.** `ttx_diff` uses 2 for "different"; ours uses 1 for findings and 2 for usage errors;
-    the oracle harness translates. The QA inventory (`audit.exitStatus`) uses 2 for unreadable targets as
+    the oracle harness translates. The QA notes (`audit.exitStatus`) uses 2 for unreadable targets as
     well as usage errors, where this document uses 3. Settle one scheme before scripts depend on it.
    **Answered (M12 plan, our decision):** 3 for an unreadable input everywhere, `check` included; `audit.exitStatus` says the same. The oracle harness translates `ttx_diff`'s 2.

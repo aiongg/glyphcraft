@@ -1,7 +1,7 @@
 # Spacing & Kerning: behaviour notes
 
 Source: Glyphs 4 Handbook, chapter "Spacing & Kerning" (https://handbook.glyphsapp.com/), read 2026-10-07.
-Rows: `spec/inventory/08-spacing-kerning.toml`. Metrics import/export is in `07-import-export.md`.
+Metrics import/export is in `07-import-export.md`.
 
 Terms: LSB/RSB = left/right sidebearing. "Current glyph" in text mode = the glyph directly after
 the text cursor (`spacing.currentGlyphFollowsCursor`).
@@ -383,9 +383,7 @@ is in `07-import-export.md`, section 4.2).
 
 M5.19 (2026-11-25) read the reference's tutorials, release notes ("What's new in Glyphs",
 updates.glyphsapp.com), scripting documentation (docu.glyphsapp.com) and forum answers, and the
-RoboFont and FontLab metrics pages. What they settle is in the rows' `notes` with the source;
-questions 20 to 27 list where GlyphCraft differs. Every guess left that a reference could settle has a
-step in `observe`.
+RoboFont and FontLab metrics pages. Questions 20 to 27 list where GlyphCraft differs.
 
 1. Sign of the kerning shortcuts: does "increase" add to the value (more space) or make the
    pair tighter?

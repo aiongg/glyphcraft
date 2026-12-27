@@ -1,8 +1,7 @@
 //! GlyphCraft font information (L2): what Font Info edits and what the export-time parameters
 //! mean, as pure functions over a [`glyphcraft_model::Font`]. No I/O. Plan: `docs/plans/M7.md`
 //! § 3 and § 4 (M7.2 to M7.13). Behaviour notes: `docs/spec/06-font-info.md` and
-//! `docs/spec/18-custom-parameters.md`; rows in `spec/inventory/06-font-info.toml` and
-//! `spec/inventory/18-custom-parameters.toml`.
+//! `docs/spec/18-custom-parameters.md`.
 //!
 //! | Module | Package | What it gives |
 //! |---|---|---|

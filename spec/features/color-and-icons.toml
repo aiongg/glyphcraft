@@ -1,0 +1,198 @@
+number = 16
+area = "Color and icons"
+intro = "Letters in several colors, and fonts made of symbols."
+
+[[group]]
+number = "16.1"
+title = "Color"
+
+[[group.f]]
+id = "16.1.1"
+name = "Color palettes"
+what = "The colors of the font. Several sets are possible."
+how = "Font Info › *Font › + › Color Palettes*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Each color has a number, an opacity and, if you like, a name.",
+  "**+** adds a color to all palettes. A new palette starts as a copy of the first.",
+  "Double click a swatch to change its color.",
+  "Changes show in the letters at once, and ⌘Z takes them back. *(ours)*",
+  "A color used by a letter can’t be removed; a message names the letters.",
+  "The first palette is the normal one. A palette can be marked for light or dark backgrounds.",
+  "A switch in the preview strip shows the other palettes.",
+  "One master can have palettes of its own.",
+  "The *Color* panel has the same palettes beside your work.",
+]
+# Left out: OK and Cancel in the palette editor; CMYK conversion; a generated dark palette.
+
+[[group.f]]
+id = "16.1.2"
+name = "Color a letter"
+what = "Each shape gets a color or a gradient."
+how = ["*Layers › + › Color*", "Select a shape › *Color* › choose"]
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs offers four kinds and doesn’t say which one to take."
+details = [
+  "The color drawing starts as a copy of your letter. *(ours)*",
+  "*Color* stands first under **+**; the other kinds of color layers below it. *(ours)*",
+  "It is a copy: later changes to the normal drawing don’t reach it.",
+  "Select one or more shapes and choose a color, a gradient, or the user’s text color.",
+  "Gradients: linear, radial or around a point. Drag their handles on the shape.",
+  "In the gradient bar, double click adds a color and dragging one away removes it. Two stay.",
+  "A shape can have a stroke. In a COLR font it becomes a filled outline.",
+  "A new shape is gray. Shapes drawn later cover earlier ones.",
+  "A component of a color letter keeps its colors.",
+  "Each master has its own color drawing. A variable font needs the same shapes in all of them.",
+  "The line and *Glyphs* show the colors; a checkered ground shows what is transparent.",
+  "Shadows and pattern fills from a Glyphs file are kept, and export tells you they aren’t in the font.",
+]
+open = [
+  ["Do shape colors come from the palette, so that a second palette recolors them?", "yes. A new color is added to the palette."],
+]
+# Left out: Shadow, inner shadow and pattern as things to add: they never reach a font.
+
+[[group.f]]
+id = "16.1.3"
+name = "Plain version"
+what = "For apps without color."
+how = "Your normal drawing; nothing to do"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Apps without color show the normal drawing, in the color of the text.",
+  "To see it or change it, click the master in *Layers*.",
+  "Both drawings share one width.",
+  "Letters without a color drawing look the same in every app.",
+  "An empty normal drawing under a colored letter is reported before export.",
+  "⌘E can also make a font with no color at all.",
+]
+
+[[group.f]]
+id = "16.1.4"
+name = "Color format"
+what = "Chosen for you at export, or by hand."
+how = "⌘E › *Color*"
+when = "v1"
+ref = "ours"
+fix = "Glyphs has a separate setting for each format."
+details = [
+  "Chosen for you: the format that most apps show. Export names the apps that show no color.",
+  "By hand: COLR, SVG, or both.",
+  "COLR holds all palettes, flat colors and gradients. Some older apps show flat colors only.",
+  "SVG holds the colors of one palette, the one you pick.",
+  "In a variable font, COLR colors and gradients change along the axes. SVG can’t, and export warns you.",
+  "Works in OTF, TTF and WOFF2.",
+  "Each export in *Font Info › Exports* can have its own choice.",
+]
+open = [
+  ["With gradients, add SVG too, so that more apps show them? The file gets bigger.", "yes, and say how much bigger."],
+]
+# Left out: one switch per color table, and the two parameters that pick a palette per format.
+
+[[group.f]]
+id = "16.1.5"
+name = "Bitmap colors"
+what = "Pictures such as emoji, in several sizes."
+when = "later"
+ref = "Glyphs"
+details = [
+  "*Layers › + › Bitmap*, then drag in a picture: PNG, JPEG or TIFF.",
+  "One letter can have several sizes in pixels. Apps take the closest.",
+  "Move and scale the picture as any picture in a letter.",
+  "Sizes of one letter with different proportions give a warning.",
+  "The pictures stay separate files. A moved or deleted one is named, never left out in silence.",
+  "A new width of the letter applies to all sizes.",
+  "Apps without color show the normal drawing, which may be empty.",
+  "In the font: a format for Apple, and one for Android and Linux. *(ours)*",
+]
+# Left out: corner points to set the picture box; showing one bitmap size in the grid; a copy of the bitmaps as SVG.
+
+[[group.f]]
+id = "16.1.6"
+name = "SVG color glyphs"
+what = "Use a finished SVG drawing as a colored letter."
+when = "later"
+ref = "Glyphs"
+details = [
+  "*Layers › + › SVG*, then drag in the file.",
+  "Move and scale the drawing. Its shapes can’t be edited here.",
+  "The file stays separate. A moved or deleted one is named.",
+  "Goes into the font as SVG. Apps that can’t show SVG show the normal drawing.",
+  "Width comes from the letter. The SVG has none of its own.",
+]
+open = [
+  ["Should *Import* turn a colored SVG into shapes you can edit and color?", "yes. This SVG layer is only for what can’t be turned into shapes."],
+]
+
+[[group.f]]
+id = "16.1.7"
+name = "Layered color fonts"
+what = "One font per color, placed on top of each other."
+when = "later"
+ref = "Glyphs"
+details = [
+  "One master per color, on an axis of its own. Nothing is interpolated between them.",
+  "Shapes don’t have to match between the colors, and no warning says so.",
+  "Widths and kerning follow one master: *Link Metrics With Master*.",
+  "Each master has a preview color, also one for dark mode. It isn’t in the font.",
+  "The eyes in *Layers* show the colors stacked. The first master is on top.",
+  "Export: one plain font per color, to be stacked in the layout app.",
+  "Also possible: one color font made of the whole stack.",
+]
+# Left out: stacking separate finished fonts into one color font.
+
+[[group]]
+number = "16.2"
+title = "Icons"
+
+[[group.f]]
+id = "16.2.1"
+name = "Icon font"
+what = "All symbols on one square."
+how = ["*File › New Icon Set*", "Drag in SVG files. The file name becomes the icon name"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "*File › New Icon Set* (⌥⌘N): every icon has the same square, with no sidebearings and no kerning.",
+  "You can also draw an icon with the normal tools.",
+  "The whole SVG canvas fits the square, so margins and relative sizes stay as in your files.",
+  "Strokes in an SVG become shapes. Several colors make a color icon.",
+  "Text or pictures inside an SVG are left out, and the app names them.",
+  "Each icon gets its own code, from U+E000 on, and keeps it when others come or go.",
+  "A file with the name of an existing icon replaces its drawing; ⌘Z brings it back.",
+]
+open = [
+  ["Should typing an icon’s name, such as `home`, give the icon?", "yes, as a switch at export, off at first."],
+]
+
+[[group.f]]
+id = "16.2.2"
+name = "Export icons"
+what = "As a font, or as single SVG files."
+how = "⌘E"
+when = "v1"
+ref = "Glyphs, ours"
+details = [
+  "A font: OTF, TTF or WOFF2. It works with color icons too.",
+  "SVG files: one per icon, named after it, on the same square, with its colors.",
+  "All icons, or the selected ones.",
+  "Empty icons are left out, and the app names them.",
+  "Files with the same names in the folder are replaced; the app says how many first.",
+]
+open = [
+  ["Also write a list of names and codes, as a web page and CSS?", "yes, with the font."],
+]
+
+[[group.f]]
+id = "16.2.3"
+name = "Apple symbols"
+what = "Symbols for Apple’s SF Symbols."
+when = "later"
+ref = "Glyphs"
+details = [
+  "Start from a template file from Apple’s SF Symbols app: *File › Import › Symbol Template…*.",
+  "Export: ⌘E › *SF Symbol*, all symbols or the selected ones, for Apple’s app.",
+  "Drawings for different weights need matching paths; export names those that don’t.",
+]

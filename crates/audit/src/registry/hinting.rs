@@ -34,7 +34,7 @@ const BINARY: CheckSpec = CheckSpec {
     run: Runner::Binary(h::integer_ppem),
 };
 
-/// The checks, in the order of the inventory.
+/// The checks, in a fixed order.
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.hinting.integerPpem",

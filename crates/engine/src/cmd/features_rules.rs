@@ -1,7 +1,7 @@
 //! The rules of the feature code as data (`docs/spec/12-feature-code.md` § 14).
 //!
 //! Commands: `font.features.rules`, and, in `features_rules_edit`, `font.features.addRule`, `setRule`,
-//! `moveRule` and `removeRules`. Rows: `spec/inventory/23-feature-rules.toml`. The reading is
+//! `moveRule` and `removeRules`. The reading is
 //! `glyphcraft_features::rules`.
 //!
 //! The query reads the stored code each time it is asked and keeps nothing. A page holds at most

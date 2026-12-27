@@ -1,6 +1,6 @@
 //! The Shape Order view as a query: the shapes of every layer of a glyph that takes part in interpolation, in stacking
 //! order, with their kind and flattened outlines for thumbnails. Shapes are counted from 1 here; `glyph.setShapeOrder`
-//! and `glyph.swapShapes` count from 0 (`spec/inventory/03a-edit-view-drawing.toml`).
+//! and `glyph.swapShapes` count from 0.
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_interp::labels::layer_title;

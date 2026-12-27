@@ -1,6 +1,6 @@
-//! Dependencies, related glyphs and component transform copy. Rows:
+//! Dependencies, related glyphs and component transform copy. Commands:
 //! `glyph.listDependencies`, `glyph.related` (`palette.relatedGlyphs`'s lists, [`related_glyphs`]),
-//! `component.copyTransformation` (`spec/inventory/90-secondary.toml`).
+//! `component.copyTransformation`.
 //!
 //! - Show Dependencies walks the reverse component index level by level, so a glyph used
 //!   through other composites is listed with its depth and the glyph it reaches it through.

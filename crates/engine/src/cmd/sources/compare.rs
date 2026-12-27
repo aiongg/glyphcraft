@@ -1,7 +1,7 @@
 //! The comparison behind `source.diff` and `font.compareGlyphs`: the changes that turn font A
 //! into font B, part by part, each with a stable id and the place `source.merge` applies it at.
 //!
-//! Records are matched as the inventory rows say: glyphs by name (then renames, by unchanged
+//! Records are matched as follows: glyphs by name (then renames, by unchanged
 //! outlines and code points), masters and instances by axis location and then by name, axes by
 //! tag, Font Info entries, feature snippets and groups by key. Values are compared in the native
 //! file's JSON form, so every field the native format keeps takes part.

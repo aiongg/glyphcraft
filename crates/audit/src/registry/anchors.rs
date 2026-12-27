@@ -5,7 +5,7 @@ use crate::Severity::{Fail, Info, Warn};
 use crate::checks::anchors as a;
 use crate::{CheckGroup, CheckScope, CheckSpec, FixSpec, Precondition, Runner};
 
-/// The checks, in the order of the inventory.
+/// The checks, in a fixed order.
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.anchors.missing",

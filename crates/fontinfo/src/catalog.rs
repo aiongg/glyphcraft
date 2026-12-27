@@ -1,12 +1,11 @@
-//! The custom-parameter catalogue: every parameter GlyphCraft knows, generated from the
-//! inventory's `[[parameter]]` rows by `cargo xtask paramcatalog` into `catalog_data.rs` (checked
-//! in; the gate's spec step runs `--check`).
+//! The custom-parameter catalogue: every parameter GlyphCraft knows, with its
+//! entries in `catalog_data.rs`.
 //!
 //! An entry gives what the Custom Parameter picker lists and what the value checks
 //! ([`crate::value::check`]) need: the name, its other spellings, the value kind, where the
 //! parameter may be set, what it affects, the milestone that makes it work, whether it is
 //! measured in font units (scaled by [`crate::scale`]), whether it may repeat and the values it
-//! takes when the row lists them.
+//! takes when it lists them.
 //!
 //! Name properties (`familyNames`, `designers`…) are entries too: commands that add one through
 //! `font.customParameters.add` write the property instead (`docs/plans/M7.md` § 3).
@@ -60,8 +59,8 @@ pub enum Names {
     Glyph,
 }
 
-/// The kind of value a parameter takes. The inventory's `choice` rows are [`ParamKind::String`];
-/// a row's `values` become [`ParamSpec::choices`], checked by [`crate::value::check`].
+/// The kind of value a parameter takes. A choice is a
+/// [`ParamKind::String`] whose values are in [`ParamSpec::choices`], checked by [`crate::value::check`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ParamKind {
     Bool,
@@ -88,8 +87,7 @@ impl ParamKind {
     }
 }
 
-/// What a parameter affects (the inventory's `effect` field). A row without one is
-/// [`Effect::Other`].
+/// What a parameter affects; [`Effect::Other`] when nothing else fits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effect {
     /// A field of a compiled table.
@@ -235,7 +233,7 @@ mod tests {
 
     #[test]
     fn spellings_scopes_and_search() {
-        // Filled by `cargo xtask paramcatalog`; an empty table has nothing to check.
+        // An empty table has nothing to check.
         if PARAMS.is_empty() {
             return;
         }

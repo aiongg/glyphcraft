@@ -1,7 +1,7 @@
 //! The Bitmap Glyph Editor's gestures and keys without a window: [`BitmapDriver`] takes presses,
 //! drags, releases and keys in strike pixels and says what to run ([`DriverAction`]). The stroke
-//! tools are [`BitmapStroke`]s ending as `bitmap.setPixels`; the Select tool (`[[tool]]
-//! bitmapSelect`) picks a rectangle and runs `bitmap.editRegion` on it.
+//! tools are [`BitmapStroke`]s ending as `bitmap.setPixels`; the Select tool (tool
+//! `bitmapSelect`) picks a rectangle and runs `bitmap.editRegion` on it.
 //!
 //! | Select tool input | Does |
 //! |---|---|
@@ -52,7 +52,7 @@ impl DriverTool {
         DriverTool::all().find(|t| t.word() == word)
     }
 
-    /// The tool's inventory id.
+    /// The tool's id.
     pub fn id(self) -> &'static str {
         match self {
             DriverTool::Draw(tool) => tool.id(),
@@ -60,7 +60,7 @@ impl DriverTool {
         }
     }
 
-    /// The tool's name in its inventory row.
+    /// The tool's name.
     pub fn label(self) -> &'static str {
         match self {
             DriverTool::Select => "Bitmap Select",

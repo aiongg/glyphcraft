@@ -1,8 +1,7 @@
 //! GlyphCraft components (L2): the reverse component index, anchor propagation, automatic
 //! alignment and derived metrics, and composition from the glyph database and recipes.
 //! Pure functions over a [`glyphcraft_model::Font`]; no I/O. Plan: `docs/plans/M6.md` § 3 and
-//! § 4 (M6.1 to M6.3). Behaviour notes: `docs/spec/09-reusing-shapes.md`; rows in
-//! `spec/inventory/09-reusing-shapes.toml`.
+//! § 4 (M6.1 to M6.3). Behaviour notes: `docs/spec/09-reusing-shapes.md`.
 //!
 //! | Module | Package | What it gives |
 //! |---|---|---|

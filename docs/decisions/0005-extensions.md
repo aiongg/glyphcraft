@@ -44,7 +44,7 @@ runs-in-the-browser rules and bring a large unsandboxed surface.
   stays static.
 - **No module runs interface code, reads files or opens the network** (no ABI version grants
   capabilities). The reference's tool and general plug-ins, its plug-in special layers
-  and its Objective-C and OSA interfaces have no counterpart, and their inventory rows are dropped.
+  and its Objective-C and OSA interfaces have no counterpart.
 - **The most-used third-party tools of the references become built-in features** where the
   secondary references show them built in (`docs/spec/90-secondary-references.md`): audit,
   kerning and spacing aids, interpolation checks, proof sheets.

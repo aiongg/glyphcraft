@@ -9,7 +9,7 @@
 //! * the `description` of every `Cargo.toml`;
 //! * every file under `packaging/`, and `spec/help.toml`, the help text the app shows.
 //!
-//! Markdown and the rest of the inventory (`docs/`, `spec/`, `README.md`, `ROADMAP.md`) may name the
+//! Markdown and the rest of `spec/` (`docs/`, `spec/features/`, `README.md`, `ROADMAP.md`) may name the
 //! references: they are how the project is specified.
 //!
 //! A line that must keep a name (an alias old files still use) says `brand-ok` in a comment on

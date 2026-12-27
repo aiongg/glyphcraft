@@ -1,6 +1,6 @@
 //! Feature code colouring as a query (Font Info › Features code editor, H3.q.8).
 //!
-//! Command: `font.features.highlight`. Row: `spec/inventory/06-font-info.toml`.
+//! Command: `font.features.highlight`.
 //!
 //! The coloured stretches come from `glyphcraft_features::edit::highlight`, which caps the text it
 //! reads and the stretches it returns; code over the entry size is refused here instead of being

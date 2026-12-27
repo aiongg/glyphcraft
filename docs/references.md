@@ -14,7 +14,7 @@ with; **dependency** is code we build on; **spec** defines a format; **secondary
 |---|---|---|---|---|
 | Glyphs 4 handbook | https://handbook.glyphsapp.com/ (single-page edition `/en/single-page/`, PDF edition) | proprietary documentation, freely readable | **primary** for the editor. 18 chapters; `docs/spec/03a`–`18` are written from it | verified 2026-10-07 (covers version 4) |
 | Glyphs tutorials, news and release notes | https://glyphsapp.com/learn, https://glyphsapp.com/news, https://updates.glyphsapp.com/ ("What's new in Glyphs") | proprietary documentation, freely readable | **primary**, facts only: what the handbook leaves out, with the build a behaviour arrived in | tutorials read since 2026-10-10; release notes of versions 1 to 4 read 2026-11-25 |
-| Glyphs forum | https://forum.glyphsapp.com/ | public posts, owned by their authors | **primary**, facts only: the developers' answers; a user's post counts as a report. Rows name the thread, its URL and the date | threads read 2026-11-25 are named in the rows |
+| Glyphs forum | https://forum.glyphsapp.com/ | public posts, owned by their authors | **primary**, facts only: the developers' answers; a user's post counts as a report. Citations name the thread, its URL and the date | threads read 2026-11-25 are named where cited |
 | Glyphs scripting documentation | https://docu.glyphsapp.com/ | proprietary documentation, freely readable | **primary**, facts only: names and defaults of properties | read 2026-11-25 |
 | Glyphs file format documentation | https://github.com/schriftgestalt/GlyphsSDK › `GlyphsFileFormat/` (versions 2, 3 and 4, with JSON schemas) | Apache-2.0 | **spec** for `.glyphs` and `.glyphspackage` | verified 2026-10-07 |
 | GlyphData | https://github.com/schriftgestalt/GlyphsInfo (`GlyphData.xml`, `GlyphData_Ideographs.xml`) | MIT ("Copyright (c) 2016 Georg Seifert") up to commit 9e03a49 of 2024-11-22; BSD-3-Clause ("Copyright (c) 2024, Georg Seifert") from that commit on. The LICENSE at the pinned commit decides the `NOTICE` text. The README carries Adobe's BSD-3-Clause notice for the Adobe Glyph List, which travels with the data | the glyph database (M4): glyph name → Unicode, category, script, production name. Usable with attribution | verified 2026-10-10 (LICENSE history) |
@@ -29,9 +29,8 @@ with; **dependency** is code we build on; **spec** defines a format; **secondary
 | FontForge user documentation | https://fontforge.org/docs/ | the program is GPL-3.0-or-later (recalled); **documentation only, never the source repository** | **secondary**: legacy and bitmap formats, the long tail of menu commands | docs read 2026-10-07; pages listed there |
 | Fontra documentation | https://docs.fontra.xyz/ ; repository https://github.com/fontra/fontra (formerly googlefonts/fontra) | GPL-3.0 (verified 2026-10-07 on the archived repository page); **documentation only** | **secondary**: collaborative editing, variable components | docs read 2026-10-07; pages listed there |
 
-The primary reference is known **only through its documentation** so far: no row about it has
-`status = "observed"` yet. The owner has no licensed copy; public tutorial videos, watched by the
-owner, are the substitute, and a row a video confirms becomes `observed` (D13) ([`spec/00-open-decisions.md`](spec/00-open-decisions.md), O1;
+The primary reference is known **only through its documentation** so far: nothing about it has been observed yet. The owner has no licensed copy; public tutorial videos, watched by the
+owner, are the substitute, and what a video confirms counts as observed (D13) ([`spec/00-open-decisions.md`](spec/00-open-decisions.md), O1;
 [`clean-room.md`](clean-room.md) › Tutorial videos).
 
 ## Command-line and compiler references
@@ -69,7 +68,7 @@ such note in their headers.
 
 | Format | Where | Notes |
 |---|---|---|
-| OpenType 1.9.x | https://learn.microsoft.com/typography/opentype/spec/ ; ISO/IEC 14496-22 (Open Font Format) | every table in `spec/inventory/40-tables.toml` (recalled URLs; link each table's page from its row as it is implemented) |
+| OpenType 1.9.x | https://learn.microsoft.com/typography/opentype/spec/ ; ISO/IEC 14496-22 (Open Font Format) | every table in `docs/spec/40-compile.md` (recalled URLs; link each table's page as it is implemented) |
 | TrueType instructions | Apple's TrueType Reference Manual; the OpenType spec's instruction-set chapters | M10 (recalled) |
 | CFF and Type 2 charstrings | Adobe Technical Notes 5176 and 5177; CFF2 in the OpenType spec | we write these ourselves ([`spec/40-compile.md`](spec/40-compile.md) § 3) (recalled) |
 | Type 1 | Adobe Type 1 Font Format ("the black book"), Technical Note 5015 | import only, M13 (recalled) |

@@ -1,4 +1,4 @@
-//! Registry entries of the `check.layout.*` checks (M12.52), in the order of the inventory. The
+//! Registry entries of the `check.layout.*` checks (M12.52), in a fixed order. The
 //! runners are in `checks/layout.rs`.
 
 use crate::CheckGroup::Layout;

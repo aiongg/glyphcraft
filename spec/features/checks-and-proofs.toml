@@ -1,0 +1,283 @@
+number = 13
+area = "Checks and proofs"
+intro = "Find mistakes before others do."
+
+[[group]]
+number = "13.1"
+title = "Checks"
+
+[[group.f]]
+id = "13.1.1"
+name = "Check font"
+what = "All masters at once, listed by importance."
+how = "*Font › Check*"
+when = "v1"
+ref = "ours"
+fix = "In Glyphs, the check found none of the mistakes we had made on purpose."
+details = [
+  "The result is a list in the *Checks* window: errors first, then warnings, then hints.",
+  "Checking changes nothing. Unsaved changes are checked too.",
+  "The whole font, or only the selected glyphs.",
+  "It checks what will be exported, with components combined.",
+  "Three ranges: *Drawing*, *Standard* (at the start) and *Strict*. Legibility in cars is separate.",
+  "A check that can’t run is listed with the reason, for example italic checks in an upright font.",
+  "With several fonts of a family open, the family checks run too: see *Compare family*.",
+  "More than 100 hits of one rule of thumb, such as short segments, become one line with the number.",
+  "No problems: the window says so, with the number of checks run.",
+  "A long run shows progress. Cancel keeps what was found, marked as incomplete.",
+  "Foundry ID, address, embedding and character set are compared only if you have entered them.",
+  "Only the check for taken family names uses the internet, and only if you ask.",
+  "Master mismatches are listed too, as under *Show incompatible letters*.",
+  "**Outlines, broken:** open path, overlapping or wrongly nested shapes, the same edge twice, the same shape twice, single stray node, shape without area, tiny leftover shape, broken curve",
+  "**Outlines, broken:** coordinate too far out, wrong path direction, empty glyph that should have a drawing, mixed curve types",
+  "**Outlines, nodes:** two nodes on the same spot, two nodes almost on the same spot, needless node on a straight line, very short segment, extra closing line",
+  "**Outlines, nodes:** closed looking but open path, off the grid, missing extreme node, barely missed extreme, inflection, unusual start node, too many nodes",
+  "**Outlines, curves:** flat curve, almost straight curve, line almost horizontal or vertical, handle almost horizontal or vertical, handle of length zero, very short handle, handle reaching too far, uneven handles",
+  "**Outlines, curves:** crossed handles, kink at a smooth node, corner that should be smooth, jump in curvature, sharp spike, open corner",
+  "**Outlines, sizes:** stem almost a standard width, node just off a vertical metric, node just outside an alignment zone, node outside the stored box",
+  "**Outlines, sizes:** unusual number of shapes for this character, drawing beyond a set limit",
+  "**Components:** missing glyph, loop, component inside a component, scaled, turned or flipped, twice on the same spot, overlapping each other, mixed with paths, base not exported, base empty",
+  "**Components:** accent or width off its place, wrong caron on ď ľ Ľ ť, very few letters built from components",
+  "**Anchors:** missing on a letter, missing on an accent, same name twice, name with no use, no cursor positions in ligatures",
+  "**Spacing and widths:** broken sidebearing link, negative width, width zero, accent marks with a wrong width, widths of the spaces, math signs unequal, figures unequal, tabular figures unequal",
+  "**Spacing and widths:** dashes and leaders, ligatures, accented letter unlike its base, width unlike a given value, monospace settings, widest and average width stored wrong",
+  "**Kerning:** none at all, glyph or group that is gone, glyph in two groups, pairs without effect, pairs so tight that letters swap, tabular figures kerned, groups differ between masters",
+  "**Kerning:** old kern table",
+  "**Vertical metrics:** units per em, accents or descenders clipped on Windows, Mac and Windows line heights differ, line gap, line height switch off, ascender below À",
+  "**Vertical metrics:** ascender and descender not adding up to the em, capitals not centered in the line, chosen scheme not followed, impossible bounding box, strikeout, subscript, superscript",
+  "**Vertical metrics:** italic angle and cursor slant",
+  "**Names of glyphs:** same name twice, forbidden characters or too long, all names together too long, working name left, code unlike the name",
+  "**Characters:** .notdef, space and no-break space, drawing in a space, control characters, first four glyphs of a TTF, two glyphs with one code, one glyph with two codes",
+  "**Characters:** private use codes, soft hyphen",
+  "**Character sets:** glyph that nothing reaches, capital or small letter without partner, empty letters, a chosen character set incomplete, family name not writable in the font, rupee sign",
+  "**Character sets:** too few Chinese, Japanese or Korean characters, Arabic high hamza, Arabic dot symbols, no Unicode table",
+  "**Font names:** required names missing, empty name, extra spaces, line breaks, PostScript name characters, PostScript name not the same everywhere, full name not starting with the family, too long",
+  "**Font names:** version number, italic naming, style name unlike bold and italic, old Mac names present or incomplete, copyright in the description, copyright, designer and addresses",
+  "**Font names:** family name starting with a figure, family name already taken (needs internet)",
+  "**Features:** glyph in the code that is missing, unknown feature, script or language tag, default language missing or not first, accent classes wrong, spacing accents treated as combining",
+  "**Features:** small capitals incomplete, ligatures formed before small capitals",
+  "**Features:** stylistic set without a name, rules some apps skip, Chinese and Japanese spacing features, dotted circle, dot of i staying under an accent, design size",
+  "**Features:** your own test texts fail, a language not shaping right",
+  "**Forms per language:** missing vertical form, equal drawings, unused forms, signs placed differently in their square, masters that differ",
+  "**Between masters:** letters that kink or collapse, although their masters match.",
+  "**Masters and axes:** two masters on one spot, instance outside the masters, axis ranges, Regular and Bold instances, slant direction, own axis tags, ital axis, axis that changes nothing",
+  "**Masters and axes:** axis order, weight unlike the default, setup of axes and masters that doesn’t work",
+  "**Instances:** broken records, same name twice, wrong order, missing name entries, default instance named unlike the font, style menu table (STAT)",
+  "**Variable font:** even steps only (no avar), no width table (no HVAR), axis that should keep widths but doesn’t, a middle style can’t be made",
+  "**Hinting:** TrueType size and dropout settings, smoothing table (gasp), file size added, autohinter version, glyphs without stem hints, impossible stem hints, stem almost a standard width",
+  "**Hinting, zones:** wrong number, upside down, too close, too tall, outside all drawings, overlapping or serving no metric, no standard stems, obsolete ForceBold",
+  "**Color and bitmaps:** palette colors lost on light or dark, glyph 1 not empty, color formats that don’t suit, glyph missing in a bitmap size, bitmap width unlike the outline",
+  "**Finished file, tables:** required or recommended missing, leftover, Apple-only or not allowed, signature, glyph names table, damaged outlines table, character tables, baseline table",
+  "**Finished file, settings:** language list (meta), STAT in a single style, style bits, vendor ID, code pages, OS/2 version, weight number, embedding permission, smallest size",
+  "**Finished file, PostScript:** calls nested too deep, odd characters, outdated commands, old ID numbers, glyph too large, CID numbers twice or missing",
+  "**Finished file, whole:** wrong file type mark, too large, rejected by browsers, can’t be read back, can’t be drawn, file name unlike the font names, family spread over folders",
+  "**Finished file, whole:** findings of an outside validator",
+  "**Source files:** designspace unreadable, no default master, glyphs or codes differ between masters, damaged UFO, Font Info values missing or needless",
+  "**Legibility in cars (ISO 15008), only if chosen:** H width, l stem, letter spacing, word spacing, line spacing",
+]
+open = [
+  ["Do you need your own sets of checks and your own limits?", "no; the three ranges and *Ignore* are enough."],
+  ["Does the list update while you fix things?", "yes for the edited glyphs; the rest when you check again."],
+]
+# Left out: Saved check profiles with editor, severity overrides and default profile; result cache; auditor version check; Noto, Microsoft and Fontwerk house checks.
+
+[[group.f]]
+id = "13.1.2"
+name = "Mistakes while drawing"
+what = "Marked in the letter, for example overlapping nodes."
+how = "*View › Show Mistakes*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Overlapping nodes, and lines almost but not exactly horizontal, vertical or italic (within 0.5°).",
+  "Also the other drawing, component and anchor faults of *Check font*. *(ours)*",
+  "A colored mark at the spot, in the master you see. The color shows how serious it is.",
+  "Pointer on a mark: one sentence. Click: the nodes or parts are selected.",
+  "The marks follow each change.",
+  "On at the start. Never printed or exported.",
+]
+open = [
+  ["Which faults are marked while you draw?", "errors and warnings of the drawing; hints only in the *Checks* window."],
+]
+# Left out: A switch to turn live checking off separately from showing the marks.
+
+[[group.f]]
+id = "13.1.3"
+name = "Go to problem"
+what = "Open the glyph, or repair it with a button."
+how = "*Checks* › click a row"
+when = "v1"
+ref = "ours"
+details = [
+  "The glyph opens in a new tab, in the right master, with the faulty nodes or parts selected.",
+  "The next click uses the same tab, so 50 problems don’t leave 50 tabs. If you typed in it, the next click makes a new one.",
+  "A problem of the whole font opens its place in *Font Info*.",
+  "Arrows go to the next and previous problem.",
+  "*Repair* stands only on rows the app can repair. First you can see what changes.",
+  "*Repair All* leaves out everything that changes the design, such as breaking up components.",
+  "One Undo takes back one repair step, also *Repair All*.",
+  "Repaired coordinates are whole units, unless the font allows decimals.",
+  "After a repair the check runs again for those glyphs.",
+  "Right-click a row: select all glyphs with this problem in the Glyphs view.",
+]
+
+[[group.f]]
+id = "13.1.4"
+name = "Ignore problem"
+what = "For exceptions you made on purpose."
+how = "*Checks* › right-click › *Ignore*"
+when = "v1"
+ref = "ours"
+details = [
+  "For one glyph, or the whole check for the font. Several rows at once work too.",
+  "You can type a reason.",
+  "Saved in the font file, so colleagues see the same list.",
+  "It stays ignored after you edit the glyph.",
+  "*Show Ignored* lists them with reason and date. *Stop Ignoring* brings one back.",
+  "An ignored problem that no longer exists is marked, so you can remove it.",
+  "⌘Z takes it back.",
+]
+
+[[group.f]]
+id = "13.1.5"
+name = "Save check report"
+what = "For a client or a colleague."
+how = "*Checks › Save Report…*"
+when = "v1"
+ref = "ours"
+details = [
+  "A web page in one file, grouped by check. Also plain text, Markdown or JSON.",
+  "It includes skipped checks with their reasons, and says if the run was incomplete.",
+  "For masters that don’t match, also PDF or web page: both drawings and the halfway shape.",
+]
+open = [
+  ["Are ignored problems in the report?", "yes, at the end, with the reason."],
+]
+
+[[group.f]]
+id = "13.1.6"
+name = "Google Fonts rules"
+what = "Check against the rules of Google Fonts."
+when = "later"
+ref = "Fontbakery"
+details = [
+  "Family data, description, folder layout, license files, names and axes, as Google Fonts asks.",
+  "Also against the published version: higher version number, same axes and vertical metrics, no glyphs lost.",
+  "A separate set of checks that you choose.",
+]
+
+[[group]]
+number = "13.2"
+title = "Compare"
+
+[[group.f]]
+id = "13.2.1"
+name = "Compare fonts"
+what = "What differs between two versions. Take over one side."
+how = "*Font › Compare Fonts…*"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, the pictures were cut off."
+details = [
+  "Choose a font and master on each side, also two masters of one font.",
+  "The other font can be a file that isn’t open. *(ours)*",
+  "Only differences: Font Info, masters and instances, glyphs, kerning, groups and features.",
+  "Per glyph: outlines, components, anchors, width, sidebearings, code, and glyphs on one side only.",
+  "Changed outlines lie on top of each other in two colors. *(ours)*",
+  "*Use Left* and *Use Right* copy one side over, also several rows at once. One Undo.",
+  "A new glyph whose code is taken comes without it, and the app says so. *(ours)*",
+  "Locked glyphs are skipped and named. *(ours)*",
+  "Finished OTF and TTF files can also be compared table by table. *(ours)*",
+]
+open = [
+  ["Does *Use Left* delete a glyph that exists only on the right?", "no; you delete it yourself."],
+]
+# Left out: Merging from the command line with change ids, hex and compiler comparison modes.
+
+[[group.f]]
+id = "13.2.2"
+name = "Compare family"
+what = "One value across all fonts of a family."
+how = "*Font › Compare Family…*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "A table with one column per open font and one row per glyph.",
+  "Choose the value: components, anchors, left or right kerning group, drawing.",
+  "Also width, sidebearings and node count. *(ours)*",
+  "Rows show what differs. A filter shows all, or glyphs missing in a font.",
+  "A double-click opens the glyph in that font.",
+  "The table follows your changes, without an update button. *(ours)*",
+  "Also font values side by side: menu names, vertical metrics, weight, vendor, features per language. *(ours)*",
+  "The window can stay on top.",
+  "*Check font* reports these family faults:",
+  "**Family, names:** more than four styles per name, two styles alike, family name or version differs, name entries differ, Regular, Bold, Italic linking, copyright differs, Mac menu names",
+  "**Family, values:** vertical metrics, also between sister families, underline, units per em, axes, width class, PANOSE, WWS bit, embedding",
+  "**Family, glyphs:** features differ, characters differ, glyph widths far apart, tabular figures differ, optical sizes, hinting zones differ",
+]
+open = [
+  ["Which master of each font is compared?", "the one with the same name as yours, otherwise the first."],
+]
+
+[[group]]
+number = "13.3"
+title = "Proofs"
+
+[[group.f]]
+id = "13.3.1"
+name = "Print proof"
+what = "All glyphs, a text in several sizes, or your own text."
+how = "*File › Proof…*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "All glyphs: a chart with names, codes and widths.",
+  "Selected glyphs: one per page, large, with nodes and metrics if wanted.",
+  "Sizes: from 72 down to 4 point, with your text or the selected glyphs.",
+  "Text: several sizes, languages and features on one sheet.",
+  "Also sheets for what each feature does, hints and zones, and fonts side by side. *(ours)*",
+  "Options: filled or outline, nodes, anchors, metrics, names, color.",
+  "To the printer or as PDF. No installed font is needed.",
+  "Shows the master or instance you choose, as it is now.",
+  "Missing characters print as .notdef and are named before printing. *(ours)*",
+  "The line you see can be saved as PDF or SVG, also with nodes and guides.",
+]
+open = [
+  ["What does ⌘P do?", "open *Proof* with your line, or the glyphs selected in the Glyphs view."],
+]
+# Left out: Warning about differences between text engines of other apps; command line drawing settings.
+
+[[group.f]]
+id = "13.3.2"
+name = "Preview on phone"
+what = "See the font on another device while you draw."
+when = "later"
+ref = "Glyphs"
+details = [
+  "The phone opens an address in its browser. No app to install. *(ours)*",
+  "Same network only. Each new device must be allowed on the computer.",
+  "It shows your current line and follows every change.",
+  "Look only: zoom and pan.",
+  "Off at the start. Allowed devices can be forgotten again.",
+]
+open = [
+  ["The app in a browser can’t offer this. Is desktop only enough?", "yes."],
+]
+# Left out: Companion app and its own gestures.
+
+[[group.f]]
+id = "13.3.3"
+name = "Test page"
+what = "A web page to type with the font."
+how = "Export window › *Web Page*"
+when = "v1"
+ref = "ours"
+details = [
+  "One file that holds the font and works without internet.",
+  "Type your own text, in any size. A sample text is there at the start.",
+  "Switches for features, sliders for axes, and a table of all characters.",
+  "Each export writes it anew. The box is off at the start.",
+]
+open = [
+  ["The page holds the whole font, so a client can take it out. Is that all right?", "yes, and say so beside the box."],
+]

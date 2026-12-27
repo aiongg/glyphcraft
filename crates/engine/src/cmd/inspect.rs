@@ -2,7 +2,7 @@
 //!
 //! Both read the file by path (in the browser, from the memory store) and change nothing. A section of
 //! `font.inspect` that cannot be read is reported as `{error}` inside that section instead of
-//! failing the query (`font.inspect` in `spec/inventory/20-cli.toml`).
+//! failing the query.
 
 use glyphcraft_tables::limits::MAX_AXES;
 use serde_json::Map;

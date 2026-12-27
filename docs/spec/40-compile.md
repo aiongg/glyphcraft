@@ -1,8 +1,7 @@
 # Compile specification
 
 What `glyphcraft` must produce when it turns a source into a binary font, stage by stage and table by
-table. Rows live in `spec/inventory/40-tables.toml` (`[[table]]` by tag, `[[behavior]]` ids
-`compile.*`); this file explains how they fit together.
+table. This file explains how they fit together.
 
 References and the versions read (2026-10-07, local clones):
 
@@ -614,8 +613,7 @@ fontTools does.
 fontmake's `--cff-round-tolerance`, `--optimize-cff`, `--max-subrs` and `--optimize-widths` are
 the models. GlyphCraft keeps the source's `defaultWidthX` and `nominalWidthX` unless asked;
 fontmake optimises them by default. `--erase-open-corners` and `--no-erase-open-corners` override
-what the source asks (§ 1.2). The options with no counterpart are refused with the reason; the list is in
-the `compile` row's notes.
+what the source asks (§ 1.2). The options with no counterpart are refused with the reason.
 
 ---
 
@@ -675,7 +673,7 @@ reference compilers.
 Containers: read-fonts reads collections (`CollectionRef`); nothing in fontations reads or writes
 WOFF or WOFF2, and `TTCHeader` writing panics as unsupported.
 
-Counts from the inventory: 50 table rows, of which 31 are written with write-fonts, 15 with our own
+Of 50 tables, 31 are written with write-fonts, 15 with our own
 writers and 4 (JSTF, morx, kerx, trak) are only passed through.
 
 ---
@@ -807,7 +805,7 @@ builder from images.
   (`crates/compile/src/device_tables.rs`). Neither reference compiler writes them, so there is
   no oracle; the tests check the widths and extremes against skrifa's own hinted glyphs. The
   linear test of LTSH (exact, or within 2% from 50 pixels per em), the default hdmx sizes and
-  the single 0:0:0 VDMX ratio are guesses in the table rows.
+  the single 0:0:0 VDMX ratio are guesses.
 - EBDT/EBLC/EBSC, JSTF, AAT tables: pass-through of existing bytes with glyph-id remapping where
   feasible; generation is not planned.
 
@@ -955,7 +953,7 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 | A `.glyphs` metric parameter with a fraction (`typoAscender = 751.4`) | ignored, the default is written | rounded | fontmake rounds it; Scale to UPM on a grid finer than a unit leaves such values |
 | `openTypeNameRecords` of a UFO | written as English records whatever their language | each in its own language | the records state their language |
 | *Use Custom Naming* (`disablesNiceNames`) | ignored: production names are written | the source names are written | the handbook gives it the effect of *Don't use Production Names*; glyphsLib also ignores it (allow-listed for `CornerComponents.glyphs`) |
-| The export parameters *Post Table Type*, *Remove post names for webfonts*, *Webfont Only*, *TrueType Curve Error*, *TrueType Keep GlyphOrder*, *Export vmtx Table* and *DisableAllAutomaticBehaviour* | not read (nor by glyphsLib 6.15, which has a comment where the last would keep mark widths) | applied as the handbook describes them, with the rows' guesses. Without *TrueType Curve Error* the tolerance stays 0.001 em, the oracles' value, and not the handbook's 0.6 units | the handbook gives them these effects. No corpus source sets one, so this row has no allow-list entry |
+| The export parameters *Post Table Type*, *Remove post names for webfonts*, *Webfont Only*, *TrueType Curve Error*, *TrueType Keep GlyphOrder*, *Export vmtx Table* and *DisableAllAutomaticBehaviour* | not read (nor by glyphsLib 6.15, which has a comment where the last would keep mark widths) | applied as the handbook describes them, with our guesses. Without *TrueType Curve Error* the tolerance stays 0.001 em, the oracles' value, and not the handbook's 0.6 units | the handbook gives them these effects. No corpus source sets one, so this row has no allow-list entry |
 | A grid below one unit (*Grid Spacing*, or the source's spacing over its subdivision) in a CFF font | writes no CFF; fontmake rounds every coordinate to a whole unit | coordinates keep hundredths of a unit, in `CFF2` the deltas too | `fontInfo.grid.fractionalCff`; `cff.roundTolerance` goes first. No source of the comparison set has a grid below one unit |
 | A UFO that glyphsLib wrote, with a non-spacing mark's width as 0 in the GLIF and the drawn width in `com.schriftgestaltung.Glyphs.originalWidth` | advance 0 | the drawn width | the model reads the drawn width so the UFO converts back to the reference's format unchanged, and the compiler takes a UFO's widths as they are (allow-listed for the two `designspace_from_glyphs` sources) |
 | A pair in both the left-to-right and the right-to-left kerning of a master, and groups of glyphs with right-to-left kerning | the two tables are joined: the right-to-left value replaces the left-to-right one, and a glyph with right-to-left kerning in any master is given by its other group on each side of every pair | the same, with a warning that counts the replaced pairs and the glyphs whose groups swap sides in left-to-right pairs | fontc's join, kept so the values agree; glyphsLib shares the group names between the directions the same way. The warning tells the user that left-to-right kerning changed |
@@ -979,7 +977,7 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 | Axes of the references that differ in the sources of the table above | see the table of § 4 ("Variable fonts: fontc against fontmake") | GlyphCraft follows the reference named in each allow-list entry | `STAT` `ital` axis and `Black` instance, an Axis Location beyond the masters or without a value, an axis at one value (`BadIndexing`), the `Italic` word in the weight labels of an italic family, a generated `.notdef` and its `MVAR` |
 | A `decomposeComponents` entry in the ufo2ft filter list | not read: only `--decompose-components` decomposes every composite | the composites the entry names become contours, as ufo2ft (fontmake) reads it | the entry is ufo2ft's filter, and fontmake applies it. No corpus source has one |
 | The `include` and `exclude` lists of a `flattenComponents` or `decomposeTransformedComponents` entry | ignored: the filter reaches every glyph | the filter reaches only the glyphs the list allows, as in ufo2ft | the lists are part of ufo2ft's filter definition. No corpus source has one |
-| `transformations`, `dottedCircle`, `sortContours` and `reverseContourDirection` entries in the ufo2ft filter list | not read | applied (`compile.sourceFilters`), as ufo2ft (fontmake) applies them; the row's guesses list where they differ from ufo2ft | the entries are ufo2ft's filters. Only the ufo2ft suite's own test sources have one |
+| `transformations`, `dottedCircle`, `sortContours` and `reverseContourDirection` entries in the ufo2ft filter list | not read | applied (`compile.sourceFilters`), as ufo2ft (fontmake) applies them; our guesses differ where they differ from ufo2ft | the entries are ufo2ft's filters. Only the ufo2ft suite's own test sources have one |
 | Remove Features that names `kern`, `mark` or another generated feature | instances not built | not generated either, and `aalt` no longer lists a removed feature, as glyphsLib 6.17.2 does for fontmake; a feature that Add Feature brings back is generated or kept as usual | an instance that removes a feature has none of it, wherever its lookups come from |
 | Components after Rename Glyphs in a static instance | instances not built | every composite keeps its drawing: a component follows the glyph it named. A UFO instance written from a designspace follows glyphsLib's tests instead: only the components of the renamed glyphs follow | in the font the swap is one of names; in the UFO glyphsLib swaps the drawings |
 | `public.openTypePostUnderlinePosition` in a UFO's lib | not read | the `post` position; `CFF ` keeps the PostScript one | ufo2ft (fontmake) reads the key (`compile.underlineDefaults`) |
@@ -1502,11 +1500,9 @@ or shear, kept when the widths are kept, and dropped otherwise. No reference has
 
 ## 5. Commands and data touched
 
-This chapter defines no commands of its own. The stages are driven by the export commands in the
-import/export inventory (`file.export` and its headless equivalents) and by `glyphcraft-cli`
+This chapter defines no commands of its own. The stages are driven by the import/export commands (`file.export` and its headless equivalents) and by `glyphcraft-cli`
 subcommands defined elsewhere; each stage should also be reachable as an engine query for agents
-(for example "give me the final glyph order" or "build only table X"), which the command inventory
-for the CLI area should add.
+(for example "give me the final glyph order" or "build only table X"), which the CLI should add.
 
 Data read: glyph outlines, components and anchors per master; kerning and groups per master;
 feature code; font info (names, metrics, OS/2 and head fields, vendor, fsType, gasp ranges, meta

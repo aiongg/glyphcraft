@@ -1,0 +1,177 @@
+number = 8
+area = "Font Info"
+intro = "Everything about the font that isn’t drawn."
+
+[[group]]
+number = "8"
+title = "Font"
+
+[[group.f]]
+id = "8.1"
+name = "Names"
+what = "Family, designer, maker, license, web address."
+how = "⌘I › *Font*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Fields: family, designer, manufacturer, their web addresses, copyright, license and its address, trademark, description, sample text, vendor ID.",
+  "The family name gives the exported files their names and groups the styles in font menus.",
+  "A sign outside A–Z, figures and spaces in the family name: a warning. Other scripts go under other languages.",
+  "A family name over 31 characters: a warning, since some old menus can’t take it.",
+  "An empty field isn’t written into the font.",
+  "Vendor ID: four characters. Web addresses start with `https://`.",
+  "*Creation Date* is set for a new font. A button sets it to now. It is written into the exported font.",
+  "An export can have its own value, such as another designer.",
+  "`{{{familyName}}}` in a text field takes over that value. A misspelled name is pointed out at export.",
+  "A value counts when you press Return or leave the field. Closing the window keeps it. ⌘Z takes it back.",
+  "Font Info opens with ⌘I, with *Font › Font Info…*, or with a click on the font’s name.",
+]
+# Left out: Commands that tidy names or remove generated fields.
+
+[[group.f]]
+id = "8.2"
+name = "More fields"
+what = "Rare entries, found by search."
+how = "Font Info › **+** › search"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The search looks in names and explanations, and says what each entry does.",
+  "Each entry can be switched off without deleting it. **−** removes it.",
+  "An entry of an export beats the master’s, and the master’s beats the font’s. Table blocks in feature code beat all three.",
+  "No entry: the app works the value out from the font.",
+  "Unknown entries in an opened file are kept, marked and saved back. They change nothing in the export.",
+  "**Style names:** *Full Name*, *PostScript Name*, *Compatible Full Name*, *WWS Family Name*, *Variable PostScript Name Prefix*, *Has WWS Names* (names already follow weight, width, slope)",
+  "**Name records:** *Unique Font Identifier* (`uniqueID`), *Name Table Entry* (any other name; not numbers 1, 2, 3, 5, 6), *Prevent Name ID* (leave one out), *Export Mac Name Table Entries*",
+  "**Embedding in documents** (`fsType`): installable, restricted, preview and print, editable (start value); subsetting forbidden",
+  "**Underline and strikeout:** `underlinePosition` (start −100), `underlineThickness` (start 50), `strikeoutPosition`, `strikeoutSize`",
+  "**Subscript:** size (`subscriptXSize`, `subscriptYSize`) and place (`subscriptXOffset`, `subscriptYOffset`)",
+  "**Superscript:** size (`superscriptXSize`, `superscriptYSize`) and place (`superscriptXOffset`, `superscriptYOffset`)",
+  "**Slant:** `italicAngle` replaces the master’s angle in the font, also for one script only, as `cyrillic: 9`",
+  "**Fixed width:** `isFixedPitch` marks the font as monospaced. At export every glyph gets the width of the space.",
+  "**What Windows is told:** `panose` (kind of design, ten choices), `unicodeRanges` (scripts covered), `codePageRanges` (old Windows character sets)",
+  "**Languages:** `meta Table` lists what the font was designed for (`dlng`) and what it supports (`slng`)",
+  "**Font tables:** `Post Table Type` (2 or 3), `MakeOTF Compatibility Mode` (tables built like Adobe’s tool), `DisableAllAutomaticBehaviour` (no automatic steps at export)",
+  "**Shared glyphs:** `Import Font` shows another file’s glyphs in this font, locked",
+  "**Copying drawings:** `Point To Unit Ratio` sets how many font units make one point in a drawing app or PDF",
+  "The same search also finds the special settings of metrics, exports, masters, hinting and color.",
+]
+open = [
+  ["Does a new entry start with the value the app would use anyway?", "yes, so you only change what differs."],
+]
+
+[[group.f]]
+id = "8.3"
+name = "Localized names"
+what = "The family name in other languages."
+how = "Font Info › **+** beside the name › language"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Every text field has it, also designer, copyright, description and sample text.",
+  "A new language starts with a copy of the main text. **−** removes it.",
+  "Each language can be chosen once. *(ours)*",
+  "The main text is what apps show in any language you haven’t added.",
+  "Right-to-left names, such as in Arabic or Hebrew, are typed and shown right to left.",
+  "All of them are written into the exported font.",
+]
+
+[[group.f]]
+id = "8.4"
+name = "Units per em"
+what = "Change the size of the grid, and scale all drawings with it."
+how = "Font Info › *Font* › type › *Scale*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "A new font has 1000. TrueType fonts often use 2048.",
+  "*Scale* asks for the new number. *Cancel* changes nothing.",
+  "In all masters it scales outlines, widths, sidebearings, metric lines, overshoots, anchors and kerning.",
+  "Guides, stems, zones and measured entries under **+**, such as the underline, are scaled too. *(ours)*",
+  "Results are rounded, so scaling back may not give exactly the old shape. One ⌘Z does.",
+  "A number typed into the field changes only the number. At the same text size the letters look bigger or smaller.",
+  "From 16 to 16384. Above 3000 a warning: some apps have trouble.",
+  "Another size for the exported font only: *Scale to UPM* under **+** of the export.",
+]
+open = [
+  ["What about numbers you wrote yourself in feature code?", "they stay, and the app says where they are."],
+]
+# Left out: The trick of typing a number and scaling back to resize all letters.
+
+[[group.f]]
+id = "8.5"
+name = "Version number"
+what = "Set it, or raise it for a new release."
+how = "Font Info › *Font › Version*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "A new font starts at 1.000. The part after the point has three digits.",
+  "The buttons beside it change the last digit by one. The part before the point is typed.",
+  "In the exported font, apps show it as `Version 1.002`.",
+  "Export never raises it by itself.",
+  "*Version String* under **+** replaces that text. Start it with `Version 1.002`; `%d.%03d` stands for the number.",
+  "With a *Version String* of fixed text, the field says that the text doesn’t follow.",
+]
+open = [
+  ["Does the exported version text also name GlyphCraft and its version?", "yes, after a semicolon, as Glyphs does with its own, with a switch to leave it out."],
+]
+# Left out: A command that rewrites all version strings.
+
+[[group.f]]
+id = "8.6"
+name = "Vertical metrics"
+what = "The same line spacing in all apps."
+how = "Font Info › *Masters › Sync Vertical Metrics*"
+when = "v1"
+ref = "ours"
+details = [
+  "Three sets per master: `typo…`, `hhea…` and `win…`. Apps differ in which they use.",
+  "*Sync* shows old and new values first.",
+  "The line height stays as on the Mac now. The line gap moves into the ascender and becomes 0.",
+  "`winAscent` and `winDescent` reach the highest and lowest point of any glyph, so Windows cuts nothing off.",
+  "All masters get the same values, so every style has the same line spacing.",
+  "Different values of single exports are removed, and listed before you agree.",
+  "Each value can also be typed. Empty ones are worked out from ascender and descender.",
+  "Vertical text has its own three: `vheaVertAscender`, `vheaVertDescender`, `vheaVertLineGap`. *Sync* leaves them.",
+  "One ⌘Z takes it all back.",
+]
+open = [
+  ["Should *Sync* also switch on *Use Typo Metrics*?", "yes, or some Windows apps space the lines differently."],
+  ["Do the values follow when you later draw a taller glyph?", "no, but the app says which glyph reaches beyond them."],
+]
+# Left out: *Keep UI-Font Bounding Box*, which concerns conjuncts of one script.
+
+[[group.f]]
+id = "8.7"
+name = "Copy settings"
+what = "Take settings from one font to another."
+how = "Font Info › select rows › ⌘C › other font › ⌘V"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Click a row to select it, ⌘-click for more. In the other font, click into the list before ⌘V.",
+  "Works for names, entries under **+**, metric values, classes, features and exports.",
+  "A value the other font already has is replaced. New ones are added.",
+  "With several masters or exports selected, all of them get the values.",
+  "What can’t be pasted there is listed.",
+  "One ⌘Z takes the whole paste back.",
+]
+open = [
+  ["What if the other font already has a class or feature of the same name?", "ask whether to replace it. Glyphs adds a second one."],
+]
+
+[[group.f]]
+id = "8.8"
+name = "Font note"
+what = "Your own text about the font. Not exported."
+how = "Font Info › *Notes*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Plain text, saved with the font.",
+  "Never written into an exported font.",
+  "Markdown headings, bold, italic and links are highlighted.",
+  "It counts as you type. No button.",
+]
+# Left out: A marked part of the note shown in a window each time the font opens.

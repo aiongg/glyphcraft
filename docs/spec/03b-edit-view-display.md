@@ -1,6 +1,6 @@
 # Edit View: info box, display, background, text, measuring, annotations, images, preview
 
-Behaviour notes for `spec/inventory/03b-edit-view-display.toml`.
+Behaviour notes on display, text and measuring in Edit View.
 Source: Glyphs 4 Handbook, chapter "Edit View", sections Info Box to Previewing & Testing
 (https://handbook.glyphsapp.com/edit-view/), read 2026-10-07, with the PDF edition of 18 August
 2026 where it says more. Drawing, path editing, components, anchors and guides are covered in the
@@ -625,7 +625,7 @@ the active Edit View tab and is blank otherwise.
     annotations; the units and anchor point of each annotation's position.
     **Answered for M3 (our decision, 2026-10-09):** text width a fifth of the units per em, circle
     diameter 100, arrow at 45°. `annotation.add` applies them when the caller gives no value; a
-    click with the Text sub-tool gives a width that suits the zoom. The Annotation tool's key is `A`, as its row says.
+    click with the Text sub-tool gives a width that suits the zoom. The Annotation tool's key is `A`.
 12. Image crop: coordinate space of the stored rectangle; meaning of "layer bounds"; whether a
     layer can hold more than one image; which formats GlyphCraft decodes natively (PDF, PSD).
     **Answered for M11 (format, ours):** the crop is stored as origin and size, taken in image

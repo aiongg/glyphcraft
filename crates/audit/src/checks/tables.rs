@@ -8,8 +8,7 @@
 //! 2.0), single-face tests 7, 9, 10, 11, 14, 18, 25 and 28 of comparefamily in AFDKO 5.0.1
 //! (https://github.com/adobe-type-tools/afdko, Apache License 2.0, Copyright 2015 Adobe) and the
 //! validator notes in AFDKO's `MSFontValidatorIssues.md`. Only the rules are taken; the code is
-//! written here. See `NOTICE`. Each check's row in `spec/inventory/21-qa-checks.toml` says where
-//! this port departs from its sources.
+//! written here. See `NOTICE`.
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,7 +1,7 @@
 # Filters: behaviour notes
 
 Source: Glyphs 4 Handbook, chapter "Filters", plus the `Filter` / `PreFilter` entries of the
-appendix "Custom Parameters" for the export-string syntax. Inventory: `spec/inventory/11-filters.toml`.
+appendix "Custom Parameters" for the export-string syntax.
 
 A filter is an operation that takes glyph layers and rewrites them. The reference ships a fixed set
 and lists installed filter plug-ins next to them. Every filter can be run in two ways: interactively
@@ -399,7 +399,7 @@ Its dialog (`dialog.interpolateWithBackground`) has one Percentage field, openin
 ### Add Extremes (`path.addExtremes`, Path menu)
 
 Adds nodes at extremes that lack one. Export string `AddExtremes`, no arguments. The interactive
-details (minimum segment length, Force Extremes) are in the Edit View notes; the row here is the
+details (minimum segment length, Force Extremes) are in the Edit View notes; the entry here is the
 filter-registry entry for the same operation as `path.addExtremes`.
 
 ### Remove Overlap (`path.removeOverlap`, Path menu, Cmd+Shift+O)

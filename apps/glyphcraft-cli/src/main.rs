@@ -12,8 +12,8 @@
 //! glyphcraft-cli control [--listen PORT|ADDR] [--headless] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow P]... [--deny P]...
 //! glyphcraft-cli oracle (SOURCE... | --corpus [DIR]) [--against fontc|fontmake] [--format ttf|otf] [--variable | --instances] [--json] …
 //! ```
-//! Every subcommand is a thin shell over engine commands (`spec/inventory/20-cli.toml` lists the
-//! full planned set and the reference tools each one replaces). Results are JSON on stdout (the
+//! Every subcommand is a thin shell over engine commands.
+//! Results are JSON on stdout (the
 //! listings `info`, `tables list` and `glyphs list` print text unless `--json` is given) and
 //! messages on stderr. Exit status, shared by every subcommand (`cli.global.exitCodes`): 0 success,
 //! 2 usage error, 3 an input could not be read, 4 the operation failed, 5 some inputs of a batch

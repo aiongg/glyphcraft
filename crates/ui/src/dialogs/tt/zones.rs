@@ -24,7 +24,7 @@
 //!
 //! The filter sheet edits the stored glyph predicate as text; an empty text clears the filter.
 //!
-//! Rows: `dialog.ttfZones`, `dialog.ttfStems` (M10.28).
+//! Covers `dialog.ttfZones`, `dialog.ttfStems` (M10.28).
 
 use std::collections::BTreeMap;
 
@@ -149,7 +149,7 @@ impl Kind {
         }
     }
 
-    /// The editor's row in `spec/inventory`, also the salt of its control ids.
+    /// The editor's id, also the salt of its control ids.
     pub fn row(self) -> &'static str {
         match self {
             Kind::Zones => "dialog.ttfZones",

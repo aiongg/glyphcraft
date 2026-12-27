@@ -1,11 +1,10 @@
 # Reusing shapes: components, smart components, corners, caps, segments, brushes, pixels
 
 Source: Glyphs 4 Handbook, chapter "Reusing Shapes" (public web handbook), read 2026-10-07.
-Rows: `spec/inventory/09-reusing-shapes.toml`. Ids in `code` are command, tool, panel or behavior
-ids from that file unless another file is named. Statements tagged **[stated]** come straight from
+Ids in `code` are command, tool, panel or behavior ids. Statements tagged **[stated]** come straight from
 the handbook; **[inferred]** are our reading; **[oracle]** come from fontc and fontmake output.
 
-Commands this chapter leans on but which are defined in the Edit View inventory (03a/03b):
+Commands this chapter leans on but which are defined in the Edit View notes (03a/03b):
 `component.setTransform`, `component.setBaseGlyph`, `component.editBaseGlyph`, `selection.selectNext`,
 `edit.selectAll`, `edit.delete`, `path.alignSelection`, `glyph.setAnchors`, panels `infoBox.component`
 and `infoBox.componentGlyphPicker`.
@@ -111,7 +110,7 @@ blocks A and B), with their suffixed variants.
 
 ### 2.5 Recipes in Add Glyphs
 
-Recipe syntax accepted by Glyph › Add Glyphs (the command belongs to the Font View inventory):
+Recipe syntax accepted by Glyph › Add Glyphs (the command belongs to the Font View notes):
 
 | Form | Example | Result |
 |---|---|---|
@@ -562,7 +561,7 @@ What written sources state:
 - Alignment x keeps the cap's drawn orientation (forum 17009).
 - Caps do not fit slanted stems seamlessly; two corners are the advice there (forum 21665, 2022).
 
-What stays our choice, in the rows' `guesses`: the cut points on the stem sides
+What stays our choice: the cut points on the stem sides
 (`capComponent.add`), the origin-setup mapping (`cap.originAnchorSetup`), the reference width of
 an origin-only cap under Fit (`capComponent.setFit`), the point scale applies about
 (`capComponent.setScale`), left and right alignment and the default alignment
@@ -637,7 +636,7 @@ Read for M6.25. Facts only; none of their text is copied.
 | W6 | Tutorial *Reusing shapes: segment components* (glyphsapp.com/learn/reusing-shapes-segment-components) |
 | W7 | Tutorial *Reusing shapes: brushes* (glyphsapp.com/learn/reusing-shapes-brushes) |
 | W8 | Tutorial *Reusing shapes: corner components* (glyphsapp.com/learn/reusing-shapes-corner-components) |
-| forum N | Thread N on forum.glyphsapp.com (`/t/N`); a staff answer is marked as such in the row |
+| forum N | Thread N on forum.glyphsapp.com (`/t/N`); a staff answer is marked as such where cited |
 
 Forum threads cited: 7812, 10109, 11603, 15594, 16992, 17009, 18125, 19101, 20115, 21014, 21665,
 21893, 22406, 23125, 25610, 26036, 26221, 30927, 33636.
@@ -690,7 +689,7 @@ Forum threads cited: 7812, 10109, 11603, 15594, 16992, 17009, 18125, 19101, 2011
 
 ### 10.1 How GlyphCraft bends segment components and brushes
 
-`crates/model/src/attach.rs` bends both from the rows' guesses until an export of the segment
+`crates/model/src/attach.rs` bends both from our guesses until an export of the segment
 and brush test fonts (`docs/plans/M13.md` § 8) settles them:
 
 - The glyph is read in a frame running from its `start` anchor to its `end` anchor: a point's
@@ -755,8 +754,7 @@ The M6 planning pass (2026-10-11, `docs/plans/M6.md`) answered each question bel
 Kinds: **handbook** (documented, not yet observed), **format** (the GlyphsSDK file-format
 specification v3, Apache-2.0), **oracle** (fontc 1.0.0 and fontmake 3.12.1, which gave identical
 results on every probe), **corpus** (to be checked against what corpus files saved by the
-reference app store, a measure of `docs/plans/M6.md` § 5) and **ours** (a guess, recorded in the
-named row's `guesses`). Nothing here was settled by watching the reference app.
+reference app store, a measure of `docs/plans/M6.md` § 5) and **ours** (a guess). Nothing here was settled by watching the reference app.
 
 Alignment and anchors
 
@@ -860,7 +858,7 @@ Corners, caps, segments, brushes
 - **Q-29** Cap fitting maths. **Partly answered (written sources, § 8.4 and § 8.5):** the stored
   keys, the Fit bit, the alignment values, what Fit does to the two scales, how centre alignment
   with `node1` and `node2` turns the cap, and that the cap glyph's open path joins the stem at its
-  two end nodes. Still provisional, in the rows' `guesses`: the cut points on the stem sides, the
+  two end nodes. Still provisional: the cut points on the stem sides, the
   origin-setup mapping, the reference width of an origin-only cap, the point scale applies about,
   and left and right alignment (`capComponent.add`, `cap.originAnchorSetup`,
   `capComponent.setFit`, `capComponent.setScale`, `capComponent.setAlignment`). Neither oracle

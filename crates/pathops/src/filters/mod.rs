@@ -62,11 +62,11 @@ pub fn find(name: &str) -> Option<&'static dyn Filter> {
 
 /// One filter. Implementations are unit structs; they hold no state.
 pub trait Filter: Sync {
-    /// The command id, `filter.<camelCase name>`, as in the inventory row.
+    /// The command id, `filter.<camelCase name>`.
     fn id(&self) -> &'static str;
     /// The name that starts its export string, e.g. `RoundCorner`.
     fn name(&self) -> &'static str;
-    /// The menu label, as in the inventory row.
+    /// The menu label.
     fn label(&self) -> &'static str;
     /// The command's parameter description for people and agents: targets, each parameter, the
     /// result. Same style as every other command's `params`.

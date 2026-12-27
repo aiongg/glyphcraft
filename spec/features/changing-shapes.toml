@@ -1,0 +1,382 @@
+number = 2
+area = "Changing shapes"
+intro = "Change one letter, or many at once."
+
+[[group]]
+number = "2.1"
+title = "Combine and cut"
+
+[[group.f]]
+id = "2.1.1"
+name = "Remove overlap"
+what = "Merge overlapping shapes."
+how = "*Path › Remove Overlap*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Merges the selected shapes; with nothing selected, all shapes of the letter.",
+  "⇧⌘O. With ⌥: in all masters.",
+  "For several letters, select them in the Glyphs view.",
+  "Open paths stay. Components stay as they are.",
+  "A counter stays open only if its direction is right.",
+  "If the masters no longer match, the letter says so. *(ours)*",
+  "Export removes overlaps by itself; your drawing keeps them. A variable font keeps them too.",
+]
+# Left out: deleting open paths and stray nodes (nothing is dropped in silence); 5 s time limit; unfilled loops setting; crossing nodes without merging
+
+[[group.f]]
+id = "2.1.2"
+name = "Subtract or intersect"
+what = "Cut one shape out of another, or keep only the overlap."
+how = "Select both › control bar"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "*Subtract* cuts one shape out of the other. *Intersect* keeps only the area they share.",
+  "The result counts at once. To keep both shapes movable, use a mask.",
+  "Open paths are left alone, with a message.",
+  "Components must be decomposed first; a message says so.",
+  "Shapes that don’t overlap: nothing changes, with a message.",
+  "With ⌥: in all masters.",
+]
+open = [
+  ["With two shapes selected, which one is cut away?", "the one higher in *Layers*. With only one selected, it is cut out of all it overlaps."],
+]
+
+[[group.f]]
+id = "2.1.3"
+name = "Mask"
+what = "Cut with a shape that stays movable."
+how = "Select the shape › *Properties › Mask*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The choices are *Not a Mask*, *Subtract* and *Intersect*.",
+  "A mask works only on what is below it in *Layers*, components too. Drag its row to change that.",
+  "Cut-away parts show pale. The mask keeps its own outline, and you edit it as before.",
+  "Sidebearings and width count only what remains.",
+  "*Path › Remove Overlap* applies the mask for good.",
+  "The exported font has the cut shape.",
+]
+open = [
+  ["What if the cut gives different nodes in each master of a variable font?", "the export names the letters that don’t match."],
+]
+# Left out: a separate Shape Order dialog (reorder in Layers)
+
+[[group.f]]
+id = "2.1.4"
+name = "Knife"
+what = "Cut a letter in two."
+how = "*Knife* › drag across the letter"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Key E. A dot marks every place where the line crosses an outline.",
+  "On release, both sides are closed with straight lines.",
+  "A line that ends inside a shape opens the path at that one crossing.",
+  "Across two overlapping shapes, parts of both can end up in one path.",
+  "Components and locked shapes aren’t cut, and a message says so. *(ours)*",
+  "Without the knife: select two nodes › right-click › *Reconnect Nodes* splits or rejoins shapes there.",
+]
+open = [
+  ["Does ⌥ cut all masters?", "yes, at the matching places, so that the masters still match."],
+]
+# Left out: knife sharing its key with an eraser; cutting along a guide
+
+[[group.f]]
+id = "2.1.5"
+name = "Correct path direction"
+what = "Fix an o whose inside is black."
+how = "*Path › Correct Path Direction*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Outer shapes run one way, counters the other. TrueType export turns them as needed.",
+  "⇧⌘R. It works on the whole letter; with ⌥ on all masters.",
+  "It also moves start nodes to the lower left and sorts the shapes.",
+  "Open paths and components stay as they are.",
+  "To turn a path by hand: *Path › Reverse Contours* (⌃⌥⌘R).",
+  "For several letters, select them in the Glyphs view.",
+  "*View › Show Path Direction*: small arrows on the outline.",
+]
+# Left out: a per-path reverse-at-export switch
+
+[[group.f]]
+id = "2.1.6"
+name = "Open corner"
+what = "Move the two lines of a corner separately."
+how = "Right-click the corner › *Open Corner*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The corner becomes two nodes. Both lines run a little past it, joined by a short straight line.",
+  "To close it again: right-click › *Sharpen Corner*.",
+  "Works on several selected corners at once. A selected segment opens both its ends.",
+  "Smooth nodes and ends of open paths can’t be opened.",
+  "A small loop outside the letter doesn’t show in the finished font.",
+  "With ⌥ in the menu: in all masters.",
+]
+# Left out: loop corners; join two neighbors’ extensions into one corner
+
+[[group]]
+number = "2.2"
+title = "Size and position"
+
+[[group.f]]
+id = "2.2.1"
+name = "Transform"
+what = "Scale, rotate, mirror or slant."
+how = ["By hand: drag the box around the selection", "Exact values: *Transform*"]
+when = "v1"
+ref = "Glyphs"
+details = [
+  "With two or more nodes selected, a box appears: drag a handle to scale, just outside to rotate.",
+  "⇧ keeps the proportions. ⌥ scales or rotates around the center.",
+  "Control bar: position, width and height of the selection, with a lock for proportions.",
+  "*Transform*: move, scale, rotate, slant, flip. The opposite button gives back exactly the old shape.",
+  "Center: a corner or the middle of the selection, a point you click, or a height such as half x-height.",
+  "Flipping around half x-height keeps overshoots right.",
+  "Nothing selected: the whole letter. Several letters in the Glyphs view: each one.",
+  "Components, anchors, guides and pictures transform too. Locked ones stay. *(ours)*",
+  "The advance width stays; the sidebearings follow.",
+  "R rotates and S scales freely: click to set the center, then drag.",
+  "With ⌥: in all masters.",
+  "*Path › Transform Again*: the last scaling, rotation, slant or flip once more, also on other shapes.",
+]
+# Left out: scale several paths to one size; CJK-only center control (the box covers it); view switch for the box
+
+[[group.f]]
+id = "2.2.2"
+name = "Align shapes"
+what = "At an edge or in the middle."
+how = "Select › control bar"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Left, center, right, top, middle or bottom of the selection.",
+  "Shapes and components move whole.",
+  "A node and a component selected: the component moves to the node.",
+  "The advance width stays.",
+]
+open = [
+  ["What does align do with only one shape selected?", "it moves the shape to the middle between the sides, or to a metric line."],
+]
+
+[[group.f]]
+id = "2.2.3"
+name = "Slant for italic"
+what = "Slant without distorting curves and stems."
+how = "*Filter › Slanter*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "You type the angle; less than 0 leans left. The master’s italic angle is filled in.",
+  "Stems and diagonals keep their thickness. Curves change only their handles; no node is added.",
+  "Plain slanting without correction is the other choice.",
+  "The correction needs the stems of the master. If they are missing, a button takes them from the drawing.",
+  "The letter slants around half the x-height, so it stays in place.",
+  "Anchors move along. Components aren’t slanted twice.",
+  "Afterwards, *Path › Add Extremes* puts nodes at the new outermost points.",
+]
+
+[[group]]
+number = "2.3"
+title = "Weight and width"
+
+[[group.f]]
+id = "2.3.1"
+name = "Change weight"
+what = "Bolder or lighter, at the same height."
+how = "*Filter › Change Weight*"
+when = "v1"
+ref = "FontForge"
+fix = "In Glyphs, *Offset Curve* does this only in part."
+details = [
+  "You type by how much each stem grows. A minus makes it lighter.",
+  "Baseline, x-height, cap height and overshoots stay. No node is added.",
+  "The sidebearings stay, so the width changes. *Keep width* holds it instead.",
+  "*Keep counters* keeps the insides open and widens the letter.",
+  "Anchors move with their stems; components follow their own glyph.",
+  "Too much for a thin part: that letter stays as it was, and is named.",
+  "Changes the master you see; with ⌥ all.",
+  "*Filter › Adjust Stems*: only stems within a width range, to one value. Diagonals stay.",
+]
+# Left out: choice of method (Latin or CJK), serif height and zone fields
+
+[[group.f]]
+id = "2.3.2"
+name = "Offset curve"
+what = "Move the outline outward or inward."
+how = "*Filter › Offset Curve*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "More than 0 grows the letter, less than 0 shrinks it.",
+  "Horizontal and vertical are separate, with a lock. Vertical 0 keeps the heights.",
+  "*Make Stroke* draws an outline on both sides; *Position* shifts it inward or outward.",
+  "*Auto Stroke*: a stroke that keeps the height of the letter.",
+  "Ends of open paths: flat, square, round, round inside, or level and upright.",
+  "*Keep Compatible* adds no nodes, so the masters still match, but the result is less exact.",
+  "Changes the master you see; with ⌥ all.",
+]
+
+[[group.f]]
+id = "2.3.3"
+name = "Change width"
+what = "Narrower or wider, with the same stroke thickness."
+how = "*Filter › Condense / Extend*"
+when = "v1"
+ref = "FontForge"
+details = [
+  "You set the insides and the sidebearings in percent. 100% changes nothing.",
+  "Upright stems keep their thickness, and heights stay.",
+  "Arms and serifs outside the stems scale with the letter.",
+  "A slanted master is handled along its italic angle.",
+  "The width follows. Linked sides keep their links. Kerning stays.",
+  "Changes the master you see; with ⌥ all.",
+]
+open = [
+  ["What happens to slanted strokes, as in v or x?", "they keep their thickness too."],
+]
+
+[[group.f]]
+id = "2.3.4"
+name = "Change x-height"
+what = "Taller or lower small letters."
+when = "later"
+ref = "FontForge"
+details = [
+  "You type the new x-height; the current one is filled in.",
+  "Ascenders and descenders stay where they are.",
+  "Parts close to the lines, such as serifs, keep their shape.",
+]
+open = [
+  ["Does the x-height line in *Font Info* move too?", "yes, if all small letters are changed."],
+]
+
+[[group]]
+number = "2.4"
+title = "Effects"
+
+[[group.f]]
+id = "2.4.1"
+name = "Round corners"
+what = "All corners or the selected ones."
+how = "*Filter › Round Corners*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "You type a radius. No selection: all outer corners.",
+  "Selected corners are rounded, inner ones too.",
+  "*Visual corrections*: sharp corners get a smaller radius than blunt ones, so all look alike.",
+  "A radius too big for a short side is made smaller.",
+  "*Compatible outlines* keeps the masters matching.",
+]
+
+[[group.f]]
+id = "2.4.2"
+name = "Rounded font"
+what = "Round the ends of all strokes."
+how = "*Filter › Rounded Font*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Stroke ends become half circles, a little past the old end so they look as long.",
+  "Only ends about as wide as the master’s stems are rounded.",
+  "Without a stem value, a message says so and leads to *Font Info › Masters*.",
+  "For other corners, use *Round Corners*.",
+]
+
+[[group.f]]
+id = "2.4.3"
+name = "Roughen, hatch, extrude"
+what = "Torn edges, stripes, or a block shadow."
+how = "*Filter* menu"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "**Roughen:** cuts outlines into short straight pieces and shifts them by chance; piece length, sideways and up-down limits.",
+  "**Roughen, again:** the same values give the same result.",
+  "**Hatch:** fills the letter with stripes; spacing, angle (0 is level), thickness, starting point; also as open lines.",
+  "**Extrude:** a block shadow; length and angle (0 is to the right).",
+  "**Extrude, the letter:** cut out of the shadow unless *Don’t Subtract* is on.",
+]
+
+[[group.f]]
+id = "2.4.4"
+name = "Ink traps"
+what = "Small notches in tight corners, for small print."
+when = "later"
+ref = "FontLab"
+details = [
+  "Each selected corner opens into a small notch.",
+  "The notch width is set per master, so light and bold differ.",
+]
+
+[[group.f]]
+id = "2.4.5"
+name = "Transform by formula"
+what = "Move every point by a mathematical expression."
+when = "no"
+ref = "FontForge"
+why = "Few people need it."
+
+[[group]]
+number = "2.5"
+title = "Many letters"
+
+[[group.f]]
+id = "2.5.1"
+name = "Change many letters"
+what = "The same change for all selected letters, with preview."
+how = ["Glyphs view › select the letters", "*Filter* or *Path* › choose the command", "Set the values › confirm"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, some previews appear only after you leave the field."
+details = [
+  "All letters follow while you type. *(ours)*",
+  "The window’s button names the masters it changes: the one you see, with ⌥ all. *(ours)*",
+  "Cancel or Esc restores outlines, sidebearings and widths. One Undo takes back all letters. *(ours)*",
+  "In the line with the Text tool: the selected letters, otherwise the one after the cursor.",
+  "A change to n shows in ñ through its component; ñ isn’t changed twice.",
+  "Locked letters and letters where it fails are left as they were, and named. *(ours)*",
+  "The values are kept for next time.",
+  "Also for *Path* commands such as *Tidy Up Paths*, *Add Extremes* and *Round Coordinates*.",
+  "Several steps in one go: **+** in the window adds one. *Save Steps…* keeps them under a name, for the next letters.",
+]
+# Left out: plug-in filters (Extensions)
+
+[[group.f]]
+id = "2.5.2"
+name = "Repeat filter"
+what = "The last filter again, with the same values."
+how = "⌘R"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The menu names it, such as *Rerun: Offset Curve*.",
+  "No window opens. It works on the letters selected now.",
+  "It stays available after a restart.",
+  "Changes the master you see.",
+]
+
+[[group.f]]
+id = "2.5.3"
+name = "Filter at export"
+what = "Only the exported font changes, not your drawing."
+how = "In the filter’s window › *Use at Export*"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, you set the filter up again in Font Info."
+details = [
+  "The filter and its values are listed in *Font Info › Exports*, where you change, switch off or remove them.",
+  "It can be limited to some glyphs, or leave some out.",
+  "Several filters run from top to bottom.",
+  "In that instance, components become outlines before the filter runs, unless you choose to filter first.",
+  "Instances are calculated first, then filtered.",
+]
+open = [
+  ["Which export does *Use at Export* add the filter to?", "you are asked; the instance matching the master you see is ticked."],
+  ["What does an export filter do in a variable font?", "it runs on each master; letters that no longer match are named before export."],
+]
+# Left out: copying filter values as text; filter lists read from UFO files (belongs to opening files)

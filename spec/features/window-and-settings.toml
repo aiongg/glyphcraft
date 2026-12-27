@@ -1,0 +1,311 @@
+number = 12
+area = "Window and settings"
+intro = "Arrange the app for your work."
+
+[[group]]
+number = "12.1"
+title = "Window"
+
+[[group.f]]
+id = "12.1.1"
+name = "Arrange panels"
+what = "Dock, group, collapse or pull out."
+how = "Drag a panel by its title"
+when = "v1"
+ref = "DesignCraft"
+fix = "In Glyphs, the two sides are fixed."
+details = [
+  "At the start: *Glyphs* left, *Properties* and *Layers* right, the other panels as icons.",
+  "Drop a panel on another to group them, or at an edge to dock it there.",
+  "Drop it elsewhere and it gets its own window.",
+  "A click on an icon opens the panel over the page. Another click closes it.",
+  "Drag an edge to resize. Double-click a panel’s title to collapse it.",
+  "*Window* lists all panels in alphabetical order, to show or hide each.",
+  "Choosing a tool opens and closes no panel.",
+  "In the browser, loose panels float inside the page.",
+]
+
+[[group.f]]
+id = "12.1.2"
+name = "Workspaces"
+what = "Save an arrangement under a name."
+how = "*Window › Workspace › New Workspace…*"
+when = "v1"
+ref = "DesignCraft"
+details = [
+  "Three come with the app: *Essentials*, *Spacing and Kerning* (kerning list open) and *Numbers at Letter*.",
+  "*Numbers at Letter* puts the whole control bar under the open letter. When you see all lines, it stands in its row above the tabs.",
+  "That row stays, empty, while a letter is large, so the tabs don’t move.",
+  "Kept: which panels are open, their places and sizes, and the control bar at top or bottom.",
+  "*Window › Control Bar*: above the tabs, or below the page.",
+  "A workspace remembers what you move. *Reset* brings back its saved arrangement.",
+  "Your own can be deleted. The three from the app stay.",
+  "A workspace holds for all fonts and changes nothing in them.",
+]
+
+[[group.f]]
+id = "12.1.3"
+name = "Hide panels"
+what = "Only your text."
+how = "⌘\\"
+when = "v1"
+ref = "DesignCraft"
+details = [
+  "⌘\\ again brings everything back as it was.",
+  "It also works in the Glyphs view and while you type. The menu row is *Window › Hide Panels*.",
+  "On a keyboard without a \\ key of its own, such as a German one: the key in the same place, ⌘#. To be tested on such a keyboard.",
+  "Keys and menus work as before.",
+  "Tab isn’t used for this: it goes to the next node, as in Glyphs.",
+]
+open = [
+  ["Do the tools and the control bar go too?", "yes, only the tabs, the path and your text stay."],
+]
+
+[[group.f]]
+id = "12.1.4"
+name = "Second window"
+what = "Two views of the same font."
+how = "*Window › New Window*"
+when = "v1"
+ref = "DesignCraft"
+details = [
+  "Each window has its own zoom and place, and shows the tab you choose there.",
+  "A change shows in both at once.",
+  "Undo is shared.",
+  "Closing one leaves the font open. Closing the last one asks about unsaved changes.",
+  "In the browser the second window floats inside the page.",
+]
+open = [
+  ["Do both windows have the same tabs?", "yes, the same tabs and lines, so a new tab is there in both."],
+]
+# Left out: two parts of the font side by side in one window
+
+[[group.f]]
+id = "12.1.5"
+name = "Zoom"
+what = "To a letter, a line or all lines."
+how = "⌘+, ⌘−, pinch; or click a word in the path"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "⌘+ and ⌘− in steps; pinch, or ⌥ with the scroll wheel.",
+  "⌘0: the letter fills the window. ⇧⌘0: the selection. ⌥⌘0: actual size.",
+  "Zoom tool Z: click to go in, ⌥-click to go out, or drag a frame.",
+  "In the path, *All Lines* shows every line of the tab, a line’s name that line as large as fits, the letter’s name the letter large.",
+  "Esc goes back one step in the path, to the same place and size as before.",
+  "Scrolling moves the page, with ⇧ sideways. So does dragging with the *Hand* tool (H).",
+  "Changing master or tool keeps zoom and place.",
+]
+
+[[group.f]]
+id = "12.1.6"
+name = "Reopen as left"
+what = "Same tabs, lines, sizes and panels."
+how = "Open the font"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Back: all tabs you didn’t close, also those with a single glyph; their names and lines, each line’s master, zoom and place.",
+  "Also the window’s size and place, open panels and their sizes.",
+  "Tabs and lines belong to the font. Panels and workspace belong to the app.",
+  "A window saved on a screen that is gone opens on one you have.",
+]
+open = [
+  ["Does the app open the last fonts again when you start it?", "yes, those that were open when you quit."],
+  ["Does typing in a line or adding a tab count as an unsaved change?", "no, tabs and lines are remembered without asking you to save."],
+]
+
+[[group.f]]
+id = "12.1.7"
+name = "History"
+what = "Go back several steps at once."
+how = "Panel *History* › click a step"
+when = "v1"
+ref = "DesignCraft"
+details = [
+  "Newest step on top, each with its name and the glyph it changed.",
+  "Later steps stay, pale, until you make a new change.",
+  "The last saved state is marked.",
+  "⌘Z goes back one step, ⇧⌘Z forward.",
+  "Steps last while the font is open. For earlier saved states: *File › Browse Versions…*",
+  "If very old steps must be dropped to save memory, the app says so.",
+]
+open = [
+  ["Does the list show the whole font or only the open glyph, like ⌘Z?", "like ⌘Z: the open glyph’s steps in a letter, the font’s elsewhere."],
+]
+
+[[group.f]]
+id = "12.1.8"
+name = "Customize tools"
+what = "Choose which tools stand in the column, and in which order."
+when = "later"
+ref = "ours"
+details = [
+  "Drag a tool to move it. Add one, or remove those you don’t use.",
+  "*Pixel*, *Paths Between Masters* and *TrueType Instructions* have no button at the start. They are added here.",
+  "The arrangement is kept with the workspace.",
+]
+
+[[group]]
+number = "12.2"
+title = "Settings"
+
+[[group.f]]
+id = "12.2.1"
+name = "Shortcuts"
+what = "Change keys. Start from the default set or the one from DesignCraft."
+how = "*Settings › Shortcuts*"
+when = "v1"
+ref = "Glyphs, DesignCraft"
+details = [
+  "The set at the start is called *Default*. Its keys are those that Glyphs users know.",
+  "Search by command name, or show only changed keys or clashes.",
+  "Click a shortcut, then press the new keys.",
+  "Keys already in use: the app names the other command and asks before taking them over.",
+  "A shortcut can be removed. One or all can be reset.",
+  "Your set can be saved to a file and loaded on another computer.",
+  "Menus show the new keys at once.",
+  "On Windows and Linux, Ctrl stands for ⌘ and Alt for ⌥. Keys that would then be the same get others, such as Alt← for kerning.",
+  "Keys that the system or browser keeps, such as ⌘W in a browser, are pointed out.",
+]
+
+[[group.f]]
+id = "12.2.2"
+name = "Light and dark"
+what = "The drawing area can stay light."
+how = "*Settings › Appearance*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "*Light*, *Dark* or as the computer is set, which is the start value.",
+  "*Always light* for the drawing area and for the glyph overview, each on its own.",
+  "Counts at once. Exports and prints stay the same.",
+]
+open = [
+  ["Is the drawing area light at first, also in a dark app?", "yes, as in Glyphs."],
+]
+
+[[group.f]]
+id = "12.2.3"
+name = "App language"
+what = "Change it at once."
+how = "*Settings › Language*"
+when = "v1"
+ref = "DesignCraft"
+details = [
+  "At first the computer’s language, if the app has it.",
+  "No restart.",
+  "A text not yet translated shows in English.",
+  "Glyph names, feature code and shortcuts stay as they are.",
+]
+
+[[group.f]]
+id = "12.2.4"
+name = "Canvas colors"
+what = "Colors and sizes of nodes and lines."
+how = "*Settings › Appearance*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "**Nodes:** corner, smooth; size small, normal or large, also for handles and anchors",
+  "**Letter:** outline, fill, other layers, background, canvas",
+  "**Lines:** metric lines, zones, glyph guides, font guides, grid",
+  "**Kerning marks:** closer (start blue), wider (start yellow)",
+  "Light and dark each have their own colors.",
+  "One color or all can be reset.",
+  "They belong to the app, not to the font, and don’t change exports.",
+]
+
+[[group.f]]
+id = "12.2.5"
+name = "Help"
+what = "The handbook, opened at the right page."
+how = "*Help* menu, or **?** in a window"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "*Help* also searches the menus and shows where a command is.",
+  "Resting on a tool or button shows its name and key.",
+  "*About GlyphCraft* gives the version and the licenses.",
+]
+open = [
+  ["Does Help work without internet?", "yes, it comes with the app."],
+]
+
+[[group.f]]
+id = "12.2.6"
+name = "Updates"
+what = "Get a newer version."
+how = "*GlyphCraft › Check for Updates…*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The app also looks by itself; this can be switched off.",
+  "You see what is new first. Nothing is installed without your yes.",
+  "Test versions only if you ask for them, with the advice to work on copies.",
+  "Settings and shortcuts stay.",
+  "To go back, download the older version again.",
+  "The browser version is always the newest.",
+]
+
+[[group.f]]
+id = "12.2.7"
+name = "Report crash"
+what = "Send a report, only if you agree."
+how = "Asked at the next start"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "You can read the whole report before you send it.",
+  "It says what the app was doing, its version and your system. No drawings, no font.",
+  "Name and email are optional, for an answer.",
+  "*No* sends nothing.",
+  "Your unsaved work is offered back first, then you are asked about the report.",
+]
+open = [
+  ["Where do reports go?", "to an issue on the project’s page that you send yourself, so no server is needed."],
+]
+
+[[group.f]]
+id = "12.2.8"
+name = "Find command"
+what = "Type its name to run it."
+when = "later"
+ref = "code editors"
+details = [
+  "Each result shows its menu and shortcut.",
+  "A command that can’t run now is gray and says why.",
+  "Before you type: the commands used last.",
+]
+
+[[group.f]]
+id = "12.2.9"
+name = "Browser version"
+what = "The same app in a web browser."
+when = "later"
+ref = "ours"
+details = [
+  "⌘N, ⌘W, ⌘T and ⌃Tab belong to the browser. All they do is in the menus too.",
+  "Windows and loose panels float inside the page.",
+  "What can’t work in a browser is said, not left out in silence.",
+]
+open = [
+  ["Does the font stay on your computer?", "yes, nothing is uploaded."],
+]
+# Left out: Running against a remote server.
+
+[[group.f]]
+id = "12.2.10"
+name = "Contrast and text size"
+what = "Make the app easier to read, and switch off its animations."
+how = "*Settings › Appearance*"
+when = "v1"
+ref = "ours"
+details = [
+  "*High Contrast*: darker text, stronger lines around fields and buttons, no pale gray.",
+  "*Text Size*: for panels, menus and windows of the app. The drawing has its own zoom.",
+  "*Less Motion*: panels and zoom change at once, without an animation.",
+  "At the start all three are as the computer is set.",
+  "They count at once.",
+]
+

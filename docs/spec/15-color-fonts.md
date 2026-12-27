@@ -3,7 +3,7 @@
 Source: Glyphs 4 Handbook, chapter "Color Fonts" (https://handbook.glyphsapp.com/color-fonts/),
 with parameter names checked against the handbook appendix, layer attribute keys against the
 GlyphsSDK file-format documents, and table terminology against fontations and fontc.
-Inventory: `spec/inventory/15-color-fonts.toml`. Date: 2026-10-07.
+Date: 2026-10-07.
 
 Status words used below: **stated** = the chapter says so; **appendix** = only the handbook appendix
 says so; **docs** = taken from a permissively licensed compiler or the OpenType spec; **ours** = a
@@ -38,8 +38,7 @@ Font-level and master-level data:
 - `Enforce Compatibility Check` (font): switched off for non-interpolating colour masters.
 - Instance switches: see section 9.
 
-The parameter rows themselves belong to the appendix inventory; this chapter's inventory records
-their effect on colour output as `color.*` behaviour rows.
+The parameters themselves belong to the appendix notes; their effect on colour output is given by the `color.*` behaviours.
 
 ## 2. Working rules common to all colour fonts
 
@@ -321,8 +320,7 @@ Consequences for GlyphCraft:
 - The palette editor is modal with OK/Cancel, while engine commands apply immediately. The dialog
   keeps a staged copy and issues one combined change on OK.
 - The layer-type items sit in a context menu, so their `menu` field is empty.
-- Custom parameters carry most of this chapter's export behaviour. They are `[[parameter]]` rows in
-  the appendix inventory; to avoid duplicate names they appear here only as behaviours.
+- Custom parameters carry most of this chapter's export behaviour. They are parameters of the appendix; to avoid duplicate names they appear here only as behaviours.
 
 ## Open questions
 
@@ -342,7 +340,7 @@ Settle these by observing the reference app or its exported fonts.
 3. Does `Color Palette for CPAL` write only the chosen palette, or all palettes with the chosen one
    moved to position 0?
    **Answered for M11 (ours):** every palette is written, the chosen one moved to position 0.
-   Neither oracle reads the parameter (guess on `color.export.colorPaletteForCpal`).
+   Neither oracle reads the parameter (a guess).
 4. Is CPAL version 0 always written? Are palette labels or light/dark palette type flags ever set?
    **Answered for M11 (oracle):** both oracles write CPAL version 0 with no labels or palette types;
    GlyphCraft does the same. fontc also writes CPAL when no colour layer uses it, fontmake does not;
@@ -363,8 +361,7 @@ Settle these by observing the reference app or its exported fonts.
 5. When a colour row is removed in the palette editor, are layers using that or higher indices
    renumbered, left dangling, or flagged?
    **Answered for M11 (ours):** layers that use higher indices are renumbered down; removing a row
-   that a layer uses is refused with a message naming the glyphs (guess on
-   `colorPalette.removeColor`).
+   that a layer uses is refused with a message naming the glyphs (a guess).
 6. Initial colour of a new palette entry and initial contents of a new palette; can the last
    palette or the last colour be removed?
    **Answered for M11 (ours):** a new row is opaque black; a new palette copies palette 0; the last
@@ -372,7 +369,7 @@ Settle these by observing the reference app or its exported fonts.
    CPAL (guesses on the palette commands).
 7. Which palette does the Layers palette chooser and the Edit View preview use when several palettes
    exist: always palette 0?
-   **Answered for M11 (ours):** always palette 0 (guess on `palette.layers.paletteColorChooser`).
+   **Answered for M11 (ours):** always palette 0 (a guess).
 8. Does the reference app itself export full-colour layers as COLR v1, under which conditions, and
    is there a switch for it? The chapter mentions only SVG; the mapping here follows fontc.
    **Answered for M11 (oracle, to observe):** both oracles compile full-colour layers to COLR. fontc
@@ -384,8 +381,7 @@ Settle these by observing the reference app or its exported fonts.
 9. `Export SVG Table`: the chapter asks for it to be checked for conversions, the appendix says SVG
    is exported by default. Is an SVG table written for svg layers without any parameter?
    **Answered for M11 (appendix):** an SVG table is written whenever svg layers exist or a
-   conversion asks for it; Export SVG Table set off removes it (guess on
-   `color.export.exportSvgTable`).
+   conversion asks for it; Export SVG Table set off removes it (a guess).
 10. Are SVG documents stored compressed, one document per glyph or grouped, and how is the placed
     image's transform expressed (viewBox, wrapper group)?
     **Answered for M11 (ours, nanoemoji's layout):** one uncompressed document per glyph, the
@@ -405,7 +401,7 @@ Settle these by observing the reference app or its exported fonts.
 13. Are JPEG and TIFF sources stored as such in sbix or converted to PNG? What graphic type tags are
     written?
     **Answered for M11 (ours):** JPEG is stored as `jpg `, TIFF and a JPEG that its Exif
-    orientation turns converted to PNG (guess on `color.sbix.bitmapFormats`).
+    orientation turns converted to PNG (a guess).
 14. What does the reference do when the image sizes of a glyph have different aspect ratios, or when
     a referenced file is missing at export?
     **Answered for M11 (ours):** unequal ratios export with a warning; a missing file leaves the
@@ -419,7 +415,7 @@ Settle these by observing the reference app or its exported fonts.
     colour paths; fontmake expands centred ones only.
 16. How is a gradient removed from a path, and can stops be moved along the bar?
     **Answered for M11 (ours):** `attributes.removeGradient` (a new row); stops move by offset
-    (guesses on both rows).
+    (guesses).
 17. Defaults for a new gradient (type, stop colours, start and end points), and whether the
     file-format-only features (conic gradient, extend mode, radii) have any UI.
     **Answered for M11 (format, ours):** linear, from the fill colour to the same colour
@@ -432,11 +428,11 @@ Settle these by observing the reference app or its exported fonts.
     names.
     **Answered for M11 (format):** Shadow and Inner Shadow store blur, x and y offset and colour
     (`shadow`, `shadowIn`); GlyphCraft stores them and never exports them. Pattern Image's fields are
-    unknown (guess on `attributes.addAttribute`).
+    unknown (a guess).
 20. Can a glyph mix colour layer types (e.g. palette layers and an svg layer), and which tables are
     then written?
     **Answered for M11 (ours):** each kind feeds its own table; an svg layer wins over a conversion
-    for its glyph (guess on `color.fourKinds`).
+    for its glyph (a guess).
 21. Do colour layers interpolate in variable fonts (variable COLR), or are they exported from one
     master only? The chapter is silent.
     **Answered for M11 (oracle, to observe):** fontmake writes variable COLR for fontc's COLRv1-var
