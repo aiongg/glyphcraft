@@ -7,7 +7,7 @@ use glyphcraft_state::{Drawing, Tab};
 
 use crate::app::App;
 use crate::closing::Then;
-use crate::dock;
+use crate::{dock, tools};
 
 /// A row the shell carries out.
 pub struct ShellRow {
@@ -125,14 +125,8 @@ static ROWS: &[ShellRow] = &[
         row: "edit.new-line",
         state: |app| when(tab(app).is_some()),
         run: |app| {
-            let writes = app.window.stand.tool == Tool::Text;
-            app.window.stand.tool = Tool::Text;
-            change_tab(app, |tab| {
-                if !writes {
-                    tab.enter_text();
-                }
-                tab.new_line();
-            });
+            tools::choose(app, Tool::Text);
+            change_tab(app, Tab::new_line);
         },
     },
     ShellRow {

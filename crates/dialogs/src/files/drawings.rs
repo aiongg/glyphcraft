@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use egui::{Align2, FontId, Label, RichText, Sense, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, FilePick, Look, Part, RowDef, RowState, Ui, Value, gap, json, plain, size};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
 use glyphcraft_widgets::form;
 
 const OUTLINES: &str = "file.importOutlines";
@@ -106,6 +106,10 @@ impl Part for NoGlyph {
                 words_in(ui, rect.shrink2(vec2(gap::S, 0.0)), name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
             }
         });
+    }
+
+    fn room(&self) -> Room {
+        Room::Size([420.0, 240.0])
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
