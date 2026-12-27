@@ -1,0 +1,144 @@
+//! The search behind a **+**: a field with the cursor in it, the names that fit at the left, and at the right what the chosen
+//! one does. Return, a double click or *Add* takes it.
+
+use craft::ui::buttons::Button;
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::popover::Popover;
+use craft::ui::text::TextField;
+use egui::{Align, Key, Layout, Pos2, Rect, ScrollArea, Ui, vec2};
+use glyphcraft_kit::controls::{fresh, list_row, words};
+use glyphcraft_kit::{Look, gap, size};
+
+const LIST: f32 = 230.0;
+const TEXT: f32 = 270.0;
+const HEIGHT: f32 = 300.0;
+
+/// One thing that can be added.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice {
+    /// What is given back.
+    pub key: String,
+    pub name: String,
+    /// Other words it is found by.
+    pub also: String,
+    /// What it does.
+    pub what: String,
+}
+
+/// The search, while it is open.
+#[derive(Default)]
+pub struct Finder {
+    open: Option<Pos2>,
+    query: String,
+    chosen: usize,
+}
+
+impl Finder {
+    /// Opens it at the pointer.
+    pub fn open(&mut self, ui: &Ui) {
+        let at = ui.input(|input| input.pointer.latest_pos()).unwrap_or_else(|| ui.max_rect().center());
+        *self = Finder { open: Some(at), query: String::new(), chosen: 0 };
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Shows it while it is open; gives the key of what was taken.
+    pub fn show(&mut self, ui: &mut Ui, title: &str, choices: &[Choice]) -> Option<String> {
+        let at = self.open?;
+        let mut open = true;
+        let mut taken = None;
+        let Finder { query, chosen, .. } = self;
+        let _ = Popover::new(title.to_owned(), Bind::bound(&mut open)).at_point(at).id_salt(title.to_owned()).show(ui, |ui, _| {
+            taken = body(ui, title, choices, query, chosen);
+        });
+        if taken.is_some() || !open {
+            self.open = None;
+        }
+        taken
+    }
+}
+
+/// The choices that fit `query`: those whose name begins with it, those whose name has it, then those it is said of.
+fn found<'a>(choices: &'a [Choice], query: &str) -> Vec<&'a Choice> {
+    let query = query.trim().to_lowercase();
+    let rank = |choice: &Choice| {
+        let name = choice.name.to_lowercase();
+        if name.starts_with(&query) {
+            Some(0)
+        } else if name.contains(&query) || choice.also.to_lowercase().contains(&query) {
+            Some(1)
+        } else if choice.what.to_lowercase().contains(&query) {
+            Some(2)
+        } else {
+            None
+        }
+    };
+    let mut found: Vec<(u8, &Choice)> = choices.iter().filter_map(|choice| Some((rank(choice)?, choice))).collect();
+    found.sort_by_key(|(rank, _)| *rank);
+    found.into_iter().map(|(_, choice)| choice).collect()
+}
+
+fn body(ui: &mut Ui, title: &str, choices: &[Choice], query: &mut String, chosen: &mut usize) -> Option<String> {
+    ui.set_width(LIST + gap::M + TEXT);
+    let before = query.clone();
+    let field = TextField::search(title.to_owned(), Bind::bound(&mut *query)).sizing(Sizing::FillWidth).limit(256).default_stop().show(ui);
+    if *query != before {
+        *chosen = 0;
+    }
+    let found = found(choices, query);
+    let mut taken = None;
+    let mut moved = false;
+    if fresh(ui) {
+        let (down, up) = ui.input(|input| (input.key_pressed(Key::ArrowDown), input.key_pressed(Key::ArrowUp)));
+        if down {
+            *chosen = chosen.saturating_add(1);
+        }
+        if up {
+            *chosen = chosen.saturating_sub(1);
+        }
+        moved = down || up;
+    }
+    *chosen = (*chosen).min(found.len().saturating_sub(1));
+    if field.submitted {
+        taken = found.get(*chosen).map(|choice| choice.key.clone());
+    }
+    ui.add_space(gap::S);
+    let (area, _) = ui.allocate_exact_size(vec2(LIST + gap::M + TEXT, HEIGHT), egui::Sense::hover());
+    let (left, right) =
+        (Rect::from_min_size(area.min, vec2(LIST, HEIGHT)), Rect::from_min_size(area.min + vec2(LIST + gap::M, 0.0), vec2(TEXT, HEIGHT)));
+    let look = Look::of(ui);
+    let mut list = ui.new_child(egui::UiBuilder::new().id_salt("list").max_rect(left).layout(Layout::top_down(Align::Min)));
+    ScrollArea::vertical().auto_shrink(false).show(&mut list, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if found.is_empty() {
+            let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), egui::Sense::hover());
+            words(ui, rect, "Nothing found", look.quiet);
+        }
+        for (at, choice) in found.iter().enumerate() {
+            let (rect, response) = list_row(ui, &choice.key, at == *chosen, size::CONTROL);
+            words(ui, rect, &choice.name, look.text);
+            if response.clicked() {
+                *chosen = at;
+            }
+            if response.double_clicked() {
+                taken = Some(choice.key.clone());
+            }
+            if moved && at == *chosen {
+                response.scroll_to_me(None);
+            }
+        }
+    });
+    let mut side = ui.new_child(egui::UiBuilder::new().id_salt("text").max_rect(right).layout(Layout::top_down(Align::Min)));
+    if let Some(choice) = found.get(*chosen) {
+        side.add(egui::Label::new(egui::RichText::new(&choice.name).size(size::WORDS).strong().color(look.text)).wrap());
+        side.add_space(gap::XS);
+        side.add(egui::Label::new(egui::RichText::new(&choice.what).size(size::WORDS).color(look.quiet)).wrap());
+        side.add_space(gap::M);
+        if Button::new("Add").show(&mut side).clicked() {
+            taken = Some(choice.key.clone());
+        }
+    }
+    taken
+}
