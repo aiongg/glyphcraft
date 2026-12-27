@@ -72,7 +72,7 @@
 "3.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
 "3.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Only one square, set as a percentage of the glyph width" }
 "3.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: numbers along the line, also across letters; Show Measurement Line built, not tried; no width between two selected nodes" }
-"3.3.2" = { engine = "complete", window = "none", old_window = "mostly" }
+"3.3.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: numbers of stems and counters show; typing a new thickness is built, not tried" }
 "3.3.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Can't be filled from the drawings" }
 "3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed guide position leaves the letter as it was" }
 
@@ -266,13 +266,13 @@
 
 "15.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Off at the start; unclear warnings about TrueType instructions" }
 "15.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning at more than 12 stems" }
-"15.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning that hints in other masters aren't exported" }
+"15.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning that hints in other masters aren't exported. Window: bands, labels, a click selects one and the bar shows its place and width; writing them, Make Ghost Hint and adding one from the menu are built, not tried" }
 "15.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "PostScript and TrueType hints are removed separately" }
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 
 "16.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Single colors have no names. Window: in the Color panel; a master can't be given palettes of its own, the preview has no switch for them, removing a color in use was not tried" }
-"16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Components lose their colors in the font. Window: Layers adds a color drawing and opens it; the page still draws and edits the master's drawing, and there is no fill, gradient or stroke yet" }
+"16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Components lose their colors in the font. Window: Layers adds a color drawing and opens it; the page draws and edits it; there is no fill, gradient or stroke yet" }
 "16.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An empty normal drawing under a colored letter is not reported. Window: a click on the master in Layers goes back to the normal drawing; export without color was not tried" }
 "16.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't name apps without color" }
 "16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
@@ -291,7 +291,7 @@
 "17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs need run with command ids, no command of their own" }
 
-"18.1" = { window = "partial", missing = "Group members, measurement line and accents of an anchor built, not tried; no picture, stem numbers, hints, gradient handles or stroke middle line" }
+"18.1" = { window = "partial", missing = "Group members, measurement line and accents of an anchor built, not tried; no picture, gradient handles or stroke middle line" }
 "18.2" = { window = "mostly", missing = "Sidebar: Components and the app's own filters; review ring; dialogs it opens" }
 
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
@@ -305,7 +305,7 @@
 "19.1.9" = { window = "none" }
 "19.2.1" = { window = "mostly", missing = "No letters chosen in a line" }
 "19.2.2" = { window = "mostly", missing = "After Undo of Subtract the selection is that of the result" }
-"19.2.3" = { window = "partial", missing = "Hints, serifs; context kerning; the numbers under the letter; components and anchors not tried; the fields of a guide and a note are there, changing them not tried" }
+"19.2.3" = { window = "partial", missing = "Serifs; context kerning; the numbers under the letter; components and anchors not tried; the fields of a guide and a note are there, changing them not tried" }
 "19.3.1" = { window = "partial", missing = "Built, not tried: Home and End, and the tension keys, which only a Mac has" }
 "19.3.2" = { window = "partial", missing = "Moving the drawing and jumping by word are built for the Mac, not tried" }
 "19.3.3" = { window = "partial", missing = "Tried: Select with nodes, handles, curves, frame, selection box, anchors and guides, each one step of Undo. Not tried: the keys held while dragging, the Pen" }
@@ -344,7 +344,7 @@
 "21.2.4" = { window = "partial", missing = "Built, not tried" }
 "21.2.5" = { window = "partial", missing = "Built, not tried" }
 "21.2.6" = { window = "partial", missing = "The menu opens on a guide; picking its rows not tried; Guide Scope waits for its dialog" }
-"21.2.7" = { window = "none" }
+"21.2.7" = { window = "partial", missing = "Built, not tried" }
 "21.2.8" = { window = "none" }
 "21.2.9" = { window = "partial", missing = "The menu opens on a note; picking its rows not tried" }
 "21.2.10" = { window = "mostly", missing = "Add Guide and Add Anchor work; the other rows not tried" }
@@ -392,7 +392,7 @@
 "23.2.6" = { window = "complete" }
 "23.2.7" = { window = "none" }
 "23.2.8" = { window = "none" }
-"23.2.9" = { window = "mostly", missing = "A new anchor gets its name at its place; renaming by a double click not tried" }
+"23.2.9" = { window = "mostly", missing = "Down arrow and Return take a suggestion; Tab doesn't yet; a click on one and renaming by a double click not tried" }
 "23.2.10" = { window = "none" }
 "23.2.11" = { window = "none" }
 "23.2.12" = { window = "complete" }
