@@ -8,8 +8,8 @@ use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field, MAX_CHOICES};
 use super::spec::{DialogSpec, Fields, Made};
-use crate::Session;
 use crate::macros::{BUILT_IN_ARGS, MAX_MACRO_TEXT, Macro};
+use glyphcraft_engine_base::Session;
 
 /// What a field's key starts with.
 const PREFIX: &str = "args.";

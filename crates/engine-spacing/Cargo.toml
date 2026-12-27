@@ -1,0 +1,28 @@
+[package]
+name = "glyphcraft-engine-spacing"
+description = "GlyphCraft engine: commands on spacing and kerning (L5)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-engine-base.workspace = true
+glyphcraft-engine-core.workspace = true
+glyphcraft-compile.workspace = true
+glyphcraft-components.workspace = true
+glyphcraft-format.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-hinting.workspace = true
+glyphcraft-interp.workspace = true
+glyphcraft-io-glyphs.workspace = true
+glyphcraft-io-ufo.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-pathops.workspace = true
+glyphcraft-spacing.workspace = true
+glyphcraft-textlayout.workspace = true
+serde_json.workspace = true

@@ -1,573 +1,333 @@
 //! The command registry. Ids follow the reference app's menu structure (`file.*`, `edit.*`,
 //! `glyph.*`, `path.*`…).
 //!
-//! To add a command: put it in the module for its menu (or a new module with a `specs()` function,
-//! added to [`COMMAND_TABLES`]), with id, label, menu path, shortcut, a parameter description
+//! To add a command: put it in the module for its menu in the crate of its area, `crates/engine-<area>/src/cmd/` (or a new
+//! module there with a `specs()` function, added to [`COMMAND_TABLES`]), with id, label, menu path, shortcut, a parameter description
 //! agents can call it from, an `enabled` check and a `run` function, plus tests. `run` reads its
 //! parameters through [`crate::params::Params`] and changes fonts only through
 //! [`crate::Session::edit`], which makes the change one undo step.
 
 pub mod all_layers;
-mod all_masters;
-mod anchor;
-mod anchor_context;
-mod annotation;
-mod appearance;
-mod arrange;
-mod attributes;
-pub(crate) mod audit;
-mod autohint;
-mod autohint_font;
-mod autohint_marks;
-mod autohint_reference;
-mod autohint_report;
-mod autohint_tt;
-mod autohint_tt_font;
+pub(crate) use glyphcraft_engine_audit::cmd::audit;
+use glyphcraft_engine_drawing::cmd::anchor;
+use glyphcraft_engine_drawing::cmd::anchor_context;
+use glyphcraft_engine_drawing::cmd::arrange;
+use glyphcraft_engine_drawing::cmd::attributes;
+use glyphcraft_engine_glyphs::cmd::appearance;
+use glyphcraft_engine_hinting::cmd::autohint;
+use glyphcraft_engine_hinting::cmd::autohint_font;
+use glyphcraft_engine_hinting::cmd::autohint_reference;
+use glyphcraft_engine_hinting::cmd::autohint_report;
+use glyphcraft_engine_hinting::cmd::autohint_tt;
+use glyphcraft_engine_hinting::cmd::autohint_tt_font;
+use glyphcraft_engine_layers::cmd::all_masters;
+use glyphcraft_engine_layers::cmd::annotation;
 mod availability;
-mod axes;
-mod axis_ends;
-mod axis_refs;
-pub mod background;
-pub mod bitmap_edit;
-mod bitmap_region;
-pub(crate) mod bitmap_strikes;
-mod bitmap_view;
-mod capital_marks;
+pub use glyphcraft_engine_color::cmd::bitmap_edit;
+use glyphcraft_engine_color::cmd::bitmap_region;
+pub(crate) use glyphcraft_engine_color::cmd::bitmap_strikes;
+use glyphcraft_engine_color::cmd::bitmap_view;
+use glyphcraft_engine_drawing::cmd::capital_marks;
+pub use glyphcraft_engine_layers::cmd::background;
+use glyphcraft_engine_masters::cmd::axes;
 mod cell_marks;
-mod clipboard;
-mod clipboard_hints;
-mod clipboard_masters;
-mod clipboard_route;
-mod clipboard_scale;
+use glyphcraft_engine_glyphs::cmd::clipboard;
+use glyphcraft_engine_glyphs::cmd::clipboard_route;
+use glyphcraft_engine_glyphs::cmd::clipboard_scale;
 mod close_plan;
-mod color_export;
-mod color_layer;
-mod command_search;
-mod common;
-mod compare;
+use glyphcraft_engine_automation::cmd::command_search;
+use glyphcraft_engine_color::cmd::color_export;
+use glyphcraft_engine_color::cmd::color_layer;
+use glyphcraft_engine_masters::cmd::compare;
 mod compat_view;
-pub(crate) mod compile;
-mod compile_cid;
-mod compile_device;
-mod compile_export;
-mod compile_features;
-mod compile_layout;
-mod compile_masters;
-mod compile_outlines;
-mod compile_project;
-mod compile_select;
-mod component;
-mod contour_order;
+pub(crate) use glyphcraft_engine_export::cmd::compile;
+use glyphcraft_engine_export::cmd::compile_export;
+use glyphcraft_engine_glyphs::cmd::component;
 mod crash_reports;
-mod custom_param_editor;
-mod custom_params;
-mod custom_params_effective;
-mod decompose;
-mod designspace_layout;
+use glyphcraft_engine_glyphs::cmd::decompose;
+use glyphcraft_engine_masters::cmd::custom_param_editor;
+use glyphcraft_engine_masters::cmd::custom_params;
+use glyphcraft_engine_masters::cmd::custom_params_effective;
+use glyphcraft_engine_masters::cmd::designspace_layout;
 pub(crate) mod dialog;
-mod dimensions;
+use glyphcraft_engine_layers::cmd::dimensions;
 #[cfg(test)]
 mod drawing_fields_tests;
-mod drawing_layers;
+use glyphcraft_engine_layers::cmd::drawing_layers;
 mod edit;
-mod edit_view_input;
-mod edit_view_layout;
-mod edit_view_text;
-mod feature_code_edit;
-mod features;
-pub mod features_check;
-pub(crate) mod features_compile;
-pub mod features_dots;
-mod features_entries;
-pub mod features_expand;
-mod features_find;
-mod features_highlight;
-mod features_included;
-pub mod features_io;
-mod features_rules;
-mod features_rules_edit;
-pub mod features_targets;
+use glyphcraft_engine_features::cmd::feature_code_edit;
+use glyphcraft_engine_features::cmd::features;
+pub use glyphcraft_engine_features::cmd::features_check;
+pub(crate) use glyphcraft_engine_features::cmd::features_compile;
+pub use glyphcraft_engine_features::cmd::features_dots;
+use glyphcraft_engine_features::cmd::features_entries;
+pub use glyphcraft_engine_features::cmd::features_expand;
+use glyphcraft_engine_features::cmd::features_find;
+use glyphcraft_engine_features::cmd::features_highlight;
+use glyphcraft_engine_features::cmd::features_included;
+pub use glyphcraft_engine_features::cmd::features_io;
+use glyphcraft_engine_features::cmd::features_rules;
+use glyphcraft_engine_features::cmd::features_rules_edit;
+pub use glyphcraft_engine_features::cmd::features_targets;
+use glyphcraft_engine_glyphs::cmd::edit_view_input;
+use glyphcraft_engine_glyphs::cmd::edit_view_text;
+use glyphcraft_engine_spacing::cmd::edit_view_layout;
 mod file;
 pub mod file_picker;
 pub mod file_questions;
-mod file_versions;
+use glyphcraft_engine_spacing::cmd::file_versions;
 mod files_store;
-pub mod filter;
-pub mod fit_curve;
-mod font;
-mod font_fields;
-mod font_info_rows;
-pub mod font_view;
-mod font_view_rows;
-pub(crate) mod format_warnings;
-mod glyph;
-mod glyph_alternate;
-mod glyph_info;
-mod glyph_menu;
-mod glyph_order;
-mod glyph_properties;
-mod glyph_search;
-pub mod glyph_selector;
-mod glyph_set;
-pub mod glyph_sources;
-mod glyph_sources_query;
-mod glyph_unicode_swap;
-pub mod guide;
-mod help;
-mod hint_describe;
-mod hint_display;
-mod hint_import;
-mod hint_points;
-mod hint_preview;
-mod hint_ps;
-mod hint_tt;
-mod hint_tt_defs;
-mod hint_tt_dialogs;
-mod hint_tt_more;
+use glyphcraft_engine_automation::cmd::help;
+pub use glyphcraft_engine_drawing::cmd::filter;
+pub use glyphcraft_engine_drawing::cmd::fit_curve;
+use glyphcraft_engine_features::cmd::glyph_alternate;
+pub use glyphcraft_engine_glyphs::cmd::font_view;
+use glyphcraft_engine_glyphs::cmd::font_view_rows;
+use glyphcraft_engine_glyphs::cmd::glyph;
+use glyphcraft_engine_glyphs::cmd::glyph_info;
+use glyphcraft_engine_glyphs::cmd::glyph_menu;
+use glyphcraft_engine_glyphs::cmd::glyph_order;
+use glyphcraft_engine_glyphs::cmd::glyph_properties;
+use glyphcraft_engine_glyphs::cmd::glyph_search;
+use glyphcraft_engine_glyphs::cmd::glyph_set;
+pub use glyphcraft_engine_glyphs::cmd::glyph_sources;
+use glyphcraft_engine_glyphs::cmd::glyph_sources_query;
+use glyphcraft_engine_glyphs::cmd::glyph_unicode_swap;
+use glyphcraft_engine_hinting::cmd::hint_describe;
+use glyphcraft_engine_hinting::cmd::hint_display;
+use glyphcraft_engine_hinting::cmd::hint_import;
+use glyphcraft_engine_hinting::cmd::hint_points;
+use glyphcraft_engine_hinting::cmd::hint_preview;
+use glyphcraft_engine_hinting::cmd::hint_ps;
+use glyphcraft_engine_hinting::cmd::hint_tt;
+use glyphcraft_engine_hinting::cmd::hint_tt_defs;
+use glyphcraft_engine_hinting::cmd::hint_tt_dialogs;
+use glyphcraft_engine_hinting::cmd::hint_tt_more;
+pub use glyphcraft_engine_layers::cmd::guide;
+use glyphcraft_engine_masters::cmd::font;
+use glyphcraft_engine_masters::cmd::font_fields;
+use glyphcraft_engine_masters::cmd::font_info_rows;
 mod hoi;
 mod hoi_describe;
-mod hold_parts;
-mod holds;
-mod holes;
-pub(crate) mod host_steps;
-mod image;
-pub mod import_drawings;
+pub use glyphcraft_engine_glyphs::cmd::import_drawings;
+use glyphcraft_engine_layers::cmd::image;
 mod import_naming;
-mod info_edit_row;
-mod inspect;
-mod instance_masters;
-pub mod instance_names;
-mod instance_preview;
-mod instances;
-mod interpolation;
-mod joined_forms;
-pub(crate) mod keep_marks;
-mod kern_carry;
-mod kerning;
-mod kerning_batch_plan;
-mod kerning_context;
-mod kerning_group_edits;
-mod kerning_groups;
-mod kerning_maintain;
-mod kerning_views;
-mod kerning_window;
-mod language_list;
-mod layer;
-mod layer_copies;
-pub use drawing_layers::{DRAWING_GROUP, DRAWING_LAYER, drawing_group, is_drawing_layer};
-pub(crate) mod layers;
-pub mod layers_menu;
-pub mod layers_rows;
+use glyphcraft_engine_features::cmd::language_list;
+use glyphcraft_engine_fonttools::cmd::inspect;
+use glyphcraft_engine_layers::cmd::layer;
+use glyphcraft_engine_layers::cmd::layer_copies;
+pub(crate) use glyphcraft_engine_layers::cmd::layers;
+pub use glyphcraft_engine_layers::cmd::layers_menu;
+pub use glyphcraft_engine_layers::cmd::layers_rows;
+use glyphcraft_engine_masters::cmd::info_edit_row;
+use glyphcraft_engine_masters::cmd::instance_masters;
+pub use glyphcraft_engine_masters::cmd::instance_names;
+use glyphcraft_engine_masters::cmd::instance_preview;
+use glyphcraft_engine_masters::cmd::instances;
+use glyphcraft_engine_masters::cmd::interpolation;
+use glyphcraft_engine_spacing::cmd::kerning;
+use glyphcraft_engine_spacing::cmd::kerning_batch_plan;
+use glyphcraft_engine_spacing::cmd::kerning_context;
+use glyphcraft_engine_spacing::cmd::kerning_group_edits;
+use glyphcraft_engine_spacing::cmd::kerning_groups;
+use glyphcraft_engine_spacing::cmd::kerning_maintain;
+use glyphcraft_engine_spacing::cmd::kerning_views;
+use glyphcraft_engine_spacing::cmd::kerning_window;
 mod licences;
-pub mod ligature;
+pub use glyphcraft_engine_features::cmd::ligature;
 mod loss_report;
-mod made_names;
-mod mark_decision;
-mod mark_giving;
-mod mark_onto;
-mod mark_places;
-mod mark_replace;
-mod master_refs;
-mod master_set;
-pub mod master_values;
-pub mod masters;
-mod match_causes;
-mod match_masters;
-mod measure;
-mod measure_line;
+use glyphcraft_engine_audit::cmd::match_masters;
+use glyphcraft_engine_features::cmd::mark_places;
+use glyphcraft_engine_layers::cmd::measure;
+use glyphcraft_engine_layers::cmd::measure_line;
+pub use glyphcraft_engine_masters::cmd::master_values;
+pub use glyphcraft_engine_masters::cmd::masters;
 mod menu_bar;
 mod menus;
 mod meta;
-mod metric_defs;
-mod metrics_io;
-pub(crate) mod metrics_keys;
-mod mirror_attached;
-mod new_document;
-mod node;
-mod numbers;
-pub mod off_grid;
-mod palette;
-mod palette_dark;
-mod palette_set;
-pub(crate) mod paste_scale;
-mod path;
-mod pathops;
-pub mod preview;
-pub mod preview_compare;
-pub mod preview_line;
-mod project;
-mod recent;
+use glyphcraft_engine_automation::cmd::recent;
+use glyphcraft_engine_color::cmd::palette;
+use glyphcraft_engine_color::cmd::palette_dark;
+use glyphcraft_engine_color::cmd::palette_set;
+use glyphcraft_engine_drawing::cmd::node;
+use glyphcraft_engine_drawing::cmd::path;
+use glyphcraft_engine_drawing::cmd::pathops;
+use glyphcraft_engine_export::cmd::project;
+pub use glyphcraft_engine_glyphs::cmd::preview;
+pub use glyphcraft_engine_glyphs::cmd::preview_compare;
+pub use glyphcraft_engine_glyphs::cmd::preview_line;
+use glyphcraft_engine_masters::cmd::metric_defs;
+use glyphcraft_engine_masters::cmd::new_document;
+use glyphcraft_engine_masters::cmd::numbers;
+use glyphcraft_engine_spacing::cmd::metrics_io;
+pub(crate) use glyphcraft_engine_spacing::cmd::metrics_keys;
 mod recovery;
-mod reference_font;
-mod rename_code;
-mod replace_drawing;
-mod replace_part;
+use glyphcraft_engine_glyphs::cmd::replace_part;
+use glyphcraft_engine_layers::cmd::reference_font;
 mod result_notice;
-mod same_look;
 mod sample_strings;
-mod scale_upm;
-mod selection_describe;
-mod selection_edits;
+use glyphcraft_engine_glyphs::cmd::selection_describe;
+use glyphcraft_engine_glyphs::cmd::selection_edits;
+use glyphcraft_engine_masters::cmd::scale_upm;
 mod session;
 mod settings;
-mod shape_order_view;
-mod shared;
+use glyphcraft_engine_drawing::cmd::shape_order_view;
 pub mod sharing;
-mod shortcuts;
-pub mod smart;
-mod snippets;
-mod space_center;
-mod spacing;
-mod spacing_shared;
-pub mod special_layers;
-mod stamp;
-pub mod stroke;
-mod style_links;
+use glyphcraft_engine_automation::cmd::shortcuts;
+pub use glyphcraft_engine_drawing::cmd::stroke;
+use glyphcraft_engine_features::cmd::snippets;
+pub use glyphcraft_engine_glyphs::cmd::smart;
+pub use glyphcraft_engine_masters::cmd::special_layers;
+use glyphcraft_engine_spacing::cmd::space_center;
+use glyphcraft_engine_spacing::cmd::spacing;
+use glyphcraft_engine_spacing::cmd::spacing_shared;
 mod targets;
 mod text;
-mod text_preview;
-mod text_preview_find;
-mod text_preview_fonts;
-pub mod text_preview_lines;
-mod text_preview_picture;
-mod text_preview_waterfall;
-mod tokens;
-pub mod transform;
-mod transform_layers;
-mod transform_metrics;
-mod vertical_metrics;
-pub mod web_page;
-mod weight_kinks;
-mod weight_stems;
-mod widths;
+pub use glyphcraft_engine_drawing::cmd::transform;
+use glyphcraft_engine_drawing::cmd::weight_kinks;
+use glyphcraft_engine_drawing::cmd::weight_stems;
+pub use glyphcraft_engine_export::cmd::web_page;
+use glyphcraft_engine_glyphs::cmd::text_preview;
+use glyphcraft_engine_glyphs::cmd::text_preview_find;
+use glyphcraft_engine_glyphs::cmd::text_preview_fonts;
+pub use glyphcraft_engine_glyphs::cmd::text_preview_lines;
+use glyphcraft_engine_glyphs::cmd::text_preview_picture;
+use glyphcraft_engine_glyphs::cmd::text_preview_waterfall;
+use glyphcraft_engine_glyphs::cmd::tokens;
+use glyphcraft_engine_masters::cmd::vertical_metrics;
+use glyphcraft_engine_spacing::cmd::transform_metrics;
 mod word_lists;
-pub(crate) use widths::color_layers_follow_master;
-// M12: whole-file tools and the audit services; file plumbing in `file_io`.
-mod audit_config_file;
-mod audit_fix_binary;
-mod audit_fix_glyph;
-mod audit_fix_info;
-mod audit_fix_recalc;
-mod audit_fix_source;
-mod audit_profiles;
-mod audit_reports;
-pub mod audit_services;
-pub mod collection;
-mod collection_masters;
-mod convert_file;
-mod dehint;
-mod diff;
-mod dump;
-pub mod file_io;
-mod file_params;
-mod freeze;
-mod glyph_data_file;
-mod glyph_order_file;
-mod instance;
-mod layout_file;
-mod merge_file;
-mod merge_masters;
-pub(crate) mod merged_layers;
-mod metrics_report;
-mod optimize;
-mod outlines_file;
-pub mod proof;
-mod proof_color;
-mod proof_input;
-mod proof_placed;
-mod proof_print;
-mod sources;
-mod subset;
-#[cfg(not(target_arch = "wasm32"))]
-mod subset_source;
-mod subset_source_fea;
-mod table_tree;
-mod tables_file;
-mod tables_import;
-mod take_from;
-mod transform_file;
-mod variation_sequences;
-pub mod variation_tools;
-mod variations_file;
-// M13 command modules (M13.1 skeleton; each package fills its own file).
-mod actions_plan;
-mod add_shape;
-mod attach_cap;
-mod attach_clipboard;
-mod attach_segment;
-mod attachment_match;
-mod attributes_clipboard;
-mod autokern;
-mod autospace;
-mod autotrace;
-mod cid;
-mod component_describe;
-mod component_instance;
+use glyphcraft_engine_audit::cmd::audit_fix_binary;
+use glyphcraft_engine_audit::cmd::audit_fix_glyph;
+use glyphcraft_engine_audit::cmd::audit_fix_info;
+use glyphcraft_engine_audit::cmd::audit_profiles;
+use glyphcraft_engine_audit::cmd::audit_reports;
+pub use glyphcraft_engine_audit::cmd::audit_services;
+use glyphcraft_engine_automation::cmd::actions_plan;
+use glyphcraft_engine_drawing::cmd::add_shape;
+use glyphcraft_engine_drawing::cmd::attach_cap;
+use glyphcraft_engine_drawing::cmd::attach_segment;
+use glyphcraft_engine_drawing::cmd::attachment_match;
+use glyphcraft_engine_drawing::cmd::attributes_clipboard;
+use glyphcraft_engine_drawing::cmd::autotrace;
+pub use glyphcraft_engine_export::cmd::file_io;
+use glyphcraft_engine_export::cmd::instance;
+use glyphcraft_engine_export::cmd::merge_masters;
+pub use glyphcraft_engine_export::cmd::proof;
+use glyphcraft_engine_export::cmd::proof_print;
+use glyphcraft_engine_fonttools::cmd::cid;
+pub use glyphcraft_engine_fonttools::cmd::collection;
+use glyphcraft_engine_fonttools::cmd::convert_file;
+use glyphcraft_engine_fonttools::cmd::dehint;
+use glyphcraft_engine_fonttools::cmd::diff;
+use glyphcraft_engine_fonttools::cmd::dump;
+use glyphcraft_engine_fonttools::cmd::freeze;
+use glyphcraft_engine_fonttools::cmd::glyph_order_file;
+use glyphcraft_engine_fonttools::cmd::layout_file;
+use glyphcraft_engine_fonttools::cmd::merge_file;
+use glyphcraft_engine_fonttools::cmd::metrics_report;
+use glyphcraft_engine_fonttools::cmd::optimize;
+use glyphcraft_engine_fonttools::cmd::outlines_file;
+use glyphcraft_engine_fonttools::cmd::sources;
+use glyphcraft_engine_fonttools::cmd::subset;
+use glyphcraft_engine_fonttools::cmd::table_tree;
+use glyphcraft_engine_fonttools::cmd::tables_file;
+use glyphcraft_engine_fonttools::cmd::tables_import;
+use glyphcraft_engine_fonttools::cmd::transform_file;
+use glyphcraft_engine_fonttools::cmd::variations_file;
+use glyphcraft_engine_glyphs::cmd::component_describe;
+use glyphcraft_engine_glyphs::cmd::component_instance;
+use glyphcraft_engine_glyphs::cmd::glyph_data_file;
+use glyphcraft_engine_masters::cmd::variation_sequences;
+pub use glyphcraft_engine_masters::cmd::variation_tools;
+use glyphcraft_engine_spacing::cmd::autokern;
+use glyphcraft_engine_spacing::cmd::autospace;
+use glyphcraft_engine_spacing::cmd::take_from;
 mod console;
-mod construction;
+use glyphcraft_engine_glyphs::cmd::construction;
 mod context_menu;
 mod context_menu_rules;
-mod corner;
-pub mod corner_helpers;
-pub mod corner_made;
-pub mod corner_sizes;
-pub mod cross_axis;
-mod derived_glyphs;
-mod detect;
-mod display_aids;
+use glyphcraft_engine_drawing::cmd::corner;
+pub use glyphcraft_engine_drawing::cmd::corner_helpers;
+pub use glyphcraft_engine_drawing::cmd::corner_made;
+pub use glyphcraft_engine_drawing::cmd::corner_sizes;
+use glyphcraft_engine_drawing::cmd::detect;
+use glyphcraft_engine_glyphs::cmd::derived_glyphs;
+use glyphcraft_engine_layers::cmd::display_aids;
+pub use glyphcraft_engine_masters::cmd::cross_axis;
 mod display_strings;
-mod drag_aids;
-mod drawn_shape;
-pub mod encodings;
+use glyphcraft_engine_drawing::cmd::drag_aids;
+pub use glyphcraft_engine_fonttools::cmd::encodings;
 pub mod every_master;
-mod export_check;
-pub mod export_profiles;
-mod export_results;
-pub mod export_settings;
-pub mod export_setup;
-mod expressions;
-pub mod external_changes;
-mod file_helpers;
-mod find_outline;
+pub use glyphcraft_engine_automation::cmd::external_changes;
+use glyphcraft_engine_drawing::cmd::find_outline;
+use glyphcraft_engine_export::cmd::export_check;
+pub use glyphcraft_engine_export::cmd::export_profiles;
+use glyphcraft_engine_export::cmd::export_results;
+pub use glyphcraft_engine_export::cmd::export_settings;
+pub use glyphcraft_engine_export::cmd::export_setup;
+use glyphcraft_engine_glyphs::cmd::expressions;
+use glyphcraft_engine_glyphs::cmd::file_helpers;
 mod font_record;
 mod format_module;
-mod geometry_helpers;
-mod glyph_artwork;
-mod glyph_outlines;
-mod hint_view;
-mod kerning_audit;
-pub mod layer_display;
-pub(crate) mod macro_chosen;
-pub mod make_component;
-pub mod make_shape;
-pub mod math_base;
-pub mod measurements;
-pub(crate) mod metrics_files;
-mod nonlinear;
-mod overlay;
-pub mod pair_list;
-mod palette_settings;
-mod pixel;
-mod plugin;
-mod plugin_manager;
-mod power_guides;
-pub mod registry;
-pub mod related;
-mod reporter_draw;
+use glyphcraft_engine_automation::cmd::plugin;
+use glyphcraft_engine_automation::cmd::plugin_manager;
+use glyphcraft_engine_color::cmd::palette_settings;
+use glyphcraft_engine_color::cmd::pixel;
+use glyphcraft_engine_drawing::cmd::geometry_helpers;
+pub use glyphcraft_engine_drawing::cmd::make_shape;
+use glyphcraft_engine_drawing::cmd::nonlinear;
+use glyphcraft_engine_glyphs::cmd::glyph_artwork;
+use glyphcraft_engine_glyphs::cmd::glyph_outlines;
+pub use glyphcraft_engine_glyphs::cmd::make_component;
+use glyphcraft_engine_glyphs::cmd::overlay;
+pub use glyphcraft_engine_glyphs::cmd::related;
+use glyphcraft_engine_glyphs::cmd::reporter_draw;
+use glyphcraft_engine_hinting::cmd::hint_view;
+pub use glyphcraft_engine_layers::cmd::layer_display;
+pub use glyphcraft_engine_layers::cmd::measurements;
+use glyphcraft_engine_layers::cmd::power_guides;
+pub use glyphcraft_engine_masters::cmd::math_base;
+use glyphcraft_engine_spacing::cmd::kerning_audit;
+pub(crate) use glyphcraft_engine_spacing::cmd::metrics_files;
+pub use glyphcraft_engine_spacing::cmd::pair_list;
 mod rules_schema;
-mod script;
-mod script_module;
-mod segment_reshape;
+use glyphcraft_engine_automation::cmd::script;
+use glyphcraft_engine_automation::cmd::script_module;
+use glyphcraft_engine_drawing::cmd::segment_reshape;
 pub(crate) mod selections;
-mod shape_places;
+use glyphcraft_engine_drawing::cmd::shape_places;
 mod stat_labels;
-pub mod status;
-pub(crate) mod stem_filters;
-mod tab_previews;
-mod tabs;
-pub mod tension;
+pub(crate) use glyphcraft_engine_drawing::cmd::stem_filters;
+pub use glyphcraft_engine_drawing::cmd::tension;
+pub use glyphcraft_engine_glyphs::cmd::status;
+use glyphcraft_engine_glyphs::cmd::tab_previews;
+use glyphcraft_engine_glyphs::cmd::tabs;
 pub mod test_install;
-mod thickness;
-pub mod tt_assembly;
-mod tt_debug;
-mod tt_program_text;
-mod ttvm;
-mod url;
-mod view_export;
-mod view_switches;
+use glyphcraft_engine_automation::cmd::url;
+use glyphcraft_engine_drawing::cmd::thickness;
+use glyphcraft_engine_drawing::cmd::view_switches;
+use glyphcraft_engine_glyphs::cmd::view_export;
+pub use glyphcraft_engine_hinting::cmd::tt_assembly;
+use glyphcraft_engine_hinting::cmd::tt_debug;
+use glyphcraft_engine_hinting::cmd::tt_program_text;
 
-use serde::Serialize;
-use serde_json::Value;
+pub use glyphcraft_engine_base::cmd::*;
 
 pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE, copy_of, default_round as autokern_default_round};
 pub use self::autotrace::{TRACE_SMOOTHNESS, TRACE_THRESHOLD};
-pub(crate) use self::clipboard_masters::SessionMark;
 pub use self::clipboard_route::over_another;
-pub(crate) use self::edit::in_document;
-pub(crate) use self::file::{keep_file_notes, of_active};
-pub use self::file_params::{FileAccess, FileForm, FileParam};
+pub(crate) use self::file::of_active;
 pub use self::glyph_set::copied_names;
 pub use self::image::file_pixel_size;
 pub use self::metrics_io::groups_from;
-pub use self::registry::{CommandTable, Hooks, Install, SlotInit};
-pub(crate) use self::shared::source_feature_dir;
-pub(crate) use self::text_preview_fonts::note_export;
+pub use drawing_layers::{DRAWING_GROUP, DRAWING_LAYER, drawing_group, is_drawing_layer};
+
+use serde_json::Value;
+
+use crate::Result;
 use crate::params::TargetKind;
-use crate::{Result, Session};
-
-pub type Run = fn(&mut Session, &Value) -> Result<Value>;
-pub type Enabled = fn(&Session) -> std::result::Result<(), String>;
-
-/// One command: what menus, shortcut editors and agents need to know, and the code to run.
-pub struct CommandSpec {
-    pub id: &'static str,
-    pub label: &'static str,
-    /// Menu placement, e.g. `["Path", "Nodes"]`. Empty: not in a menu. The row's place in that menu is its line in
-    /// `crate::menu_layout`.
-    pub menu: &'static [&'static str],
-    /// Default shortcut in Mac notation (`Cmd+Shift+S`); the UI maps it per platform.
-    pub shortcut: Option<&'static str>,
-    /// Parameters and result, readable by people and agents.
-    pub params: &'static str,
-    pub enabled: Enabled,
-    pub run: Run,
-    /// Recorded in the journal and run inside a rollback snapshot. False only for queries:
-    /// commands that read and change nothing, in the session or on disk.
-    pub journal: bool,
-    /// The target parameters the shell fills from its selection; empty for a command that
-    /// takes none. The shell greys out the menu item when the selection has none of them.
-    pub targets: &'static [TargetKind],
-    /// Where the shortcut works (`editView`, `textMode`, `fontView`, `dialog`, `tool:<id>`,
-    /// `panel:<id>`); `None` is everywhere.
-    pub when: Option<&'static str>,
-    /// The context menus that show the command (`canvas`, `canvas.node`…).
-    pub context: &'static [&'static str],
-    /// The parameters that name files or folders. Every parameter the command reads a path
-    /// from is listed: surfaces that restrict file access check only these.
-    pub files: &'static [FileParam],
-    /// Writes to disk: through a write parameter in [`CommandSpec::files`], `inPlace`, or a
-    /// place the parameters do not name (the document's own file, a stored destination).
-    pub writes_files: bool,
-    /// For a command that works on the Edit View tab that shows, or on the tabs beside it, when its parameters name none:
-    /// whether these leave it to them. A command without this gets no tab from the engine (`Session::shown_tab`). A window
-    /// goes by it to hand its own tab over, or to refuse.
-    pub showing_tab: Option<fn(&Value) -> bool>,
-    /// The names of the values in the command's answer that are the font's own text, such as code, a note or a parameter's
-    /// value, and those that hold the answers of other commands, which were told already. A confined request gets them whole,
-    /// with the files they name: one that hands a text back changed must not lose the rest (`file_access::told`).
-    pub own_text: &'static [&'static str],
-}
-
-/// An on/off switch of the session, as `commands.list` names it.
-#[derive(Clone, Copy, Debug, Serialize)]
-pub struct SwitchInfo {
-    /// Its name in `view.getDisplayOptions`.
-    pub key: &'static str,
-    /// Whether it is on in a new session.
-    pub default: bool,
-}
-
-/// What `commands.list` and the control channel return for a command.
-#[derive(Clone, Debug, Serialize)]
-pub struct CommandInfo {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub menu: Vec<&'static str>,
-    pub shortcut: Option<&'static str>,
-    pub params: &'static str,
-    pub query: bool,
-    /// The on/off switch the command flips, one of the session's view switches: its key and its state in a new session.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub switch: Option<SwitchInfo>,
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    pub targets: Vec<TargetKind>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub when: Option<&'static str>,
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    pub context: Vec<&'static str>,
-    #[serde(skip_serializing_if = "<[_]>::is_empty")]
-    pub file_params: Vec<FileParam>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub writes_files: bool,
-    pub enabled: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub disabled_reason: Option<String>,
-    /// `[{name, optional, type, alternative?, choices?, default?}]` from the params doc; only in detailed listings.
-    /// The command's text in `spec/help.toml`; only in detailed listings.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub help: Option<&'static str>,
-    /// `[{name, optional, type, choices?, default?}]` from the params doc; only in detailed listings.
-    #[serde(rename = "paramKeys", skip_serializing_if = "Option::is_none")]
-    pub param_keys: Option<Vec<serde_json::Value>>,
-    /// `[{name, optional}]`, the top-level keys of the result; only in detailed listings.
-    #[serde(rename = "resultKeys", skip_serializing_if = "Option::is_none")]
-    pub result_keys: Option<Vec<serde_json::Value>>,
-    /// A JSON Schema (draft 2020-12) for the parameters; only in detailed listings.
-    #[serde(rename = "inputSchema", skip_serializing_if = "Option::is_none")]
-    pub input_schema: Option<serde_json::Value>,
-}
-
-impl CommandSpec {
-    /// Sets [`CommandSpec::targets`].
-    pub const fn targets(mut self, targets: &'static [TargetKind]) -> Self {
-        self.targets = targets;
-        self
-    }
-
-    /// Sets [`CommandSpec::when`].
-    pub const fn when(mut self, when: &'static str) -> Self {
-        self.when = Some(when);
-        self
-    }
-
-    /// Sets [`CommandSpec::context`].
-    pub const fn context(mut self, context: &'static [&'static str]) -> Self {
-        self.context = context;
-        self
-    }
-
-    /// Sets [`CommandSpec::files`]; pass `const { &[…] }`.
-    pub const fn files(mut self, files: &'static [FileParam]) -> Self {
-        self.files = files;
-        self
-    }
-
-    /// Sets [`CommandSpec::writes_files`].
-    pub const fn writes_files(mut self) -> Self {
-        self.writes_files = true;
-        self
-    }
-
-    /// Sets [`CommandSpec::showing_tab`].
-    pub const fn on_showing_tab(mut self, leaves: fn(&Value) -> bool) -> Self {
-        self.showing_tab = Some(leaves);
-        self
-    }
-
-    /// Sets [`CommandSpec::own_text`]; pass `const { &[…] }`.
-    pub const fn own_text(mut self, names: &'static [&'static str]) -> Self {
-        self.own_text = names;
-        self
-    }
-
-    pub fn info(&self, s: &Session) -> CommandInfo {
-        let e = (self.enabled)(s);
-        CommandInfo {
-            id: self.id,
-            label: self.label,
-            menu: self.menu.to_vec(),
-            shortcut: self.shortcut.map(|text| crate::shortcuts::built_in(self.id, text, crate::shortcuts::Platform::here())),
-            params: self.params,
-            query: !self.journal,
-            switch: crate::view_state::switch_key(self.id)
-                .and_then(|key| crate::view_state::ViewSwitches::default().get(key).map(|default| SwitchInfo { key, default })),
-            targets: self.targets.to_vec(),
-            when: self.when,
-            context: self.context.to_vec(),
-            file_params: self.files.to_vec(),
-            writes_files: self.writes_files,
-            enabled: e.is_ok(),
-            disabled_reason: e.err(),
-            help: None,
-            param_keys: None,
-            result_keys: None,
-            input_schema: None,
-        }
-    }
-
-    /// [`CommandSpec::info`] with the help text, and the parameter keys, result keys and JSON Schema read from the params doc.
-    pub fn info_detailed(&self, s: &Session) -> CommandInfo {
-        let mut info = self.info(s);
-        info.help = crate::help::text(self.id);
-        let doc = crate::params_doc::parse(self.params);
-        let (mut keys, mut schema) = (doc.param_keys_json(), doc.input_schema());
-        off_grid::describe(self.id, &mut keys, &mut schema);
-        info.param_keys = Some(keys);
-        info.result_keys = Some(doc.result_keys_json());
-        info.input_schema = Some(schema);
-        info
-    }
-}
+use glyphcraft_engine_base::Session;
 
 /// [`crate::params_doc::add_detail`] for the entry of a command, with the parameter of [`off_grid`].
 pub fn add_detail(entry: &mut Value) {
@@ -585,43 +345,6 @@ pub fn add_detail(entry: &mut Value) {
         entry.insert("inputSchema".into(), schema);
     }
 }
-
-// ---------- enablement ----------
-
-pub fn always(_: &Session) -> std::result::Result<(), String> {
-    Ok(())
-}
-pub fn has_doc(s: &Session) -> std::result::Result<(), String> {
-    s.active().map(|_| ()).ok_or_else(|| "no document open".into())
-}
-/// Why `spec` cannot run with `params` now. Undo and redo of a document named in `document` look at
-/// that document themselves; `enabled` knows only the active one.
-pub(crate) fn cannot_run(spec: &CommandSpec, s: &Session, params: &Value) -> Option<String> {
-    let names_document = params.get("document").is_some_and(|d| !d.is_null());
-    if names_document && matches!(spec.id, "edit.undo" | "edit.redo") {
-        return None;
-    }
-    (spec.enabled)(s).err()
-}
-
-pub fn can_undo(s: &Session) -> std::result::Result<(), String> {
-    s.active().filter(|d| !d.history.undo.is_empty()).map(|_| ()).ok_or_else(|| "nothing to undo".into())
-}
-pub fn can_redo(s: &Session) -> std::result::Result<(), String> {
-    s.active().filter(|d| !d.history.redo.is_empty()).map(|_| ()).ok_or_else(|| "nothing to redo".into())
-}
-
-/// `cmd!(id, label, [menu…], shortcut, params, enabled, run)`; `cmd!(query …)` for commands that
-/// only read.
-macro_rules! cmd {
-    ($id:literal, $label:literal, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
-        $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: true, targets: &[], when: None, context: &[], files: &[], writes_files: false, showing_tab: None, own_text: &[] }
-    };
-    (query $id:literal, $label:literal, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
-        $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: false, targets: &[], when: None, context: &[], files: &[], writes_files: false, showing_tab: None, own_text: &[] }
-    };
-}
-pub(crate) use cmd;
 
 /// Every command module's table, in registry order: the order menus and listings show commands
 /// in, which `tests/engine/command_ids.txt` pins.
@@ -927,7 +650,22 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
 /// Installs every command table for this process; later calls do nothing. Sessions call it when
 /// they are created, so a caller with a session never needs it.
 pub fn install() -> Result<()> {
-    registry::install(Install { commands: COMMAND_TABLES.to_vec(), slots: vec![crate::feature_state::slot_init()], ..Install::default() })
+    registry::install(Install {
+        commands: COMMAND_TABLES.to_vec(),
+        slots: vec![crate::feature_state::slot_init()],
+        hooks: Hooks { session_command: Some(dialog::session_command) },
+    })
+}
+
+/// [`install`] where a failure cannot be returned, tried once per process. A failure is logged;
+/// lookups then find nothing and [`registry::lookup`] reports the reason.
+pub(crate) fn ensure_installed() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if let Err(e) = install() {
+            log::error!("{e}");
+        }
+    });
 }
 
 /// Every command, in registry order (the order menus and listings show them in). Installs the
@@ -941,15 +679,4 @@ pub fn command_specs() -> &'static [CommandSpec] {
 pub fn find_command(id: &str) -> Option<&'static CommandSpec> {
     ensure_installed();
     registry::find(id)
-}
-
-/// [`install`] where a failure cannot be returned, tried once per process. A failure is logged;
-/// lookups then find nothing and [`registry::lookup`] reports the reason.
-pub(crate) fn ensure_installed() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        if let Err(e) = install() {
-            log::error!("{e}");
-        }
-    });
 }

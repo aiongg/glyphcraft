@@ -7,6 +7,8 @@
 
 use std::collections::HashMap;
 
+use Entry::{Line, Menu, Panels, Recent, Row};
+
 /// One entry of a menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
@@ -22,8 +24,6 @@ pub enum Entry {
     /// The rows of the window's dock panels.
     Panels,
 }
-
-use Entry::{Line, Menu, Panels, Recent, Row};
 
 /// The menus of the menu bar in order, each with its rows.
 pub const MENUS: &[(&str, &[Entry])] = &[

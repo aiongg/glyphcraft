@@ -10,8 +10,6 @@
 //!
 //! Firing one of these commands from its menu without parameters opens its dialog.
 
-use crate::Session;
-use crate::cmd::variation_tools::usual_places;
 use glyphcraft_interp::MAX_COORDINATE;
 use glyphcraft_model::{Font, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
@@ -19,6 +17,8 @@ use serde_json::{Map, Value, json};
 use super::super::fields::{Field, Kind, MAX_CHOICES, MAX_FIELDS};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::{OpenFonts, no_link};
+use crate::cmd::variation_tools::usual_places;
+use glyphcraft_engine_base::Session;
 
 /// The engine's cap on the blend amount, in percent.
 const MAX_AMOUNT: f64 = 100_000.0;
