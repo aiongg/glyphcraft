@@ -120,8 +120,12 @@ fn incompatible_text(glyph: &str, mismatches: &[Mismatch]) -> (String, Option<St
     }
 }
 
-pub fn incompatible(found: &mut Problems, instance: Option<&str>, glyph: &str, mismatches: &[Mismatch]) {
-    let (message, layer) = incompatible_text(glyph, mismatches);
+/// `user`: a glyph built from this one, where this one is left out itself.
+pub fn incompatible(found: &mut Problems, instance: Option<&str>, glyph: &str, mismatches: &[Mismatch], user: Option<&str>) {
+    let (mut message, layer) = incompatible_text(glyph, mismatches);
+    if let Some(user) = user {
+        message.push_str(&format!("; it is left out, but `{user}` is built from it"));
+    }
     found.add("incompatible", message, instance, json!({ "glyph": glyph, "layer": layer }));
 }
 
@@ -215,7 +219,7 @@ pub fn add_error(found: &mut Problems, font: &Font, job: Option<&Job>, e: &Engin
             add_shared(found, instance, &[SharedCode { codepoint: *cp, first: first.clone(), second: second.clone() }]);
         }
         EngineError::Compile(CompileError::Interp(InterpError::Incompatible { glyph, mismatches })) => {
-            incompatible(found, instance, glyph, mismatches);
+            incompatible(found, instance, glyph, mismatches, None);
         }
         EngineError::Compile(CompileError::Glyph { glyph, .. }) => found.add("glyph", e.to_string(), instance, json!({ "glyph": glyph })),
         other => found.add("font", other.to_string(), instance, Value::Null),

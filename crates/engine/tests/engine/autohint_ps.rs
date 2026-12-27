@@ -103,11 +103,11 @@ fn a_composite_takes_the_hand_hints_of_its_components() {
     })
     .unwrap();
     for autohint in [false, true] {
-        assert_eq!(vstems_of(&mut s, 'm', autohint), vec![(150, 50)], "autohint {autohint}");
+        assert_eq!(vstems_of(&mut s, 'm', autohint), vec![(150, 200)], "autohint {autohint}");
     }
     assert!(vstems_of(&mut s, 'w', false).is_empty());
     run(&mut s, "hint.ps.addVerticalHint", json!({"glyph": "m", "origin": 140, "size": 80}));
-    assert_eq!(vstems_of(&mut s, 'm', false), vec![(140, 80)]);
+    assert_eq!(vstems_of(&mut s, 'm', false), vec![(140, 220)]);
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! The windows of a font share its [`Desk`]; which tab a window shows is the window's own ([`Front`]).
 #![forbid(unsafe_code)]
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use glyphcraft_tools::ShapeId;
 
@@ -52,6 +52,8 @@ pub struct Desk {
     next: u64,
     /// The shapes of the letters that are hidden from sight, as the engine has them.
     pub hidden: HashSet<ShapeId>,
+    /// The masters drawn as thin outlines behind the open letter, whichever letter that is.
+    pub compared: BTreeSet<String>,
     /// The id of the font's first master, which a line without one shows.
     pub first_master: Option<String>,
 }
