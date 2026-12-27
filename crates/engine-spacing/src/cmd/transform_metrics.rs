@@ -4,11 +4,14 @@ pub use glyphcraft_engine_base::cmd::transform_metrics::*;
 
 use std::collections::HashMap;
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::BothGuides;
-use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
+use glyphcraft_model::{Font, Glyph, Layer};
+use glyphcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, derives_metrics, effective_key, metrics_source};
 use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, scope};
+use super::hold_parts::hold_parts;
 use super::*;
 use crate::params::{Params, TargetKind};
 
@@ -19,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Transform Metrics",
             ["Glyph"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), width?: number (0 to 65535), onBothSides?: bool = false, lsb?: number, rsb?: number, relative?: bool = false} with `width`, give every layer that advance width: the outline keeps its coordinates, or with `onBothSides` it moves by half the change, so both sidebearings share it. Without `width`, set the sidebearings given (`lsb`, `rsb` or both, from -32768 to 32767): `relative` adds them to the current ones, otherwise they replace them. `width` does not combine with `lsb` or `rsb`. The outline, components, anchors, guides, annotations, image and background move together; shifts and new widths are rounded to the grid. A component whose base glyph is changed too does not move twice. A layer without an outline has no sidebearings and is skipped in sidebearing mode → {glyphs: [names], skipped: [{glyph, layer?, reason}], mode: \"width\" | \"sidebearings\"}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), width?: number (0 to 65535; with `relative`, -65535 to 65535), onBothSides?: bool = false, difference?: 'right' (default) | 'left' | 'both' (with `width`), lsb?: number, rsb?: number, relative?: bool = false, keepLinked?: bool = false, keepComposites?: bool = false} with `width`, give every layer that advance width: the outline keeps its coordinates, or with `onBothSides` it moves by half the change, so both sidebearings share it. `difference` names the side that takes the change instead: `both` is `onBothSides`, and `left` moves the outline by all of it. With `relative` the width is an amount added to each layer's own. Without `width`, set the sidebearings given (`lsb`, `rsb` or both, from -32768 to 32767): `relative` adds them to the current ones, otherwise they replace them. `width` does not combine with `lsb` or `rsb`. The outline, components, anchors, guides, annotations, image and background move together; shifts and new widths are rounded to the grid. A component whose base glyph is changed too does not move twice. With `keepComposites`, every component placed by hand that shows a changed glyph is moved back by as much, so that the glyphs holding them keep their drawing. A layer without an outline has no sidebearings and is skipped in sidebearing mode. With `keepLinked`, so is a layer whose width or a side that would change has a metrics key, one that takes its metrics from its components by automatic alignment, and one of a master that takes its widths from another → {glyphs: [names], skipped: [{glyph, layer?, reason}], mode: \"width\" | \"sidebearings\"}",
             has_doc,
             transform_metrics
         )
@@ -35,10 +38,22 @@ fn read_mode(p: &Params) -> Result<Mode> {
         if lsb.is_some() || rsb.is_some() {
             return Err(p.bad("`width` does not combine with `lsb` or `rsb`: give `width` to set the width, or leave it out to set sidebearings"));
         }
-        if !WIDTH_RANGE.contains(&width) {
-            return Err(p.bad(format!("`width` must be between 0 and 65535, got {width}")));
+        let least = if relative { -WIDTH_RANGE.end() } else { *WIDTH_RANGE.start() };
+        if !(least..=*WIDTH_RANGE.end()).contains(&width) {
+            return Err(p.bad(format!("`width` must be between {least} and 65535, got {width}")));
         }
-        return Ok(Mode::Width { width: Shift { value: width, relative: false }, both });
+        let difference = match p.opt_str("difference")? {
+            None if both => Difference::Both,
+            None | Some("right") if !both => Difference::Right,
+            Some("left") if !both => Difference::Left,
+            Some("both") => Difference::Both,
+            Some("left" | "right") => return Err(p.bad("`onBothSides` does not combine with another `difference`")),
+            other => return Err(p.bad(format!("`difference` must be right, left or both, got `{}`", other.unwrap_or("")))),
+        };
+        return Ok(Mode::Width { width: Shift { value: width, relative }, difference });
+    }
+    if p.get("difference").is_some() {
+        return Err(p.bad("`difference` says where the change of a `width` goes: give it with `width`"));
     }
     if lsb.is_none() && rsb.is_none() {
         return Err(p.bad("give `width`, or `lsb` and/or `rsb`"));
@@ -54,9 +69,34 @@ fn read_mode(p: &Params) -> Result<Mode> {
     Ok(Mode::Sides { lsb: lsb.map(shift), rsb: rsb.map(shift) })
 }
 
+/// Why `keepLinked` leaves the layer alone: something else sets a metric the change is about.
+fn linked(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, mode: Mode) -> Option<&'static str> {
+    if derives_metrics(font, data, glyph, layer) {
+        return Some("automatic alignment sets its metrics");
+    }
+    if metrics_source(font, &layer.id).is_some_and(|source| source.id != layer.id) {
+        return Some("its master takes its widths from another one");
+    }
+    let has_key = |field| effective_key(glyph, layer, field).is_some();
+    let (left, right) = match mode {
+        Mode::Width { difference, .. } => (difference != Difference::Right, difference != Difference::Left),
+        Mode::Sides { lsb, rsb } => (lsb.is_some(), rsb.is_some()),
+    };
+    if has_key(Field::Width) {
+        Some("its width has a metrics key")
+    } else if (left && has_key(Field::Left)) || (right && has_key(Field::Right)) {
+        Some("a sidebearing has a metrics key")
+    } else {
+        None
+    }
+}
+
 fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("glyph.transformMetrics", v)?;
     let mode = read_mode(&p)?;
+    let keep_linked = p.bool_or("keepLinked", false)?;
+    let keep_composites = p.bool_or("keepComposites", false)?;
+    let data = s.glyph_data()?;
     let font = s.font()?;
     let scope = scope(&p, font)?;
     let step = grid(font);
@@ -66,7 +106,11 @@ fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         // A locked glyph is refused or skipped whatever its metrics would be.
         let Some(glyph) = font.glyph(name).filter(|g| !g.info.locked) else { continue };
         for layer in glyph.layers.iter().filter(|l| scope.layers.contains(&l.id)) {
-            let change = plan(&p, font, glyph, layer, mode, step)?;
+            let kept = if keep_linked { linked(font, &data, glyph, layer, mode) } else { None };
+            let change = match kept {
+                Some(why) => Err(why.to_owned()),
+                None => plan(&p, font, glyph, layer, mode, step)?,
+            };
             if let Ok(change) = &change {
                 shifts.add(name, &layer.id, change.dx);
             }
@@ -77,20 +121,29 @@ fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     if !shifts.0.is_empty() {
         for (name, id) in plans.keys() {
             let Some(layer) = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else { continue };
-            corrections.insert((name.clone(), id.clone()), shifts.corrections(font, layer));
+            let own = shifts.corrections(font, layer);
+            corrections.insert((name.clone(), id.clone()), if keep_composites { own.of_background() } else { own });
         }
     }
     let none = Corrections::default();
     let out = s.edit("Transform Metrics", |font| {
         let both = BothGuides::of(font);
-        each_layer(font, &scope, "glyph.transformMetrics", |glyph, layer| {
+        let out = each_layer(font, &scope, "glyph.transformMetrics", |glyph, layer| {
             let key = (glyph.to_string(), layer.id.clone());
             match plans.get(&key) {
                 Some(Ok(change)) => Ok(change_layer(layer, *change, corrections.get(&key).unwrap_or(&none), both).err()),
                 Some(Err(reason)) => Ok(Some(reason.clone())),
                 None => Ok(Some("the layer was not measured".into())),
             }
-        })
+        })?;
+        if keep_composites {
+            for (glyph, layers) in &shifts.0 {
+                for (layer, dx) in layers {
+                    hold_parts(font, &data, glyph, layer, *dx).map_err(|e| p.bad(e))?;
+                }
+            }
+        }
+        Ok(out)
     })?;
     let mut v = out.to_json();
     if let Some(o) = v.as_object_mut() {

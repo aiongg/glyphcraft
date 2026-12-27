@@ -4,6 +4,7 @@ pub mod assign;
 pub mod at_export;
 pub mod filter;
 pub mod reorder;
+pub mod scope;
 pub mod size;
 
 use glyphcraft_kit::Cx;
@@ -13,7 +14,7 @@ use glyphcraft_widgets::acting;
 const NAMED: usize = 6;
 
 /// The selected glyphs of the Glyphs view, else the open letter, else the one after the text cursor.
-fn letters(cx: &Cx<'_>) -> Vec<String> {
+pub fn letters(cx: &Cx<'_>) -> Vec<String> {
     let targets = acting::targets(cx);
     if !targets.is_empty() {
         return targets;

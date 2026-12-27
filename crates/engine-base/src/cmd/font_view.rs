@@ -39,7 +39,30 @@ pub fn store_filters(s: &mut Session, p: &Params, items: &[Filter]) -> Result<()
     Ok(())
 }
 
+/// The name of the languages and character sets a font keeps, in the font's record.
+pub const LANGUAGES_RECORD: &str = "glyphs.languages";
+
+/// The languages and character sets `font` keeps (`latin/de`), for whoever opens it. What does not read as such is left out.
+pub fn font_languages(font: &Font) -> Vec<String> {
+    let stored = record::get(font, LANGUAGES_RECORD).and_then(|(_, value)| serde_json::from_value::<Vec<String>>(value).ok());
+    let mut ids = stored.unwrap_or_default();
+    ids.retain(|id| id.contains('/'));
+    ids.truncate(gq::MAX_VISIBLE_SCRIPTS);
+    ids
+}
+
+/// What the Languages section lists by choice: what the user settings keep, then what the active document's font keeps.
 pub fn visible_scripts(s: &Session) -> Result<Vec<String>> {
+    let mut out = set_scripts(s)?;
+    let kept = s.font().map(font_languages).unwrap_or_default();
+    let listed: HashSet<&String> = out.iter().collect();
+    let new: Vec<String> = kept.iter().filter(|id| !listed.contains(id)).cloned().collect();
+    out.extend(new);
+    Ok(out)
+}
+
+/// The choice the user settings keep.
+pub fn set_scripts(s: &Session) -> Result<Vec<String>> {
     Ok(s.settings()
         .reserved::<Vec<String>>(Reserved::VisibleScripts)?
         .unwrap_or_else(|| gq::DEFAULT_VISIBLE_SCRIPTS.iter().map(|x| (*x).to_string()).collect()))

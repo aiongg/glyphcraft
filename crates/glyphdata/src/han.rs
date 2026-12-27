@@ -1,0 +1,77 @@
+//! The character sets for China, Hong Kong, Japan and Taiwan: the Han characters of each, as the Unihan database lists them
+//! (`data/han-sets.txt`, made by `cargo xtask han-sets`), with the punctuation, the full-width forms and the phonetic letters
+//! texts there are written with. They stand among the sets of Han, under the ids `han-china` and so on.
+
+use crate::code_point_name;
+use crate::sets::{GlyphSet, SetGlyph, Sets};
+
+const HAN: &str = include_str!("../data/han-sets.txt");
+
+/// Most characters one of these sets takes.
+const MAX_CHARACTERS: u32 = 65_535;
+
+/// Ideographic punctuation and brackets, and the full-width forms of ASCII.
+const SHARED: &[(u32, u32)] = &[(0x3000, 0x3002), (0x3008, 0x3011), (0x3014, 0x3015), (0xFF01, 0xFF5E)];
+/// Hiragana, Katakana and the marks of their words.
+const KANA: &[(u32, u32)] = &[(0x3005, 0x3005), (0x3041, 0x3096), (0x3099, 0x309E), (0x30A1, 0x30FE)];
+/// Bopomofo and its tone marks.
+const BOPOMOFO: &[(u32, u32)] = &[(0x02C7, 0x02C7), (0x02C9, 0x02CB), (0x02D9, 0x02D9), (0x3105, 0x312F)];
+
+/// The id in the data, the name, and what stands before the Han characters besides [`SHARED`].
+const REGIONS: &[(&str, &str, &[(u32, u32)])] =
+    &[("china", "China", &[]), ("hong-kong", "Hong Kong", &[]), ("japan", "Japan", KANA), ("taiwan", "Taiwan", BOPOMOFO)];
+
+/// The ranges listed after `@id`, up to the next set. What does not read is left out.
+fn listed(id: &str) -> Vec<(u32, u32)> {
+    let mut lines = HAN.lines().skip_while(|line| line.strip_prefix('@') != Some(id)).skip(1);
+    let mut out = Vec::new();
+    for line in lines.by_ref().take_while(|line| !line.starts_with('@')) {
+        for range in line.split_whitespace() {
+            let (first, last) = range.split_once('-').unwrap_or((range, range));
+            if let (Ok(first), Ok(last)) = (u32::from_str_radix(first, 16), u32::from_str_radix(last, 16)) {
+                out.push((first, last));
+            }
+        }
+    }
+    out
+}
+
+/// Adds the sets. One whose id another set has, or that has no characters, is left out.
+pub(crate) fn add(sets: &mut Sets) {
+    for (region, name, own) in REGIONS {
+        let id = format!("han-{region}");
+        let han = listed(region);
+        if sets.glyph_set(&id).is_some() || han.is_empty() {
+            continue;
+        }
+        let ranges = SHARED.iter().chain(*own).chain(&han);
+        let codes = ranges.flat_map(|&(first, last)| first..=last.min(first.saturating_add(MAX_CHARACTERS)));
+        let glyph = |code: u32| SetGlyph { name: code_point_name(code), code_point: Some(code) };
+        let glyphs = codes.take(MAX_CHARACTERS as usize).map(glyph).collect();
+        sets.glyph_sets.push(GlyphSet { id, name: (*name).to_string(), script: "han".to_string(), default: false, glyphs });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use std::collections::HashSet;
+
+    use crate::GlyphData;
+    use crate::sets::builtin;
+
+    /// The sizes of the lists as published: 8,105 (China's table of 2013), 5,402 (Taiwan: Big5, first
+    /// level, and 彞).
+    #[test]
+    fn the_sets_of_the_regions_hold_the_published_lists() {
+        let (sets, data) = (builtin().unwrap(), GlyphData::new().unwrap());
+        for (id, at_least) in [("han-china", 8105), ("han-hong-kong", 4800), ("han-japan", 6355), ("han-taiwan", 5402)] {
+            let codes: Vec<u32> = sets.glyph_set(id).unwrap().glyphs.iter().filter_map(|g| g.code_point).collect();
+            assert!(codes.len() >= at_least, "{id}: {}", codes.len());
+            assert_eq!(codes.iter().collect::<HashSet<_>>().len(), codes.len(), "{id}: a character stands twice");
+            assert!(codes.iter().all(|c| data.is_assigned(*c)), "{id}");
+        }
+        let taiwan: u32 = super::listed("taiwan").iter().map(|(first, last)| last - first + 1).sum();
+        assert_eq!(taiwan, 5402);
+    }
+}

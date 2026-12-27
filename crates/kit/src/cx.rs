@@ -46,6 +46,8 @@ pub enum Ask {
     PickFolderThen(String, FilesAsk),
     /// Shows a file in the file manager of the system.
     ShowInFolder(PathBuf),
+    /// A page of the web, for the browser.
+    OpenPage(String),
 }
 
 /// The file window a part asks for ([`Cx::pick`]).
@@ -121,6 +123,14 @@ impl<'a> Cx<'a> {
             Some(tab) => tab.open_letter(),
             None => self.stand.picked.first().filter(|_| self.stand.picked.len() == 1).map(String::as_str),
         }
+    }
+
+    /// The glyphs of the letters that are selected in the text with the Text tool; empty when none are. A command for several
+    /// glyphs acts on them as on those selected in the Glyphs view.
+    pub fn selected_letters(&self) -> std::collections::BTreeSet<String> {
+        let Some((tab, font)) = self.tab().filter(|_| self.tool() == Tool::Text).zip(self.font()) else { return Default::default() };
+        let names = tab.selected_letters().into_iter().flatten().filter_map(|place| tab.letter(place));
+        names.filter(|name| font.glyph(name).is_some()).map(str::to_owned).collect()
     }
 
     /// The id of the master in hand: that of the line one works in, or that of the Glyphs view; else the font's first.
@@ -252,6 +262,11 @@ impl<'a> Cx<'a> {
     /// Shows a file in the file manager of the system.
     pub fn show_in_folder(&self, path: impl Into<PathBuf>) {
         self.ask(Ask::ShowInFolder(path.into()));
+    }
+
+    /// Opens a page of the web in the browser: only for what the person just clicked.
+    pub fn open_page(&self, address: impl Into<String>) {
+        self.ask(Ask::OpenPage(address.into()));
     }
 
     pub fn open(&self, id: &'static str) {
