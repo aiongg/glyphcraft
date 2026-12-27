@@ -67,7 +67,7 @@ pub fn at(ui: &mut Ui, spot: Rect, within: Rect, tone: Tone, words: &str, help: 
     let left = (spot.center().x - own.x / 2.0).min(within.right() - own.x).max(within.left());
     let card = Rect::from_min_size(pos2(left, top.max(within.top())), own);
     // A click on the card isn't one on the letter behind it.
-    let id = ui.id().with(("message", words));
+    let id = ui.scope_id().with(("message", words));
     ui.interact(card, id, Sense::click()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
     ui.painter().rect(card, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     let inner = card.shrink(gap::S);

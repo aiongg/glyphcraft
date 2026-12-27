@@ -62,8 +62,8 @@ pub struct Window {
     pub open: Vec<&'static str>,
     /// The window of the system each open one was last drawn in.
     pub viewports: HashMap<&'static str, egui::ViewportId>,
-    /// How high the content of each open dialog has been.
-    pub grown: HashMap<&'static str, f32>,
+    /// How high the content of each open dialog has been, and the style it is drawn with.
+    pub grown: HashMap<&'static str, (f32, Arc<egui::Style>)>,
     /// The one of them that is in front of this window: Close closes it.
     pub part_in_front: Option<&'static str>,
     /// The window of the system each panel was last drawn in: one that was pulled out has its own.
