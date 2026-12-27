@@ -54,7 +54,7 @@
 "2.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Auto Stroke and the ends not tried" }
 "2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x; widths get fractions. Window: Condense / Extend works for several letters in all masters" }
 "2.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "x-height in Font Info stays; anchors on capitals can move" }
-"2.4.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a variable font not tried" }
+"2.4.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.4.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: works for several letters in all masters" }
 "2.4.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "2.4.4" = { engine = "complete", window = "none", old_window = "complete" }
@@ -137,7 +137,7 @@
 "7.1.5" = { engine = "complete", window = "none", old_window = "mostly" }
 "7.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "No Alternates in Turn; rules must be written by hand" }
 "7.1.7" = { engine = "complete", window = "none", old_window = "mostly" }
-"7.1.8" = { engine = "partial", window = "none", old_window = "partial", missing = "No list of missing forms for each language" }
+"7.1.8" = { engine = "partial", window = "complete", old_window = "partial", missing = "No command lists the missing forms" }
 "7.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Indian half forms land in Half Widths. Window: after reopening a font the triangle shows only when Update would change the code" }
 "7.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The text preview by command ignores the language. Window: no spacing by features" }
 "7.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Static fonts get the wrong value from (wght:) rules. Window: ⌥-click on a name does nothing" }
@@ -159,7 +159,7 @@
 "8.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "All styles share one localized name" }
 "8.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "8.5" = { engine = "complete", window = "partial", old_window = "mostly" }
-"8.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't switch on Use Typo Metrics" }
+"8.6" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "The command doesn't switch on Use Typo Metrics; the window does" }
 "8.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Pasted exports keep their internal numbers, which is wrong in a font with another scale" }
 "8.8" = { engine = "complete", window = "mostly", old_window = "mostly" }
 
@@ -274,7 +274,7 @@
 "16.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Single colors have no names. Window: in the Color panel; a master can't be given palettes of its own, the preview has no switch for them, removing a color in use was not tried" }
 "16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Components lose their colors in the font. Window: no gradient handles on the page" }
 "16.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An empty normal drawing under a colored letter is not reported. Window: a click on the master in Layers goes back to the normal drawing; export without color was not tried" }
-"16.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't name apps without color" }
+"16.1.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't name apps without color" }
 "16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
 "16.1.6" = { engine = "complete", window = "none", old_window = "complete" }
 "16.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Mismatch warnings can't be switched off" }
@@ -361,8 +361,8 @@
 
 "22.1.1" = { window = "mostly", missing = "Entries with a dialog of their own show only their value" }
 "22.1.2" = { window = "mostly", missing = "The fields of Vertical Metrics were not tried" }
-"22.1.3" = { window = "mostly", missing = "Color is missing; a font without exports was not tried" }
-"22.1.4" = { window = "mostly", missing = "Languages, the names of character variants and ⌥-click on a name are missing" }
+"22.1.3" = { window = "mostly", missing = "A font without exports was not tried" }
+"22.1.4" = { window = "mostly", missing = "⌥-click on a name is missing" }
 "22.1.5" = { window = "mostly", missing = "Undo while typing leaves one more step of Undo in the font" }
 "22.2.1" = { window = "partial", missing = "No Color or icon-name choices; the window waits while writing; Show in Folder not tried" }
 "22.2.2" = { window = "partial", missing = "Only Mode, the two Always Light switches and Shortcuts" }
@@ -379,7 +379,7 @@
 "22.2.13" = { window = "none" }
 
 "23.1.1" = { window = "partial", missing = "Several steps (+, Save Steps, Saved steps) and Trace; Simplify has no corner angle" }
-"23.1.2" = { window = "mostly", missing = "Variable fonts not tried" }
+"23.1.2" = { window = "complete" }
 "23.1.3" = { window = "mostly" }
 "23.1.4" = { window = "mostly", missing = "A letter with components not tried" }
 "23.1.5" = { window = "mostly", missing = "Several glyphs and a font with other units per em not tried" }
@@ -407,10 +407,10 @@
 "23.3.8" = { window = "none" }
 "23.3.9" = { window = "none" }
 "23.4.1" = { window = "mostly", missing = "Only one axis was tried; the last point of an axis was not taken away" }
-"23.4.2" = { window = "partial", missing = "Even Stems: the engine has no command that gives the places" }
+"23.4.2" = { window = "mostly", missing = "Waits for the engine: Even Stems, no command gives the places" }
 "23.4.3" = { window = "mostly", missing = "Only tried with one other font" }
 "23.4.4" = { window = "mostly", missing = "The warning above 3000 was not tried" }
-"23.4.5" = { window = "mostly", missing = "Pressing Sync can hold the window for seconds" }
+"23.4.5" = { window = "complete" }
 "23.4.6" = { window = "mostly", missing = "Keep Both doubles a feature the app writes, too" }
 "23.4.7" = { window = "mostly" }
 "23.4.8" = { window = "none", missing = "No engine command takes the pairs of a kern feature" }

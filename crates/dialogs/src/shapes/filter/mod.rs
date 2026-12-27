@@ -1,7 +1,9 @@
 //! 23.1.1 Filter window: a filter of the menu with its fields. The letters in the window follow while one types; Cancel puts
-//! them back, and the button with the name of the master keeps the change as one step of Undo.
+//! them back, and the button with the name of the master keeps the change as one step of Undo. Several filters and commands of the
+//! menu Path can run in one go.
 
 mod kinds;
+mod steps;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -9,19 +11,22 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::RichText;
-use glyphcraft_kit::controls::{button, check, icon_toggle, pick};
+use glyphcraft_kit::controls::{button, button_if, check, icon_button, icon_toggle, list_row, pick, words};
 use glyphcraft_kit::engine::cmd::filter::corners_alike;
 use glyphcraft_kit::engine::cmd::match_masters::compatible;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
 use glyphcraft_tools::Selection;
-use glyphcraft_widgets::fields::{Cursor, Num};
+use glyphcraft_widgets::fields::{Cursor, Num, typing};
+use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::form;
+use glyphcraft_widgets::grip::Grips;
 
 use super::at_export::{self, Handed};
 use super::{letters, listed};
 use kinds::{COMPATIBLE, Field, Kind, Takes, Values, What};
+use steps::Step;
 
 const FIELD: f32 = 100.0;
 const LIST: f32 = 160.0;
@@ -33,20 +38,25 @@ const CHANGE: &str = "Change Bold";
 const EXPORT: &str = "Use at Export…";
 /// The longest name of a master that a button shows.
 const LONGEST: usize = 20;
+/// The longest name of saved steps.
+const LONGEST_NAME: usize = 60;
 
 thread_local! {
     /// The values of each filter that were used last.
     static USED: RefCell<BTreeMap<Kind, Values>> = const { RefCell::new(BTreeMap::new()) };
 }
 
+const NEEDS: &str = "Open a letter or select glyphs first";
+
 macro_rules! rows {
     ($($row:literal),*) => {
-        [$(RowDef::new($row, |cx| open(cx, $row)).when(state).needs("Open a letter or select glyphs first")),*]
+        [RowDef::new("filter.rerun", steps::rerun).when(steps::can_rerun).needs("Use a filter on a letter first"),
+        $(RowDef::new($row, |cx| open(cx, $row)).when(state).needs(NEEDS)),*]
     };
 }
 
-/// The rows of the menu that open the window.
-pub const ROWS: [RowDef; 11] = rows![
+/// The rows of the menu: Rerun, and those that open the window.
+pub const ROWS: [RowDef; 12] = rows![
     "filter.change-weight",
     "filter.adjust-stems",
     "filter.condense-extend",
@@ -84,11 +94,6 @@ struct About {
     selection: Selection,
 }
 
-struct Step {
-    kind: Kind,
-    values: Values,
-}
-
 /// The change that is shown.
 #[derive(Default)]
 struct Shown {
@@ -115,6 +120,12 @@ struct Outcome {
 pub struct FilterWindow {
     about: Option<About>,
     steps: Vec<Step>,
+    /// The step whose fields are shown.
+    chosen: usize,
+    /// The search behind the + for another step.
+    adding: Finder,
+    /// The name being typed for the steps.
+    naming: Option<String>,
     /// The stem widths of the masters that change are measured first; `None` where Slanter has them.
     measured: Option<bool>,
     /// ⌥ is down: every master changes.
@@ -127,15 +138,19 @@ pub struct FilterWindow {
 
 impl FilterWindow {
     fn begin(&mut self, cx: &Cx<'_>) -> Option<()> {
-        let (doc, font, kind) = (cx.doc()?, cx.font()?, Kind::of_row(cx.stand.filter?)?);
-        let layer = cx.layer()?.to_owned();
-        let letters = letters(cx);
-        let named = letters
-            .first()
-            .and_then(|name| font.glyph(name))
-            .and_then(|glyph| glyph.layer(&layer))
-            .and_then(|layer| layer.info.name.as_ref().map(ToString::to_string));
-        let name = font.master(&layer).map(|master| master.name.to_string()).ok().or(named).unwrap_or_default();
+        let kind = Kind::of_row(cx.stand.filter?)?;
+        self.about = Some(About::of(cx, letters(cx))?);
+        self.add(cx, kind);
+        steps::load(cx);
+        if cx.tab().is_some_and(|tab| tab.open_letter().is_some()) {
+            cx.change_tab(|tab| tab.selection = Selection::new());
+        }
+        Some(())
+    }
+
+    /// Adds a step with the values used last and those that come from the master.
+    fn add(&mut self, cx: &Cx<'_>, kind: Kind) {
+        let Some(font) = cx.font() else { return };
         let mut values = kind.from_master(font, cx.master().unwrap_or_default());
         USED.with_borrow(|used| {
             for (key, value) in used.get(&kind).into_iter().flatten() {
@@ -145,63 +160,26 @@ impl FilterWindow {
                 }
             }
         });
-        let open = cx.tab().filter(|tab| tab.open_letter().is_some());
+        self.chosen = self.steps.len();
+        self.steps.push(Step { kind, values });
+        self.measure(cx);
+    }
+
+    /// Whether the stems have to be measured before Slanter can go by them.
+    fn measure(&mut self, cx: &Cx<'_>) {
+        let Some(font) = cx.font() else { return };
         let lacks = |master: &str| font.master(master).is_ok_and(|master| [false, true].iter().any(|way| font.first_stem(master, *way).is_none()));
-        self.measured = (kind == Kind::Slanter && !font.stems.is_empty() && cx.master().is_some_and(lacks)).then_some(true);
-        self.steps = vec![Step { kind, values }];
-        self.about = Some(About {
-            doc: doc.id,
-            letters,
-            layer,
-            name,
-            master: cx.master().unwrap_or_default().to_owned(),
-            masters: font.masters.iter().map(|master| master.id.to_string()).collect(),
-            selection: open.map(|tab| tab.selection.clone()).unwrap_or_default(),
-        });
-        if open.is_some() {
-            cx.change_tab(|tab| tab.selection = Selection::new());
-        }
-        Some(())
+        let slants = self.steps.iter().any(|step| step.kind == Kind::Slanter);
+        self.measured = (slants && !font.stems.is_empty() && cx.master().is_some_and(lacks)).then(|| self.measured.unwrap_or(true));
     }
 
     /// The command for the first `most` letters.
     fn change(&self, about: &About, font: &Font, most: usize) -> Value {
-        let mut limited = false;
-        let mut steps = Vec::new();
-        for (at, step) in self.steps.iter().enumerate() {
-            let (command, mut params) = step.kind.command(&step.values);
-            // The places of nodes and paths count only before the first step.
-            let alike = step.kind == Kind::RoundCorners && step.kind.flag(&step.values, COMPATIBLE);
-            let part = about.part(font, step.kind.takes(), alike).filter(|_| at == 0);
-            limited |= part.is_some();
-            match (part, about.letters.first()) {
-                (Some((key, places)), Some(letter)) => {
-                    params.extend([("glyph".to_owned(), json!(letter)), ("layer".to_owned(), json!(about.layer)), (key.to_owned(), places)]);
-                }
-                _ => {
-                    let letters: Vec<&String> = about.letters.iter().take(most).collect();
-                    let one = std::slice::from_ref(&about.layer);
-                    let layers = if self.all && !limited { &*about.masters } else { one };
-                    params.extend([("glyphs".to_owned(), json!(letters)), ("layers".to_owned(), json!(layers))]);
-                }
-            }
-            steps.push(json!({"command": command, "params": params}));
-        }
-        if self.measured == Some(true) && self.steps.iter().any(|step| step.kind.flag(&step.values, "cursivy")) {
-            let masters = if self.all { &*about.masters } else { std::slice::from_ref(&about.master) };
-            let params = json!({"masters": masters, "fields": ["verticalStems", "horizontalStems"]});
-            steps.insert(0, json!({"command": "font.recalculateMeasurements", "params": params}));
-        }
-        let every = match (self.all, limited) {
-            (false, _) => json!(false),
-            (true, true) => json!(true),
-            (true, false) => json!("listed"),
-        };
-        json!({"label": self.name(), "steps": steps, "everyMaster": every})
+        change(&self.steps, self.measured, about, font, most, self.all)
     }
 
     fn name(&self) -> &'static str {
-        self.steps.first().map_or("Filter", |step| step.kind.row().1)
+        steps::name(&self.steps)
     }
 
     /// Shows the change in the font, without keeping it.
@@ -233,7 +211,7 @@ impl FilterWindow {
         let (letters, layer) = (about.letters.clone(), about.layer.clone());
         let again = letters.len() > FOLLOWING || self.asked.as_ref() != Some(&change);
         self.remember();
-        let shown = Rc::clone(&self.shown);
+        let (shown, ran) = (Rc::clone(&self.shown), self.steps.clone());
         cx.work(move |session, _, _| {
             if again {
                 let outcome = show(session, name, &change).and_then(|answer| {
@@ -251,9 +229,99 @@ impl FilterWindow {
             if let Err(e) = session.commit() {
                 return Some(plain(&e));
             }
+            steps::ran(session, &ran);
             let words = shown.borrow().outcome.sentences(false).join(" ");
             (!words.is_empty()).then_some(words)
         });
+    }
+
+    /// The steps with their grips, when there are several. The fields of the chosen one stand below.
+    fn list(&mut self, ui: &mut Ui) {
+        if self.steps.len() < 2 {
+            return;
+        }
+        let look = Look::of(ui);
+        let (mut grips, mut gone) = (Grips::default(), None);
+        for (at, step) in self.steps.iter().enumerate() {
+            ui.push_id(("step", at), |ui| {
+                ui.horizontal(|ui| {
+                    grips.row(ui, "step");
+                    let wide = (ui.available_width() - size::CONTROL - gap::S).max(1.0);
+                    let row = ui.allocate_ui(egui::vec2(wide, size::CONTROL), |ui| list_row(ui, "name", at == self.chosen, size::CONTROL)).inner;
+                    words(ui, row.0.shrink2(egui::vec2(gap::S, 0.0)), step.kind.name(), look.text);
+                    row.1.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, at == self.chosen, step.kind.name()));
+                    if row.1.clicked() {
+                        self.chosen = at;
+                    }
+                    if icon_button(ui, "minus", "Remove this step", true) {
+                        gone = Some(at);
+                    }
+                });
+            });
+        }
+        if let Some((from, to)) = grips.end(ui)
+            && from < self.steps.len()
+        {
+            let step = self.steps.remove(from);
+            let to = if to > from { to.saturating_sub(1) } else { to }.min(self.steps.len());
+            self.steps.insert(to, step);
+            self.chosen = to;
+        }
+        if let Some(at) = gone.filter(|at| *at < self.steps.len()) {
+            self.steps.remove(at);
+            if at < self.chosen || self.chosen >= self.steps.len() {
+                self.chosen = self.chosen.saturating_sub(1);
+            }
+        }
+        ui.add_space(gap::M);
+    }
+
+    /// The + for another step, and the steps kept under a name.
+    fn more(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let kept = steps::kept();
+        let now = kept.iter().position(|one| one.steps == self.steps);
+        let (mut save, mut drop) = (false, false);
+        form::row(ui, "Steps", |ui| {
+            if icon_button(ui, "plus", "Add a step", self.steps.len() < steps::MOST) {
+                if self.adding.is_open() { self.adding.close() } else { self.adding.open(ui) }
+            }
+            if !kept.is_empty() {
+                let mut names: Vec<String> = kept.iter().map(|one| one.name.clone()).collect();
+                if now.is_none() {
+                    names.push("Saved Steps".to_owned());
+                }
+                let picked = pick(ui, "Saved Steps", now.unwrap_or(kept.len()), &names, LIST);
+                if let Some(one) = picked.and_then(|at| kept.get(at)) {
+                    self.steps = one.steps.clone();
+                    self.chosen = 0;
+                    self.measure(cx);
+                }
+                drop = now.is_some() && icon_button(ui, "minus", "Remove these saved steps", true);
+            }
+            save = now.is_none() && self.naming.is_none() && button(ui, "Save Steps…");
+        });
+        if save {
+            self.naming = Some(String::new());
+        }
+        if let Some(one) = now.filter(|_| drop).and_then(|at| kept.get(at)) {
+            steps::keep(cx, &one.name, &[]);
+        }
+        if let Some(name) = &mut self.naming {
+            let mut done = false;
+            form::row(ui, "Save As", |ui| {
+                typing(ui, "Name of the Steps", name, "Name", LONGEST_NAME, None, LIST);
+                let there = kept.iter().any(|one| one.name == name.trim());
+                done = button_if(ui, if there { "Replace" } else { "Save" }, !name.trim().is_empty());
+            });
+            if done {
+                steps::keep(cx, name.trim(), &self.steps);
+                self.naming = None;
+            }
+        }
+        let choices: Vec<Choice> = if self.adding.is_open() { Kind::ALL.into_iter().map(Kind::choice).collect() } else { Vec::new() };
+        if let Some(kind) = self.adding.within(ui, "Add a Step", &choices).and_then(|key| Kind::of_id(&key)) {
+            self.add(cx, kind);
+        }
     }
 
     /// Keeps the values for the next time.
@@ -282,6 +350,26 @@ impl FilterWindow {
 }
 
 impl About {
+    fn of(cx: &Cx<'_>, letters: Vec<String>) -> Option<About> {
+        let (doc, font, layer) = (cx.doc()?, cx.font()?, cx.layer()?.to_owned());
+        let named = letters
+            .first()
+            .and_then(|name| font.glyph(name))
+            .and_then(|glyph| glyph.layer(&layer))
+            .and_then(|layer| layer.info.name.as_ref().map(ToString::to_string));
+        let name = font.master(&layer).map(|master| master.name.to_string()).ok().or(named).unwrap_or_default();
+        let open = cx.tab().filter(|tab| tab.open_letter().is_some());
+        Some(About {
+            doc: doc.id,
+            letters,
+            layer,
+            name,
+            master: cx.master().unwrap_or_default().to_owned(),
+            masters: font.masters.iter().map(|master| master.id.to_string()).collect(),
+            selection: open.map(|tab| tab.selection.clone()).unwrap_or_default(),
+        })
+    }
+
     /// The part of the open letter that is selected, as the engine's commands name it. `None` for the whole letter. `alike`: of the
     /// nodes only those that are a corner here or in a master that matches.
     fn part(&self, font: &Font, takes: Takes, alike: bool) -> Option<(&'static str, Value)> {
@@ -316,6 +404,60 @@ impl About {
             }
         }
     }
+}
+
+/// The command that runs `steps` one after the other on the first `most` letters. `measured`: the stems are measured first where
+/// Slanter goes by them. `all`: in every master.
+fn change(steps: &[Step], measured: Option<bool>, about: &About, font: &Font, most: usize, all: bool) -> Value {
+    let letters: Vec<&String> = about.letters.iter().take(most).collect();
+    let one = std::slice::from_ref(&about.layer);
+    let mut limited = false;
+    let mut out = Vec::new();
+    for (at, step) in steps.iter().enumerate() {
+        let (command, mut params) = step.kind.command(&step.values);
+        if step.kind == Kind::Trace {
+            // The engine traces one master at a time, and refuses one without a picture.
+            let has = |layer: &&String| {
+                let of = |name: &&String| font.glyph(name).and_then(|glyph| glyph.layer(layer)).is_some_and(|layer| layer.info.image.is_some());
+                letters.iter().any(of)
+            };
+            let mut layers: Vec<&String> = if all { about.masters.iter().filter(has).collect() } else { Vec::new() };
+            if layers.is_empty() {
+                layers.push(&about.layer);
+            }
+            for layer in layers {
+                let mut params = params.clone();
+                params.extend([("glyphs".to_owned(), json!(letters)), ("layer".to_owned(), json!(layer))]);
+                out.push(json!({"command": command, "params": params}));
+            }
+            continue;
+        }
+        // The places of nodes and paths count only before the first step.
+        let alike = step.kind == Kind::RoundCorners && step.kind.flag(&step.values, COMPATIBLE);
+        let part = about.part(font, step.kind.takes(), alike).filter(|_| at == 0);
+        match (part, about.letters.first()) {
+            (Some((key, places)), Some(letter)) => {
+                limited = true;
+                params.extend([("glyph".to_owned(), json!(letter)), ("layer".to_owned(), json!(about.layer)), (key.to_owned(), places)]);
+            }
+            _ => {
+                let layers = if all && !limited { &*about.masters } else { one };
+                params.extend([("glyphs".to_owned(), json!(letters)), ("layers".to_owned(), json!(layers))]);
+            }
+        }
+        out.push(json!({"command": command, "params": params}));
+    }
+    if measured == Some(true) && steps.iter().any(|step| step.kind.flag(&step.values, "cursivy")) {
+        let masters = if all { &*about.masters } else { std::slice::from_ref(&about.master) };
+        let params = json!({"masters": masters, "fields": ["verticalStems", "horizontalStems"]});
+        out.insert(0, json!({"command": "font.recalculateMeasurements", "params": params}));
+    }
+    let every = match (all, limited) {
+        (false, _) => json!(false),
+        (true, true) => json!(true),
+        (true, false) => json!("listed"),
+    };
+    json!({"label": steps::name(steps), "steps": out, "everyMaster": every})
 }
 
 /// Runs the change on the font as it was before the window opened.
@@ -433,45 +575,54 @@ fn field(ui: &mut Ui, kind: Kind, field: &Field, values: &mut Values, cursor: Op
 
 impl Part for FilterWindow {
     fn title(&self, cx: &Cx<'_>) -> Option<String> {
-        cx.stand.filter.and_then(Kind::of_row).map(|kind| kind.row().1.to_owned())
+        match &*self.steps {
+            [] => cx.stand.filter.and_then(Kind::of_row).map(|kind| kind.name().to_owned()),
+            steps => Some(steps::name(steps).to_owned()),
+        }
     }
 
     fn room(&self) -> Room {
-        // Its three buttons stand in one row.
-        Room::Wide(480.0)
+        // Its three buttons stand in one row; it grows with the steps.
+        Room::Size([480.0, 640.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         if self.about.is_none() && self.begin(cx).is_none() {
             return;
         }
-        let Some(about) = &self.about else { return };
-        if cx.doc().is_none_or(|doc| doc.id != about.doc) {
+        if self.about.as_ref().is_none_or(|about| cx.doc().is_none_or(|doc| doc.id != about.doc)) {
             return;
         }
-        self.all = ui.input(|input| input.modifiers.alt) && about.masters.len() > 1;
+        self.all = ui.input(|input| input.modifiers.alt) && self.about.as_ref().is_some_and(|about| about.masters.len() > 1);
         let look = Look::of(ui);
         let mut stems = false;
-        for (at, step) in self.steps.iter_mut().enumerate() {
-            ui.push_id(at, |ui| {
+        let (cursor, mut measured) = (self.cursor.clone(), self.measured);
+        self.list(ui);
+        let at = self.chosen;
+        if let Some(step) = self.steps.get_mut(at).filter(|_| !self.adding.is_open()) {
+            ui.push_id(("fields", at), |ui| {
                 for (nth, one) in step.kind.fields().iter().enumerate() {
-                    let cursor = Some(self.cursor.clone()).filter(|_| at == 0 && nth == 0);
-                    field(ui, step.kind, one, &mut step.values, cursor);
+                    field(ui, step.kind, one, &mut step.values, Some(cursor.clone()).filter(|_| nth == 0));
                 }
-                if step.kind == Kind::RoundedFont {
-                    ui.label(RichText::new("Makes the ends of all stems round. It goes by the stem widths of the master.").size(size::WORDS));
+                if let Some(what) = step.kind.instead_of_fields() {
+                    ui.label(RichText::new(what).size(size::WORDS));
                 }
-                if let Some(measured) = self.measured.filter(|_| step.kind.flag(&step.values, "cursivy"))
-                    && let Some(on) = form::row(ui, "", |ui| check(ui, "Take Stems from the Drawing", measured))
+                if let Some(on) = measured.filter(|_| step.kind.flag(&step.values, "cursivy"))
+                    && let Some(on) = form::row(ui, "", |ui| check(ui, "Take Stems from the Drawing", on))
                 {
-                    self.measured = Some(on);
+                    measured = Some(on);
                 }
             });
         }
+        self.measured = measured;
         ui.add_space(gap::S);
+        self.more(ui, cx);
+        ui.add_space(gap::S);
+        let Some(about) = &self.about else { return };
         let said = self.shown.borrow().outcome.sentences(!self.all).join(" ");
         let bad = self.shown.borrow().outcome.refused.is_some();
-        // A dialog keeps the height it opens with.
+        let first_takes_part = self.steps.first().is_some_and(|step| step.kind.takes() != Takes::Whole);
+        // The fields keep their place when a sentence comes.
         let by_stems = self.steps.iter().any(|step| [Kind::RoundedFont, Kind::Slanter].contains(&step.kind));
         let room = egui::vec2(ui.available_width(), if by_stems { SAID + size::CONTROL + gap::S } else { SAID });
         ui.allocate_ui(room, |ui| {
@@ -482,7 +633,12 @@ impl Part for FilterWindow {
             } else {
                 String::new()
             };
-            ui.label(RichText::new(format!("{more}{said}")).size(size::SMALL).color(if bad { look.bad } else { look.warn }));
+            let whole = if self.steps.len() > 1 && !about.selection.is_empty() && first_takes_part {
+                "The steps after the first change the whole letter. "
+            } else {
+                ""
+            };
+            ui.label(RichText::new(format!("{more}{whole}{said}")).size(size::SMALL).color(if bad { look.bad } else { look.warn }));
             if by_stems && bad {
                 ui.add_space(gap::S);
                 stems = button(ui, "Stem Widths…");
@@ -508,8 +664,9 @@ impl Part for FilterWindow {
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
         match button {
-            CHANGE => self.shown.borrow().outcome.changes == Some(true),
-            EXPORT => self.about.is_some() && self.shown.borrow().outcome.refused.is_none(),
+            // Return adds the step that was found, and must not press the button.
+            CHANGE => !self.adding.is_open() && self.shown.borrow().outcome.changes == Some(true),
+            EXPORT => self.about.is_some() && self.steps.iter().all(|step| step.kind.at_export()) && self.shown.borrow().outcome.refused.is_none(),
             _ => true,
         }
     }
