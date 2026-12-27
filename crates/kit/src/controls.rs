@@ -28,6 +28,14 @@ pub fn escape(ui: &Ui) -> bool {
     fresh(ui) && !keys::escape_places(ctx).is_empty() && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
 }
 
+/// Whether the keys that are pressed are for what lies in the window: no field takes them and no menu or dialog is
+/// open. As [`fresh`], it is `false` when a frame is drawn again.
+pub fn keys_free(ui: &Ui) -> bool {
+    use craft::ui::runtime::overlay;
+    let ctx = ui.ctx();
+    fresh(ui) && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
+}
+
 /// A button. `true` when it was pressed.
 pub fn button(ui: &mut Ui, label: &str) -> bool {
     Button::new(label.to_owned()).show(ui).clicked()
