@@ -32,6 +32,8 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.2.11", || Box::new(glyphs::paste::Paste::default())),
     PartDef::new("23.2.12", || Box::new(glyphs::filters::list::List::default())),
     PartDef::new("23.2.13", || Box::new(glyphs::filters::smart::Smart::default())),
+    PartDef::new("23.2.14", || Box::new(glyphs::find::Find::default())),
+    PartDef::new("23.2.15", || Box::new(glyphs::component::Component::default())),
     PartDef::new("23.3.2", || Box::new(spacing::transform::Transform::default())),
     PartDef::new("23.3.3", || Box::new(spacing::auto_space::AutoSpace::default())),
     PartDef::new("23.5.1", || Box::new(files::languages::Languages::default())),
@@ -44,6 +46,7 @@ pub const PARTS: &[PartDef] = &[
 
 /// The menu rows that belong to the dialogs.
 pub fn rows() -> impl Iterator<Item = RowDef> {
+    let glyphs = glyphs::find::ROWS.into_iter().chain(glyphs::component::ROWS);
     let shapes = shapes::filter::ROWS.into_iter().chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS);
-    files::ROWS.into_iter().chain(app::ROWS).chain(shapes).chain(spacing::ROWS)
+    files::ROWS.into_iter().chain(app::ROWS).chain(glyphs).chain(shapes).chain(spacing::ROWS)
 }
