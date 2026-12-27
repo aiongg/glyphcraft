@@ -83,7 +83,7 @@ fn named(ui: &mut Ui, label: &str, name: &str) {
 fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, name: &str, brush: &Value) {
     let all = ui.input(|input| input.modifiers.alt);
     let set = |repeat: bool, copies: Option<f64>| {
-        let mut params = json!({"glyph": glyph, "layer": layer, "brushes": brush["brushes"], "repeat": repeat});
+        let mut params = json!({"glyph": glyph, "layer": layer, "brushes": brush["hints"], "repeat": repeat});
         if let (Some(params), Some(copies)) = (params.as_object_mut(), copies) {
             params.insert("copies".to_owned(), json!(copies.round().clamp(1.0, MOST_COPIES)));
         }

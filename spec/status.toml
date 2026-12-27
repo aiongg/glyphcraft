@@ -65,7 +65,7 @@
 "1.5.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several files dragged onto the page go to their letters; several chosen in the file window not tried" }
 "2.1.1" = { engine = "complete", window = "complete", old_window = "partial" }
 "2.1.2" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"2.1.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: not tried with a mask over a component or with a stroke" }
+"2.1.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: not tried with a stroke" }
 "2.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.1.5" = { engine = "complete", window = "complete", old_window = "complete" }
 "2.1.6" = { engine = "complete", window = "complete", old_window = "complete" }
@@ -85,7 +85,7 @@
 "2.5.3" = { engine = "mostly", window = "complete", old_window = "mostly" }
 "3.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for one check: in a font from a version 3 file, what a letter's own middle guide counts from; there it stays put" }
 "3.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.1.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: rules by category, script, case, name or a typed condition; a group of rules not tried by hand" }
+"3.1.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "3.1.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "3.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -101,15 +101,15 @@
 "4.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: dragging with ⌥ in Layers for all masters is built, not tried" }
 "4.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
-"4.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: another units per em not tried" }
+"4.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a component that is not drawn yet does not show pale in the cell" }
 "5.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the note at a held accent shows; its button Free It did nothing, repaired" }
-"5.1.5" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: that capitals take the new accent at once was not tried" }
+"5.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: dragging an aligned accent shows two notes that say the same; repaired, not tried" }
+"5.1.5" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.1.6" = { engine = "complete", window = "complete", old_window = "partial", missing = "Window: the sentence for a letter without the anchor is built, not seen" }
 "5.1.7" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: the line places accents by the ordinary anchor also where the context fits (canvas); Properties › Anchor Context is written, not seen yet" }
 "5.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
@@ -188,10 +188,10 @@
 "9.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.2.2" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: the sliders of the panel Preview work; the strip under the page was not checked" }
 "9.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: red bar and one sentence over the open letter; not over the other letters of a line" }
-"9.2.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Smooth Between Masters not tried" }
+"9.2.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.2.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the new drawing was not looked at in an instance of its range" }
-"9.2.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: works for one letter; with several letters selected not seen" }
+"9.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
+"9.2.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with several letters selected only one takes the drawing; repaired, not tried" }
 "9.2.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "9.2.9" = { engine = "complete", window = "none", old_window = "none" }
 "10.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -328,7 +328,7 @@
 "20.2.2" = { window = "complete" }
 "20.2.3" = { window = "mostly", missing = "Width points between the nodes of a stroke work in the engine and are not in the window. Waits for the engine: their angle and the change before and after" }
 "20.2.4" = { window = "partial", missing = "Scale Strokes works in the engine and is not in the window; choosing an anchor and the sliders of a smart glyph were not tried" }
-"20.2.5" = { window = "partial", missing = "A brush only shows its shape; repeating it and the place of a stroke end along the stem work in the engine and are not in the window; Flip and Follow were not tried" }
+"20.2.5" = { window = "mostly", missing = "Repeat of a brush gave an error; repaired, not tried" }
 "20.2.6" = { window = "complete" }
 "21.1.1" = { window = "complete" }
 "21.1.2" = { window = "complete", missing = "Larger: What Is Missing is gray" }
@@ -342,7 +342,7 @@
 "21.1.10" = { window = "complete" }
 "21.1.11" = { window = "none", missing = "Larger: the handbook and its search" }
 "21.2.1" = { window = "complete" }
-"21.2.2" = { window = "mostly", missing = "Add Width Point works in the engine and is not in the window" }
+"21.2.2" = { window = "mostly", missing = "Add Width Point was missing in the menu of a stroke; repaired, not tried" }
 "21.2.3" = { window = "complete" }
 "21.2.4" = { window = "mostly", missing = "A pasted serif is not turned to fit its new corner" }
 "21.2.5" = { window = "complete" }
@@ -356,7 +356,7 @@
 "21.2.13" = { window = "complete" }
 "21.2.14" = { window = "complete" }
 "21.2.15" = { window = "complete" }
-"21.2.16" = { window = "mostly", missing = "A shape has no Hide" }
+"21.2.16" = { window = "mostly", missing = "Hide and Show in the menu of a shape are built, not tried" }
 "21.2.17" = { window = "complete" }
 "21.2.18" = { window = "mostly", missing = "Larger: several problems cannot be chosen at once" }
 "21.2.19" = { window = "complete" }

@@ -233,6 +233,10 @@ fn under_pointer(
             }),
             _ => None,
         };
+        right.segment = match hit.hit {
+            Hit::Segment { shape, node, .. } => Some([shape, node]),
+            _ => None,
+        };
         if matches!(hit.hit, Hit::Node { .. } | Hit::Handle { .. }) {
             right.at = Some([hit.at.x, hit.at.y]);
         }
