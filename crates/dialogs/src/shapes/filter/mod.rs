@@ -283,7 +283,7 @@ impl FilterWindow {
         let (mut save, mut drop) = (false, false);
         form::row(ui, "Steps", |ui| {
             if icon_button(ui, "plus", "Add a step", self.steps.len() < steps::MOST) {
-                self.adding.open(ui);
+                if self.adding.is_open() { self.adding.close() } else { self.adding.open(ui) }
             }
             if !kept.is_empty() {
                 let mut names: Vec<String> = kept.iter().map(|one| one.name.clone()).collect();
@@ -319,7 +319,7 @@ impl FilterWindow {
             }
         }
         let choices: Vec<Choice> = if self.adding.is_open() { Kind::ALL.into_iter().map(Kind::choice).collect() } else { Vec::new() };
-        if let Some(kind) = self.adding.show(ui, "Add a Step", &choices).and_then(|key| Kind::of_id(&key)) {
+        if let Some(kind) = self.adding.within(ui, "Add a Step", &choices).and_then(|key| Kind::of_id(&key)) {
             self.add(cx, kind);
         }
     }
@@ -599,7 +599,7 @@ impl Part for FilterWindow {
         let (cursor, mut measured) = (self.cursor.clone(), self.measured);
         self.list(ui);
         let at = self.chosen;
-        if let Some(step) = self.steps.get_mut(at) {
+        if let Some(step) = self.steps.get_mut(at).filter(|_| !self.adding.is_open()) {
             ui.push_id(("fields", at), |ui| {
                 for (nth, one) in step.kind.fields().iter().enumerate() {
                     field(ui, step.kind, one, &mut step.values, Some(cursor.clone()).filter(|_| nth == 0));
@@ -664,7 +664,8 @@ impl Part for FilterWindow {
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
         match button {
-            CHANGE => self.shown.borrow().outcome.changes == Some(true),
+            // Return adds the step that was found, and must not press the button.
+            CHANGE => !self.adding.is_open() && self.shown.borrow().outcome.changes == Some(true),
             EXPORT => self.about.is_some() && self.steps.iter().all(|step| step.kind.at_export()) && self.shown.borrow().outcome.refused.is_none(),
             _ => true,
         }
