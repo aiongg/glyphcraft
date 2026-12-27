@@ -148,6 +148,28 @@ pub(crate) fn entry_param(param: &Param) -> Option<(EntryKind, Vec<String>, &str
     Some((kind, if replaces { vec![bare(target)] } else { Vec::new() }, code))
 }
 
+/// The entries of the font that `param`, a Replace parameter, Remove Classes or Remove Prefixes, names and that are neither
+/// in `entries` nor brought by a parameter of `all`: it does nothing for them. Remove Features also keeps features
+/// from being generated ([`removed_features`]), so nothing is said of it.
+pub fn missing_entries<'a>(entries: &Features, all: impl Iterator<Item = &'a Param>, param: &Param) -> Vec<String> {
+    if param.name == REMOVE_FEATURES {
+        return Vec::new();
+    }
+    let Some((kind, mut names, _)) = entry_param(param) else { return Vec::new() };
+    if names.is_empty() {
+        return names;
+    }
+    let (list, adds) = match kind {
+        EntryKind::Class => (&entries.classes, ADD_CLASS),
+        EntryKind::Prefix => (&entries.prefixes, ADD_PREFIX),
+        EntryKind::Feature => (&entries.features, ADD_FEATURE),
+    };
+    let added = all.filter(|p| p.name == adds).filter_map(|p| name_and_code(adds, &p.value).ok()).map(|(name, _)| name);
+    let there: HashSet<&str> = list.iter().map(|entry| entry.name.as_str()).chain(added).map(strip_at).collect();
+    names.retain(|name| !there.contains(strip_at(name)));
+    names
+}
+
 fn add(entries: &mut Features, list: List, param: &str, value: &Value) -> Result<(), FeatureError> {
     let (name, code) = name_and_code(param, value)?;
     let name = match list {
