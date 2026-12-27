@@ -29,6 +29,20 @@ pub fn sidebar() -> Box<dyn Part> {
     Box::new(sidebar::Sidebar::default())
 }
 
+/// The clipboard has answered after so many frames and seconds, or it is empty.
+const FRAMES: u32 = 10;
+const PATIENCE: f64 = 0.5;
+/// How long, in seconds, a text that comes later still belongs to Paste Special and is not pasted at once.
+const LATE: f64 = 5.0;
+
+/// Paste Special between the menu row and the answer of the clipboard.
+struct Special {
+    since: f64,
+    frames: u32,
+    /// The dialog is open without a text.
+    open: bool,
+}
+
 /// The three views, in the order of their buttons at the foot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Show {
@@ -64,6 +78,8 @@ struct Glyphs {
     typed: (String, f64),
     /// The glyph whose name is being typed over, and what stands in the field.
     renaming: Option<(String, String)>,
+    /// The clipboard was asked for Paste Special and has not answered.
+    special: Option<Special>,
     table: table::Table,
 }
 
@@ -78,6 +94,7 @@ impl Part for Glyphs {
         self.follow(cx);
         self.keys(ui, cx, &list);
         self.carry_out(ui, cx, &list);
+        self.wait_for_clipboard(ui, cx);
         match self.show {
             Show::Table => self.table(ui, page, cx, &list),
             Show::Grid | Show::Details => self.grid(ui, page, cx, &list),
@@ -133,6 +150,23 @@ impl Glyphs {
         place
     }
 
+    /// Opens Paste Special without a text when the clipboard is empty, as it doesn't answer then.
+    fn wait_for_clipboard(&mut self, ui: &Ui, cx: &Cx<'_>) {
+        let Some(special) = self.special.as_mut().filter(|_| glyphcraft_kit::controls::fresh(ui)) else { return };
+        let waited = ui.input(|input| input.time) - special.since;
+        special.frames = special.frames.saturating_add(1);
+        if special.open {
+            if waited > LATE {
+                self.special = None;
+            }
+        } else if special.frames > FRAMES && waited > PATIENCE {
+            special.open = true;
+            menu::paste_special(None, cx);
+        } else {
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// Does what a menu row left for the view.
     fn carry_out(&mut self, ui: &Ui, cx: &Cx<'_>, list: &List) {
         let Some(wish) = cx.stand.overview.wish else { return };
@@ -145,6 +179,14 @@ impl Glyphs {
             "edit.copy" => menu::copy(cx, ui.ctx(), &acting::targets(cx)),
             "edit.cut" => menu::cut(cx, ui.ctx(), acting::targets(cx)),
             "edit.paste" => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste),
+            "edit.paste-special" => {
+                // A field with the cursor would take the text.
+                if let Some(field) = ui.ctx().memory(|memory| memory.focused()) {
+                    ui.ctx().memory_mut(|memory| memory.surrender_focus(field));
+                }
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                self.special = Some(Special { since: ui.input(|input| input.time), frames: 0, open: false });
+            }
             "edit.select-all" => {
                 let names = list.names.iter().cloned().collect();
                 cx.desk(move |_, stand| stand.picked = names);
