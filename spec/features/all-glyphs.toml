@@ -10,7 +10,7 @@ title = "Find and add"
 id = "10.1.1"
 name = "Browse glyphs"
 what = "All glyphs as pictures, small or large."
-how = "Glyphs view › slider at the foot"
+how = "Glyphs view › slider at the foot, ⌘ with scrolling, or pinch"
 when = "v1"
 ref = "Glyphs"
 details = [
@@ -18,6 +18,8 @@ details = [
   "If a tab already holds only that glyph, the app goes there instead of making a second one.",
   "Several selected glyphs open together in one new tab, all in one line.",
   "Cells show the master you see. Empty glyphs show a pale letter, the same on every computer. *(ours)*",
+  "While you zoom, the glyph under the pointer keeps its height on the screen. With the slider or ⌘+ and ⌘−: the selected glyph, or the one in the middle. *(ours)*",
+  "The same when the window or a panel changes the width. *(ours)*",
   "Small cells show only the drawing, larger ones also the name. A second view adds Unicode, script and category.",
   "Select: click, ⇧ or ⌘ click, or drag across cells. Arrows move; typed letters jump to that name.",
   "The sidebar narrows the grid by category, glyph set or filter. Lists with a fixed set count *have/of*.",

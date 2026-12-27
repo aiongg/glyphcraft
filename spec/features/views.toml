@@ -88,7 +88,7 @@ rows = [
   { label = "Smart Filter", level = 2, serves = ["10.2.4"] },
   { label = "New Folder", level = 2, serves = ["10.2.3"] },
   { label = "Tags", serves = ["10.2.2"], note = "every tag in the font" },
-  { heading = "Grid", note = "the first two buttons at the foot" },
+  { heading = "Grid", note = "the first two buttons at the foot; ⌘ with scrolling or pinch zooms, and the glyph under the pointer keeps its height" },
   { label = "Headings", serves = ["10.1.1"], note = "between the groups of glyphs, by category and script, such as *Letter, Latin* and *Mark*" },
   { label = "Cell", serves = ["10.1.1", "10.1.6"], note = "drawing and name; in the second view also Unicode, script and category. Click the name to rename" },
   { label = "Color Label", serves = ["10.2.1"], note = "of the glyph, or of this master only" },

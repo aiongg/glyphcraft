@@ -133,7 +133,7 @@ ref = "Glyphs"
 serves = ["10.1.1", "10.2.5"]
 rows = [
   { label = "Count", serves = ["10.1.1"], note = "glyphs selected, shown and in the font" },
-  { label = "Size slider", serves = ["10.1.1"] },
+  { label = "Size slider", serves = ["10.1.1"], note = "the selected glyph, or the one in the middle, keeps its height" },
   { label = "Grid", serves = ["10.1.1"], note = "first button" },
   { label = "Grid with Details", serves = ["10.1.1"], note = "second button" },
   { label = "Table", serves = ["10.2.5"], note = "third button" },
@@ -404,6 +404,8 @@ rows = [
   { label = "Closer", key = "Click with the Zoom tool", at = "page", serves = ["12.1.5"], note = "⌥: further away; or drag a frame" },
   { label = "Sideways", key = "⇧ with the wheel", at = "page", serves = ["12.1.5"] },
   { label = "Move a line", key = "Drag its blue edge", at = "page", serves = ["11.9"], note = "onto another tab" },
+  { heading = "Mouse: the Glyphs view", serves = ["10.1.1"] },
+  { label = "Zoom", key = "Pinch, or ⌘ with the wheel", at = "glyphs", serves = ["10.1.1", "12.1.5"], note = "the glyph under the pointer keeps its height" },
   { heading = "Files dragged in", serves = ["1.5.1", "14.1.7"] },
   { label = "A picture onto a letter", serves = ["1.5.1"], note = "stands behind it; a PDF too" },
   { label = "Several pictures onto the page", serves = ["1.5.3"], note = "each goes to the letter with its name" },

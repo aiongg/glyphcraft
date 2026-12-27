@@ -93,6 +93,7 @@ details = [
   "*View › Zoom to All Lines*: every line of the tab.",
   "All lines are always there, at every zoom.",
   "Zoom tool Z: click to go in, ⌥-click to go out, or drag a frame.",
+  "In the Glyphs view: ⌘ with scrolling, pinch, ⌘+ and ⌘−. The glyph under the pointer keeps its height.",
   "Scrolling moves the page, with ⇧ sideways. So does dragging with the *Hand* tool (H).",
   "Changing master or tool, opening a letter with one click and Esc keep zoom and place.",
 ]
