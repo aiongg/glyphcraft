@@ -228,6 +228,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             closing::show(ui, app);
             services::show(ui, app);
             workspaces::show(ui, app);
+            glyphcraft_kit::controls::free_keys(ui);
         })
         .show(ui, app);
 }
