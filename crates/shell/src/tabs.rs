@@ -195,8 +195,13 @@ fn close_tab(cx: &Cx<'_>, id: TabId) {
 fn name_field(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &Cx<'_>) {
     ground(ui, rect, chosen, false);
     let Some((_, name)) = &mut tabs.naming else { return };
-    let field =
-        egui::TextEdit::singleline(name).id(Id::unique(("tab.name", id.number()))).font(FontId::proportional(size::WORDS)).hint_text("First line");
+    let look = Look::of(ui);
+    let field = egui::TextEdit::singleline(name)
+        .id(Id::unique(("tab.name", id.number())))
+        .font(FontId::proportional(size::WORDS))
+        .text_color(look.text)
+        .background_color(look.paper)
+        .hint_text("First line");
     let field = ui.put(rect.shrink2(vec2(gap::S, 4.0)), field);
     let (enter, escape) = ui.input(|input| (input.key_pressed(Key::Enter), input.key_pressed(Key::Escape)));
     if !(field.lost_focus() || enter || escape) {

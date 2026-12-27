@@ -1,4 +1,5 @@
-//! Opening Font Info at a place of the feature code, from an error that another window shows.
+//! Opening Font Info at a place of its page Features: at the code an error is about, or at the forms a letter has for
+//! languages.
 
 use egui::{Id, Ui};
 use glyphcraft_kit::{Cx, Value};
@@ -17,6 +18,10 @@ pub struct CodePlace {
 
 fn asked() -> Id {
     Id::unique("glyphcraft.codePlace")
+}
+
+fn asked_letter() -> Id {
+    Id::unique("glyphcraft.letterForLanguages")
 }
 
 fn number(value: &Value, key: &str) -> usize {
@@ -39,5 +44,22 @@ pub fn take_code_place(ui: &Ui, font: u64) -> Option<CodePlace> {
     ui.data_mut(|data| {
         let here = data.get_temp::<CodePlace>(asked()).is_some_and(|place| place.font == font);
         if here { data.remove_temp(asked()) } else { None }
+    })
+}
+
+/// Opens Font Info with the forms `letter` has for languages, where one for another language is added.
+pub fn show_languages(ui: &Ui, cx: &Cx<'_>, letter: &str) {
+    if let Some(doc) = cx.doc() {
+        ui.data_mut(|data| data.insert_temp(asked_letter(), (doc.id, letter.to_owned())));
+        ui.ctx().request_repaint();
+    }
+    cx.open("22.1");
+}
+
+/// The letter whose forms were asked for in the font `font`, once.
+pub fn take_letter(ui: &Ui, font: u64) -> Option<String> {
+    ui.data_mut(|data| {
+        let here = data.get_temp::<(u64, String)>(asked_letter()).is_some_and(|asked| asked.0 == font);
+        if here { data.remove_temp::<(u64, String)>(asked_letter()).map(|asked| asked.1) } else { None }
     })
 }
