@@ -208,7 +208,7 @@
 "10.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.2.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the filter for masters that don’t match counts only glyphs that were on the screen" }
+"10.2.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.2.6" = { engine = "complete", window = "none", old_window = "mostly" }
 "10.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -354,8 +354,8 @@
 "21.2.11" = { window = "complete" }
 "21.2.12" = { window = "complete" }
 "21.2.13" = { window = "complete" }
-"21.2.14" = { window = "mostly", missing = "Window: Add Form opens an empty submenu; repaired, not seen yet" }
-"21.2.15" = { window = "mostly", missing = "Window: the submenu in the right-click menu is not seen yet; under + it works" }
+"21.2.14" = { window = "complete" }
+"21.2.15" = { window = "complete", missing = "Window: the submenu in the right-click menu is not seen yet; under + it works" }
 "21.2.16" = { window = "mostly", missing = "A shape has no Hide" }
 "21.2.17" = { window = "complete" }
 "21.2.18" = { window = "mostly", missing = "Larger: several problems cannot be chosen at once" }
@@ -450,7 +450,7 @@
 "24.4" = { window = "complete" }
 "24.5" = { window = "complete" }
 "24.6" = { window = "complete" }
-"24.7" = { window = "mostly", missing = "Larger: the filter Incompatible counts only glyphs that were on the screen" }
+"24.7" = { window = "complete" }
 "24.8" = { window = "partial", missing = "Larger: no Components with Most Useful First, no search by reading" }
 "24.9" = { window = "complete" }
 "24.10" = { window = "complete" }
