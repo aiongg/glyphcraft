@@ -317,6 +317,14 @@ impl ExportProject {
             if button_if(ui, "Close Project", !modified) {
                 act(cx, &self.view, "project.close", json!({}), Some(Vec::new()));
             }
+            ui.add_space(gap::M);
+            for (at, name) in [(0, "TTF"), (1, "OTF")] {
+                if let Some(slot) = outlines.get_mut(at)
+                    && let Some(on) = check(ui, name, *slot)
+                {
+                    *slot = on;
+                }
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let chosen: Vec<&str> =
                     [("truetype", outlines[0]), ("cff", outlines[1])].iter().filter_map(|(name, on)| on.then_some(*name)).collect();
@@ -326,13 +334,6 @@ impl ExportProject {
                         act(cx, &self.view, "project.save", json!({}), None);
                     }
                     act(cx, &self.view, "project.export", json!({ "outlines": chosen }), None);
-                }
-                for (at, name) in [(1, "OTF"), (0, "TTF")] {
-                    if let Some(slot) = outlines.get_mut(at)
-                        && let Some(on) = check(ui, name, *slot)
-                    {
-                        *slot = on;
-                    }
                 }
             });
         });
