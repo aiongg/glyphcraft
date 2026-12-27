@@ -58,6 +58,7 @@ mod pairs;
 mod parts;
 pub mod plan;
 mod squares;
+mod standing;
 mod stems;
 mod strip;
 mod typing;
@@ -334,6 +335,7 @@ impl Part for Canvas {
             open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
             typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
             self.faults.show(&mut inner, &page, &self.hand);
+            standing::show(&mut inner, &page);
             measure::guides(&inner, &page, &mut self.guides);
             measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);
         }

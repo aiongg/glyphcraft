@@ -333,7 +333,7 @@ impl Hand {
             }
             match session.execute(id, &params) {
                 Ok(reply) => {
-                    said = after(&reply).or(said);
+                    said = after(&reply, session.font().ok()).or(said);
                     if let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok()) {
                         self.tools.set_selection(session, selection);
                     }
