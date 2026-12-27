@@ -303,7 +303,7 @@ fn font_instance_style_name_warnings() {
     let out = run(&mut s, "font.instance.add", json!({"styleName": "Grâce"}));
     let w = warnings(&out);
     assert_eq!(w.len(), 1, "{w:?}");
-    assert!(w[0].contains("styleNames"), "{w:?}");
+    assert!(w[0].contains("under other languages"), "{w:?}");
     assert_eq!(names(&mut s), ["Extra Condensed Bold", "Grâce"]);
 
     // An abbreviated PostScript name silences the length warning; the reply says that it stays.
