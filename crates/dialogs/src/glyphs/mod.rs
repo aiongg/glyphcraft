@@ -10,6 +10,7 @@ pub mod part;
 pub mod paste;
 pub mod rename;
 pub mod replace;
+pub mod same_change;
 
 use egui::{Align2, FontId, Rect};
 use glyphcraft_kit::engine::model::glyphdata::{NameProblem, validate};
@@ -17,6 +18,7 @@ use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::engine::{DocState, EngineError, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::{Cx, Look, Ui, Value, json};
+use glyphcraft_widgets::acting::path;
 
 /// Runs a command that adds glyphs, says what it does with those the font has, and selects what came in.
 fn add_glyphs(cx: &Cx<'_>, command: &'static str, mut params: Value, on_existing: &'static str) {
@@ -55,12 +57,6 @@ fn sidebar_languages(session: &mut Session) -> Result<Vec<Value>, EngineError> {
         Some(Value::Array(entries)) => entries,
         _ => Vec::new(),
     })
-}
-
-/// The path of an entry of the sidebar, as [`glyphcraft_kit::state::Overview::entries`] has it.
-fn path(entry: &Value) -> String {
-    let parts = entry.get("path").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
-    parts.collect::<Vec<_>>().join("/")
 }
 
 /// The small picture of a glyph in a list: its drawing, or its character in gray while it has none.
