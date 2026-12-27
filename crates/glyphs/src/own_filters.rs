@@ -1,4 +1,4 @@
-//! The app's own filters: To Review, Unspaced and Changed. Their rows in the sidebar, and what they and a kind of component
+//! The app's own filters: To Review, Unspaced, Changed and the glyphs that use a component. Their rows in the sidebar, and what they and a kind of component
 //! leave of the glyphs the engine answers.
 
 use std::collections::{HashMap, HashSet};
@@ -8,6 +8,7 @@ use std::sync::Arc;
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::engine::model::Review;
 use glyphcraft_kit::{Cx, Overview, Ui, Value, json, size};
+use glyphcraft_widgets::shape_menu::all_users;
 use glyphcraft_widgets::{Asked, is_changed};
 
 use crate::parts;
@@ -46,6 +47,27 @@ impl Changed {
     }
 }
 
+/// The glyphs that use a component.
+#[derive(Default)]
+struct Users {
+    /// The font, its state and the component they were looked for in.
+    of: Option<(u64, u64, String)>,
+    names: Rc<HashSet<String>>,
+}
+
+impl Users {
+    fn read(&mut self, cx: &Cx<'_>, name: &str) -> Rc<HashSet<String>> {
+        if let Some(doc) = cx.doc() {
+            let now = Some((doc.id, doc.revision, name.to_owned()));
+            if self.of != now {
+                self.of = now;
+                self.names = Rc::new(all_users(&doc.font, name).into_iter().collect());
+            }
+        }
+        self.names.clone()
+    }
+}
+
 /// The rows at the top of the section Filters.
 #[derive(Default)]
 pub(crate) struct Rows {
@@ -53,6 +75,7 @@ pub(crate) struct Rows {
     to_review: Option<((u64, u64), usize)>,
     unspaced: Asked,
     changed: Changed,
+    users: Users,
 }
 
 impl Rows {
@@ -71,6 +94,15 @@ impl Rows {
         }
         let changed = self.changed.read(cx).len();
         row(ui, cx, "Changed", changed, |overview| &mut overview.changed);
+        // It is there only while it is on: the bar over an open component turns it on, a click here off.
+        if let Some(name) = &cx.stand.overview.uses {
+            let count = self.users.read(cx, name).len();
+            let (rect, response) = list_row(ui, ("own filter", "uses"), true, size::CONTROL);
+            name_and_count(ui, rect, rect.left() + 14.0, &format!("Uses {name}"), &count.to_string());
+            if response.clicked() || cx.font().is_some_and(|font| font.glyph(name).is_none()) {
+                cx.desk(|_, stand| stand.overview.uses = None);
+            }
+        }
     }
 }
 
@@ -96,6 +128,7 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, label: &str, count: usize, of: fn(&mut Overview
 pub(crate) struct Left {
     unspaced: Option<Rc<Value>>,
     changed: Option<Rc<HashSet<String>>>,
+    users: Option<Rc<HashSet<String>>>,
     components: Option<(Rc<Value>, String)>,
 }
 
@@ -111,6 +144,7 @@ impl PartialEq for Left {
         let kind = |left: &Left| left.components.as_ref().map(|(_, kind)| kind.clone());
         same(self.unspaced.as_ref(), other.unspaced.as_ref())
             && same(self.changed.as_ref(), other.changed.as_ref())
+            && same(self.users.as_ref(), other.users.as_ref())
             && same(self.components.as_ref().map(|(answer, _)| answer), other.components.as_ref().map(|(answer, _)| answer))
             && kind(self) == kind(other)
     }
@@ -123,8 +157,8 @@ impl Left {
             let keep: HashSet<&str> = self::names(answer).collect();
             names.retain(|name| keep.contains(name.as_str()));
         }
-        if let Some(changed) = &self.changed {
-            names.retain(|name| changed.contains(name));
+        for kept in [&self.changed, &self.users].into_iter().flatten() {
+            names.retain(|name| kept.contains(name));
         }
         if let Some((answer, kind)) = &self.components {
             let places: HashMap<&str, usize> = parts::names(answer, kind).enumerate().map(|(at, name)| (name, at)).collect();
@@ -141,6 +175,7 @@ pub(crate) struct Filters {
     unspaced: Asked,
     components: Asked,
     changed: Changed,
+    users: Users,
 }
 
 impl Filters {
@@ -164,6 +199,9 @@ impl Filters {
         }
         if overview.changed {
             left.changed = Some(self.changed.read(cx));
+        }
+        if let Some(name) = &overview.uses {
+            left.users = Some(self.users.read(cx, name));
         }
         Ok(Some(left))
     }

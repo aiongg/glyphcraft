@@ -10,8 +10,8 @@ use glyphcraft_kit::state::{Drawing, Tab};
 use glyphcraft_tools::side_view;
 use kurbo::Affine;
 
-use crate::Page;
 use crate::plan::{Letter, Row};
+use crate::{Page, editing};
 
 /// A letter around an open component: its glyph, the drawing, the number of the component in it, and from its units to those
 /// of the letter in the line.
@@ -107,6 +107,6 @@ pub(crate) fn rest(painter: &Painter, page: &Page<'_>, way: &Way<'_>, (origin, s
         }
         let Ok(outline) = font.layer_outline_of(around.glyph, &layer) else { continue };
         let seen: BezPath = back * around.place * outline;
-        fill(painter, &seen, origin, scale as f32, page.look.ink.gamma_multiply(0.3));
+        fill(painter, &seen, origin, scale as f32, page.look.ink.gamma_multiply(editing::REST));
     }
 }

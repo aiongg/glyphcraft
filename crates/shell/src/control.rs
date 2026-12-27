@@ -200,7 +200,7 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
                 "tab": tab,
                 "tabs": app.desk_now().map_or(0, |desk| desk.tabs().len()),
                 "workspace": app.workspaces.name(&app.window.workspace_id),
-                "view": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| format!("{:?}, {} lines, {}", tab.view(), tab.lines().len(), tab.open_letter().unwrap_or("no letter"))),
+                "view": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| format!("{}, {} lines, {}", if tab.shown.large { "large" } else { "small" }, tab.lines().len(), tab.open_letter().unwrap_or("no letter"))),
                 "camera": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)?.camera).map(|camera| [camera.x, camera.y, camera.scale]),
                 "tool": format!("{:?}", app.window.stand.tool),
                 "text": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| tab.lines().iter().map(|line| line.letters.join(" ")).collect::<Vec<_>>()),

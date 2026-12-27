@@ -4,7 +4,7 @@
 use std::rc::Rc;
 
 use egui::{Align2, CursorIcon, DragAndDrop, FontId, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{fresh, rename_field, segments, words, words_in};
+use glyphcraft_kit::controls::{button, fresh, rename_field, segments, words, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
 use glyphcraft_widgets::{Asked, kern_pairs};
@@ -51,6 +51,9 @@ impl Groups {
             self.renaming = None;
         }
         let Some(&(_, side, icon)) = SIDES.get(self.side) else { return };
+        if button(ui, "Kerning Groups…") {
+            kern_pairs::open_groups(cx, side, None);
+        }
         self.read(ui, cx, side);
         if self.groups.is_empty() {
             if self.from.is_some() {

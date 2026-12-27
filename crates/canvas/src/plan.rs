@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::state::{Features, Line, Mode, Tab, TabId};
-use glyphcraft_kit::{Direction as Way, Place, View};
+use glyphcraft_kit::{Direction as Way, Place};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::layout::{KerningMode, Layout, Line as Laid, Options, layout};
 use glyphcraft_textlayout::shaping::Tag;
@@ -122,10 +122,16 @@ impl Plan {
         self.rows.iter().find(|row| y < row.bottom).or_else(|| self.rows.last())
     }
 
+    /// The letters in whose boxes a point is: several where kerning lays one box over another.
+    pub fn letters_at(&self, x: f64, y: f64) -> impl Iterator<Item = &Letter> {
+        let row = self.row_at(y).filter(|row| y >= row.top);
+        let letters = row.into_iter().flat_map(|row| &row.letters);
+        letters.filter(move |letter| x >= letter.left() && x < letter.left() + letter.advance)
+    }
+
     /// The letter under a point.
     pub fn letter_at(&self, x: f64, y: f64) -> Option<Place> {
-        let row = self.row_at(y).filter(|row| y >= row.top)?;
-        row.letters.iter().find(|letter| x >= letter.left() && x < letter.left() + letter.advance).map(|letter| letter.at)
+        self.letters_at(x, y).next().map(|letter| letter.at)
     }
 
     /// The place of the cursor behind all letters of a ligature that begins at `first`; `None` for any other letter.
@@ -191,8 +197,6 @@ impl Plan {
 struct Of {
     font: (u64, u64),
     tab: TabId,
-    /// The line that is seen alone.
-    only: Option<usize>,
     lines: Vec<Line>,
     width: u64,
     kerned: bool,
@@ -223,10 +227,9 @@ impl Kept {
     pub(crate) fn of(&mut self, doc: &DocState, tab: &Tab, width: f64, compiled: Option<&Rc<Compiled>>) -> Arc<Plan> {
         let shaper = compiled.and_then(|compiled| compiled.shaper.as_ref());
         let font = (doc.id, doc.revision);
-        let only = (tab.view() != View::AllLines).then(|| tab.line_now());
         let kerned = tab.mode != Mode::Spacing;
         let same = |of: &Of| {
-            (of.font, of.tab, of.only, of.width, of.kerned) == (font, tab.id, only, width.to_bits(), kerned)
+            (of.font, of.tab, of.width, of.kerned) == (font, tab.id, width.to_bits(), kerned)
                 && of.direction == tab.direction
                 && of.shaper_is(shaper)
                 && of.features == tab.features
@@ -247,11 +250,10 @@ impl Kept {
             marks: compiled.map(|compiled| &compiled.marks),
             shaping: shaper.map(|shaper| Shaping { shaper: shaper.as_ref(), active: &active, localized }),
         };
-        self.plan = Arc::new(made(doc, tab.lines(), only, width, &set));
+        self.plan = Arc::new(made(doc, tab.lines(), width, &set));
         self.of = Some(Of {
             font,
             tab: tab.id,
-            only,
             lines: tab.lines().to_vec(),
             width: width.to_bits(),
             kerned,
@@ -290,15 +292,14 @@ fn from_right(doc: &DocState, line: &Line, way: Way) -> bool {
     }
 }
 
-fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, set: &Set<'_>) -> Plan {
+fn made(doc: &DocState, lines: &[Line], width: f64, set: &Set<'_>) -> Plan {
     let mut rows = Vec::new();
     let mut top = MARGIN;
-    for (at, line) in lines.iter().enumerate().filter(|(at, _)| only.is_none_or(|only| only == *at)) {
+    for (at, line) in lines.iter().enumerate() {
         let scale = line.size / f64::from(doc.font.units_per_em.max(1));
         let first = doc.font.masters.first().map(|master| master.id.as_str());
         let Some(master) = line.master.as_deref().filter(|id| doc.font.master(id).is_ok()).or(first) else { continue };
-        // A line that is seen alone doesn't wrap.
-        let room = only.is_none().then(|| (width - 2.0 * MARGIN).max(line.size * LONG) / scale);
+        let room = (width - 2.0 * MARGIN).max(line.size * LONG) / scale;
         let right_to_left = from_right(doc, line, set.direction);
         let laid = match laid_out(doc, line, master, room, set, right_to_left) {
             Ok(laid) => laid,
@@ -310,8 +311,7 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, set: &S
         let height = laid.line_height * scale;
         // Where a line begins: at the left, or at the right edge of the window, farther right only for a longer line.
         let longest = laid.lines.iter().map(|own| own.length).fold(0.0, f64::max) * scale;
-        let seen = if only.is_none() { width - 2.0 * MARGIN } else { 0.0 };
-        let start = MARGIN + if right_to_left { longest.max(seen) } else { 0.0 };
+        let start = MARGIN + if right_to_left { longest.max(width - 2.0 * MARGIN) } else { 0.0 };
         for own in &laid.lines {
             let baseline = top + laid.ascender * scale;
             let mut letters = lettered(doc, (line, master), &laid, own, (at, start, scale, baseline));
@@ -394,10 +394,9 @@ fn share(letters: &mut [Letter], first: usize, parts: usize) {
     }
 }
 
-fn laid_out(doc: &DocState, line: &Line, master: &str, room: Option<f64>, set: &Set<'_>, right_to_left: bool) -> Result<Layout, String> {
+fn laid_out(doc: &DocState, line: &Line, master: &str, room: f64, set: &Set<'_>, right_to_left: bool) -> Result<Layout, String> {
     let mut text = Text::new();
     text.insert(0, line.letters.iter().map(|name| item(doc, name)).collect()).map_err(|e| e.to_string())?;
-    let whole = Options::default();
     let kerning = if set.index.is_some() { KerningMode::Kerning } else { KerningMode::None };
     let options = Options {
         direction: if right_to_left { Direction::Rtl } else { Direction::Ltr },
@@ -405,11 +404,11 @@ fn laid_out(doc: &DocState, line: &Line, master: &str, room: Option<f64>, set: &
         cursive: true,
         shaping: set.shaping,
         kerning,
-        line_width: room.unwrap_or(whole.line_width),
-        single_line: room.is_none(),
+        line_width: room,
+        single_line: false,
         index: set.index,
         masters: Some(&line.own),
-        ..whole
+        ..Options::default()
     };
     layout(&doc.font, master, &text, &options).map_err(|e| e.to_string())
 }

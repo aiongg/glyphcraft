@@ -3,7 +3,6 @@
 use craft::ui::contract::BodyCx;
 use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::cx::letter_foot;
-use glyphcraft_kit::state::View;
 use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Look, Registry, Tool, gap, size};
 
@@ -14,10 +13,10 @@ use crate::window::Parts;
 /// The widest the bar is under a letter.
 const WIDEST: f32 = 1040.0;
 
-/// Whether the workspace puts the bar under the letter, which it can while one is large. With the Text tool there is no
+/// Whether the workspace puts the bar under the letter, which it can while the open one is large. With the Text tool there is no
 /// letter in hand.
 pub fn is_at_letter(workspace: &str, cx: &Cx<'_>) -> bool {
-    let large = |tab: &glyphcraft_kit::state::Tab| tab.view() == View::Letter && tab.open_place().is_some();
+    let large = |tab: &glyphcraft_kit::state::Tab| tab.shown.large && tab.open_place().is_some();
     workspace == NUMBERS && cx.tool() != Tool::Text && cx.tab().is_some_and(large)
 }
 

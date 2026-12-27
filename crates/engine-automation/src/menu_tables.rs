@@ -22,6 +22,7 @@ pub const ALTERNATES: &[(&str, &str)] = &[
     ("path.addExtremes", "path.forceExtremes"),
     ("path.selectionToBackground", "path.addSelectionToBackground"),
     ("path.assignBackground", "path.clearBackground"),
+    ("path.clearLayer", "path.clearLayerForAllMasters"),
     ("view.closeTab", "view.reopenLastClosedTab"),
 ];
 

@@ -15,13 +15,14 @@ mod rows;
 mod shown;
 mod sidebar;
 mod table;
+mod zoom;
 
 use std::rc::Rc;
 
 use egui::Rect;
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
 use glyphcraft_kit::state::Picked;
-use glyphcraft_kit::{Cx, Front, Look, Part, Ui, View, size};
+use glyphcraft_kit::{Cx, Fit, Front, Look, Part, Ui, size};
 use glyphcraft_widgets::{Asked, Marks, acting};
 
 pub use rows::ROWS;
@@ -67,6 +68,9 @@ struct Glyphs {
     offset: f32,
     columns: usize,
     page_rows: usize,
+    /// The size of a cell at the last frame, and the glyph that keeps its height while the cells change.
+    cell: egui::Vec2,
+    held: Option<zoom::Anchor>,
     /// The letters typed to jump to a glyph, and when the last one was typed.
     typed: (String, f64),
     /// The glyph whose name is being typed over, and what stands in the field.
@@ -155,6 +159,8 @@ impl Glyphs {
         match wish {
             "edit.copy" => menu::copy(cx, ui.ctx(), &acting::targets(cx)),
             "edit.cut" => menu::cut(cx, ui.ctx(), acting::targets(cx)),
+            "view.zoom-in" => self.zoom(1.25),
+            "view.zoom-out" => self.zoom(0.8),
             "edit.paste" => ask_paste(ui.ctx()),
             review::REVIEWED => review::reviewed(cx, acting::targets(cx), list),
             "edit.select-all" => {
@@ -261,7 +267,7 @@ fn open(names: Vec<String>, cx: &Cx<'_>) {
             if let Some(line) = tab.line_mut(0) {
                 line.master = master;
             }
-            tab.go(if names.len() == 1 { View::Letter } else { View::Line });
+            tab.fit = Some(if names.len() == 1 { Fit::Letter } else { Fit::Line });
         }
     });
 }

@@ -41,7 +41,7 @@ rows = [
   { label = "Hidden", level = 1, serves = ["9.1.7"] },
   { label = "Axis Mappings…", level = 1, serves = ["9.1.6"] },
   { label = "Use Custom Naming", serves = ["10.1.6"] },
-  { label = "+", serves = ["8.2"], note = "search field for rare entries, on every page, which also finds their names in Glyphs; each can be switched off or removed" },
+  { label = "+", serves = ["8.2"], note = "search field for rare entries, on every page, which also finds the other names of entries; each can be switched off or removed" },
   { label = "Color Palettes", level = 1, serves = ["16.1.1"] },
   { label = "Virtual Master", level = 1, serves = ["9.1.1"] },
   { label = "Disable Automatic Alignment", level = 1, serves = ["5.1.4"] },
@@ -183,7 +183,7 @@ title = "Other windows"
 id = "22.2.1"
 name = "Export"
 what = "Which files are made, where, and what is still wrong."
-how = "⌘E, or *File › Export…*. Closes after the export; then the report opens."
+how = "⌘E, or *File › Export…*. Closes after the export. After problems the report opens."
 key = "⌘E"
 when = "v1"
 ref = "Glyphs"
@@ -489,7 +489,7 @@ rows = [
 id = "22.2.16"
 name = "Export Report"
 what = "Each file, with its messages."
-how = "Opens after an export."
+how = "Opens by itself after an export with errors or warnings. Otherwise: *Show Report* in the message after the export."
 when = "v1"
 ref = "Glyphs"
 serves = ["14.2.1", "14.2.2", "14.2.3"]
