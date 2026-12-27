@@ -19,6 +19,7 @@ details = [
   "On every page, a value counts at once, and ⌘Z takes it back.",
   "The rare fields behind **+** stand at their features: 8.2, 8.4, 8.5, 14.2.1, 14.2.2, 14.2.6, 14.2.7, 15.1, 15.2.",
   "The page it opens on, with the cursor in *Family Name*.",
+  "Always there: *Family Name*, *Version*, *Creation Date*, *Units per Em*, *Grid*, *Axes*. Every other row is there as soon as the font has a value for it. The empty ones are behind **+**, and **−** takes a row away.",
 ]
 rows = [
   { label = "Family Name", serves = ["8.1", "8.3"], note = "**+** beside a text field adds a language" },
