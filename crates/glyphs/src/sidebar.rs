@@ -11,7 +11,7 @@ use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 
-use crate::review;
+use crate::{other_filters, review};
 
 const FIND: &str = "edit.find-glyph";
 const INDENT: f32 = 12.0;
@@ -167,6 +167,7 @@ impl Sidebar {
                     if menu_row(ui, "New Folder", true) {
                         cx.run("fontView.addFilterFolder", json!({ "name": "New Folder", "parent": FONT_FILTERS }));
                     }
+                    other_filters::show(ui, cx, &self.asked);
                 });
             }
             _ => {}
@@ -342,7 +343,7 @@ fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
                 cx.desk(move |_, stand| stand.overview.entries.retain(|path| *path != gone));
                 asked.forget();
             }
-            menu_row(ui, "Copy from Other Font…", false);
+            other_filters::show(ui, cx, asked);
         }
     }
 }

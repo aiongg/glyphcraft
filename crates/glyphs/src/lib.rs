@@ -6,6 +6,7 @@ mod foot;
 mod grid;
 mod keys;
 mod menu;
+mod other_filters;
 mod review;
 mod rows;
 mod shown;
