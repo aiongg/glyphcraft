@@ -3,13 +3,13 @@
 use egui::{ScrollArea, Sense, Ui, vec2};
 use glyphcraft_compile::info::GlobalMetrics;
 use glyphcraft_kit::controls::{check, words};
+use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::engine::{BaseSession, Session};
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
 use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::form::row;
 
-use crate::sheet::as_number;
+use crate::sheet::{as_number, batch, with};
 
 const TYPO: &str = "Use Typo Metrics";
 const COLUMN: f32 = 110.0;
@@ -65,6 +65,10 @@ impl Part for SyncMetrics {
         }
     }
 
+    fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
+        button == "Cancel" || self.values.is_some()
+    }
+
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         if button != "Sync" {
             return true;
@@ -72,16 +76,13 @@ impl Part for SyncMetrics {
         let Some(values) = self.values.clone() else { return false };
         let typo = self.typo;
         cx.work(move |session, _, _| {
-            let step = session.one_step("Sync Vertical Metrics", |session| {
-                let masters: Vec<String> = session.font()?.masters.iter().map(|master| master.id.clone()).collect();
-                for ((key, ..), value) in ENTRIES.iter().zip(&values) {
-                    set(session, &json!({"scope": "master", "targets": masters}), key, &json!(value))?;
-                }
-                // Takes the values of single exports away.
-                session.execute("font.info.syncFamilyValues", &json!({"values": ["verticalMetrics"]}))?;
-                set(session, &json!({"scope": "font"}), TYPO, &json!(typo))
-            });
-            step.err().map(|e| glyphcraft_kit::plain(&e))
+            let masters: Vec<String> = session.font().ok()?.masters.iter().map(|master| master.id.clone()).collect();
+            let about = json!({"scope": "master", "targets": masters});
+            let mut steps: Vec<(&str, Value)> = ENTRIES.iter().zip(&values).map(|((key, ..), value)| set(&about, key, &json!(value))).collect();
+            // Takes the values of single exports away.
+            steps.push(("font.info.syncFamilyValues", json!({"values": ["verticalMetrics"]})));
+            steps.push(set(&json!({"scope": "font"}), TYPO, &json!(typo)));
+            batch(session, "Sync Vertical Metrics", steps).err()
         });
         true
     }
@@ -128,13 +129,9 @@ fn table(ui: &mut Ui, plan: Option<&Plan>, typo: &mut bool) {
     });
 }
 
-fn set(session: &mut BaseSession, about: &Value, key: &str, value: &Value) -> glyphcraft_kit::engine::Result<()> {
-    let mut params = about.clone();
-    if let Some(params) = params.as_object_mut() {
-        params.insert("row".to_owned(), json!({"kind": "param", "key": key}));
-        params.insert("edit".to_owned(), json!({"kind": "value", "value": value}));
-    }
-    session.execute("font.info.editRow", &params).map(|_| ())
+fn set(about: &Value, key: &str, value: &Value) -> (&'static str, Value) {
+    let row = json!({"kind": "param", "key": key});
+    ("font.info.editRow", with(about, &[("row", row), ("edit", json!({"kind": "value", "value": value}))]))
 }
 
 /// The values the compiler gives a master now, in the order of [`ENTRIES`].

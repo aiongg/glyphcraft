@@ -43,7 +43,8 @@ impl Hand {
         self.work(cx, move |session| session.execute(command, &params).map(|_| ()).map_err(|e| glyphcraft_kit::plain(&e)));
     }
 
-    /// More than one command. Put them into `session.one_step`, so that one Undo takes them back.
+    /// More than one command. Send them with [`batch`], so that one Undo takes them back; `session.one_step` is for work
+    /// where a command needs the answer of the one before.
     pub fn work(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<(), String> + 'static) {
         let said = Rc::clone(&self.0);
         cx.work(move |session, _, _| {
@@ -89,6 +90,28 @@ impl Hand {
     pub fn clear(&self) {
         *self.0.borrow_mut() = Said::default();
     }
+}
+
+/// Several commands as one change: one step of Undo called `label`, and the engine looks over the font once for all of them.
+pub fn batch(session: &mut Session, label: &str, steps: Vec<(&str, Value)>) -> Result<(), String> {
+    if steps.is_empty() {
+        return Ok(());
+    }
+    let steps: Vec<Value> = steps.into_iter().map(|(command, params)| json!({"command": command, "params": params})).collect();
+    let done = session.execute("command.batch", &json!({"label": label, "steps": steps}));
+    done.map(|_| ()).map_err(|e| {
+        let words = glyphcraft_kit::plain(&e);
+        // Without the number of the step and the name of its command.
+        let own = words.split_once("`) failed: ").map_or(&*words, |(_, own)| own);
+        let own = own.split_once(": ").filter(|(name, _)| name.contains('.') && !name.contains(' ')).map_or(own, |(_, own)| own);
+        let mut letters = own.chars();
+        letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+    })
+}
+
+/// The step that changes one row of one thing: `at` is a master's id or the place of an export.
+pub fn row_step(scope: &str, at: &Value, key: &str, edit: Value) -> (&'static str, Value) {
+    ("font.info.editRow", json!({"scope": scope, "targets": [at], "row": {"kind": "param", "key": key}, "edit": edit}))
 }
 
 /// What an answer has under `warnings`, a line for each.
