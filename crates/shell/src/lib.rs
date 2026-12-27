@@ -7,12 +7,15 @@
 //! | `window` | what one window remembers, and its frame |
 //! | `title`, `bar`, `tabs`, `path`, `tools` | the fixed parts, from top to bottom |
 //! | `dock` | the panels, the icon column and the page between them; the workspaces |
+//! | `workspaces` | arrangements of the panels under a name, and what was moved in each |
+//! | `kept` | panels, workspaces, open fonts and tabs from one run to the next |
 //! | `menus` | the menu bar and context menus from the list |
 //! | `native` | the menu bar of a Mac |
 //! | `rows` | the menu rows the shell carries out itself |
 //! | `surfaces` | windows and dialogs |
 //! | `windows` | a window for each font, and more of the same one |
 //! | `start`, `recent` | the window without a font, and the fonts opened last |
+//! | `folder` | where all of it is kept from one run to the next |
 //! | `services`, `watch` | settings, copies of unsaved work, files another program changes |
 //! | `files`, `asking`, `closing` | opening and saving, and what is asked before |
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
@@ -25,6 +28,8 @@ mod closing;
 mod control;
 mod dock;
 mod files;
+mod folder;
+mod kept;
 mod menus;
 mod native;
 mod path;
@@ -39,6 +44,7 @@ mod tools;
 mod watch;
 mod window;
 mod windows;
+mod workspaces;
 
 pub use app::{Options, run};
 pub use glyphcraft_kit::Registry;

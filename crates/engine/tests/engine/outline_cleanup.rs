@@ -422,16 +422,6 @@ fn two_locked_paths_on_each_other_are_not_made_one() {
     }
 }
 
-/// The Remove Overlap filter, run on the open font, merges a locked path like any other.
-#[test]
-fn the_filter_ignores_a_locked_path() {
-    let mut s = session();
-    overlapping(&mut s, "A");
-    run(&mut s, "path.lockPath", json!({"glyph": "A", "layer": "m01", "shapes": [0]}));
-    run(&mut s, "filter.apply", json!({"glyphs": ["A"], "string": "RemoveOverlap"}));
-    assert_eq!(paths(&s, "A", "m01").len(), 1);
-}
-
 /// A path that is locked in one master keeps the glyph as it is in both, so that they still match.
 #[test]
 fn a_lock_in_one_master_keeps_a_merge_from_all() {

@@ -9,6 +9,7 @@ use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use egui::{Rect, Ui, pos2};
 use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
 use crate::app::App;
@@ -20,8 +21,26 @@ use crate::{path, surfaces, tabs};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, PlainData)]
 pub struct PanelId(pub &'static str);
 
+impl Serialize for PanelId {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(to)
+    }
+}
+
+impl<'de> Deserialize<'de> for PanelId {
+    /// A panel this version doesn't have keeps its name, so that it is there again in one that does.
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<PanelId, D::Error> {
+        let id = String::deserialize(from)?;
+        if id == PAGE.0 {
+            return Ok(PAGE);
+        }
+        // Only what is read once at the start leaves a name behind.
+        Ok(PanelId(list::surface(&id).map_or_else(|| &*Box::leak(id.clone().into_boxed_str()), |surface| surface.id)))
+    }
+}
+
 /// The page: tabs, path, and the lines or the Glyphs view. It can't be closed or moved.
-const PAGE: PanelId = PanelId("page");
+pub const PAGE: PanelId = PanelId("page");
 
 const COLOR: PanelId = PanelId("20.1.1");
 const CURVES: PanelId = PanelId("20.1.2");
@@ -34,30 +53,36 @@ const PREVIEW: PanelId = PanelId("20.1.8");
 const TRANSFORM: PanelId = PanelId("20.1.9");
 const PROPERTIES: PanelId = PanelId("20.2");
 
-/// The icon column, from top to bottom, with the icon of each.
-const ICONS: &[(PanelId, &str)] = &[
-    (TRANSFORM, "transform"),
-    (CURVES, "curvature"),
-    (LINES, "view-lines"),
-    (KERNING, "kerning"),
-    (PREVIEW, "eye"),
-    (COLOR, "swatches"),
-    (HISTORY, "panel-history"),
-    (PROPERTIES, "settings"),
-    (LAYERS, "weights"),
-    (GLYPHS, "view-grid"),
+/// The icon column, from top to bottom, with the icon of each and how tall it opens beside it.
+const ICONS: &[(PanelId, &str, f32)] = &[
+    (TRANSFORM, "transform", FLYOUT),
+    (CURVES, "curvature", FLYOUT),
+    (LINES, "view-lines", LIST),
+    (KERNING, "kerning", TALLEST),
+    (PREVIEW, "eye", FLYOUT),
+    (COLOR, "swatches", LIST),
+    (HISTORY, "panel-history", LIST),
+    (PROPERTIES, "settings", TALLEST),
+    (LAYERS, "weights", LIST),
+    (GLYPHS, "view-grid", TALLEST),
 ];
 /// How many of them stand in the column at the start.
 const IN_COLUMN: usize = 7;
-/// How tall a panel opens beside its icon.
+/// How tall a panel opens beside its icon: one with fields, one with a list, and one with so much in it that it takes all
+/// the room there is below its icon.
 const FLYOUT: f32 = 360.0;
+const LIST: f32 = 480.0;
+const TALLEST: f32 = 4000.0;
 /// The room of the icon column.
 const COLUMN: f32 = 36.0;
 
-/// The workspaces of the app.
-pub const ESSENTIALS: &str = "Essentials";
-pub const NUMBERS: &str = "Numbers at Letter";
-pub const SPACING: &str = "Spacing and Kerning";
+/// The workspaces of the app, by what they are called in the files.
+pub const ESSENTIALS: &str = "essentials";
+pub const NUMBERS: &str = "numbers-at-letter";
+pub const SPACING: &str = "spacing-and-kerning";
+/// Each with its name and its arrangement.
+pub const BUILT_IN: &[(&str, &str, fn() -> Workspace<PanelId>)] =
+    &[(ESSENTIALS, "Essentials", essentials), (NUMBERS, "Numbers at Letter", essentials), (SPACING, "Spacing and Kerning", spacing)];
 
 pub fn permissions(panel: &PanelId) -> Permissions {
     if *panel == PAGE { Permissions::PROTECTED } else { Permissions::ALL }
@@ -68,23 +93,18 @@ pub fn essentials() -> Workspace<PanelId> {
     arranged(&[GLYPHS], &[PROPERTIES, LAYERS], None)
 }
 
-/// A workspace of the app by its name.
-pub fn workspace(name: &str) -> Option<Workspace<PanelId>> {
-    match name {
-        ESSENTIALS | NUMBERS => Some(essentials()),
-        SPACING => Some(arranged(&[GLYPHS], &[KERNING, PROPERTIES], Some(KERNING))),
-        _ => None,
-    }
+fn spacing() -> Workspace<PanelId> {
+    arranged(&[GLYPHS], &[KERNING, PROPERTIES], Some(KERNING))
 }
 
 fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Workspace<PanelId> {
     let group = |panel: &PanelId| Group::new(vec![*panel], 0);
     let left = Column::new(left.iter().map(group).collect()).with_width(size::LEFT);
     let right = Column::new(right.iter().map(group).collect()).with_width(size::RIGHT);
-    let icons = ICONS.iter().take(IN_COLUMN).map(|(panel, _)| panel).filter(|panel| Some(**panel) != without);
-    let icons = icons.map(|panel| {
+    let icons = ICONS.iter().take(IN_COLUMN).filter(|(panel, ..)| Some(*panel) != without);
+    let icons = icons.map(|(panel, _, height)| {
         let mut group = group(panel);
-        group.flyout_height = Some(FLYOUT);
+        group.flyout_height = Some(*height);
         group
     });
     let icons = Column::new(icons.collect()).with_width(size::RIGHT).with_iconic(true);
@@ -106,8 +126,8 @@ impl PanelSpecs<PanelId> for Specs {
         }
         // craft measures a panel of the icon column before it shows it; `host_body` lets egui see its controls only once.
         let spec = PanelSpec::new(list::surface(panel.0).map_or(panel.0, |surface| surface.name)).host_body();
-        match ICONS.iter().find(|(id, _)| id == panel) {
-            Some((_, icon)) => spec.icon(IconSpec::svg(icons::id(icon))),
+        match ICONS.iter().find(|(id, ..)| id == panel) {
+            Some((_, icon, _)) => spec.icon(IconSpec::svg(icons::id(icon))),
             None => spec,
         }
     }

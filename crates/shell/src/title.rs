@@ -16,7 +16,7 @@ use crate::menus;
 const UNSAVED: &str = "●";
 
 pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
-    let workspace = app.window.workspace_name.clone();
+    let workspace = app.workspaces.name(&app.window.workspace_id).to_owned();
     let menu = app.window.menu.clone();
     let rows = menus::nodes_of("window.workspace", &menu);
     let key = Id::unique(("title", app.window.id));

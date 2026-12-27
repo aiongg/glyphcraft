@@ -17,7 +17,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let look = Look::of(ui);
     let thumbnails = Thumbnails::in_context(ui.ctx(), "glyphcraft.recent", ThumbnailOptions::new());
     let files = app.recent.files.clone();
-    let pictures = Pictures::new(&look, &files);
+    let pictures = Pictures::new(&look, &app.recent);
     let said = app.window.say.clone();
     let shown = StartScreen::column_with_recent_views(&mut app.recent.view, &files)
         .title("GlyphCraft")

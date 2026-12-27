@@ -7,6 +7,7 @@
 
 use craft::ui::contract::Props as _;
 use craft::ui::contract::ShowContainer as _;
+use craft::ui::runtime::memory::SaveKey;
 use craft::ui::runtime::windows::{WindowAction, WindowHost};
 use craft::ui::shell::DocumentWindow;
 use egui::{Context, Rect, Ui, Vec2, ViewportCommand, ViewportId};
@@ -31,7 +32,7 @@ pub struct Windows {
     /// Windows to close once nothing is drawn.
     leaving: Vec<u64>,
     /// The font a command brought to the front.
-    called: Option<u64>,
+    pub called: Option<u64>,
     /// The window that comes to the front once nothing is drawn.
     to_front: Option<u64>,
     /// The window of the system that had the keys in the last frame.
@@ -175,12 +176,13 @@ impl App {
 
     /// The same font in one more window: the same tabs, the panels as here.
     pub(crate) fn new_window(&mut self) {
+        self.note_workspaces();
         let id = self.windows.number();
-        let mut window = Window::new(id, self.window.font, &self.registry);
+        let mut window = Window::new(id, self.window.font, &self.registry, &self.workspaces);
         window.stand = self.window.stand.clone();
         window.workspace = std::sync::Arc::clone(&self.window.workspace);
-        window.workspace_name.clone_from(&self.window.workspace_name);
-        window.own_workspaces.clone_from(&self.window.own_workspaces);
+        window.workspace_id.clone_from(&self.window.workspace_id);
+        window.noted.clone_from(&self.window.noted);
         window.cameras = self.window.font.and_then(|font| self.desks.get(&font)).map(cameras).unwrap_or_default();
         self.add(window);
         self.windows.to_front = Some(id);
@@ -221,16 +223,18 @@ impl App {
             if self.window_of(font).is_some() {
                 continue;
             }
+            self.note_workspaces();
             // The start screen gives its place to the font.
             let start = self.all().find(|window| window.font.is_none()).map(|window| window.id);
             if let Some(start) = start.and_then(|id| self.window_mut(id)) {
                 (start.font, start.say) = (Some(font), String::new());
             } else {
                 let id = self.windows.number();
-                let mut window = Window::new(id, Some(font), &self.registry);
+                let mut window = Window::new(id, Some(font), &self.registry, &self.workspaces);
                 window.after = self.window.outer;
                 self.add(window);
             }
+            self.give_desk(font);
         }
         // A Mac app without a window has no other place to say why a file didn't open.
         if self.windows.order.is_empty() && !self.window.say.is_empty() {
@@ -250,12 +254,16 @@ impl App {
         if !self.windows.order.contains(&id) {
             return;
         }
+        self.note_workspaces();
+        if let Some(font) = self.window_mut(id).and_then(|window| window.font) {
+            self.keep_font(font);
+        }
         self.windows.order.retain(|other| *other != id);
         if self.window.id == id {
             let beside = self.windows.order.last().copied();
             if beside.is_none_or(|beside| !self.turn_to(beside)) {
                 // The last window of a font leaves the start screen; that one leaves nothing, on a Mac.
-                let start = Window::new(self.windows.number(), None, &self.registry);
+                let start = Window::new(self.windows.number(), None, &self.registry, &self.workspaces);
                 let gone = std::mem::replace(&mut self.window, start);
                 if gone.font.is_some() {
                     self.windows.order.push(self.window.id);
@@ -318,10 +326,16 @@ impl App {
         const LEAST: Vec2 = egui::vec2(800.0, 520.0);
         let id = self.window.id;
         let size = self.windows.size;
-        if let Some(previous) = self.window.after.take() {
+        let key = self.place_key(id);
+        let had_place = key.as_ref().is_some_and(|key| self.kept.has_place(key));
+        // A font that had a window before gets its place back; any other opens a step beside the last one.
+        if let Some(previous) = self.window.after.take().filter(|_| !had_place) {
             self.window.place = Some(DocumentWindow::cascaded(ui, previous, size, self.window.cascade));
         }
         let mut shown = DocumentWindow::new(self.title()).id_salt(("font", id)).overlay(|overlay| overlay.size(size).min_size(LEAST));
+        if let Some(key) = key {
+            shown = shown.remember(SaveKey::named(key));
+        }
         if std::mem::take(&mut self.window.raise) {
             shown = shown.raise();
         }

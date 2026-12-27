@@ -13,7 +13,6 @@ use egui::{Color32, ColorImage};
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::model::axes;
 use glyphcraft_kit::engine::settings::Reserved;
-use glyphcraft_kit::engine::settings_file::settings_dir;
 use glyphcraft_kit::engine::{DocState, Session};
 use glyphcraft_kit::letters::BezPath;
 use glyphcraft_kit::{Look, Value, json};
@@ -32,6 +31,8 @@ const EM: f64 = 0.62;
 
 #[derive(Default)]
 pub struct Recent {
+    /// Where the pictures are kept; `None` keeps none.
+    folder: Option<PathBuf>,
     pub files: Vec<RecentFile>,
     /// How the start screen shows them.
     pub view: RecentView,
@@ -47,6 +48,16 @@ pub fn now() -> i64 {
 }
 
 impl Recent {
+    /// `settings` is the settings folder.
+    pub fn new(settings: Option<&Path>, view: RecentView) -> Recent {
+        Recent { folder: settings.map(|dir| dir.join(FOLDER)), view, ..Recent::default() }
+    }
+
+    /// The file of a font's picture.
+    fn place(&self, font: &Path) -> Option<PathBuf> {
+        place(self.folder.as_deref()?, font)
+    }
+
     /// Keeps the pictures and the list in step with the fonts that are open.
     pub fn follow(&mut self, session: &mut Session) {
         self.kept.retain(|id, _| session.documents().iter().any(|doc| doc.id == *id));
@@ -58,7 +69,7 @@ impl Recent {
                 continue;
             }
             self.kept.insert(doc.id, (path.clone(), Arc::downgrade(&doc.saved)));
-            if let Err(e) = keep(doc, path) {
+            if let Some(Err(e)) = self.place(path).map(|place| keep(doc, &place)) {
                 log::warn!("the picture of a recent font: {e}");
             }
             drawn = true;
@@ -73,7 +84,7 @@ impl Recent {
         let files = there.filter_map(|font| {
             let text = |key: &str| font.get(key).and_then(Value::as_str);
             let file = RecentFile::new(text("path")?, text("label")?);
-            Some(match read(&file.path).as_ref().and_then(|kept| kept.get("opened")?.as_i64()) {
+            Some(match self.place(&file.path).and_then(|place| read(&place)).as_ref().and_then(|kept| kept.get("opened")?.as_i64()) {
                 Some(opened) => file.opened(opened),
                 None => file,
             })
@@ -97,8 +108,8 @@ impl Recent {
 
     /// Deletes the pictures of fonts that are no longer listed.
     fn tidy(&self) {
-        let Some(folder) = settings_dir().map(|dir| dir.join(FOLDER)) else { return };
-        let wanted: Vec<PathBuf> = self.files.iter().filter_map(|file| place(&file.path)).collect();
+        let Some(folder) = &self.folder else { return };
+        let wanted: Vec<PathBuf> = self.files.iter().filter_map(|file| self.place(&file.path)).collect();
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|ending| ending == "json") && !wanted.contains(&path) {
@@ -108,23 +119,26 @@ impl Recent {
     }
 }
 
-/// The file of a font's picture. Its name is the FNV-1a hash of the font's path.
-fn place(font: &Path) -> Option<PathBuf> {
-    let full = std::path::absolute(font).ok()?;
-    let hash = full.to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
-    Some(settings_dir()?.join(FOLDER).join(format!("{hash:016x}.json")))
+/// The file in `folder` that belongs to a font.
+fn place(folder: &Path, font: &Path) -> Option<PathBuf> {
+    Some(folder.join(format!("{}.json", mark(font)?)))
 }
 
-fn read(font: &Path) -> Option<Value> {
-    let place = place(font)?;
-    if std::fs::metadata(&place).ok()?.len() > MAX_FILE {
+/// What the files that belong to a font are named: the FNV-1a hash of the font's path.
+pub fn mark(font: &Path) -> Option<String> {
+    let full = std::path::absolute(font).ok()?;
+    let hash = full.to_string_lossy().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+    Some(format!("{hash:016x}"))
+}
+
+fn read(place: &Path) -> Option<Value> {
+    if std::fs::metadata(place).ok()?.len() > MAX_FILE {
         return None;
     }
     serde_json::from_slice(&std::fs::read(place).ok()?).ok()
 }
 
-fn keep(doc: &DocState, path: &Path) -> std::io::Result<()> {
-    let Some(place) = place(path) else { return Ok(()) };
+fn keep(doc: &DocState, place: &Path) -> std::io::Result<()> {
     if let Some(folder) = place.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -156,6 +170,7 @@ fn letters(font: &Font) -> Option<BezPath> {
 
 /// Draws the kept letters in the colors of the window.
 pub struct Pictures {
+    folder: Option<PathBuf>,
     ink: Color32,
     paper: Color32,
     /// When each font was opened: its picture is as old.
@@ -166,12 +181,17 @@ pub struct Pictures {
 pub const SHAPE: (u16, u16) = (3, 2);
 
 impl Pictures {
-    pub fn new(look: &Look, files: &[RecentFile]) -> Pictures {
-        Pictures { ink: look.ink, paper: look.paper, opened: files.iter().map(|file| (file.path.clone(), file.opened)).collect() }
+    pub fn new(look: &Look, recent: &Recent) -> Pictures {
+        Pictures {
+            folder: recent.folder.clone(),
+            ink: look.ink,
+            paper: look.paper,
+            opened: recent.files.iter().map(|file| (file.path.clone(), file.opened)).collect(),
+        }
     }
 
     fn draw(&self, font: &Path, wide: u32) -> Option<ColorImage> {
-        let kept = read(font)?;
+        let kept = read(&place(self.folder.as_deref()?, font)?)?;
         let line = BezPath::from_svg(kept.get("letters")?.as_str()?).ok()?;
         let em = kept.get("em").and_then(Value::as_f64).filter(|em| *em > 0.0)?;
         let bounds = line.bounding_box();
