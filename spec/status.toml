@@ -27,7 +27,7 @@
 "1.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: a click, a double click, a drag, the frame and ⌘A work; Lasso and ⇧ not tried" }
 "1.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with Space held not tried" }
 "1.3.3" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not tried" }
-"1.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A node with an anchor aligns the wrong way" }
+"1.3.4" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not tried" }
 "1.3.5" = { engine = "complete", window = "mostly", old_window = "partial" }
 "1.3.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't work for backgrounds" }
 "1.3.7" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: in the right-click menu, not tried" }
@@ -43,17 +43,17 @@
 
 "2.1.1" = { engine = "mostly", window = "partial", old_window = "partial" }
 "2.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No message that open paths were left alone" }
-"2.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "The mask menu is built, not tried" }
+"2.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "The mask menu is built, not tried; Remove Overlap refuses a mask that cuts a component; a layer with a stroke is measured without its masks" }
 "2.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No message when the knife crosses a component. Window: a cut through a ring works; the other cuts not tried" }
 "2.1.5" = { engine = "complete", window = "partial", old_window = "complete", missing = "Window: the row and the arrowheads are built, not tried" }
 "2.1.6" = { engine = "complete", window = "none", old_window = "complete" }
 "2.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: the box around the selection is drawn; scaling by it works and so do Rotate and Scale; turning by the box not tried" }
 "2.2.2" = { engine = "complete", window = "partial", old_window = "complete" }
 "2.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first. Window: tried on one letter; Take Stems from the Drawing works" }
-"2.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Sidebearings shrink; too-thin parts change partly and the letter is not named. Window: Change Weight works, without the way that shrinks sidebearings; Adjust Stems tried only where one master has no stem that matches" }
+"2.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Sidebearings shrink; a too-thin part is thinned partly, where the letter should stay as it was. Window: Change Weight works, without the way that shrinks sidebearings; Adjust Stems tried only where one master has no stem that matches" }
 "2.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Auto Stroke and the ends not tried" }
-"2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x; widths get fractions. Window: Condense / Extend works for several letters in all masters" }
-"2.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "x-height in Font Info stays; anchors on capitals can move" }
+"2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x. Window: Condense / Extend works for several letters in all masters" }
+"2.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "x-height in Font Info stays" }
 "2.4.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.4.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: works for several letters in all masters" }
 "2.4.3" = { engine = "complete", window = "complete", old_window = "complete" }
@@ -74,7 +74,7 @@
 "3.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: numbers along the line, also across letters; Show Measurement Line built, not tried; no width between two selected nodes" }
 "3.3.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: numbers of stems and counters show; typing a new thickness is built, not tried" }
 "3.3.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Can't be filled from the drawings" }
-"3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed guide position leaves the letter as it was" }
+"3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed position takes linked nodes along; the rest not tried again" }
 
 "4.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: renaming by double-click not tried" }
 "4.1.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Undo after it not tried" }
@@ -113,9 +113,9 @@
 
 "6.1.1" = { engine = "complete", window = "partial", old_window = "mostly" }
 "6.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Letters linked to a changed glyph follow only after Update Metrics" }
-"6.1.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: Paste Special onto several letters works; +10, links and group names on several not tried" }
-"6.1.4" = { engine = "complete", window = "none", old_window = "complete" }
-"6.1.5" = { engine = "complete", window = "none", old_window = "complete" }
+"6.1.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: Paste Special onto several letters and Transform Metrics work; +10, links and group names on several not tried" }
+"6.1.4" = { engine = "mostly", window = "mostly", old_window = "complete", missing = "Without a selection fraction bars are spaced like figures and lose their negative sides" }
+"6.1.5" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: Transform Metrics works; a width typed for several in the control bar not tried" }
 "6.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "Doesn't know which letters were never spaced" }
 "6.2.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: value, bar in the gap and keys work; no context kerning, no right-to-left" }
 "6.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Renaming a group breaks your own feature code; no offer to merge; Window: a letter is taken out of a group only in the control bar's field" }
@@ -130,8 +130,8 @@
 "6.2.11" = { engine = "complete", window = "none", old_window = "none" }
 "6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "No half-width, proportional or shared punctuation spacing made from the drawings" }
 
-"7.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning for endings that are unused or in the wrong order; no For a Place; in the window a form is added by typing its name, Add Form is gray" }
-"7.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "With small capitals on, fi stays the lowercase ligature. Window: a line shows ligatures; editing one from the line not tried" }
+"7.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: no warning for endings that are unused or in the wrong order; no For a Language" }
+"7.1.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "With small capitals on, fi stays the lowercase ligature. Window: editing a ligature from the line not tried" }
 "7.1.3" = { engine = "complete", window = "none", old_window = "complete" }
 "7.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An unknown language code, such as .loclXYZ, is accepted. Window: the languages stand in the menu of Features; one chosen in a line not tried" }
 "7.1.5" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -203,7 +203,7 @@
 "10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
-"11.1" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Window: no selected text, no cut or copy; size of a line can’t be set" }
+"11.1" = { engine = "partial", window = "mostly", old_window = "mostly", missing = "Larger: what is typed, cut and pasted in a line has no Undo" }
 "11.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: no Home and End" }
 "11.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Replaces the whole text, without Undo" }
 "11.4" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Writing at the cursor with the Text tool was not tried" }
@@ -221,8 +221,8 @@
 "12.1.6" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Tried only on Linux with X11; a window saved on a screen that is gone not tried; fonts of one collection share their tabs" }
 "12.1.7" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: History goes back to a step and marks the saved one; no earlier versions" }
 "12.1.8" = { engine = "none", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
-"12.2.1" = { engine = "partial", window = "partial", old_window = "partial", missing = "No DesignCraft key set. Window: a new key, a taken one and Reset work in menus and with real keys on Linux; the page in Settings with it, Save and Load Set, and a Mac not tried" }
-"12.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Changing Mode in Settings not tried" }
+"12.2.1" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: no DesignCraft key set" }
+"12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "12.2.3" = { engine = "partial", window = "none", old_window = "none", missing = "No translation comes with the app" }
 "12.2.4" = { engine = "partial", window = "none", old_window = "partial", missing = "No colors for fill and grid" }
 "12.2.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No handbook in the app" }
@@ -232,11 +232,11 @@
 "12.2.9" = { engine = "n/a", window = "none", old_window = "none" }
 "12.2.10" = { engine = "none", window = "none" }
 
-"13.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repeated hits are not merged; other limits than in the list" }
+"13.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: no check of the family name online" }
 "13.1.2" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: colored marks beside the spot; the sentence under the pointer and the click not tried; an open end the Pen just made is marked too" }
-"13.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs without a preview" }
-"13.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No reason can be given" }
-"13.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Ignored problems are not in the report" }
+"13.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: the faulty nodes are not selected when the glyph opens" }
+"13.1.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: several rows cannot be ignored at once" }
+"13.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: ignored problems are not in the report" }
 "13.1.6" = { engine = "none", window = "none", old_window = "none", missing = "No set of Google Fonts rules; only general check sets" }
 "13.2.1" = { engine = "mostly", window = "none", old_window = "partial", missing = "Features and groups are not compared" }
 "13.2.2" = { engine = "mostly", window = "none", old_window = "partial", missing = "No comparison of drawings" }
@@ -303,7 +303,7 @@
 "19.1.7" = { window = "complete" }
 "19.1.8" = { window = "mostly", missing = "No palette for color letters; from right to left, letters that the masters can't make and typing beside it not tried" }
 "19.1.9" = { window = "none" }
-"19.2.1" = { window = "mostly", missing = "No letters chosen in a line" }
+"19.2.1" = { window = "complete" }
 "19.2.2" = { window = "mostly", missing = "After Undo of Subtract the selection is that of the result" }
 "19.2.3" = { window = "partial", missing = "Serifs; context kerning; the numbers under the letter; components and anchors not tried; the fields of a guide and a note are there, changing them not tried" }
 "19.3.1" = { window = "mostly", missing = "The tension keys, which only a Mac has" }
@@ -331,7 +331,7 @@
 "21.1.2" = { window = "partial", missing = "New Icon Set, Browse Versions, What Is Missing, Import Metrics, Export, Export All and Proof are gray: not built yet" }
 "21.1.3" = { window = "partial", missing = "Paste Special, Paste After, Sample Text and Add Placeholder are gray: not built yet" }
 "21.1.4" = { window = "none" }
-"21.1.5" = { window = "partial", missing = "Revert Glyph and Create Composite not tried; Reviewed, To Review, Add Component, Create Component, Transform Metrics, Auto Space and Reorder Shapes are gray: not built yet" }
+"21.1.5" = { window = "partial", missing = "Revert Glyph and Create Composite not tried; Reviewed, To Review, Add Component, Create Component and Reorder Shapes are gray: not built yet" }
 "21.1.6" = { window = "partial", missing = "Assign Background is gray: not built yet; ⌥ and most rows not tried one by one" }
 "21.1.7" = { window = "none" }
 "21.1.8" = { window = "partial", missing = "Zoom and most of the Show rows are gray" }
@@ -348,7 +348,7 @@
 "21.2.8" = { window = "mostly", missing = "No Cut, Copy and Trace" }
 "21.2.9" = { window = "mostly", missing = "No Cut and Copy: the clipboard holds no notes" }
 "21.2.10" = { window = "mostly", missing = "Color Label and Paste not tried" }
-"21.2.11" = { window = "partial", missing = "The menu opens; picking its rows not tried; no Make Ligature, as letters can't be selected in a line; no For a Language" }
+"21.2.11" = { window = "mostly", missing = "No For a Language" }
 "21.2.12" = { window = "partial", missing = "Built, not tried; Use Another Form Here waits for its dialog" }
 "21.2.13" = { window = "complete" }
 "21.2.14" = { window = "mostly", missing = "Add Form, hinting and review rows are gray" }
@@ -364,9 +364,9 @@
 "22.1.3" = { window = "mostly", missing = "A font without exports was not tried" }
 "22.1.4" = { window = "mostly", missing = "⌥-click on a name is missing" }
 "22.1.5" = { window = "mostly", missing = "Undo while typing leaves one more step of Undo in the font" }
-"22.2.1" = { window = "partial", missing = "No Color or icon-name choices; the window waits while writing; Show in Folder not tried" }
-"22.2.2" = { window = "partial", missing = "Only Mode, the two Always Light switches and Shortcuts" }
-"22.2.3" = { window = "none" }
+"22.2.1" = { window = "mostly", missing = "Larger: no Color or icon-name choices" }
+"22.2.2" = { window = "mostly", missing = "Larger: the fields for colors, handle size, contrast, motion and text size" }
+"22.2.3" = { window = "mostly", missing = "Larger: no Check Family Name Online" }
 "22.2.4" = { window = "none" }
 "22.2.5" = { window = "none" }
 "22.2.6" = { window = "none" }
@@ -398,8 +398,8 @@
 "23.2.12" = { window = "complete" }
 "23.2.13" = { window = "mostly", missing = "No rule for To Review and Reviewed: the engine has no such marks (10.2.8)" }
 "23.3.1" = { window = "none" }
-"23.3.2" = { window = "none" }
-"23.3.3" = { window = "none" }
+"23.3.2" = { window = "mostly", missing = "Waits for the engine: a locked letter that is built from a selected one stops the whole change" }
+"23.3.3" = { window = "mostly", missing = "Waits for the engine: without a selection fraction bars are spaced like figures and lose their negative sides" }
 "23.3.4" = { window = "none" }
 "23.3.5" = { window = "none" }
 "23.3.6" = { window = "none" }
@@ -427,8 +427,8 @@
 "23.5.11" = { window = "mostly", missing = "Tried with one file of metrics, not with a text file" }
 "23.5.12" = { window = "mostly", missing = "Names what changed, but shows no comparison" }
 "23.5.13" = { window = "none" }
-"23.6.1" = { window = "none" }
-"23.6.2" = { window = "none" }
+"23.6.1" = { window = "mostly", missing = "Larger: a sentence says what changes; there is no picture" }
+"23.6.2" = { window = "complete" }
 "23.7.1" = { window = "mostly", missing = "All copies get one answer" }
 "23.7.2" = { window = "partial", missing = "Copy Report instead of Send Report: where a report goes is not decided. Copying not tried" }
 "23.7.3" = { window = "partial", missing = "Tried only without a newer version" }

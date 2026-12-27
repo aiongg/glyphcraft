@@ -72,7 +72,8 @@ fn word(side: Side) -> String {
 impl Pair {
     fn found(&mut self, cx: &Cx<'_>) -> Found {
         let (mut first, mut second, mut direction) = (None, None, Direction::Ltr);
-        if let Some(tab) = cx.tab() {
+        // Several selected letters are no pair: the fields are gray then.
+        if let Some(tab) = cx.tab().filter(|tab| tab.text_selection().is_none()) {
             let caret = tab.caret();
             let letter = |letter| tab.shown_letter(Place { line: caret.line, letter }).map(str::to_owned);
             first = caret.at.checked_sub(1).and_then(letter);

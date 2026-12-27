@@ -60,15 +60,18 @@ mod tests {
     use crate::GlyphData;
     use crate::sets::builtin;
 
-    /// The sizes of the lists as published: 8,105 (China's table of 2013), 5,401 (Big5, first level).
+    /// The sizes of the lists as published: 8,105 (China's table of 2013), 5,402 (Taiwan: Big5, first
+    /// level, and 彞).
     #[test]
     fn the_sets_of_the_regions_hold_the_published_lists() {
         let (sets, data) = (builtin().unwrap(), GlyphData::new().unwrap());
-        for (id, at_least) in [("han-china", 8105), ("han-hong-kong", 4800), ("han-japan", 6355), ("han-taiwan", 5401)] {
+        for (id, at_least) in [("han-china", 8105), ("han-hong-kong", 4800), ("han-japan", 6355), ("han-taiwan", 5402)] {
             let codes: Vec<u32> = sets.glyph_set(id).unwrap().glyphs.iter().filter_map(|g| g.code_point).collect();
             assert!(codes.len() >= at_least, "{id}: {}", codes.len());
             assert_eq!(codes.iter().collect::<HashSet<_>>().len(), codes.len(), "{id}: a character stands twice");
             assert!(codes.iter().all(|c| data.is_assigned(*c)), "{id}");
         }
+        let taiwan: u32 = super::listed("taiwan").iter().map(|(first, last)| last - first + 1).sum();
+        assert_eq!(taiwan, 5402);
     }
 }

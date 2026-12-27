@@ -28,7 +28,7 @@ impl Glyphs {
                 Event::Text(text) => self.word(&text, now, cx, list),
                 Event::Copy => menu::copy(cx, ui.ctx(), &targets(cx)),
                 Event::Cut => menu::cut(cx, ui.ctx(), targets(cx)),
-                Event::Paste(text) => menu::paste(text, cx),
+                Event::Paste(text) => menu::paste(glyphcraft_kit::clip::own(&text).to_owned(), cx),
                 _ => {}
             }
         }
