@@ -14,7 +14,7 @@ use glyphcraft_widgets::form::{LABEL, row, section_plus, warn};
 use glyphcraft_widgets::side_list::{self, Did, Item};
 use glyphcraft_widgets::{Answer, Asked};
 
-use crate::sheet::{Hand, Row, Sheet, side_by_side};
+use crate::sheet::{Hand, Row, Sheet, as_number, side_by_side};
 
 /// The lines a letter stands on, by the name the font has for them, in the order the menu offers them.
 const LINES: &[(&str, &str)] = &[
@@ -46,8 +46,8 @@ const SPACING: &[(&str, [&str; 3])] = &[
     ("Descender", ["typoDescender", "hheaDescender", "winDescent"]),
     ("Line Gap", ["typoLineGap", "hheaLineGap", ""]),
 ];
-const LOCATION: &str = "Axis Location";
-const FIELD: f32 = 76.0;
+pub const LOCATION: &str = "Axis Location";
+pub const FIELD: f32 = 76.0;
 
 /// The choice a command made, for the next frame: the masters it added.
 type Next = Rc<RefCell<Option<Vec<String>>>>;
@@ -188,7 +188,7 @@ impl Masters {
             });
         });
         if !font.axes.is_empty() {
-            glyphcraft_kit::controls::section(ui, "Axis Numbers", |ui| places(ui, cx, hand, answer, of, &masters));
+            glyphcraft_kit::controls::section(ui, "Axis Coordinates", |ui| places(ui, cx, hand, answer, of, &masters));
         }
         self.metrics(ui, cx, hand, answer, of);
         self.line_spacing(ui, cx, hand, answer, of);
@@ -207,7 +207,7 @@ impl Masters {
         }
         let rare: Vec<Row<'_>> = Row::all(answer, "params").into_iter().filter(|entry| !has_a_place(entry.key())).collect();
         if !rare.is_empty() {
-            add |= section_plus(ui, "More Fields", "Add an entry", |ui| {
+            add |= section_plus(ui, "Custom Parameters", "Add an entry", |ui| {
                 rare.iter().for_each(|entry| self.sheet.entry(ui, cx, hand, answer, *entry));
             });
         }
@@ -292,12 +292,13 @@ impl Masters {
                             words(ui, place, name, Look::of(ui).quiet);
                             for key in keys.iter().filter(|key| !key.is_empty()) {
                                 let now = entry(key);
-                                let text = match now {
-                                    Some(entry) => entry.value().map(|value| value.to_string().trim_matches('"').to_owned()),
-                                    None => Some(String::new()),
+                                let field = match now {
+                                    Some(entry) => Num::shared(key, entry.value().and_then(as_number)),
+                                    None => Num::auto(key),
                                 };
-                                let Some(typed) = Line::new(key, text.as_deref()).gray("Auto").most(12).show(ui, FIELD) else { continue };
-                                spacing(cx, hand, of, key, now.is_some(), typed.trim());
+                                if let Some(number) = field.entered(ui, FIELD) {
+                                    spacing(cx, hand, of, key, now.is_some(), number);
+                                }
                             }
                         });
                     });
@@ -390,7 +391,7 @@ fn is_static(instance: &model::Instance) -> bool {
 }
 
 /// The glyph that stands for a master: the one its icon names, else its n.
-fn icon_of<'a>(font: &model::Font, master: &'a Master) -> &'a str {
+pub fn icon_of<'a>(font: &model::Font, master: &'a Master) -> &'a str {
     master.icon.as_deref().filter(|icon| font.glyph(icon).is_some()).unwrap_or("n")
 }
 
@@ -412,14 +413,14 @@ fn icon_row(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, masters: &[&Maste
 /// Two numbers for each axis: yours, and what users see.
 fn places(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, masters: &[&Master]) {
     let Some(font) = cx.font() else { return };
-    heads(ui, &["Yours", "Users see"]);
+    heads(ui, &["Internal", "External"]);
     for (at, axis) in Row::all(answer, "axes").into_iter().enumerate() {
         let Some(tag) = font.axes.get(at).map(|axis| axis.tag.as_str()) else { continue };
         ui.push_id(tag, |ui| {
             cells(ui, |ui| {
                 let (place, _) = ui.allocate_exact_size(vec2(LABEL, size::CONTROL), Sense::hover());
                 words(ui, place, axis.text("name"), Look::of(ui).quiet);
-                if let Some(value) = Num::shared("Yours", axis.number("value")).show(ui, FIELD) {
+                if let Some(value) = Num::shared("Internal", axis.number("value")).show(ui, FIELD) {
                     hand.run(cx, "font.master.setAxisLocation", json!({"masters": of, "location": {tag: value}}));
                 }
                 let seen = |master: &&Master| {
@@ -427,11 +428,9 @@ fn places(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, ma
                 };
                 let first = masters.first().map(seen);
                 let same = masters.iter().map(seen).all(|value| Some(value) == first);
-                let number = first.map(plain).unwrap_or_default();
-                let stated = axes::uses_axis_locations(font);
-                let text = if !same { None } else { Some(if stated { number.as_str() } else { "" }) };
-                if let Some(typed) = Line::new("Users see", text).gray(&number).most(12).show(ui, FIELD) {
-                    set_seen(cx, hand, of, at, typed.trim());
+                let field = Num::shared("External", first.filter(|_| same).map(rounded)).follows(!axes::uses_axis_locations(font));
+                if let Some(number) = field.entered(ui, FIELD) {
+                    set_seen(cx, hand, of, at, number);
                 }
             });
         });
@@ -452,18 +451,14 @@ fn follows(font: &model::Font, axis: usize, master: &Master) -> f64 {
 }
 
 /// A number without the digits nobody typed.
-fn plain(value: f64) -> String {
-    format!("{}", (value * 1000.0).round() / 1000.0)
+pub fn rounded(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
 }
 
 /// Gives masters a number for users on an axis. The numbers of the other masters and axes are written down too, because the
 /// font uses them only when every master has them. An emptied field takes them all away again.
-fn set_seen(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, typed: &str) {
+fn set_seen(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f64>) {
     let of: Vec<String> = of.as_array().into_iter().flatten().filter_map(|id| Some(id.as_str()?.to_owned())).collect();
-    let number: Option<f64> = typed.parse().ok().filter(|number: &f64| number.is_finite());
-    if number.is_none() && !typed.is_empty() {
-        return;
-    }
     hand.work(cx, move |session| {
         let font = session.font().map_err(|e| e.to_string())?;
         let stated = axes::uses_axis_locations(font);
@@ -510,9 +505,9 @@ fn set_angle(cx: &Cx<'_>, hand: &Hand, of: &Value, line: Option<f64>, degrees: f
 }
 
 /// One number of the three sets; an emptied one goes, and the app works it out.
-fn spacing(cx: &Cx<'_>, hand: &Hand, of: &Value, key: &str, there: bool, typed: &str) {
-    let edit = if typed.is_empty() { json!({"kind": "remove"}) } else { json!({"kind": "value", "value": typed}) };
-    if there || !typed.is_empty() {
+fn spacing(cx: &Cx<'_>, hand: &Hand, of: &Value, key: &str, there: bool, number: Option<f64>) {
+    let edit = number.map_or_else(|| json!({"kind": "remove"}), |number| json!({"kind": "value", "value": number}));
+    if there || number.is_some() {
         hand.run(cx, "font.info.editRow", json!({"scope": "master", "targets": of, "row": {"kind": "param", "key": key}, "edit": edit}));
     }
 }
@@ -562,7 +557,7 @@ fn rule(ui: &mut Ui, now: &str) -> Option<&'static str> {
 }
 
 /// The small names over the columns of numbers.
-fn heads(ui: &mut Ui, names: &[&str]) {
+pub fn heads(ui: &mut Ui, names: &[&str]) {
     cells(ui, |ui| {
         ui.allocate_exact_size(vec2(LABEL, size::SMALL), Sense::hover());
         for name in names {
@@ -572,7 +567,7 @@ fn heads(ui: &mut Ui, names: &[&str]) {
     });
 }
 
-fn cells(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub fn cells(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap::S;
         add(ui);

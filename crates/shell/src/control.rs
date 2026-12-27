@@ -4,7 +4,8 @@
 //! | Method | Does |
 //! |---|---|
 //! | `ui.click`, `ui.drag`, `ui.key`, `ui.type`, `ui.find` … | craft's own |
-//! | `ui.screenshot {path, window?}` | a picture of the window, or of the part `window` that is open |
+//! | `ui.screenshot {path, window?}` | a picture of the window in front, of the part `window` that is open in it, or of the window with the number `window` |
+//! | `app.front {window}` | brings the window with this number to the front |
 //! | `app.open {part}`, `app.close {part}` | opens or closes a panel, window or dialog by its number |
 //! | `app.row {row}` | runs a menu row |
 //! | `app.run {command, params}` | runs an engine command |
@@ -87,10 +88,16 @@ impl Control {
     }
 }
 
-/// The window a request means: the part named by `window`, else the main one. Takes the name out of the parameters.
-fn window_of(app: &App, params: &mut Value) -> Result<ViewportId, String> {
-    let Some(name) = params.as_object_mut().and_then(|params| params.remove("window")) else { return Ok(ViewportId::ROOT) };
-    let id = name.as_str().ok_or("`window` must be the number of a part")?;
+/// The window a request means: a font's by its number, a part's by the number of the part, else the one in front. Takes the
+/// name out of the parameters.
+fn window_of(app: &mut App, params: &mut Value) -> Result<ViewportId, String> {
+    let name = params.as_object_mut().and_then(|params| params.remove("window"));
+    let Some(name) = name else { return Ok(app.window.viewport.unwrap_or(ViewportId::ROOT)) };
+    if let Some(id) = name.as_u64() {
+        let window = app.window_mut(id).ok_or_else(|| format!("there is no window {id}"))?;
+        return window.viewport.ok_or_else(|| format!("the window {id} is not drawn yet"));
+    }
+    let id = name.as_str().ok_or("`window` must be the number of a window or a part")?;
     if !app.window.open.contains(&id) {
         return Err(format!("{id} is not open"));
     }
@@ -132,7 +139,14 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
         "app.run" => {
             let empty = json!({});
             let given = params.get("params").unwrap_or(&empty);
-            return app.session.execute(text("command")?, given).map_err(|e| e.to_string());
+            return app.execute(text("command")?, given);
+        }
+        "app.front" => {
+            let id = params.get("window").and_then(Value::as_u64).ok_or("`window` is missing")?;
+            if !app.turn_to(id) {
+                return Err(format!("there is no window {id}"));
+            }
+            app.window.raise = true;
         }
         "app.answer" => {
             let saves = params.get("save").and_then(Value::as_bool).unwrap_or(false);
@@ -153,11 +167,14 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
                 "tool": format!("{:?}", app.window.stand.tool),
                 "open": app.window.open,
                 "asks": app.asked_about(),
-                "question": app.asking.is_some(),
+                "question": !app.asking.is_empty(),
                 "say": app.window.say,
-                "file": app.session.active().and_then(|doc| doc.path.clone()),
-                "modified": app.session.active().is_some_and(glyphcraft_kit::engine::DocState::modified),
-                "undo": app.session.active().map_or(0, |doc| doc.history.undo.len()),
+                "file": app.doc().and_then(|doc| doc.path.clone()),
+                "modified": app.doc().is_some_and(glyphcraft_kit::engine::DocState::modified),
+                "undo": app.doc().map_or(0, |doc| doc.history.undo.len()),
+                "window": app.window.id,
+                "windows": app.windows.order,
+                "font": app.doc().map(glyphcraft_kit::engine::DocState::shown_name),
                 "fonts": app.session.documents().len(),
             }));
         }

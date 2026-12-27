@@ -230,6 +230,8 @@ pub struct Stand {
 pub struct Overview {
     /// The selected rows of the sidebar as paths, such as `categories/Letter`; none shows every glyph.
     pub entries: Vec<String>,
+    /// The tags selected in the sidebar; a glyph shown has all of them.
+    pub tags: Vec<String>,
     pub search: String,
     /// The one thing that is searched, `name`, `unicode` or `note`; all of them while `None`.
     pub field: Option<&'static str>,

@@ -10,7 +10,7 @@ use glyphcraft_kit::engine::io::SaveFormat;
 use glyphcraft_kit::{Look, Value, controls, gap, json, size};
 
 use crate::app::App;
-use crate::closing::Then;
+use crate::files::Whose;
 
 const WIDTH: f32 = 420.0;
 const TALLEST: f32 = 320.0;
@@ -19,6 +19,7 @@ const SHAPES: &str = "Draw as Shapes";
 
 /// A file command that waits for an answer.
 pub struct Asking {
+    whose: Whose,
     command: &'static str,
     question: Value,
     /// The fonts ticked in a collection.
@@ -131,37 +132,39 @@ fn paragraph(ui: &mut Ui, words: &str) {
 
 impl App {
     /// Opens or saves, after the questions the engine has about it.
-    pub(crate) fn file_command(&mut self, command: &'static str, params: Value) {
+    pub(crate) fn file_command(&mut self, whose: Whose, command: &'static str, params: Value) {
+        let opens = command == "file.open";
+        if !opens && !whose.font.is_some_and(|font| self.in_front(font)) {
+            return self.after_save(whose.window, Err("The font can’t be saved now.".to_owned()));
+        }
         let asked = self.session.query("file.questions", &json!({ "command": command, "params": params }));
         // What the engine can't ask about, the command itself refuses with a reason.
         let question = asked.ok().and_then(|reply| list(&reply, "questions").first().cloned());
         if let Some(question) = question {
-            self.asking = Some(Asking { command, question, ticked: vec![0], shapes: false });
-            return;
-        }
-        if command == "file.open" {
-            self.leave(Then::Font(command, params));
+            self.asking.push(Asking { whose, command, question, ticked: vec![0], shapes: false });
+        } else if opens {
+            self.open_with(command, &params);
         } else {
-            let done = self.session.execute(command, &params).map(|_| ()).map_err(|e| e.to_string());
-            self.after_save(done);
+            let done = self.execute_on(whose.font, command, &params).map(|_| ());
+            self.after_save(whose.window, done);
         }
     }
 
     fn answered(&mut self, asking: &Asking, button: &str) {
-        let command = asking.command;
+        let (whose, command) = (asking.whose, asking.command);
         match button {
             "open" => {
                 let chosen = list(&asking.question, "answers").iter().enumerate().filter(|(at, _)| asking.ticked.contains(at));
                 let chosen: Vec<Value> = chosen.filter_map(|(_, answer)| answer.get("params").filter(|params| !params.is_null()).cloned()).collect();
                 for params in chosen {
-                    self.file_command(command, params);
+                    self.file_command(whose, command, params);
                 }
             }
-            "ours" => self.ask_save(Some(SaveFormat::Native)),
+            "ours" => self.ask_save(whose, Some(SaveFormat::Native)),
             button => {
                 let shapes = asking.shapes.then(|| asking.answer("outlines")).flatten().filter(|_| button == "proceed");
                 match shapes.or_else(|| asking.answer(button)) {
-                    Some(params) => self.file_command(command, params),
+                    Some(params) => self.file_command(whose, command, params),
                     None => self.save_given_up(),
                 }
             }
@@ -169,9 +172,13 @@ impl App {
     }
 }
 
-/// Shows the question that is open.
+/// Shows the first question, in the window that asked; in the one in hand when that is gone.
 pub fn show(ui: &mut Ui, app: &mut App) {
-    let Some(mut asking) = app.asking.take() else { return };
+    let Some(window) = app.asking.first().map(|asking| asking.whose.window) else { return };
+    if window != app.window.id && app.windows.order.contains(&window) {
+        return;
+    }
+    let mut asking = app.asking.remove(0);
     let buttons = asking.buttons();
     let footer: Vec<FooterButton> = buttons.iter().map(|(label, role, _)| FooterButton::new(label.clone(), *role)).collect();
     // Without a state of its own the dialog would remember that it was closed, and the next question would not show.
@@ -185,6 +192,6 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     } else if shown.closed.is_some() {
         app.save_given_up();
     } else {
-        app.asking = Some(asking);
+        app.asking.insert(0, asking);
     }
 }
