@@ -149,3 +149,30 @@ fn a_renamed_glyph_keeps_its_steps_and_a_font_wide_change_stands_in_the_way() {
     assert!(!history["blocked"].is_null(), "{history}");
     assert!(s.execute("edit.undo", &json!({"glyph": "n.alt"})).is_err());
 }
+
+#[test]
+fn undo_of_all_after_undo_and_redo_in_a_glyph_takes_one_step() {
+    let mut s = session();
+    set_width(&mut s, "n", 310.0);
+    set_width(&mut s, "n", 320.0);
+    for id in ["edit.undo", "edit.undo", "edit.redo", "edit.redo"] {
+        run(&mut s, id, json!({"glyph": "n"}));
+    }
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(width(&s, "n"), 310.0);
+}
+
+#[test]
+fn undo_in_a_glyph_keeps_what_the_redo_list_holds() {
+    let mut s = session();
+    let (n, o) = (width(&s, "n"), width(&s, "o"));
+    set_width(&mut s, "n", 310.0);
+    set_width(&mut s, "o", 320.0);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({"glyph": "n"}));
+    assert_eq!((width(&s, "n"), width(&s, "o")), (n, o));
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!((width(&s, "n"), width(&s, "o")), (310.0, o));
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!((width(&s, "n"), width(&s, "o")), (310.0, 320.0));
+}
