@@ -147,7 +147,7 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
     let part = || text("part").and_then(|id| list::surface(id).ok_or_else(|| format!("the list has no part {id}")));
     match method {
         "app.open" => app.window.open(part()?.id),
-        "app.close" => app.window.close(part()?.id),
+        "app.close" => app.close_part(part()?.id),
         "app.row" => {
             let row = text("row")?;
             app.act(|app| app.run_row(row));

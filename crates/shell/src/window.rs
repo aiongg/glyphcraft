@@ -112,6 +112,11 @@ impl Parts {
         Some(self.made.entry(def.id).or_insert_with(def.make))
     }
 
+    /// The part `id` if it was shown already.
+    pub fn made(&mut self, id: &str) -> Option<&mut Box<dyn Part>> {
+        self.made.get_mut(id)
+    }
+
     /// Forgets what a window or dialog had in it: it opens new the next time.
     pub fn forget(&mut self, id: &str) {
         self.made.remove(id);
