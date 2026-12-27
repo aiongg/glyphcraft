@@ -709,6 +709,9 @@ impl InterpCache {
                 m.master.clone_from(&id);
             }
         }
+        for (m, _) in kerning.context.iter_mut().flat_map(|c| &mut c.values) {
+            m.clone_from(&id);
+        }
         let base = Arc::new(InstanceBase { master, kerning: Arc::new(kerning) });
         self.instance_bases.insert(instance, Arc::clone(&base));
         Ok(base)
