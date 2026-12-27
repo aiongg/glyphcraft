@@ -254,3 +254,19 @@ fn audit_results_reads_the_kept_run_of_a_file() {
     run(&mut s, "audit.results", json!({"target": dir.join("F0.glyphs")}));
     assert!(refused(&mut s, "audit.results", json!({"target": path})).contains("audit.run"));
 }
+
+#[test]
+fn undo_after_audit_fix_on_an_open_ufo_gives_back_the_font() {
+    let dir = scratch("fix-undo");
+    let path = composites(&dir, "Font.ufo");
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": path}));
+    let font = |s: &Session| serde_json::to_value(s.font().unwrap()).unwrap();
+    let before = font(&s);
+    let checks = json!(["check.metrics.metricsKeyOutOfSync", "check.components.misaligned"]);
+    run(&mut s, "audit.fix", json!({"checks": checks, "glyphs": ["A", "C"], "profile": "strict", "safeOnly": false}));
+    assert_ne!(font(&s), before);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font(&s), before);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

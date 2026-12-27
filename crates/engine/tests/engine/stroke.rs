@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::cmd::stroke::{CAP_AXIS_KEY, layer_outline, shown_outline};
+use glyphcraft_engine::cmd::stroke::{CAP_AXIS_KEY, layer_outline};
 use glyphcraft_engine::io::{SaveFormat, open, save};
 use glyphcraft_engine::model::corner::{self, CornerHint, CornerTarget};
 use glyphcraft_engine::model::{Component, Dimension, Family, Layer, Node, NodeKind, Path, Shape, ShapeAttrs};

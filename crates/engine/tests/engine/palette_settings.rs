@@ -16,10 +16,6 @@ fn options(s: &mut Session) -> Value {
     s.query("view.getDisplayOptions", &json!({})).unwrap()
 }
 
-fn settings(s: &mut Session) -> Value {
-    s.query("transform.getSettings", &json!({})).unwrap()
-}
-
 #[test]
 fn the_fit_curve_range_is_written_to_the_font_only_when_it_has_the_parameter() {
     let mut s = Session::with_document();

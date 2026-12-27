@@ -138,21 +138,6 @@ fn notch(m: M) -> Vec<Shape> {
     lines(&[(l + 25.0, 0.0), (r, 0.0), (r, 700.0), (l, 700.0), (l, m.high), (l + 10.0, 30.0)])
 }
 
-fn bent(m: M) -> Vec<Shape> {
-    let (l, r) = (100.0, 100.0 + m.w);
-    let (a, h) = (l - m.reach, m.high);
-    curved(&[
-        (a, 0.0, 'l'),
-        (r, 0.0, 'l'),
-        (r, 700.0, 'l'),
-        (l, 700.0, 'l'),
-        (l + 20.0, 500.0, 'o'),
-        (l + 20.0, 200.0, 'o'),
-        (l, h, 'c'),
-        (a, h, 'l'),
-    ])
-}
-
 /// A foot that is hollow below, around the start of the path: nodes 9, 10 and 0 to 5.
 fn hollow(m: M) -> Vec<Shape> {
     let (l, r) = (100.0, 100.0 + m.w);
@@ -225,15 +210,6 @@ fn divided(m: M) -> Vec<Shape> {
     let mut shapes = foot(m);
     if let Some(Shape::Path(p)) = shapes.first_mut() {
         p.nodes.insert(1, Node::new(110.0, 0.0, NodeKind::Line));
-    }
-    shapes
-}
-
-/// The foot, drawn clockwise: the left serif is nodes 1, 0, 7.
-fn clockwise(m: M) -> Vec<Shape> {
-    let mut shapes = foot(m);
-    if let Some(Shape::Path(p)) = shapes.first_mut() {
-        p.nodes.reverse();
     }
     shapes
 }

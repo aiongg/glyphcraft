@@ -6,17 +6,11 @@ use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Axis, AxisRule, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Axis, AxisRule, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
 use serde_json::{Value, json};
 
 fn rect() -> Shape {
     Shape::Path(Path::rect(0.0, 0.0, 300.0, 700.0))
-}
-
-/// A closed path of five straight segments.
-fn pentagon() -> Shape {
-    let nodes = [(0.0, 0.0), (300.0, 0.0), (300.0, 700.0), (150.0, 800.0), (0.0, 700.0)];
-    Shape::Path(Path::new(true, nodes.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect()))
 }
 
 /// `count` masters on a weight axis (ids `m0`, `m1`, …; names `M0`, …); glyph `n` takes its layers from `layers`.

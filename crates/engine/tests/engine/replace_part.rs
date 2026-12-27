@@ -5,18 +5,11 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Anchor, Background, Component, Font, Layer, Shape};
-use glyphcraft_testkit::{rect, snapshot, temp_dir};
+use glyphcraft_testkit::{rect, temp_dir};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
     s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
-}
-
-fn run_err(s: &mut Session, id: &str, p: Value) -> String {
-    let before = snapshot(s);
-    let e = s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} {p} succeeded")).to_string();
-    assert_eq!(snapshot(s), before, "{id} {p} failed but changed the session");
-    e
 }
 
 /// The components of a glyph's layer of master `id`: name, offset, hand-placed.

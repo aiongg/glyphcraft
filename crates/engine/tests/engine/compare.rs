@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::guide_data::{self, Link};
-use glyphcraft_engine::model::{Anchor, Component, Family, Font, Guide, Master, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Family, Font, Guide, Master, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

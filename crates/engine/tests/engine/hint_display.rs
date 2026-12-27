@@ -65,8 +65,3 @@ fn ps_badge_labels_write_numbers_as_fields_do() {
     let r = run(&mut s, "hint.displayItems", json!({"glyph": "I", "kind": "ps"}));
     assert_eq!(r["hints"][0]["badge"]["label"], "100.26 / 20.5", "at most two decimals, no trailing zeros");
 }
-
-/// The x values of the points of `contour` (`[x, y, onCurve]` lists).
-fn xs(contour: &Value) -> Vec<f64> {
-    contour.as_array().unwrap().iter().map(|p| p[0].as_f64().unwrap()).collect()
-}

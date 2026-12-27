@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Font;
-use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
 fn query(s: &mut Session, id: &str, p: Value) -> Value {
@@ -45,10 +44,6 @@ fn session() -> Session {
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
     s
-}
-
-fn indices(out: &Value, key: &str) -> Vec<u64> {
-    out[key].as_array().unwrap().iter().map(|r| r["index"].as_u64().unwrap()).collect()
 }
 
 #[test]

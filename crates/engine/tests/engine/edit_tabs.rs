@@ -3,41 +3,19 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::collections::BTreeSet;
-use std::path::Path;
-
 use glyphcraft_engine::Session;
-use glyphcraft_engine::prelude::*;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
     s.execute(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
 }
 
-fn refused(s: &mut Session, id: &str, params: Value) -> String {
-    let before = tabs(s);
-    let error = s.execute(id, &params).expect_err("refused").to_string();
-    assert_eq!(tabs(s), before, "{id} {params}: a refused command changes nothing");
-    error
-}
-
 fn tabs(s: &mut Session) -> Value {
     s.query("tabs.list", &json!({})).unwrap()
 }
 
-/// The ids in strip order, and the showing one.
-fn strip(s: &mut Session) -> (Vec<u64>, Option<u64>) {
-    let list = tabs(s);
-    (list["tabs"].as_array().unwrap().iter().map(|t| t["id"].as_u64().unwrap()).collect(), list["active"].as_u64())
-}
-
 fn tab(s: &mut Session, id: u64) -> Value {
     tabs(s)["tabs"].as_array().unwrap().iter().find(|t| t["id"] == id).cloned().unwrap_or_else(|| panic!("tab {id}"))
-}
-
-/// The id of the first layer of `glyph`.
-fn first_layer(s: &Session, glyph: &str) -> String {
-    s.font().unwrap().glyph(glyph).unwrap().layers[0].id.clone()
 }
 
 /// Regular and Bold, with rectangles of different heights on A, B and C.
@@ -91,36 +69,3 @@ fn undo_leaves_the_tabs_and_a_failed_batch_puts_them_back() {
     assert!(s.preview("view.newTab", &json!({"glyphs": ["B"]})).is_err());
     s.cancel().unwrap();
 }
-
-/// The commands whose `tab` is a page of a dialog.
-const OF_DIALOGS: &[&str] = &["dialog.describe", "dialog.open"];
-
-/// The functions of the commands that use the engine's own tab strip directly, by file.
-const ON_THE_STRIP: &[(&str, &[&str])] = &[
-    // Leaves it out in a window.
-    ("availability.rs", &["switch_state"]),
-    // `open_strings` and `store_strings` ask `Session::shown_tab` first; `open_tabs` is theirs and that of `url.show`.
-    ("display_strings.rs", &["open_strings", "open_tabs", "store_strings"]),
-    // Commands that a window runs itself: `hint.tt.selectInstructions`, `preview.*`, the tab commands and `url.show`.
-    ("hint_view.rs", &["select_instructions"]),
-    ("tab_previews.rs", &["change"]),
-    (
-        "tabs.rs",
-        &[
-            "current_tab",
-            "edit_background",
-            "edit_glyphs",
-            "edited_item",
-            "list",
-            "new_tab",
-            "reopen",
-            "select_layer",
-            "select_master",
-            "showing",
-            "strip_change",
-        ],
-    ),
-    // Goes on from `Session::shown_tab`.
-    ("text.rs", &["tab"]),
-    ("url.rs", &["listed_tab", "show"]),
-];

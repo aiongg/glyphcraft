@@ -3,10 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::sync::Arc;
-
-use glyphcraft_engine::view_state::{SWITCH_COMMANDS, ViewSwitches};
-use glyphcraft_engine::{Session, find_command};
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
@@ -15,12 +12,6 @@ fn run(s: &mut Session, id: &str, params: Value) -> Value {
 
 fn options(s: &mut Session) -> Value {
     s.query("view.getDisplayOptions", &json!({})).unwrap()
-}
-
-fn checked(s: &mut Session, command: &str) -> Value {
-    let bar = s.query("menus.bar", &json!({})).unwrap();
-    let rows = bar["menus"].as_array().unwrap().iter().flat_map(|m| m["rows"].as_array().unwrap().clone());
-    rows.into_iter().find(|r| r["command"] == command).unwrap_or_else(|| panic!("{command} has a row"))["checked"].clone()
 }
 
 /// Two crossing rectangles on `A`, with a cubic curve beside them: extra nodes, node marks and curve aids to show.
