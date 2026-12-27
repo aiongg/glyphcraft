@@ -545,6 +545,9 @@ impl Sheet {
                 }
             });
             tell(ui, entry.sentences());
+            if entry.is("unknown") {
+                aside(ui, "Unknown entry. It is kept in the file and changes nothing in the export.");
+            }
         });
         for edit in edits {
             self.edit(cx, hand, &answer.asked, entry, &edit);
