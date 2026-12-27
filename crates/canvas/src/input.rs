@@ -33,6 +33,13 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, t
     moved(ui, response, page);
     if cx.tool() == Tool::Text {
         typing::take(ui, page);
+        // After the keys: a key that is also that of a row counts once.
+        if let Some(row) = cx.stand.wish.filter(|wish| wish.starts_with("edit.")) {
+            cx.desk(|_, stand| stand.wish = None);
+            if !typing {
+                typing::edit(ui.ctx(), cx, row);
+            }
+        }
     }
     // Two clicks with Select open the letter under them; two on the letter that stands large already belong to the tool.
     let selects = matches!(cx.tool(), Tool::Select | Tool::Lasso);
@@ -49,11 +56,7 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, t
         return;
     };
     match cx.tool() {
-        Tool::Text if response.clicked() || response.drag_started() => {
-            if let Some((line, at)) = page.plan.gap_at(at.0, at.1) {
-                cx.change_tab(move |tab| tab.set_caret(Caret { line, at }));
-            }
-        }
+        Tool::Text => text_pointed(ui, response, page, at),
         Tool::Zoom if response.drag_stopped() => {
             if let Some(to) = zoom_frame(ui, page).and_then(|frame| camera::framed(page, frame)) {
                 cx.change_tab(move |tab| tab.camera = Some(to));
@@ -64,9 +67,13 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, t
             let zoomed = camera::zoomed(page.camera, by, at);
             cx.change_tab(move |tab| tab.camera = Some(zoomed));
         }
-        Tool::Text | Tool::Zoom | Tool::Hand => {}
+        Tool::Zoom | Tool::Hand => {}
         _ => {
             if let Some(place) = opens {
+                let lacking = cx.tab().and_then(|tab| tab.letter(place)).filter(|name| cx.font().is_some_and(|font| font.glyph(name).is_none()));
+                if let Some(name) = lacking {
+                    cx.run("glyph.newGlyph", json!({ "name": name }));
+                }
                 cx.change_tab(move |tab| {
                     let other = tab.open_place() != Some(place);
                     tab.open_at(place);
@@ -80,6 +87,35 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, t
         }
     }
     keys(ui, page, busy);
+}
+
+/// The Text tool: a click puts the cursor there, with ⇧ it selects up to there, as a drag does; two clicks select a word,
+/// three the line.
+fn text_pointed(ui: &Ui, response: &Response, page: &Page<'_>, at: (f64, f64)) {
+    let cx = page.cx;
+    let Some(tab) = cx.tab() else { return };
+    let caret = |(x, y): (f64, f64)| page.plan.gap_at(x, y).map(|(line, at)| Caret { line, at });
+    let Some(to) = caret(at) else { return };
+    let shift = ui.input(|input| input.modifiers.shift);
+    if response.triple_clicked() {
+        cx.change_tab(move |tab| tab.select_text(Caret { line: to.line, at: 0 }, Caret { line: to.line, at: usize::MAX }));
+    } else if response.double_clicked() {
+        if let Some((from, to)) = page.plan.letter_at(at.0, at.1).map(|place| typing::word(tab, place)) {
+            cx.change_tab(move |tab| tab.select_text(from, to));
+        }
+    } else if response.clicked() || response.drag_started_by(PointerButton::Primary) {
+        // A drag begins where the button went down.
+        let pressed = ui.input(|input| input.pointer.press_origin()).filter(|_| !response.clicked()).and_then(|at| caret(page.canvas(at)));
+        cx.change_tab(move |tab| {
+            let from = if shift { tab.text_from() } else { pressed.unwrap_or(to) };
+            tab.select_text(from, to);
+        });
+    } else if response.dragged_by(PointerButton::Primary) && to != tab.caret() {
+        cx.change_tab(move |tab| {
+            let from = tab.text_from();
+            tab.select_text(from, to);
+        });
+    }
 }
 
 /// The wheel and the hand move, a pinch and the wheel with ⌘ zoom at the pointer.

@@ -1,6 +1,6 @@
 //! The outline of the open letter with its components, and its anchors.
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke, Ui, vec2};
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
 use glyphcraft_geom::{Segment, segments};
 use glyphcraft_kit::engine::cmd::layer_display::{Placeholder, State, state};
 use glyphcraft_kit::engine::model::{Component, Shape as Part};
@@ -17,6 +17,8 @@ const MOST: usize = 60;
 const ANCHOR: (f32, f32) = (4.0, 5.5);
 /// How near to an anchor the pointer shows its name in a small letter.
 const NEAR: f32 = 8.0;
+/// With more anchors than this their names stand where they fall.
+const MOST_NAMES: usize = 200;
 
 pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection, colored: bool) {
     let (cx, look) = (open.page.cx, &open.page.look);
@@ -117,11 +119,11 @@ pub(crate) fn anchors(ui: &Ui, open: &Open<'_>, selection: &Selection) {
     let half = if open.small { ANCHOR.0 } else { ANCHOR.1 };
     let pointer = ui.ctx().pointer_hover_pos().filter(|_| open.small);
     let red = look.marks.get(1).copied().unwrap_or(look.bad);
-    for anchor in &open.layer.anchors {
-        let at = open.at(anchor.x, anchor.y);
-        if !painter.clip_rect().expand(16.0).contains(at) {
-            continue;
-        }
+    let near = painter.clip_rect().expand(16.0);
+    let seen: Vec<_> = open.layer.anchors.iter().map(|anchor| (anchor, open.at(anchor.x, anchor.y))).filter(|(_, at)| near.contains(*at)).collect();
+    // The names written so far, and the anchors themselves: a name goes where it covers none of them.
+    let mut taken: Vec<Rect> = seen.iter().map(|(_, at)| Rect::from_center_size(*at, Vec2::splat(2.0 * half))).collect();
+    for (anchor, at) in seen {
         let chosen = selection.anchors.contains(&anchor.name);
         let (inside, edge) = if chosen { (look.hold, look.hold) } else { (look.paper, red) };
         let corners = [vec2(0.0, -half), vec2(half, 0.0), vec2(0.0, half), vec2(-half, 0.0)].map(|by| at + by);
@@ -130,7 +132,18 @@ pub(crate) fn anchors(ui: &Ui, open: &Open<'_>, selection: &Selection) {
             let name: String = anchor.name.chars().take(60).collect();
             let color = if chosen { look.hold } else { look.quiet };
             let galley = painter.layout_no_wrap(name, FontId::proportional(size::SMALL), color);
-            let words = Align2::LEFT_CENTER.anchor_size(at + vec2(half + gap::XS, 0.0), galley.size());
+            let away = half + gap::XS;
+            let places = [
+                (Align2::LEFT_CENTER, vec2(away, 0.0)),
+                (Align2::RIGHT_CENTER, vec2(-away, 0.0)),
+                (Align2::CENTER_BOTTOM, vec2(0.0, -away)),
+                (Align2::CENTER_TOP, vec2(0.0, away)),
+            ]
+            .map(|(align, by)| align.anchor_size(at + by, galley.size()));
+            let free = places.iter().copied().find(|words| taken.len() > MOST_NAMES || !taken.iter().any(|other| other.intersects(*words)));
+            let [right, ..] = places;
+            let words = free.unwrap_or(right);
+            taken.push(words);
             // The name can be read over the outline and the handles.
             painter.rect_filled(words.expand2(vec2(2.0, 0.0)), 3.0, look.paper.gamma_multiply(0.8));
             painter.galley(words.min, galley, color);

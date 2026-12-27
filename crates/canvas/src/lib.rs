@@ -296,6 +296,7 @@ impl Part for Canvas {
         letters::paint(&inner, &page, bare);
         pairs::members(&inner, &page);
         self.level.show(&mut inner, &page);
+        letters::edge(&inner, &page);
         let mut typing = false;
         if !bare {
             matching::paint(&inner, &page, &self.matching);
