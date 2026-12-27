@@ -668,6 +668,8 @@ pub fn change_weight_within(
             continue;
         }
         let width_change = by * extents.len().saturating_sub(1) as f64;
+        // A stroke that gets thinner keeps a part of itself: the drawing then did not go all the way.
+        let share = if o.amount < 0.0 { share * weigh.least_part(o.amount.abs()) } else { share };
         if o.cleanup {
             let cleaned = remove_overlap(&out, OverlapOptions { grid: o.grid.max(0.0), open_paths: OpenPaths::Keep })?;
             return Ok(Reshaped { contours: cleaned, width_change, rebuilt: true, map, share });
