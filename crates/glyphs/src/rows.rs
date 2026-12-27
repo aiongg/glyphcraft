@@ -1,33 +1,19 @@
 //! The rows of the menu bar that act on the Glyphs view and its selected glyphs.
 
-use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::{Cx, RowDef, RowState, json};
-
-/// The glyphs a row or menu acts on: the selected ones in the Glyphs view, else the open letter of the tab.
-pub(crate) fn targets(cx: &Cx<'_>) -> Vec<String> {
-    let Some(font) = cx.font() else { return Vec::new() };
-    match cx.tab() {
-        None => cx.stand.picked.iter().filter(|name| font.glyph(name).is_some()).cloned().collect(),
-        Some(tab) => tab.open_letter().filter(|name| font.glyph(name).is_some()).map(str::to_owned).into_iter().collect(),
-    }
-}
-
-/// Every glyph that has one of `names` as a component.
-pub(crate) fn users<'a>(font: &'a Font, names: &'a [String]) -> impl Iterator<Item = &'a str> {
-    let uses = move |shape: &Shape| matches!(shape, Shape::Component(component) if names.contains(&component.glyph));
-    font.glyphs.iter().filter(move |glyph| glyph.layers.iter().any(|layer| layer.shapes.iter().any(uses))).map(|glyph| glyph.name.as_str())
-}
+use glyphcraft_widgets::acting::{other_users, targets};
 
 /// Removes the glyphs. Where a glyph that stays is built of one of them, the dialog asks what becomes of those parts.
+/// Metrics keys that point at a removed glyph are cleared; the numbers stay.
 pub(crate) fn delete(cx: &Cx<'_>, names: Vec<String>) {
     let Some(font) = cx.font() else { return };
     if names.is_empty() {
         return;
     }
-    if users(font, &names).any(|user| !names.iter().any(|name| name == user)) {
-        cx.open("23.2.6");
+    if other_users(font, &names).is_empty() {
+        cx.run("glyph.removeGlyph", json!({ "glyphs": names, "metricsKeys": "dissolve" }));
     } else {
-        cx.run("glyph.removeGlyph", json!({ "glyphs": names }));
+        cx.open("23.2.6");
     }
 }
 

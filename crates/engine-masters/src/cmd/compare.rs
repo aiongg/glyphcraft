@@ -820,7 +820,7 @@ impl Transfer<'_> {
 
 /// Adds a glyph called like `like` to `font` with an empty layer per master, at the end of the glyph order,
 /// with the code points of `like` that no glyph of `font` maps yet.
-fn add_glyph_like(font: &mut Font, like: &Glyph, width: f64) -> Result<()> {
+pub(super) fn add_glyph_like(font: &mut Font, like: &Glyph, width: f64) -> Result<()> {
     let used: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
     let unicodes: Vec<u32> = like.unicodes.iter().copied().filter(|u| !used.contains(u)).collect();
     font.add_glyph(&like.name, unicodes, width)?;

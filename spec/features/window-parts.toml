@@ -299,7 +299,7 @@ rows = [
   { label = "Super-smooth", key = "⌥⇧Return", at = "letter", serves = ["1.2.2"] },
   { label = "Delete without joining", key = "⇧⌫", at = "letter", serves = ["1.2.3"] },
   { label = "Delete in all masters", key = "⌥⌫", at = "letter", serves = ["1.2.3"] },
-  { label = "Tension in eight steps", key = "⌃⌥1 to ⌃⌥8", at = "letter", serves = ["1.2.6"] },
+  { label = "Tension in eight steps", key = "⌃⌥1 to ⌃⌥8", at = "letter", serves = ["1.2.6"], note = "only on a Mac" },
   { label = "Previous or next glyph in its place", key = "Home, End", at = "letter", serves = ["11.2"] },
   { label = "Preview", key = "Space", at = "letter", serves = ["11.6"], note = "while held" },
   { label = "Back one step", key = "Esc", at = "letter", serves = ["11.2", "1.1.1", "12.1.5"], note = "in the path; ends an open path first. The letter stays open" },

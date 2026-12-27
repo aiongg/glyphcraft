@@ -4,9 +4,9 @@ use egui::{Event, Key, Modifiers};
 use glyphcraft_kit::controls::{escape, keys_free};
 use glyphcraft_kit::{Cx, Ui};
 
-use crate::rows::targets;
 use crate::shown::List;
 use crate::{Glyphs, menu};
+use glyphcraft_widgets::acting::targets;
 
 /// Typed letters that are further apart than this, in seconds, begin a new word.
 const PAUSE: f64 = 1.0;
