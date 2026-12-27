@@ -1,6 +1,6 @@
 //! The cell of one glyph: its drawing, its name and the signs of 10.2.7. The Glyphs view and the panel Glyphs draw it.
 
-use egui::{Align2, Color32, FontId, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{ColorLabel, Glyph};
@@ -11,8 +11,8 @@ pub const LINE: f32 = 16.0;
 /// The side of a sign, as large as the icon of a button.
 const SIGN: f32 = 16.0;
 
-/// What a cell says about its glyph besides the drawing. [`Signs::of`] reads what the font itself tells; the two that
-/// take a check of the whole glyph come from the query `glyphs.cellMarks`.
+/// What a cell says about its glyph besides the drawing. [`Signs::of`] reads what the font itself tells; the rest
+/// comes from the query `glyphs.cellMarks`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Signs {
     /// The label of the glyph, and that of this master.
@@ -25,6 +25,8 @@ pub struct Signs {
     /// Changed since the last save.
     pub changed: bool,
     pub note: bool,
+    /// Marked To Review.
+    pub to_review: bool,
     /// Something is wrong; said when the pointer is over the sign.
     pub wrong: Option<&'static str>,
 }
@@ -40,6 +42,7 @@ impl Signs {
             locked: glyph.info.locked,
             changed: saved.is_none_or(|saved| !std::ptr::eq(saved.as_ref(), glyph) && saved.as_ref() != glyph),
             note: !glyph.info.note.trim().is_empty(),
+            to_review: false,
             wrong: None,
         }
     }
@@ -147,10 +150,20 @@ impl GlyphCell<'_> {
                 at.x += SIGN + 2.0;
             }
         }
+        let mut at = drawing.right_bottom() + vec2(-5.0, -6.0);
         if signs.changed {
-            painter.circle_filled(drawing.right_bottom() + vec2(-5.0, -6.0), 3.0, look.hold);
+            painter.circle_filled(at, 3.0, look.hold);
+            at.x -= 10.0;
+        }
+        if signs.to_review {
+            review_ring(painter, at, look);
         }
     }
+}
+
+/// The ring of a glyph that is to be reviewed.
+pub fn review_ring(painter: &Painter, at: Pos2, look: &Look) {
+    painter.circle_stroke(at, 3.0, Stroke::new(1.5, look.hold));
 }
 
 /// The names of the twelve color labels, in the order of their numbers.

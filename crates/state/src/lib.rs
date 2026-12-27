@@ -340,6 +340,8 @@ pub struct Overview {
     pub entries: Vec<String>,
     /// The tags selected in the sidebar; a glyph shown has all of them.
     pub tags: Vec<String>,
+    /// Only the glyphs marked To Review.
+    pub to_review: bool,
     pub search: String,
     /// The one thing that is searched, `name`, `unicode` or `note`; all of them while `None`.
     pub field: Option<&'static str>,
