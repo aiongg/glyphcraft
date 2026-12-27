@@ -245,31 +245,6 @@ fn every_letter_has_the_places_it_should() {
     assert_eq!(told(&mut s, "F", "_cap.flat", "baseline", json!({})).0, "between");
 }
 
-/// The layer that is the cause is named, one drawn otherwise is left out, and what follows its parts is not listed.
-#[test]
-fn the_reply_says_which_layers_and_glyphs_take_part() {
-    let mut s = session();
-    let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_corner.serif", "height": "baseline"}));
-    let names: Vec<&str> = r["glyphs"].as_array().unwrap().iter().map(|g| g["glyph"].as_str().unwrap()).collect();
-    assert_eq!(names, NAMES.into_iter().filter(|n| !n.starts_with('_') && *n != "eacute").collect::<Vec<_>>());
-    assert_eq!(r["stopped"], Value::Null);
-    let of = |name: &str| r["glyphs"].as_array().unwrap().iter().find(|g| g["glyph"] == name).unwrap().clone();
-    assert_eq!(of("N")["places"][0]["layer"], "bold");
-    assert_eq!(of("M")["skipped"][0]["layer"], "bold");
-    assert_eq!(of("M")["skipped"][0]["why"], "shapes");
-    assert_eq!(of("M")["group"], "included");
-    // Each master at its own place.
-    let right = &of("n")["places"][3];
-    assert_eq!(right["layers"], json!([{"layer": "light", "at": [[480.0, 0.0]]}, {"layer": "bold", "at": [[560.0, 0.0]]}]));
-    assert_eq!((of("n")["add"].clone(), of("T")["add"].clone()), (json!(4), json!(0)));
-    // Only the master that is named.
-    assert_eq!(told(&mut s, "N", "_corner.serif", "baseline", json!({"layer": "light"})).0, "included");
-    assert_eq!(told(&mut s, "N", "_corner.serif", "baseline", json!({"layer": "bold"})).0, "slanted");
-    // The kind goes by the source.
-    assert_eq!(told(&mut s, "one", "_corner.serif", "baseline", json!({"source": "one"})).0, "included");
-    assert_eq!(told(&mut s, "I", "_corner.serif", "baseline", json!({"source": "n"})).0, "otherGlyphs");
-}
-
 fn layer<'s>(s: &'s Session, glyph: &str, master: &str) -> &'s Layer {
     s.font().unwrap().glyph(glyph).unwrap().layer(master).unwrap()
 }

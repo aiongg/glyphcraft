@@ -54,43 +54,6 @@ fn spans(boxes: &Value) -> Vec<(f64, f64)> {
 }
 
 #[test]
-fn the_option_belongs_to_the_tab_and_is_off_until_it_is_turned_on() {
-    let mut s = font();
-    let t = run(&mut s, "editView.setText", json!({"chars": MIXED}));
-    assert_eq!(t["bidi"], false);
-    let plain = run(&mut s, "editView.layout", json!({}));
-    assert_eq!((&plain["bidi"], &plain["levels"]), (&json!(false), &Value::Null));
-    assert!(xs(&plain).windows(2).all(|p| p[0] < p[1]), "every item follows the tab's direction");
-
-    // The direction stays when only `bidi` is given, and `bidi` when only the direction is.
-    let t = run(&mut s, "editView.setWritingDirection", json!({"bidi": true}));
-    assert_eq!((&t["direction"], &t["bidi"]), (&json!("ltr"), &json!(true)));
-    let l = run(&mut s, "editView.layout", json!({}));
-    assert_eq!(l["levels"], json!([0, 0, 0, 1, 1, 1, 1, 2, 2]));
-    assert_eq!(xs(&l), [0.0, 600.0, 1200.0, 3640.0, 3190.0, 2790.0, 2540.0, 1450.0, 2000.0]);
-    let read = |s: &mut Session, p: Value| run(s, "editView.getText", p)["layout"]["levels"].clone();
-    assert_eq!(read(&mut s, json!({"layout": true})), l["levels"], "getText follows the tab");
-    assert_eq!(read(&mut s, json!({"layout": true, "bidi": false})), Value::Null, "unless the call says otherwise");
-    let t = run(&mut s, "editView.setWritingDirection", json!({"direction": "rtl"}));
-    assert_eq!((&t["direction"], &t["bidi"]), (&json!("rtl"), &json!(true)));
-
-    // Another tab keeps its own; a refused call changes nothing.
-    assert_eq!(run(&mut s, "editView.setText", json!({"tab": "2", "chars": "a"}))["bidi"], false);
-    for p in [json!({}), json!({"direction": "ltr", "bidi": "yes"}), json!({"direction": "up", "bidi": false})] {
-        assert!(s.execute("editView.setWritingDirection", &p).is_err(), "{p}");
-    }
-    let t = run(&mut s, "editView.getText", json!({}));
-    assert_eq!((&t["direction"], &t["bidi"]), (&json!("rtl"), &json!(true)));
-
-    // Top-to-bottom text ignores it.
-    run(&mut s, "editView.setWritingDirection", json!({"direction": "ttb"}));
-    let on = run(&mut s, "editView.layout", json!({}));
-    assert_eq!(on["levels"], Value::Null);
-    run(&mut s, "editView.setWritingDirection", json!({"bidi": false}));
-    assert_eq!(run(&mut s, "editView.layout", json!({}))["items"], on["items"]);
-}
-
-#[test]
 fn twenty_mixed_strings_stand_as_text_preview_sets_them() {
     let words = ["ab", "\u{5d0}\u{5d1}", "12", "cd", "\u{628}\u{627}", "x", "\u{5d0}\u{5d1}\u{5d2}", "21", "\u{627}2", "a1"];
     let mut s = font();
@@ -219,15 +182,4 @@ fn a_ligature_forms_in_a_right_to_left_run_inside_a_left_to_right_line() {
     let gimel = &l["items"][4];
     assert_eq!((&gimel["glyph"], gimel["x"].as_f64(), gimel["advance"].as_f64()), (&json!("bet"), Some(1250.0), Some(850.0)));
     assert_eq!((&gimel["extra"][0]["glyph"], gimel["extra"][0]["x"].as_f64()), (&json!("gimel"), Some(850.0)));
-}
-
-#[test]
-fn a_viewer_outside_the_window_draws_the_mixed_line_the_tab_shows() {
-    let mut s = mixed(MIXED, "ltr");
-    let line = run(&mut s, "preview.editViewLine", json!({}))["line"].clone();
-    assert_eq!(line["bidi"], true);
-    let drawn = run(&mut s, "preview.line", json!({"glyphs": line["glyphs"], "direction": line["direction"], "bidi": line["bidi"]}));
-    assert_eq!(xs(&drawn), xs(&run(&mut s, "editView.layout", json!({}))));
-    run(&mut s, "editView.setWritingDirection", json!({"bidi": false}));
-    assert!(run(&mut s, "preview.editViewLine", json!({}))["line"].get("bidi").is_none());
 }

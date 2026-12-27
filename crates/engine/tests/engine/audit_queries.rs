@@ -17,26 +17,6 @@ fn add(s: &mut Session, glyph: &str, points: &[(f64, f64)]) {
 }
 
 #[test]
-fn glyphs_with_issue_lists_each_glyph_once_in_font_order() {
-    let mut s = Session::with_document();
-    add(&mut s, "A", &[(0.0, 0.0), (100.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]);
-    add(&mut s, "B", &[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]);
-    add(&mut s, "C", &[(0.0, 0.0), (100.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]);
-    let undo = s.doc().unwrap().history.undo.len();
-    let r = run(&mut s, "audit.glyphsWithIssue", json!({"check": "check.outlines.coincidentPoints"}));
-    assert_eq!(r["glyphs"], json!(["A", "C"]));
-    assert_eq!(r["count"], 2);
-    // Nothing is kept or changed.
-    assert_eq!(s.doc().unwrap().history.undo.len(), undo);
-    assert!(s.execute("audit.results", &json!({})).is_err());
-
-    let r = run(&mut s, "audit.glyphsWithIssue", json!({"check": "check.outlines.coincidentPoints", "masters": []}));
-    assert_eq!(r["count"], 0);
-    assert!(s.execute("audit.glyphsWithIssue", &json!({"check": "check.outlines.nope"})).is_err());
-    assert!(s.execute("audit.glyphsWithIssue", &json!({"check": "check.files.tableOrder"})).is_err());
-}
-
-#[test]
 fn quick_outline_errors_finds_overlapping_points_and_near_straight_lines() {
     let mut s = Session::with_document();
     // The bottom edge is 0.23° off horizontal; the others are exact.

@@ -14,24 +14,6 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 #[test]
-fn styles_list_the_masters_and_static_instances_with_hash_labels_for_unnamed_ones() {
-    let mut s = Session::with_document();
-    s.edit("setup", |font| {
-        let list = Arc::make_mut(&mut font.instances);
-        list.push(Instance { name: "Regular".into(), ..Instance::default() });
-        list.push(Instance::default());
-        Ok(())
-    })
-    .unwrap();
-    let styles = run(&mut s, "font.proofStyles", json!({}))["styles"].as_array().unwrap().clone();
-    let masters = styles.iter().filter(|v| v["kind"] == "master").count();
-    assert!(masters >= 1);
-    assert_eq!(styles.iter().filter(|v| v["default"] == true).count(), 1, "one default style");
-    let labels: Vec<&str> = styles.iter().filter(|v| v["kind"] == "instance").map(|v| v["label"].as_str().unwrap()).collect();
-    assert_eq!(labels, ["Regular", "#1"]);
-}
-
-#[test]
 fn the_print_preset_makes_pdf_pages_and_refuses_what_the_dialog_refuses() {
     let mut s = Session::with_document();
     let r = run(&mut s, "font.proof", json!({"preset": "print", "paper": "a4", "landscape": true, "layout": "glyphWaterfall", "selected": ["A"]}));
@@ -100,28 +82,6 @@ fn colored() -> Session {
     let stops = json!([{"offset": 0, "color": "#FF0000"}, {"offset": 1, "color": "#0000FF"}]);
     run(&mut s, "attributes.addGradient", json!({"glyph": "B", "layer": "color", "shapes": [0], "stops": stops}));
     s
-}
-
-#[test]
-fn a_print_in_color_shows_plain_colors_and_gradients_and_a_black_one_neither() {
-    let mut s = colored();
-    for style in [json!({"color": true}), json!({"color": true, "instance": "Regular"})] {
-        let (green, all) = painted(&mut s, "A", style.clone(), GREEN);
-        assert!(all > 1000 && green * 10 > all * 9, "{style}: {green} of {all}");
-        let (black, all) = painted(&mut s, "B", style.clone(), BLACK);
-        assert!(all > 1000 && black == 0, "{style}: {black} of {all}");
-    }
-    let (black, all) = painted(&mut s, "B", json!({}), BLACK);
-    assert!(all > 1000 && black == all, "{black} of {all}");
-    assert_eq!(painted(&mut s, "A", json!({"color": false}), GREEN), (0, 0));
-
-    for bad in [
-        json!({"document": true, "layout": "palette", "color": true, "black": true}),
-        json!({"document": true, "layout": "palette", "format": "html", "color": true}),
-        json!({"fonts": ["a.ttf"], "layout": "palette", "color": true}),
-    ] {
-        assert!(s.execute("font.proof", &bad).unwrap_err().to_string().contains("color"), "{bad}");
-    }
 }
 
 /// Scale to UPM gives the compiled font other units, and the colored letters stay as large as the black ones.

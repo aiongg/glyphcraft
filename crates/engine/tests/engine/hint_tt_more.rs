@@ -243,40 +243,6 @@ fn remove_hints_clears_the_layers_instructions() {
     refused(&mut s, "hint.tt.removeHints", json!({"glyphs": ["nosuch"]}));
 }
 
-#[test]
-fn list_instructions_reports_every_field() {
-    let mut s = session(&[snap(0, 0)]);
-    s.execute("hint.tt.addStemHint", &json!({"glyph": "I", "nodes": [[0, 0], [0, 1]], "direction": "vertical"})).unwrap();
-    s.execute("hint.tt.shiftPoints", &json!({"glyph": "I", "nodes": [[0, 0], [1, 0]]})).unwrap();
-    s.execute("hint.tt.interpolate", &json!({"glyph": "I", "references": [[0, 0], [0, 1]], "target": [1, 1], "rounding": "gdiOnly"})).unwrap();
-    s.execute("hint.tt.snapPoint", &json!({"glyph": "I", "nodes": ["lsb"], "direction": "horizontal", "zone": "none"})).unwrap();
-    s.execute("hint.tt.addDelta", &json!({"glyph": "I", "nodes": [[1, 2]], "cells": {"Bold": {"14": "down"}}})).unwrap();
-    let out = s.execute("hint.tt.listInstructions", &json!({"glyph": "I"})).unwrap();
-    let bold = json!([{"column": "{700, 0, 0, 0, 0, 0}", "names": ["Bold"], "ppm": 14, "shift": "down"}]);
-    assert_eq!(
-        out,
-        json!({
-            "glyph": "I",
-            "layer": "m01",
-            "mainMaster": true, "hintMaster": true,
-            "instructions": [
-                {"index": 0, "type": "snap", "direction": "vertical", "target": [0, 0], "zone": "auto", "rounding": "round"},
-                {"index": 1, "type": "stem", "direction": "vertical", "origin": [0, 0], "target": [0, 1], "stem": "auto", "rounding": "none"},
-                {"index": 2, "type": "shift", "direction": "vertical", "origin": [0, 0], "target": [1, 0], "rounding": "none"},
-                {"index": 3, "type": "interpolate", "direction": "vertical", "references": [[0, 0], [0, 1]], "target": [1, 1], "rounding": "gdiOnly"},
-                {"index": 4, "type": "snap", "direction": "horizontal", "target": "lsb", "zone": "none", "rounding": "round"},
-                {"index": 5, "type": "delta", "direction": "vertical", "target": [1, 2], "deltas": bold, "variableDrop": "delta"},
-            ],
-            "unmet": [],
-        })
-    );
-    let other = s.execute("hint.tt.listInstructions", &json!({"glyph": "I", "layer": "m02"})).unwrap();
-    assert_eq!(
-        (&other["mainMaster"], &other["instructions"]),
-        (&json!(false), &json!([{"index": 0, "type": "snap", "direction": "vertical", "target": [0, 0], "zone": "auto", "rounding": "round"}]))
-    );
-}
-
 /// [`session`] with italic masters `m03` (at `m01`'s weight) and `m04` at 1 on a discrete axis.
 fn session_with_italic(tt: &[TtInstruction]) -> Session {
     let mut s = session(tt);

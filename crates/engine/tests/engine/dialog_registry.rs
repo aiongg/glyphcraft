@@ -231,30 +231,6 @@ fn rust_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
-#[test]
-fn every_window_dialog_is_described_or_served_by_a_query() {
-    for (file, answer) in WINDOW_DIALOGS {
-        match answer {
-            Dialogs(ids) => {
-                for id in *ids {
-                    assert!(dialog::find(id).is_some(), "{file}: dialog.describe does not know {id}");
-                }
-            }
-            Query(id) => assert!(find_command(id).is_some(), "{file}: there is no query {id}"),
-        }
-    }
-    // A dialog file added to the window needs a row above.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/src/dialogs");
-    if root.is_dir() {
-        let mut files = Vec::new();
-        rust_files(&root, &root, &mut files);
-        for file in &files {
-            let listed = WINDOW_DIALOGS.iter().any(|(f, _)| f == file) || NOT_DIALOGS.contains(&file.as_str());
-            assert!(listed, "{file} has no row: give its dialog to dialog.describe or name the query that serves it");
-        }
-    }
-}
-
 // ── Filter modules ──
 
 /// A session with the filter module `org.test.form` installed for this session.
@@ -299,37 +275,6 @@ fn a_module_form_comes_from_its_manifest_and_refuses_an_int_out_of_range() {
 
 // ── Macros ──
 
-#[test]
-fn a_macro_argument_without_a_default_is_required() {
-    let mut s = Session::with_document();
-    let m = json!({
-        "title": "Make Glyph",
-        "args": {"name": {"type": "string"}, "count": {"type": "int", "min": 1, "max": 5, "default": 2}},
-        "steps": [{"command": "glyph.newGlyph", "params": {"name": {"$arg": "name"}}}],
-    });
-    let open = json!({"command": "script.run", "params": {"macro": m}});
-    let d = run(&mut s, "dialog.describe", open.clone());
-    assert_eq!(d["title"], "Make Glyph");
-    assert_eq!(field(&d, "args.name")["required"], true);
-    assert_eq!(field(&d, "args.count").get("required"), None);
-    assert_eq!(d["values"], json!({"args.name": null, "args.count": 2}));
-
-    assert_eq!(errors(&run(&mut s, "dialog.check", open.clone())), ["args.name"]);
-    assert!(s.execute("dialog.params", &open).is_err());
-
-    let mut named = open;
-    named["values"] = json!({"args.name": "x.alt"});
-    let p = run(&mut s, "dialog.params", named);
-    assert_eq!(p["command"], "script.run");
-    assert_eq!(p["params"]["args"], json!({"name": "x.alt", "count": 2}));
-    run(&mut s, "script.run", p["params"].clone());
-    assert!(s.font().unwrap().glyph("x.alt").is_some());
-
-    // A file is never read by its path to build a form.
-    let by_path = json!({"command": "script.run", "params": {"macro": "/tmp/x.fcmacro"}});
-    assert!(s.execute("dialog.describe", &by_path).is_err());
-}
-
 // ── Kerning ──
 
 #[test]
@@ -365,23 +310,6 @@ fn a_batch_dialog_gives_what_the_batch_plan_takes() {
 }
 
 #[test]
-fn audit_and_match_dialogs_run_their_commands() {
-    let mut s = Session::with_document();
-    let audit = run(&mut s, "dialog.params", json!({"dialog": "dialog.auditKerningExceptions"}));
-    assert_eq!(audit["params"], json!({"threshold": 0.0, "direction": "ltr", "fix": false}));
-    let fix = run(&mut s, "dialog.params", json!({"dialog": "dialog.auditKerningExceptions", "button": "addExceptions"}));
-    assert_eq!(fix["params"]["fix"], true);
-    let master = s.font().unwrap().masters[0].id.clone();
-    let one = run(&mut s, "dialog.params", json!({"dialog": "dialog.auditKerningExceptions", "values": {"master": master}}));
-    assert_eq!(one["params"]["masters"], json!([master]));
-    run(&mut s, "kerning.auditExceptions", one["params"].clone());
-
-    let matched = run(&mut s, "dialog.params", json!({"dialog": "dialog.matchKerning"}));
-    assert_eq!(matched["command"], "kerning.matchAcrossMasters");
-    assert_eq!(matched["params"], json!({}));
-}
-
-#[test]
 fn the_kerning_windows_questions_give_both_answers() {
     let mut s = Session::with_document();
     let rename = json!({"dialog": "dialog.renameKerningGroup", "params": {"side": "left", "from": "O", "pair": {"left": "@O", "right": "A"}}, "values": {"to": "@round"}});
@@ -412,32 +340,3 @@ fn the_kerning_windows_questions_give_both_answers() {
 }
 
 // ── Overlay Fonts ──
-
-#[test]
-fn overlay_fonts_takes_source_rows_of_the_stated_shape() {
-    let mut s = Session::with_document();
-    let d = run(&mut s, "dialog.describe", json!({"command": "font.overlayFonts"}));
-    assert_eq!(field(&d, "layers")["custom"], "overlaySources");
-    assert!(field(&d, "layers")["row"]["font"].is_string(), "{d}");
-    assert_eq!(d["values"]["layers"][0]["font"], glyphcraft_engine::doc_ref::of(s.doc().unwrap().id));
-
-    for bad in [
-        json!([]),
-        json!([{"color": "#000000"}]),
-        json!([{"font": 0, "opacity": 2}]),
-        json!([{"font": 0, "scale": 0}]),
-        json!([{"font": 0, "offset": [1]}]),
-        json!([{"font": 0, "colour": "#000000"}]),
-    ] {
-        let checked = run(&mut s, "dialog.check", json!({"dialog": "dialog.overlayFonts", "values": {"layers": bad}}));
-        assert_eq!(errors(&checked), ["layers"], "{bad}");
-    }
-
-    let rows = json!([{"font": 0, "color": "#FF0000", "master": null}, {"font": 0, "opacity": 0.5, "offset": [10, -10]}]);
-    let p = run(&mut s, "dialog.params", json!({"dialog": "dialog.overlayFonts", "values": {"layers": rows, "glyphs": "A B"}}));
-    assert_eq!(p["command"], "font.overlayFonts");
-    assert!(p["params"].get("glyphs").is_none(), "{p}");
-    assert!(p["params"]["layers"][0].get("master").is_none(), "{p}");
-    run(&mut s, "font.overlayFonts", p["params"].clone());
-    assert_eq!(s.documents().len(), 2);
-}

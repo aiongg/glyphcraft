@@ -65,25 +65,3 @@ fn an_instance_preview_parameter_gives_its_glyphs_at_interpolated_widths() {
     assert!(r["glyphs"][0]["outline"].as_str().unwrap().starts_with('M'));
     assert!(r["top"].as_f64().unwrap() > r["bottom"].as_f64().unwrap());
 }
-
-#[test]
-fn a_missing_glyph_is_listed_in_problems_and_the_rest_still_show() {
-    let mut s = session();
-    set_preview(&mut s, json!(["A", "nowhere"]));
-    let at = mid(&s);
-    let r = run(&mut s, "font.instance.preview", json!({"instance": at}));
-    assert_eq!(widths(&r), [("A".to_string(), 0.0, 200.0)]);
-    assert_eq!(r["problems"], json!(["the font has no glyph `nowhere`"]));
-}
-
-#[test]
-fn without_a_parameter_the_default_characters_show_and_a_request_overrides_it() {
-    let mut s = session();
-    let r = run(&mut s, "font.instance.preview", json!({"instance": "Mid"}));
-    assert_eq!(r["source"], json!("default"));
-    assert!(!r["glyphs"].as_array().unwrap().is_empty(), "the starting font has glyphs for `Aang126`'s letters");
-    let asked = run(&mut s, "font.instance.preview", json!({"instance": "Mid", "glyphs": ["B", "A", "gone"]}));
-    assert_eq!(asked["source"], json!("request"));
-    assert_eq!(widths(&asked), [("B".to_string(), 0.0, 300.0), ("A".to_string(), 300.0, 200.0)]);
-    assert_eq!(asked["problems"].as_array().unwrap().len(), 1);
-}

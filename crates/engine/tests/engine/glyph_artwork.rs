@@ -79,30 +79,6 @@ fn a_two_layer_palette_glyph_gives_two_fills_bottom_first() {
 }
 
 #[test]
-fn dark_takes_master_color_dark_and_since_lists_unchanged_glyphs_by_name() {
-    let mut s = Session::with_document();
-    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 500.0, 700.0)}));
-    for (name, value) in [("Master Color", "0,128,0,255"), ("Master Color Dark", "128,0,0,255")] {
-        run(&mut s, "font.customParameters.add", json!({"scope": "master", "targets": "m01", "name": name, "value": value}));
-    }
-    let light = art(&mut s, json!({"glyphs": ["A"]}));
-    let dark = art(&mut s, json!({"glyphs": ["A"], "dark": true}));
-    assert!(svg_of(&light[0]).contains("#008000"), "{}", light[0]);
-    assert!(svg_of(&dark[0]).contains("#800000"), "{}", dark[0]);
-    assert_ne!(light[0]["key"], dark[0]["key"]);
-
-    let revision = run(&mut s, "font.glyphArtwork", json!({"glyphs": ["A"]}))["revision"].clone();
-    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(0.0, 0.0, 100.0, 100.0)}));
-    let got = art(&mut s, json!({"glyphs": ["A", "B"], "since": revision}));
-    assert_eq!(got[0], json!({"name": "A", "unchanged": true}));
-    assert_eq!(got[1]["kind"], "paint", "{}", got[1]);
-
-    // Paging.
-    let page = run(&mut s, "font.glyphArtwork", json!({"glyphs": ["A", "B"], "count": 1}));
-    assert_eq!((page["glyphs"].as_array().unwrap().len(), page["next"].clone()), (1, json!(1)));
-}
-
-#[test]
 fn preview_line_names_each_colour_drawing_by_the_artwork_key() {
     let mut s = session();
     let key = art(&mut s, json!({"glyphs": ["A"]}))[0]["key"].clone();

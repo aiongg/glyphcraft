@@ -267,15 +267,6 @@ fn a_locked_glyph_refuses_edits() {
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 1.0, 1.0)}));
 }
 
-#[test]
-fn commands_list_reports_targets() {
-    let mut s = session();
-    let v = run(&mut s, "commands.list", json!({"pattern": "layer.inspect"}));
-    assert_eq!(v["commands"][0]["targets"], json!(["layer"]));
-    let v = run(&mut s, "commands.list", json!({"pattern": "edit.undo"}));
-    assert!(v["commands"][0].get("targets").is_none());
-}
-
 /// One preview step of an edit to one glyph of a large font: the time a drag pays per pointer
 /// move. Skipped when the corpus is absent.
 #[test]

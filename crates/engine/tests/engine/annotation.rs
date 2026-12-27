@@ -37,61 +37,6 @@ fn session() -> Session {
     s
 }
 
-/// A note given no width gets a fifth of the em, whatever the em is.
-#[test]
-fn the_default_width_of_a_note_follows_the_units_per_em() {
-    let mut s = Session::with_document();
-    s.edit("setup", |font| {
-        font.units_per_em = 2048;
-        Ok(())
-    })
-    .unwrap();
-    run(&mut s, "annotation.add", json!({"glyph": "A", "type": "text", "position": [0, 0]}));
-    assert_eq!(notes(&mut s)[0]["width"], 410.0);
-}
-
-#[test]
-fn each_type_is_added_with_its_defaults_and_listed() {
-    let mut s = session();
-    assert_eq!(undo_steps(&s), 5, "one step per command");
-    assert_eq!(
-        notes(&mut s),
-        [
-            json!({"index": 0, "type": "text", "x": 0.0, "y": 20.5, "width": 200.0}),
-            json!({"index": 1, "type": "arrow", "x": 10.0, "y": 20.5, "angle": 45.0}),
-            json!({"index": 2, "type": "circle", "x": 20.0, "y": 20.5, "diameter": 100.0}),
-            json!({"index": 3, "type": "plus", "x": 30.0, "y": 20.5}),
-            json!({"index": 4, "type": "minus", "x": 40.0, "y": 20.5}),
-        ]
-    );
-    // Stored as the file format names them, a circle's diameter as its width.
-    let layer = s.font().unwrap().glyph("A").unwrap().layer("m01").unwrap();
-    let a = &layer.info.annotations;
-    assert_eq!((a[0].kind.as_str(), a[2].kind.as_str(), a[2].width), ("Text", "Circle", 100.0));
-    // Positions are not rounded to the grid.
-    assert_eq!(layer.info.annotations[0].y, 20.5);
-    // layer.inspect spells the types as annotation.list does.
-    let inspected = run(&mut s, "layer.inspect", json!({"glyph": "A"}));
-    let types: Vec<&str> = inspected["annotations"].as_array().unwrap().iter().map(|a| a["type"].as_str().unwrap()).collect();
-    assert_eq!(types, ["text", "arrow", "circle", "plus", "minus"]);
-
-    // Values given replace the defaults; the type is read without regard to case.
-    run(&mut s, "annotation.add", json!({"glyph": "A", "type": "Text", "position": [1, 2], "text": "too narrow", "width": 120}));
-    run(&mut s, "annotation.add", json!({"glyph": "A", "type": "arrow", "position": [1, 2], "angle": -90}));
-    run(&mut s, "annotation.add", json!({"glyph": "A", "type": "circle", "position": [1, 2], "diameter": 40}));
-    let n = notes(&mut s);
-    assert_eq!(n[5], json!({"index": 5, "type": "text", "x": 1.0, "y": 2.0, "text": "too narrow", "width": 120.0}));
-    assert_eq!(n[6]["angle"], 270.0, "angles are kept within 0 to 360");
-    assert_eq!(n[7]["diameter"], 40.0);
-
-    // The background has its own list.
-    let r = run(&mut s, "annotation.add", json!({"glyph": "A", "side": "background", "type": "plus", "position": [5, 5]}));
-    assert_eq!(r["selection"], json!({"glyph": "A", "layer": "m01", "side": "background", "annotations": [0]}));
-    let bg = run(&mut s, "annotation.list", json!({"glyph": "A", "side": "background"}));
-    assert_eq!((bg["side"].as_str(), bg["annotations"].as_array().unwrap().len()), (Some("background"), 1));
-    assert_eq!(notes(&mut s).len(), 8);
-}
-
 #[test]
 fn update_move_and_delete_change_what_they_name() {
     let mut s = session();

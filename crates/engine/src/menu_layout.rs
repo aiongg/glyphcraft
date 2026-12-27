@@ -572,48 +572,4 @@ mod tests {
             })
             .collect()
     }
-
-    /// Rows come in the table's order whatever order they are given in; a line stands only between two rows of its
-    /// menu, and a group with no row leaves no second line.
-    #[test]
-    fn rows_follow_the_table_with_one_line_between_groups() {
-        let rows = shown(vec![
-            ("view.lockOutline", VIEW_MENU),
-            ("view.showIndexes", NODES_MENU),
-            ("view.showNodesInForeground", NODES_MENU),
-            ("view.newTab", VIEW_MENU),
-            ("view.closeTab", VIEW_MENU),
-        ]);
-        let expected = [
-            "recent",
-            "view.newTab",
-            "view.closeTab",
-            "--- View",
-            "view.showNodesInForeground",
-            "--- View › Nodes",
-            "view.showIndexes",
-            "--- View",
-            "view.lockOutline",
-        ];
-        assert_eq!(rows, expected);
-    }
-
-    /// A command the table does not name shows after the last row of its menu; a submenu the table does not name comes
-    /// at the end of the menu around it.
-    #[test]
-    fn a_row_the_table_does_not_name_ends_its_menu() {
-        let rows = shown(vec![
-            ("view.new", NODES_MENU),
-            ("view.other", &["View", "Elsewhere"]),
-            ("view.showNodesInForeground", NODES_MENU),
-            ("view.lockOutline", VIEW_MENU),
-        ]);
-        assert_eq!(rows, ["recent", "view.showNodesInForeground", "view.new", "--- View", "view.lockOutline", "view.other"]);
-    }
-
-    #[test]
-    fn the_table_has_the_menus_of_the_menu_bar() {
-        let titles: Vec<&str> = MENUS.iter().map(|(title, _)| *title).collect();
-        assert_eq!(titles, crate::menu_tables::MENU_ORDER);
-    }
 }

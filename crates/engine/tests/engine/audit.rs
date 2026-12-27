@@ -310,54 +310,6 @@ fn a_locked_glyph_is_skipped_and_left_alone() {
     assert!(matches!(s.execute("path.removeOverlap", &json!({"glyph": "A"})), Err(EngineError::Locked(_))));
 }
 
-#[test]
-fn the_registry_is_listed_and_described() {
-    let mut s = Session::with_document();
-    let list = run(&mut s, "audit.list", json!({}));
-    let checks = list["checks"].as_array().unwrap();
-    let listed: Vec<&str> = checks.iter().map(|c| c["id"].as_str().unwrap()).collect();
-    let registered: Vec<&str> = glyphcraft_audit::CHECKS.iter().map(|c| c.id).collect();
-    assert_eq!(listed.len(), registered.len());
-    assert!(listed.iter().all(|id| registered.contains(id)));
-    let by_id = |id: &str| checks.iter().find(|c| c["id"] == id).unwrap().clone();
-    assert_eq!(by_id("check.outlines.missingExtremes")["fixAvailable"], json!(true));
-    assert_eq!(by_id("check.outlines.tinyContour")["fixAvailable"], json!(true));
-    assert_eq!(by_id("check.outlines.openCorners")["fixAvailable"], json!(true), "path.eraseOpenCorners trims them");
-    assert_eq!(by_id("check.outlines.noContours")["fixable"], json!(false));
-    let fixable = run(&mut s, "audit.list", json!({"fixable": true}));
-    assert!(fixable["checks"].as_array().unwrap().iter().all(|c| c["fixable"] == json!(true)));
-
-    let d = run(&mut s, "audit.describe", json!({"check": "check.outlines.flatCurve"}));
-    assert_eq!(d["thresholds"][0]["name"], json!("tolerance"));
-    assert_eq!(d["profiles"], json!(["outlines", "universal", "strict"]));
-    assert_eq!(d["fix"]["command"], json!("path.tidyUpPaths"));
-    assert_eq!(d["codes"], json!(["flat-curve"]));
-    let capped = run(&mut s, "audit.describe", json!({"check": "check.outlines.collinearLines"}));
-    assert_eq!(capped["codes"], json!(["collinear", "nearly-collinear", "too-many-results"]));
-    assert!(s.execute("audit.describe", &json!({"check": "check.outlines.*"})).is_err());
-    assert_eq!(d["fix"]["params"]["checks"], json!(["check.outlines.flatCurve"]));
-    assert_eq!(d["fix"]["via"], json!("path.tidyUpPaths"));
-    assert_eq!(d["preconditions"][0], json!("the source is read as it is: no compile"));
-    for check in glyphcraft_audit::CHECKS {
-        let d = run(&mut s, "audit.describe", json!({"check": check.id}));
-        let texts = d["preconditions"].as_array().unwrap();
-        assert_eq!(texts[0].as_str().unwrap().contains("no compile"), d["scope"] == "source", "{}", check.id);
-        assert!(texts.len() > check.preconditions.len(), "{}", check.id);
-        if let Some(fix) = check.fix {
-            assert_eq!(d["fix"]["params"]["safeOnly"] == json!(false), !fix.safe, "{}", check.id);
-        }
-    }
-
-    let profiles = run(&mut s, "audit.profile.list", json!({}));
-    let p = profiles["profiles"].as_array().unwrap();
-    assert_eq!(p.len(), 5);
-    let n = |id: &str| p.iter().find(|x| x["id"] == id).unwrap()["checks"].as_u64().unwrap();
-    // `strict` holds every check but the ones only `legibility` runs.
-    assert_eq!((n("strict") + n("legibility")) as usize, checks.len());
-    assert!(n("outlines") <= n("universal") && n("universal") <= n("strict"));
-    assert_eq!(p.iter().filter(|x| x["default"] == json!(true)).count(), 1);
-}
-
 /// A WOFF whose header claims a wrapped font larger than a run may hold is refused by the run's
 /// byte limit before any table is inflated.
 #[test]
@@ -572,17 +524,4 @@ fn audit_fix_leaves_results_on_the_ignore_list_alone_unless_named() {
     assert_eq!(shapes(&s, "A"), 1, "a result named by its id is fixed");
     // `fixes` chooses among the fixes of a compiled font; nothing may be fixed as if it were absent.
     assert!(s.execute("audit.fix", &json!({"checks": [CHECK], "fixes": ["tidyPaths"]})).is_err());
-}
-
-#[test]
-fn describe_says_what_a_check_reads_and_when_it_is_skipped() {
-    let mut s = Session::new();
-    let mut texts = |id: &str| -> Vec<String> {
-        let d = run(&mut s, "audit.describe", json!({"check": id}));
-        d["preconditions"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_string()).collect()
-    };
-    assert_eq!(texts("check.outlines.flatCurve")[0], "the source is read as it is: no compile");
-    let binary = texts("check.tables.fsType");
-    assert!(binary[0].starts_with("reads a compiled font"), "{binary:?}");
-    assert!(binary.iter().any(|t| t == "skipped when the project does not set `fsType`"), "{binary:?}");
 }

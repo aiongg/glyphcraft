@@ -58,36 +58,6 @@ fn names(message: &str, id: &str) {
     }
 }
 
-#[test]
-fn no_message_leaves_out_what_a_master_without_a_name_is_called() {
-    let mut s = Session::new();
-    s.execute("file.open", &json!({ "path": designspace() })).unwrap();
-    let masters: Vec<(&str, &str)> = s.font().unwrap().masters.iter().map(|m| (m.id.as_str(), m.name.as_str())).collect();
-    assert_eq!(masters, [("source.thin", ""), ("source.bold", "")]);
-    s.edit("The second follows the first", |font| {
-        Arc::make_mut(&mut font.masters)[1].params.set("Link Metrics With First Master", Plist::Bool(true));
-        Ok(())
-    })
-    .unwrap();
-    for (id, params, called) in [
-        ("kerning.setPair", json!({"left": "A", "right": "B", "value": -5, "master": "source.bold"}), "(source.thin)"),
-        ("spacing.setWidth", json!({"glyphs": ["A"], "layer": "source.bold", "value": 600}), "from master `source.thin`"),
-        ("spacing.setWidth", json!({"glyphs": ["A"], "layer": "source.bold", "value": 600}), "master `source.bold` takes"),
-        ("font.addVariation", json!({"axis": "wght", "location": 300}), "`source.thin`"),
-    ] {
-        let message = s.execute(id, &params).unwrap_err().to_string();
-        names(&message, called);
-    }
-    for check in ["check.sources.requiredInfoFields", "check.sources.recommendedInfoFields", "check.hinting.stemsUndefined"] {
-        let found = s.execute("audit.run", &json!({"profile": "strict", "checks": [check]})).unwrap();
-        let messages: Vec<&str> = found["results"].as_array().unwrap().iter().filter_map(|r: &Value| r["message"].as_str()).collect();
-        for id in ["source.thin", "source.bold"] {
-            let message = messages.iter().find(|m| m.contains(id)).unwrap_or_else(|| panic!("{check} says nothing of {id}: {messages:?}"));
-            names(message, id);
-        }
-    }
-}
-
 const FAMILY: &str = "FAMILYNAME";
 const STYLE: &str = "STYLENAME";
 

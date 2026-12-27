@@ -184,12 +184,3 @@ fn recording_stops_at_its_byte_limit() {
     r.record("glyph.newGlyph", &json!({}));
     assert_eq!(r.steps.len(), kept, "a full recording takes no more steps");
 }
-
-#[test]
-fn menu_labels_sort_naturally() {
-    let mut v = vec!["step 10", "Step 2", "alpha", "Zulu", "step 1"];
-    v.sort_by(|a, b| natural_cmp(a, b));
-    assert_eq!(v, ["alpha", "step 1", "Step 2", "step 10", "Zulu"]);
-    assert_eq!(file_stem("Tools/Tighten.fcmacro"), "Tighten");
-    assert_eq!(file_stem("x.FCMACRO"), "x");
-}

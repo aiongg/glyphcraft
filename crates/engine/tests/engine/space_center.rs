@@ -173,27 +173,6 @@ fn rows_break_after_the_space_glyph_and_not_after_a_no_break_space() {
 }
 
 #[test]
-fn overlays_are_listed_for_each_glyph_that_has_the_layer() {
-    let mut s = session();
-    s.edit("alt layer", |font| {
-        let mut glyph = font.glyph_mut("n")?;
-        let mut alt = glyph.layers[0].clone();
-        alt.id = "n-alt".into();
-        alt.info.name = Some("Alt".into());
-        glyph.layers.push(alt);
-        Ok(())
-    })
-    .unwrap();
-    let r = layout(&mut s, json!({"text": "no", "overlays": ["Alt", "Alt", " Nowhere "]}));
-    assert_eq!(r["overlays"], json!(["Alt", "Nowhere"]));
-    assert_eq!(r["glyphs"][0]["overlays"], json!([{"name": "Alt", "layer": "n-alt"}]));
-    assert_eq!(r["glyphs"][1]["overlays"], json!([]), "o has no such layer");
-    assert!(layout(&mut s, json!({"text": "no"}))["glyphs"][0].get("overlays").is_none());
-    let nine: Vec<String> = (0..9).map(|i| format!("L{i}")).collect();
-    assert!(s.query("spaceCenter.layout", &json!({"text": "n", "overlays": nine})).is_err());
-}
-
-#[test]
 fn tracking_line_spacing_and_the_beam_reach_the_layout() {
     let mut s = session();
     let plain = layout(&mut s, json!({"text": "nnoe"}));

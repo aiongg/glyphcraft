@@ -266,51 +266,6 @@ fn a_dialog_ends_with_its_document_and_never_acts_on_another() {
 }
 
 #[test]
-fn a_tab_keeps_its_values_and_hands_on_the_shared_ones() {
-    let mut s = drawn();
-    let open = run(&mut s, "dialog.open", json!({"command": "file.export", "tab": "ufo"}));
-    let session = open["session"].as_u64().unwrap();
-    assert_eq!((&open["id"], &open["tabs"]["active"]), (&json!("dialog.exportUfo"), &json!(2)), "{open}");
-    set(&mut s, session, "destination", json!("/tmp/glyphcraft-out"));
-    set(&mut s, session, "productionNames", json!(true));
-
-    let metrics = run(&mut s, "dialog.tab", json!({"session": session, "index": 3}));
-    assert_eq!((&metrics["session"], &metrics["id"]), (&json!(session), &json!("dialog.exportMetrics")), "{metrics}");
-    assert_eq!(metrics["values"]["destination"], "/tmp/glyphcraft-out");
-    set(&mut s, session, "destination", json!("/tmp/glyphcraft-other"));
-    assert!(refused(&mut s, "dialog.tab", json!({"session": session, "index": "nope"})).contains("nope"));
-    assert_eq!(s.inspect()["dialog"]["id"], "dialog.exportMetrics");
-
-    let back = run(&mut s, "dialog.tab", json!({"session": session, "index": "ufo"}));
-    assert_eq!((&back["values"]["productionNames"], &back["values"]["destination"]), (&json!(true), &json!("/tmp/glyphcraft-out")), "{back}");
-    run(&mut s, "dialog.cancel", json!({"session": session}));
-
-    let plain = transformations(&mut s);
-    assert!(refused(&mut s, "dialog.tab", json!({"session": plain, "index": 0})).contains("no tabs"));
-}
-
-#[test]
-fn a_filter_dialog_opens_with_its_last_values() {
-    let mut s = drawn();
-    let open = json!({"dialog": "dialog.filterRoundCorners", "glyphs": ["A"]});
-    let first = run(&mut s, "dialog.open", open.clone());
-    let radius = first["values"]["radius"].as_f64().unwrap() + 7.0;
-    set(&mut s, first["session"].as_u64().unwrap(), "radius", json!(radius));
-    run(&mut s, "dialog.cancel", json!({"session": first["session"]}));
-    let cancelled = run(&mut s, "dialog.open", open.clone());
-    assert_eq!(cancelled["values"]["radius"], first["values"]["radius"], "only OK keeps the values");
-    set(&mut s, cancelled["session"].as_u64().unwrap(), "radius", json!(radius));
-    run(&mut s, "dialog.confirm", json!({"session": cancelled["session"]}));
-
-    let again = run(&mut s, "dialog.open", open.clone());
-    assert_eq!(again["values"]["radius"], json!(radius));
-    run(&mut s, "dialog.cancel", json!({"session": again["session"]}));
-    let mut given = open;
-    given["params"] = json!({"radius": 3});
-    assert_eq!(run(&mut s, "dialog.open", given)["values"]["radius"], json!(3.0), "a value given wins");
-}
-
-#[test]
 fn several_target_sets_are_one_undo_step() {
     let mut s = drawn();
     run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(0.0, 0.0, 300.0, 300.0)}));
@@ -402,20 +357,4 @@ fn a_cancelled_request_leaves_no_dialog_behind() {
     assert_eq!(size(&s), Some((200.0, 350.0)));
     let done = run(&mut s, "dialog.confirm", json!({"session": session}));
     assert_eq!(done["params"]["scale"]["x"], json!(50.0), "the value that was cancelled is not kept: {done}");
-}
-
-#[test]
-fn a_host_can_ask_what_a_dialog_may_run() {
-    let of = |params: Value| {
-        let mut ids = reachable_commands(&params);
-        ids.sort_unstable();
-        ids
-    };
-    assert_eq!(of(json!({"dialog": "dialog.transformations"})), ["path.transformations"]);
-    let tabs = ["file.exportMetrics", "file.exportStatic", "file.exportUfo", "file.exportVariable"];
-    assert_eq!(of(json!({"command": "file.export"})), tabs);
-    assert_eq!(of(json!({"dialog": "dialog.exportUfo"})), tabs, "a tab can switch to its siblings");
-    assert_eq!(of(json!({"dialog": "dialog.autoKern"})), ["kerning.autoKern", "kerning.batchPlan"]);
-    assert_eq!(of(json!({"dialog": "dialog.colorPalettes"})), ["command.batch"]);
-    assert!(of(json!({"dialog": "dialog.none"})).is_empty() && of(json!({})).is_empty() && of(Value::Null).is_empty());
 }

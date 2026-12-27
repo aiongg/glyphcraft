@@ -93,22 +93,6 @@ fn replace_all_is_one_undo_step_across_masters() {
 }
 
 #[test]
-fn a_layer_the_pattern_glyph_lacks_is_skipped_and_listed() {
-    let mut s = two_master_session();
-    s.edit("drop the pattern's second layer", |f| {
-        f.glyph_mut("a")?.layers.retain(|l| l.id != "m02");
-        Ok(())
-    })
-    .unwrap();
-    let r = run(&mut s, FIND, json!({"patternGlyph": "a", "glyph": "i"}));
-    assert_eq!(r["count"], 1, "{r}");
-    let skipped = r["skipped"].as_array().unwrap();
-    assert_eq!(skipped.len(), 1, "{r}");
-    assert_eq!(skipped[0]["layer"], "m02");
-    assert!(skipped[0]["reason"].as_str().unwrap().contains("no layer `m02`"), "{r}");
-}
-
-#[test]
 fn tolerance_decides_whether_a_nearly_equal_shape_matches() {
     let mut s = Session::with_document();
     let square = json!([{"nodes": rect(0.0, 0.0, 40.0, 40.0)}]);

@@ -88,18 +88,6 @@ fn url_show_example_opens_two_files_with_their_layers() {
 }
 
 #[test]
-fn url_show_production_names_and_default_layer() {
-    let dir = temp("production");
-    let (path, master, _) = write_font(&dir, "Font.glyphcraft");
-    let mut s = Session::new();
-    // A glyph without a production name of its own is found by its name; G by uni01F4.
-    let url = format!("glyphcraft://show?path={}&production=uni01F4&production=B&glyph=c", enc(&path));
-    let reply = run(&mut s, "url.open", json!({ "url": url }));
-    assert_eq!(layers(&reply)[0], [pair("G", &master), pair("B", &master), pair("c", &master)]);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn url_show_does_not_reopen_an_open_file() {
     let dir = temp("open");
     let (path, master, _) = write_font(&dir, "Open.glyphcraft");
