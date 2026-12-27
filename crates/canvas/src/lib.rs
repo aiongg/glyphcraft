@@ -24,6 +24,7 @@ mod hand;
 mod input;
 mod letters;
 mod marks;
+mod measure;
 mod nodes;
 mod open;
 mod parts;
@@ -72,6 +73,8 @@ fn ticked(cx: &Cx<'_>, row: &str) -> RowState {
 struct Canvas {
     plan: plan::Kept,
     hand: hand::Held,
+    /// What the line of the Measure tool crosses.
+    measured: glyphcraft_widgets::Asked,
     /// Where the text cursor stood in the last frame, to follow it when it moves.
     caret: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Caret)>,
     /// The lines of the last frame.
@@ -87,6 +90,19 @@ pub(crate) struct Page<'a> {
     pub camera: glyphcraft_kit::state::Camera,
     pub room: Rect,
     pub look: Look,
+}
+
+/// Opens the dialog for the size of a shape after a click with Rectangle or Ellipse.
+fn size_of_shape(cx: &Cx<'_>, hand: &hand::Held) {
+    let Some(mut asked) = hand.borrow_mut().asks.take() else { return };
+    let command = match asked.get("command").and_then(|command| command.as_str()) {
+        Some("path.addEllipse") => "path.addEllipse",
+        Some("path.addRectangle") => "path.addRectangle",
+        _ => return,
+    };
+    let params = asked.get_mut("params").map(std::mem::take).unwrap_or_default();
+    cx.desk(move |_, stand| stand.shape = Some(glyphcraft_kit::state::NewShape { command, params }));
+    cx.open("23.1.3");
 }
 
 impl Part for Canvas {
@@ -115,12 +131,14 @@ impl Part for Canvas {
         letters::paint(&inner, &page, bare);
         if !bare {
             open::paint(&inner, &page, &self.hand.borrow());
+            measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);
         }
         if let Some(frame) = input::zoom_frame(ui, &page).filter(|_| response.dragged()) {
             inner.painter().rect(frame, 0.0, page.look.hold.gamma_multiply(0.08), egui::Stroke::new(1.0, page.look.hold), egui::StrokeKind::Middle);
         }
         if self.taken.replace(ui.ctx().cumulative_pass_nr()) != Some(ui.ctx().cumulative_pass_nr()) {
             input::take(&inner, &response, &page, &self.hand);
+            size_of_shape(cx, &self.hand);
         }
         foot::show(ui, Rect::from_min_max(foot.min, all.max), &page);
         let before = tab.camera;
