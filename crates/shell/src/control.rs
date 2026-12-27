@@ -14,6 +14,7 @@
 //! | `app.mac-menus` | the menu bar a Mac would show, as text |
 //! | `app.menu-rows` | every row of the menu bar: `none` when nobody has built it, `gray` with its reason, or `on` |
 //! | `app.drawing` | the open letter: width, nodes, components, anchors, guides and what is selected, for scripts that try the tools |
+//! | `app.fault {part, how?}` | makes a part fail on purpose: when it is shown, or as `how` says (`nested`, `locked`, `title`, `press`, `closed`); `step` is the next step, `app` the window itself |
 //! | `app.times` | how long each part of the window took since the last call: `[name, times it ran, ms by the clock, ms the thread computed]`, each as `[middle run, only 5 % longer, longest]` |
 //! | `app.state` | the tab, the tool, what is open and what the app says |
 
@@ -154,16 +155,17 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
         "app.close" => app.close_part(part()?.id),
         "app.row" => {
             let row = text("row")?;
-            app.act(|app| app.run_row(row));
+            app.act(row, |app| app.run_row(row));
         }
         "app.run" => {
             let empty = json!({});
             let given = params.get("params").unwrap_or(&empty);
             let command = text("command")?;
             let mut done = Ok(Value::Null);
-            app.act(|app| done = app.execute(command, given));
+            app.act(command, |app| done = app.execute(command, given));
             return done;
         }
+        "app.fault" => app.try_fault(text("part")?, text("how").unwrap_or("show"))?,
         "app.front" => {
             let id = params.get("window").and_then(Value::as_u64).ok_or("`window` is missing")?;
             if !app.turn_to(id) {
