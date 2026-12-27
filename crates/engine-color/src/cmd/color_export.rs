@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Color Export",
         [],
         None,
-        "{instance?: index | name (a static instance; `#n` for an unnamed one), master?: id (an export of that master), cbdt?: bool (default false; the export option that also writes CBDT and CBLC)} which color tables an export writes, without exporting. Without `instance` or `master`, every static instance that exports, or the first master of a font without static instances → {exports: [{instance: name | null, master: id | null, tables: [tag], switches: {colorLayersToSvg, colorLayersToColr, colorPaletteForCpal, colorPaletteForSvg, exportColrTable, exportSbixTable, exportSvgTable, sbixToSvg: ppem | null, cbdt}, cpal: {palettes, colors, version: 0 | 1, types: [palette type bits: 1 light, 2 dark], labels: [palette name | null], colorLabels: count of named colors} | null, colr: {version: 0 | 1, glyphs: [{glyph, layers: [layer id]}]} | null, sbix: {strikes: [{ppem, glyphs: [name]}]} | null, cbdt: {strikes: [{ppem, glyphs: [name]}]} | null, svg: {documents: [{glyph, source: 'paint' | 'svgLayer' | 'bitmap', layer?, path?, ppem?}]} | null, problems: [{kind: 'warning' | 'refusal', glyph: name | null, message}], refused: bool, withoutColor: which common apps show letters of the font without their color, one sentence | null}]}",
+        "{instance?: index | name (a static instance; `#n` for an unnamed one), master?: id (an export of that master), cbdt?: bool (default false; the export option that also writes CBDT and CBLC), svgSize?: bool (default false: with it each export also has svgBytes, by how much Color Layers to SVG makes its font file larger before WOFF compression, which takes as long as an export; null where the font can't be made)} which color tables an export writes, without exporting. Without `instance` or `master`, every static instance that exports, or the first master of a font without static instances → {exports: [{instance: name | null, master: id | null, tables: [tag], switches: {colorLayersToSvg, colorLayersToColr, colorPaletteForCpal, colorPaletteForSvg, exportColrTable, exportSbixTable, exportSvgTable, sbixToSvg: ppem | null, cbdt}, cpal: {palettes, colors, version: 0 | 1, types: [palette type bits: 1 light, 2 dark], labels: [palette name | null], colorLabels: count of named colors} | null, colr: {version: 0 | 1, glyphs: [{glyph, layers: [layer id]}]} | null, sbix: {strikes: [{ppem, glyphs: [name]}]} | null, cbdt: {strikes: [{ppem, glyphs: [name]}]} | null, svg: {documents: [{glyph, source: 'paint' | 'svgLayer' | 'bitmap', layer?, path?, ppem?}]} | null, problems: [{kind: 'warning' | 'refusal', glyph: name | null, message}], refused: bool, withoutColor: which common apps show letters of the font without their color, one sentence | null}]}",
         has_doc,
         describe
     )]
@@ -45,10 +45,39 @@ fn instance_label(i: usize, name: &str) -> String {
 fn describe(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("color.describeExport", v)?;
     let cbdt = p.bool_or("cbdt", false)?;
+    let size = p.bool_or("svgSize", false)?;
+    let options = glyphcraft_compile::Options {
+        glyph_data: glyphcraft_compile::DataRef(Some(s.glyph_data()?)),
+        assets: glyphcraft_compile::AssetsRef(Some(s.assets())),
+        skip_features: true,
+        ..Default::default()
+    };
     let font = s.font()?;
     let jobs = jobs(&p, font)?;
-    let exports: Vec<Value> = jobs.iter().map(|job| report(font, job, cbdt)).collect();
+    let with_svg = size.then(|| {
+        let mut font = font.clone();
+        font.masters.iter_mut().for_each(|m| _ = m.params.remove(export::COLOR_LAYERS_TO_SVG));
+        font.instances.iter_mut().for_each(|i| _ = i.params.remove(export::COLOR_LAYERS_TO_SVG));
+        font.params.set(export::COLOR_LAYERS_TO_SVG, glyphcraft_model::plist::Value::Bool(true));
+        font
+    });
+    let mut exports = Vec::with_capacity(jobs.len());
+    for job in &jobs {
+        crate::work::check()?;
+        let mut told = report(font, job, cbdt);
+        if let (Some(font), Some(told)) = (&with_svg, told.as_object_mut()) {
+            told.insert("svgBytes".into(), json!(svg_bytes(font, job, &options)));
+        }
+        exports.push(told);
+    }
     Ok(json!({ "exports": exports }))
+}
+
+/// The bytes of the SVG table in a font made for `job`.
+fn svg_bytes(font: &Font, job: &Job, options: &glyphcraft_compile::Options) -> Option<usize> {
+    let made = glyphcraft_compile::compile(font, &job.target, glyphcraft_compile::Flavour::TrueType, options).ok()?;
+    let sfnt = glyphcraft_tables::read(&made.bytes, 0).ok()?;
+    Some(sfnt.get(glyphcraft_tables::Tag::new(b"SVG ")).map_or(0, <[u8]>::len))
 }
 
 /// The exports `p` names; with neither `instance` nor `master`, the ones a plain export writes.
