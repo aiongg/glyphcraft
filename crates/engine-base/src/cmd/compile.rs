@@ -428,6 +428,8 @@ pub struct Report {
     pub feature_code: Option<String>,
     /// How many files [`check`] found the build would write.
     pub planned: usize,
+    /// The names of those files, for [`same_file_name`].
+    pub names: std::collections::HashSet<String>,
 }
 
 impl Report {
@@ -690,7 +692,6 @@ pub fn build_with(
     rewrite: Option<Rewrite<'_>>,
     mut found: Option<&mut super::export_check::Problems>,
 ) -> Result<()> {
-    let mut named = std::collections::HashSet::new();
     let path = source.path;
     font.check()?;
     let linked = crate::export_steps::linked(font, path, &data, &mut report.warnings)?;
@@ -762,7 +763,7 @@ pub fn build_with(
         }
         if let Some(found) = found.as_deref_mut() {
             let files = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| (f, c)));
-            report.warnings.extend(files.filter_map(|(f, c)| same_file_name(&mut named, names(f, c))));
+            report.warnings.extend(files.filter_map(|(f, c)| same_file_name(&mut report.names, names(f, c))));
             let mut written = flavours.len();
             for &flavour in &flavours {
                 work::check()?;
