@@ -128,6 +128,18 @@ impl Font {
                 words(ui, place, "No rounding", Look::of(ui).quiet);
             }
         });
+        row(ui, "Arrow Key Steps", |ui| {
+            let (held, wide) = if cfg!(target_os = "macos") { (["⇧", "⌘"], size::ICON) } else { (["Shift", "Ctrl"], 32.0) };
+            let keys = [("keyboardIncrementShift", 10.0), ("keyboardIncrementCmd", 100.0)];
+            for (held, (key, usual)) in held.into_iter().zip(keys) {
+                let (place, _) = ui.allocate_exact_size(vec2(wide, size::CONTROL), Sense::hover());
+                words(ui, place, held, Look::of(ui).quiet);
+                let step = settings.and_then(|all| all.get(key)).and_then(Value::as_f64);
+                if let Some(step) = Num::new(&format!("Arrow key step with {held}"), step.unwrap_or(usual)).enabled(step.is_some()).show(ui, 60.0) {
+                    hand.run(cx, "font.settings.set", json!({key: step}));
+                }
+            }
+        });
         for name in Row::all(answer, "general").into_iter().filter(|row| is_rare(row.key())) {
             self.sheet.field(ui, cx, hand, answer, name.label(), name, None);
         }
