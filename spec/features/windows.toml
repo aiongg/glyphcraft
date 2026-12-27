@@ -428,3 +428,53 @@ rows = [
   { label = "Instances and settings", serves = ["14.2.9"], when = "later" },
   { label = "Export", serves = ["14.2.9"], when = "later" },
 ]
+
+[[group.f]]
+id = "22.2.14"
+name = "Kerning Groups"
+what = "The groups with their glyphs at the left, all glyphs of the font at the right."
+how = "*Edit › Kerning Groups…*, the panel Kerning, or the button in the group fields of the control bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["6.2.2", "6.2.3"]
+details = [
+  "Every step counts at once, in all masters, and is one step of Undo.",
+  "From the control bar it opens on that side, with that group in view.",
+]
+rows = [
+  { label = "Left and Right", serves = ["6.2.2"], note = "the groups of one side" },
+  { label = "Search", serves = ["6.2.2"], note = "groups and glyphs" },
+  { label = "Groups", serves = ["6.2.2"], note = "a heading each, its glyphs below; double-click the name to rename" },
+  { label = "New group", level = 1, serves = ["6.2.2"], note = "a dotted area at the foot while you drag: drop glyphs there" },
+  { label = "All or Unassigned", serves = ["6.2.2"], note = "every glyph, or only those without a group on this side" },
+  { label = "Glyphs", serves = ["6.2.2"], note = "a grid; drag one or several onto a group" },
+  { label = "Size slider", serves = ["6.2.2"], note = "for the grid" },
+  { label = "Out of a group", key = "⌫", serves = ["6.2.2"], note = "or drag the glyph away from it" },
+  { label = "Suggest Groups…", serves = ["6.2.3"] },
+]
+
+[[group.f]]
+id = "22.2.15"
+name = "Info for Selection"
+what = "What the font knows about a glyph, and your own values."
+how = "⌥⌘I, or *Edit › Info for Selection…*"
+key = "⌥⌘I"
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.12", "10.1.6", "10.1.9"]
+buttons = "*Previous*, *Next*, *Cancel*, **OK**; *Previous* and *Next* only for one glyph"
+details = [
+  "Values of the app are pale. Tick the box beside a field to set your own.",
+  "Several glyphs: *Script*, *Category*, *Subcategory*, *Case* and *Direction*; *Multiple Values* where they differ.",
+]
+rows = [
+  { label = "Name", serves = ["10.1.6"], note = "one glyph only" },
+  { label = "Unicode", serves = ["10.1.9"], note = "one glyph only" },
+  { label = "Export Name", serves = ["10.1.12", "14.2.1"], note = "one glyph only; the name in the exported font" },
+  { label = "Script", serves = ["10.1.12"] },
+  { label = "Category", serves = ["10.1.12"] },
+  { label = "Subcategory", serves = ["10.1.12"] },
+  { label = "Case", serves = ["10.1.12"], note = "*None*, *Upper*, *Lower*, *Small Capital* or *Minor*" },
+  { label = "Direction", serves = ["10.1.12"], note = "*Left to Right*, *Right to Left* or *Both*" },
+  { label = "Sort Name", serves = ["10.1.12", "10.2.5"], note = "one glyph only" },
+]
