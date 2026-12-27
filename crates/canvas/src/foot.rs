@@ -20,6 +20,7 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shap
     if let Some(doc) = cx.doc().filter(|_| cx.is_on(PREVIEW)) {
         strip.choose(&mut row, doc, true, 160.0);
         strip.looks(&mut row);
+        strip.choose_palette(&mut row, cx, 110.0);
     }
     features.show(&mut row, cx);
     let ways = [Direction::Automatic, Direction::LeftToRight, Direction::RightToLeft];
