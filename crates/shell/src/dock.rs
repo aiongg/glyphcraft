@@ -9,6 +9,7 @@ use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::measure;
 use egui::{Rect, Ui, pos2, vec2};
+use glyphcraft_kit::look::on_page;
 use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size, theme};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use crate::apart::{self, Clips};
 use crate::app::{App, Lit};
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
-use crate::{path, surfaces, tabs};
+use crate::{bar, path, surfaces, tabs};
 
 /// A panel by its number in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, PlainData)]
@@ -164,6 +165,8 @@ struct Panels<'a, 'b> {
     registry: &'a Registry,
     cx: &'a Cx<'b>,
     lit: Lit,
+    /// The control bar stands under the large letter.
+    bar_at_letter: bool,
 }
 
 impl DockPanels<PanelId> for Panels<'_, '_> {
@@ -240,10 +243,17 @@ impl Panels<'_, '_> {
             ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rest).id_salt(if lines { "canvas" } else { "glyphs" }));
             match part {
+                Some(part) if lines => on_page(&mut ui, self.lit.page, |ui| {
+                    ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
+                    part.show(ui, self.cx);
+                }),
                 Some(part) => part.show(&mut ui, self.cx),
                 None => surfaces::skeleton(&mut ui, if lines { "18.2" } else { "18.1" }),
             }
         });
+        if lines && self.bar_at_letter {
+            bar::at_letter(ui, rest, self.parts, self.registry, self.cx);
+        }
         self.helped |= said(ui, rest, self.say, self.help);
     }
 }
@@ -295,11 +305,24 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     app.window.fit(ui.available_width());
     let mut helped = false;
     app.draw(|part| {
+        let bar_at_letter = !part.window.bare && bar::is_at_letter(&part.window.workspace_id, &part.cx);
         let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, clips, viewport, .. } = part.window;
         let help = help.as_ref().filter(|help| help.words == *say).map(|help| help.label.as_str());
         places.clear();
-        let mut panels =
-            Panels { parts, places, clips, home: *viewport, tabs, say, help, helped: false, registry: part.registry, cx: &part.cx, lit: part.lit };
+        let mut panels = Panels {
+            parts,
+            places,
+            clips,
+            home: *viewport,
+            tabs,
+            say,
+            help,
+            helped: false,
+            registry: part.registry,
+            cx: &part.cx,
+            lit: part.lit,
+            bar_at_letter,
+        };
         let config = DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32")));
         let hide = if *bare { HidePanels::All } else { HidePanels::None };
         let out = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide).show(ui);

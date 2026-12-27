@@ -14,7 +14,7 @@ use craft::ui::text::NumberLook;
 
 use egui::{Id, Rect, Ui, UiBuilder};
 
-use crate::look::{DARK, LIGHT, Look, size};
+use crate::look::{DARK, DARK_HIGH, LIGHT, LIGHT_HIGH, Look, size};
 
 /// The id of the theme.
 pub const ID: &str = "glyphcraft.theme";
@@ -70,7 +70,7 @@ fn own() -> Option<Arc<ThemeDef>> {
     theme.mode_seeds =
         ModeSeeds { light: SeedOverrides::default(), dark: SeedOverrides { neutral: Some(dark.neutral), accent: Some(dark.accent), status } };
     theme.pins = ModePins { light: pins(&LIGHT), dark: pins(&DARK) };
-    theme.high_contrast = ModePins::default();
+    theme.high_contrast = ModePins { light: pins(&LIGHT_HIGH), dark: pins(&DARK_HIGH) };
     let radius = RadiusSeed { control: Some(size::RADIUS), button: Some(size::RADIUS), surface: Some(size::RADIUS_MENU), ..RadiusSeed::default() };
     theme.shape = Some(ShapeSeed { radius: Some(radius), radius_offset: None, edge: None, knob: None, wells: None });
     theme.apps.clear();

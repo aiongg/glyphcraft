@@ -33,6 +33,9 @@ const MASTERS: std::ops::RangeInclusive<usize> = 1..=9;
 #[derive(Default)]
 pub struct Own(Option<Value>);
 
+/// The second key of Hide Panels, for keyboards that have no key for the backslash, and what it is called in Settings.
+const HIDE_TOO: (&str, &str) = ("Cmd+.", "window.hide-panels.second");
+
 /// The key a row has at the start, as text: `Cmd+Shift+Z`.
 fn at_start(row: &MenuRow) -> Option<String> {
     let own = OFF_MAC.iter().find(|(id, _)| *id == row.id && !cfg!(target_os = "macos"));
@@ -55,6 +58,11 @@ pub fn input() -> CommandInput {
     for (id, row) in list::rows().iter().filter(|(id, _)| **id != rows::SELECT_ALL) {
         let mut def = CommandDef::new(CommandRef::new(*id), row.label, Scope::app());
         if let Some(binding) = Some(row).filter(|row| is_command(row)).and_then(|row| at_start(row)).and_then(binding) {
+            def = def.with_default(binding);
+        }
+        if *id == rows::HIDE_PANELS
+            && let Some(binding) = binding(HIDE_TOO.0.to_owned())
+        {
             def = def.with_default(binding);
         }
         if rows::anywhere(id) {
@@ -138,6 +146,7 @@ pub fn all() -> Vec<WindowCommand> {
         let shortcut = menus::chord(key).map(|chord| chord.portable());
         WindowCommand { id, label: label.to_owned(), section: section.to_owned(), menu: false, shortcut, fixed: true, when }
     };
+    all.push(fixed(HIDE_TOO.1.to_owned(), "Hide Panels", "Window", "⌘.", None));
     all.extend(MASTERS.map(|at| fixed(format!("{}{at}", rows::MASTER), &format!("Master {at}"), "Control Bar", &format!("⌘{at}"), None)));
     for tool in tools::Tools::new().listed() {
         if let Some(key) = tool.key {

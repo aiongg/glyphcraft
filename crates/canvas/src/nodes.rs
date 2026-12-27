@@ -38,7 +38,7 @@ pub(crate) fn shapes(
     clip: Rect,
 ) -> Vec<Shape> {
     let grown = ((em - GROW.0) / (GROW.1 - GROW.0)).clamp(0.0, 1.0) as f32;
-    let marks = Marks { look, half: NODE.0 + (NODE.1 - NODE.0) * grown, dots: small && em < DOTS };
+    let marks = Marks { look, half: (NODE.0 + (NODE.1 - NODE.0) * grown) * look.drawn.nodes, dots: small && em < DOTS };
     let hidden = if small { hidden_handles(layer, selection) } else { BTreeSet::new() };
     let (mut lines, mut handles, mut nodes, mut chosen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let clip = clip.expand(16.0);
@@ -113,7 +113,8 @@ impl Marks<'_> {
 
     /// A corner is a square, a smooth node a circle, a super-smooth one a star; the start of a path points where it goes.
     fn node(&self, at: Pos2, smooth: bool, star: bool, begins: Option<Vec2>, full: bool) -> Shape {
-        let (inside, edge) = self.colours(self.look.hold, full);
+        let own = if smooth { self.look.drawn.smooth } else { self.look.drawn.corner };
+        let (inside, edge) = self.colours(own, full);
         let half = self.half(full);
         match begins {
             _ if star => star_at(at, half, inside, edge),

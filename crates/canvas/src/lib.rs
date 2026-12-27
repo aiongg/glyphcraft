@@ -325,6 +325,9 @@ impl Part for Canvas {
         glyphcraft_kit::theme::as_window(ui, foot, |ui| {
             foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features, &mut self.strip.styled)
         });
+        if let Some((row, letter)) = tab.open_place().filter(|_| tab.view() == View::Letter).and_then(|place| plan.letter(place)) {
+            glyphcraft_kit::cx::set_letter_foot(ui, page.screen(letter.x + letter.advance / 2.0, row.bottom));
+        }
         let before = tab.camera;
         if before != Some(camera) {
             // What a click did to the camera in this frame counts more.

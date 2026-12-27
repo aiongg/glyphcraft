@@ -170,7 +170,9 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
         }
         "app.answer" => {
             let saves = params.get("save").and_then(Value::as_bool).unwrap_or(false);
-            app.files.answer(text("path")?.into(), saves)?;
+            let several = params.get("paths").and_then(Value::as_array);
+            let several = several.map(|paths| paths.iter().filter_map(Value::as_str).map(Into::into).collect());
+            app.files.answer(several.map_or_else(|| text("path").map(|path| vec![path.into()]), Ok)?, saves)?;
         }
         "app.mac-menus" => return Ok(json!(crate::native::as_text(app, &app.ctx))),
         "app.menu-rows" => return Ok(json!(crate::menus::as_list(app))),
