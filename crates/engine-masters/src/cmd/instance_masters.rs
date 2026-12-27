@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Generate Instances",
             ["File"],
             None,
-            "{instances?: [id|name|index], open?: bool = true, destination?: folder} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name, but refused when that would replace a file an open document was opened from or the active one reads (a designspace's UFOs). Images keep naming the same files; a UFO holds a copy of its glyphs' image files. Every instance is interpolated before anything is opened or written. At most 256 instances per run. Without `instances`, an instance beyond the masters is left out, with a warning, while the font's Ignore out of bounds instances parameter is on → {documents: [{instance, title?, index?, path?, warnings}], warnings}",
+            "{instances?: [id|name|index], open?: bool = true, destination?: folder, emptyMismatched?: bool = false} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name, but refused when that would replace a file an open document was opened from or the active one reads (a designspace's UFOs). Images keep naming the same files; a UFO holds a copy of its glyphs' image files. Every instance is interpolated before anything is opened or written. A glyph whose layers don't match between the masters refuses the run; with emptyMismatched it has no shapes in the new documents but a red color label and a line in its note, and `empty` names it. At most 256 instances per run. Without `instances`, an instance beyond the masters is left out, with a warning, while the font's Ignore out of bounds instances parameter is on → {documents: [{instance, title?, index?, path?, warnings, empty?: [name]}], warnings}",
             has_doc,
             generate_instances
         )
@@ -750,6 +750,8 @@ fn file_stem(font: &Font, style: &str, taken: &mut HashSet<String>) -> String {
 fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.generateInstances", v)?;
     let open = p.bool_or("open", true)?;
+    let gaps = p.bool_or("emptyMismatched", false)?;
+    let mut empty: Vec<Vec<String>> = Vec::new();
     let destination = p.opt_str("destination")?.map(std::path::PathBuf::from);
     if !open && destination.is_none() {
         return Err(p.bad("with `open: false`, give a `destination` folder: otherwise nothing is made"));
@@ -790,11 +792,14 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     let mut made: Vec<(String, Font, Vec<String>)> = Vec::with_capacity(indices.len());
     for &i in &indices {
         let name = font.instances.get(i).map(|inst| target::instance_name(inst).to_string()).unwrap_or_default();
-        let (f, notes) = generated_font(&p, &font, i, true).map_err(|e| match e {
+        let one =
+            if gaps { generated_font_with_gaps(&p, &font, i) } else { generated_font(&p, &font, i, true).map(|(f, notes)| (f, notes, Vec::new())) };
+        let (f, notes, without) = one.map_err(|e| match e {
             EngineError::BadParams { message, .. } => p.bad(format!("instance `{name}`: {message}")),
             other => other,
         })?;
         made.push((name, f, notes));
+        empty.push(without);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -830,8 +835,11 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     }
 
     let mut documents = Vec::with_capacity(made.len());
-    for ((name, f, notes), path) in made.into_iter().zip(paths) {
+    for (((name, f, notes), path), empty) in made.into_iter().zip(paths).zip(empty) {
         let mut entry = json!({"instance": name, "warnings": notes});
+        if let Some(o) = entry.as_object_mut().filter(|_| !empty.is_empty()) {
+            o.insert("empty".into(), json!(empty));
+        }
         if let (Some(path), Some(o)) = (&path, entry.as_object_mut()) {
             o.insert("path".into(), json!(path.to_string_lossy()));
         }
