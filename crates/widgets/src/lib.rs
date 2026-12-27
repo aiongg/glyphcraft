@@ -13,6 +13,7 @@
 //! | [`choose`] | a menu of choices with pictures or a key, some of them gray |
 //! | [`color_rows`] | the rows of the menu Color Label |
 //! | [`composite`] | building letters of their parts |
+//! | [`language_list`] | languages and character sets to tick, with a search |
 //! | [`nine`] | the nine points of a box |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
@@ -33,6 +34,7 @@ pub mod form;
 pub mod glyph_cell;
 pub mod grip;
 pub mod keyed;
+pub mod language_list;
 pub mod nine;
 pub mod side_list;
 
