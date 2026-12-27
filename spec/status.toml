@@ -29,9 +29,9 @@
 
 
 "1.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: ⌥, ⌘ and Space while dragging not tried" }
-"1.1.2" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: ⇧ and ⌥ while dragging not tried" }
+"1.1.2" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Larger: the key ⇧F also switches the full screen of the framework, which wins" }
 "1.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Curve fitting is only in the Pencil tool, no command. Window: a line drawn; closing and going on from an end not tried" }
-"1.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: opening at a node, going on from an end and joining two paths work; joining the two ends of an opened path not tried" }
+"1.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A drawing app can't read what you copy" }
 "1.1.6" = { engine = "n/a", window = "partial", old_window = "mostly", missing = "Window: letters nobody drew yet are pale, not tried; no picture or notes" }
 "1.1.7" = { engine = "complete", window = "none", old_window = "complete" }
@@ -40,7 +40,7 @@
 "1.2.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Only between two curves; refused where a curve runs into a straight stem" }
 "1.2.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: a node taken out with Alt and with Shift works; adding one in all masters not tried" }
 "1.2.4" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: ⌥⇧ click and TrueType curves not tried" }
-"1.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Handles only change length, never angle" }
+"1.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Unequal handles show one averaged number" }
 "1.2.7" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: ⌥ for all masters and the message about other masters not tried" }
 "1.2.8" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Outlines made of straight pieces stay unchanged; no corner angle setting. Window: works for several letters in all masters; no corner angle" }
@@ -49,8 +49,8 @@
 "1.2.12" = { engine = "complete", window = "none", old_window = "complete" }
 "1.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: a click, a double click, a drag, the frame and ⌘A work; Lasso and ⇧ not tried" }
 "1.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with Space held not tried" }
-"1.3.3" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not tried" }
-"1.3.4" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not tried" }
+"1.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: snaps to nodes and lets go with ⌃; components and the background not tried" }
+"1.3.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: two nodes align; ⌥ for all masters not tried" }
 "1.3.5" = { engine = "complete", window = "mostly", old_window = "partial" }
 "1.3.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't work for backgrounds" }
 "1.3.7" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: in the right-click menu, not tried" }
@@ -69,7 +69,7 @@
 "2.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No message when the knife crosses a component. Window: a cut through a ring works; the other cuts not tried" }
 "2.1.5" = { engine = "complete", window = "partial", old_window = "complete", missing = "Window: the row and the arrowheads are built, not tried" }
 "2.1.6" = { engine = "complete", window = "none", old_window = "complete" }
-"2.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: the box around the selection is drawn; scaling by it works and so do Rotate and Scale; turning by the box not tried" }
+"2.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: the box scales and turns, Rotate and Scale work; several letters and all masters not tried" }
 "2.2.2" = { engine = "complete", window = "partial", old_window = "complete" }
 "2.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first. Window: tried on one letter; Take Stems from the Drawing works" }
 "2.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Waits for the engine: the way that keeps the sidebearings, and a letter with too thin a part stays as it was and is named" }
@@ -216,8 +216,8 @@
 "10.3.1" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Waits for the engine: Keep Existing. Window: Paste Special works in one font, into another font not tried. No Keep Existing" }
 "10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
-"11.1" = { engine = "n/a", window = "mostly", old_window = "mostly", missing = "Larger: what is typed, cut and pasted in a line has no Undo" }
-"11.2" = { engine = "n/a", window = "partial", old_window = "mostly", missing = "Window: no Home and End" }
+"11.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
+"11.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "11.3" = { engine = "n/a", window = "none", old_window = "mostly" }
 "11.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "11.5" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: tried with one placeholder; /Placeholder in a list of texts not built" }
@@ -348,7 +348,7 @@
 "21.2.5" = { window = "mostly", missing = "Rename and the accents of an anchor not tried" }
 "21.2.6" = { window = "mostly", missing = "Link Nodes comes later; Guide Scope from this menu not tried" }
 "21.2.7" = { window = "mostly", missing = "Only Make Ghost Hint and Delete tried" }
-"21.2.8" = { window = "mostly", missing = "No Cut, Copy and Trace" }
+"21.2.8" = { window = "mostly", missing = "Waits for the engine: a picture can not be cut or copied" }
 "21.2.9" = { window = "mostly", missing = "No Cut and Copy: the clipboard holds no notes" }
 "21.2.10" = { window = "mostly", missing = "Color Label and Paste not tried" }
 "21.2.11" = { window = "mostly", missing = "No For a Language" }
