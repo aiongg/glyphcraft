@@ -1,4 +1,6 @@
 //! Saving on a thread of its own while the font is being changed.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::save_beside::SaveRun;
