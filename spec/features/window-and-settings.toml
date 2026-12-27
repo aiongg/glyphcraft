@@ -34,8 +34,8 @@ when = "v1"
 ref = "DesignCraft"
 details = [
   "Three come with the app: *Essentials*, *Spacing and Kerning* (kerning list open) and *Numbers at Letter*.",
-  "*Numbers at Letter* puts the whole control bar under the open letter. When you see all lines, it stands in its row above the tabs.",
-  "That row stays, empty, while a letter is large, so the tabs don’t move.",
+  "*Numbers at Letter* puts the whole control bar under the open letter. While the letter is too small for it, the bar stands in its row above the tabs.",
+  "That row stays, empty, while the bar is at the letter, so the tabs don’t move.",
   "Kept: which panels are open, their places and sizes, and the control bar at top or bottom.",
   "*Window › Control Bar*: above the tabs, or below the page.",
   "A workspace remembers what you move. *Reset* brings back its saved arrangement.",
@@ -58,7 +58,7 @@ details = [
   "Tab isn’t used for this: it goes to the next node, as in Glyphs.",
 ]
 open = [
-  ["Do the tools and the control bar go too?", "yes, only the tabs, the path and your text stay."],
+  ["Do the tools and the control bar go too?", "yes, only the tabs and the canvas stay."],
 ]
 
 [[group.f]]
@@ -83,18 +83,18 @@ open = [
 [[group.f]]
 id = "12.1.5"
 name = "Zoom"
-what = "To a letter, a line or all lines."
-how = "⌘+, ⌘−, pinch; or click a word in the path"
+what = "Closer or further away, to a letter or to all lines."
+how = "⌘+, ⌘−, pinch; or double-click a letter"
 when = "v1"
 ref = "Glyphs"
 details = [
   "⌘+ and ⌘− in steps; pinch, or ⌥ with the scroll wheel.",
-  "⌘0: the letter fills the window. ⇧⌘0: the selection. ⌥⌘0: actual size.",
+  "⌘0, or a double click on it: the letter fills the window. ⇧⌘0: the selection. ⌥⌘0: actual size.",
+  "*View › Zoom to All Lines*: every line of the tab.",
+  "All lines are always there, at every zoom.",
   "Zoom tool Z: click to go in, ⌥-click to go out, or drag a frame.",
-  "In the path, *All Lines* shows every line of the tab, a line’s name that line as large as fits, the letter’s name the letter large.",
-  "Esc goes back one step in the path, to the same place and size as before.",
   "Scrolling moves the page, with ⇧ sideways. So does dragging with the *Hand* tool (H).",
-  "Changing master or tool keeps zoom and place.",
+  "Changing master or tool, opening a letter with one click and Esc keep zoom and place.",
 ]
 
 [[group.f]]

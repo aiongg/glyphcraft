@@ -16,7 +16,7 @@ ref = "Glyphs"
 details = [
   "A copy of the drawing you see, with width and anchors, for this master.",
   "Named with date and time. It stands under its master in *Layers*.",
-  "Click it to look or draw in it. A sentence at the letter tells you that you are in a version. *(ours)*",
+  "Click it to look or draw in it. A bar over the canvas names the version you are in. *(ours)*",
   "With ⌥: a version in every master.",
   "For many letters: select them in the Glyphs view first.",
   "Saved in the font file, never in the exported font.",
@@ -100,7 +100,7 @@ details = [
   "Each master has its own background.",
   "⌘J replaces what was there. ⌥⌘J adds to it.",
   "With nothing selected, ⌘J copies the whole drawing.",
-  "While you edit it, the page is a little darker.",
+  "While you edit it, the canvas is a little darker, and a bar over it says *Editing the background*, with *Done*. Esc ends it too.",
   "Seen as a faint red outline. Hide: ⇧⌘B.",
   "Nodes snap to it.",
   "Empty it: *Path › Clear Background*.",
