@@ -20,7 +20,7 @@
 "1.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Handles only change length, never angle" }
 "1.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Unequal handles show one averaged number" }
 "1.2.7" = { engine = "complete", window = "none", old_window = "complete" }
-"1.2.8" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Outlines made of straight pieces stay unchanged; no corner angle setting" }
+"1.2.8" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Outlines made of straight pieces stay unchanged; no corner angle setting. Window: the letter follows; applying it not tried" }
 "1.2.9" = { engine = "complete", window = "none", old_window = "complete" }
 "1.2.10" = { engine = "n/a", window = "none", old_window = "complete" }
 "1.2.12" = { engine = "complete", window = "none", old_window = "complete" }
@@ -49,18 +49,18 @@
 "2.1.6" = { engine = "complete", window = "none", old_window = "complete" }
 "2.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: the box around the selection is drawn; scaling by it works and so do Rotate and Scale; turning by the box not tried" }
 "2.2.2" = { engine = "complete", window = "partial", old_window = "complete" }
-"2.2.3" = { engine = "mostly", window = "none", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first" }
-"2.3.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Sidebearings shrink; too-thin parts change partly and the letter is not named" }
-"2.3.2" = { engine = "complete", window = "none", old_window = "mostly" }
-"2.3.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x; widths get fractions" }
+"2.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first. Window: tried on one letter; Take Stems from the Drawing works" }
+"2.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Sidebearings shrink; too-thin parts change partly and the letter is not named. Window: Change Weight works, without the way that shrinks sidebearings; Adjust Stems not tried with stems that match" }
+"2.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Auto Stroke and the ends not tried" }
+"2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x; widths get fractions. Window: all masters not tried" }
 "2.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "x-height in Font Info stays; anchors on capitals can move" }
-"2.4.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Masters can stop matching; no option to prevent it" }
-"2.4.2" = { engine = "complete", window = "none", old_window = "mostly" }
-"2.4.3" = { engine = "complete", window = "none", old_window = "complete" }
+"2.4.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Masters can stop matching; no option to prevent it. Window: whole letters, selected corners and all masters work" }
+"2.4.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: tried on one letter" }
+"2.4.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: tried on one letter in one master" }
 "2.4.4" = { engine = "complete", window = "none", old_window = "complete" }
-"2.5.1" = { engine = "complete", window = "none", old_window = "mostly" }
+"2.5.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: several glyphs, all masters with ⌥, Cancel and one Undo work; several steps, Saved steps and Path commands are missing" }
 "2.5.2" = { engine = "partial", window = "none", old_window = "partial", missing = "After Change Weight, Repeat runs an older filter" }
-"2.5.3" = { engine = "mostly", window = "partial", old_window = "mostly" }
+"2.5.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: a variable font not tried" }
 
 "3.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A guide can't stay in the middle when the width changes. Window: added by hand, moved, turned, turned by 90°; an arrow key right after Undo did nothing; changing the fields and Show Distances not tried" }
 "3.1.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: drawn in red and turned by dragging; not yet added by hand" }
@@ -81,7 +81,7 @@
 "4.1.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "4.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "A shape can't be hidden; message about order blames path direction" }
 "4.2.1" = { engine = "complete", window = "partial", old_window = "complete", missing = "Window: drawing it is built, not tried; it can't be edited" }
-"4.2.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Components stay components and show this font's shape" }
+"4.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: several glyphs and another units per em not tried" }
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: texts are typed, opened again and undone, Esc and a click end the typing; arrow, plus, minus and the handle not tried" }
 "4.3.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "The note field was not tried" }
@@ -173,11 +173,11 @@
 "9.2.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: no keys" }
 "9.2.2" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: in the panel Preview, built, not tried" }
 "9.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: red bar and one sentence over the open letter; not over the other letters of a line" }
-"9.2.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No one-step repair of everything. Window: the masters stand beside the letter with colors, numbers and lines; Smooth Between Masters built, not tried" }
+"9.2.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No one-step repair of everything. Window: Smooth Between Masters not tried" }
 "9.2.5" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Adding one in Layers is built, not tried" }
 "9.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning for overlapping ranges. Adding one in Layers is built, not tried" }
 "9.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Width and anchors stay behind" }
-"9.2.8" = { engine = "mostly", window = "none", old_window = "partial", missing = "Corrected curves need stem widths set first" }
+"9.2.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Corrected curves need stem widths set first. Window: Slanter tried on one letter" }
 "9.2.9" = { engine = "mostly", window = "none", old_window = "none" }
 
 "10.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
@@ -378,11 +378,11 @@
 "22.2.12" = { window = "none" }
 "22.2.13" = { window = "none" }
 
-"23.1.1" = { window = "none" }
-"23.1.2" = { window = "none" }
+"23.1.1" = { window = "partial", missing = "Several steps (+, Save Steps, Saved steps) and Trace; Round Corners has no Compatible Outlines, Simplify no corner angle" }
+"23.1.2" = { window = "mostly", missing = "Variable fonts not tried" }
 "23.1.3" = { window = "mostly" }
-"23.1.4" = { window = "none" }
-"23.1.5" = { window = "none" }
+"23.1.4" = { window = "mostly", missing = "A letter with components not tried" }
+"23.1.5" = { window = "mostly", missing = "Several glyphs and a font with other units per em not tried" }
 "23.1.6" = { window = "none" }
 "23.2.1" = { window = "complete" }
 "23.2.2" = { window = "partial", missing = "Asked only when adding: pasting adds a copy without asking" }
