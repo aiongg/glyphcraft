@@ -4,6 +4,7 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Anchor, Component, Image, Layer, Path, Shape};
+use glyphcraft_model::corner::CornerHint;
 use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
@@ -349,6 +350,7 @@ fn copying_the_whole_drawing_brings_its_width_and_anchors() {
         let backup = g.layer_mut("bk").unwrap();
         backup.width = 321.0;
         backup.anchors = vec![Anchor::new("top", 25.0, 100.0)];
+        backup.info.hints = vec![CornerHint::new("_corner.serif", 0, 0).to_hint()];
         Ok(())
     })
     .unwrap();
@@ -356,4 +358,6 @@ fn copying_the_whole_drawing_brings_its_width_and_anchors() {
     let main = layer(&s, "A", "m01");
     assert_eq!(main.width, 321.0);
     assert_eq!(main.anchors, vec![Anchor::new("top", 25.0, 100.0)]);
+    assert_eq!(main.info.hints, layer(&s, "A", "bk").info.hints);
+    assert_eq!(main.info.hints.len(), 1);
 }

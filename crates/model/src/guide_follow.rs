@@ -20,8 +20,8 @@
 //!
 //! When a width changes, a right-referenced guide keeps its stored x and so its distance from the
 //! right edge, and a global guide referenced to both its distance from the middle. A local guide
-//! referenced to both keeps its fraction of the width in a document of version 2 ([`BothGuides`]);
-//! elsewhere no change of width or sidebearings writes its x. Every command that writes a layer's
+//! referenced to both keeps its fraction of the width ([`BothGuides`]), except in a document from a `.glyphs` file of
+//! version 3 or later, where no change of width or sidebearings writes its x. Every command that writes a layer's
 //! advance width calls [`follow_width`] in the same edit, so the guides move in the same undo step.
 
 use std::borrow::Cow;
@@ -194,9 +194,13 @@ pub enum BothGuides {
 }
 
 impl BothGuides {
-    /// The rule of a document: its both-referenced guides follow when it is of `.glyphs` version 2.
+    /// The rule of a document: its both-referenced guides follow, unless it comes from a `.glyphs` file of version 3 or
+    /// later, where what their x counts from is not known.
     pub fn of(font: &Font) -> Self {
-        if font.source.glyphs_version == Some(2) { BothGuides::Follow } else { BothGuides::Keep }
+        match font.source.glyphs_version {
+            Some(version) if version >= 3 => BothGuides::Keep,
+            _ => BothGuides::Follow,
+        }
     }
 }
 
