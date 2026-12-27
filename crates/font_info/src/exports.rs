@@ -21,7 +21,7 @@ use glyphcraft_widgets::{Answer, Asked};
 use crate::carry::Came;
 use crate::filters::{self, FILTER, PRE_FILTER};
 use crate::masters::{FIELD, LOCATION, cells, heads, icon_of, list_plus, rounded};
-use crate::sheet::{Hand, Row, Sheet, as_number, side_by_side};
+use crate::sheet::{Hand, Row, Sheet, as_number, side_by_side, tell};
 
 pub const WEIGHTS: &[(u16, &str)] = &[
     (100, "Thin"),
@@ -237,7 +237,7 @@ impl Exports {
                     None => hand.say("The Weight Class is a number from 1 to 1000, or a name such as Bold."),
                 }
             });
-            weight.sentences().for_each(|sentence| warn(ui, sentence));
+            tell(ui, weight.sentences());
         }
         if let Some(width) = field("widthClass") {
             row(ui, "Width Class", |ui| {
@@ -268,7 +268,7 @@ impl Exports {
                     set("linkStyle", json!(style.trim()));
                 }
             });
-            link.sentences().for_each(|sentence| warn(ui, sentence));
+            tell(ui, link.sentences());
             row(ui, "", |ui| {
                 if button(ui, "Link by Style Names") {
                     hand.run(cx, "font.instance.syncStyleLinking", json!({}));

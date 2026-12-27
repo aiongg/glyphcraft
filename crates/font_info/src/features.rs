@@ -638,22 +638,8 @@ impl Features {
             }
         });
         if let Some(snippet) = insert {
-            let place = self.code.selection().unwrap_or_else(|| {
-                let end = entry.code.chars().count();
-                end..end
-            });
-            self.run(
-                cx,
-                hand,
-                "font.features.insertSnippet",
-                crate::sheet::with(
-                    &key.with(&[("position", json!(place.start)), ("end", json!(place.end))]),
-                    &[
-                        ("snippet", snippet.get("snippet").cloned().unwrap_or_default()),
-                        ("group", snippet.get("group").cloned().unwrap_or(Value::Null)),
-                    ],
-                ),
-            );
+            self.code.save(cx, hand);
+            self.insert_snippet(cx, hand, key, &snippet);
         }
         if icon_toggle(ui, "search", "Find and Replace", self.find.is_open()) {
             self.find.toggle();
@@ -675,6 +661,28 @@ impl Features {
         let nowhere = checked.faults.iter().find(|fault| fault.entry.is_none()).map(|fault| fault.words.clone());
         let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
         words_in(ui, place, &nowhere.unwrap_or(said), FontId::proportional(size::WORDS), ink, egui::Align2::RIGHT_CENTER);
+    }
+
+    /// Puts a snippet in place of what is selected. Behind the end of the code it starts on a line of its own.
+    fn insert_snippet(&self, cx: &Cx<'_>, hand: &Hand, key: &Key, snippet: &Value) {
+        let (place, key, snippet) = (self.code.selection(), key.clone(), snippet.clone());
+        hand.work(cx, move |session| {
+            let step = session.one_step("Insert Snippet", |session| {
+                let code = key.entry(&session.font()?.features).map(|entry| entry.code.clone()).unwrap_or_default();
+                let end = code.chars().count();
+                let mut place = place.unwrap_or(end..end);
+                if place.start >= end && !code.is_empty() && !code.ends_with('\n') {
+                    session.execute("font.features.setCode", &key.with(&[("code", json!(format!("{code}\n")))]))?;
+                    place = end.saturating_add(1)..end.saturating_add(1);
+                }
+                let at =
+                    [("position", json!(place.start)), ("end", json!(place.end)), ("snippet", snippet.get("snippet").cloned().unwrap_or_default())];
+                let group = snippet.get("group").map(|group| ("group", group.clone()));
+                session.execute("font.features.insertSnippet", &key.with(&at.into_iter().chain(group).collect::<Vec<_>>()))?;
+                Ok(())
+            });
+            step.map_err(|e| glyphcraft_kit::plain(&e))
+        });
     }
 
     /// Makes the repair the engine offers for a fault: it finds it again in the code as the font has it.
