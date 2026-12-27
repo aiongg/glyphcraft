@@ -13,9 +13,11 @@ use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Cx, Part, Registry};
 use glyphcraft_state::{Camera, Stand, TabId};
 
+use crate::apart::Clips;
 use crate::app::App;
 use crate::dock::{self, PanelId};
 use crate::tabs::Tabs;
+use crate::workspaces::{self, Workspaces};
 use crate::{asking, bar, closing, menus, rows, services, start, surfaces, title, tools};
 
 /// The place and zoom of each tab, as one window has them.
@@ -45,9 +47,10 @@ pub struct Window {
     pub flyout: Option<PanelId>,
     /// The specs of the panels, which the dock reads again when they change.
     pub specs: Tracked<dock::Specs>,
-    /// The name of the workspace, and those a person made.
-    pub workspace_name: String,
-    pub own_workspaces: Vec<(String, Arc<Workspace<PanelId>>)>,
+    /// The workspace it shows (`workspaces`).
+    pub workspace_id: String,
+    /// The panels and the control bar below the page as the workspace remembers them.
+    pub noted: Option<(Arc<Workspace<PanelId>>, bool)>,
     /// All panels are hidden (Hide Panels).
     pub bare: bool,
     pub parts: Parts,
@@ -64,8 +67,8 @@ pub struct Window {
     pub menu: Tracked<MenuBar>,
     /// What the foot of the window says.
     pub say: String,
-    /// Pasted words that wait for the next frame of the window.
-    pub pasted: Option<Arc<str>>,
+    /// What was cut, copied or pasted and waits for the next frame.
+    pub clips: Clips,
 }
 
 /// The parts a window shows, each made when it is first shown.
@@ -114,10 +117,11 @@ impl Parts {
 }
 
 impl Window {
-    pub fn new(id: u64, font: Option<u64>, registry: &Registry) -> Window {
+    /// A window with the workspace used last.
+    pub fn new(id: u64, font: Option<u64>, registry: &Registry, workspaces: &Workspaces) -> Window {
         let mut stand = Stand::default();
         stand.on.extend(registry.on_at_start.iter().copied());
-        Window {
+        let mut window = Window {
             id,
             font,
             viewport: None,
@@ -131,8 +135,8 @@ impl Window {
             workspace: Arc::new(dock::essentials()),
             flyout: None,
             specs: Tracked::new(dock::Specs),
-            workspace_name: dock::ESSENTIALS.to_owned(),
-            own_workspaces: Vec::new(),
+            workspace_id: dock::ESSENTIALS.to_owned(),
+            noted: None,
             bare: false,
             parts: Parts { made: HashMap::new(), canvas: registry.canvas.map(|make| make()), glyphs: registry.glyphs.map(|make| make()) },
             open: Vec::new(),
@@ -143,8 +147,10 @@ impl Window {
             tabs: Tabs::default(),
             menu: Tracked::new(MenuBar::new(Vec::new())),
             say: String::new(),
-            pasted: None,
-        }
+            clips: Clips::new(),
+        };
+        window.show_workspace(workspaces, workspaces.current());
+        window
     }
 
     /// Opens a panel, a window or a dialog. A panel that is open already closes, as its row in the menu is ticked then.
@@ -185,13 +191,6 @@ impl Window {
         if layout.opens_in_flyout(&panel) { self.flyout == Some(panel) } else { layout.panel_state(&panel) == PanelState::Front }
     }
 
-    pub fn arrange(&mut self, name: &str, workspace: Arc<Workspace<PanelId>>) {
-        name.clone_into(&mut self.workspace_name);
-        self.workspace = workspace;
-        self.flyout = None;
-        self.bare = false;
-    }
-
     pub fn close(&mut self, id: &str) {
         self.open.retain(|open| *open != id);
         self.part_in_front = self.part_in_front.filter(|part| *part != id);
@@ -225,6 +224,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             asking::show(ui, app);
             closing::show(ui, app);
             services::show(ui, app);
+            workspaces::show(ui, app);
         })
         .show(ui, app);
 }

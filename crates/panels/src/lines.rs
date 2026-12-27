@@ -1,0 +1,95 @@
+//! 20.1.7 Lines: the lines of the tab, each with a small picture, its first letters, its master and its size. A click goes
+//! there.
+
+use egui::{Align2, FontId, Rect, ScrollArea, pos2, vec2};
+use glyphcraft_kit::controls::{fresh, list_row, words, words_in};
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::{Caret, Cx, Look, Part, Place, Tool, Ui, Value, gap, json, size};
+use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::fields::trimmed;
+
+/// The height of a row, and that of its picture.
+const ROW: f32 = 60.0;
+const PICTURE: f32 = 38.0;
+/// How much smaller a picture gets to show the whole of a long line, before its end is cut off.
+const SHRINK: f32 = 0.6;
+/// The most letters of a line that are pictured and named; a row has no room for more.
+const MOST_LETTERS: usize = 60;
+
+#[derive(Default)]
+pub struct Lines {
+    /// Where the letters of each line stand.
+    set: Vec<Asked>,
+}
+
+impl Part for Lines {
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let Some(doc) = cx.doc() else { return };
+        let Some(tab) = cx.tab().filter(|tab| !tab.is_empty()) else {
+            ui.label(egui::RichText::new("Press T and type").color(Look::of(ui).quiet));
+            return;
+        };
+        let lines = tab.lines();
+        self.set.resize_with(lines.len(), Asked::default);
+        let now = if cx.tool() == Tool::Text { tab.caret().line } else { tab.line_now() };
+        ui.spacing_mut().item_spacing = vec2(0.0, gap::XS);
+        ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, lines.len(), |ui, seen| {
+            for at in seen {
+                let Some((line, set)) = lines.get(at).zip(self.set.get(at)) else { continue };
+                let (rect, response) = list_row(ui, ("line", at), at == now, ROW);
+                let look = Look::of(ui);
+                let first = doc.font.masters.first().map(|master| master.id.as_str());
+                let Some(master) = line.master.as_deref().filter(|id| doc.font.master(id).is_ok()).or(first) else { continue };
+                let letters: Vec<&str> = line.letters.iter().take(MOST_LETTERS).map(String::as_str).collect();
+                let picture = Rect::from_min_size(rect.min, vec2(rect.width(), PICTURE));
+                if !letters.is_empty()
+                    && let Some(answer) = set.get(ui, cx, "preview.line", &json!({"glyphs": letters, "master": master, "target": "master"}))
+                {
+                    paint(ui, cx, doc, master, picture, &answer);
+                }
+                let under = rect.with_min_y(picture.bottom());
+                let name = doc.font.master(master).map_or("", |master| master.name.as_str());
+                let about = format!("{name} · {}", trimmed(line.size, 0));
+                let font = FontId::proportional(size::SMALL);
+                let wide = ui.painter().layout_no_wrap(about.clone(), font.clone(), look.quiet).size().x.min(under.width() * 0.7);
+                words_in(ui, under.with_min_x(under.right() - wide), &about, font, look.quiet, Align2::RIGHT_CENTER);
+                let text: String = letters.iter().map(|letter| written(doc, letter)).collect();
+                words(ui, under.with_max_x(under.right() - wide - gap::S), &text, look.text);
+                if response.clicked() && fresh(ui) {
+                    cx.change_tab(move |tab| {
+                        tab.open_at(Place { line: at, letter: 0 });
+                        tab.set_caret(Caret { line: at, at: 0 });
+                    });
+                }
+            }
+        });
+    }
+}
+
+/// The letters of a line as they stand, at the left of `room`.
+fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, answer: &Value) {
+    let upm = f32::from(doc.font.units_per_em.max(1));
+    let full = room.height() / (upm * 1.35);
+    let length = answer["extent"].get(1).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    let scale = (room.width() / length.max(1.0)).clamp(full * SHRINK, full);
+    let baseline = room.top() + room.height() * 0.74;
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
+    let ink = Look::of(ui).ink;
+    for item in answer["items"].as_array().into_iter().flatten() {
+        let (Some(glyph), Some(x)) = (item["glyph"].as_str(), item["x"].as_f64()) else { continue };
+        let left = room.left() + x as f32 * scale;
+        if left > room.right() {
+            continue;
+        }
+        cx.letters.paint(&painter, doc, glyph, master, pos2(left, baseline), scale, ink);
+    }
+}
+
+/// A letter as text: its character, or `/name` where it has none.
+fn written(doc: &DocState, name: &str) -> String {
+    let code = doc.font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied());
+    match code.and_then(char::from_u32).filter(|letter| !letter.is_control()) {
+        Some(letter) => letter.to_string(),
+        None => format!("/{name} "),
+    }
+}

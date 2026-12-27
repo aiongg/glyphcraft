@@ -1,16 +1,28 @@
 //! What an engine query answers. A part reads the font while it is drawn and may not run anything then, so a query is
 //! asked for and its answer is there in the next frame.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use glyphcraft_kit::{Cx, Ui, Value};
 
-/// The font and the state of it an answer is about, and what was asked.
+thread_local! {
+    /// How often a part of the window changed the settings the queries read.
+    static SETTINGS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Every query is asked again: the settings changed, such as the scripts or the filters of the Glyphs view, and that is no
+/// new state of the font. For a part that changes them for another; a part that asks itself has [`Asked::forget`].
+pub fn settings_changed() {
+    SETTINGS.set(SETTINGS.get().wrapping_add(1));
+}
+
+/// The font and the state of it an answer is about, the state of the settings, and what was asked.
 #[derive(Clone, PartialEq)]
 struct Key {
     font: u64,
     revision: u64,
+    settings: u64,
     command: &'static str,
     params: String,
 }
@@ -48,7 +60,7 @@ impl Asked {
     /// is given and the new one asked for: go by [`Answer::asked`], not by `params`. `None` until the first is there.
     pub fn get(&self, ui: &Ui, cx: &Cx<'_>, command: &'static str, params: &Value) -> Option<Answer> {
         let doc = cx.doc()?;
-        let key = Key { font: doc.id, revision: doc.revision, command, params: params.to_string() };
+        let key = Key { font: doc.id, revision: doc.revision, settings: SETTINGS.get(), command, params: params.to_string() };
         let mut slot = self.0.borrow_mut();
         if slot.again || slot.asked.as_ref() != Some(&key) {
             slot.again = false;

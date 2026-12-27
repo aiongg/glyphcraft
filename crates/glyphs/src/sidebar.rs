@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, list_row, search, words, words_in};
+use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, filter_named};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
@@ -70,6 +71,8 @@ pub struct Sidebar {
     /// The entries whose fold differs from how they start: the sections open, the rest closed.
     folded: BTreeSet<String>,
     tags: Tags,
+    /// The font and its state for which the selected filters were looked for.
+    seen: Option<(u64, u64)>,
 }
 
 impl Part for Sidebar {
@@ -84,6 +87,7 @@ impl Part for Sidebar {
             self.from = Some(answer.value);
         }
         self.tags.read(cx);
+        self.let_go(cx);
         let items = std::mem::take(&mut self.items);
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -101,6 +105,23 @@ impl Part for Sidebar {
 }
 
 impl Sidebar {
+    /// Undo and a change of font can take away a filter that is selected; the view goes on without it.
+    fn let_go(&mut self, cx: &Cx<'_>) {
+        let now = cx.doc().map(|doc| (doc.id, doc.revision));
+        if self.seen == now {
+            return;
+        }
+        self.seen = now;
+        let in_font = |path: &str| path.split('/').next() == Some(FONT_FILTERS);
+        if cx.stand.overview.entries.iter().any(|path| in_font(path)) {
+            cx.work(move |session, _, stand| {
+                let there = |path: &str| filter_named(session, &path.split('/').map(str::to_owned).collect::<Vec<_>>()).is_some();
+                stand.overview.entries.retain(|path| !in_font(path) || there(path));
+                None
+            });
+        }
+    }
+
     fn flip(&mut self, path: &str) {
         if !self.folded.remove(path) {
             self.folded.insert(path.to_owned());
@@ -111,16 +132,17 @@ impl Sidebar {
     fn section(&mut self, ui: &mut Ui, cx: &Cx<'_>, item: &Item) {
         let open = !self.folded.contains(&item.path);
         ui.add_space(gap::S);
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::click());
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        // What adds to the section stands at the right of its heading, beside what folds it: over it, it gets no clicks.
+        let (fold, end) = rect.split_left_right_at_x(rect.right() - 26.0);
+        let response = ui.interact(fold, ui.scope_id().with(("fold", &item.path)), Sense::click());
         let look = Look::of(ui);
         chevron(ui, pos2(rect.left() + 8.0, rect.center().y), open, look.quiet);
-        let name = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), rect.max);
+        let name = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), fold.max);
         words_in(ui, name, &item.label, egui::FontId::proportional(size::SMALL), look.quiet, Align2::LEFT_CENTER);
         if response.clicked() {
             self.flip(&item.path);
         }
-        // What adds to the section stands at the right of its heading.
-        let end = Rect::from_min_max(pos2(rect.right() - 26.0, rect.top()), rect.max);
         let mut end = ui.new_child(egui::UiBuilder::new().max_rect(end).id_salt(&item.path));
         match item.path.as_str() {
             "languages" => {
@@ -129,7 +151,6 @@ impl Sidebar {
                 }
             }
             "filters" => {
-                let asked = &self.asked;
                 menu_button(&mut end, "plus", "New Filter", true, |ui| {
                     if menu_row(ui, "List Filter", true) {
                         cx.desk(|_, stand| stand.overview.entries.clear());
@@ -140,8 +161,7 @@ impl Sidebar {
                         cx.open("23.2.13");
                     }
                     if menu_row(ui, "New Folder", true) {
-                        cx.run("fontView.addFilterFolder", json!({ "name": "New Folder" }));
-                        asked.forget();
+                        cx.run("fontView.addFilterFolder", json!({ "name": "New Folder", "parent": FONT_FILTERS }));
                     }
                 });
             }
@@ -166,11 +186,15 @@ impl Sidebar {
         if !item.children.is_empty() {
             chevron(ui, fold.center(), open, look.quiet);
         }
-        let count = match item.have {
-            Some((have, all)) => format!("{have}/{all}"),
-            None => item.count.to_string(),
-        };
-        name_and_count(ui, rect, left + 14.0, &item.label, &count);
+        match item.have {
+            Some((have, all)) if have >= all && all > 0 => {
+                let sign = Rect::from_min_max(pos2(rect.right() - size::ICON, rect.top()), rect.max);
+                icons::paint(ui.painter(), sign.center(), "check", size::ICON, look.quiet);
+                words(ui, Rect::from_min_max(pos2(left + 14.0, rect.top()), pos2(sign.left() - gap::XS, rect.bottom())), &item.label, look.text);
+            }
+            Some((have, all)) => name_and_count(ui, rect, left + 14.0, &item.label, &format!("{have}/{all}")),
+            None => name_and_count(ui, rect, left + 14.0, &item.label, &item.count.to_string()),
+        }
 
         if response.clicked() {
             let on_fold = !item.children.is_empty() && response.interact_pointer_pos().is_some_and(|at| fold.contains(at));
@@ -268,14 +292,14 @@ fn pick_alone(cx: &Cx<'_>, path: &str) {
 fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
     match item.kind.as_str() {
         "script" | "language" | "block" => {
-            if menu_row(ui, "Missing Glyphs…", true) {
+            if menu_row(ui, "Missing Glyphs…", item.have.is_some()) {
                 pick_alone(cx, &item.path);
                 cx.open("23.2.4");
             }
         }
         kind => {
             // A filter from a file beside the font can't be changed here.
-            let own = item.path.starts_with("filters/");
+            let own = is_own_filter(&item.path);
             if menu_row(ui, "Edit…", own && kind != "folder") {
                 pick_alone(cx, &item.path);
                 cx.open(if kind == "list" { "23.2.12" } else { "23.2.13" });
@@ -289,6 +313,11 @@ fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
             menu_row(ui, "Copy from Other Font…", false);
         }
     }
+}
+
+/// Whether the path is that of a filter or folder made here: kept on this computer or in the font.
+fn is_own_filter(path: &str) -> bool {
+    path.split_once('/').is_some_and(|(section, _)| section == "filters" || section == FONT_FILTERS)
 }
 
 /// The search field, with what it looks at in the menu beside it.

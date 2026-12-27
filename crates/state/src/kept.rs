@@ -1,0 +1,117 @@
+//! A desk as it is written down when the font closes, and given back when it opens again (12.1.6): the tabs with their
+//! names, lines, cursor, open letter, zoom and place. What is read may be damaged or made for another state of the font, so
+//! nothing in it is taken as it stands.
+
+use serde::{Deserialize, Serialize};
+
+use crate::tab::{Camera, Caret, Direction, LINE_SIZE, Line, Mode, Place, Tab, View};
+use crate::{Desk, Front, MAX_LETTERS, MAX_LINES, MAX_TABS, Stand, TabId};
+
+/// The sizes a line can have, in points for one em.
+const SIZES: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
+/// The zoom of a page, and how far its corner can be from where it starts.
+const SCALES: std::ops::RangeInclusive<f64> = 1e-6..=1e6;
+const FARTHEST: f64 = 1e9;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct KeptDesk {
+    tabs: Vec<KeptTab>,
+    /// The tab in front; `None` for Glyphs.
+    front: Option<usize>,
+    /// The master of the Glyphs view.
+    master: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct KeptTab {
+    name: Option<String>,
+    lines: Vec<KeptLine>,
+    /// The line and the letter the cursor stands before.
+    caret: (usize, usize),
+    open: Option<(usize, usize)>,
+    view: View,
+    camera: Option<Camera>,
+    direction: Direction,
+    mode: Mode,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct KeptLine {
+    letters: Vec<String>,
+    master: Option<String>,
+    size: f64,
+}
+
+impl Default for KeptLine {
+    fn default() -> KeptLine {
+        KeptLine { letters: Vec::new(), master: None, size: LINE_SIZE }
+    }
+}
+
+fn sound(camera: &Camera) -> bool {
+    let corner = [camera.x, camera.y].iter().all(|at| at.abs() <= FARTHEST);
+    corner && SCALES.contains(&camera.scale) && camera.room.iter().all(|side| *side > 0.0 && *side <= FARTHEST)
+}
+
+impl KeptDesk {
+    /// What is worth keeping of a font's desk, and of the window that shows it.
+    pub fn of(desk: &Desk, stand: &Stand) -> KeptDesk {
+        let tabs = desk.tabs.iter().map(|tab| KeptTab {
+            name: tab.name.clone(),
+            lines: tab.lines.iter().map(|line| KeptLine { letters: line.letters.clone(), master: line.master.clone(), size: line.size }).collect(),
+            caret: (tab.caret.line, tab.caret.at),
+            open: tab.open.map(|place| (place.line, place.letter)),
+            view: tab.view,
+            camera: tab.camera.filter(sound),
+            direction: tab.direction,
+            mode: tab.mode,
+        });
+        let front = match stand.front {
+            Front::Glyphs => None,
+            Front::Tab(id) => desk.place_of(id),
+        };
+        KeptDesk { tabs: tabs.collect(), front, master: stand.master.clone() }
+    }
+
+    /// The desk again, and in `stand` what the window shows of it.
+    pub fn again(self, stand: &mut Stand) -> Desk {
+        let mut desk = Desk::default();
+        for tab in self.tabs.into_iter().take(MAX_TABS) {
+            desk.next = desk.next.saturating_add(1);
+            desk.tabs.push(tab.again(TabId(desk.next)));
+        }
+        stand.front = self.front.and_then(|at| desk.tabs.get(at)).map_or(Front::Glyphs, |tab| Front::Tab(tab.id));
+        stand.master = self.master;
+        desk
+    }
+}
+
+impl KeptTab {
+    fn again(self, id: TabId) -> Tab {
+        let lines = self.lines.into_iter().take(MAX_LINES).map(|mut line| {
+            line.letters.truncate(MAX_LETTERS);
+            let size = if SIZES.contains(&line.size) { line.size } else { LINE_SIZE };
+            Line { letters: line.letters, master: line.master, size }
+        });
+        let mut tab = Tab::new(id, Vec::new());
+        tab.lines = lines.collect();
+        if tab.lines.is_empty() {
+            tab.lines.push(Line::new(Vec::new()));
+        }
+        tab.rename(&self.name.unwrap_or_default());
+        tab.set_caret(Caret { line: self.caret.0, at: self.caret.1 });
+        tab.keep_open();
+        if let Some((line, letter)) = self.open {
+            tab.open_at(Place { line, letter });
+        }
+        if tab.open_place().is_some() || self.view == View::AllLines {
+            tab.view = self.view;
+            tab.camera = self.camera.filter(sound);
+        }
+        (tab.direction, tab.mode) = (self.direction, self.mode);
+        tab
+    }
+}

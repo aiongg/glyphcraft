@@ -11,16 +11,20 @@
 //! | [`grip`] | rows of a form that are dragged to another place |
 //! | [`keyed`] | the field for a side or a width: a number, or a link such as `=n` |
 //! | [`choose`] | a menu of choices with pictures or a key, some of them gray |
+//! | [`color_rows`] | the rows of the menu Color Label |
 //! | [`nine`] | the nine points of a box |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
+//! | [`changed_glyphs`] | the triangle for glyphs that changed since the features were updated |
 //! | [`beside`] | longer work on a copy of the font, on a thread of its own |
 #![forbid(unsafe_code)]
 
 pub mod acting;
 pub mod asked;
 pub mod beside;
+pub mod changed_glyphs;
 pub mod choose;
+pub mod color_rows;
 pub mod fields;
 pub mod finder;
 pub mod form;
@@ -32,5 +36,6 @@ pub mod side_list;
 
 pub use asked::{Answer, Asked};
 pub use beside::Beside;
+pub use changed_glyphs::{ChangedGlyphs, changed_sign};
 pub use glyph_cell::{GlyphCell, Signs};
 pub use keyed::{Entered, Keyed};

@@ -431,9 +431,13 @@ fn commands_reach_the_tab_strip_through_shown_tab() {
             }
         }
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/cmd");
     let mut found = BTreeSet::new();
-    read(&root, &root, &mut found);
+    for part in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap().map(|entry| entry.unwrap().path()) {
+        let root = part.join("src/cmd");
+        if part.file_name().is_some_and(|name| name.to_string_lossy().starts_with("engine")) && root.is_dir() {
+            read(&root, &root, &mut found);
+        }
+    }
     let named = |(file, functions): &(&str, &[&str])| functions.iter().map(|f| (file.to_string(), f.to_string())).collect::<Vec<_>>();
     let listed: BTreeSet<(String, String)> = ON_THE_STRIP.iter().flat_map(named).collect();
     assert_eq!(found, listed, "left: what the source has; ask Session::shown_tab instead");

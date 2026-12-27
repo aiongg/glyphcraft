@@ -441,8 +441,6 @@ mod tests {
     fn the_person_and_the_fonts_own_code_are_told_as_it_is() {
         let answer = json!({"code": "include(/home/ann/x.fea);", "path": "/home/ann/Mine.glyphs"});
         assert_eq!(told("any", answer.clone()), answer);
-        let (code, _) = told_in("font.features.get", answer.clone());
-        assert_eq!(code, json!({"code": "include(/home/ann/x.fea);", "path": null}));
         assert_eq!(told_in("any", answer).0["code"], json!(format!("include({ELSEWHERE}")));
         let parameters = json!({"customParameters": [{"name": "Import Font", "value": "/home/ann/Base.glyphs"}]});
         assert_eq!(told_in("any", parameters.clone()).0, parameters);

@@ -5,16 +5,30 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Event, PointerButton, Pos2, Response, Ui};
+use egui::{Event, PointerButton, Pos2, Response, Ui, ViewportCommand};
 use glyphcraft_editing::ToolSession;
 use glyphcraft_editing::target::EditTarget;
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Desk, Front, Stand, Tool, Value};
-use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, View};
+use glyphcraft_kit::engine::model::{Layer, LayerSide};
+use glyphcraft_kit::state::Tab;
+use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value, json, plain};
+use glyphcraft_tools::annotate::{handle, hits};
+use glyphcraft_tools::hit::{Hit, hit_test};
+use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, Scene, Selection, View};
 
-use crate::{BACKGROUND, GUIDES, Page};
+use crate::edit::Letter;
+use crate::menu::Right;
+use crate::naming::Naming;
+use crate::notes::{Writing, enter};
+use crate::{BACKGROUND, GUIDES, NOTES, Page};
+
+/// The tool for notes that adds none: Select has it while the pointer is on a note.
+const NOTE_SELECT: &str = "annotationSelect";
+const NOTE_TEXT: &str = "annotationText";
+/// How near to a note a click still is on it, in points.
+pub(crate) const NEAR: f64 = 4.0;
 
 #[derive(Default)]
 pub(crate) struct Hand {
@@ -25,10 +39,24 @@ pub(crate) struct Hand {
     pub overlays: Vec<Overlay>,
     /// The only shapes whose nodes show, while *Focus on Selected Paths* is on.
     pub focus: Option<Vec<usize>>,
+    /// The keys held at the last pointer event: letting ⇧ go counts also while the pointer rests.
+    mods: Modifiers,
     /// A drag or a contour is unfinished, or a measured line stands: Esc belongs to the tool then.
     pub busy: bool,
     /// The size of a shape that a click asks for: `{command, params}`.
     pub asks: Option<Value>,
+    /// The text of a note that is being typed.
+    pub writing: Option<Writing>,
+    /// The press that ended the typing is still down: the tools hear nothing of it.
+    pub deaf: bool,
+    /// What was right-clicked last, for its menu.
+    pub right: Option<Right>,
+    /// The name of an anchor that is being typed.
+    pub naming: Option<Naming>,
+    /// What Copy Attributes took.
+    pub attributes: Option<String>,
+    /// What Copy and Cut put on the clipboard.
+    copied: Option<String>,
 }
 
 pub(crate) type Held = Rc<RefCell<Hand>>;
@@ -37,10 +65,15 @@ pub(crate) type Held = Rc<RefCell<Hand>>;
 enum Did {
     Pointer(PointerEvent),
     Key(Key, Modifiers),
+    /// Space went down or up while the button is down.
+    Space(bool, Modifiers),
+    /// A row of the menu Edit.
+    Row(&'static str),
+    Paste(String),
 }
 
 /// The tool of the session behind a button; `None` for those that don't draw in the open letter.
-fn id_of(tool: Tool) -> Option<&'static str> {
+fn id_of(tool: Tool, note: NoteKind) -> Option<&'static str> {
     Some(match tool {
         Tool::Select => "select",
         Tool::Lasso => "lasso",
@@ -52,24 +85,56 @@ fn id_of(tool: Tool) -> Option<&'static str> {
         Tool::Rotate => "rotate",
         Tool::Scale => "scale",
         Tool::Measure => "measurement",
-        Tool::Text | Tool::Note | Tool::Hand | Tool::Zoom => return None,
+        Tool::Note => match note {
+            NoteKind::Text => NOTE_TEXT,
+            NoteKind::Arrow => "annotationArrow",
+            NoteKind::Circle => "annotationCircle",
+            NoteKind::Plus => "annotationPlus",
+            NoteKind::Minus => "annotationMinus",
+        },
+        Tool::Text | Tool::Hand | Tool::Zoom => return None,
     })
 }
 
 /// Hands what was done on the canvas to the tool. `doubles` is `false` for a double click that
-/// opens a letter; the tool still hears that the button is up.
-pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, doubles: bool) {
+/// opens a letter; the tool still hears that the button is up. `typing`: the keys go to the text of a note.
+pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, doubles: bool, typing: bool) {
     let cx = page.cx;
-    let (Some(tool), Some(tab)) = (id_of(cx.tool()), cx.tab()) else { return };
+    // A press on the canvas during typing enters the text of the note, and does nothing else.
+    if response.is_pointer_button_down_on() || response.clicked() || response.double_clicked() {
+        let written = held.borrow_mut().writing.take();
+        if let Some(writing) = written {
+            held.borrow_mut().deaf = ui.input(|input| input.pointer.any_down());
+            enter(cx, writing);
+            return;
+        }
+    }
+    if held.borrow().deaf {
+        held.borrow_mut().deaf = ui.input(|input| input.pointer.any_down());
+        return;
+    }
+    // A row of the context menu works with the Hand and Zoom tools too.
+    let wished = cx.stand.wish.filter(|_| cx.tool() != Tool::Text).map(|_| "select");
+    let (Some(tool), Some(tab)) = (id_of(cx.tool(), cx.stand.note).or(wished), cx.tab()) else { return };
     let Some((row, letter)) = tab.open_place().and_then(|place| page.plan.letter(place)) else { return };
     let origin = page.screen(letter.x, letter.baseline);
     let view = View::new(row.scale * page.camera.scale, Point::new(f64::from(origin.x), f64::from(origin.y)));
     let mut did = Vec::new();
-    pointer(ui, response, view, doubles, &mut did);
-    if !ui.ctx().egui_wants_keyboard_input() {
+    let before = held.borrow().mods;
+    held.borrow_mut().mods = pointer(ui, response, view, doubles, before, &mut did);
+    if !typing && !ui.ctx().egui_wants_keyboard_input() {
         keys(ui, held.borrow().busy, &mut did);
     }
-    let fresh = held.borrow().given != Some(tool);
+    if let Some(row) = cx.stand.wish {
+        cx.desk(|_, stand| stand.wish = None);
+        match row {
+            "edit.paste" => ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste),
+            // The tools know what the key takes out: a node, the last one drawn, a note.
+            "edit.delete" => did.push(Did::Key(Key::Backspace, Modifiers::NONE)),
+            row => did.push(Did::Row(row)),
+        }
+    }
+    let fresh = held.borrow().given.is_none_or(|given| given != tool && given != NOTE_SELECT);
     if did.is_empty() && !fresh {
         return;
     }
@@ -77,12 +142,92 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         EditTarget { glyph: Some(letter.glyph.clone()), layer: Some(row.master.clone()), master: Some(row.master.clone()), ..EditTarget::default() };
     let size = (f64::from(page.room.width()), f64::from(page.room.height()));
     let small = page.little_room(row, letter);
-    let held = Rc::clone(held);
+    let (held, ctx) = (Rc::clone(held), ui.ctx().clone());
     ui.ctx().request_repaint();
-    cx.work(move |session, desk, stand| held.borrow_mut().work(session, desk, stand, tool, target, (view, size, small), did));
+    cx.work(move |session, desk, stand| {
+        let mut hand = held.borrow_mut();
+        let said = hand.work(session, desk, stand, tool, target, (view, size, small), did);
+        if let Some(text) = hand.copied.take() {
+            ctx.copy_text(text);
+        }
+        said
+    });
+}
+
+/// The notes under a place, the uppermost last, also where the grip of a selected one is.
+pub(crate) fn note_at(layer: &Layer, view: &View, at: Point, selection: &Selection) -> Option<usize> {
+    let near = view.units(NEAR);
+    let on = |(index, note): &(usize, &glyphcraft_kit::engine::model::Annotation)| {
+        let grip = handle(note, view).filter(|_| selection.annotations.contains(index));
+        hits(note, view, at, near) || grip.is_some_and(|grip| (grip - at).hypot() <= near)
+    };
+    layer.info.annotations.iter().enumerate().rev().find(on).map(|(index, _)| index)
 }
 
 impl Hand {
+    fn give(&mut self, session: &mut Session, tool: &'static str, said: &mut Option<String>) {
+        if self.given != Some(tool) {
+            match self.tools.select_tool(session, tool) {
+                Ok(_) => self.given = Some(tool),
+                Err(e) => *said = Some(e),
+            }
+        }
+    }
+
+    /// Begins to rename the anchor at `at`; `false` when there is none.
+    fn name_anchor(&mut self, session: &Session, glyph: &str, layer: &str, view: &View, at: Point) -> bool {
+        let scene = session.font().ok().and_then(|font| Scene::from_font_side(font, None, glyph, Some(layer), LayerSide::Foreground));
+        let Some(found) = scene.and_then(|scene| hit_test(&scene, view, at, NEAR)) else { return false };
+        let Hit::Anchor { name } = found.hit else { return false };
+        self.naming = Some(Naming::rename(glyph, layer, found.at, name));
+        true
+    }
+
+    /// Selects what was right-clicked. What can't be selected, as it is locked, is left out.
+    pub fn take_selection(&mut self, session: &mut Session, target: EditTarget, view: View, selection: Selection) -> Selection {
+        if self.tools.edit_target() != &target {
+            self.tools.set_edit_target(target);
+        }
+        self.tools.set_view(view, None);
+        self.tools.set_selection(session, selection).selection
+    }
+
+    /// Carries out a row of the context menu: commands of the engine, and those about the selection and the focus.
+    pub fn steps(&mut self, session: &mut Session, tab: &mut Tab, steps: &[Value]) -> Option<String> {
+        let mut said = None;
+        for step in steps {
+            let (Some(id), params) = (step.get("command").and_then(Value::as_str), step.get("params").cloned().unwrap_or_default()) else { continue };
+            if step.get("shell").is_some() || id.starts_with("path.clearFocus") {
+                let asked = json!({ "id": id, "params": params });
+                if let Some(Err(e)) = self.tools.call(session, "edit.command", &asked) {
+                    said = Some(e);
+                }
+                continue;
+            }
+            match session.execute(id, &params) {
+                Ok(reply) => {
+                    if let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok()) {
+                        self.tools.set_selection(session, selection);
+                    }
+                }
+                Err(e) => {
+                    said = Some(plain(&e));
+                    break;
+                }
+            }
+        }
+        let report = self.tools.report(session, Vec::new());
+        (self.overlays, self.focus) = (report.overlays, report.focus);
+        tab.selection = report.selection;
+        said
+    }
+
+    /// Keeps what goes to the clipboard.
+    fn keep(&mut self, text: Option<String>) -> Option<Selection> {
+        self.copied = text;
+        None
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn work(
         &mut self,
@@ -95,10 +240,14 @@ impl Hand {
         did: Vec<Did>,
     ) -> Option<String> {
         let Front::Tab(id) = stand.front else { return None };
+        let (target_glyph, target_layer) = (target.glyph.clone()?, target.layer.clone()?);
         let tab = desk.tab_mut(id)?;
         let mut said = None;
         // What isn't seen can't be touched; the box around the selection always is.
-        for (key, on) in [("guides", stand.on.contains(GUIDES)), ("background", stand.on.contains(BACKGROUND)), ("boundingBox", true)] {
+        let notes = stand.on.contains(NOTES);
+        for (key, on) in
+            [("annotations", notes), ("guides", stand.on.contains(GUIDES)), ("background", stand.on.contains(BACKGROUND)), ("boundingBox", true)]
+        {
             session.set_view_switch(key, on);
         }
         self.tools.set_view(view, Some(size));
@@ -106,18 +255,85 @@ impl Hand {
         if self.tools.edit_target() != &target {
             self.tools.set_edit_target(target);
         }
-        if self.given != Some(tool) {
-            match self.tools.select_tool(session, tool) {
-                Ok(_) => self.given = Some(tool),
-                Err(e) => said = Some(e),
-            }
-        }
+        let (glyph, layer) = (target_glyph, target_layer);
+        let letter = Letter { glyph: &glyph, layer: &layer };
+        self.give(session, tool, &mut said);
         if *self.tools.selection() != tab.selection {
             self.tools.set_selection(session, tab.selection.clone());
         }
         for did in did {
+            let pointed = match &did {
+                Did::Pointer(event) if notes && matches!(event.kind, PointerKind::Down | PointerKind::DoubleClick) => {
+                    let open = session.font().ok().and_then(|font| font.glyph(&glyph));
+                    let open = open.and_then(|glyph| glyph.layers.iter().find(|own| own.id == layer));
+                    open.and_then(|open| note_at(open, &view, event.pos, self.tools.selection()))
+                }
+                _ => None,
+            };
+            // With Select a note is taken like everything else: what lies on the outline comes first.
+            if tool == "select" {
+                let on_note = match &did {
+                    Did::Pointer(event) if event.kind == PointerKind::Down => {
+                        pointed.is_some() && {
+                            let scene =
+                                session.font().ok().and_then(|font| Scene::from_font_side(font, None, &glyph, Some(&layer), LayerSide::Foreground));
+                            scene.is_some_and(|scene| hit_test(&scene, &view, event.pos, NEAR).is_none())
+                        }
+                    }
+                    Did::Key(..) => !self.tools.selection().annotations.is_empty(),
+                    _ => self.given == Some(NOTE_SELECT),
+                };
+                self.give(session, if on_note { NOTE_SELECT } else { tool }, &mut said);
+            }
             let report = match did {
-                Did::Pointer(event) => self.tools.pointer(session, &[event]),
+                Did::Pointer(PointerEvent { kind: PointerKind::DoubleClick, .. }) if pointed.is_some() => {
+                    self.writing = pointed.and_then(|index| Writing::of(session, &glyph, &layer, index, false));
+                    continue;
+                }
+                Did::Pointer(PointerEvent { kind: PointerKind::DoubleClick, pos, .. })
+                    if tool == "select" && self.name_anchor(session, &glyph, &layer, &view, pos) =>
+                {
+                    continue;
+                }
+                Did::Pointer(event) => {
+                    let count = |session: &Session| {
+                        let layers = &session.font().ok()?.glyph(&glyph)?.layers;
+                        layers.iter().find(|own| own.id == layer).map(|own| own.info.annotations.len())
+                    };
+                    let before = count(session);
+                    let report = self.tools.pointer(session, &[event]);
+                    if let (NOTE_TEXT, PointerKind::Up, Some(before), Some(now)) = (tool, event.kind, before, count(session))
+                        && now == before + 1
+                    {
+                        self.writing = Writing::of(session, &glyph, &layer, before, true);
+                    }
+                    report
+                }
+                Did::Row("edit.select-all") if tool.starts_with("annotation") => {
+                    self.tools.key(session, KeyEvent::press(Key::Char('a'), Modifiers::CMD)).map(|(report, _)| report)
+                }
+                Did::Row(row) => {
+                    let now = self.tools.selection().clone();
+                    let done = match row {
+                        "edit.select-all" => Ok(letter.all(session, &now)),
+                        "edit.deselect-all" => Ok(Some(Selection::new())),
+                        "edit.copy" => letter.copy(session, &now).map(|text| self.keep(text)),
+                        "edit.cut" => letter.cut(session, &now).map(|text| self.keep(text)),
+                        _ => Ok(None),
+                    };
+                    match done {
+                        Ok(selection) => Ok(self.tools.set_selection(session, selection.unwrap_or(now))),
+                        Err(e) => Err(e),
+                    }
+                }
+                Did::Paste(text) => {
+                    let now = self.tools.selection().clone();
+                    letter.paste(session, &now, &text).map(|selection| self.tools.set_selection(session, selection.unwrap_or(now)))
+                }
+                Did::Space(on, mods) => {
+                    let event = if on { KeyEvent::press(Key::Space, mods) } else { KeyEvent::release(Key::Space, mods) };
+                    self.tools.key(session, event).map(|(report, _)| report)
+                }
                 Did::Key(key, mods) => self.tools.key(session, KeyEvent::press(key, mods)).map(|(report, _)| {
                     let _ = self.tools.key(session, KeyEvent::release(key, mods));
                     report
@@ -138,8 +354,9 @@ impl Hand {
     }
 }
 
-/// What the pointer did in this frame, in units of the letter.
-fn pointer(ui: &Ui, response: &Response, view: View, doubles: bool, did: &mut Vec<Did>) {
+/// What the pointer did in this frame, in units of the letter. `before` are the keys held in the last frame; the ones held
+/// now are returned.
+fn pointer(ui: &Ui, response: &Response, view: View, doubles: bool, before: Modifiers, did: &mut Vec<Did>) -> Modifiers {
     let place = |at: Pos2| view.to_font(Point::new(f64::from(at.x), f64::from(at.y)));
     let (mods, pressed, released, down, latest, moved) = ui.input(|input| {
         let pointer = &input.pointer;
@@ -149,7 +366,7 @@ fn pointer(ui: &Ui, response: &Response, view: View, doubles: bool, did: &mut Ve
             pointer.button_released(PointerButton::Primary),
             pointer.button_down(PointerButton::Primary),
             pointer.latest_pos(),
-            pointer.delta() != egui::Vec2::ZERO,
+            pointer.delta() != egui::Vec2::ZERO || mods(input.modifiers) != before,
         )
     });
     let mut say = |kind, at: Pos2| did.push(Did::Pointer(PointerEvent { kind, pos: place(at), mods }));
@@ -158,7 +375,18 @@ fn pointer(ui: &Ui, response: &Response, view: View, doubles: bool, did: &mut Ve
     if let Some(at) = pressed.filter(|_| own) {
         say(PointerKind::Down, at);
     }
-    let Some(at) = latest else { return };
+    let Some(at) = latest else { return mods };
+    // Space held during a drag moves what is drawn.
+    let space = ui.input(|input| {
+        input.events.iter().rev().find_map(|event| match event {
+            Event::Key { key: egui::Key::Space, pressed, repeat: false, .. } => Some(*pressed),
+            _ => None,
+        })
+    });
+    if let Some(on) = space.filter(|_| own && down) {
+        did.push(Did::Space(on, mods));
+    }
+    let mut say = |kind, at: Pos2| did.push(Did::Pointer(PointerEvent { kind, pos: place(at), mods }));
     if own && moved && (down || released) {
         say(PointerKind::Drag, at);
     }
@@ -171,6 +399,7 @@ fn pointer(ui: &Ui, response: &Response, view: View, doubles: bool, did: &mut Ve
     if !own && moved && response.hovered() {
         say(PointerKind::Move, at);
     }
+    mods
 }
 
 /// The keys held with another one. Off a Mac ⌘ is Control: with Alt it is ⌃, alone it is ⌘.
@@ -192,6 +421,9 @@ fn keys(ui: &Ui, busy: bool, did: &mut Vec<Did>) {
     }
     ui.input(|input| {
         for event in &input.events {
+            if let Event::Paste(text) = event {
+                did.push(Did::Paste(text.clone()));
+            }
             let Event::Key { key, pressed: true, modifiers, .. } = event else { continue };
             let key = match key {
                 egui::Key::ArrowLeft => Key::Left,

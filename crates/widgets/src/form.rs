@@ -29,12 +29,40 @@ pub fn tall_row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut U
     .inner
 }
 
-/// The list at the end of a dialog, which takes what is left of its room. A dialog offers its content height without an end
-/// and scrolls it as a whole; the list scrolls by itself, so that only the rows that are seen are drawn.
-pub fn listing(ui: &Ui) -> ScrollArea {
+/// The list at the end of a dialog, which takes what is left of its room, and how high its rows are to be. A dialog offers
+/// its content height without an end and scrolls it as a whole; the list scrolls by itself, so that only the rows that are
+/// seen are drawn. It has `count` rows at least `row` high, for `show_rows`. Those of a list that goes on are a little higher,
+/// so that it ends in the middle of one and one sees that it does.
+pub fn listing(ui: &Ui, row: f32, count: usize) -> (ScrollArea, f32) {
+    listing_above(ui, 0.0, row, count)
+}
+
+/// The same for a list with something `foot` high under it, the distance to it included.
+pub fn listing_above(ui: &Ui, foot: f32, row: f32, count: usize) -> (ScrollArea, f32) {
+    let room = listing_room(ui, foot);
+    let list = ScrollArea::vertical().auto_shrink(false).max_height(room);
+    (list, cut_in_the_middle(room, row, ui.spacing().item_spacing.y, count))
+}
+
+/// The height of the list with something `foot` high under it.
+pub fn listing_room(ui: &Ui, foot: f32) -> f32 {
+    (room_left(ui) - foot).max(0.0)
+}
+
+/// The height a dialog has left below what stands in it.
+fn room_left(ui: &Ui) -> f32 {
     // What the content takes while craft measures it decides whether the dialog scrolls.
     let left = if measure::active(ui.ctx()) { 0.0 } else { ui.clip_rect().bottom() - ui.cursor().top() };
-    ScrollArea::vertical().auto_shrink(false).max_height(left.min(ui.available_height()).max(0.0))
+    left.min(ui.available_height()).max(0.0)
+}
+
+/// The height of a row with which `room` ends in the middle of one, `gap` between them; `row` itself when all of them fit.
+fn cut_in_the_middle(room: f32, row: f32, gap: f32, count: usize) -> f32 {
+    let step = row + gap;
+    if step <= 0.0 || count as f32 * step - gap <= room || room < step * 1.5 {
+        return row;
+    }
+    room / ((room / step - 0.5).floor() + 0.5) - gap
 }
 
 /// A sentence under the field of the row above, in the color of a warning.

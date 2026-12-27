@@ -130,7 +130,7 @@ fn sign_shapes(at: Pos2, sign: Sign, t: &super::tokens::ToolTokens) -> Vec<Shape
                 out.push(line(vec2(0.0, -reach), vec2(0.0, reach), stroke));
             }
             Sign::Minus => out.push(line(vec2(-reach, 0.0), vec2(reach, 0.0), stroke)),
-            Sign::Circle => out.push(Shape::circle_stroke(center, reach, stroke)),
+            Sign::Circle | Sign::Gap => out.push(Shape::circle_stroke(center, reach, stroke)),
             Sign::Slash => out.push(line(vec2(-reach, reach), vec2(reach, -reach), stroke)),
             Sign::Lie | Sign::Stand => {
                 let beam = if sign == Sign::Lie { vec2(2.0 * reach, SIGN_BEAM) } else { vec2(SIGN_BEAM, 2.0 * reach) };
