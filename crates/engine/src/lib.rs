@@ -65,6 +65,11 @@ pub fn script_name(tag: &str) -> Option<&'static str> {
     padded(tag).and_then(glyphcraft_audit::data::tags::script_name)
 }
 
+/// The registered name of an OpenType feature: `smcp` is Small Capitals.
+pub fn feature_name(tag: &str) -> Option<&'static str> {
+    padded(tag).and_then(glyphcraft_audit::data::tags::feature_name)
+}
+
 /// The OpenType tag of the language called `name` in the registry, whatever its case: Turkish is `TRK`.
 pub fn language_tag(name: &str) -> Option<String> {
     glyphcraft_audit::data::tags::language_tag(name).map(unpadded)

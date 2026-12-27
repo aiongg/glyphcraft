@@ -46,6 +46,7 @@ ref = "Glyphs"
 serves = ["2.5.3"]
 buttons = "*Cancel*, **Add Filter**"
 rows = [
+  { label = "Glyphs", serves = ["2.5.3"], note = "all, or only the selected ones (ours)" },
   { label = "Exports", serves = ["2.5.3"], note = "to tick; the one that fits the master you see is ticked" },
 ]
 

@@ -6,6 +6,7 @@ use craft::ui::runtime::commands::{FireSource, Fired};
 use craft::ui::runtime::keys::unclaimed_events;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Event, Ui, ViewportCommand, ViewportId};
+use glyphcraft_kit::controls::paste_asked;
 
 use crate::app::App;
 use crate::rows;
@@ -40,7 +41,34 @@ pub fn keep(ui: &Ui, clips: &mut Clips) {
     ui.ctx().request_repaint();
 }
 
+/// The text of the clipboard; nothing when it holds none.
+fn clipboard() -> Option<String> {
+    arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()).ok().filter(|words| !words.is_empty())
+}
+
 impl App {
+    /// Gives the text of the clipboard to the windows that asked for it.
+    pub(crate) fn answer_pastes(&mut self) {
+        for at in paste_asked(&self.ctx) {
+            self.paste_to(at);
+        }
+    }
+
+    /// eframe answers a request for the clipboard in the root window only; for any other window the text is read here.
+    fn paste_to(&mut self, at: ViewportId) {
+        if at == ViewportId::ROOT {
+            self.ctx.send_viewport_cmd_to(at, ViewportCommand::RequestPaste);
+            return;
+        }
+        let owner = self.owner(&self.ctx, at).unwrap_or(self.window.id);
+        if let Some(words) = clipboard()
+            && let Some(window) = self.window_mut(owner)
+        {
+            window.clips.push((at, Event::Paste(words)));
+            self.ctx.request_repaint();
+        }
+    }
+
     /// The window with the keys, when it is not the window of a font.
     pub(crate) fn apart(&self) -> Option<ViewportId> {
         let at = WindowHost::of(&self.ctx).key_window();
@@ -58,7 +86,7 @@ impl App {
             (rows::COPY, _) => Event::Copy,
             (rows::PASTE, Some(words)) => Event::Paste(words.to_owned()),
             (rows::PASTE, None) => {
-                self.ctx.send_viewport_cmd_to(at, ViewportCommand::RequestPaste);
+                self.paste_to(at);
                 return true;
             }
             _ => return false,

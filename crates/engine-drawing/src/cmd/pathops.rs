@@ -1257,9 +1257,9 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, (op, amon
     })
 }
 
-/// Which contours take part in an operation of the `selected` ones with the others: those that share area with the other side,
-/// and those of their own side that share area with one of these, such as the counter of an O whose ring is cut. The rest
-/// overlaps nothing it could be combined with, so it has to stay as it is.
+/// Which contours take part in an operation of the `selected` ones with the others. The contours of a side that share area belong
+/// together, such as an O and its counter, and all of them take part when what they fill together overlaps what the other side
+/// fills. The rest overlaps nothing it could be combined with, so it has to stay as it is.
 fn meeting(contours: &[po::Contour], selected: &[bool], grid: f64) -> std::result::Result<Vec<bool>, PathOpError> {
     struct Part<'a> {
         contour: &'a po::Contour,
@@ -1272,30 +1272,31 @@ fn meeting(contours: &[po::Contour], selected: &[bool], grid: f64) -> std::resul
         let points = contour.nodes.iter().map(|n| Rect::from_points(n.point, n.point));
         parts.extend(points.reduce(|a, b| a.union(b)).map(|bounds| Part { contour, at, selected: *selected, bounds }));
     }
-    // The parts of its own side, or of the other, whose bounds `one` reaches.
-    let near = |one: &Part<'_>, own_side: bool| -> Vec<&Part<'_>> {
-        let side = parts.iter().filter(|p| p.at != one.at && (p.selected == one.selected) == own_side);
-        side.filter(|p| share_area(&one.bounds, &p.bounds)).collect()
-    };
-    let overlap = |a: &Part<'_>, b: &[po::Contour]| {
-        Ok::<bool, PathOpError>(!po::boolean(std::slice::from_ref(a.contour), b, BoolOp::Intersection, grid)?.is_empty())
-    };
-    let mut meets = vec![false; contours.len()];
-    let mut queue = Vec::new();
+    let overlap = |a: &[po::Contour], b: &[po::Contour]| Ok::<bool, PathOpError>(!po::boolean(a, b, BoolOp::Intersection, grid)?.is_empty());
+    let mut groups: Vec<Vec<&Part<'_>>> = Vec::new();
     for one in &parts {
-        let others: Vec<po::Contour> = near(one, false).iter().map(|p| p.contour.clone()).collect();
-        if !others.is_empty() && overlap(one, &others)? {
-            queue.push(one);
-            if let Some(on) = meets.get_mut(one.at) {
-                *on = true;
+        let (mut own, mut rest) = (vec![one], Vec::new());
+        for group in groups {
+            let mut joins = false;
+            for other in group.iter().filter(|p| p.selected == one.selected && share_area(&p.bounds, &one.bounds)) {
+                if overlap(std::slice::from_ref(one.contour), std::slice::from_ref(other.contour))? {
+                    joins = true;
+                    break;
+                }
             }
+            if joins { own.extend(group) } else { rest.push(group) }
         }
+        rest.push(own);
+        groups = rest;
     }
-    while let Some(one) = queue.pop() {
-        for other in near(one, true) {
-            if meets.get(other.at) == Some(&false) && overlap(one, std::slice::from_ref(other.contour))? {
-                queue.push(other);
-                if let Some(on) = meets.get_mut(other.at) {
+    let mut meets = vec![false; contours.len()];
+    for group in &groups {
+        let reached = |p: &&Part<'_>| group.iter().any(|own| own.selected != p.selected && share_area(&own.bounds, &p.bounds));
+        let others: Vec<po::Contour> = parts.iter().filter(reached).map(|p| p.contour.clone()).collect();
+        let own: Vec<po::Contour> = group.iter().map(|p| p.contour.clone()).collect();
+        if !others.is_empty() && overlap(&own, &others)? {
+            for part in group {
+                if let Some(on) = meets.get_mut(part.at) {
                     *on = true;
                 }
             }
@@ -2263,6 +2264,21 @@ mod tests {
                 let (now, reply) = after(drawn, |s| op(s, &json!({"glyphs": ["a"]})));
                 assert_eq!(reply.unwrap()["skipped"][0]["glyph"], json!("a"));
                 assert_eq!(area(&now), area(&drawn.clone().map(Shape::Path)));
+            }
+        }
+        // Something in the counter of an O, which it fills or not, reaches nothing of the ring.
+        let mut counter = o[1].clone();
+        counter.nodes.reverse();
+        let mut turned = Path::rect(140.0, 140.0, 160.0, 160.0);
+        turned.nodes.reverse();
+        for inner in [Path::rect(140.0, 140.0, 160.0, 160.0), turned, Path::rect(100.0, 100.0, 200.0, 200.0)] {
+            let drawn = [o[0].clone(), counter.clone(), inner];
+            for op in [boolean_subtract, boolean_intersect, boolean_exclude] {
+                for picked in [json!({"glyph": "a"}), json!({"glyph": "a", "shapes": [2]}), json!({"glyph": "a", "shapes": [0, 1]})] {
+                    let (now, reply) = after(&drawn, |s| op(s, &picked));
+                    assert!(reply.is_err(), "{picked}");
+                    assert_eq!(now, drawn.clone().map(Shape::Path));
+                }
             }
         }
         // A bar over the ring of an O, with a dot beside them and a second bar that reaches nothing.

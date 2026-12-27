@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::tab::{Camera, Caret, Direction, LINE_SIZE, Line, Mode, Place, Tab, View};
+use crate::tab::{Camera, Caret, Direction, Features, LINE_SIZE, Line, Mode, Place, Tab, View};
 use crate::{Desk, Front, MAX_LETTERS, MAX_LINES, MAX_TABS, Stand, TabId};
 
 /// The sizes a line can have, in points for one em.
@@ -37,6 +37,7 @@ struct KeptTab {
     camera: Option<Camera>,
     direction: Direction,
     mode: Mode,
+    features: Features,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -80,6 +81,7 @@ impl KeptDesk {
             camera: tab.camera.filter(sound),
             direction: tab.direction,
             mode: tab.mode,
+            features: tab.features.clone(),
         });
         let front = match stand.front {
             Front::Glyphs => None,
@@ -123,7 +125,7 @@ impl KeptTab {
             tab.view = self.view;
             tab.camera = self.camera.filter(sound);
         }
-        (tab.direction, tab.mode) = (self.direction, self.mode);
+        (tab.direction, tab.mode, tab.features) = (self.direction, self.mode, self.features);
         tab
     }
 }

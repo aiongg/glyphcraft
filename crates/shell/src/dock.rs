@@ -56,16 +56,16 @@ const PROPERTIES: PanelId = PanelId("20.2");
 
 /// The icon column, from top to bottom, with the icon of each and how tall it opens beside it.
 const ICONS: &[(PanelId, &str, f32)] = &[
-    (TRANSFORM, "transform", FLYOUT),
+    (TRANSFORM, "panel-transform", FLYOUT),
     (CURVES, "curvature", FLYOUT),
     (LINES, "view-lines", LIST),
     (KERNING, "kerning", TALLEST),
     (PREVIEW, "eye", FLYOUT),
-    (COLOR, "swatches", LIST),
+    (COLOR, "panel-swatches", LIST),
     (HISTORY, "panel-history", LIST),
-    (PROPERTIES, "settings", TALLEST),
-    (LAYERS, "weights", LIST),
-    (GLYPHS, "view-grid", TALLEST),
+    (PROPERTIES, "panel-properties", TALLEST),
+    (LAYERS, "panel-layers", LIST),
+    (GLYPHS, "panel-glyphs", TALLEST),
 ];
 /// How many of them stand in the column at the start.
 const IN_COLUMN: usize = 7;
@@ -76,6 +76,8 @@ const LIST: f32 = 480.0;
 const TALLEST: f32 = 4000.0;
 /// The tallest a panel is when it is pulled out.
 const PULLED_OUT: f32 = 560.0;
+/// How tall Properties stands over Layers at the start: what a letter has in it. Layers takes the rest.
+const PROPERTIES_OPEN: f32 = 300.0;
 /// The room of the icon column.
 pub const COLUMN: f32 = 36.0;
 
@@ -104,6 +106,7 @@ fn arranged(left: &[PanelId], right: &[PanelId], without: Option<PanelId>) -> Wo
     // Every panel can become an icon, also those that stand open at the start.
     let group = |panel: &PanelId| {
         let mut group = Group::new(vec![*panel], 0);
+        group.height = (*panel == PROPERTIES && right.contains(&LAYERS)).then_some(PROPERTIES_OPEN);
         group.flyout_height = ICONS.iter().find(|(id, ..)| id == panel).map(|(.., height)| *height);
         group
     };
@@ -150,6 +153,9 @@ struct Panels<'a, 'b> {
     home: Option<egui::ViewportId>,
     tabs: &'a mut Tabs,
     say: &'a mut String,
+    /// The label of the button beside it, and whether it was pressed.
+    help: Option<&'a str>,
+    helped: bool,
     registry: &'a Registry,
     cx: &'a Cx<'b>,
     lit: Lit,
@@ -218,35 +224,62 @@ impl Panels<'_, '_> {
                 None => surfaces::skeleton(&mut ui, if lines { "18.2" } else { "18.1" }),
             }
         });
-        said(ui, rest, self.say);
+        self.helped |= said(ui, rest, self.say, self.help);
     }
 }
 
-/// What the app says about the last step, over the foot of the page, until it is clicked away.
-fn said(ui: &mut Ui, rect: Rect, say: &mut String) {
+/// 23.8.3: what the app says about the last step, over the foot of the page, for a few seconds: longer for more words, and
+/// as long as the pointer is on it or another window has the keys. Only its button takes a click. `true` when it was pressed.
+fn said(ui: &mut Ui, rect: Rect, say: &mut String, help: Option<&str>) -> bool {
+    let key = egui::Id::unique("said since").with(ui.ctx().viewport_id());
     if say.is_empty() {
-        return;
+        ui.data_mut(|data| data.remove::<(u64, f64)>(key));
+        return false;
     }
     let look = Look::of(ui);
     let font = egui::FontId::proportional(size::WORDS);
-    let galley = ui.painter().layout(say.clone(), font, look.pane, (rect.width() * 0.6).max(120.0));
+    let galley = ui.painter().layout(say.clone(), font.clone(), look.pane, (rect.width() * 0.6).max(120.0));
+    let label = help.map(|label| ui.painter().layout_no_wrap(label.to_owned(), font, look.pane));
+    let end = label.as_ref().map_or(0.0, |label| label.size().x + gap::M + 2.0 * gap::S);
+    let inner = vec2(galley.size().x + end, galley.size().y.max(if help.is_some() { size::CONTROL - gap::XS } else { 0.0 }));
     let foot = rect.bottom() - size::FOOT - gap::M;
-    let own = Rect::from_center_size(pos2(rect.center().x, foot - galley.size().y / 2.0), galley.size()).expand2(vec2(gap::M, gap::S));
-    let response = ui.interact(own, egui::Id::unique("said"), egui::Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, say.as_str()));
+    let own = Rect::from_center_size(pos2(rect.center().x, foot - inner.y / 2.0), inner).expand2(vec2(gap::M, gap::S));
+    ui.interact(own, egui::Id::unique("said"), egui::Sense::hover()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, say.as_str()));
     ui.painter().rect_filled(own, size::RADIUS, look.text);
-    ui.painter().galley(own.min + egui::vec2(gap::M, gap::S), galley, look.pane);
-    if response.clicked() {
-        say.clear();
+    ui.painter().galley(pos2(own.left() + gap::M, own.center().y - galley.size().y / 2.0), galley, look.pane);
+    let mut pressed = false;
+    if let (Some(label), Some(name)) = (label, help) {
+        let place =
+            Rect::from_min_max(pos2(own.right() - gap::S - label.size().x - 2.0 * gap::S, own.top() + gap::XS), own.max - vec2(gap::S, gap::XS));
+        let response = ui.interact(place, egui::Id::unique("said help"), egui::Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+        let strength = if response.hovered() { 0.9 } else { 0.45 };
+        ui.painter().rect_stroke(place, size::RADIUS, egui::Stroke::new(1.0, look.pane.gamma_multiply(strength)), egui::StrokeKind::Inside);
+        ui.painter().galley(place.center() - label.size() / 2.0, label, look.pane);
+        pressed = response.clicked();
     }
+    let (now, held) = ui.input(|input| (input.time, !input.focused || input.pointer.hover_pos().is_some_and(|at| own.contains(at))));
+    let words = egui::Id::unique(say.as_str()).value();
+    let since = ui.data(|data| data.get_temp::<(u64, f64)>(key)).filter(|(of, _)| *of == words && !held).map_or(now, |(_, since)| since);
+    ui.data_mut(|data| data.insert_temp(key, (words, since)));
+    let lasts = (3.0 + say.chars().count() as f64 * 0.05).min(12.0) + if help.is_some() { 4.0 } else { 0.0 };
+    if pressed || now - since >= lasts {
+        say.clear();
+    } else {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((lasts - (now - since)).max(0.05)));
+    }
+    pressed
 }
 
 pub fn show(ui: &mut Ui, app: &mut App) {
     app.window.fit(ui.available_width());
+    let mut helped = false;
     app.draw(|part| {
-        let Window { workspace, flyout, specs, parts, tabs, say, bare, places, clips, viewport, .. } = part.window;
+        let Window { workspace, flyout, specs, parts, tabs, say, help, bare, places, clips, viewport, .. } = part.window;
+        let help = help.as_ref().filter(|help| help.words == *say).map(|help| help.label.as_str());
         places.clear();
-        let mut panels = Panels { parts, places, clips, home: *viewport, tabs, say, registry: part.registry, cx: &part.cx, lit: part.lit };
+        let mut panels =
+            Panels { parts, places, clips, home: *viewport, tabs, say, help, helped: false, registry: part.registry, cx: &part.cx, lit: part.lit };
         let config = DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32")));
         let hide = if *bare { HidePanels::All } else { HidePanels::None };
         let out = DockArea::new("Panels", Bind::bound(workspace), specs, &mut panels, config).flyout(Bind::bound(flyout)).hide(hide).show(ui);
@@ -255,5 +288,9 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         {
             log::warn!("the dock refused a change: {e:?}");
         }
+        helped = panels.helped;
     });
+    if helped && let Some(help) = app.window.help.take() {
+        app.with_cx(help.then);
+    }
 }
