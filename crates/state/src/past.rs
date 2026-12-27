@@ -1,6 +1,8 @@
 //! Undo for the text of a tab: what was typed, cut or pasted in its lines. The font's own steps are the engine's; each step
 //! here keeps the number of the font step that was the newest then, so that both are taken back in the order they happened.
 
+use std::collections::BTreeMap;
+
 use super::Line;
 use super::tab::Caret;
 
@@ -55,13 +57,31 @@ fn same(a: &[Line], b: &[Line]) -> bool {
         })
 }
 
+/// The masters of the single letters of `line`, which takes the place of `now`: the letters before and behind the change keep
+/// the master they are shown in now.
+fn carried(line: &Line, now: &Line) -> BTreeMap<usize, String> {
+    let front = line.letters.iter().zip(&now.letters).take_while(|(a, b)| a == b).count();
+    let shorter = line.letters.len().min(now.letters.len());
+    let back = line.letters.iter().rev().zip(now.letters.iter().rev()).take(shorter.saturating_sub(front)).take_while(|(a, b)| a == b).count();
+    let (behind, behind_now) = (line.letters.len().saturating_sub(back), now.letters.len().saturating_sub(back));
+    let between = line.own.range(front..behind.max(front)).map(|(at, master)| (*at, master.clone()));
+    let kept = now.own.iter().filter_map(|(at, master)| {
+        let place = if *at < front { Some(*at) } else { at.checked_sub(behind_now).map(|after| after.saturating_add(behind)) };
+        Some((place?, master.clone()))
+    });
+    between.chain(kept).collect()
+}
+
 /// Puts `want` in place of `have`, which begins at line `first`. `false` when something else stands there.
 fn swap(lines: &mut Vec<Line>, first: usize, have: &[Line], want: &[Line]) -> bool {
     let end = first.saturating_add(have.len());
     let Some(there) = lines.get(first..end).filter(|there| same(there, have)) else { return false };
     let mut want = want.to_vec();
-    for (line, now) in want.iter_mut().zip(there) {
+    for ((line, now), then) in want.iter_mut().zip(there).zip(have) {
         (line.master, line.size) = (now.master.clone(), now.size);
+        if now.own != then.own {
+            line.own = carried(line, now);
+        }
     }
     lines.splice(first..end, want);
     true

@@ -206,11 +206,13 @@ impl App {
     /// The tabs of the font of the window in hand.
     pub(crate) fn desk(&mut self) -> &mut Desk {
         let step = self.font_step();
+        let first = self.doc().and_then(|doc| doc.font.masters.first()).map(|master| master.id.clone());
         let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
         desk.stamp(step);
         if desk.hidden != self.session.hidden_shapes {
             desk.hidden.clone_from(&self.session.hidden_shapes);
         }
+        desk.first_master = first;
         desk
     }
 
