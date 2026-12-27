@@ -20,7 +20,7 @@ use kurbo::Affine;
 use crate::hand::Hand;
 use crate::inside::{self, Way};
 use crate::plan::Row;
-use crate::{Page, behind, hints, marks, nodes, notes, parts};
+use crate::{Page, behind, hints, marks, nodes, notes, parts, widths};
 
 /// The width of the outline, of a small letter and of a large one.
 const OUTLINE: (f32, f32) = (1.0, 1.3);
@@ -156,6 +156,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     if cx.tool() == Tool::Select {
         painter.extend(selection_box(&open, tab));
         gradients(painter, &open, &tab.selection);
+        widths::paint(painter, &open, hand.width_point(tab));
     }
     notes::paint(ui, &open, &tab.selection, hand.writing.as_ref());
     marks::paint(ui, page, &hand.overlays, &at);
