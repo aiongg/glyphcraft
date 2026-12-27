@@ -724,3 +724,55 @@ fn every_language_of_a_script_gets_the_kerning() {
     }
     assert_eq!(seen, [(DFLT, tag(b"ZND ")), (LATN, tag(b"ANG "))]);
 }
+
+/// The rules of the contextual kerning in `lookups`, and how many pairs stand beside them.
+fn context_rules(lookups: &glyphcraft_fea::GeneratedLookups) -> (usize, usize) {
+    lookups.lookups.iter().fold((0, 0), |(rules, pairs), lookup| match &lookup.rules {
+        glyphcraft_fea::GeneratedRules::Context { rules: list } => (rules + list.len(), pairs),
+        other => (rules, pairs + other.rule_count()),
+    })
+}
+
+/// The text line and the font apply the same first contexts; the others are named, and nothing else is lost with them.
+#[test]
+fn contexts_past_the_limit_are_left_out_and_the_ordinary_kerning_stays() {
+    let mut f = font(&[]);
+    set(&mut f, Direction::Ltr, "O", "V", -50.0);
+    let letters: Vec<String> = ('A'..='Z').map(String::from).collect();
+    let after = letters.iter().flat_map(|a| letters.iter().flat_map(move |b| letters.iter().map(move |c| format!("{a} {b} {c}"))));
+    let contexts =
+        after.take(12_000).map(|after| glyphcraft_model::KernContext { context: format!("O V | {after}"), values: vec![("m01".into(), -10.0)] });
+    Arc::make_mut(&mut f.kerning).context = contexts.collect();
+    let index = KernIndex::new(&f);
+    let glyphs: Vec<KernGlyph> = f.glyphs.iter().map(|g| KernGlyph { name: &g.name, codepoints: &g.unicodes, mark: None }).collect();
+    let id = |name: &str| index.glyph_id(name).unwrap();
+    let applies = |after: [&str; 3]| {
+        let after = after.map(id);
+        index.table(Direction::Ltr, "m01").unwrap().contextual(id("O"), id("V"), &|_| None, &|i| after.get(i).copied()).is_some()
+    };
+    let last = f.kerning.context[1_999].context.clone();
+    let last: Vec<&str> = last.split(' ').skip(3).collect();
+    let first_out = f.kerning.context[2_000].context.clone();
+    let out: Vec<&str> = first_out.split(' ').skip(3).collect();
+    assert_eq!([applies([last[0], last[1], last[2]]), applies([out[0], out[1], out[2]])], [true, false]);
+    for work in [KernLimits::default().work, 1_900] {
+        let request = KernRequest {
+            font: &f,
+            index: &index,
+            master: "m01",
+            glyphs: &glyphs,
+            tags: KernTags::ALL,
+            limits: KernLimits { work, ..KernLimits::default() },
+            language_systems: &[],
+            gsub: None,
+            variable: None,
+        };
+        let (lookups, warnings) = crate::kern_lookups(&request).unwrap();
+        let (rules, pairs) = context_rules(&lookups);
+        assert_eq!(pairs, 1, "O V keeps its ordinary kerning");
+        let left_out = if work == 1_900 { 12_000 } else { 10_000 };
+        assert_eq!(rules, 12_000 - left_out);
+        assert!(warnings.iter().any(|w| w.starts_with(&format!("{left_out} kerning contexts were left out"))), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains(&first_out)), "{warnings:?}");
+    }
+}
