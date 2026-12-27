@@ -3,7 +3,7 @@
 # Both: complete (all details), mostly (small details missing), partial (only part of it works), none, n/a (nothing to do there).
 # missing: what is still missing, in a few words. Leave it out when nothing is.
 # old_window: the grade of the window that is being replaced.
-# Numbers from 18 on are parts of the window and have no engine grade. After a change: cargo xtask features
+# Numbers from 18 on are parts of the window and have no engine grade. After a change: cargo features
 
 "1.1.1" = { engine = "complete", window = "none", old_window = "mostly" }
 "1.1.2" = { engine = "complete", window = "none", old_window = "complete" }

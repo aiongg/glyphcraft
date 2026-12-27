@@ -3,7 +3,7 @@
 What GlyphCraft is meant to do:
 
 - **The list of features** is `spec/features/*.toml` (one file per area, numbered 1 to 24). Their status is
-  `spec/status.toml`, and `cargo xtask features` checks both.
+  `spec/status.toml`, and `cargo features` checks both.
 - **`docs/spec/*.md`: the behaviour notes** (this folder). How each feature behaves, in our own
   words, and, at the end of every file, the **open questions** the public documentation leaves
   unanswered.

@@ -89,7 +89,7 @@ The first build of the desktop app compiles the windowing and GPU stack and take
 | `fmt` | `cargo fmt --all -- --check` | code is not formatted (`rustfmt.toml`: 150 columns) |
 | `clippy` | `cargo clippy --workspace --all-targets -- -D warnings` | any warning, including the no-panic lints (`unwrap`, `expect`, `panic!`, `todo!`, `unimplemented!`, `unreachable!`, indexing and slicing) |
 | `test` | `cargo nextest run --workspace`, then `cargo test --workspace --doc` | a test fails |
-| `features` | `cargo xtask features` | the feature list or `spec/status.toml` breaks a rule of `spec/README.md`: a number twice, an unknown field, a number without a status line |
+| `features` | `cargo features` | the feature list or `spec/status.toml` breaks a rule of `spec/README.md`: a number twice, an unknown field, a number without a status line |
 | `assets` | `cargo xtask assets` | an asset (an image anywhere in the tree, or any file under `assets/`) has no row in `ASSETS.md`; a row names a file that is gone; a compiled font is in the tree, whatever its extension |
 | `brands` | `cargo xtask brands` | user-visible text names another vendor's product |
 | `layers` | `cargo xtask layers` | a crate depends upward, a UI crate is used below L6, a crate is not registered |
@@ -161,7 +161,7 @@ are not scanned: they are where the references are named. A line that must keep 
 ```sh
 grep -n '^id = "6\.1' spec/features/*.toml               # the features of a sub-group
 grep '^"6\.1' spec/status.toml                           # what is built of them
-cargo xtask features                                     # check both
+cargo features                                     # check both
 ```
 
 One file per area, edited by hand; `spec/README.md` explains the fields. When you build or change a
