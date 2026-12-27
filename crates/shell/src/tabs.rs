@@ -1,0 +1,217 @@
+//! The row of tabs, as in a browser: Glyphs first, then the texts, all of one width.
+
+use craft::ui::contract::ShowContainer as _;
+use craft::ui::menu::Menu;
+use egui::{Align2, FontId, Id, Key, Rect, Sense, Ui, pos2, vec2};
+use glyphcraft_state::{Front, TabId};
+use glyphcraft_kit::controls::words_in;
+use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::{Cx, Look, gap, icons, size};
+
+use crate::menus;
+
+/// The menu of a tab in the list.
+const MENU: &str = "Tab";
+/// The room of the + and of the list of tabs.
+const END: f32 = 30.0;
+
+/// What the row remembers: the tab that is being renamed or dragged, and how far a full row is scrolled.
+#[derive(Default)]
+pub struct Tabs {
+    naming: Option<(TabId, String)>,
+    dragged: Option<TabId>,
+    scroll: f32,
+    /// The tab seen last, to scroll to a new one once.
+    front: Front,
+}
+
+/// How a letter is written in a tab and in the path: its character, else its name.
+pub fn written(font: Option<&Font>, letter: &str) -> String {
+    let character = font.and_then(|font| font.glyph(letter)).and_then(|glyph| glyph.unicodes.first()).and_then(|code| char::from_u32(*code));
+    character.filter(|c| !c.is_control()).map_or_else(|| format!("/{letter} "), String::from)
+}
+
+/// The width of each of `count` tabs in `room`, and whether the row scrolls.
+fn width(count: usize, room: f32) -> (f32, bool) {
+    let each = (room / count.max(1) as f32).min(size::TAB).floor();
+    (each.max(size::TAB_MIN), each < size::TAB_MIN)
+}
+
+pub fn show(ui: &mut Ui, rect: Rect, tabs: &mut Tabs, cx: &Cx<'_>) {
+    let look = Look::of(ui);
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(rect, 0.0, look.frame);
+    painter.hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
+    let front = cx.tab().map_or(Front::Glyphs, |tab| Front::Tab(tab.id));
+    let count = cx.desk.tabs().len().saturating_add(1);
+    let (each, scrolls) = width(count, rect.width() - END);
+    let room = rect.with_max_x(rect.right() - if scrolls { END * 2.0 } else { END });
+    let place_of = |front: Front| match front {
+        Front::Glyphs => 0,
+        Front::Tab(id) => cx.desk.tabs().iter().position(|tab| tab.id == id).map_or(0, |at| at.saturating_add(1)),
+    };
+    let most = (each * count as f32 - room.width()).max(0.0);
+    if ui.rect_contains_pointer(room) {
+        tabs.scroll -= ui.input(|input| input.smooth_scroll_delta().x + input.smooth_scroll_delta().y);
+    }
+    if tabs.front != front {
+        tabs.front = front;
+        let left = place_of(front) as f32 * each;
+        tabs.scroll = tabs.scroll.clamp(left + each - room.width(), left.max(left + each - room.width()));
+    }
+    tabs.scroll = tabs.scroll.clamp(0.0, most);
+    let cell = |at: usize| Rect::from_min_size(pos2(room.left() + at as f32 * each - tabs.scroll, rect.top()), vec2(each, rect.height()));
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("tabs"));
+    row.set_clip_rect(room.intersect(ui.clip_rect()));
+    glyphs(&row, cell(0), front == Front::Glyphs, cx);
+    for (index, tab) in cx.desk.tabs().iter().enumerate() {
+        let own = cell(index.saturating_add(1));
+        if own.intersects(room) {
+            one(&mut row, own, tab.id, front == Front::Tab(tab.id), tabs, cx);
+        }
+    }
+    if let Some(id) = tabs.dragged {
+        if row.input(|input| input.pointer.any_released()) {
+            tabs.dragged = None;
+        } else if let Some(at) = row.ctx().pointer_interact_pos() {
+            let to = ((at.x - room.left() + tabs.scroll) / each).floor().max(1.0) as usize;
+            if place_of(Front::Tab(id)) != to && to < count {
+                cx.desk(move |desk, _| desk.move_tab(id, to.saturating_sub(1)));
+            }
+        }
+    }
+    let after = pos2(cell(count).left().min(room.right()), rect.top());
+    if square(ui, Rect::from_min_size(after, vec2(END, rect.height())), "plus", "New Tab") {
+        cx.row("view.new-tab");
+    }
+    if scrolls {
+        all_tabs(ui, Rect::from_min_max(pos2(rect.right() - END, rect.top()), rect.max), cx);
+    }
+}
+
+fn ground(ui: &Ui, rect: Rect, chosen: bool, hovered: bool) {
+    let look = Look::of(ui);
+    if chosen {
+        ui.painter().rect_filled(rect, 0.0, look.pane);
+        ui.painter().hline(rect.x_range(), rect.top() + 1.0, egui::Stroke::new(2.0, look.hold));
+    } else if hovered {
+        ui.painter().rect_filled(rect.with_max_y(rect.bottom() - 1.0), 0.0, look.hover);
+    }
+    ui.painter().vline(rect.right() - 0.5, rect.shrink2(vec2(0.0, 6.0)).y_range(), look.rule());
+}
+
+fn glyphs(ui: &Ui, rect: Rect, chosen: bool, cx: &Cx<'_>) {
+    let look = Look::of(ui);
+    let response = ui.interact(rect, Id::new("tab.glyphs"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, "Glyphs"));
+    ground(ui, rect, chosen, response.hovered());
+    icons::paint(ui.painter(), pos2(rect.left() + gap::M + 5.0, rect.center().y), "view-grid", 14.0, if chosen { look.text } else { look.quiet });
+    let words = rect.with_min_x(rect.left() + gap::XL + 5.0);
+    words_in(ui, words, "Glyphs", FontId::proportional(size::WORDS), if chosen { look.text } else { look.quiet }, Align2::LEFT_CENTER);
+    if response.clicked() {
+        cx.desk(|_, stand| stand.front = Front::Glyphs);
+    }
+}
+
+fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &Cx<'_>) {
+    let Some(tab) = cx.desk.tab(id) else { return };
+    let look = Look::of(ui);
+    let title = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
+    if let Some((_, name)) = tabs.naming.as_mut().filter(|(naming, _)| *naming == id) {
+        ground(ui, rect, chosen, false);
+        let field = ui.put(
+            rect.shrink2(vec2(gap::S, 4.0)),
+            egui::TextEdit::singleline(name).id(Id::new(("tab.name", id.number()))).font(FontId::proportional(size::WORDS)).hint_text("First line"),
+        );
+        let (enter, escape) = ui.input(|input| (input.key_pressed(Key::Enter), input.key_pressed(Key::Escape)));
+        if field.lost_focus() || enter || escape {
+            let name = name.clone();
+            tabs.naming = None;
+            if !escape {
+                cx.desk(move |desk, _| {
+                    if let Some(tab) = desk.tab_mut(id) {
+                        tab.rename(&name);
+                    }
+                });
+            }
+        } else if !field.has_focus() {
+            field.request_focus();
+        }
+        return;
+    }
+    let response = ui.interact(rect, Id::new(("tab", id.number())), Sense::click_and_drag());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, &title));
+    let hovered = ui.rect_contains_pointer(rect);
+    ground(ui, rect, chosen, hovered);
+    let close = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(18.0, 18.0));
+    let words = rect.with_min_x(rect.left() + gap::M).with_max_x(if hovered { close.left() } else { rect.right() - gap::S });
+    words_in(ui, words, &title, FontId::proportional(size::WORDS), if chosen { look.text } else { look.quiet }, Align2::LEFT_CENTER);
+    if hovered && square(ui, close, "close", "Close Tab") {
+        cx.desk(move |desk, stand| {
+            let next = desk.close(id);
+            if stand.front == Front::Tab(id) {
+                stand.front = next;
+            }
+        });
+        return;
+    }
+    if response.double_clicked() {
+        tabs.naming = Some((id, tab.own_name().unwrap_or_default().to_owned()));
+    } else if response.is_pointer_button_down_on() && !chosen && ui.input(|input| input.pointer.primary_pressed()) {
+        cx.desk(move |_, stand| stand.front = Front::Tab(id));
+    }
+    if response.drag_started() {
+        tabs.dragged = Some(id);
+    }
+    let _ = Menu::context(MENU, &response).show(ui, |ui, _| craft::menu::context::rows(ui, &menus::context(MENU)));
+    response.on_hover_text(title);
+}
+
+/// A small square button that is only an icon.
+fn square(ui: &Ui, rect: Rect, icon: &str, name: &str) -> bool {
+    let look = Look::of(ui);
+    let response = ui.interact(rect, ui.scope_id().with((name, rect.left() as i64)), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    if response.hovered() {
+        let side = rect.width().min(rect.height()).min(22.0);
+        ui.painter().rect_filled(Rect::from_center_size(rect.center(), vec2(side, side)), size::RADIUS, look.hover);
+    }
+    icons::paint(ui.painter(), rect.center(), icon, 12.0, look.quiet);
+    response.on_hover_text(name).clicked()
+}
+
+/// The menu at the end of a full row: every tab by its name.
+fn all_tabs(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
+    let look = Look::of(ui);
+    let response = ui.interact(rect, Id::new("tabs.all"), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "List of Tabs"));
+    icons::paint(ui.painter(), rect.center(), "chevron-down", 12.0, look.quiet);
+    let entries: Vec<craft::ui::contract::Entry<usize>> = cx
+        .desk
+        .tabs()
+        .iter()
+        .enumerate()
+        .map(|(at, tab)| {
+            let title = tab.title(|letter| written(cx.font(), letter)).unwrap_or_else(|| "New Tab".to_owned());
+            craft::ui::contract::Entry::new(at, title)
+        })
+        .collect();
+    let picked = Menu::new("List of Tabs").opened_by(&response, craft::ui::contract::Trigger::Click).pick(ui, &entries).picked;
+    if let Some(tab) = picked.and_then(|at| cx.desk.tabs().get(at)) {
+        let id = tab.id;
+        cx.desk(move |_, stand| stand.front = Front::Tab(id));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// All tabs have one width: the normal one while they fit, then narrower together, down to the smallest.
+    #[test]
+    fn tabs_share_one_width_and_get_narrower_together() {
+        assert_eq!(width(2, 900.0), (160.0, false));
+        assert_eq!(width(9, 900.0), (100.0, false));
+        assert_eq!(width(30, 900.0), (80.0, true));
+    }
+}

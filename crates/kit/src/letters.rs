@@ -1,0 +1,133 @@
+//! Drawing letters: the filled shape of a glyph in a master, as large as asked. A shape is filled once for each size and
+//! kept until the font changes.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use egui::{Color32, Mesh, Painter, Pos2, Rect, pos2, vec2};
+use glyphcraft_engine::DocState;
+use kurbo::{Affine, BezPath, PathEl, Shape as _};
+
+use crate::fill::nonzero;
+
+/// The most points one outline is flattened to, so that a pathological one cannot fill memory.
+const MAX_POINTS: usize = 200_000;
+/// The most shapes kept. A window full of small letters has far fewer.
+const MAX_KEPT: usize = 4_000;
+/// The largest side a filled shape is kept for, in points; larger ones are cut to the window and filled each time.
+const MAX_KEPT_SIDE: f64 = 400.0;
+
+type Key = (String, String, u32, u32);
+
+/// The filled letters of one font.
+#[derive(Default)]
+pub struct Letters {
+    kept: RefCell<Kept>,
+}
+
+#[derive(Default)]
+struct Kept {
+    /// The font the shapes belong to: its id and revision.
+    of: (u64, u64),
+    paths: HashMap<(String, String), Option<Arc<BezPath>>>,
+    meshes: HashMap<Key, Option<Arc<Mesh>>>,
+}
+
+impl Letters {
+    fn fresh(&self, doc: &DocState) -> std::cell::RefMut<'_, Kept> {
+        let mut kept = self.kept.borrow_mut();
+        let now = (doc.id, doc.revision);
+        if kept.of != now {
+            *kept = Kept { of: now, ..Kept::default() };
+        }
+        kept
+    }
+
+    /// The outline of a glyph with its components, in font units. `None` for a glyph the master lacks.
+    pub fn outline(&self, doc: &DocState, glyph: &str, master: &str) -> Option<Arc<BezPath>> {
+        let mut kept = self.fresh(doc);
+        let key = (glyph.to_owned(), master.to_owned());
+        kept.paths.entry(key).or_insert_with(|| doc.font.outline(glyph, master).ok().map(Arc::new)).clone()
+    }
+
+    /// Fills a glyph with its origin at `at` and `scale` points for one font unit.
+    pub fn paint(&self, painter: &Painter, doc: &DocState, glyph: &str, master: &str, at: Pos2, scale: f32, colour: Color32) {
+        let Some(path) = self.outline(doc, glyph, master) else { return };
+        let bounds = path.bounding_box();
+        let pixels = painter.ctx().pixels_per_point();
+        if bounds.width().max(bounds.height()) * f64::from(scale) > MAX_KEPT_SIDE {
+            let affine = Affine::new([f64::from(scale), 0.0, 0.0, -f64::from(scale), f64::from(at.x), f64::from(at.y)]);
+            if let Some(mesh) = nonzero(&flatten(&path, affine), painter.clip_rect(), colour, pixels) {
+                painter.add(mesh);
+            }
+            return;
+        }
+        // On whole pixels a kept shape is as sharp as a new one.
+        let at = pos2((at.x * pixels).round() / pixels, (at.y * pixels).round() / pixels);
+        let mut kept = self.fresh(doc);
+        if kept.meshes.len() > MAX_KEPT {
+            kept.meshes.clear();
+        }
+        let key = (glyph.to_owned(), master.to_owned(), scale.to_bits(), pixels.to_bits());
+        let mesh = kept.meshes.entry(key).or_insert_with(|| {
+            let scale = f64::from(scale);
+            let everything = Rect::from_center_size(Pos2::ZERO, vec2(4096.0, 4096.0));
+            nonzero(&flatten(&path, Affine::new([scale, 0.0, 0.0, -scale, 0.0, 0.0])), everything, Color32::WHITE, pixels).map(Arc::new)
+        });
+        if let Some(mesh) = mesh {
+            let mut mesh = Mesh::clone(mesh);
+            mesh.translate(at.to_vec2());
+            for vertex in &mut mesh.vertices {
+                vertex.color = tinted(vertex.color, colour);
+            }
+            painter.add(mesh);
+        }
+    }
+
+    /// Fills a glyph as large as fits `rect` with the height of the em, in the middle of it.
+    pub fn paint_in(&self, painter: &Painter, doc: &DocState, glyph: &str, master: &str, rect: Rect, colour: Color32) {
+        let upm = f32::from(doc.font.units_per_em.max(1));
+        let scale = rect.height() / (upm * 1.25);
+        let width = doc.font.glyph(glyph).and_then(|g| g.layers.iter().find(|layer| layer.id == master)).map_or(0.0, |layer| layer.width);
+        let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.76);
+        self.paint(&painter.with_clip_rect(painter.clip_rect().intersect(rect)), doc, glyph, master, at, scale, colour);
+    }
+}
+
+/// `colour` as strong as the share of a pixel a white shape covers.
+fn tinted(share: Color32, colour: Color32) -> Color32 {
+    if share.a() == u8::MAX { colour } else { colour.gamma_multiply_u8(share.a()) }
+}
+
+/// The contours of `path` mapped by `affine`, as polylines: curves flattened to a quarter of a point.
+pub fn flatten(path: &BezPath, affine: Affine) -> Vec<Vec<Pos2>> {
+    let mapped = affine * path.clone();
+    let mut contours: Vec<Vec<Pos2>> = Vec::new();
+    let mut count = 0usize;
+    let point = |p: kurbo::Point| pos2(p.x as f32, p.y as f32);
+    glyphcraft_geom::flatten(&mapped, 0.25, |el| {
+        count = count.saturating_add(1);
+        if count > MAX_POINTS {
+            return;
+        }
+        match el {
+            PathEl::MoveTo(p) => contours.push(vec![point(p)]),
+            PathEl::LineTo(p) => {
+                if let Some(contour) = contours.last_mut() {
+                    contour.push(point(p));
+                }
+            }
+            PathEl::ClosePath => {
+                if let Some(contour) = contours.last_mut()
+                    && let Some(first) = contour.first().copied()
+                {
+                    contour.push(first);
+                }
+            }
+            _ => {}
+        }
+    });
+    contours.retain(|c| c.len() > 1 && c.iter().all(|p| p.x.is_finite() && p.y.is_finite()));
+    contours
+}

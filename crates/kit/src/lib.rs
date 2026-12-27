@@ -1,0 +1,33 @@
+//! What every part of the window is made with. A panel, a window, a dialog, a right half of the control bar and the page
+//! each depend on this crate and on nothing else of the window (`docs/window.md`).
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`part`] | [`Part`], the interface of everything the shell shows, and what the app registers |
+//! | [`cx`] | [`Cx`]: what a part reads, and what it asks the shell to do |
+//! | [`list`] | every menu row, panel, window and dialog by name and number, from `list.json` |
+//! | [`look`] | colours, distances and sizes |
+//! | [`controls`] | buttons, fields, rows and sections |
+//! | [`letters`] | drawing letters |
+//! | [`icons`] | the icons |
+//! | [`skeleton`] | what a part shows until it is built |
+#![forbid(unsafe_code)]
+
+pub mod controls;
+pub mod cx;
+mod fill;
+pub mod icons;
+pub mod letters;
+pub mod list;
+pub mod look;
+pub mod part;
+pub mod skeleton;
+
+pub use cx::{Ask, Cx};
+pub use egui::Ui;
+pub use glyphcraft_engine as engine;
+pub use glyphcraft_state as state;
+pub use look::{Look, gap, size};
+pub use part::{BarDef, Part, PartDef, Registry, RowDef, RowState};
+pub use serde_json::{Value, json};
+pub use state::{Caret, Desk, Direction, Front, Place, Stand, TabId, Tool, View};
