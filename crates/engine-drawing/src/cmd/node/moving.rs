@@ -646,6 +646,11 @@ pub(super) fn apply_matched(
         }
     }
     plan.apply_layers(font, p, |layer| {
+        // Those that are locked on the edited layer are `held`.
+        let mut moved = points.keys().chain(outline.shapes.iter().filter(|s| !held.contains_key(s)));
+        if let Some(s) = moved.find(|s| layer.parts(outline.side).path(**s).is_some_and(|path| path.info.locked)) {
+            return Err(Held::LockedPath.message(*s));
+        }
         let d = offsets.get(&layer.id).copied().unwrap_or(by.offset);
         let all = moves_every_path(&outline, &points, &held, layer.parts(outline.side));
         move_in(&mut layer.parts_mut(outline.side), &outline, &points, &held, d, mode, step).map_err(|e| e.to_string())?;

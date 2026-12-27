@@ -5,7 +5,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Font, Node, NodeKind, Path, Shape, SourceFormat};
+use glyphcraft_model::plist::{Str, Value as Plist};
+use glyphcraft_model::{Anchor, Family, Font, Node, NodeKind, Path, Shape, SourceFormat};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -82,4 +83,29 @@ fn a_ufoz_saves_and_reopens_identical() {
     run(&mut s, "file.saveAs", json!({"path": second.to_string_lossy()}));
     let again = glyphcraft_io_ufo::zip::read_ufoz(&std::fs::read(&second).unwrap()).unwrap();
     assert_eq!(again, glyphcraft_io_ufo::zip::read_ufoz(&bytes).unwrap(), "the reopened UFOZ writes the same UFO");
+}
+
+/// The report of what a save leaves out is that of the font an edit begins with, also after an undo and after a change that told of
+/// none: a loss is named by the edit that brings it, each time it does.
+#[test]
+fn a_loss_is_named_by_the_edit_that_brings_it_also_after_undo() {
+    let mut s = Session::new();
+    s.add_document(font(SourceFormat::Ufo), None).unwrap();
+    let losses = |r: Value| r["warnings"].as_array().into_iter().flatten().filter(|w| w.as_str().unwrap().contains("leaves out")).count();
+    let metric = |position: i32| json!({"masters": [0], "metric": 0, "position": position});
+    assert_eq!(losses(run(&mut s, "font.master.setMetric", metric(701))), 0);
+    s.edit("a key of another format", |font| {
+        let mut glyph = font.glyph_mut("I")?;
+        let mut anchor = Anchor::new("top", 250.0, 700.0);
+        anchor.extra.push(Family::Glyphs, "one", Plist::String(Str::new("=H")));
+        glyph.layer_mut("m01").unwrap().anchors.push(anchor);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(losses(run(&mut s, "font.master.setMetric", metric(702))), 0, "it was there before");
+    let copy = json!({"glyphs": ["I"]});
+    assert_eq!(losses(run(&mut s, "glyph.duplicateGlyph", copy.clone())), 1);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(losses(run(&mut s, "glyph.duplicateGlyph", copy)), 1, "the undo took it away");
+    assert_eq!(losses(run(&mut s, "font.master.setMetric", metric(703))), 0);
 }
