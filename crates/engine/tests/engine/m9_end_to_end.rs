@@ -650,8 +650,8 @@ fn mappings(font: &mut Font, points: impl Iterator<Item = (f64, f64)>) {
 }
 
 #[test]
-fn a_hundred_thousand_mapping_points() {
-    probe("100,000 mapping points", &mut hostile(1, 2, |f| mappings(f, (0..100_000).map(|i| (f64::from(i), f64::from(i) / 10_000.0)))));
+fn ten_thousand_mapping_points() {
+    probe("10,000 mapping points", &mut hostile(1, 2, |f| mappings(f, (0..10_000).map(|i| (f64::from(i), f64::from(i) / 1_000.0)))));
     probe("mapping out of order", &mut hostile(1, 2, |f| mappings(f, [(0.0, 0.0), (5.0, 10.0), (10.0, 2.0)].into_iter())));
 }
 

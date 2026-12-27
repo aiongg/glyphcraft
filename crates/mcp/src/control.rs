@@ -1090,7 +1090,16 @@ mod tests {
             assert_eq!(reply["ok"], false);
             assert!(c.line().is_none(), "the connection is closed");
         }
-        // A line over the limit is refused without being held.
+        // Blank lines are skipped; ids of any JSON type come back.
+        let mut c = Client::connect(addr);
+        c.send_raw(b"\n  \n{\"id\":\"x\",\"method\":\"control.methods\"}\n");
+        assert_eq!(c.line().unwrap()["id"], "x");
+    }
+
+    #[test]
+    #[ignore = "long: runs with the full command sweep (docs/testing.md)"]
+    fn a_line_over_the_limit_closes_the_connection() {
+        let addr = start(headless);
         let mut c = Client::connect(addr);
         let mut big = vec![b' '; MAX_LINE as usize + 10];
         big.push(b'\n');
@@ -1100,10 +1109,6 @@ mod tests {
             assert_eq!(reply["ok"], false);
         }
         assert!(c.line().is_none(), "the connection is closed");
-        // Blank lines are skipped; ids of any JSON type come back.
-        let mut c = Client::connect(addr);
-        c.send_raw(b"\n  \n{\"id\":\"x\",\"method\":\"control.methods\"}\n");
-        assert_eq!(c.line().unwrap()["id"], "x");
     }
 
     /// A backend whose command works until it is cancelled.

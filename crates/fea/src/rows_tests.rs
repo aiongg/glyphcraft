@@ -1853,6 +1853,7 @@ fn indices_past_16_bits_are_refused() {
 }
 
 #[test]
+#[ignore = "long: runs with the full command sweep (docs/testing.md)"]
 fn rules_that_share_lookups_are_not_counted_as_many_lookups() {
     // The guard must not refuse these. The contextual cases put 70,000 or more rules in one
     // subtable, more than its 16-bit offsets can address, so the table writer may still fail:
