@@ -64,6 +64,7 @@ pub mod other_font;
 pub mod preview_font;
 pub mod preview_shapers;
 pub mod project;
+pub mod proposals;
 pub mod recovery;
 pub mod selection_targets;
 pub mod shortcuts;
@@ -706,6 +707,8 @@ pub struct Session {
     pub active: Option<usize>,
     journal: Vec<(String, Value)>,
     depth: u32,
+    /// A command that builds characters runs ([`proposals`]).
+    proposing: bool,
     /// What became of the fonts, for the host ([`font_changes`]).
     pub font_changes: font_changes::Changes,
     /// What the edits of the running command removed or unlinked of the hints and links on nodes that went.
@@ -1069,6 +1072,9 @@ impl Session {
         glyphcraft_model::axes::widen_stated_ranges(&mut next, &doc.font);
         if next.same_as(&doc.font) {
             return Ok(out);
+        }
+        if self.proposing {
+            proposals::mark(&mut next, &doc.font);
         }
         doc.ids.number_with(&mut next, &doc.font, &renames, &done.states);
         if !stands {
@@ -1700,7 +1706,10 @@ impl Session {
         if own {
             (self.path_rule, self.path_reach) = (locks::path_rule(spec.id, params), locks::reach(spec.id, params));
         }
+        let proposing = self.proposing;
+        self.proposing |= proposals::proposes(spec.id);
         let out = cmd::off_grid::run(spec.id, params, || (spec.run)(self, params));
+        self.proposing = proposing;
         (self.path_rule, self.path_reach) = (outer.0, outer.1);
         let held = std::mem::replace(&mut self.held_glyphs, outer.2);
         out.map(|reply| locks::list_held(reply, &held))
