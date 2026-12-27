@@ -292,3 +292,28 @@ fn filters_under_font_filters_are_kept_in_the_font_as_edits() {
         assert_eq!(sets(&s), json!([list("B", json!([]))]));
     }
 }
+
+/// Lost without a sign of it: a language ticked for a font that is gone when the file is opened again.
+#[test]
+fn a_font_keeps_its_languages_through_a_save_and_undo() {
+    let latin = |s: &mut Session| {
+        let r = run(s, "fontView.queryGlyphs", json!({"sidebar": true}));
+        let scripts = r["sidebar"][2]["children"].as_array().unwrap().clone();
+        let latin = scripts.iter().find(|e| e["label"] == "Latin").unwrap();
+        latin["children"].as_array().unwrap().iter().map(|e| e["path"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    let mut s = Session::with_document();
+    let before = Arc::clone(&s.doc().unwrap().font);
+    run(&mut s, "fontView.setVisibleScripts", json!({"show": ["latin/nan-Latn"]}));
+    assert_eq!(latin(&mut s), ["languages/latin/nan-Latn"]);
+    let dir = std::env::temp_dir().join(format!("glyphcraft-languages-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.glyphcraft").to_string_lossy().into_owned();
+    run(&mut s, "file.saveAs", json!({"path": file}));
+    let mut other = Session::new();
+    run(&mut other, "file.open", json!({"path": file}));
+    assert_eq!(latin(&mut other), ["languages/latin/nan-Latn"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc().unwrap().font, before);
+}
