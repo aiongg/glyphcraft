@@ -411,6 +411,10 @@ fn labels(ui: &Ui, request: &Value, at: usize, page: Rect) {
             continue;
         };
         let high = (high * scale) as f32;
+        // While the window is measured the page has no size, and text of no size ends the app.
+        if !(1.0..=200.0).contains(&high) {
+            continue;
+        }
         // The place is on the baseline, about a fifth of the size above the bottom of the words.
         let place = page.min + vec2((x * scale) as f32, (y * scale) as f32 + high * 0.2);
         let align = if one.get("middle").and_then(Value::as_bool) == Some(true) { egui::Align2::CENTER_BOTTOM } else { egui::Align2::LEFT_BOTTOM };
