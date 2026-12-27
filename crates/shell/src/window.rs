@@ -15,6 +15,7 @@ use glyphcraft_state::{Camera, Stand, TabId};
 
 use crate::apart::Clips;
 use crate::app::App;
+use crate::commanded::Offers;
 use crate::dock::{self, PanelId};
 use crate::tabs::Tabs;
 use crate::workspaces::{self, Workspaces};
@@ -67,6 +68,7 @@ pub struct Window {
     pub tools: tools::Tools,
     pub tabs: Tabs,
     pub menu: Tracked<MenuBar>,
+    pub offers: Offers,
     /// What the foot of the window says.
     pub say: String,
     /// What was cut, copied or pasted and waits for the next frame.
@@ -154,6 +156,7 @@ impl Window {
             tools: tools::Tools::new(),
             tabs: Tabs::default(),
             menu: Tracked::new(MenuBar::new(Vec::new())),
+            offers: Offers::default(),
             say: String::new(),
             clips: Clips::new(),
         };

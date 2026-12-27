@@ -1,17 +1,13 @@
 //! The row of tabs, as in a browser: Glyphs first, then the texts, all of one width.
 
-use craft::ui::contract::ShowContainer as _;
 use craft::ui::menu::Menu;
 use egui::{Align2, FontId, Id, Key, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::Font;
+use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, gap, icons, size};
 use glyphcraft_state::{Front, TabId};
 
-use crate::menus;
-
-/// The menu of a tab in the list.
-const MENU: &str = "Tab";
 /// The room of the + and of the list of tabs.
 const END: f32 = 30.0;
 
@@ -136,12 +132,7 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &C
     let words = rect.with_min_x(rect.left() + gap::M).with_max_x(if hovered { close.left() } else { rect.right() - gap::S });
     words_in(ui, words, &title, FontId::proportional(size::WORDS), if chosen { look.text } else { look.quiet }, Align2::LEFT_CENTER);
     if hovered && square(ui, close, "close", "Close Tab") {
-        cx.desk(move |desk, stand| {
-            let next = desk.close(id);
-            if stand.front == Front::Tab(id) {
-                stand.front = next;
-            }
-        });
+        close_tab(cx, id);
         return;
     }
     if response.double_clicked() {
@@ -152,8 +143,41 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &C
     if response.drag_started() {
         tabs.dragged = Some(id);
     }
-    let _ = Menu::context(MENU, &response).show(ui, |ui, _| craft::menu::context::rows(ui, &menus::context(MENU)));
+    context_menu(ui, &response, "Tab", |ui| menu(ui, id, tabs, cx));
     response.on_hover_text(title);
+}
+
+/// 21.2.13 The menu of a tab, about this tab also when another one is in front.
+fn menu(ui: &mut Ui, id: TabId, tabs: &mut Tabs, cx: &Cx<'_>) {
+    if menu_row(ui, "New Tab", true) {
+        cx.row("view.new-tab");
+    }
+    if menu_row(ui, "Rename", true) {
+        let name = cx.desk.tab(id).and_then(|tab| tab.own_name()).unwrap_or_default();
+        tabs.naming = Some((id, name.to_owned()));
+    }
+    menu_line(ui);
+    if menu_row(ui, "Close Tab", true) {
+        close_tab(cx, id);
+    }
+    if menu_row(ui, "Close Other Tabs", cx.desk.tabs().len() > 1) {
+        cx.desk(move |desk, stand| {
+            desk.close_others(id);
+            stand.front = Front::Tab(id);
+        });
+    }
+    if menu_row(ui, "Reopen Closed Tab", cx.desk.can_reopen()) {
+        cx.row("view.reopen-closed-tab");
+    }
+}
+
+fn close_tab(cx: &Cx<'_>, id: TabId) {
+    cx.desk(move |desk, stand| {
+        let next = desk.close(id);
+        if stand.front == Front::Tab(id) {
+            stand.front = next;
+        }
+    });
 }
 
 /// The field in the place of a tab's name. Cleared, the tab shows its first line again.

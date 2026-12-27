@@ -1,0 +1,207 @@
+//! The menu rows that are one command of the engine on what is chosen: the glyphs selected in the Glyphs view, else the open
+//! letter with its selected nodes and shapes. The engine says which of them can be used and why not
+//! (`commands.availability`), and fills in what is chosen (`commands.resolveTargets`).
+
+use std::collections::{BTreeSet, HashMap};
+
+use craft::keymap::Mods;
+use craft::ui::menu::Alternate;
+use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_kit::{Cx, Front, Value, json, plain};
+use glyphcraft_tools::Selection;
+
+use crate::app::App;
+
+/// What the id of a row has at its end while Option is held.
+const HELD: &str = ".option";
+
+struct Commanded {
+    row: &'static str,
+    command: &'static str,
+    /// What runs while Option is held.
+    held: Option<&'static str>,
+}
+
+const fn on(row: &'static str, command: &'static str) -> Commanded {
+    Commanded { row, command, held: None }
+}
+
+const fn or(row: &'static str, command: &'static str, held: &'static str) -> Commanded {
+    Commanded { row, command, held: Some(held) }
+}
+
+static ROWS: &[Commanded] = &[
+    on("glyph.revert-glyph", "file.revertGlyph"),
+    or("glyph.create-composite", "glyph.createComposite", "glyph.createCompositeAllMasters"),
+    or("path.correct-path-direction", "path.correctPathDirection", "path.correctPathDirectionForAllMasters"),
+    or("path.reverse-contours", "path.reverseContours", "path.reverseContoursForAllMasters"),
+    or("path.remove-overlap", "path.removeOverlap", "path.removeOverlapForAllMasters"),
+    or("path.expand-outline", "path.expandOutline", "path.expandOutlineForAllMasters"),
+    or("path.add-extremes", "path.addExtremes", "path.forceExtremes"),
+    or("path.tidy-up-paths", "path.tidyUpPaths", "path.tidyUpPathsForAllMasters"),
+    or("path.round-coordinates", "path.roundCoordinates", "path.roundCoordinatesForAllMasters"),
+    or("path.align-selection", "path.alignSelection", "path.alignSelectionInAllMasters"),
+    on("path.transform-again", "transform.again"),
+    on("path.move-along-slant", "path.toggleMoveAlongSlant"),
+    on("path.convert-to-cubic", "path.convertToCubic"),
+    on("path.convert-to-quadratic", "path.convertToQuadratic"),
+    or("path.selection-to-background", "path.selectionToBackground", "path.addSelectionToBackground"),
+    on("path.swap-with-background", "path.swapWithBackground"),
+    on("path.clear-background", "path.clearBackground"),
+];
+
+/// What is chosen, in the words of the engine's queries.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Chosen {
+    overview: bool,
+    picked: BTreeSet<String>,
+    letter: Option<String>,
+    master: Option<String>,
+    layer: Option<String>,
+    background: bool,
+    selection: Selection,
+}
+
+impl Chosen {
+    fn of(cx: &Cx<'_>) -> Chosen {
+        let own = |text: Option<&str>| text.map(str::to_owned);
+        let tab = cx.tab();
+        Chosen {
+            overview: tab.is_none(),
+            picked: if tab.is_none() { cx.stand.picked.clone() } else { BTreeSet::new() },
+            letter: own(tab.and_then(|tab| tab.open_letter())),
+            master: own(cx.master()),
+            layer: own(cx.layer()),
+            background: cx.in_background(),
+            selection: tab.map(|tab| tab.selection.clone()).unwrap_or_default(),
+        }
+    }
+
+    /// The parameters of `commands.availability`.
+    fn availability(&self) -> Value {
+        let mut targets = json!({ "layer": self.layer });
+        if let Some(map) = targets.as_object_mut() {
+            let letter = self.letter.iter();
+            let glyphs: Vec<&String> = if self.overview { self.picked.iter().collect() } else { letter.collect() };
+            map.insert("glyphs".to_owned(), json!(glyphs));
+            // One entry says as much as all of them here.
+            if let (Some(node), false) = (self.selection.points.first(), self.overview) {
+                map.insert("points".to_owned(), json!([node]));
+            }
+            if let (Some(shape), false) = (self.selection.shapes.first(), self.overview) {
+                map.insert("shapes".to_owned(), json!([shape]));
+            }
+            if let (Some(anchor), false) = (self.selection.anchors.first(), self.overview) {
+                map.insert("anchors".to_owned(), json!([anchor]));
+            }
+        }
+        let ids: BTreeSet<&str> = ROWS.iter().flat_map(|row| [Some(row.command), row.held]).flatten().collect();
+        json!({ "ids": ids, "view": if self.overview { "fontView" } else { "edit" }, "targets": targets })
+    }
+
+    /// The parameters of `commands.resolveTargets` for `command`.
+    fn targets(&self, command: &str) -> Value {
+        let mut asked = json!({
+            "command": command,
+            "front": if self.overview { "fontView" } else { "editView" },
+            "side": if self.background { "background" } else { "foreground" },
+            "selection": self.selection,
+        });
+        if let Some(map) = asked.as_object_mut() {
+            if self.overview {
+                map.insert("glyphs".to_owned(), json!(self.picked));
+            }
+            for (key, value) in [("editedGlyph", &self.letter), ("master", &self.master), ("layer", &self.layer)] {
+                if let Some(value) = value {
+                    map.insert(key.to_owned(), json!(value));
+                }
+            }
+        }
+        asked
+    }
+}
+
+/// Which rows can be used, as the engine said last, and what that was about.
+#[derive(Default)]
+pub struct Offers {
+    about: Option<(Option<u64>, u64, Chosen)>,
+    /// Why a command can't be used.
+    refused: HashMap<String, String>,
+    checked: HashMap<String, bool>,
+}
+
+/// What a row of the menu shows.
+pub struct Offer<'a> {
+    pub refused: Option<&'a str>,
+    pub checked: Option<bool>,
+    pub held: Option<Alternate>,
+}
+
+impl Offers {
+    /// `None` for a row that is no command of the engine.
+    pub fn of(&self, row: &str) -> Option<Offer<'_>> {
+        let own = ROWS.iter().find(|own| own.row == row)?;
+        let held = own.held.map(|_| Alternate::new(Mods::ALT, CommandRef::new(format!("{row}{HELD}"))));
+        Some(Offer { refused: self.refused.get(own.command).map(String::as_str), checked: self.checked.get(own.command).copied(), held })
+    }
+}
+
+/// The rows that run something else while Option is held, by the id that is then run, with the name of the row.
+pub fn held_rows() -> impl Iterator<Item = (String, &'static str)> {
+    ROWS.iter().filter(|own| own.held.is_some()).map(|own| (format!("{}{HELD}", own.row), own.row))
+}
+
+impl App {
+    /// Asks the engine again which rows can be used, when the font or what is chosen changed.
+    pub(crate) fn offer(&mut self) {
+        let about = (self.window.font, self.changes, self.read(Chosen::of));
+        if self.window.offers.about.as_ref() == Some(&about) || self.window.font.is_none() {
+            return;
+        }
+        let answer = self.session.query("commands.availability", &about.2.availability()).unwrap_or_else(|e| {
+            log::error!("which menu rows can be used: {e}");
+            Value::Null
+        });
+        let list = |key: &str| answer.get(key).and_then(Value::as_array).into_iter().flatten();
+        let id = |entry: &Value| entry.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let refused = list("commands").filter_map(|entry| Some((id(entry), entry.get("reason")?.as_str()?.to_owned()))).collect();
+        let checked = list("switches").filter_map(|entry| Some((id(entry), entry.get("checked")?.as_bool()?))).collect();
+        self.window.offers = Offers { about: Some(about), refused, checked };
+    }
+
+    /// Runs a row that is a command of the engine. `false` when it is none.
+    pub(crate) fn run_commanded(&mut self, id: &str) -> bool {
+        let (row, held) = id.strip_suffix(HELD).map_or((id, false), |row| (row, true));
+        let Some(own) = ROWS.iter().find(|own| own.row == row) else { return false };
+        let command = own.held.filter(|_| held).unwrap_or(own.command);
+        if !self.work_here() {
+            return true;
+        }
+        if let Err(words) = self.run_on_chosen(command) {
+            self.window.say = words;
+        }
+        // A switch changes no font, but its check mark.
+        self.window.offers = Offers::default();
+        true
+    }
+
+    fn run_on_chosen(&mut self, command: &str) -> Result<(), String> {
+        let chosen = self.read(Chosen::of);
+        let found = self.session.query("commands.resolveTargets", &chosen.targets(command)).map_err(|e| plain(&e))?;
+        if let Some(words) = found.get("refused").and_then(Value::as_str) {
+            return Err(words.to_owned());
+        }
+        let run = found.get("run").ok_or("The command could not be run")?;
+        let (id, empty) = (run.get("command").and_then(Value::as_str).unwrap_or(command), json!({}));
+        let reply = self.execute(id, run.get("params").unwrap_or(&empty))?;
+        // Nodes and shapes have other places after many commands: the reply says where the selected ones are.
+        if let Front::Tab(tab) = self.window.stand.front
+            && let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok())
+            && let Some(tab) = self.desk().tab_mut(tab)
+        {
+            tab.selection = selection;
+        }
+        self.ctx.request_repaint();
+        Ok(())
+    }
+}
