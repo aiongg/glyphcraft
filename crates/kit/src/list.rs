@@ -87,6 +87,8 @@ pub struct MenuRow {
     pub id: &'static str,
     pub label: &'static str,
     pub key: Option<&'static str>,
+    /// Where the key works: `letter`, `line` or `glyphs`; everywhere without it.
+    pub at: Option<&'static str>,
     pub note: Option<&'static str>,
     pub system: bool,
     pub later: bool,
@@ -235,6 +237,7 @@ fn nested(path: &str, level: usize, rows: &mut std::iter::Peekable<std::slice::I
             id,
             label,
             key: row.key.as_deref(),
+            at: row.at.as_deref(),
             note: row.note.as_deref(),
             system: row.system,
             later: row.later,

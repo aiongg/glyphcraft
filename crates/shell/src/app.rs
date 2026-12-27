@@ -461,6 +461,8 @@ impl App {
                 continue;
             }
             let row = keys::row(&fired.command.id);
+            let row = if fired.source == FireSource::Key { self.row_of_key(row) } else { Some(row) };
+            let Some(row) = row else { continue };
             if matches!(row, rows::CUT | rows::COPY)
                 && self.window.list_has_keys
                 && let Some(at) = self.window.viewport
