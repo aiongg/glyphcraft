@@ -1,0 +1,285 @@
+//! Contextual kerning for the font: each context ([`KernPattern`]) as rules that bring the pair's
+//! compiled value to the context's.
+//!
+//! The ordinary kerning is applied first. A context's rule then adds the context's value less the
+//! ordinary one of the very glyphs, exceptions included, so a context of groups becomes one rule for
+//! each set of glyphs that needs the same difference. The rules of all contexts are one lookup, in
+//! which the first rule that fits a glyph is the only one applied: they are in the order the app
+//! picks a context in (`glyphcraft_spacing::kerning::contexts`), and a difference of zero keeps its rule.
+//!
+//! In a variable font a rule has the context's value at every master less the ordinary one. A master
+//! without the context has the value of its longest context of the same pair that the letters
+//! contain, else its ordinary kerning.
+//!
+//! Lookups that skip marks cannot see one in a context: contexts that name a mark are left out,
+//! with a warning, as are those past the limits below.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap};
+
+use glyphcraft_fea::{ContextRule, Metric, Value};
+use glyphcraft_model::{KernContext, KernPattern, noun, side_group};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, context_step};
+use read_fonts::collections::IntSet;
+use write_fonts::tables::gpos::builders::ValueRecordBuilder;
+use write_fonts::types::{GlyphId16, Tag};
+
+use crate::kern::neutral_value;
+use crate::resolve::{KernPair, KernSide};
+use crate::{Budget, FeatureError, KernRequest};
+
+/// Most contextual rules of a font. Each is a subtable and can need a lookup of its own; the list of
+/// lookups addresses them with 16 bits.
+pub(crate) const MAX_CONTEXT_RULES: usize = 2_000;
+/// Most glyphs the places of all contextual rules may name together.
+pub(crate) const MAX_CONTEXT_GLYPHS: usize = 200_000;
+/// Most contexts a warning names, and most characters of each.
+const MAX_NAMED: usize = 10;
+const MAX_NAMED_CHARS: usize = 80;
+
+/// The contextual kerning of a font.
+#[derive(Debug, Default)]
+pub(crate) struct Contexts {
+    pub(crate) rules: Vec<ContextRule>,
+    /// The pairs of the contexts, whose scripts get the rules. Their value is not the kerning.
+    pub(crate) pairs: Vec<KernPair>,
+}
+
+/// Whether the master `source` (one that has its own kerning) has a value in a context the app reads.
+pub(crate) fn has_contexts(req: &KernRequest, source: &str) -> bool {
+    req.font.kerning.context.iter().any(|c| c.value(source).is_some() && KernPattern::parse(&c.context).is_some())
+}
+
+struct Read<'a> {
+    stored: &'a KernContext,
+    pattern: KernPattern<'a>,
+    /// The groups or glyphs of the pair, whatever prefix the file gives the groups.
+    sides: [(bool, &'a str); 2],
+}
+
+/// The values the ordinary pairs give, by glyph.
+struct Ordinary<'a> {
+    glyphs: HashMap<(GlyphId16, GlyphId16), usize>,
+    classes: [HashMap<GlyphId16, usize>; 2],
+    cells: HashMap<(usize, usize), usize>,
+    /// Every value once.
+    values: Vec<&'a ValueRecordBuilder>,
+}
+
+impl<'a> Ordinary<'a> {
+    fn new(pairs: &'a [KernPair], budget: &mut Budget) -> Result<Self, FeatureError> {
+        let mut ids: BTreeMap<&'a ValueRecordBuilder, usize> = BTreeMap::new();
+        let mut sets: [HashMap<&'a IntSet<GlyphId16>, usize>; 2] = Default::default();
+        let mut out = Self { glyphs: HashMap::new(), classes: Default::default(), cells: HashMap::new(), values: Vec::new() };
+        for pair in pairs {
+            budget.spend_glyphs(pair.side1.len().saturating_add(pair.side2.len()))?;
+            let value = *ids.entry(&pair.value).or_insert_with(|| {
+                out.values.push(&pair.value);
+                out.values.len().saturating_sub(1)
+            });
+            if let (KernSide::Group(first), KernSide::Group(second)) = (&pair.side1, &pair.side2) {
+                let mut at = [0; 2];
+                for (((set, known), glyphs), at) in [first, second].into_iter().zip(&mut sets).zip(&mut out.classes).zip(&mut at) {
+                    let next = known.len();
+                    *at = *known.entry(set).or_insert_with(|| {
+                        for glyph in set.iter() {
+                            glyphs.entry(glyph).or_insert(next);
+                        }
+                        next
+                    });
+                }
+                let [first, second] = at;
+                out.cells.entry((first, second)).or_insert(value);
+                continue;
+            }
+            for first in pair.side1.iter() {
+                for second in pair.side2.iter() {
+                    out.glyphs.entry((first, second)).or_insert(value);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The place in `values` of the value between two glyphs; `None` where the font kerns nothing.
+    fn get(&self, first: GlyphId16, second: GlyphId16) -> Option<usize> {
+        self.glyphs.get(&(first, second)).copied().or_else(|| {
+            let [firsts, seconds] = &self.classes;
+            self.cells.get(&(*firsts.get(&first)?, *seconds.get(&second)?)).copied()
+        })
+    }
+}
+
+/// The rules of the contexts of `req`'s masters, over the compiled ordinary `pairs`.
+pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], budget: &mut Budget, warnings: &mut Vec<String>) -> Result<Contexts, FeatureError> {
+    let mut out = Contexts::default();
+    if !(req.tags.kern || req.tags.dist) || req.font.kerning.context.is_empty() {
+        return Ok(out);
+    }
+    // The master whose kerning each master shows.
+    let source = |id: &str| req.index.table(Direction::Ltr, id).map(|t| t.master().to_string()).map_err(|e| FeatureError::Kerning(e.to_string()));
+    let sources: Vec<String> = match req.variable {
+        Some(v) => v.masters().iter().map(|m| source(&m.id)).collect::<Result<_, _>>()?,
+        None => vec![source(req.master)?],
+    };
+    let side = |stored| side_group(stored).map_or((false, stored), |group| (true, group));
+    let mut read: Vec<Read> = req
+        .font
+        .kerning
+        .context
+        .iter()
+        .filter(|c| c.values.iter().any(|(m, v)| v.is_finite() && sources.contains(m)))
+        .filter_map(|stored| {
+            let pattern = KernPattern::parse(&stored.context)?;
+            Some(Read { sides: [side(pattern.first), side(pattern.second)], stored, pattern })
+        })
+        .collect();
+    if read.is_empty() {
+        return Ok(out);
+    }
+    read.sort_by_key(|r| (Reverse(r.pattern.letters()), context_step(&r.pattern) as u8));
+    let ordinary = Ordinary::new(pairs, budget)?;
+    let gids: HashMap<&str, (GlyphId16, bool)> = req
+        .glyphs
+        .iter()
+        .zip(0u16..=u16::MAX)
+        .rev()
+        .map(|(g, id)| (g.name, (GlyphId16::new(id), g.mark.is_some() && req.tags.ignore_marks)))
+        .collect();
+    let mut by_sides: HashMap<[(bool, &str); 2], Vec<usize>> = HashMap::new();
+    for (i, r) in read.iter().enumerate() {
+        by_sides.entry(r.sides).or_default().push(i);
+    }
+    let axes: &[Tag] = req.variable.map(|v| v.axes()).unwrap_or_default();
+    let (mut marks, mut over): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    let mut glyphs_named = 0usize;
+    for r in &read {
+        let text = r.stored.context.as_str();
+        // A glyph the font does not hold never stands beside the pair.
+        let letters = |names: &[&str]| names.iter().map(|n| gids.get(n).copied()).collect::<Option<Vec<_>>>();
+        let (Some(before), Some(after)) = (letters(&r.pattern.before), letters(&r.pattern.after)) else { continue };
+        let members = |(is_group, name): (bool, &str), side: GroupSide| -> Vec<(GlyphId16, bool)> {
+            match is_group {
+                true => req.index.members(side, name).filter_map(|n| gids.get(n).copied()).collect(),
+                false => gids.get(name).copied().into_iter().collect(),
+            }
+        };
+        let [first, second] = r.sides;
+        let (firsts, seconds) = (members(first, GroupSide::Right), members(second, GroupSide::Left));
+        if firsts.is_empty() || seconds.is_empty() {
+            continue;
+        }
+        let bases = |list: Vec<(GlyphId16, bool)>| list.into_iter().filter(|(_, mark)| !mark).map(|(gid, _)| gid).collect::<Vec<_>>();
+        let (firsts, seconds) = (bases(firsts), bases(seconds));
+        if firsts.is_empty() || seconds.is_empty() || before.iter().chain(&after).any(|(_, mark)| *mark) {
+            marks.push(text);
+            continue;
+        }
+        budget.spend(firsts.len().saturating_mul(seconds.len()).saturating_add(read.len()))?;
+        // The glyphs with the same ordinary values before every second glyph are one set.
+        let mut rows: BTreeMap<Vec<Option<usize>>, Vec<GlyphId16>> = BTreeMap::new();
+        for first in &firsts {
+            rows.entry(seconds.iter().map(|second| ordinary.get(*first, *second)).collect()).or_default().push(*first);
+        }
+        // What each master's own contexts say, `None` where its ordinary kerning counts.
+        let same_pair = by_sides.get(&r.sides).map(Vec::as_slice).unwrap_or_default();
+        let given: Vec<Option<f64>> = sources
+            .iter()
+            .map(|m| {
+                let held = |other: &&Read| r.pattern.holds_letters_of(&other.pattern);
+                r.stored.value(m).or_else(|| same_pair.iter().filter_map(|i| read.get(*i)).filter(held).find_map(|other| other.stored.value(m)))
+            })
+            .collect();
+        let mut made: Vec<ContextRule> = Vec::new();
+        let mut values: HashMap<Option<usize>, Option<Value>> = HashMap::new();
+        let place = |list: &[(GlyphId16, bool)]| list.iter().map(|(gid, _)| vec![*gid]).collect::<Vec<_>>();
+        for (row, firsts) in rows {
+            let mut by_value: BTreeMap<Option<usize>, Vec<GlyphId16>> = BTreeMap::new();
+            for (value, second) in row.into_iter().zip(&seconds) {
+                by_value.entry(value).or_default().push(*second);
+            }
+            for (value, seconds) in by_value {
+                let value = match values.get(&value) {
+                    Some(known) => known.clone(),
+                    None => {
+                        let ordinary = value.and_then(|v| ordinary.values.get(v)).and_then(|v| neutral_value(v, axes).x_advance).unwrap_or_default();
+                        let difference = difference(req, &given, &ordinary)?;
+                        values.insert(value, difference.clone());
+                        difference
+                    }
+                };
+                let after = std::iter::once(seconds).chain(place(&after)).collect();
+                made.push(ContextRule { before: place(&before), glyphs: firsts.clone(), after, value });
+            }
+        }
+        let size = made.iter().fold(0usize, |n, rule| {
+            let around = rule.before.iter().chain(&rule.after).map(Vec::len).sum::<usize>();
+            n.saturating_add(around).saturating_add(rule.glyphs.len())
+        });
+        let too_many = out.rules.len().saturating_add(made.len()) > MAX_CONTEXT_RULES || glyphs_named.saturating_add(size) > MAX_CONTEXT_GLYPHS;
+        let too_varied = made.iter().filter_map(|m| m.value.as_ref()?.x_advance.as_ref()).any(|m| m.deltas.len() > glyphcraft_fea::MAX_DELTAS);
+        if too_many || too_varied {
+            over.push(text);
+            continue;
+        }
+        glyphs_named = glyphs_named.saturating_add(size);
+        out.rules.append(&mut made);
+        let side = |glyphs: Vec<GlyphId16>| KernSide::Group(glyphs.into_iter().collect());
+        out.pairs.push(KernPair { side1: side(firsts), side2: side(seconds), value: ValueRecordBuilder::new().with_x_advance(1) });
+    }
+    for (list, why) in [(marks, "the font's kerning skips marks, and a mark stands in the context"), (over, "the font has too many of them")] {
+        if !list.is_empty() {
+            let left_out = noun(list.len(), "context was", "contexts were");
+            warnings.push(format!("{} kerning {left_out} left out of the font, as {why}: {}", list.len(), named(&list)));
+        }
+    }
+    Ok(out)
+}
+
+/// What has to be added to the compiled `ordinary` value to get, at every master, what is `given` there; `None` for
+/// nothing. A master without a value keeps the ordinary one.
+fn difference(req: &KernRequest, given: &[Option<f64>], ordinary: &Metric) -> Result<Option<Value>, FeatureError> {
+    let step = f64::from(req.tags.quantization);
+    let stated = |v: f64| if req.tags.quantization > 1 { step * (v / step + 0.5).floor() } else { v };
+    let wanted = match req.variable {
+        None => Metric::fixed(i16_of(given.first().copied().flatten().map_or(f64::from(ordinary.default), stated))),
+        Some(v) => {
+            let at = |location: &[f64]| {
+                let location: Vec<(Tag, f64)> = v.axes().iter().copied().zip(location.iter().copied()).collect();
+                f64::from(ordinary.at(&location))
+            };
+            let columns: Vec<Vec<f64>> =
+                v.masters().iter().zip(given).map(|(m, value)| vec![value.map_or_else(|| at(&m.location), stated)]).collect();
+            v.resolve(&columns)?.first().map(|value| v.metric(value)).unwrap_or_default()
+        }
+    };
+    let less = |a: i16, b: i16| i16_of(f64::from(a) - f64::from(b));
+    let mut out = Metric { default: less(wanted.default, ordinary.default), deltas: wanted.deltas };
+    for (region, delta) in &ordinary.deltas {
+        match out.deltas.iter_mut().find(|(r, _)| r == region) {
+            Some((_, d)) => *d = less(*d, *delta),
+            None => out.deltas.push((region.clone(), less(0, *delta))),
+        }
+    }
+    out.deltas.retain(|(_, d)| *d != 0);
+    let nothing = out.default == 0 && out.deltas.is_empty();
+    Ok((!nothing).then(|| Value { x_advance: Some(out), ..Value::default() }))
+}
+
+/// `v` rounded half up, within what the font can hold.
+fn i16_of(v: f64) -> i16 {
+    if v.is_finite() { (v + 0.5).floor().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16 } else { 0 }
+}
+
+/// The first of `contexts` for a warning, each on one line and cut to a readable length.
+pub fn named(contexts: &[&str]) -> String {
+    let mut list: Vec<String> = Vec::new();
+    for context in contexts.iter().take(MAX_NAMED) {
+        let mut chars = context.chars().map(|c| if c.is_control() { ' ' } else { c });
+        let text: String = chars.by_ref().take(MAX_NAMED_CHARS).collect();
+        list.push(format!("`{text}{}`", if chars.next().is_some() { "…" } else { "" }));
+    }
+    let more = contexts.len().saturating_sub(MAX_NAMED);
+    let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+    format!("{}{rest}", list.join(", "))
+}

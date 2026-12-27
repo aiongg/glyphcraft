@@ -19,6 +19,10 @@
 //! pairs name the same sides in different spellings, the first in stored order counts.
 //! [`stored_pair`] finds the stored spelling of a pair in one master's own table, for edits.
 //!
+//! # Contexts ([`contexts`])
+//! A value that counts only beside certain letters stands in the place of the pair's.
+//! [`Table::contextual`] finds the context that applies, given the glyphs around the pair.
+//!
 //! # Locks ([`mod@locks`])
 //! Lock states are derived from the stored pairs, never stored. A side is open when the pair
 //! that applies names that glyph itself while the glyph has a group on the facing side; a glyph
@@ -70,6 +74,7 @@
 //! KernIndex::members(&self, GroupSide, group: &str) -> impl Iterator<Item = &str>
 //! Table::lookup(&self, first: usize, second: usize) -> Option<Applied<'_>>
 //! Table::value(&self, first: &Side, second: &Side) -> Option<f64>  (a group's own, never that of a member)
+//! Table::contextual(&self, first: usize, second: usize, before: &dyn Fn(usize) -> Option<usize>, after: …) -> Option<Contextual { value, step, context }>
 //! Table::pairs(&self) -> impl Iterator<Item = (first: &str, second: &str, value: f64)>  (stored spellings)
 //! Applied { value: f64, step: Step, first: &str, second: &str, master: &str }
 //! stored_pair<'a>(font: &'a Font, Direction, master: &str, first: &Side, second: &Side) -> Option<StoredPair<'a>>
@@ -113,6 +118,7 @@
 //! group_edits::between_new(tables: &mut [NewGroups], others: &HashMap<&str, &str>, group: &str, members: &[&str]) -> Result<Vec<usize>, TooMany>
 //! ```
 
+pub mod contexts;
 pub mod group_edits;
 pub mod groups;
 pub mod locks;
@@ -126,6 +132,7 @@ pub mod tidy;
 #[cfg(test)]
 mod tests;
 
+pub use contexts::{Contextual, MAX_CONTEXTS, context_step, same_context};
 pub use groups::{GroupNameError, MAX_GROUP_NAME_LEN, check_group_name, group_list, members};
 pub use locks::{Close, Edit, Lock, Locks, Which, close_locks, locked_pair, locks, open_locks, shortcut_edit};
 pub use lookup::{Applied, KernError, KernIndex, Step, StoredPair, Table, stored_pair};

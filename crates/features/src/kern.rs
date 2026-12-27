@@ -63,6 +63,8 @@ pub(crate) struct PendingLookup {
 pub(crate) struct Kerns {
     pub(crate) lookups: Vec<PendingLookup>,
     pub(crate) features: BTreeMap<FeatureKey, Vec<usize>>,
+    /// The features the contextual kerning goes into, those without other lookups included.
+    pub(crate) context_keys: Vec<FeatureKey>,
     pub(crate) scripts: Option<KernScripts>,
 }
 
@@ -206,12 +208,17 @@ pub(crate) struct Skipped {
     pub(crate) mixed_direction: usize,
 }
 
-/// The lookups and features of `pairs` and of the `vertical` ones (both sorted). `char_map` maps code points to glyphs;
-/// `marks` gives the glyphs of the mark class and whether they have an advance.
+/// The lookups and features of `pairs` and of the `vertical` ones (both sorted), and the features for contexts of the
+/// `contextual` pairs. `char_map` maps code points to glyphs; `marks` gives the glyphs of the mark class and whether they
+/// have an advance.
+///
+/// The scripts of the contextual pairs are kerned scripts like the others, with the pairs that hold in every script.
+/// Contexts go into the features of every script but right-to-left ones: they apply only where their glyphs stand.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn finalize_kerning(
     pairs: &[KernPair],
     vertical: &[KernPair],
+    contextual: &[KernPair],
     code: &KernCode,
     char_map: &HashMap<u32, GlyphId16>,
     marks: HashMap<GlyphId16, MarkSpacing>,
@@ -221,7 +228,7 @@ pub(crate) fn finalize_kerning(
     skipped: &mut Skipped,
     axes: &[Tag],
 ) -> Result<Kerns, FeatureError> {
-    if pairs.is_empty() && vertical.is_empty() {
+    if pairs.is_empty() && vertical.is_empty() && contextual.is_empty() {
         return Ok(Kerns::default());
     }
     let fea_scripts: Vec<Tag> = code.languages.keys().copied().collect();
@@ -234,13 +241,32 @@ pub(crate) fn finalize_kerning(
         .iter()
         .flat_map(|(scripts, list)| list.iter().map(|l| ScriptLookup { scripts: Some(scripts.clone()), ignore_marks: l.ignore_marks, index: None }))
         .collect();
-    let (lookups_by_script, lookups) = split_lookups_by_script(lookups);
+    let (mut lookups_by_script, lookups) = split_lookups_by_script(lookups);
+    let is_rtl = |script: &ScriptCode| ScriptDirection::for_script(script) == ScriptDirection::RightToLeft;
+    let mut contexts_apply = false;
+    for pair in contextual {
+        for (scripts, _) in split_ctx.partition_by_script(pair, budget, &mut Skipped::default())? {
+            for script in scripts.into_iter().filter(|s| !is_rtl(s)) {
+                contexts_apply = true;
+                lookups_by_script.entry(script).or_default();
+            }
+        }
+    }
     let mut features: BTreeMap<FeatureKey, Vec<usize>> = assign_lookups_to_scripts(lookups_by_script.clone(), KERN, &code.languages)
         .into_iter()
         .chain(assign_lookups_to_scripts(lookups_by_script, DIST, &code.languages))
         .filter(|(key, _)| if key.feature == KERN { tags.kern } else { tags.dist })
         .collect();
     dedupe_lookups(&mut features);
+    let mut context_keys: BTreeSet<FeatureKey> = BTreeSet::new();
+    if contexts_apply {
+        context_keys.extend(features.keys().filter(|key| !crate::is_right_to_left_script(key.script.to_be_bytes())));
+        if tags.kern {
+            let languages = code.languages.get(&DFLT_SCRIPT).map_or(&[DFLT_LANG][..], Vec::as_slice);
+            context_keys.extend(languages.iter().map(|language| FeatureKey { feature: KERN, language: *language, script: DFLT_SCRIPT }));
+        }
+    }
+    features.retain(|_, lookups| !lookups.is_empty());
     let used: BTreeSet<usize> = features.values().flatten().copied().collect();
     for (index, at) in used.iter().enumerate() {
         if let Some(home) = homes.get_mut(*at) {
@@ -248,7 +274,7 @@ pub(crate) fn finalize_kerning(
         }
     }
     let (lookups, features) = prune_unreferenced_lookups(lookups, features);
-    let mut kerns = Kerns { lookups, features, scripts: None };
+    let mut kerns = Kerns { lookups, features, context_keys: context_keys.into_iter().collect(), scripts: None };
     if !vertical.is_empty() {
         let lookup = split_ctx.vertical_lookup(vertical, budget)?;
         homes.push(ScriptLookup { scripts: None, ignore_marks: lookup.ignore_marks, index: Some(kerns.lookups.len()) });
