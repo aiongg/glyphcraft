@@ -186,10 +186,11 @@ fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
     }
 }
 
-/// A field whose words are read while they are typed, such as what a dialog shows results for. `gray` stands in it while
-/// it is empty.
-pub fn typed(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
+/// A field whose words are read while they are typed, such as what a dialog shows results for. It has the magnifier of a
+/// search, and `gray` stands in it while it is empty. Unlike a search field it leaves Esc to its dialog.
+pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
     let field = TextField::new(name.to_owned(), Bind::bound(words))
+        .leading(IconSpec::svg(icons::id("search")))
         .sizing(Sizing::FillWidth)
         .limit(65_535)
         .placeholder(gray.to_owned())
