@@ -84,7 +84,9 @@ pub struct Row {
 impl Row {
     /// Its left and its right end.
     pub fn ends(&self) -> (f64, f64) {
-        self.letters.iter().fold((self.start, self.start), |(left, right), letter| (left.min(letter.left()), right.max(letter.left() + letter.advance)))
+        self.letters
+            .iter()
+            .fold((self.start, self.start), |(left, right), letter| (left.min(letter.left()), right.max(letter.left() + letter.advance)))
     }
 }
 
@@ -282,8 +284,10 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, set: &S
             }
         };
         let height = laid.line_height * scale;
-        // Where a line begins: at the left, or as far to the right as a line can reach.
-        let start = MARGIN + if right_to_left { room.unwrap_or_else(|| laid.lines.iter().map(|own| own.length).fold(0.0, f64::max)) * scale } else { 0.0 };
+        // Where a line begins: at the left, or at the right edge of the window, farther right only for a longer line.
+        let longest = laid.lines.iter().map(|own| own.length).fold(0.0, f64::max) * scale;
+        let seen = if only.is_none() { width - 2.0 * MARGIN } else { 0.0 };
+        let start = MARGIN + if right_to_left { longest.max(seen) } else { 0.0 };
         for own in &laid.lines {
             let baseline = top + laid.ascender * scale;
             let mut letters = lettered(doc, line, &laid, own, (at, start, scale, baseline));
