@@ -1473,30 +1473,26 @@ fn a_save_in_another_version_nobody_could_open_again_is_refused() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Versions 2 and 3 have no key for it; the file has it in its user data.
 #[test]
-fn contextual_kerning_is_reported_going_from_version_4_to_3() {
+fn contextual_kerning_is_kept_in_every_version_of_a_glyphs_file() {
     let dir = temp("version4");
     let mut font = glyphcraft_model::Font::new("Context");
     font.source.glyphs_version = Some(4);
     let master = font.masters[0].id.clone();
-    std::sync::Arc::make_mut(&mut font.kerning).context.push(glyphcraft_model::KernContext { context: "A' B".into(), values: vec![(master, -20.0)] });
-    let mut s = Session::new();
-    s.add_document(font, None).unwrap();
-    let report = run(&mut s, "file.lossReport", json!({ "format": "glyphs", "version": 3 }));
-    let items = |r: &Value| -> Vec<String> {
-        r["losses"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|e| e["items"].as_array().cloned().unwrap_or_default())
-            .filter_map(|i| i.as_str().map(str::to_string))
-            .collect()
-    };
-    assert!(items(&report).iter().any(|i| i == "contextual kerning (1 context)"), "{report}");
-    assert!(!items(&run(&mut s, "file.lossReport", json!({ "format": "glyphs", "version": 4 }))).iter().any(|i| i.starts_with("contextual")));
-    let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Three.glyphs"), "version": 3 }));
-    assert_eq!(saved["losses"], report["losses"]);
-    assert!(s.execute("file.saveAs", &json!({ "path": dir.join("x.glyphs"), "version": 4, "strict": true })).is_ok(), "version 4 loses nothing");
+    let contexts = vec![glyphcraft_model::KernContext { context: "A V | T".into(), values: vec![(master, -20.0)] }];
+    std::sync::Arc::make_mut(&mut font.kerning).context.clone_from(&contexts);
+    for version in [4, 3, 2] {
+        let mut s = Session::new();
+        s.add_document(font.clone(), None).unwrap();
+        let path = dir.join(format!("Version{version}.glyphs"));
+        let saved = run(&mut s, "file.saveAs", json!({ "path": path, "version": version }));
+        assert!(!saved["losses"].to_string().contains("contextual"), "{saved}");
+        let mut again = Session::new();
+        run(&mut again, "file.open", json!({ "path": path }));
+        assert_eq!(again.font().unwrap().kerning.context, contexts, "version {version}");
+        assert_eq!(run(&mut again, "kerning.contexts", json!({}))["contexts"][0]["value"], -20.0);
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -22,13 +22,13 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, panel: &mu
             cx.master() == Some(&master.id) && here.is_none_or(|here| here.open == here.master) && !matches!(panel.picked, Some(Target::Axis(_)));
         let (rect, response) = list_row(ui, &master.id, chosen, picture::ROW);
         let look = Look::of(ui);
-        if let Some(layer) = own {
+        if own.is_some() {
             if here.is_some_and(|here| here.open == master.id) {
                 // The drawing one works in is the letter itself.
                 let at = pos2(rect.left() + size::ICON / 2.0, rect.center().y);
                 icons::paint(ui.painter(), at, "eye", size::ICON, look.text);
             } else {
-                eye(ui, rect, &master.id, layer.info.visible, acts);
+                eye(ui, rect, &master.id, cx.desk.compared.contains(&master.id), acts);
             }
         }
         let colour = if cx.master() == Some(&master.id) { look.text } else { look.quiet };

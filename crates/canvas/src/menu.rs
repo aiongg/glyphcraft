@@ -225,6 +225,14 @@ fn under_pointer(
             Hit::Attachment { hint } => scene.layer.info.hints.get(*hint).and_then(used_glyph).map(|(_, name)| name.to_owned()),
             _ => None,
         };
+        right.locked = match hit.hit {
+            Hit::Segment { shape, .. } | Hit::Component { shape } => Some(shape).filter(|shape| match scene.layer.shapes.get(*shape) {
+                Some(Shape::Path(path)) => path.info.locked,
+                Some(Shape::Component(component)) => component.info.locked,
+                _ => false,
+            }),
+            _ => None,
+        };
         if matches!(hit.hit, Hit::Node { .. } | Hit::Handle { .. }) {
             right.at = Some([hit.at.x, hit.at.y]);
         }

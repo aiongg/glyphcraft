@@ -381,6 +381,7 @@ Nothing here reaches the exported font.
 | `CJK Grid Horizontal` | ? | Column count of the dotted CJK editing grid. | - |
 | `CJK Grid Vertical` | ? | Row count of the dotted CJK editing grid. | - |
 | `CJK Guide` | ? | Inset percentage of a second square guide (virtual body) in CJK glyphs. | - |
+| `Square Guide` | M | Squares behind Han, kana, Hangul and Bopomofo drawings: their sides as percentages of the em, separated by commas. Ours. | - |
 | `Design Grid` | ? | Dotted editing grid given as columns and rows, optionally per script. | - |
 
 ### Edit View display

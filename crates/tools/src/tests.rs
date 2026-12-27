@@ -595,10 +595,7 @@ fn double_clicks_toggle_a_node_or_select_a_path() {
     h.pointer(&mut t, DoubleClick, 50.0, 1.0, NONE);
     assert_eq!(h.selection, points(&[(0, 0), (0, 1), (0, 2), (0, 3)]));
     let out = h.pointer(&mut t, DoubleClick, 0.0, 0.0, NONE);
-    let run = runs(&out);
-    assert_eq!(run.len(), 1);
-    assert_eq!(run[0].id, "path.convertNodes", "both handles at once between straight segments");
-    assert_eq!((&run[0].params["points"], &run[0].params["to"]), (&json!([[0, 0]]), &json!("smooth")));
+    assert!(runs(&out).is_empty(), "a corner between straight segments stays");
     let mut beside_a_curve = Harness::new(smooth_layer());
     let out = beside_a_curve.pointer(&mut t, DoubleClick, 200.0, 200.0, NONE);
     assert_eq!(runs(&out)[0].id, "path.toggleNodeType");

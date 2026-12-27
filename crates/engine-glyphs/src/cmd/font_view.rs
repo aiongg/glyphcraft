@@ -383,7 +383,7 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     if !list_order {
         out.insert("sections".into(), rows::sections(font, &glyphs));
     }
-    out.insert("glyphs".into(), json!(glyphs));
+    out.insert("glyphs".into(), Value::Array(glyphs.into_iter().map(Value::String).collect()));
     out.insert("total".into(), json!(font.glyphs.len()));
     if known_only {
         out.insert("compatibilityPending".into(), json!(pending));

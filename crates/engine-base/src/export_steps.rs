@@ -307,11 +307,21 @@ pub fn run_steps(
 /// `font`, which `label` is built from, scaled to `upm` units per em. A scaling that cannot be done
 /// is an error.
 fn scaled(font: &Font, upm: u16, label: &str, warnings: &mut Vec<String>) -> Result<Font> {
-    let (scaled, notes) = glyphcraft_fontinfo::scale::scale_font_reporting(font, upm).map_err(|e| EngineError::BadParams {
+    let (mut scaled, notes) = glyphcraft_fontinfo::scale::scale_font_reporting(font, upm).map_err(|e| EngineError::BadParams {
         command: SCALE_TO_UPM.into(),
         message: format!("{label} cannot be scaled to {upm} units per em: {e}"),
     })?;
     warnings.extend(notes.into_iter().map(|w| format!("{label}: {w}")));
+    // The underline of a font that states none has the same numbers at every size of the em, so
+    // the line would change against the letters.
+    let factor = f64::from(upm) / f64::from(font.units_per_em.max(1));
+    if factor != 1.0 {
+        for (name, value) in [("underlinePosition", -100.0), ("underlineThickness", 50.0)] {
+            if let Some(value) = Number::float(value * factor).filter(|_| scaled.info.params.get(name).is_none()) {
+                Arc::make_mut(&mut scaled.info).params.set(name, PValue::Number(value));
+            }
+        }
+    }
     Ok(scaled)
 }
 

@@ -7,11 +7,13 @@ mod glyph;
 mod image;
 mod line;
 mod path;
+mod width;
 
 use egui::{Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{pick, section, words};
-use glyphcraft_kit::engine::model::{Layer, Shape};
+use glyphcraft_kit::engine::model::{Layer, Shape, width_points};
 use glyphcraft_kit::{Cx, Look, Part, Tool, Ui, gap, list, size};
+use glyphcraft_widgets::acting;
 use glyphcraft_widgets::fields::SEVERAL;
 
 use crate::picture;
@@ -37,6 +39,7 @@ enum About<'a> {
     Glyph,
     Line,
     Path(path::Chosen<'a>),
+    Width(width::Chosen<'a>),
     Component(component::Chosen<'a>),
     /// A serif, stroke end or brush picked in Layers.
     Attached,
@@ -52,7 +55,7 @@ impl Part for Properties {
         let number = match about {
             About::Glyph => GLYPH,
             About::Line => LINE,
-            About::Path(_) => PATH,
+            About::Path(_) | About::Width(_) => PATH,
             About::Component(_) => COMPONENT,
             About::Attached => ATTACHED,
             About::Picture => PICTURE,
@@ -69,6 +72,7 @@ impl Part for Properties {
                         About::Glyph => self.glyph.show(ui, cx),
                         About::Line => line::show(ui, cx),
                         About::Path(chosen) => path::show(ui, cx, chosen),
+                        About::Width(chosen) => width::show(ui, cx, chosen),
                         About::Component(chosen) => self.component.show(ui, cx, chosen),
                         About::Attached | About::Picture => {}
                     }
@@ -109,9 +113,7 @@ fn head(ui: &mut Ui, cx: &Cx<'_>) {
     let look = Look::of(ui);
     let glyph = cx.letter().and_then(|name| doc.font.glyph(name));
     let Some((glyph, layer)) = glyph.zip(cx.layer()) else {
-        // An Undo can take away glyphs that are still selected.
-        let there = cx.stand.picked.iter().filter(|name| doc.font.glyph(name).is_some());
-        let many = if cx.tab().is_none() { there.count() } else { 0 };
+        let many = if cx.tab().is_none() { acting::chosen(cx).len() } else { 0 };
         if many > 1 {
             words(ui, inner, &format!("{many} glyphs"), look.text);
         }
@@ -138,6 +140,12 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
     let selection = &tab.selection;
     if cx.stand.picture && selection.is_empty() && layer.info.image.is_some() {
         return About::Picture;
+    }
+    if let Some(place) = cx.stand.width_point.filter(|_| selection.is_empty() && !cx.in_background())
+        && let Some(Shape::Path(path)) = layer.shapes.get(place.0)
+        && let Some(point) = path.nodes.get(place.1).and_then(|node| width_points::get(node).get(place.2).copied())
+    {
+        return About::Width(width::Chosen { glyph, layer, place, point });
     }
     let chosen = || selection.shapes.iter().copied().chain(selection.points.iter().map(|point| point.0));
     let mut paths: Vec<usize> = chosen().filter(|at| matches!(layer.shapes.get(*at), Some(Shape::Path(_)))).collect();

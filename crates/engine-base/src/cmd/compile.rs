@@ -428,6 +428,8 @@ pub struct Report {
     pub feature_code: Option<String>,
     /// How many files [`check`] found the build would write.
     pub planned: usize,
+    /// The names of those files, for [`same_file_name`].
+    pub names: std::collections::HashSet<String>,
 }
 
 impl Report {
@@ -666,6 +668,13 @@ pub fn build(
     build_with(font, source, data, jobs, req, sink, report, None, None)
 }
 
+/// What a check says when a font gets the file name of one before it, whose file the export would
+/// replace. `named`: the names so far; some file systems ignore case.
+pub fn same_file_name(named: &mut std::collections::HashSet<String>, name: String) -> Option<String> {
+    (!named.insert(name.to_lowercase()))
+        .then(|| format!("two fonts get the file name {name}: the export keeps the later one (give instances a fileName parameter to keep both)"))
+}
+
 /// A step that rewrites each compiled font of a job and format before it is written.
 pub type Rewrite<'a> = &'a dyn Fn(&Job, Flavour, Vec<u8>) -> Result<Vec<u8>>;
 
@@ -753,6 +762,8 @@ pub fn build_with(
             continue;
         }
         if let Some(found) = found.as_deref_mut() {
+            let files = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| (f, c)));
+            report.warnings.extend(files.filter_map(|(f, c)| same_file_name(&mut report.names, names(f, c))));
             let mut written = flavours.len();
             for &flavour in &flavours {
                 work::check()?;

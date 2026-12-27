@@ -508,6 +508,11 @@ impl SyncCache {
         font.glyphs.as_arcs().iter().flat_map(move |g| self.glyph(&g.name).iter())
     }
 
+    /// Every finding as of the last update, in no order, without a look at the font.
+    pub fn findings(&self) -> impl Iterator<Item = &Finding> {
+        self.entries.values().flat_map(|k| &k.findings)
+    }
+
     /// How many glyphs were scanned since the cache was made.
     pub fn computed(&self) -> u64 {
         self.computed

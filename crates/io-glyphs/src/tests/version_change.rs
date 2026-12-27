@@ -612,7 +612,7 @@ fn from_4() -> Vec<Kind> {
             text: replaced(&base, "metrics = (", "kerningContext = {\nT = {\nm01 = -8;\n};\n};\nmetrics = ("),
             edit: no_edit,
             seen: |f| f.kerning.context.len().to_string(),
-            to: [("0", &["contextual kerning (1 context)"]), ("0", &["contextual kerning (1 context)"])],
+            to: [("1", &[]), ("1", &[])],
         },
         Kind {
             what: "the family name among the properties",
