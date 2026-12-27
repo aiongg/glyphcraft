@@ -5,13 +5,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{Event, PointerButton, Pos2, Response, Ui, ViewportCommand};
+use egui::{Event, PointerButton, Pos2, Response, Ui};
 use glyphcraft_editing::ToolSession;
 use glyphcraft_editing::target::EditTarget;
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Layer, LayerSide};
+use glyphcraft_kit::state::Tab;
 use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value, json, plain};
 use glyphcraft_tools::annotate::{handle, hits};
 use glyphcraft_tools::hit::{Hit, hit_test};
@@ -21,7 +22,7 @@ use crate::edit::Letter;
 use crate::menu::Clicked;
 use crate::naming::Naming;
 use crate::notes::{Writing, enter};
-use crate::{BACKGROUND, GUIDES, HINTS, NOTES, Page};
+use crate::{BACKGROUND, GUIDES, HINTS, IMAGE, NOTES, Page};
 
 /// The tool for notes that adds none: Select has it while the pointer is on a note.
 const NOTE_SELECT: &str = "annotationSelect";
@@ -54,6 +55,8 @@ pub(crate) struct Hand {
     pub naming: Option<Naming>,
     /// The next paste is *Paste After*.
     after: bool,
+    /// The glyph whose picture is selected.
+    image: Option<String>,
     /// What Copy and Cut put on the clipboard.
     copied: Option<String>,
 }
@@ -114,8 +117,13 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         held.borrow_mut().deaf = ui.input(|input| input.pointer.any_down());
         return;
     }
-    // A row of the context menu works with the Hand and Zoom tools too.
     let wish = cx.stand.wish.filter(|wish| wish.starts_with("edit."));
+    if typing && wish.is_some() {
+        // ⌘A and the like mean the text in the field.
+        cx.desk(|_, stand| stand.wish = None);
+        return;
+    }
+    // A row of the context menu works with the Hand and Zoom tools too.
     let wished = wish.is_some() || !cx.stand.steps.is_empty();
     let wished = (wished && cx.tool() != Tool::Text).then_some("select");
     let (Some(tool), Some(tab)) = (id_of(cx.tool(), cx.stand.note).or(wished), cx.tab()) else { return };
@@ -133,9 +141,9 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         match row {
             "edit.paste-after" => {
                 held.borrow_mut().after = true;
-                ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste);
+                glyphcraft_kit::controls::ask_paste(ui.ctx());
             }
-            "edit.paste" => ui.ctx().send_viewport_cmd(ViewportCommand::RequestPaste),
+            "edit.paste" => glyphcraft_kit::controls::ask_paste(ui.ctx()),
             // The tools know what the key takes out: a node, the last one drawn, a note.
             "edit.delete" => did.push(Did::Key(Key::Backspace, Modifiers::NONE)),
             row => did.push(Did::Row(row)),
@@ -260,6 +268,7 @@ impl Hand {
             ("background", stand.on.contains(BACKGROUND)),
             ("boundingBox", true),
             ("hints", stand.on.contains(HINTS)),
+            ("showImage", stand.on.contains(IMAGE)),
         ] {
             session.set_view_switch(key, on);
         }
@@ -367,7 +376,13 @@ impl Hand {
         let report = self.tools.report(session, Vec::new());
         (self.overlays, self.focus, self.busy) = (report.overlays, report.focus, report.busy || self.tools.open());
         tab.selection = report.selection;
+        self.image = report.image_selected.then_some(glyph);
         said
+    }
+
+    /// Whether the picture behind the open letter is selected.
+    pub fn image_selected(&self, tab: &Tab) -> bool {
+        self.image.is_some() && self.image.as_deref() == tab.open_letter() && tab.selection.is_empty()
     }
 }
 

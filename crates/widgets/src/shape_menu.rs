@@ -243,7 +243,12 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
     // The open letter carries them out, which has the tools; with the Text tool there is none.
     let wish = |row: &'static str| (cx.tool() != Tool::Text).then_some(Act::Wish(row));
     match slug {
-        "cut" | "copy" | "paste" | "delete" if right.number == "21.2.8" => None,
+        // The clipboard holds no picture.
+        "cut" | "copy" | "paste" if right.number == "21.2.8" => None,
+        "delete" if right.number == "21.2.8" => {
+            let locked = right.item("image.unlock").is_some();
+            line(row.label, (!locked).then(|| Act::Run("edit.delete", right.of_layer(json!({ "image": true })))))
+        }
         // Two nodes hold a segment; a single one is nothing to copy.
         "cut" | "copy" if right.number == "21.2.1" && !two(right) => None,
         "cut" => line(row.label, wish("edit.cut")),
