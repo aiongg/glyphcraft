@@ -18,6 +18,7 @@ pub mod app;
 mod bar;
 mod control;
 mod dock;
+mod files;
 mod menus;
 mod native;
 mod path;

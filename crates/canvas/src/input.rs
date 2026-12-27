@@ -1,20 +1,38 @@
 //! Clicks and keys on the canvas: moving and zooming, opening a letter, the text cursor.
 
 use egui::{Key, PointerButton, Response, Ui};
+use glyphcraft_kit::controls::{escape, fresh};
 use glyphcraft_kit::{Caret, Tool, View};
 
-use crate::{Page, camera};
+use crate::hand::{self, Held};
+use crate::{Page, camera, typing};
 
 /// Whether Space is held: the open letter is black like its neighbours then.
-pub(crate) fn space(ui: &Ui) -> bool {
-    !ui.ctx().egui_wants_keyboard_input() && ui.input(|input| input.key_down(Key::Space))
+pub(crate) fn space(ui: &Ui, tool: Tool) -> bool {
+    tool != Tool::Text && !ui.ctx().egui_wants_keyboard_input() && ui.input(|input| input.key_down(Key::Space))
 }
 
-pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>) {
+pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held) {
     let cx = page.cx;
+    if !fresh(ui) {
+        return;
+    }
     moved(ui, response, page);
-    let Some(at) = response.interact_pointer_pos().map(|at| page.canvas(at)) else {
-        keys(ui, page);
+    if cx.tool() == Tool::Text {
+        typing::take(ui, page);
+    }
+    // Two clicks with Select open the letter under them; two on the letter that stands large already belong to the tool.
+    let selects = matches!(cx.tool(), Tool::Select | Tool::Lasso);
+    // The press is over when the click is counted, so the pointer's own place is asked.
+    let pointed = response.interact_pointer_pos().or_else(|| response.hover_pos());
+    let under = pointed.map(|at| page.canvas(at)).and_then(|(x, y)| page.plan.letter_at(x, y));
+    let opens = under.filter(|place| {
+        selects && response.double_clicked() && cx.tab().is_some_and(|tab| tab.view() != View::Letter || tab.open_place() != Some(*place))
+    });
+    hand::take(ui, response, page, held, opens.is_none());
+    let busy = held.borrow().busy;
+    let Some(at) = pointed.map(|at| page.canvas(at)) else {
+        keys(ui, page, busy);
         return;
     };
     match cx.tool() {
@@ -29,8 +47,8 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>) {
             cx.change_tab(move |tab| tab.camera = Some(zoomed));
         }
         Tool::Text | Tool::Zoom | Tool::Hand => {}
-        _ if response.double_clicked() => {
-            if let Some(place) = page.plan.letter_at(at.0, at.1) {
+        _ => {
+            if let Some(place) = opens {
                 cx.change_tab(move |tab| {
                     let other = tab.open_place() != Some(place);
                     tab.open_at(place);
@@ -42,9 +60,8 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>) {
                 });
             }
         }
-        _ => {}
     }
-    keys(ui, page);
+    keys(ui, page, busy);
 }
 
 /// The wheel and the hand move, a pinch and the wheel with ⌘ zoom at the pointer.
@@ -71,8 +88,8 @@ fn moved(ui: &Ui, response: &Response, page: &Page<'_>) {
 }
 
 /// Esc goes one step back on the way.
-fn keys(ui: &Ui, page: &Page<'_>) {
-    if !ui.ctx().egui_wants_keyboard_input() && ui.input(|input| input.key_pressed(Key::Escape)) {
+fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
+    if !busy && escape(ui) {
         page.cx.change_tab(|tab| {
             tab.go_back();
         });

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_kit::{Desk, Front, RowState, Stand, json};
+use glyphcraft_kit::{Desk, Front, RowState, json};
 
 use crate::app::App;
 use crate::dock;
@@ -58,7 +58,10 @@ fn bar(app: &mut App, below: bool) {
 }
 
 static ROWS: &[ShellRow] = &[
-    ShellRow { row: "file.new", state: on, run: |app| run(app, "file.new") },
+    ShellRow { row: "file.new", state: on, run: |app| app.show_font("file.new", &json!({})) },
+    ShellRow { row: "file.open", state: on, run: App::ask_open },
+    ShellRow { row: "file.save", state: |app| when(app.session.active().is_some()), run: App::save },
+    ShellRow { row: "file.save-as", state: |app| when(app.session.active().is_some()), run: App::ask_save },
     ShellRow {
         row: "file.close-tab",
         state: |app| when(app.window.stand.front != Front::Glyphs),
@@ -129,17 +132,5 @@ fn new_tab(app: &mut App) {
     if let Some(id) = app.desk().add(Vec::new()) {
         app.window.stand.front = Front::Tab(id);
         app.window.stand.tool = glyphcraft_kit::Tool::Text;
-    }
-}
-
-/// Shows the master `id` in the line one works in, or in the Glyphs view.
-pub fn show_master(desk: &mut Desk, stand: &mut Stand, id: &str) {
-    let line = match stand.front {
-        Front::Glyphs => None,
-        Front::Tab(tab) => desk.tab_mut(tab).and_then(|tab| tab.line_mut(tab.line_now())),
-    };
-    match line {
-        Some(line) => line.master = Some(id.to_owned()),
-        None => stand.master = Some(id.to_owned()),
     }
 }

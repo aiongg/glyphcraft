@@ -12,6 +12,20 @@ use egui::{Align, Align2, FontId, Layout, Rect, Response, Sense, Ui, vec2};
 use crate::icons;
 use crate::look::{Look, gap, size};
 
+/// Whether what was typed and clicked is new. egui draws a frame again when a size changed, with the same keys and clicks:
+/// whoever reads them from `ui.input`, or adds something for each click, does it only while this is `true`.
+pub fn fresh(ui: &Ui) -> bool {
+    ui.ctx().current_pass_index() == 0
+}
+
+/// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. craft takes the key out
+/// of `ui.input`, so nobody finds it there.
+pub fn escape(ui: &Ui) -> bool {
+    use craft::ui::runtime::{keys, overlay};
+    let ctx = ui.ctx();
+    fresh(ui) && !keys::escape_places(ctx).is_empty() && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
+}
+
 /// A button. `true` when it was pressed.
 pub fn button(ui: &mut Ui, label: &str) -> bool {
     Button::new(label.to_owned()).show(ui).clicked()

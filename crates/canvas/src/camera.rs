@@ -30,7 +30,7 @@ impl Page<'_> {
 /// The camera a view starts with.
 pub fn fitted(tab: &Tab, plan: &Plan, room: Rect) -> Camera {
     let (width, height) = (f64::from(room.width()).max(1.0), f64::from(room.height()).max(1.0));
-    let start = Camera { x: 0.0, y: 0.0, scale: 1.0 };
+    let start = Camera { x: 0.0, y: 0.0, scale: 1.0, room: [width, height] };
     let found = tab.open_place().and_then(|place| plan.letter(place));
     let (left, right, row, share) = match (tab.view(), found) {
         (View::AllLines, _) => return start,
@@ -43,21 +43,46 @@ pub fn fitted(tab: &Tab, plan: &Plan, room: Rect) -> Camera {
     };
     let across = (right - left).max(1.0);
     let scale = (height * share / (row.bottom - row.top).max(1.0)).min(width * 0.9 / across).clamp(LEAST, MOST);
-    Camera { x: (left + right) / 2.0 - width / scale / 2.0, y: (row.top + row.bottom) / 2.0 - height / scale / 2.0, scale }
+    Camera { x: (left + right) / 2.0 - width / scale / 2.0, y: (row.top + row.bottom) / 2.0 - height / scale / 2.0, scale, room: [width, height] }
 }
 
 /// Zooms by `by` so that the point `(x, y)` of the canvas stays where it is.
 pub fn zoomed(camera: Camera, by: f64, (x, y): (f64, f64)) -> Camera {
     let scale = (camera.scale * by).clamp(LEAST, MOST);
     let kept = camera.scale / scale;
-    Camera { x: x - (x - camera.x) * kept, y: y - (y - camera.y) * kept, scale }
+    Camera { x: x - (x - camera.x) * kept, y: y - (y - camera.y) * kept, scale, room: camera.room }
 }
 
-/// Zooms around the open letter, or around the upper left without one.
+/// The camera after the room changed its size: what stood in the middle stays there; all lines keep their upper left.
+pub fn moved_in(camera: Camera, view: View, room: Rect) -> Camera {
+    let (wide, high) = (f64::from(room.width()), f64::from(room.height()));
+    let [width, height] = camera.room;
+    let share = if view == View::AllLines { 0.0 } else { 0.5 / camera.scale };
+    Camera { x: camera.x - (wide - width) * share, y: camera.y - (high - height) * share, room: [wide, high], ..camera }
+}
+
+/// Moves just so far that the box from `(left, top)` to `(right, bottom)` is seen.
+pub fn showing(camera: Camera, (left, top, right, bottom): (f64, f64, f64, f64)) -> Camera {
+    let along = |from: f64, room: f64, low: f64, high: f64| {
+        let margin = (MARGIN / 2.0 / camera.scale).min(room / camera.scale / 4.0);
+        let far = from + room / camera.scale;
+        if low < from + margin {
+            low - margin
+        } else if high > far - margin {
+            from + high - far + margin
+        } else {
+            from
+        }
+    };
+    let [width, height] = camera.room;
+    Camera { x: along(camera.x, width, left, right), y: along(camera.y, height, top, bottom), ..camera }
+}
+
+/// Zooms around the middle of the window.
 pub fn zoom_middle(tab: &mut Tab, by: f64) {
     let Some(camera) = tab.camera else { return };
-    // The window's size isn't known here; a normal one's middle is near enough for a step.
-    let middle = (camera.x + 450.0 / camera.scale, camera.y + 350.0 / camera.scale);
+    let [width, height] = camera.room;
+    let middle = (camera.x + width / 2.0 / camera.scale, camera.y + height / 2.0 / camera.scale);
     tab.camera = Some(zoomed(camera, by, middle));
 }
 

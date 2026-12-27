@@ -7,19 +7,25 @@
 //! | `camera` | what is seen: fitting a view, moving, zooming |
 //! | `letters` | painting the lines |
 //! | `open` | painting the open letter |
-//! | `input` | clicks and keys |
+//! | `input` | clicks and keys that move the view or open a letter |
+//! | `hand` | the drawing tools |
+//! | `marks` | what a tool asks to draw |
+//! | `typing` | the Text tool |
 //! | `foot` | the foot of the tab |
 #![forbid(unsafe_code)]
 
 mod camera;
 mod foot;
+mod hand;
 mod input;
 mod letters;
+mod marks;
 mod open;
 pub mod plan;
+mod typing;
 
 use egui::Rect;
-use glyphcraft_kit::{Cx, Look, Part, RowDef, RowState, Ui, View, size};
+use glyphcraft_kit::{Cx, Look, Part, RowDef, RowState, Tool, Ui, View, size};
 
 use plan::Plan;
 
@@ -50,6 +56,9 @@ fn ticked(cx: &Cx<'_>, row: &str) -> RowState {
 #[derive(Default)]
 struct Canvas {
     plan: plan::Kept,
+    hand: hand::Held,
+    /// Where the text cursor stood in the last frame, to follow it when it moves.
+    caret: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Caret)>,
 }
 
 /// What the parts of the canvas draw with.
@@ -67,22 +76,29 @@ impl Part for Canvas {
         let all = ui.max_rect();
         let (room, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
         let plan = self.plan.of(doc, tab, f64::from(room.width()));
-        let camera = tab.camera.unwrap_or_else(|| camera::fitted(tab, &plan, room));
+        let mut camera = tab.camera.map_or_else(|| camera::fitted(tab, &plan, room), |camera| camera::moved_in(camera, tab.view(), room));
+        let caret = (cx.tool() == Tool::Text).then(|| (tab.id, tab.caret()));
+        if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| caret.is_some() && caret != self.caret) {
+            camera = camera::showing(camera, (x, row.top, x, row.bottom));
+        }
+        self.caret = caret;
         let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
         let response = ui.interact(room, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Canvas"));
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("lines"));
         inner.set_clip_rect(room.intersect(ui.clip_rect()));
-        let bare = input::space(ui);
+        let bare = input::space(ui, cx.tool());
         letters::paint(&inner, &page, bare);
         if !bare {
-            open::paint(&inner, &page);
+            open::paint(&inner, &page, &self.hand.borrow().overlays);
         }
-        input::take(&inner, &response, &page);
+        input::take(&inner, &response, &page, &self.hand);
         foot::show(ui, Rect::from_min_max(foot.min, all.max), &page);
-        if tab.camera.is_none() {
+        let before = tab.camera;
+        if before != Some(camera) {
+            // What a click did to the camera in this frame counts more.
             cx.change_tab(move |tab| {
-                if tab.camera.is_none() {
+                if tab.camera == before {
                     tab.camera = Some(camera);
                 }
             });

@@ -8,6 +8,7 @@
 //! | `app.open {part}`, `app.close {part}` | opens or closes a panel, window or dialog by its number |
 //! | `app.row {row}` | runs a menu row |
 //! | `app.run {command, params}` | runs an engine command |
+//! | `app.answer {path, save?}` | answers the next file window with this path, without showing it |
 //! | `app.theme {dark}` | light or dark |
 //! | `app.state` | the tab, the tool, what is open and what the app says |
 
@@ -133,6 +134,10 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             let given = params.get("params").unwrap_or(&empty);
             return app.session.execute(text("command")?, given).map_err(|e| e.to_string());
         }
+        "app.answer" => {
+            let saves = params.get("save").and_then(Value::as_bool).unwrap_or(false);
+            app.files.answer(text("path")?.into(), saves)?;
+        }
         "app.theme" => {
             let dark = params.get("dark").and_then(Value::as_bool).ok_or("`dark` is missing")?;
             app.root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
@@ -144,9 +149,13 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             };
             return Ok(json!({
                 "tab": tab,
+                "view": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| format!("{:?}, {} lines, {}", tab.view(), tab.lines().len(), tab.open_letter().unwrap_or("no letter"))),
                 "tool": format!("{:?}", app.window.stand.tool),
                 "open": app.window.open,
                 "say": app.window.say,
+                "file": app.session.active().and_then(|doc| doc.path.clone()),
+                "modified": app.session.active().is_some_and(glyphcraft_kit::engine::DocState::modified),
+                "undo": app.session.active().map_or(0, |doc| doc.history.undo.len()),
                 "fonts": app.session.documents().len(),
             }));
         }

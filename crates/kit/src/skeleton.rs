@@ -1,8 +1,8 @@
 //! What a part shows until it is built: its sections with their headings, and in each the names of its rows.
 
-use egui::{FontId, RichText, Ui};
+use egui::{Sense, Ui, vec2};
 
-use crate::controls::section;
+use crate::controls::{section, words};
 use crate::list::{Entry, Row};
 use crate::look::{Look, size};
 
@@ -24,7 +24,8 @@ pub fn show(ui: &mut Ui, entry: &'static Entry) {
     }
 }
 
-fn line(ui: &mut Ui, row: &'static Row) {
+/// Shows the name of one row.
+pub fn line(ui: &mut Ui, row: &'static Row) {
     match &row.label {
         Some(label) => quiet(ui, label, row.level),
         None if row.line => {
@@ -34,10 +35,9 @@ fn line(ui: &mut Ui, row: &'static Row) {
     }
 }
 
-fn quiet(ui: &mut Ui, words: &str, level: usize) {
-    let look = Look::of(ui);
-    ui.horizontal(|ui| {
-        ui.add_space(level.min(4) as f32 * 14.0);
-        ui.add(egui::Label::new(RichText::new(words).font(FontId::proportional(size::WORDS)).color(look.quiet)).truncate());
-    });
+fn quiet(ui: &mut Ui, text: &str, level: usize) {
+    // A row has its height from the start: craft measures a section before it shows it.
+    let (mut rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+    rect.min.x += level.min(4) as f32 * 14.0;
+    words(ui, rect, text, Look::of(ui).quiet);
 }

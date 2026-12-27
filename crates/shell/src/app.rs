@@ -20,8 +20,9 @@ use glyphcraft_kit::{Ask, Cx, Registry, json, list};
 use glyphcraft_state::{Desk, Stand, Tool};
 
 use crate::control::Control;
+use crate::files::Files;
 use crate::window::Window;
-use crate::{menus, native, rows, surfaces, window};
+use crate::{menus, native, rows, surfaces, tools, window};
 
 /// The application id, which a Linux desktop matches with the installed `.desktop` file.
 const APP_ID: &str = "ai.storyteller.glyphcraft";
@@ -57,7 +58,7 @@ pub struct App {
     pub(crate) registry: Registry,
     pub(crate) letters: Letters,
     /// The tabs of each open font, by the font's id.
-    desks: HashMap<u64, Desk>,
+    pub(crate) desks: HashMap<u64, Desk>,
     pub(crate) window: Window,
     pub(crate) root: RootEnv,
     input: CommandInput,
@@ -65,6 +66,7 @@ pub struct App {
     /// The menu bar of a Mac, and the context whose keys it hands back.
     pub(crate) native: Option<craft::menu::NativeMenu>,
     ctx: egui::Context,
+    pub(crate) files: Files,
 }
 
 impl App {
@@ -84,6 +86,7 @@ impl App {
             control: None,
             native: None,
             ctx: ctx.clone(),
+            files: Files::new(ctx),
         };
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
         match options.file {
@@ -97,12 +100,6 @@ impl App {
         menus::refresh(&mut app);
         app.native = native::install(&app.window.menu, ctx);
         app
-    }
-
-    pub(crate) fn open_file(&mut self, file: &std::path::Path) {
-        if let Err(e) = self.session.execute("file.open", &json!({ "path": file })) {
-            self.window.say = e.to_string();
-        }
     }
 
     /// The tabs of the font in front.
@@ -156,6 +153,13 @@ impl App {
                     let mut stand = std::mem::take(&mut self.window.stand);
                     change(self.desk(), &mut stand);
                     self.window.stand = stand;
+                }
+                Ask::Work(work) => {
+                    let id = self.session.active().map_or(0, |doc| doc.id);
+                    let desk = self.desks.entry(id).or_default();
+                    if let Some(words) = work(&mut self.session, desk, &mut self.window.stand) {
+                        self.window.say = words;
+                    }
                 }
                 Ask::Open(id) => self.window.open(id),
                 Ask::Close(id) => self.window.close(id),
@@ -225,7 +229,7 @@ impl ShellApp for App {
         if let Some(native) = &mut self.native {
             native.poll(&self.ctx);
         }
-        FrameInput::new(self.root.clone()).commands(self.input.clone())
+        FrameInput::new(self.root.clone()).commands(self.input.clone().states(tools::states(self)))
     }
 
     fn output(&mut self, output: FrameOutput) {
@@ -233,6 +237,7 @@ impl ShellApp for App {
     }
 
     fn logic(&mut self, ctx: &egui::Context) {
+        self.take_picked();
         if let Some(mut control) = self.control.take() {
             control.answer(self, ctx);
             self.control = Some(control);
@@ -256,7 +261,9 @@ impl ShellApp for App {
 }
 
 impl WindowApp for App {
-    fn frame_ended(&mut self, _: &eframe::Frame) {}
+    fn frame_ended(&mut self, window: &eframe::Frame) {
+        self.files.panels.pump(Some(window));
+    }
 }
 
 /// The state of a window's parts borrowed apart from what they read.

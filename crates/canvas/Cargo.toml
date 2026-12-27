@@ -17,5 +17,6 @@ glyphcraft-textlayout.workspace = true
 glyphcraft-spacing.workspace = true
 glyphcraft-editing.workspace = true
 glyphcraft-tools.workspace = true
+glyphcraft-geom.workspace = true
 kurbo.workspace = true
 log.workspace = true
