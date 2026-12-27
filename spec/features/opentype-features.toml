@@ -212,6 +212,8 @@ details = [
   "**Extra:** `pos a 8 (wght:700) 14;` gives another value in bold, also in static styles *(ours)*",
   "**Values from glyphs:** `${comma:RSB*3}` reads a sidebearing, width or anchor, for the style being exported",
   "**Order:** *Prefix* for code outside features, then classes, then features. Drag features to reorder; the order counts.",
+  "**Search:** the field over the list finds prefixes, classes and features, by name and by code.",
+  "**Your own tag:** type it under **+**, such as `zz99` › Return.",
   "**Completion:** glyph, class and lookup names, while you type",
   "**Editor:** colors; find and replace in one or all; ⌘/ comments out; ⌥-click a name shows the glyph",
   "**Also:** ready-made snippets and your own; a note per feature; switch a feature off without deleting; link to its official description",

@@ -19,7 +19,7 @@ details = [
   "On every page, a value counts at once, and ⌘Z takes it back.",
   "The rare fields behind **+** stand at their features: 8.2, 8.4, 8.5, 14.2.1, 14.2.2, 14.2.6, 14.2.7, 15.1, 15.2.",
   "The page it opens on, with the cursor in *Family Name*.",
-  "Always there: *Family Name*, *Version*, *Creation Date*, *Units per Em*, *Grid*, *Axes*. Every other row is there as soon as the font has a value for it. The empty ones are behind **+**, and **−** takes a row away.",
+  "Always there: *Family Name*, *Version*, *Creation Date*, *Units per Em*, *Grid*, *Arrow Key Steps*, *Axes*. Every other row is there as soon as the font has a value for it. The empty ones are behind **+**, and **−** takes a row away.",
 ]
 rows = [
   { label = "Family Name", serves = ["8.1", "8.3"], note = "**+** beside a text field adds a language" },
@@ -36,11 +36,12 @@ rows = [
   { label = "Units per Em", serves = ["8.4"] },
   { label = "Scale…", level = 1, serves = ["8.4"], note = "scales all drawings" },
   { label = "Grid", serves = ["3.2.4"], note = "1 at the start; 0 switches rounding off" },
+  { label = "Arrow Key Steps", serves = ["1.3.2"], note = "with ⇧ and with ⌘; 10 and 100 at the start" },
   { label = "Axes", serves = ["9.1.1"], note = "a row each: name and tag; drag to reorder; **+** offers *Weight*, *Width*, *Optical Size*, *Italic*, *Slant*, *Grade* and your own; **−**" },
   { label = "Hidden", level = 1, serves = ["9.1.7"] },
   { label = "Axis Mappings…", level = 1, serves = ["9.1.6"] },
   { label = "Use Custom Naming", serves = ["10.1.6"] },
-  { label = "+", serves = ["8.2"], note = "search field for rare entries, on every page; each can be switched off or removed" },
+  { label = "+", serves = ["8.2"], note = "search field for rare entries, on every page, which also finds the other names of entries; each can be switched off or removed" },
   { label = "Color Palettes", level = 1, serves = ["16.1.1"] },
   { label = "Virtual Master", level = 1, serves = ["9.1.1"] },
   { label = "Disable Automatic Alignment", level = 1, serves = ["5.1.4"] },
@@ -84,7 +85,7 @@ rows = [
   { label = "Stems", serves = ["15.2"], note = "name, direction, width; **+** adds one" },
   { label = "Propose Stems", level = 1, serves = ["15.2"], note = "a list of the most frequent widths, to tick" },
   { label = "Number Values", serves = ["7.2.8"], when = "later" },
-  { label = "Dimensions", serves = ["3.3.3"], when = "later" },
+  { label = "Dimensions", serves = ["3.3.3"], note = "how thick the strokes of typical letters should be, upright and level; *Fill from the Drawings*" },
   { label = "Preview Color", serves = ["16.1.7"], when = "later" },
   { label = "+ (entries of the master)", serves = ["8.2"] },
   { label = "Square Guide", level = 1, serves = ["3.2.5"] },
@@ -110,12 +111,16 @@ rows = [
   { label = "Add Instance", level = 1, serves = ["9.1.4"] },
   { label = "Add Instance for Each Master", level = 1, serves = ["9.1.4"] },
   { label = "Add Instances…", level = 1, serves = ["9.1.4"], note = "evenly spaced" },
+  { label = "Add Name Particles…", level = 1, serves = ["9.1.8"], note = "opens the dialog" },
+  { label = "Add Static Font Setting", level = 1, serves = ["14.2.7"], note = "settings shared by all static fonts", when = "later" },
   { label = "Add Variable Font", level = 1, serves = ["14.2.2"] },
   { label = "−", serves = ["9.1.4"] },
   { label = "Active", serves = ["9.1.4", "14.2.1"] },
-  { label = "Style Name", serves = ["9.1.4", "8.3"] },
-  { label = "Weight Class", serves = ["9.1.4"] },
-  { label = "Width Class", serves = ["9.1.4"] },
+  { label = "Static Fonts", serves = ["9.1.4", "14.2.1"], note = "for each style; on at the start" },
+  { label = "Variable Font", serves = ["9.1.4", "14.2.2"], note = "for each style; on at the start" },
+  { label = "Style Name", serves = ["9.1.4", "9.1.8", "8.3"] },
+  { label = "Weight Class", serves = ["9.1.4"], note = "a list, such as *700: Bold*; a number from 1 to 1000 can be typed" },
+  { label = "Width Class", serves = ["9.1.4"], note = "a list, such as *3: Condensed*" },
   { label = "Axis Coordinates", serves = ["9.1.4"], note = "*Internal* and *External* for each axis" },
   { label = "Bold of", serves = ["14.2.6"] },
   { label = "Italic of", serves = ["14.2.6", "9.2.8"] },
@@ -128,7 +133,7 @@ rows = [
   { label = "Language", level = 1, serves = ["7.1.8"], note = "the forms of one language become the normal ones" },
   { label = "Names, letters, features and files", level = 1, serves = ["14.2.7", "14.2.1", "14.2.2", "14.2.6", "8.4"], note = "each with one sentence" },
   { label = "Permanent Features", level = 1, serves = ["7.2.12"], when = "later" },
-  { label = "Character List", level = 1, serves = ["14.2.10"], when = "later" },
+  { label = "Character List", level = 1, serves = ["14.2.10"], note = "for a CID font: *Japan1*, *GB1*, *CNS1*, *Korea1*, *Identity*, or a CMap file" },
 ]
 
 [[group.f]]
@@ -143,10 +148,11 @@ details = [
   "The list at the left, the code at the right.",
 ]
 rows = [
+  { label = "Search", serves = ["7.2.3"], note = "over the list; narrows prefixes, classes and features, by name and by code" },
   { label = "Update", serves = ["7.2.1"], note = "a triangle when glyphs changed since the last update" },
   { label = "Prefix", serves = ["7.2.3"], note = "with **+**" },
   { label = "Classes", serves = ["7.2.6"], note = "with **+**" },
-  { label = "Features", serves = ["7.2.1", "7.2.3"], note = "with **+**; drag to reorder; a feature can be switched off" },
+  { label = "Features", serves = ["7.2.1", "7.2.3"], note = "with **+**: choose one by tag or name, or type a tag of your own; drag to reorder; a feature can be switched off" },
   { label = "Alternates in Turn", level = 1, serves = ["7.1.6"], note = "under **+**", when = "later" },
   { label = "Spacing of Full-Width Signs", level = 1, serves = ["6.2.12"], note = "under **+**", when = "later" },
   { label = "Languages", serves = ["7.1.8"], note = "which languages share a form, have their own, or lack one" },
@@ -177,7 +183,7 @@ title = "Other windows"
 id = "22.2.1"
 name = "Export"
 what = "Which files are made, where, and what is still wrong."
-how = "⌘E, or *File › Export…*. Closes after the export."
+how = "⌘E, or *File › Export…*. Closes after the export. After problems the report opens."
 key = "⌘E"
 when = "v1"
 ref = "Glyphs"
@@ -427,4 +433,71 @@ serves = ["14.2.9"]
 rows = [
   { label = "Instances and settings", serves = ["14.2.9"], when = "later" },
   { label = "Export", serves = ["14.2.9"], when = "later" },
+]
+
+[[group.f]]
+id = "22.2.14"
+name = "Kerning Groups"
+what = "The groups with their glyphs at the left, all glyphs of the font at the right."
+how = "*Edit › Kerning Groups…*, the panel Kerning, or the button in the group fields of the control bar."
+when = "v1"
+ref = "Glyphs"
+serves = ["6.2.2", "6.2.3", "11.8"]
+details = [
+  "Every step counts at once, in all masters, and is one step of Undo.",
+  "From the control bar it opens on that side, with that group in view.",
+]
+rows = [
+  { label = "Left and Right", serves = ["6.2.2"], note = "the groups of one side; for vertical text *Top* and *Bottom*" },
+  { label = "Search", serves = ["6.2.2"], note = "groups and glyphs" },
+  { label = "Groups", serves = ["6.2.2"], note = "a heading each, its glyphs below; double-click the name to rename" },
+  { label = "New group", level = 1, serves = ["6.2.2"], note = "a dotted area at the foot while you drag: drop glyphs there" },
+  { label = "All or Unassigned", serves = ["6.2.2"], note = "every glyph, or only those without a group on this side" },
+  { label = "Glyphs", serves = ["6.2.2"], note = "a grid; drag one or several onto a group" },
+  { label = "Size slider", serves = ["6.2.2"], note = "for the grid" },
+  { label = "Out of a group", key = "⌫", serves = ["6.2.2"], note = "or drag the glyph away from it" },
+  { label = "Suggest Groups…", serves = ["6.2.3"] },
+]
+
+[[group.f]]
+id = "22.2.15"
+name = "Info for Selection"
+what = "What the font knows about a glyph, and your own values."
+how = "⌥⌘I, or *Edit › Info for Selection…*"
+key = "⌥⌘I"
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.12", "10.1.6", "10.1.9"]
+buttons = "*Previous*, *Next*, *Cancel*, **OK**; *Previous* and *Next* only for one glyph"
+details = [
+  "Values of the app are pale. Tick the box beside a field to set your own.",
+  "Several glyphs: *Script*, *Category*, *Subcategory*, *Case* and *Direction*; *Multiple Values* where they differ.",
+]
+rows = [
+  { label = "Name", serves = ["10.1.6"], note = "one glyph only" },
+  { label = "Unicode", serves = ["10.1.9"], note = "one glyph only" },
+  { label = "Export Name", serves = ["10.1.12", "14.2.1"], note = "one glyph only; the name in the exported font" },
+  { label = "Script", serves = ["10.1.12"] },
+  { label = "Category", serves = ["10.1.12"] },
+  { label = "Subcategory", serves = ["10.1.12"] },
+  { label = "Case", serves = ["10.1.12"], note = "*None*, *Upper*, *Lower*, *Small Capital* or *Minor*" },
+  { label = "Direction", serves = ["10.1.12"], note = "*Left to Right*, *Right to Left* or *Both*" },
+  { label = "Sort Name", serves = ["10.1.12", "10.2.5"], note = "one glyph only" },
+]
+
+[[group.f]]
+id = "22.2.16"
+name = "Export Report"
+what = "Each file, with its messages."
+how = "Opens by itself after an export with errors or warnings. Otherwise: *Show Report* in the message after the export."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.2.1", "14.2.2", "14.2.3"]
+buttons = "**Close**"
+rows = [
+  { label = "Result", serves = ["14.2.1"], note = "how many files were written; after an error, that no file was replaced" },
+  { label = "File", serves = ["14.2.1", "14.2.2"], note = "a heading each, to fold, with name and format" },
+  { label = "Messages", level = 1, serves = ["14.2.3"], note = "errors with a red sign, warnings with a yellow one" },
+  { label = "Show", level = 1, serves = ["14.2.3"], note = "the letters concerned, in a tab" },
+  { label = "Show in Folder", serves = ["14.2.1"] },
 ]

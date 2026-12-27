@@ -34,12 +34,12 @@ rows = [
 [[group.f]]
 id = "24.3"
 name = "Empty letter"
-what = "A box 600 wide with the pale letter in it, until you draw."
+what = "A box with the pale letter in it, until you draw: 600 wide, for Han characters, kana and Hangul as wide as the em."
 when = "v1"
 ref = "Glyphs"
 serves = ["1.1.6"]
 rows = [
-  { label = "Control Bar", serves = ["1.1.6"], note = "width 600, both sides empty" },
+  { label = "Control Bar", serves = ["1.1.6"], note = "width 600, both sides empty; for Han characters, kana and Hangul the em, with sidebearings 0" },
   { label = "Layers", serves = ["4.1.4"], note = "the masters, no shapes" },
 ]
 
@@ -143,7 +143,7 @@ rows = [
 [[group.f]]
 id = "24.11"
 name = "Panels hidden"
-what = "Only the tabs, the path and the page. `⌘\\` hides the rest and brings it back."
+what = "Only the tabs and the canvas. `⌘\\` hides the rest and brings it back."
 when = "v1"
 ref = "DesignCraft"
 serves = ["12.1.3"]

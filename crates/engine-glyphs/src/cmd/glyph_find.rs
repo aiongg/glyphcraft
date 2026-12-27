@@ -124,8 +124,14 @@ fn first_large(words: &str) -> String {
     rest.next().map(|first| first.to_uppercase().chain(rest).collect()).unwrap_or_default()
 }
 
+/// The components that sit on nodes, by the start of their names: what they are, and other words that find them.
+const ON_NODES: &[(&str, &str, &str)] = &[("_corner.", "Corner Component", "serif"), ("_cap.", "Cap Component", "stroke end")];
+
 /// What a glyph is, for one that may have no description of its own.
 fn what(data: &GlyphData, name: &str, codes: &[u32]) -> String {
+    if let Some((_, what, _)) = ON_NODES.iter().find(|(start, ..)| name.starts_with(start)) {
+        return (*what).to_owned();
+    }
     let info = data.lookup(name, codes);
     if let Some(description) = info.description.filter(|words| !words.value.is_empty()) {
         return plainly(&description.value);
@@ -264,6 +270,7 @@ impl Search {
                 "alternate" | "alternative" | "variant" => !when.is_empty() && small_name.contains('.'),
                 "ligature" => small_name.contains('_') && !small_name.starts_with('_'),
                 // `fi` for f_i, `dieresis` for a name with it.
+                word if small_name.starts_with('_') && on_nodes(small_name, word) => true,
                 word if word.chars().count() > 1 => when.split_whitespace().any(|said| term.is(said)) || small_name.replace('_', "").contains(word),
                 _ => false,
             };
@@ -278,6 +285,13 @@ impl Search {
         }
         Some(left)
     }
+}
+
+/// Whether `word`, in small letters, names a corner or cap component. The search reads `cap` as `capital`.
+fn on_nodes(name: &str, word: &str) -> bool {
+    let word = if word == "capital" { "cap" } else { word };
+    let known = ON_NODES.iter().find(|(start, ..)| name.starts_with(start));
+    known.is_some_and(|(_, what, others)| what.to_lowercase().split(' ').chain(others.split(' ')).any(|known| known == word))
 }
 
 fn hex(code: u32) -> String {

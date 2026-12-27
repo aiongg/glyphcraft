@@ -27,6 +27,7 @@ use crate::regional::{self, LANGUAGE, RENAME, Regional};
 use crate::sheet::{Hand, Row, Sheet, as_number, batch, row_step, side_by_side, tell};
 
 pub const WEIGHTS: &[(u16, &str)] = &[
+    (1, "Hairline"),
     (100, "Thin"),
     (200, "ExtraLight"),
     (300, "Light"),
@@ -36,6 +37,7 @@ pub const WEIGHTS: &[(u16, &str)] = &[
     (700, "Bold"),
     (800, "ExtraBold"),
     (900, "Black"),
+    (1000, "ExtraBlack"),
 ];
 /// The width classes from 1, and the percent of the normal width each stands for.
 pub const WIDTHS: &[(&str, f64)] = &[
@@ -49,6 +51,8 @@ pub const WIDTHS: &[(&str, f64)] = &[
     ("Extra Expanded", 150.0),
     ("Ultra Expanded", 200.0),
 ];
+/// The entries that say which fonts a style goes into, by the names the source files have for them.
+const INTO: [&str; 2] = ["Export as Static Font", "Include in Variable Font"];
 pub const KEEP: &str = "Keep Glyphs";
 pub const REMOVE: &str = "Remove Glyphs";
 /// Where the other languages of the style name are.
@@ -64,6 +68,8 @@ pub struct Exports {
     chosen: Vec<StyleId>,
     next: Next,
     placed: Asked,
+    /// Which fonts each style goes into.
+    into: Asked,
     small: Small,
     narrow: Narrow,
     colors: Colors,
@@ -90,6 +96,7 @@ impl Exports {
             chosen: Vec::new(),
             next: Next::default(),
             placed: Asked::default(),
+            into: Asked::default(),
             small: Small::default(),
             narrow: Narrow::default(),
             colors: Colors::default(),
@@ -228,6 +235,7 @@ impl Exports {
         let color = self.colors.show(ui, cx, hand, of, font, &chosen);
         let has_a_place = |entry: &Row<'_>| match entry.key() {
             FILTER | PRE_FILTER | LOCATION => true,
+            key if INTO.contains(&key) => true,
             RENAME => speaks,
             REMOVE if speaks && entry.value().is_some_and(|value| names_of(value).iter().all(|name| regional::is_left_out(name))) => true,
             key if color.contains(&key) => true,
@@ -258,6 +266,19 @@ impl Exports {
                 set("active", json!(active));
             }
         });
+        if !font.axes.is_empty() && places_of(of).iter().filter_map(|at| font.instances.get(*at)).all(is_static) {
+            let listed = self.into.get(ui, cx, "font.instance.list", &json!({}));
+            let all = listed.as_ref().and_then(|listed| listed.get("instances")?.as_array()).map(Vec::as_slice).unwrap_or_default();
+            let goes =
+                |key: &str| places_of(of).iter().filter_map(|at| all.get(*at)).all(|one| one.get(key).and_then(Value::as_bool).unwrap_or(true));
+            row(ui, "Goes Into", |ui| {
+                for (key, label) in [("inStatic", "Static Fonts"), ("inVariable", "Variable Font")] {
+                    if let Some(on) = check(ui, label, goes(key)) {
+                        set(key, json!(on));
+                    }
+                }
+            });
+        }
         if let Some(name) = field("name") {
             self.sheet.field(ui, cx, hand, answer, name.label(), name, Some(STYLE_NAMES));
             if let Some(twice) = same_name(font, &places_of(of)) {

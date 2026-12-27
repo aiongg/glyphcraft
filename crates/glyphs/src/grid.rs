@@ -22,6 +22,7 @@ impl Glyphs {
         let Some(doc) = cx.doc() else { return };
         let Some(master) = cx.master() else { return };
         let page = page.shrink2(vec2(gap::S, 0.0));
+        let pointer = self.pinch(ui, page);
         let details = self.show == Show::Details;
         let named = details || self.side >= NAMED;
         let more = if details { MORE } else { 0 };
@@ -29,17 +30,23 @@ impl Glyphs {
         // The cells share what is left of the row, so that the grid ends at the edge.
         let cell = vec2((page.width() - gap::S) / columns as f32, self.side + GlyphCell::signs_height(named) + GlyphCell::words_height(named, more));
         let rows = list.len().div_ceil(columns);
-        self.columns = columns;
+        let kept = self.keep(cx, page, cell, columns, list, pointer);
+        (self.columns, self.cell) = (columns, cell);
         self.page_rows = ((page.height() / cell.y).floor() as usize).max(1);
 
         let mut area = ScrollArea::vertical().auto_shrink(false);
+        let mut scroll = kept;
         if let Some(place) = self.place_to_reveal(cx, list) {
             let top = (place / columns) as f32 * cell.y;
-            if top < self.offset {
-                area = area.vertical_scroll_offset(top);
-            } else if top + cell.y > self.offset + page.height() {
-                area = area.vertical_scroll_offset((top + cell.y - page.height()).max(0.0));
+            let from = scroll.unwrap_or(self.offset);
+            if top < from {
+                scroll = Some(top);
+            } else if top + cell.y > from + page.height() {
+                scroll = Some((top + cell.y - page.height()).max(0.0));
             }
+        }
+        if let Some(scroll) = scroll {
+            area = area.vertical_scroll_offset(scroll);
         }
 
         let mut inner = ui.new_child(UiBuilder::new().max_rect(page).id_salt("grid"));

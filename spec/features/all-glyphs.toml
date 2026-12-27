@@ -10,7 +10,7 @@ title = "Find and add"
 id = "10.1.1"
 name = "Browse glyphs"
 what = "All glyphs as pictures, small or large."
-how = "Glyphs view › slider at the foot"
+how = "Glyphs view › slider at the foot, ⌘ with scrolling, or pinch"
 when = "v1"
 ref = "Glyphs"
 details = [
@@ -18,12 +18,16 @@ details = [
   "If a tab already holds only that glyph, the app goes there instead of making a second one.",
   "Several selected glyphs open together in one new tab, all in one line.",
   "Cells show the master you see. Empty glyphs show a pale letter, the same on every computer. *(ours)*",
+  "While you zoom, the glyph under the pointer keeps its height on the screen. With the slider or ⌘+ and ⌘−: the selected glyph, or the one in the middle. *(ours)*",
+  "The same when the window or a panel changes the width. *(ours)*",
   "Small cells show only the drawing, larger ones also the name. A second view adds Unicode, script and category.",
   "Select: click, ⇧ or ⌘ click, or drag across cells. Arrows move; typed letters jump to that name.",
   "The sidebar narrows the grid by category, glyph set or filter. Lists with a fixed set count *have/of*.",
+  "Headings divide the grid by category and script, such as *Letter, Latin*, *Letter, Han* and *Mark*.",
   "⌘ click adds sidebar rows: two categories show both; a category and a glyph set show what is in both.",
   "The foot counts the glyphs selected, shown and in the font.",
   "The Glyphs view is always the first tab. *View › Glyphs* (⌥⌘1) goes there too.",
+  "From the open letter to its cell: *View › Show in Glyphs View*, or the same row by right-click.",
 ]
 # Left out: type-ahead and arrow rules in full.
 
@@ -58,9 +62,11 @@ details = [
   "A range: `uni0410:uni044F`. A recipe: `E+acutecomb=Eacute`.",
   "Name, Unicode and category fill in by themselves. Accented letters arrive built, with any missing parts. *(ours)*",
   "A Cyrillic or Greek letter that looks like a Latin one arrives built from it.",
+  "Han characters, kana and Hangul arrive as wide as the em, with sidebearings 0. Other empty glyphs are 600 wide.",
   "Already there: *Keep Existing*, *Replace* with an empty glyph, or *Cancel*. *Keep Existing* is preselected. *(ours)*",
   "An unknown name is added without Unicode, and the app says so. A name with forbidden characters is refused. *(ours)*",
   "New glyphs are selected. One Undo removes them all.",
+  "Added from a tab with lines, they also appear in the line.",
   "A single blank glyph: ⌥⇧⌘N.",
 ]
 # Left out: Comma as separator; custom data rules for categories; adding from a separate database window.
@@ -73,7 +79,8 @@ how = "Select › *Glyph › Duplicate*"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "⌘D. The copy stands beside the original, selected.",
+  "⌘D in the Glyphs view. In a letter, ⌘D duplicates the selected shapes.",
+  "The copy stands beside the original, selected.",
   "Its name gets a number, such as `a.001`. It has no Unicode.",
   "All masters come along, with components, anchors and spacing.",
   "Kerning pairs of the original are not copied.",
@@ -203,6 +210,23 @@ details = [
   "With a mixed selection, one click exports all.",
 ]
 
+[[group.f]]
+id = "10.1.12"
+name = "Own glyph info"
+what = "Your own script, category, case, direction or export name."
+how = "Select › ⌥⌘I › tick the box beside the field"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The app fills the fields in from the glyph name. Untick the box, and its value counts again.",
+  "Script and category decide under which heading and filter the glyph stands.",
+  "One glyph or several, also a letter in a line.",
+  "In this font only. The same values stand as columns in the table (10.2.5).",
+]
+open = [
+  ["Does *Glyph › Update Glyph Info* take back your own values?", "no, only unticking the box does."],
+]
+
 [[group]]
 number = "10.2"
 title = "Sort and mark"
@@ -274,6 +298,7 @@ details = [
   "**Own:** a typed condition, such as `name beginswith \"a\"`",
   "**Compare:** text is, contains, begins, ends, matches, in a list; numbers equal, more, less; yes or no *(ours)*",
   "Join rules with *All*, *Any* or *None*, also in groups inside groups.",
+  "Ready from the app: *Exported*, *Paths Only*, *Paths and Components*, *Changed*, *Unspaced*, *Incompatible*, *To Review*.",
   "The set updates itself. Drawing rules check the master you see.",
 ]
 # Left out: Is Hangul Key (one script only); Metrics Keys Out of Sync (links follow by themselves).
@@ -295,6 +320,7 @@ details = [
   "A second click edits a cell; Tab goes on. Double-click the picture to open the glyph.",
   "Right-click the headings to choose columns; drag them into any order.",
   "Automatic values show pale instead of blank. *(ours)*",
+  "Your own values for several glyphs at once: *Edit › Info for Selection…* (10.1.12).",
   "Sidebar and search narrow the table too. Numbers are those of the master you see.",
 ]
 

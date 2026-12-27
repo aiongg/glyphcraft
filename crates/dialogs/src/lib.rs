@@ -1,4 +1,5 @@
-//! The dialogs about shapes, glyphs, spacing and kerning (23.1 to 23.3), about files (23.5), and about the app (23.7). A folder for each group.
+//! The dialogs about shapes, glyphs, spacing and kerning (23.1 to 23.3), about files (23.5), and about the app (23.7), and
+//! the window Kerning Groups (22.2.14). A folder for each group.
 //!
 //! A dialog takes what it is about from the window: the selection of the Glyphs view, or the question in
 //! `Stand::question`. It is made new each time it opens.
@@ -23,6 +24,7 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.1.6", || Box::new(shapes::scope::Scope::default())),
     PartDef::new("23.1.4", || Box::new(shapes::reorder::Reorder::default())),
     PartDef::new("23.1.5", || Box::new(shapes::assign::Assign::default())),
+    PartDef::new("22.2.14", || Box::new(spacing::groups::Groups::default())),
     PartDef::new("23.2.1", || Box::new(glyphs::add::Add::default())),
     PartDef::new("23.2.2", || Box::new(glyphs::already::Already)),
     PartDef::new("23.2.3", || Box::new(glyphs::glyph_sets::GlyphSets::default())),
