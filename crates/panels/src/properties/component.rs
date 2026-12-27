@@ -82,7 +82,10 @@ impl Components {
         }
         let (low, high) = (min.min(max), min.max(max));
         let one = <[Value; 1]>::try_from(params.clone()).ok();
+        // The slider goes by whole numbers where there are enough of them; a typed number stays as it is.
+        let whole = |value: f64| if high - low >= 10.0 { value.round() } else { value };
         for slide in slider(ui, name, value, low..=high.max(low + 1.0), low < high) {
+            let slide = if let Slide::To(value) = slide { Slide::To(whole(value)) } else { slide };
             let live = |live| cx.ask(Ask::Live(live));
             match (&one, slide) {
                 (_, Slide::Set(value)) => all(value),

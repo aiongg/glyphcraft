@@ -4,6 +4,7 @@
 
 use egui::{Context, PointerButton, Response, Ui};
 use glyphcraft_editing::marks::{ImageSizes, ps_marks, scene_image};
+use glyphcraft_editing::selection::selected_segments;
 use glyphcraft_editing::target::{self, EditTarget, SceneOptions};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::engine::Session;
@@ -255,7 +256,8 @@ fn under_pointer(
         }
         (None, None) => picture.map(|_| json!({ "kind": "image" })),
     };
-    // The rows of the menu of a path are about whole paths, also when only a line of one is selected.
+    right.lines = selected_segments(&scene, selection).into_iter().map(|(shape, node)| [shape, node]).collect();
+    // The other rows of the menu of a path are about whole paths, also when only a line of one is selected.
     let mut whole = selection.clone();
     if right.number == "21.2.2" {
         let shapes: std::collections::BTreeSet<usize> = selection.points.iter().map(|(shape, _)| *shape).collect();

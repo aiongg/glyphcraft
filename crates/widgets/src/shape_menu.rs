@@ -60,6 +60,8 @@ pub struct Right {
     pub kink: Option<[usize; 2]>,
     /// The segment that was clicked, by the node that ends it.
     pub segment: Option<[usize; 2]>,
+    /// The selected segments, each by the node that ends it: a brush goes on these alone.
+    pub lines: Vec<[usize; 2]>,
     /// What the engine says about the rows: [`Right::ask`] fills it in.
     pub items: Value,
 }
@@ -428,6 +430,10 @@ fn parts(right: &Right, label: &str, command: &'static str, starts: &'static str
         params.insert("matchLayers".to_owned(), json!(true));
         if command == SERIF {
             params.insert("mirrored".to_owned(), json!("auto"));
+        }
+        if command == "brush.add" && !right.lines.is_empty() {
+            params.remove("points");
+            params.insert("segments".to_owned(), json!(right.lines));
         }
     }
     line(label, Some(Act::Parts(command, params, starts, key)))
