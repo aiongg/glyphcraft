@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use craft::behavior::placement::Defaults;
 use craft::theme::{ContrastChoice, ModeChoice, MotionChoice};
-use craft::ui::runtime::commands::{CommandInput, Fired};
+use craft::ui::runtime::commands::{CommandInput, FireSource, Fired};
 use craft::ui::runtime::env::{RootEnv, Scale};
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::RecentView;
@@ -438,6 +438,10 @@ impl App {
                 && let Some(at) = self.window.viewport
             {
                 self.clip_to(at, row, None);
+                continue;
+            }
+            // The field has done it already: craft gives the keys of a field that isn't its own to the menus as well.
+            if self.window.field_has_keys && fired.source == FireSource::Key && rows::OF_FIELDS.contains(&row) {
                 continue;
             }
             self.act(row, |app| app.run_row(row));
