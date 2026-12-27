@@ -19,8 +19,10 @@ use glyphcraft_color::layers::{ColorLayerKind, color_layers};
 use glyphcraft_fontinfo::target;
 use glyphcraft_model::{Font, PaletteEntry};
 use glyphcraft_textlayout::preview::{self, Drawn, PreviewText, Source};
-use glyphcraft_textlayout::shaping::FeatureSetting;
-use glyphcraft_textlayout::{Charmap, Direction, Embedding, LENGTH_RANGE, Layout, Measure, PreviewShaper, ShapedLine, Text, WidthCache, bidi, tag};
+use glyphcraft_textlayout::shaping::{FeatureSetting, Tag};
+use glyphcraft_textlayout::{
+    Charmap, Direction, Embedding, LENGTH_RANGE, Layout, Measure, PreviewShaper, ShapedLine, Text, WidthCache, bidi, opentype_language, tag,
+};
 use serde_json::{Map, Value, json};
 
 use super::preview_line::{Place, place};
@@ -42,6 +44,8 @@ const DEFAULT_SPAN_POINTS: f64 = 600.0;
 pub const MAX_LISTED: usize = 5_000;
 /// Most lines one answer lists.
 pub const MAX_LISTED_LINES: usize = 1_000;
+/// Longest BCP 47 tag.
+const MAX_LOCALE: usize = 64;
 /// Most features one call switches.
 const MAX_FEATURES: usize = 256;
 
@@ -51,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Text Preview Layout",
         [],
         None,
-        "{text?: string (at most 1,000,000 characters; needed without `lines`), lines?: [string | [glyph names]] (in place of `text`: at most 2,000 short lines of at most 1,000 characters or glyphs, 20,000 together, each laid out by itself on one line; the reply is the second form), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, -tag to switch a default off, or tag=value], script?: OpenType script tag, language?: OpenType language tag (`URD`; both with `lines`), color?: bool, palette?: index (with `color`), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text laid out as Text Preview lays it out: one item per character, mixed directions in UAX #9 order, lines broken at UAX #14 opportunities on widths shaped through the preview font of the master, instance or location, each line listed shaped through that font. At a location a vertical text, and one of more than 20,000 characters, is laid out by code point with the kerning interpolated there. A font file (`textPreview.fontFiles` lists them) is laid out from its own cmap, metrics and layout tables, and nothing of the open document applies; none needs to be open. Each line lists its glyphs in text order with their origin (font units, y up; a right-to-left line ends at x = 0, a column runs down from y = 0), advance and item (character index); `source` is \"font\", or \"fallback\" for a character the font lacks, drawn in the interface font centered at `centre`. At most 5,000 glyphs and 1,000 lines are listed; `nextLine` is where the next call starts. With `color`, `colors` gives each listed glyph's color layers in the shown master → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, file?: {path, face, family, style} (with `font`), shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items: [start, end], end: \"mandatory\" | \"allowed\" | \"forced\" | \"end\", shaped, runs: [{start, end, level, rtl}], glyphs: [{name | char, source, item, x, y, advance, center?}]}], colors?: {glyph: [{layer, kind, entry?, color?}]}} | {unitsPerEm, shaped, message, lines: [{length, rtl, glyphs: [{name | char, source, item, x, y, advance, on?: {glyph, anchor, anchorAt, mark, markAt, offset}}]}]} (with `lines`: x runs from the line's left end and the glyphs stand from left to right; `on` is there for a mark another glyph holds: that glyph's index in the line, its anchor and the mark's own with their places on their glyphs, and the way from the holder's origin to the mark's. Of the other parameters `lines` reads the place, `direction`, `features`, `script` and `language`)",
+        "{text?: string (at most 1,000,000 characters; needed without `lines`), lines?: [string | [glyph names]] (in place of `text`: at most 2,000 short lines of at most 1,000 characters or glyphs, 20,000 together, each laid out by itself on one line; the reply is the second form), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, -tag to switch a default off, or tag=value], script?: OpenType script tag, language?: OpenType language tag (`ROM`) or BCP 47 tag (`ro`, `sr-Latn`) (the text takes the forms the font has for that language), color?: bool, palette?: index (with `color`), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text laid out as Text Preview lays it out: one item per character, mixed directions in UAX #9 order, lines broken at UAX #14 opportunities on widths shaped through the preview font of the master, instance or location, each line listed shaped through that font. At a location a vertical text, and one of more than 20,000 characters, is laid out by code point with the kerning interpolated there. A font file (`textPreview.fontFiles` lists them) is laid out from its own cmap, metrics and layout tables, and nothing of the open document applies; none needs to be open. Each line lists its glyphs in text order with their origin (font units, y up; a right-to-left line ends at x = 0, a column runs down from y = 0), advance and item (character index); `source` is \"font\", or \"fallback\" for a character the font lacks, drawn in the interface font centered at `centre`. At most 5,000 glyphs and 1,000 lines are listed; `nextLine` is where the next call starts. With `color`, `colors` gives each listed glyph's color layers in the shown master → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, file?: {path, face, family, style} (with `font`), shaped, features, message, lineTotal, firstLine, nextLine, missingAnchors: [{glyph, anchor, mark, message}] (without `font`: the anchors for want of which a mark of the text can’t stand on what is before it), lines: [{index, baseline, length, items: [start, end], end: \"mandatory\" | \"allowed\" | \"forced\" | \"end\", shaped, runs: [{start, end, level, rtl}], glyphs: [{name | char, source, item, x, y, advance, center?}]}], colors?: {glyph: [{layer, kind, entry?, color?}]}} | {unitsPerEm, shaped, message, missingAnchors, lines: [{length, rtl, glyphs: [{name | char, source, item, x, y, advance, on?: {glyph, anchor, anchorAt, mark, markAt, offset}}]}]} (with `lines`: x runs from the line's left end and the glyphs stand from left to right; `on` is there for a mark another glyph holds: that glyph's index in the line, its anchor and the mark's own with their places on their glyphs, and the way from the holder's origin to the mark's. Of the other parameters `lines` reads the place, `direction`, `features`, `script` and `language`)",
         always,
         layout
     )
@@ -137,6 +141,53 @@ pub(super) fn features_of(p: &Params) -> Result<Vec<FeatureSetting>> {
         return Err(p.bad(format!("`features` holds at most {MAX_FEATURES} tags")));
     }
     asked.into_iter().map(|raw| feature_setting(raw).map_err(|why| p.bad(format!("`features`: {why}")))).collect()
+}
+
+/// `script` and `language` as asked for.
+#[derive(Default)]
+pub(super) struct Spoken {
+    pub script: Option<Tag>,
+    pub language: Option<Tag>,
+    /// The language by its BCP 47 tag, in the place of `language`.
+    pub locale: Option<String>,
+}
+
+impl Spoken {
+    pub fn of(p: &Params) -> Result<Spoken> {
+        let bad = |key: &str| p.bad(format!("`{key}`: a tag is one to four printable ASCII characters"));
+        let script = p.opt_str("script")?.map(|text| tag(text).ok_or_else(|| bad("script"))).transpose()?;
+        let Some(text) = p.opt_str("language")? else { return Ok(Spoken { script, ..Spoken::default() }) };
+        if is_bcp47(text) {
+            return Ok(Spoken { script, language: None, locale: Some(text.to_string()) });
+        }
+        let language = tag(text)
+            .ok_or_else(|| p.bad("`language` is an OpenType language tag of up to four characters (`ROM`) or a BCP 47 tag (`ro`, `sr-Latn`)"))?;
+        Ok(Spoken { script, language: Some(language), locale: None })
+    }
+
+    /// The language as the shaper takes it.
+    pub fn shaped(&self) -> Option<String> {
+        let (none, default) = (Tag::new(b"DFLT"), Tag::new(b"dflt"));
+        let private = opentype_language(self.script.unwrap_or(none), self.language.unwrap_or(default));
+        match (&self.locale, private) {
+            (Some(locale), Some(private)) => Some(format!("{locale}-{private}")),
+            (Some(locale), None) => Some(locale.clone()),
+            (None, private) => private,
+        }
+    }
+}
+
+/// Whether `text` is written as a BCP 47 tag (`ro`, `tur`, `sr-Latn-RS`) and not as an OpenType one, which has capitals:
+/// two or three lowercase letters, or two letters of any case, and then subtags of letters and digits.
+fn is_bcp47(text: &str) -> bool {
+    let mut parts = text.split('-');
+    let Some(language) = parts.next() else { return false };
+    let letters = language.bytes().all(|b| b.is_ascii_alphabetic());
+    let long = text.contains('-') || language.bytes().all(|b| b.is_ascii_lowercase());
+    letters
+        && (language.len() == 2 || (language.len() == 3 && long))
+        && text.len() <= MAX_LOCALE
+        && parts.all(|part| (1..=8).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 /// One feature as `features` spells it.
@@ -269,16 +320,16 @@ pub(super) fn direction_name(direction: Direction) -> &'static str {
     }
 }
 
-fn lay(p: &Params, at: &At, what: &PreviewText<'_>, extra: &[FeatureSetting], first: usize, count: usize) -> Result<Laid> {
+fn lay(p: &Params, at: &At, what: &PreviewText<'_>, extra: &[FeatureSetting], language: Option<&str>, first: usize, count: usize) -> Result<Laid> {
     let cache = WidthCache::new();
-    let measure = at.shaper.as_deref().map(|shaper| Measure { shaper, cache: &cache, features: extra });
+    let measure = at.shaper.as_deref().map(|shaper| Measure { shaper, cache: &cache, features: extra, language });
     let what = PreviewText { measure, ..*what };
     let (text, layout) = preview::lay_out(&at.view, &at.master, &what).map_err(|e| p.bad(e))?;
     let lines = listed_lines(&layout, first, count);
     let mut shaped = HashMap::new();
     if let Some(shaper) = at.shaper.as_deref() {
         for l in lines.clone() {
-            if let Some(line) = glyphcraft_textlayout::shape_line_with(&at.view, &at.master, &text, &layout, l, shaper, extra) {
+            if let Some(line) = glyphcraft_textlayout::shape_line_in(&at.view, &at.master, &text, &layout, l, shaper, extra, language) {
                 shaped.insert(l, Arc::new(line));
             }
         }
@@ -360,6 +411,7 @@ pub(super) fn paragraph(s: &mut Session, p: &Params, color: bool, layers: bool) 
     let vertical = vertical_of(p)?;
     let runs = runs_of(p, length)?;
     let extra = features_of(p)?;
+    let language = Spoken::of(p)?.shaped();
     if p.get("palette").is_some() && !color {
         return Err(p.bad("`palette` needs `color`"));
     }
@@ -387,7 +439,7 @@ pub(super) fn paragraph(s: &mut Session, p: &Params, color: bool, layers: bool) 
     let mut found: Option<HashSet<u16>> = None;
     let in_lines = !vertical && length <= super::text_preview_lines::MAX_LINE_ITEMS;
     let mut find = |finder: &PreviewShaper| {
-        let gids = super::text_preview_lines::glyphs_of_text(&font, finder, text, rtl, &extra);
+        let gids = super::text_preview_lines::glyphs_of_text(&font, finder, text, rtl, &extra, language.as_deref());
         found = Some(gids.iter().copied().collect());
         gids
     };
@@ -399,7 +451,7 @@ pub(super) fn paragraph(s: &mut Session, p: &Params, color: bool, layers: bool) 
         }
     };
     let what = PreviewText { text, vertical, rtl, runs: &runs, line_width, index: index.as_deref(), measure: None };
-    let mut laid = lay(p, &at, &what, &extra, first, count)?;
+    let mut laid = lay(p, &at, &what, &extra, language.as_deref(), first, count)?;
     if let Shown::Place(place @ (Place::Instance(_) | Place::Location(_))) = &shown {
         let mut drawn = Vec::new();
         preview::drawn(&laid.text, &laid.layout, &laid.shaped, laid.lines.clone(), usize::MAX, &mut drawn);
@@ -407,7 +459,7 @@ pub(super) fn paragraph(s: &mut Session, p: &Params, color: bool, layers: bool) 
         if !more.is_empty() && names.len().saturating_add(more.len()) <= MAX_VIEW_GLYPHS {
             names.extend(more);
             at = self::at(s, p, place, &names, layers, in_lines.then_some(&mut find as Finder<'_>))?;
-            laid = lay(p, &at, &what, &extra, first, count)?;
+            laid = lay(p, &at, &what, &extra, language.as_deref(), first, count)?;
         }
     }
     // Text in runs of its own directions or broken into lines can join otherwise than the finder read it.
@@ -420,7 +472,7 @@ pub(super) fn paragraph(s: &mut Session, p: &Params, color: bool, layers: bool) 
         };
         if !drawn.iter().all(known) {
             at = self::at(s, p, place, &names, layers, None)?;
-            laid = lay(p, &at, &what, &extra, first, count)?;
+            laid = lay(p, &at, &what, &extra, language.as_deref(), first, count)?;
         }
     }
     let mut lines = laid.lines.clone();
@@ -491,6 +543,22 @@ fn layout(s: &mut Session, v: &Value) -> Result<Value> {
     });
     if let (Shown::File(file), Some(map)) = (&para.shown, out.as_object_mut()) {
         map.insert("file".into(), file.json());
+    } else {
+        let mut by_line: BTreeMap<usize, Vec<(usize, &str, bool)>> = BTreeMap::new();
+        for d in &para.drawn {
+            if let Source::Glyph(name) = &d.source {
+                by_line.entry(d.line).or_default().push((d.item, name, false));
+            }
+        }
+        let data = s.glyph_data()?;
+        // Marks may stand by code written by hand, whatever anchors there are; `lines` tells which do.
+        let by_hand = |f: &glyphcraft_model::Snippet| !f.disabled && matches!(f.name.as_str(), "mark" | "mkmk" | "abvm" | "blwm");
+        let by_hand = para.font.features.features.iter().any(by_hand);
+        let lines = by_line.into_values().filter(|_| !by_hand);
+        let missing = super::missing_anchors::missing_anchors(&para.at.view, &data, &para.at.master, lines);
+        if let Some(map) = out.as_object_mut() {
+            map.insert("missingAnchors".into(), missing);
+        }
     }
     if color {
         let font = &para.font;

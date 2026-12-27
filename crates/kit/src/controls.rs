@@ -19,10 +19,11 @@ use egui::{Align, Align2, Context, FontId, Id, Layout, Rect, Response, Sense, Ui
 use crate::icons;
 use crate::look::{Look, gap, size};
 
-/// Whether what was typed and clicked is new. egui draws a frame again when a size changed, with the same keys and clicks:
+/// Whether what was typed and clicked is new. egui draws a frame again when a size changed, and a part is drawn unseen to
+/// measure it, with the same keys and clicks:
 /// whoever reads them from `ui.input`, or adds something for each click, does it only while this is `true`.
 pub fn fresh(ui: &Ui) -> bool {
-    ui.ctx().current_pass_index() == 0
+    ui.ctx().current_pass_index() == 0 && ui.is_visible() && !craft::ui::runtime::measure::active(ui.ctx())
 }
 
 /// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. A tooltip doesn't count:

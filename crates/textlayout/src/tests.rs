@@ -720,12 +720,12 @@ fn a_kerned_gap_stands_between_its_two_glyphs_in_a_run_of_the_other_direction() 
     // Left to right: a ␣ bet alef.
     let l = layout(&f, "m01", &text(&f, "a \u{5d0}\u{5d1}"), &Options { bidi: true, ..Options::default() }).unwrap();
     assert_eq!((l.placed[3].x, l.placed[2].x), (850.0, 1270.0));
-    assert_eq!(edit_view::kerned(&l, (0.0, 100.0)), [([1270.0, 0.0, 1300.0, 100.0], true)]);
+    assert_eq!(edit_view::kerned(&l, (0.0, 100.0)), [([1270.0, 0.0, 1300.0, 100.0], true, false)]);
     // Right to left: f o ␣ alef, with f o kerned from the left-to-right table.
     let rtl = Options { direction: Direction::Rtl, bidi: true, ..Options::default() };
     let l = layout(&f, "m01", &text(&f, "\u{5d0} fo"), &rtl).unwrap();
     assert_eq!((l.placed[2].x, l.placed[3].x), (-1910.0, -1350.0));
-    assert_eq!(edit_view::kerned(&l, (0.0, 100.0)), [([-1350.0, 0.0, -1310.0, 100.0], true)]);
+    assert_eq!(edit_view::kerned(&l, (0.0, 100.0)), [([-1350.0, 0.0, -1310.0, 100.0], true, false)]);
 }
 
 /// A glyph entered by name and the glyph a placeholder shows take the direction of what they stand for.

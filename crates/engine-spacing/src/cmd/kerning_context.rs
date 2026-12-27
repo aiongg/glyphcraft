@@ -2,11 +2,12 @@
 //! after it, the locks in each pair, and in text mode the glyph before it with its lock and the group that faces the
 //! edited glyph. The window's Info box shows this reply (`docs/spec/03b-edit-view-display.md`, Info box).
 
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, KernPattern};
 use glyphcraft_spacing::kerning::Direction;
-use glyphcraft_textlayout::{Layout, item_master};
+use glyphcraft_textlayout::{Layout, contextual_kerning, item_master};
 use serde_json::{Value, json};
 
+use super::contextual_kerning::context_json;
 use super::edit_view_layout::lay_out_tab;
 use super::kerning::pair_report;
 use super::text::{no_tab, tab};
@@ -21,14 +22,14 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Info Box Kerning",
         [],
         None,
-        "{tab?: id (default: the showing tab's, else \"1\"), index?: integer (the item to describe; default the edited glyph: the item after the cursor), textMode?: bool (default false: the glyph before the edited one is described only in text mode), master?: id (default: the one the tab draws in, else the first)} the kerning around the edited glyph of the tab's text → {tab, glyph, index, direction: \"ltr\"|\"rtl\"|\"vertical\" (the tab's; with lines of both directions on, that of the run the edited glyph stands in), edges: [{edge: \"left\"|\"right\"|\"top\"|\"bottom\", neighbour: glyph name|null, own: \"left\"|\"right\" (the edited glyph's side in the pair), pair: {left, right, master, value: number|null, step, applied: {left, right}|null, kind: \"glyph\"|\"group\"|\"exception\"|null, locks: {left, right: \"closed\"|\"open\"|\"ungrouped\"}, groups: {left, right}, editSides: {left, right} (where a typed value is stored: the group behind a closed lock, else the glyph)}|null}] (the edge drawn first, then the other; pair is null at the start or end of a line, next to a placeholder or a missing glyph, between glyphs shown in different masters, and where a run of the other direction begins; `neighbour` is the glyph drawn at that edge), preceding: pair|null (text mode: the pair with the glyph before the edited one), precedingGroupCommand: the command that sets that glyph's group facing the edited glyph}; pairs are in logical order; `kind` is \"exception\" when a lock is open, else \"group\" when a group takes part in the stored pair that applies, else \"glyph\"",
+        "{tab?: id (default: the showing tab's, else \"1\"), index?: integer (the item to describe; default the edited glyph: the item after the cursor), textMode?: bool (default false: the glyph before the edited one is described only in text mode), master?: id (default: the one the tab draws in, else the first)} the kerning around the edited glyph of the tab's text → {tab, glyph, index, direction: \"ltr\"|\"rtl\"|\"vertical\" (the tab's; with lines of both directions on, that of the run the edited glyph stands in), edges: [{edge: \"left\"|\"right\"|\"top\"|\"bottom\", neighbour: glyph name|null, own: \"left\"|\"right\" (the edited glyph's side in the pair), pair: {left, right, master, value: number|null, step, applied: {left, right}|null, kind: \"glyph\"|\"group\"|\"exception\"|null, locks: {left, right: \"closed\"|\"open\"|\"ungrouped\"}, groups: {left, right}, editSides: {left, right} (where a typed value is stored: the group behind a closed lock, else the glyph), contextual: {context, first, second, before: [glyph name], after: [glyph name], value: number}|null (the contextual kerning that counts here in place of `value`, as the letters beside the pair are there; kerning.setContext changes it)}|null}] (the edge drawn first, then the other; pair is null at the start or end of a line, next to a placeholder or a missing glyph, between glyphs shown in different masters, and where a run of the other direction begins; `neighbour` is the glyph drawn at that edge), preceding: pair|null (text mode: the pair with the glyph before the edited one), precedingGroupCommand: the command that sets that glyph's group facing the edited glyph}; pairs are in logical order; `kind` is \"exception\" when a lock is open, else \"group\" when a group takes part in the stored pair that applies, else \"glyph\"",
         has_doc,
         kerning_context
     ).on_showing_tab(no_tab)]
 }
 
 /// A pair in the Info box's spelling, from `kerning.getPair`'s reply.
-fn describe(left: &str, right: &str, master: &str, report: Value) -> Value {
+fn describe(left: &str, right: &str, master: &str, report: Value, contextual: Option<Value>) -> Value {
     let word = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let lock = |k: &str| report.get("locks").and_then(|l| word(l, k)).unwrap_or_default();
     let group = |k: &str| report.get("groups").and_then(|g| word(g, k));
@@ -52,6 +53,7 @@ fn describe(left: &str, right: &str, master: &str, report: Value) -> Value {
         "kind": kind,
         "locks": report.get("locks"), "groups": report.get("groups"),
         "editSides": {"left": edit_side("left", left), "right": edit_side("right", right)},
+        "contextual": contextual,
     })
 }
 
@@ -69,7 +71,13 @@ fn item_pair(s: &mut Session, font: &Font, tab: &str, direction: Direction, home
     let master = master.id.clone();
     let index = s.kern_index().ok()?;
     let report = pair_report(&index, direction, &master, &left, &right).ok()?;
-    Some(describe(&left, &right, &master, report))
+    let found = if direction == Direction::Ltr { contextual_kerning(&index, &master, &s.text_session(tab)?.text, first, second) } else { None };
+    let contextual = found.and_then(|c| {
+        let mut out = context_json(c.context, &KernPattern::parse(c.context)?);
+        out.insert("value".into(), json!(c.value));
+        Some(Value::Object(out))
+    });
+    Some(describe(&left, &right, &master, report, contextual))
 }
 
 /// The items drawn on the left and on the right of item `at` on its line.

@@ -339,6 +339,8 @@ pub(super) fn refusal(subjects: &[Subject<'_>], cause: Option<EngineError>) -> E
         }
     }
     let message = match cause {
+        // The listed one names the feature and the line.
+        Some(EngineError::Compile(CompileError::Features(_))) if !found.list.is_empty() => found.message(),
         Some(e) if found.list.len() <= 1 => e.to_string(),
         _ => found.message(),
     };

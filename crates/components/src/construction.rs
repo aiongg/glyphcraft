@@ -851,16 +851,13 @@ pub type KernFn<'a> = &'a dyn Fn(&str, &str, &str) -> f64;
 pub fn build_rule(font: &Font, data: Option<&GlyphData>, kern: KernFn<'_>, rule: &Rule, masters: &[String]) -> Result<Built, ConstructionError> {
     let fail = |message: String| ConstructionError::Build { glyph: rule.glyph.clone(), message };
     let mut warnings = Vec::new();
-    let mut missing: Vec<String> = Vec::new();
     for part in rule.groups.iter().flat_map(|g| g.parts.iter()) {
         let name = part_name(font, &part.glyph);
         if name == rule.glyph || (font.glyph(&name).is_some() && reaches(font, &name, &rule.glyph)) {
             return Err(fail(format!("its part `{name}` contains `{}`, so the glyph would contain itself", rule.glyph)));
         }
-        if font.glyph(&name).is_none() && !missing.contains(&name) {
-            missing.push(name);
-        }
     }
+    let missing = missing_parts(font, rule);
     let mut layers = Vec::with_capacity(masters.len());
     for id in masters {
         let master = font.master(id).map_err(|e| fail(e.to_string()))?;
@@ -873,6 +870,18 @@ pub fn build_rule(font: &Font, data: Option<&GlyphData>, kern: KernFn<'_>, rule:
     }
     warnings.dedup();
     Ok(Built { glyph: rule.glyph.clone(), layers, missing, warnings })
+}
+
+/// The parts of `rule` that `font` lacks, by the names they stand for. Its own glyph is none: [`build_rule`] refuses that.
+pub fn missing_parts(font: &Font, rule: &Rule) -> Vec<String> {
+    let mut missing: Vec<String> = Vec::new();
+    for part in rule.groups.iter().flat_map(|g| g.parts.iter()) {
+        let name = part_name(font, &part.glyph);
+        if name != rule.glyph && font.glyph(&name).is_none() && !missing.contains(&name) {
+            missing.push(name);
+        }
+    }
+    missing
 }
 
 /// The name a part stands for: as written, or without its suffix when the font lacks the

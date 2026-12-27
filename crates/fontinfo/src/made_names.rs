@@ -864,7 +864,7 @@ pub fn follow(before: &Font, font: &mut Font, build: Build<'_>) -> Vec<String> {
     let edited = font.clone();
     follow_masters(before, font, build, &mut said);
     follow_entries(before, &edited, font, build, &mut said);
-    let stay = said.stay.message("these names are not made from the old style name and stay as they are");
+    let stay = said.stay.message("These names are not made from the old style name and stay as they are");
     let mut out: Vec<String> = stay.into_iter().chain(short_message(said.short)).collect();
     out.extend(family_names::follow(before, font));
     out

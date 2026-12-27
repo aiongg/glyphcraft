@@ -81,13 +81,13 @@ fn components(s: &Session, name: &str) -> Vec<String> {
 #[test]
 fn add_glyphs_builds_recipes_and_composes_database_composites() {
     let mut s = Session::with_document();
-    let text = "acutecomb eacute Eth Adieresis x+acutecomb=xacute Eth=Dtail d+e=de q+nothing=qnothing a=b";
+    let text = "acutecomb eacute Eth Adieresis x+acutecomb=xacute Eth=Dtail d+e=de q+nothing=qnothing a=b a_zork";
     let r = run(&mut s, "glyph.addGlyphs", json!({"text": text}));
-    assert_eq!(strings(&r["added"]), ["acutecomb", "eacute", "Eth", "Adieresis", "xacute", "Dtail", "de"]);
+    assert_eq!(strings(&r["added"]), ["acutecomb", "eacute", "Eth", "Adieresis", "a_zork", "xacute", "Dtail", "de"]);
     assert_eq!(strings(&r["existing"]), ["b"], "a recipe for a glyph the font has is kept by default");
     let mut composed = strings(&r["composed"]);
     composed.sort();
-    assert_eq!(composed, ["Dtail", "de", "eacute", "xacute"]);
+    assert_eq!(composed, ["Adieresis", "Dtail", "de", "eacute", "xacute"]);
     // The parts may be glyphs the same text adds; marks and bases keep the recipe's order.
     assert_eq!(components(&s, "eacute"), ["e", "acutecomb"], "built from the database's decomposition");
     assert_eq!(components(&s, "xacute"), ["x", "acutecomb"]);
@@ -99,12 +99,21 @@ fn add_glyphs_builds_recipes_and_composes_database_composites() {
     let Shape::Component(e) = &de.layers[0].shapes[1] else { panic!("de holds a component of e") };
     assert_eq!(e.transform.affine().as_coeffs()[4], d_width);
     assert_eq!(de.layers[0].width, d_width + glyph(&s, "e").layers[0].width);
-    // A composite whose parts the font lacks is added empty and listed.
-    assert!(glyph(&s, "Adieresis").layers.iter().all(|l| l.shapes.is_empty()));
+    // A part the font lacks is added with its code point and its anchors, on which the letter is built.
+    assert_eq!(strings(&r["parts"]), ["dieresiscomb"]);
+    assert_eq!(components(&s, "Adieresis"), ["A", "dieresiscomb"]);
+    for (mark, code) in [("acutecomb", 0x301), ("dieresiscomb", 0x308)] {
+        let mark = glyph(&s, mark);
+        let anchors: Vec<_> = mark.layers[0].anchors.iter().map(|a| (a.name.as_str(), a.x)).collect();
+        assert_eq!((mark.unicodes[0], anchors), (code, vec![("_top", 300.0), ("top", 300.0)]));
+    }
+    // A composite with a part that nobody knows is added empty and listed, and so is none of its parts.
+    assert!(glyph(&s, "a_zork").layers.iter().all(|l| l.shapes.is_empty()));
+    assert!(s.font().unwrap().glyph("zork").is_none());
     let not_composed = r["notComposed"].as_array().unwrap();
     assert_eq!(not_composed.len(), 1, "{not_composed:?}");
-    assert_eq!(not_composed[0]["glyph"], "Adieresis");
-    assert!(not_composed[0]["reason"].as_str().unwrap().contains("dieresiscomb"));
+    assert_eq!(not_composed[0]["glyph"], "a_zork");
+    assert!(not_composed[0]["reason"].as_str().unwrap().contains("zork"));
     // A recipe with a missing part adds nothing.
     let skipped = r["skipped"].as_array().unwrap();
     assert_eq!(skipped.len(), 1, "{skipped:?}");
@@ -114,7 +123,7 @@ fn add_glyphs_builds_recipes_and_composes_database_composites() {
     // Code points come from the glyph data; one undo step for everything.
     assert_eq!(glyph(&s, "eacute").unicodes, [0xE9]);
     run(&mut s, "edit.undo", json!({}));
-    assert!(["acutecomb", "eacute", "xacute", "de"].iter().all(|n| s.font().unwrap().glyph(n).is_none()));
+    assert!(["acutecomb", "dieresiscomb", "eacute", "xacute", "de"].iter().all(|n| s.font().unwrap().glyph(n).is_none()));
     run(&mut s, "edit.redo", json!({}));
 
     // Replace rebuilds a glyph from its recipe; keep leaves it.
@@ -597,6 +606,23 @@ fn decomposing_a_mirrored_component_keeps_the_outline_direction() {
     for (area, original) in e.iter().zip(a.iter().chain(a.iter())) {
         assert!(area.signum() == original.signum() && (area.abs() - original.abs()).abs() < 1e-6, "{e:?} from {a:?}");
     }
+}
+
+/// A new mark is as wide as the marks of the font are, and stands on its letter when it is drawn there.
+#[test]
+fn a_new_mark_takes_the_width_of_the_marks_of_the_font() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "acutecomb", "width": 0}));
+    run(&mut s, "path.addPath", json!({"glyph": "acutecomb", "nodes": [{"x": -50, "y": 550}, {"x": 50, "y": 550}, {"x": 0, "y": 700}]}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "gravecomb dotbelowcomb.case acute iacute"}));
+    let of = |name: &str| {
+        let layer = glyph(&s, name).layers[0].clone();
+        (layer.width, layer.anchors.iter().map(|a| (a.name.clone(), a.x)).collect::<Vec<_>>())
+    };
+    assert_eq!(of("gravecomb"), (0.0, vec![("_top".to_string(), 0.0), ("top".to_string(), 0.0)]));
+    assert_eq!(of("dotbelowcomb.case"), (0.0, vec![("_bottom".to_string(), 0.0), ("bottom".to_string(), 0.0)]));
+    assert_eq!(of("acute"), (600.0, vec![]), "it stands by itself");
+    assert_eq!(components(&s, "iacute"), ["idotless", "acutecomb"]);
 }
 
 #[test]

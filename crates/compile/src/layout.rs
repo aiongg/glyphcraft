@@ -558,7 +558,8 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                     .into_iter()
                     .any(|d| index.table(d, &resolved.master).is_ok_and(|t| t.pairs().next().is_some()))
                     // The index holds no pair of a group only this master has.
-                    || glyphcraft_interp::kern_groups::own_kern_groups(font, &resolved.master).is_some();
+                    || glyphcraft_interp::kern_groups::own_kern_groups(font, &resolved.master).is_some()
+                    || !font.kerning.context.is_empty();
                 has_kerning.then(|| KernRequest {
                     font,
                     index,

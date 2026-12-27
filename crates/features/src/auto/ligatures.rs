@@ -10,7 +10,7 @@
 //! 1. A last suffix `.liga`, `.dlig`, `.rlig`, or `.hlig` and `.hist` (hlig).
 //! 2. The Arabic lam-alef set and its `.fina` forms: rlig.
 //! 3. A `longs` component: hlig.
-//! 4. The handbook's default list (`f_f_i`, `f_f_l`, `f_f`, `fi`, `fl`, and the two Thai
+//! 4. The default list (`f_f_i`, `f_f_l`, `f_f`, `fi`, `fl`, `f_i`, `f_l`, and the two Thai
 //!    lakkhangyao ligatures): liga.
 //! 5. Everything else: dlig, but for the conjuncts of the Indic scripts, which `indic` writes
 //!    (akhn, rkrf, cjct); one goes to dlig only with the suffix `.dlig`.
@@ -44,7 +44,7 @@ pub(super) fn generators() -> Vec<&'static dyn Generator> {
 const MAX_COMPONENTS: usize = 64;
 
 /// The ligatures liga takes without a `.liga` suffix.
-const DEFAULT_LIGA: [&str; 7] = ["f_f_i", "f_f_l", "f_f", "fi", "fl", "lu_lakkhangyao-thai", "ru_lakkhangyao-thai"];
+const DEFAULT_LIGA: [&str; 9] = ["f_f_i", "f_f_l", "f_f", "fi", "fl", "f_i", "f_l", "lu_lakkhangyao-thai", "ru_lakkhangyao-thai"];
 
 /// The Arabic ligatures rlig takes, with or without `.fina`.
 const LAM_ALEF: [&str; 5] = ["lam_alef-ar", "lam_alefHamzaabove-ar", "lam_alefHamzabelow-ar", "lam_alefMadda-ar", "lam_alefWasla-ar"];
@@ -175,6 +175,26 @@ struct Ligature {
     components: Vec<String>,
 }
 
+/// The suffixes that make small capitals, and those that make petite ones: a font may name its letters with one and its
+/// ligatures with another, and the features take them all.
+const CAPITALS: [&[&str]; 2] = [&["sc", "smcp", "c2sc"], &["pc", "pcap", "c2pc"]];
+
+/// The glyph a ligature with `suffixes` joins for `part`: `f.sc` for `f` in `f_i.sc`, or `f.smcp` when the font names its
+/// small capitals so.
+fn component_of(cx: &AutoContext, part: String, suffixes: &[&str]) -> String {
+    if suffixes.is_empty() {
+        return part;
+    }
+    let own = format!("{part}.{}", suffixes.join("."));
+    if let (false, [suffix]) = (cx.has(&own), suffixes)
+        && let Some(family) = CAPITALS.iter().find(|f| f.contains(suffix))
+        && let Some(other) = family.iter().map(|s| format!("{part}.{s}")).find(|name| cx.has(name))
+    {
+        return other;
+    }
+    own
+}
+
 /// The ligature rule `glyph` calls for, if any: its components must all be in the font.
 fn ligature(cx: &AutoContext, glyph: &AutoGlyph) -> Option<Ligature> {
     if glyph.category.as_deref() == Some("Mark") {
@@ -229,8 +249,7 @@ fn ligature(cx: &AutoContext, glyph: &AutoGlyph) -> Option<Ligature> {
                 }
                 None => part,
             },
-            None if suffixes.is_empty() => part,
-            None => format!("{part}.{}", suffixes.join(".")),
+            None => component_of(cx, part, &suffixes),
         };
         if !cx.has(&component) {
             return None;
@@ -577,8 +596,11 @@ mod tests {
             "a__b",
         ]);
         let entries = LIGATURES.generate(&cx).unwrap();
-        assert_eq!(code_of(&entries, "dlig"), Some("lookupflag IgnoreMarks;\nsub f.sc i.sc by f_i.sc;\n"));
+        assert_eq!(code_of(&entries, "liga"), Some("lookupflag IgnoreMarks;\nsub f.sc i.sc by f_i.sc;\n"));
         assert_eq!(entries.len(), 1);
+        // The ligature named otherwise than its letters.
+        let entries = LIGATURES.generate(&names(&["f", "i", "f.sc", "i.sc", "f_i.smcp"])).unwrap();
+        assert_eq!(code_of(&entries, "liga"), Some("lookupflag IgnoreMarks;\nsub f.sc i.sc by f_i.smcp;\n"));
     }
 
     #[test]

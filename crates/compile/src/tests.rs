@@ -468,27 +468,27 @@ fn two_masters() -> Font {
     f
 }
 
-/// Contextual kerning is kept in the model and written by no export: each export names the
-/// contexts that have a value where the masters it writes take their kerning from, and counts
+/// A context in a form the app does not read is kept in the model and written by no export: each export
+/// names those that have a value where the masters it writes take their kerning from, and counts
 /// those it does not name.
 #[test]
-fn an_export_says_that_contextual_kerning_is_left_out() {
+fn an_export_says_that_a_context_it_cannot_read_is_left_out() {
     let mut f = two_masters();
     let context = |name: &str, master: &str| glyphcraft_model::KernContext { context: name.into(), values: vec![(master.into(), -20.0)] };
     let kerning = Arc::make_mut(&mut f.kerning);
-    kerning.context = vec![context("A V | T", "m01"), context("T o | period", "m02")];
+    kerning.context = vec![context("A' V T", "m01"), context("T' o period", "m02")];
     let lost = |warnings: &[String]| -> Vec<String> { warnings.iter().filter(|w| w.contains("contextual kerning")).cloned().collect() };
 
     let out = compile_ttf(&f, &Options::default()).unwrap();
-    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A V | T`"]);
+    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A' V T`"]);
     let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
-    assert_eq!(lost(&var.compiled.warnings), ["2 contextual kerning pairs were left out of the font: `A V | T`, `T o | period`"]);
+    assert_eq!(lost(&var.compiled.warnings), ["2 contextual kerning pairs were left out of the font: `A' V T`, `T' o period`"]);
 
     // A master linked to the first one shows the first one's kerning, not its own.
     let mut linked = f.clone();
     master_param(&mut linked, 1, "Link Metrics With First Master", glyphcraft_model::plist::Value::Bool(true));
     let out = compile(&linked, &Target::Master("m02".into()), Flavour::TrueType, &Options::default()).unwrap();
-    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A V | T`"]);
+    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A' V T`"]);
 
     Arc::make_mut(&mut f.kerning).context = (0..12).map(|i| context(&format!("context {i}"), "m01")).collect();
     let out = compile_ttf(&f, &Options::default()).unwrap();

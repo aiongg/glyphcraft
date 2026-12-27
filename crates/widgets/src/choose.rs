@@ -27,15 +27,43 @@ pub fn radios(ui: &mut Ui, name: &str, now: usize, choices: &[&str]) -> Option<u
 
 /// [`radios`] where those at the places `gray` can't be taken now.
 pub fn radios_but(ui: &mut Ui, name: &str, now: usize, choices: &[&str], gray: &[usize]) -> Option<usize> {
-    let group = RadioGroup::new(name.to_owned(), Bind::given(now)).show(ui, |ui, _| {
+    group(ui, name, now, |ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap::M;
+            all_of(ui, choices, gray);
+        });
+    })
+}
+
+/// [`radios_but`] with each choice on a line of its own, [`size::CONTROL`] high: for long names.
+pub fn radios_below(ui: &mut Ui, name: &str, now: usize, choices: &[&str], gray: &[usize]) -> Option<usize> {
+    group(ui, name, now, |ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             for (at, choice) in choices.iter().enumerate() {
-                Radio::new(at).label((*choice).to_owned()).id_salt((*choice).to_owned()).enabled(!gray.contains(&at)).show(ui);
+                let line = egui::vec2(ui.available_width(), size::CONTROL);
+                ui.allocate_ui_with_layout(line, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_min_height(size::CONTROL);
+                    radio(ui, at, choice, gray);
+                });
             }
         });
-    });
+    })
+}
+
+fn group(ui: &mut Ui, name: &str, now: usize, mut add: impl FnMut(&mut Ui)) -> Option<usize> {
+    let group = RadioGroup::new(name.to_owned(), Bind::given(now)).show(ui, |ui, _| add(ui));
     group.output.value().copied().filter(|at| *at != now)
+}
+
+fn all_of(ui: &mut Ui, choices: &[&str], gray: &[usize]) {
+    for (at, choice) in choices.iter().enumerate() {
+        radio(ui, at, choice, gray);
+    }
+}
+
+fn radio(ui: &mut Ui, at: usize, choice: &str, gray: &[usize]) {
+    Radio::new(at).label(choice.to_owned()).id_salt(choice.to_owned()).enabled(!gray.contains(&at)).show(ui);
 }
 
 /// A menu of names that shows all of them for which there is room; gives the place of the one taken. For a small dialog, where

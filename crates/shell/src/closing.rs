@@ -36,6 +36,9 @@ impl App {
         if self.closing.is_some() || !self.asking.is_empty() {
             return;
         }
+        if !self.saves.is_empty() {
+            return self.saves.wait_with(then);
+        }
         if self.files.is_open() {
             "Close the file window first.".clone_into(&mut self.window.say);
             return;

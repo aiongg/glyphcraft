@@ -114,14 +114,14 @@ fn letter_clicked(page: &Page<'_>, held: &Held, (x, y): (f64, f64), at: egui::Po
     let under = page.plan.letter_at(x, y);
     let open = cx.tab().and_then(|tab| tab.open_place());
     let elsewhere = under.filter(|place| Some(*place) != open);
-    let Some((row, letter)) = open.and_then(|open| page.plan.letter(open)) else {
+    let Some(worked) = page.worked() else {
         held.borrow_mut().right = elsewhere.and_then(|place| other(page, place));
         return;
     };
-    let origin = page.screen(letter.x, letter.baseline);
+    let (origin, row) = (page.origin(&worked), worked.row);
     let view = glyphcraft_tools::View::new(row.scale * page.camera.scale, Point::new(f64::from(origin.x), f64::from(origin.y)));
     let at = view.to_font(Point::new(f64::from(at.x), f64::from(at.y)));
-    let (glyph, master, (layer, side)) = (letter.glyph.clone(), row.master.clone(), page.drawing(row));
+    let (glyph, master, (layer, side)) = (worked.glyph, row.master.clone(), page.drawing(row));
     let elsewhere = elsewhere.and_then(|place| other(page, place));
     let held = std::rc::Rc::clone(held);
     cx.work(move |session, desk, stand| {

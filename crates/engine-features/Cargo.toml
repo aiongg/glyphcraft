@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 glyphcraft-engine-base.workspace = true
+glyphcraft-audit.workspace = true
 glyphcraft-compile.workspace = true
 glyphcraft-components.workspace = true
 glyphcraft-fea.workspace = true
