@@ -3280,6 +3280,7 @@ dependencies = [
  "glyphcraft-kit",
  "glyphcraft-panels",
  "glyphcraft-shell",
+ "glyphcraft-windows",
  "winresource",
 ]
 
@@ -4328,6 +4329,7 @@ dependencies = [
  "glyphcraft-kit",
  "glyphcraft-render",
  "glyphcraft-state",
+ "glyphcraft-tools",
  "kurbo",
  "log",
  "serde",
@@ -4453,7 +4455,10 @@ dependencies = [
  "egui",
  "glyphcraft-craft-ext",
  "glyphcraft-engine-core",
+ "glyphcraft-geom",
  "glyphcraft-kit",
+ "glyphcraft-render",
+ "glyphcraft-tools",
 ]
 
 [[package]]
@@ -4465,6 +4470,17 @@ dependencies = [
  "glyphcraft-model",
  "glyphcraft-textlayout",
  "glyphcraft-tools",
+ "serde_json",
+]
+
+[[package]]
+name = "glyphcraft-windows"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "craft",
+ "egui",
+ "glyphcraft-kit",
+ "glyphcraft-widgets",
  "serde_json",
 ]
 

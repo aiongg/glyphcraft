@@ -3,7 +3,7 @@
 //! reads the font.
 
 use std::cell::RefCell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::model::Font;
 use glyphcraft_engine::{DocState, Session};
@@ -26,6 +26,8 @@ pub enum Ask {
     Work(WorkAsk),
     /// Ask for a file, then do something with it on the session, with this window's font in front.
     Pick(FilePick, PickAsk),
+    /// Ask for one or more files, then for what happens with them.
+    PickFiles(FilePick, FilesAsk),
     /// Asks for a folder, under this title.
     PickFolder(String, PickAsk),
     /// Opens a panel, a window or a dialog by its number.
@@ -51,6 +53,8 @@ pub struct FilePick {
 type DeskAsk = Box<dyn FnOnce(&mut Desk, &mut Stand)>;
 /// What happens with the file that was chosen. It gives what the window says at its foot, if anything.
 pub type PickAsk = Box<dyn FnOnce(&mut Session, &Path) -> Option<String>>;
+/// What a part asks for once files are chosen.
+pub type FilesAsk = Box<dyn FnOnce(&Cx<'_>, Vec<PathBuf>)>;
 type WorkAsk = Box<dyn FnOnce(&mut Session, &mut Desk, &mut Stand) -> Option<String>>;
 
 /// Why the engine refused something, in words for the person at the window: without the names of the command and of its
@@ -194,7 +198,12 @@ impl<'a> Cx<'a> {
         self.ask(Ask::Pick(pick, Box::new(then)));
     }
 
-    /// The same for a folder.
+    /// Shows the file window for one or more files; `then` gets them and asks for what happens with them.
+    pub fn pick_files(&self, pick: FilePick, then: impl FnOnce(&Cx<'_>, Vec<PathBuf>) + 'static) {
+        self.ask(Ask::PickFiles(pick, Box::new(then)));
+    }
+
+    /// The same as [`Cx::pick`] for a folder.
     pub fn pick_folder(&self, title: impl Into<String>, then: impl FnOnce(&mut Session, &Path) -> Option<String> + 'static) {
         self.ask(Ask::PickFolder(title.into(), Box::new(then)));
     }

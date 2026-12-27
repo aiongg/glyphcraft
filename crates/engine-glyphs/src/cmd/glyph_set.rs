@@ -91,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Special",
             ["Edit"],
             Some("Cmd+Alt+V"),
-            "{json | text: string (the copied glyphs edit.copy returns for `glyphs`), mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"] (default all), targets?: [names], master?: id (default the first master), allMasters?: bool, background?: bool (default true), scale?: bool (default true)} pastes copied glyphs over existing ones. Glyphs copied in a font of other units per em are scaled to this font's as edit.paste scales them, side bearings and widths included; `scale: false` pastes the numbers as they are. A locked glyph, and one whose pasted components would refer back to it, is left out and listed in `skipped`; a locked target still takes its place in the pairing of selected. sameName overwrites the glyph of the same name and adds copied glyphs the font lacks; selected overwrites `targets`, taken in glyph order and paired with the copied glyphs in copy order, keeping the targets' names (extra copied glyphs are dropped); in either, an intermediate layer that would stand where another source of the glyph does, the target's own too, becomes a backup layer, with a warning; asComponents adds each copied glyph as a component to every target on `master`, or on every master with allMasters (at most 500,000 components in one call); a master the target has no layer for is listed in `skipped`, and a target without a layer for any of them is not in `glyphs`. Parts: all is the whole glyph but its name and code points; activeLayer the layer shown when copying, into the target's `master` layer; kerningGroups and metricsKeys those values; lsb, rsb and width the numbers per master (rsb wins over width). With background false the copied backgrounds are left out: sameName and selected keep the target's background on every layer they replace, and added glyphs have none. Masters are matched by id, then name, then position → {mode, glyphs: [changed targets], added: [names], baseGlyphs: [names] (those the font lacked, added with the glyphs drawn with them), skipped: [{glyph, reason}], scaled?: {from, to} (units per em), warnings?: [string] (masters without a partner, shapes kept at their old size, layers that became backup layers)}",
+            "{json | text: string (the copied glyphs edit.copy returns for `glyphs`), mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\" | \"background\" | \"properties\"] (default all), targets?: [names], master?: id (default the first master), allMasters?: bool, background?: bool (default true), scale?: bool (default true)} pastes copied glyphs over existing ones. Glyphs copied in a font of other units per em are scaled to this font's as edit.paste scales them, side bearings and widths included; `scale: false` pastes the numbers as they are. A locked glyph, and one whose pasted components would refer back to it, is left out and listed in `skipped`; a locked target still takes its place in the pairing of selected. sameName overwrites the glyph of the same name and adds copied glyphs the font lacks; selected overwrites `targets`, taken in glyph order and paired with the copied glyphs in copy order, keeping the targets' names (extra copied glyphs are dropped; a single copied glyph goes over every target); in either, an intermediate layer that would stand where another source of the glyph does, the target's own too, becomes a backup layer, with a warning; asComponents adds each copied glyph as a component to every target on `master`, or on every master with allMasters (at most 500,000 components in one call); a master the target has no layer for is listed in `skipped`, and a target without a layer for any of them is not in `glyphs`. Parts: all is the whole glyph but its name and code points; activeLayer the layer shown when copying, into the target's `master` layer; kerningGroups and metricsKeys those values; lsb, rsb and width the numbers per master (rsb wins over width); background the background of each master, where the copied glyph has one; properties the category, subcategory, script, case, direction, OpenType class, tags, color label, note and whether the glyph is exported. With background false the copied backgrounds are left out: sameName and selected keep the target's background on every layer they replace, and added glyphs have none. Masters are matched by id, then name, then position → {mode, glyphs: [changed targets], added: [names], baseGlyphs: [names] (those the font lacked, added with the glyphs drawn with them), skipped: [{glyph, reason}], scaled?: {from, to} (units per em), warnings?: [string] (masters without a partner, shapes kept at their old size, layers that became backup layers)}",
             has_doc,
             paste_special
         ),
@@ -1081,6 +1081,19 @@ pub(super) fn undrawn<'l>(font: &Font, layers: impl Iterator<Item = &'l Layer>, 
 
 // ── Paste Special ───────────────────────────────────────────────────────────────────────────────
 
+/// The most nodes and other parts of one copied glyph in all the glyphs it goes over.
+const MAX_SPREAD: usize = 20_000_000;
+
+/// The nodes and other parts of `glyph`, in all its layers and their backgrounds.
+fn size_of(glyph: &Glyph) -> usize {
+    let shapes = |shapes: &[Shape]| -> usize { shapes.iter().map(|s| if let Shape::Path(path) = s { path.nodes.len().max(1) } else { 1 }).sum() };
+    let layer = |l: &Layer| {
+        let back = l.info.background.as_ref().map_or(0, |back| shapes(&back.shapes) + back.hints.len() + back.anchors.len());
+        shapes(&l.shapes) + l.info.hints.len() + l.anchors.len() + back + 1
+    };
+    glyph.layers.iter().map(layer).sum()
+}
+
 /// What Paste Special transfers.
 #[derive(Default)]
 struct Parts {
@@ -1091,6 +1104,8 @@ struct Parts {
     lsb: bool,
     rsb: bool,
     width: bool,
+    background: bool,
+    properties: bool,
 }
 
 fn parts(p: &Params) -> Result<Parts> {
@@ -1111,9 +1126,11 @@ fn parts(p: &Params) -> Result<Parts> {
             Some("lsb") => out.lsb = true,
             Some("rsb") => out.rsb = true,
             Some("width") => out.width = true,
+            Some("background") => out.background = true,
+            Some("properties") => out.properties = true,
             Some(other) => {
                 return Err(p.bad(format!(
-                    "`parts` may hold \"all\", \"activeLayer\", \"kerningGroups\", \"metricsKeys\", \"lsb\", \"rsb\" and \"width\", got \"{other}\""
+                    "`parts` may hold \"all\", \"activeLayer\", \"kerningGroups\", \"metricsKeys\", \"lsb\", \"rsb\", \"width\", \"background\" and \"properties\", got \"{other}\""
                 )));
             }
             None => return Err(p.bad(format!("`parts` must be a list of strings, found {}", kind(v)))),
@@ -1251,6 +1268,22 @@ fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, background: bool, sho
             }
         }
     }
+    if parts.properties {
+        target.export = src.export;
+        let mut info = target.info.clone();
+        info.category.clone_from(&src.info.category);
+        info.sub_category.clone_from(&src.info.sub_category);
+        info.script.clone_from(&src.info.script);
+        info.case.clone_from(&src.info.case);
+        info.direction.clone_from(&src.info.direction);
+        info.opentype_category.clone_from(&src.info.opentype_category);
+        info.color = src.info.color.clone();
+        info.tags.clone_from(&src.info.tags);
+        info.note.clone_from(&src.info.note);
+        if info != target.info {
+            target.info = info;
+        }
+    }
     if parts.lsb || parts.rsb || parts.width {
         for from in src.layers.iter().filter(|l| l.is_master_layer()) {
             let Some(to) = target.layers.iter_mut().find(|l| l.id == from.id) else { continue };
@@ -1284,6 +1317,20 @@ fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, background: bool, sho
                 to.width = from.width;
             }
             follow_width(to, before + dx, both);
+        }
+    }
+    // After the sides, which move what is in the layer: it has the place it was copied from.
+    if parts.background {
+        let mut any = false;
+        for from in src.layers.iter().filter(|l| l.is_master_layer() && l.info.background.is_some()) {
+            let Some(to) = target.layers.iter_mut().find(|l| l.id == from.id) else { continue };
+            any = true;
+            if to.info.background != from.info.background {
+                to.info.background = from.info.background.clone();
+            }
+        }
+        if !any {
+            notes.push("the copied glyph has no background".to_string());
         }
     }
     notes
@@ -1497,7 +1544,15 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
         let rank: HashMap<&str, usize> =
             glyph_order(font).iter().enumerate().filter_map(|(r, &i)| font.glyphs.as_arcs().get(i).map(|g| (g.name.as_str(), r))).collect();
         targets.sort_by_key(|t| rank.get(t.as_str()).copied().unwrap_or(usize::MAX));
-        for (c, t) in clip.glyphs.iter().zip(&targets) {
+        // One copied glyph goes over every target.
+        let alone = clip.glyphs.first().filter(|_| clip.glyphs.len() == 1);
+        if let Some(copied) = alone
+            && size_of(&copied.glyph).saturating_mul(targets.len()) > MAX_SPREAD
+        {
+            return Err(p.bad(format!("`{}` is too large to go over {} glyphs at once", copied.glyph.name, targets.len())));
+        }
+        for (at, t) in targets.iter().enumerate() {
+            let Some(c) = alone.or_else(|| clip.glyphs.get(at)) else { break };
             let Some(target) = font.glyph(t) else { continue };
             // The copied glyph of a locked target is not pasted elsewhere: the others keep their partners.
             if target.info.locked {

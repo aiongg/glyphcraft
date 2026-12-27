@@ -7,8 +7,9 @@ use egui::{Context, ViewportCommand};
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{menu_check, menu_color, menu_line, menu_row, submenu};
+use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Ui, Value, json};
-use glyphcraft_widgets::acting::{targets, users};
+use glyphcraft_widgets::acting::{PASTE_SPECIAL, targets, users};
 use glyphcraft_widgets::glyph_cell::{COLORS, label_color};
 
 use crate::rows::delete;
@@ -85,6 +86,13 @@ pub(crate) fn paste(text: String, cx: &Cx<'_>) {
         }
         None
     });
+}
+
+/// Opens the dialog that asks what to paste, with the text of the clipboard: a dialog can't ask the system for it.
+pub(crate) fn paste_special(text: Option<String>, cx: &Cx<'_>) {
+    let question = Question { command: PASTE_SPECIAL, params: json!({ "json": text }), names: Vec::new() };
+    cx.desk(move |_, stand| stand.question = Some(question));
+    cx.open("23.2.11");
 }
 
 impl Glyphs {

@@ -10,6 +10,8 @@ mod shapes;
 
 use glyphcraft_kit::PartDef;
 
+pub use files::drawings::ROWS;
+
 /// The dialogs by their numbers. One that is missing here shows the names of its rows.
 pub const PARTS: &[PartDef] = &[
     PartDef::new("23.1.3", || Box::new(shapes::size::Size::default())),
@@ -19,7 +21,11 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.2.4", || Box::new(glyphs::missing::Missing::default())),
     PartDef::new("23.2.5", || Box::new(glyphs::rename::Rename::default())),
     PartDef::new("23.2.6", || Box::new(glyphs::delete::Delete::default())),
+    PartDef::new("23.2.8", || Box::new(glyphs::part::NewPart::default())),
+    PartDef::new("23.2.10", || Box::new(glyphs::replace::Replace::default())),
+    PartDef::new("23.2.11", || Box::new(glyphs::paste::Paste::default())),
     PartDef::new("23.2.12", || Box::new(glyphs::filters::list::List::default())),
     PartDef::new("23.2.13", || Box::new(glyphs::filters::smart::Smart::default())),
     PartDef::new("23.5.1", || Box::new(files::languages::Languages::default())),
+    PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph)),
 ];
