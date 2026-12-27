@@ -592,3 +592,17 @@ fn a_missing_glyph_on_one_master_takes_its_counterpart_along() {
     let (nodes, report) = export(&["_cap.none"], &[]);
     assert_eq!((nodes, report.missing, report.failed.len()), (bottom_only, 1, 0));
 }
+
+#[test]
+fn a_cap_sits_along_its_stem_where_it_is_told_to() {
+    let f = cap_font();
+    let at = |along: f64| CapHint { along, ..cap("_cap.flag", TOP, true) };
+    // The stem ends at 700; the cap goes 50 past it, and 100 back into it.
+    assert_eq!(fitted(&f, "l", "m01", &at(50.0)), [(100.0, 0.0), (180.0, 0.0), (180.0, 730.0), (212.0, 780.0), (100.0, 780.0), (100.0, 730.0)]);
+    assert_eq!(fitted(&f, "l", "m01", &at(-100.0)), [(100.0, 0.0), (180.0, 0.0), (180.0, 580.0), (212.0, 630.0), (100.0, 630.0), (100.0, 580.0)]);
+    assert!(fit_error(&f, "l", &at(-700.0)).contains("farther back"));
+    // Stored only when it is not 0, and a value that can't be is read as 0.
+    assert_eq!(cap_hint(&at(-12.5).to_hint()), Ok(Some(at(-12.5))));
+    assert!(at(0.0).to_hint().value.as_dict().unwrap().get(CAP_ALONG).is_none());
+    assert_eq!(cap_hint(&at(1e9).to_hint()).unwrap().unwrap().along, 0.0);
+}

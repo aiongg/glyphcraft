@@ -31,11 +31,11 @@ use glyphcraft_pathops::matcher::{MAX_PATTERN_NODES, MatchOptions, match_outline
 use glyphcraft_pathops::{Contour, contours_from_bez, correct_direction};
 use serde_json::{Value, json};
 
-use super::corner::{CORNER_PREFIX, file_index, level_edge_leaves};
+use super::corner::{CORNER_PREFIX, alignment, drawn_for_right, file_index, level_edge_leaves};
 use super::detect::contour;
 use super::drawn_shape::{Compared, Drawn, Kind, Run, ahead, without};
 use super::node::Differs;
-use super::shape_places::{FIT_WORK, alignment, drawn_for_right, mirrored, spend, taking_part};
+use super::shape_places::{FIT_WORK, mirrored, spend, taking_part};
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};

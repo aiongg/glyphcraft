@@ -126,6 +126,8 @@ pub struct CapBox {
     pub mode: Option<String>,
     /// Sized to the stroke's width.
     pub fit: Option<bool>,
+    /// How far it sits along the stroke, in font units: past the end, or back into the stroke when negative.
+    pub along: Option<f64>,
     pub exists: bool,
 }
 
@@ -515,6 +517,7 @@ pub fn cap_box(font: &Font, glyph: &str, layer: &Layer, hints: &[usize], points:
         scale: [shared(picked.iter().map(|(_, c)| c.scale.x * 100.0)), shared(picked.iter().map(|(_, c)| c.scale.y * 100.0))],
         mode: shared(picked.iter().map(|(_, c)| mode_of(c.alignment))).flatten(),
         fit: shared(picked.iter().map(|(_, c)| c.fit)),
+        along: shared(picked.iter().map(|(_, c)| c.along)),
         name: shared(picked.iter().map(|(_, c)| c.name.clone())),
         caps: picked.into_iter().map(|(i, _)| i).collect(),
     })

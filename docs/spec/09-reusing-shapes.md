@@ -248,6 +248,14 @@ A placeholder is still clickable, and the Info box shows the referenced glyph na
   there is read at its master layer. Inferred, not stated by the handbook.
   (`components.braceLayersReadBaseAtLocation`)
 
+### Listing the parts (ours)
+
+`glyph.listComponents` lists the glyphs that serve as parts alone (a name with a leading underscore, no code point) by kind: shapes,
+serifs, stroke ends, brushes, segments, and parts of characters (an ideograph or its code point in the name, or the script Han).
+Order: most useful first, by the number of glyphs that need the part, or by name. A drawn glyph needs the parts it uses, also
+through other glyphs; an empty one needs those Create Composite would make it of. Accents and letters used as components are not
+listed.
+
 ## 5. Automatic alignment: testable rules
 
 Each rule states only what the handbook states. Anything needed for an implementation but missing
@@ -451,7 +459,10 @@ neither cannot be resized by its bounding box.
   a corner is fitted on the outline of its two paths with their overlap removed.
 - Displayed with a faint blue background; click / Shift-click to select; Delete removes
   (`corner.highlightAndSelection`).
-- Copy a selected corner and paste it onto other selected nodes (`corner.copyPasteOntoNodes`).
+- Copy a selected corner and paste it onto other selected nodes (`corner.copyPasteOntoNodes`). Ours: it stands there as it stood
+  where it was copied, so between a left and a right foot it is mirrored and its left and right alignment trade places; one that
+  would reach past the end of a side is refused. The paste goes onto the same nodes of all masters (`matchLayers`, or a batch with
+  `everyMaster`), as do caps, segment components and brushes; the reply names a master without these nodes.
 - `cornerComponent.decompose` (context menu Decompose Corner) bakes it into the path.
 - The corner glyph is a reference: renaming it (`glyph.rename`) renames it in every layer and
   background that uses it, and removing it (`glyph.removeGlyph`) asks whether its corners go or are
@@ -556,6 +567,12 @@ From the 3.0.3 release-notes screenshot (W5), a still image:
 
 With several caps selected, a field whose values differ shows `Multi`.
 
+The place along the stem is ours: `capComponent.setScale` with `along`, in font units, positive past the end of the stem and negative
+back into it, along the mean direction of the two sides. The reference has no such field, and its format no key for it. GlyphCraft
+writes the key `com.glyphcraft.along` into the cap's hint when the value is not 0, so another app draws the end at the two nodes.
+A stored value that is no number or lies beyond ±32,768 counts as 0. Each master has its own, and the weights between are drawn
+from the fitted outlines. A cap farther back than the stem is long is not fitted.
+
 ### 8.4 Fitting
 
 What written sources state:
@@ -623,6 +640,7 @@ format. `horizontal` is not written for these hints (W1).
 | `origin` | first of the two nodes, in path order; the second is the next node (W4) | on-curve node ending the host segment (W4, forum 19101) | on-curve node ending the host segment (forum 21893) |
 | `options` | alignment: left 0, right 1, centre 2, none 4; plus 8 for Fit (W2, W3) | not described | not described |
 | `scale` | horizontal and vertical factors, default (1, 1) (W1, W3) | not described | not described |
+| `com.glyphcraft.along` | ours: place along the stem in font units, left out when 0 (§ 8.3) | none | none |
 
 glyphsLib's table of numeric hint types stops at `Cap` = 17; the two later values come from W2.
 No source shows `options` or `scale` on a segment or brush hint; the guesses of

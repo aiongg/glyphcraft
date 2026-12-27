@@ -41,7 +41,8 @@
 //! - Cut copies the parts of all the layers it takes them from, and Paste gives each its own
 //!   ([`super::clipboard_masters`]), so that both together leave every shape and anchor that was cut whole where it was, at the
 //!   end of its list, alike in every master. Some nodes of a path come back as an open path. What sat on a path, such as a
-//!   corner component, does not come back. A paste of anything else is made on the layer it names. A layer that matches again
+//!   corner component, does not come back. Copied corners, caps, segment components and brushes go onto the
+//!   same nodes of every master. A paste of anything else is made on the layer it names. A layer that matches again
 //!   after a paste, as when all of the one in hand was cut, is not listed.
 //! - A layer for which a paste has nothing is listed with `why: "nothing"`.
 //! - A layer that would come out of a step with as many nodes as the one in hand, but whose nodes might not pair up with those, is
@@ -114,8 +115,11 @@ pub enum Goes {
 /// The commands that find the matching layers themselves: the id, and the one to run for them.
 const SETTLED: &[(&str, &str)] = &[
     ("brush.add", "brush.add"),
+    ("brush.setGlyph", "brush.setGlyph"),
     ("capComponent.add", "capComponent.add"),
+    ("capComponent.setGlyph", "capComponent.setGlyph"),
     ("cornerComponent.add", "cornerComponent.add"),
+    ("cornerComponent.setGlyph", "cornerComponent.setGlyph"),
     ("path.addNodesAtLine", "path.addNodesAtLine"),
     ("path.closeOpenPaths", "path.closeOpenPathsInAllMasters"),
     ("path.connectNodes", "path.connectNodesInAllMasters"),
@@ -131,6 +135,7 @@ const SETTLED: &[(&str, &str)] = &[
     ("path.reconnectNodes", "path.reconnectNodesInAllMasters"),
     ("path.reverseContours", "path.reverseContours"),
     ("segmentComponent.add", "segmentComponent.add"),
+    ("segmentComponent.setGlyph", "segmentComponent.setGlyph"),
 ];
 
 /// The settled commands that change nothing when the others can't take them, not even the layer in hand: cut in one master alone, a
@@ -271,7 +276,7 @@ pub fn goes(id: &str, params: &Map<String, Value>) -> Option<Goes> {
 /// [`goes`] in the font as it is: Repeat Last Filter goes where the filter it repeats went, and deleting PostScript or
 /// TrueType hints, which belong to one layer, stays, as does a paste that has nothing of its own for the other masters.
 pub fn goes_now(s: &Session, id: &str, params: &Map<String, Value>) -> Option<Goes> {
-    if id == PASTE && !pastes_own(s.font().ok()?, params) {
+    if id == PASTE && !super::clipboard::hangs_on_nodes(params) && !pastes_own(s.font().ok()?, params) {
         return None;
     }
     if id != REPEAT {

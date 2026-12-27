@@ -10,7 +10,7 @@
 
 pub use glyphcraft_engine_base::cmd::attach_cap::*;
 
-use glyphcraft_model::attach::{self, CAP_FIT_BIT, CapHint, MAX_CAP_SCALE};
+use glyphcraft_model::attach::{self, CAP_FIT_BIT, CapHint, MAX_CAP_ALONG, MAX_CAP_SCALE};
 use glyphcraft_model::corner::CornerAlignment;
 use glyphcraft_model::plist::{Dict, Number, Str, Value as Plist};
 use glyphcraft_model::{Font, Hint, LayerSide, MAX_LAYER_HINTS, Shape};
@@ -68,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Cap Scale",
             [],
             None,
-            "{glyph: name, layer?: id, caps: [hint indices], scaleX?: percent, scaleY?: percent, flip?: \"horizontal\" | \"vertical\", matchLayers?: bool} sets the horizontal (along the stroke end) and vertical scale of the listed caps, about the cap's origin or node1; a negative value mirrors the cap. `flip` then negates the horizontal or vertical scale of each cap; with Fit on a horizontal flip changes only the stored scale, and the computed one keeps its sign. Give at least one; a scale is not 0 and within ±10,000 percent; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, caps: [hint indices], scaleX?: percent, scaleY?: percent, flip?: \"horizontal\" | \"vertical\", along?: units, matchLayers?: bool} sets the horizontal (along the stroke end) and vertical scale of the listed caps, about the cap's origin or node1; a negative value mirrors the cap. `flip` then negates the horizontal or vertical scale of each cap; with Fit on a horizontal flip changes only the stored scale, and the computed one keeps its sign. `along` is how far the cap sits from its two nodes along the stroke, in font units: 0 at the nodes, positive past the end, negative back into the stroke, within ±32,768; one that is farther back than the stroke is long is refused. It is stored in a key of our own, so other apps draw the cap at its nodes. Give at least one; a scale is not 0 and within ±10,000 percent; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_scale
         ),
@@ -381,15 +381,41 @@ fn set_scale(s: &mut Session, v: &Value) -> Result<Value> {
     let x = p.opt_f64("scaleX")?.map(|v| v / 100.0);
     let y = p.opt_f64("scaleY")?.map(|v| v / 100.0);
     let flip = parse_flip(&p)?;
-    if x.is_none() && y.is_none() && flip.is_none() {
-        return Err(p.bad("give `scaleX`, `scaleY` or `flip`"));
+    let along = p.opt_f64("along")?;
+    let scales = x.is_some() || y.is_some() || flip.is_some();
+    if !scales && along.is_none() {
+        return Err(p.bad("give `scaleX`, `scaleY`, `flip` or `along`"));
+    }
+    if let Some(along) = along.filter(|v| !v.is_finite() || v.abs() > MAX_CAP_ALONG) {
+        return Err(p.bad(format!("`along` must lie within ±{MAX_CAP_ALONG} units, got {along}")));
     }
     for (key, f) in [("scaleX", x), ("scaleY", y)] {
         if let Some(f) = f {
             check_factor(&p, key, f)?;
         }
     }
-    edit_caps(s, &p, "Set Cap Scale", |c, d| rescale(&p, c, d, x, y, flip))
+    let change = |c: &CapHint, d: &mut Dict| {
+        if scales {
+            rescale(&p, c, d, x, y, flip)?;
+        }
+        if let Some(along) = along {
+            attach::set_along(d, along);
+        }
+        Ok(())
+    };
+    if along.is_some() {
+        let t = foreground_targets(&p, false, NO_LISTS)?;
+        let font = s.font()?;
+        let old = t.resolve(font)?.layer;
+        let mut new = old.clone();
+        change_caps(&p, &mut new, &cap_list(&p)?, change)?;
+        if let Err(why) = attach::insert_attachments(font, &new)
+            && attach::insert_attachments(font, old).is_ok()
+        {
+            return Err(p.bad(why.to_string()));
+        }
+    }
+    edit_caps(s, &p, "Set Cap Scale", change)
 }
 
 fn set_alignment(s: &mut Session, v: &Value) -> Result<Value> {
