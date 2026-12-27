@@ -93,3 +93,37 @@ fn the_way_back_ends_at_the_same_place_and_size() {
     assert_eq!((tab.view(), tab.camera), (View::AllLines, Some(far)));
     assert!(!tab.go_back());
 }
+
+/// The tabs come back as they were left, and nothing damaged in the file gets into them.
+#[test]
+fn a_desk_comes_back_as_it_was_left() {
+    let (mut desk, mut stand) = (Desk::default(), Stand::default());
+    desk.add(letters("abc")).unwrap();
+    let second = desk.add(letters("no")).unwrap();
+    let tab = desk.tab_mut(second).unwrap();
+    tab.rename("Pairs");
+    tab.new_line();
+    tab.insert(letters("xyz"));
+    tab.line_mut(1).unwrap().master = Some("bold".to_owned());
+    tab.open_at(Place { line: 1, letter: 2 });
+    tab.go(View::Letter);
+    tab.camera = Some(Camera { x: 3.0, y: -4.0, scale: 0.5, room: [900.0, 600.0] });
+    stand.front = Front::Tab(second);
+
+    let kept = KeptDesk::of(&desk, &stand);
+    let read: KeptDesk = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
+    let mut shown = Stand::default();
+    let again = read.again(&mut shown);
+    assert_eq!(KeptDesk::of(&again, &shown), kept);
+    let tab = again.front(shown.front).unwrap();
+    assert_eq!((tab.own_name(), tab.open_letter(), tab.view()), (Some("Pairs"), tab.letter(Place { line: 1, letter: 2 }), View::Letter));
+
+    let damaged = r#"{"front": 9, "tabs": [{"lines": [{"letters": ["a"], "size": -5}], "caret": [7, 7], "open": [3, 3], "view": "letter",
+        "camera": {"x": 0, "y": 0, "scale": 0, "room": [1, 1]}}, {"lines": [], "view": "letter"}]}"#;
+    let again = serde_json::from_str::<KeptDesk>(damaged).unwrap().again(&mut shown);
+    assert_eq!(shown.front, Front::Glyphs);
+    let [first, empty] = again.tabs() else { panic!("two tabs") };
+    assert_eq!((first.open_letter(), first.caret(), first.camera), (Some("a"), Caret { line: 0, at: 1 }, None));
+    assert!(first.lines()[0].size > 0.0);
+    assert_eq!((empty.lines().len(), empty.view(), empty.open_place()), (1, View::AllLines, None));
+}

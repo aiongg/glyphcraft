@@ -7,6 +7,8 @@
 //! | `window` | what one window remembers, and its frame |
 //! | `title`, `bar`, `tabs`, `path`, `tools` | the fixed parts, from top to bottom |
 //! | `dock` | the panels, the icon column and the page between them; the workspaces |
+//! | `workspaces` | arrangements of the panels under a name, and what was moved in each |
+//! | `kept` | panels, workspaces, open fonts and tabs from one run to the next |
 //! | `menus` | the menu bar and context menus from the list |
 //! | `native` | the menu bar of a Mac |
 //! | `rows` | the menu rows the shell carries out itself |
@@ -27,6 +29,7 @@ mod control;
 mod dock;
 mod files;
 mod folder;
+mod kept;
 mod menus;
 mod native;
 mod path;
@@ -41,6 +44,7 @@ mod tools;
 mod watch;
 mod window;
 mod windows;
+mod workspaces;
 
 pub use app::{Options, run};
 pub use glyphcraft_kit::Registry;
