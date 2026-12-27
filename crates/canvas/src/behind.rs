@@ -23,6 +23,11 @@ const ROOMY: f64 = 380.0;
 /// The dot by which a guide is moved.
 const DOT: f32 = 3.0;
 
+/// The highest of the letter's heights.
+pub(crate) fn top(open: &Open<'_>) -> f64 {
+    shown_metrics(&open.doc.font, open.master, open.glyph, None).iter().map(|metric| metric.y).fold(0.0, f64::max)
+}
+
 /// The pale ground of the box: from 0 to the width, from the lowest height to the highest. It lies under all letters.
 pub(crate) fn ground(painter: &Painter, open: &Open<'_>) {
     let heights = shown_metrics(&open.doc.font, open.master, open.glyph, None);

@@ -1,6 +1,5 @@
 //! `cmd::file_params` of `glyphcraft_engine_base`, with the commands installed.
 
-use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::command_specs;
 use glyphcraft_engine_base::cmd::file_params::*;
 

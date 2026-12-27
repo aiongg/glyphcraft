@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use crate::Session;
+use glyphcraft_engine::Session;
 
 /// A session whose font has `A`: a 100 × 100 square at the origin.
 fn drawn() -> Session {
