@@ -9,7 +9,7 @@ use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::{Cx, Look, Ui, gap, json, plain, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::Line;
-use glyphcraft_widgets::form::{note, row, tall_row, warn};
+use glyphcraft_widgets::form::{note, refused, row, tall_row, warn};
 
 use super::shared;
 
@@ -54,9 +54,11 @@ impl Glyphs {
             let width = ui.available_width();
             if let Some(words) = Line::new("Tags", tags.as_deref()).of(&of).show(ui, width) {
                 let new: Vec<&str> = words.split(',').map(str::trim).filter(|tag| !tag.is_empty()).collect();
-                cx.run("glyph.setTags", json!({"glyphs": names, "tags": new}));
+                cx.enter(format!("tags of {of}"), "glyph.setTags", json!({"glyphs": names, "tags": new}));
             }
         });
+
+        refused(ui, cx, &format!("tags of {of}"));
 
         let written = shared(glyphs.iter().map(|glyph| glyph.info.note.to_string()));
         let field = Line::new("Note", written.as_deref()).lines(NOTE_LINES).of(&of);
@@ -81,7 +83,11 @@ impl Glyphs {
                 self.refused = None;
                 match taken(font, names, &words) {
                     Some(why) => self.refused = Some((names.to_vec(), why)),
-                    None => cx.run("glyph.setUnicodes", json!({"glyphs": names, "unicodes": split(&words).collect::<Vec<_>>()})),
+                    None => cx.enter(
+                        format!("codes of {of}"),
+                        "glyph.setUnicodes",
+                        json!({"glyphs": names, "unicodes": split(&words).collect::<Vec<_>>()}),
+                    ),
                 }
             }
             if icon_button(ui, "info", "Character Name", one.is_some()) {
@@ -91,6 +97,7 @@ impl Glyphs {
         if let Some((_, why)) = self.refused.as_ref().filter(|(for_names, _)| for_names == names) {
             warn(ui, why);
         }
+        refused(ui, cx, &format!("codes of {of}"));
         let Some(code) = one.filter(|_| self.named) else { return };
         let question = json!({"unicode": code});
         let answer = self.name.get(ui, cx, "glyphData.lookup", &question).filter(|answer| *answer.asked == question);
