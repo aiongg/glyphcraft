@@ -44,6 +44,9 @@ pub mod svg_expand;
 pub mod svg_filter;
 pub mod svg_import;
 
+/// The native key of a path's attributes that names its pattern image (the model has no field for it).
+pub const PATTERN_IMAGE_KEY: &str = "patternImage";
+
 pub use assets::{AssetError, AssetStore, MemoryAssets};
 pub use error::{
     ColorError, MAX_ASSET_BYTES, MAX_COLOR_LAYERS, MAX_LAYER_GLYPHS, MAX_PAINT_DEPTH, MAX_PALETTE_ROWS, MAX_PALETTES, MAX_STOPS, MAX_STRIKES,
