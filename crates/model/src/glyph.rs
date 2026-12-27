@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AnchorInfoBox, ComponentInfoBox, Extra, Family, GlyphInfoBox, Hoi, Image, KernGroups, LayerInfoBox, MAX_COORDINATE, NodeId, NodeInfo,
-    NodeInfoBox, Orientation, PathInfoBox, ShapeId, UserData, in_range,
+    NodeInfoBox, Orientation, PathInfoBox, ShapeId, UserData, in_range, width_points,
 };
 use glyphcraft_plist::Value;
 
@@ -659,7 +659,7 @@ impl Path {
     }
 
     /// Gives each on-curve node of a path whose nodes were just put in the opposite order the kind
-    /// of the segment that now ends at it.
+    /// and the width points of the segment that now ends at it.
     fn move_kinds_on(&mut self) {
         // A segment of the reversed path ended, before, at the on-curve node it now starts from: the
         // one before its end in the new order, so the kinds move on by one node. An open path's
@@ -669,6 +669,14 @@ impl Path {
         let before = if self.closed { kinds.last() } else { kinds.first() };
         for (n, kind) in on.iter_mut().zip(before.into_iter().chain(&kinds)) {
             n.kind = *kind;
+        }
+        if on.iter().any(|n| width_points::stated(n)) {
+            let points: Vec<_> = on.iter().map(|n| width_points::turned(&width_points::get(n))).collect();
+            let before = points.last().filter(|_| self.closed).cloned().unwrap_or_default();
+            for (n, points) in on.iter_mut().zip(std::iter::once(before).chain(points)) {
+                // Points keep their distances, so they are always taken.
+                let _ = width_points::set(n, &points);
+            }
         }
     }
 

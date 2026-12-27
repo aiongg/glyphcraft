@@ -6,6 +6,8 @@
 //! - A command that makes a new outline from paths reads [`Path::resolved`], whose nodes have no marks. A path it leaves as it is
 //!   gets its drawn nodes back with [`as_drawn`].
 //! - A command that measures the outline and moves the nodes one for one moves the drawn ones with [`follow`].
+//!
+//! [`Marks`] look after the widths along a stroke too ([`Widths`]).
 
 #[cfg(test)]
 #[path = "keep_marks_tests.rs"]
@@ -16,6 +18,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use glyphcraft_geom::{Point, round_point};
 use glyphcraft_model::{Node, Path, Shape};
+
+use super::keep_widths::Widths;
 
 /// How far a mark may move a node that no marked node stood at before. The files keep whole units, or parts of one, and an edit
 /// that rounds a node moves it by no more.
@@ -61,15 +65,16 @@ pub struct Mark {
     ends: bool,
 }
 
-/// The marked nodes of paths before an edit, by the place the outline has them at.
+/// The marked nodes of paths before an edit, by the place the outline has them at, and the widths of their strokes.
 #[derive(Default)]
-pub struct Marks(pub HashMap<(u64, u64), Vec<Mark>>);
+pub struct Marks(pub HashMap<(u64, u64), Vec<Mark>>, Widths);
 
 impl Marks {
     /// The marks of `paths`, as they are drawn.
     pub fn of<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Self {
+        let paths: Vec<&Path> = paths.into_iter().collect();
         let mut out: HashMap<(u64, u64), Vec<Mark>> = HashMap::new();
-        for path in paths {
+        for path in &paths {
             for (i, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.is_super_smooth()) {
                 let place = path.effective_place(i);
                 let list = out.entry(key(place.unwrap_or(node.point()))).or_default();
@@ -78,12 +83,23 @@ impl Marks {
                 }
             }
         }
-        Self(out)
+        Self(out, Widths::of(paths))
     }
 
-    /// Looks after the marks of `path`, which a command made from the settled forms of the paths the marks were read from.
-    /// `step` is the grid's.
+    /// These marks with the widths of the strokes of `paths`.
+    pub fn with_widths<'a>(self, paths: impl IntoIterator<Item = &'a Path>) -> Self {
+        Self(self.0, Widths::of(paths))
+    }
+
+    /// Whether there is nothing to look after.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty() && self.1.is_empty()
+    }
+
+    /// Looks after the marks and the stroke's widths of `path`, which a command made from the settled forms of the paths they
+    /// were read from. `step` is the grid's.
     pub fn put(&self, path: &mut Path, step: f64) {
+        self.1.put(path, step);
         if !path.has_super_smooth() {
             return;
         }

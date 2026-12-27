@@ -43,6 +43,10 @@ pub const CONTOUR_NAME: &str = "com.glyphcraft.contourName";
 pub const SERVANT: &str = "com.glyphcraft.servant";
 /// A node's stroke width for the Thickness tool: `[left, right]` in font units (M13.38).
 pub const NODE_WIDTH: &str = "com.glyphcraft.nodeWidth";
+/// The width points between the nodes of a stroke, on the node that ends their segment: an array of
+/// `{"at", "left", "right"}`, the segment's parameter from 0 to 1 and widths in font units
+/// (`path.addPenPoint`, `crate::width_points`).
+pub const WIDTH_POINTS: &str = "com.glyphcraft.widthPoints";
 /// A corner that was cut, on its first node: `{"kind": "round"|"inkTrap"|"open"|"loop", "size": number, "before", "corner",
 /// "after"}`, the last three `[now, was]`, each a flat list of coordinates from that node: the points of the curve before
 /// the corner, of the corner and of the curve after it (`path.setCorner`).
@@ -107,6 +111,7 @@ pub const ALL: &[(&str, Owner)] = &[
     (CONTOUR_NAME, Owner::Path),
     (SERVANT, Owner::Node),
     (NODE_WIDTH, Owner::Node),
+    (WIDTH_POINTS, Owner::Node),
     (CORNER, Owner::Node),
     (GUIDE_THICKNESS, Owner::Guide),
     (GUIDE_MARKERS, Owner::Guide),
