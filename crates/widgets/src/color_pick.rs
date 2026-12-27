@@ -18,6 +18,9 @@ use crate::fields::Line;
 /// A color as red, green, blue and opacity, a byte each.
 pub type Rgba = [u8; 4];
 
+/// The width of the field for the name of a color.
+const NAME: f32 = 200.0;
+
 /// The name of a color, and the command that writes another one.
 pub struct Name<'a> {
     pub now: &'a str,
@@ -60,7 +63,8 @@ impl Picker {
         let mut popover = ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(open));
         if let Some(name) = name {
             popover = popover.below(move |ui| {
-                let width = ui.available_width();
+                // The picker is measured with the whole window as its room.
+                let width = ui.available_width().min(NAME);
                 if let Some(typed) = Line::new("Name", Some(name.now)).gray("Name").show(ui, width) {
                     let (command, params) = (name.set)(typed.trim());
                     cx.run(command, params);
