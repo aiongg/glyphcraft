@@ -98,3 +98,21 @@ fn classify_path_says_what_opening_a_file_does() {
     assert_eq!(classify("notes.gz")["opensAs"], "none");
     assert_eq!(classify("README")["opensAs"], "none");
 }
+
+#[test]
+fn save_writes_no_source_under_the_name_of_a_finished_font() {
+    let dir = temp_dir("file-picker-ending");
+    let mut s = Session::with_document();
+    for name in ["x.ttf", "x.OTF", "x.txt"] {
+        let path = dir.join(name);
+        assert!(s.execute("file.save", &json!({"path": path})).is_err(), "{name}");
+        assert!(!path.exists(), "{name}");
+    }
+    run(&mut s, "file.save", json!({"path": dir.join("Plain")}));
+    // A document goes on in its own file, whatever that is called.
+    std::fs::rename(dir.join("Plain"), dir.join("Copy.old")).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": dir.join("Copy.old")}));
+    run(&mut s, "file.save", json!({"path": dir.join("Copy.old")}));
+    let _ = std::fs::remove_dir_all(&dir);
+}
