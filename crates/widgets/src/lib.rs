@@ -3,7 +3,8 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`form`] | rows with a name at the left, sections with a **+** in their heading, a sentence under a field |
+//! | [`acting`] | the glyphs a row, menu or dialog acts on, and the glyphs that use them |
+//! | [`form`] | rows with a name at the left, sections with a **+** in their heading, a sentence under a field, the list of a dialog |
 //! | [`fields`] | fields for words and numbers that can show a value from elsewhere in gray, or several values |
 //! | [`glyph_cell`] | the cell of one glyph: its drawing, its name and its signs |
 //! | [`finder`] | the search behind a **+**: names at the left, what the chosen one does at the right |
@@ -13,9 +14,12 @@
 //! | [`nine`] | the nine points of a box |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
+//! | [`beside`] | longer work on a copy of the font, on a thread of its own |
 #![forbid(unsafe_code)]
 
+pub mod acting;
 pub mod asked;
+pub mod beside;
 pub mod choose;
 pub mod fields;
 pub mod finder;
@@ -27,5 +31,6 @@ pub mod nine;
 pub mod side_list;
 
 pub use asked::{Answer, Asked};
+pub use beside::Beside;
 pub use glyph_cell::{GlyphCell, Signs};
 pub use keyed::{Entered, Keyed};

@@ -11,7 +11,8 @@ const HELP: &str = "glyphcraft [options] [font]
   --control <port>   listen for screenshots, clicks and keys on this computer (docs/window.md);
                      clients sign in with the token in GLYPHCRAFT_CONTROL_TOKEN
   --dark, --light    whatever the system says
-  --size <w>x<h>     the size of the window in points";
+  --size <w>x<h>     the size of the window in points
+  --settings <dir>   keep settings, recent fonts and copies of unsaved work in this folder; empty keeps none";
 
 fn main() -> ExitCode {
     let options = match options(std::env::args_os().skip(1)) {
@@ -53,6 +54,7 @@ fn options(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Option<
                 let sides = text.split_once('x').and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?]));
                 options.size = Some(sides.ok_or_else(|| format!("--size: `{text}` is not like 1440x900"))?);
             }
+            Some("--settings") => options.settings = Some(args.next().ok_or("--settings needs a folder")?),
             Some(unknown) if unknown.starts_with("--") => return Err(format!("unknown option `{unknown}`")),
             _ => options.file = Some(arg.into()),
         }
