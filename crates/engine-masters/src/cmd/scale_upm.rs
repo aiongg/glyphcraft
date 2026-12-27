@@ -32,7 +32,8 @@ fn scale_to_upm(s: &mut Session, p: &Value) -> Result<Value> {
     let upm = u16::try_from(upm).map_err(|_| p.bad(format!("`unitsPerEm` must be from {} to {}", UPM_RANGE.start(), UPM_RANGE.end())))?;
     let previous = s.font()?.units_per_em;
     let warnings = s.edit("Scale Font to Units per Em", |font| {
-        let (scaled, mut warnings) = glyphcraft_fontinfo::scale::scale_font_reporting(font, upm).map_err(|e| p.bad(e.to_string()))?;
+        let (mut scaled, mut warnings) = glyphcraft_fontinfo::scale::scale_font_reporting(font, upm).map_err(|e| p.bad(e.to_string()))?;
+        glyphcraft_fontinfo::scale::keep_underline(&mut scaled, previous);
         if upm != previous {
             warnings.extend(glyphcraft_fontinfo::scale::unscaled_texts(&scaled));
         }

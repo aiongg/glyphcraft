@@ -146,13 +146,17 @@ pub const JOURNAL_LIMIT: usize = 10_000;
 /// How deeply commands may call other commands.
 pub const MAX_DEPTH: u32 = 16;
 
+/// Glyphs by the number of their document and their name.
+type PutBack = std::collections::HashSet<(u64, String)>;
+
 /// `new` with the automatic layers, anchor expressions and composites that follow its changes
 /// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
 /// ends in `glyphcraft_components::metrics::realign`), then the linked metrics that follow ([`link_follow`], with `links` the
 /// document's cache of them and `stated` its number and the layers that keep their metrics) and the marks of letters that were spaced ([`spaced`]), checked as every edit is; `None` when
 /// nothing changes. `what` names the command or interaction in the error; `data` is the document's glyph data. The glyphs
 /// that follow get `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`.
-/// What names nodes follows them ([`follow_nodes`]).
+/// What names nodes follows them ([`follow_nodes`]). `put_back` is the glyphs the command put back as they were saved, whose
+/// marks are the saved ones; `None` when all of `new` is an earlier state.
 fn realigned(
     what: &str,
     old: &Arc<Font>,
@@ -162,7 +166,7 @@ fn realigned(
     ids: &mut glyphcraft_model::Ids,
     stamp: Option<&str>,
     upkeep: &mut Upkeep,
-    sets_sides: bool,
+    put_back: Option<&PutBack>,
 ) -> Result<Option<Arc<Font>>> {
     if Arc::ptr_eq(old, new) {
         return Ok(None);
@@ -171,8 +175,8 @@ fn realigned(
         .and_then(|next| link_follow::followed(links, old, next, data, stated))
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
     // Taking a step back sets no sides: which letters were spaced is what the history holds.
-    if sets_sides {
-        spaced::mark(old, &mut next, data);
+    if let Some(put_back) = put_back {
+        spaced::mark(old, &mut next, data, &|glyph| put_back.contains(&(stated.0, glyph.to_string())));
     }
     if next.same_as(new) {
         return Ok(None);
@@ -767,6 +771,8 @@ pub struct Session {
     working: Option<String>,
     /// The layers whose metrics the running command, or the last preview, read from a file ([`Session::note_metrics`]).
     stated: link_follow::Stated,
+    /// The glyphs the running command, or the last preview, put back as they were saved ([`Session::note_put_back`]).
+    put_back: PutBack,
     untitled: u32,
     next_id: u64,
     /// Tells its copies from those of another session, whose documents have the same numbers.
@@ -1837,6 +1843,7 @@ impl Session {
         self.hold = None;
         self.saves.clear();
         self.stated.clear();
+        self.put_back.clear();
         self.dropped_steps.clear();
         self.elsewhere = false;
         self.note_target(id, params);
@@ -1961,7 +1968,17 @@ impl Session {
         for ((doc, data), links) in self.docs.iter_mut().zip(&data).zip(&mut links) {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
             let from = since_saves(&old.font, doc.id, &saves);
-            match realigned(id, &from, &doc.font, data, (links, (doc.id, &self.stated)), &mut doc.ids, stamp.as_deref(), &mut upkeep, true) {
+            match realigned(
+                id,
+                &from,
+                &doc.font,
+                data,
+                (links, (doc.id, &self.stated)),
+                &mut doc.ids,
+                stamp.as_deref(),
+                &mut upkeep,
+                Some(&self.put_back),
+            ) {
                 Ok(Some(font)) => doc.font = font,
                 Ok(None) => {}
                 Err(e) => {
@@ -2008,6 +2025,14 @@ impl Session {
     pub fn note_metrics(&mut self, layer: &str, glyphs: impl IntoIterator<Item = String>) -> Result<()> {
         let doc = self.doc()?.id;
         self.stated.extend(glyphs.into_iter().map(|glyph| (doc, glyph, layer.to_string())));
+        Ok(())
+    }
+
+    /// Tells the session that the running command put `glyphs` of the active document back as they were saved: that sets no
+    /// sides ([`spaced`]).
+    pub fn note_put_back(&mut self, glyphs: impl IntoIterator<Item = String>) -> Result<()> {
+        let doc = self.doc()?.id;
+        self.put_back.extend(glyphs.into_iter().map(|glyph| (doc, glyph)));
         Ok(())
     }
 
@@ -2284,7 +2309,7 @@ impl Session {
             &mut doc.ids,
             stamp.as_deref(),
             &mut upkeep,
-            true,
+            Some(&self.put_back),
         );
         self.slot_mut::<spacing_state::SpacingState>().keep_links(it.doc, links);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;

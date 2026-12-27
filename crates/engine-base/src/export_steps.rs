@@ -325,16 +325,7 @@ fn scaled(font: &Font, upm: u16, label: &str, warnings: &mut Vec<String>) -> Res
         message: format!("{label} cannot be scaled to {upm} units per em: {e}"),
     })?;
     warnings.extend(notes.into_iter().map(|w| format!("{label}: {w}")));
-    // The underline of a font that states none has the same numbers at every size of the em, so
-    // the line would change against the letters.
-    let factor = f64::from(upm) / f64::from(font.units_per_em.max(1));
-    if factor != 1.0 {
-        for (name, value) in [("underlinePosition", -100.0), ("underlineThickness", 50.0)] {
-            if let Some(value) = Number::float(value * factor).filter(|_| scaled.info.params.get(name).is_none()) {
-                Arc::make_mut(&mut scaled.info).params.set(name, PValue::Number(value));
-            }
-        }
-    }
+    glyphcraft_fontinfo::scale::keep_underline(&mut scaled, font.units_per_em);
     Ok(scaled)
 }
 
