@@ -55,7 +55,7 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, panel: &mu
             });
         }
         for row in here.rows.iter().filter(|row| row.master == master.id && !row.is_master()) {
-            drawing(ui, here, row, panel, acts);
+            drawing(ui, cx, here, row, panel, acts);
         }
         if let Some(editor) = panel.editor.as_mut().filter(|editor| editor.is_new() && master.id == here.master) {
             editor.show(ui, here, acts);
@@ -92,7 +92,7 @@ fn name_of(row: &LayerRow) -> String {
     }
 }
 
-fn drawing(ui: &mut Ui, here: &Here<'_>, row: &LayerRow, panel: &mut Layers, acts: &mut Vec<Act>) {
+fn drawing(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, row: &LayerRow, panel: &mut Layers, acts: &mut Vec<Act>) {
     let target = Target::Layer(row.id.clone());
     // Where a tab shows the letter the open drawing is marked, else the row that was clicked.
     let chosen = here.open == row.id || (here.open == here.master && panel.picked.as_ref() == Some(&target));
@@ -108,7 +108,9 @@ fn drawing(ui: &mut Ui, here: &Here<'_>, row: &LayerRow, panel: &mut Layers, act
     let mut text = inside.with_min_x(inside.left() + size::ICON + gap::S);
     if let Some(layer) = here.layer(&row.id) {
         let square = picture::frame(ui, text);
-        if let Ok(outline) = here.font.layer_outline_of(here.glyph, layer) {
+        if !picture::paint_color(ui, cx, square, here.font.units_per_em, here.glyph, layer)
+            && let Ok(outline) = here.font.layer_outline_of(here.glyph, layer)
+        {
             picture::paint(ui, square, here.font.units_per_em, layer.width, &outline, look.ink);
         }
         text = text.with_min_x(square.right() + gap::S);
