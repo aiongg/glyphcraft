@@ -157,6 +157,7 @@ impl App {
                 self.end();
             }
             Then::Revert(font) => {
+                self.session.work_in(None);
                 if let Err(e) = self.execute_on(Some(font), "file.revertToSaved", &json!({})) {
                     self.window.say = e;
                 }

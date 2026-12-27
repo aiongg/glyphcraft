@@ -40,6 +40,7 @@ use super::contour_order;
 use super::corner_helpers::handles_of;
 use super::corner_made::{self, CornerKind};
 use super::keep_marks::{Marks, as_drawn};
+use super::keep_widths::{Level, MadeFrom};
 use super::node::{Plan, group, is_together, segments_of_handles, undo_label, with_matched};
 use super::stroke::{MASK_MODE_KEY, format_version, mask_mode};
 use super::*;
@@ -362,15 +363,16 @@ impl Input {
     }
 
     /// Gives the result paths their super-smooth nodes back: those the operation left as they were, and with [`Reads::Look`] those
-    /// that still have a meaning. Looks after the widths along their strokes too.
-    fn put_marks(&self, paths: &mut [(usize, Path)]) {
+    /// that still have a meaning. Looks after the widths along their strokes too. `from` has the contours that each of `paths` was
+    /// made from.
+    fn put_marks(&self, paths: &mut [(usize, Path)], from: Vec<MadeFrom>) {
         let marks = Marks::of(self.drawn.values()).with_widths(&self.paths);
         if self.drawn.is_empty() && marks.is_empty() {
             return;
         }
+        marks.put_from(from.into_iter().chain(std::iter::repeat(None)).zip(paths.iter_mut().map(|(_, path)| path)).collect(), self.step);
         let mut taken = BTreeSet::new();
         for (source, path) in paths {
-            marks.put(path, self.step);
             // The path it comes from first: another one can have the same nodes.
             let own = self.drawn.get_key_value(&*source);
             let same = own.into_iter().chain(&self.drawn).filter(|(c, _)| !taken.contains(*c));
@@ -398,6 +400,16 @@ impl Done {
 
     fn in_place(contours: Vec<po::Contour>) -> Self {
         Self { contours: contours.into_iter().enumerate().map(|(i, c)| (Some(i), c)).collect(), selection: Vec::new(), merged: false }
+    }
+
+    /// The contours of `input` that each result was made from: the one stated, and those its nodes come from. Any of them where
+    /// they were combined, since a part between two crossings has no node of its own.
+    fn from(&self, input: &Input) -> Vec<MadeFrom> {
+        let from = |(source, contour): &(Option<usize>, po::Contour)| -> MadeFrom {
+            let nodes = contour.nodes.iter().filter_map(|n| input.origin.get(n.tag?)).map(|(c, _)| *c);
+            (!self.merged).then(|| nodes.chain(*source).collect())
+        };
+        self.contours.iter().map(from).collect()
     }
 
     fn rewired(r: po::Rewired) -> Self {
@@ -574,10 +586,13 @@ fn apply_ordered<T: Send + 'static>(
     let contours = std::mem::take(&mut input.contours);
     let (done, more) = run_with_time_limit(limit, move || job(contours)).map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
     let mut paths = to_paths(&input, &done)?;
+    let mut from = done.from(&input);
     if keep_order {
         paths = in_earlier_order(&input, paths);
+        // They are in another order now.
+        from.clear();
     }
-    input.put_marks(&mut paths);
+    input.put_marks(&mut paths, from);
     let as_before =
         |paths: &[(usize, Path)]| paths.len() == input.paths.len() && paths.iter().enumerate().all(|(c, (_, path))| input.before(c) == Some(path));
     let merged = done.merged && !as_before(&paths);
@@ -1063,8 +1078,10 @@ fn each_glyph(
             continue;
         }
         let mut g = font.glyph_mut(name)?;
+        let level = Level::before(&g, LayerSide::Foreground, &which);
         let layers: Vec<&mut Layer> = g.layers.iter_mut().filter(|l| which(l)).collect();
         if f(name, layers, &mut out)? {
+            level.after(&mut g, LayerSide::Foreground, &which);
             out.glyphs.push(name.clone());
         }
     }
@@ -2074,7 +2091,7 @@ fn erase_in(
     }
     let done = Done { contours: erased.contours.into_iter().map(|(from, c)| (Some(from), c)).collect(), selection: Vec::new(), merged: false };
     let mut paths = to_paths(&input, &done)?;
-    input.put_marks(&mut paths);
+    input.put_marks(&mut paths, done.from(&input));
     let mut left = place(shapes, &input, paths);
     left.sort_unstable();
     Ok(Some(left))

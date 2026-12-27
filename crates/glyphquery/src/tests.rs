@@ -840,3 +840,20 @@ fn a_filter_file_that_cannot_be_read_is_an_error() {
     let (file, problems) = parse_filter_file("T", "({name = a; list = (A);}, {name = b; list = (B);})", 1).unwrap();
     assert_eq!((file.filters.len(), problems.len()), (1, 1), "{problems:?}");
 }
+
+#[test]
+fn a_block_counts_what_it_shows() {
+    let (mut font, data) = (font(), data());
+    // By name and code, by code alone, by name alone, and two glyphs of one character.
+    for (name, codes) in [("uni4E00", vec![0x4E00]), ("one-han", vec![0x4E8C, 0x4E8D]), ("uni4E03", vec![]), ("seven.alt", vec![0x4E00])] {
+        font.add_glyph(name, codes, 1000.0).unwrap();
+    }
+    let catalog = Catalog::new(Env::new(&font, &data, None).unwrap()).with_visible_scripts(&["han".to_string()]);
+    let sidebar = catalog.sidebar();
+    let han = sidebar[2].children.iter().find(|i| i.path == path("languages/han")).unwrap();
+    let blocks: Vec<&SidebarItem> = han.children.iter().filter(|i| i.kind == "block").collect();
+    assert!(blocks.iter().any(|i| (i.count, i.present) == (4, Some(4))), "four glyphs, and four characters");
+    for item in blocks {
+        assert_eq!(catalog.members(&catalog.resolve(&item.path).unwrap()).len(), item.count, "{:?}", item.path);
+    }
+}

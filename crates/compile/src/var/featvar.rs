@@ -43,6 +43,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use glyphcraft_features::Alternates;
 use glyphcraft_interp::overlay::{Substitutions, overlay_substitutions};
 use glyphcraft_interp::{AxisSpan, Designspace, GlyphSources, MAX_OVERLAY_RECORDS, MAX_OVERLAY_WORK, OverlayRecord, OverlayRule, RegionBox};
 use std::sync::Arc;
@@ -261,8 +262,10 @@ pub const MAX_BRACKET_KERN_WORK: usize = 20_000_000;
 /// whose glyph has an alternate set with the same box points at that set's glyph, the one
 /// [`in_force`] when there are several. The alternate
 /// glyph keeps its parent's kerning groups, and each pair naming the parent is copied for it
-/// ([`copy_kerning`]), so kerning and mark attachment treat it as the parent.
-pub fn with_bracket_glyphs(font: &Font, designspace: &Designspace) -> Result<Option<Font>, CompileError> {
+/// ([`copy_kerning`]), so kerning and mark attachment treat it as the parent. The kerning contexts still name the
+/// parent alone: a copy for each mix of parents and alternates would multiply them, so the kern writer puts the
+/// alternates in the places of their parent, for which they come along by parent.
+pub fn with_bracket_glyphs(font: &Font, designspace: &Designspace) -> Result<Option<(Font, Alternates)>, CompileError> {
     // Glyphs that do not export get alternate glyphs too, for the components that use them.
     let all = sources_with_alternates(font, designspace, true)?;
     if all.is_empty() {
@@ -344,7 +347,11 @@ pub fn with_bracket_glyphs(font: &Font, designspace: &Designspace) -> Result<Opt
             copy_kerning(master, &renames, &mut work)?;
         }
     }
-    Ok(Some(out))
+    let mut alternates = Alternates::new();
+    for (parent, alternate) in renames {
+        alternates.entry(parent).or_default().push(alternate);
+    }
+    Ok(Some((out, alternates)))
 }
 
 /// Copies the pairs of one master that name a parent glyph for its alternate glyph, one
@@ -1090,7 +1097,7 @@ mod tests {
         let rules = alternate_rules(&font, &designspace, &mut Vec::new()).unwrap();
         let named: Vec<&str> = rules.iter().flat_map(|r| &r.payload).filter(|(from, _)| from == "a").map(|(_, to)| to.as_str()).collect();
         assert_eq!(named, ["a.BRACKET.varAlt02"]);
-        let made = with_bracket_glyphs(&font, &designspace).unwrap().unwrap();
+        let (made, _) = with_bracket_glyphs(&font, &designspace).unwrap().unwrap();
         let host = made.glyph("host.BRACKET.varAlt01").unwrap();
         for l in &host.layers {
             let Some(Shape::Component(c)) = l.shapes.first() else { panic!("no component") };

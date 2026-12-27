@@ -71,6 +71,15 @@ impl Default for Transform {
     }
 }
 
+/// Whether nothing but components is selected in the open letter.
+fn only_components(cx: &Cx<'_>, target: &Target<'_>) -> bool {
+    let (Target::Letter { layer, chosen: true, .. }, Some(tab)) = (target, cx.tab()) else { return false };
+    let shapes = &tab.selection.shapes;
+    !shapes.is_empty()
+        && tab.selection.len() == shapes.len()
+        && shapes.iter().all(|shape| matches!(layer.shapes.get(*shape), Some(Shape::Component(_))))
+}
+
 impl Part for Transform {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let target = Target::of(cx);
@@ -78,10 +87,14 @@ impl Part for Transform {
         let settings = self.settings.borrow().clone();
         let origin = settings.origin_param();
         self.placed(cx, settings.point);
-        // Runs a command of the engine on the target, about the chosen center.
+        // Runs a command of the engine on the target, about the chosen center; with ⌥ in every master.
+        let every = ui.input(|input| input.modifiers.alt);
         let turn = |command: &'static str, more: Value| {
             if let Some(target) = &target {
-                cx.run(command, with(with(target.params(cx), more), json!({"origin": origin})));
+                let more = if every { with(more, json!({"matchLayers": true})) } else { more };
+                // An aligned component stays on its anchor.
+                let more = with(more, json!({"origin": origin, "keepAlignment": only_components(cx, target)}));
+                cx.run(command, with(target.params(cx), more));
             }
         };
         ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
@@ -96,19 +109,19 @@ impl Part for Transform {
             row(ui, "Right", size::CONTROL, |ui| {
                 self.step[0] = Num::new("Move Right", self.step[0]).enabled(on).show(ui, FIELD).unwrap_or(self.step[0]);
                 if icon_button(ui, "move-left", "Move Left", on) {
-                    move_by(cx, target.as_ref(), -self.step[0], 0.0);
+                    move_by(cx, target.as_ref(), every, -self.step[0], 0.0);
                 }
                 if icon_button(ui, "move-right", "Move Right", on) {
-                    move_by(cx, target.as_ref(), self.step[0], 0.0);
+                    move_by(cx, target.as_ref(), every, self.step[0], 0.0);
                 }
             });
             row(ui, "Up", size::CONTROL, |ui| {
                 self.step[1] = Num::new("Move Up", self.step[1]).enabled(on).show(ui, FIELD).unwrap_or(self.step[1]);
                 if icon_button(ui, "move-down", "Move Down", on) {
-                    move_by(cx, target.as_ref(), 0.0, -self.step[1]);
+                    move_by(cx, target.as_ref(), every, 0.0, -self.step[1]);
                 }
                 if icon_button(ui, "move-up", "Move Up", on) {
-                    move_by(cx, target.as_ref(), 0.0, self.step[1]);
+                    move_by(cx, target.as_ref(), every, 0.0, self.step[1]);
                 }
             });
 
@@ -293,12 +306,12 @@ fn nine_points(ui: &mut Ui, cx: &Cx<'_>, origin: &Value) {
     }
 }
 
-/// Moves the selection, the whole letter or every selected glyph.
-fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, dx: f64, dy: f64) {
+/// Moves the selection, the whole letter or every selected glyph; with `every` in all masters that match.
+fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, every: bool, dx: f64, dy: f64) {
     match target {
         Some(Target::Letter { layer, chosen, .. }) => {
             let Some(target) = target else { return };
-            let mut params = with(target.params(cx), json!({"dx": dx, "dy": dy}));
+            let mut params = with(target.params(cx), json!({"dx": dx, "dy": dy, "matchLayers": every}));
             if !chosen {
                 let all = match &layer.info.background {
                     Some(back) if cx.in_background() => everything(&back.shapes, &back.anchors),
@@ -319,7 +332,7 @@ fn move_by(cx: &Cx<'_>, target: Option<&Target<'_>>, dx: f64, dy: f64) {
                         if all == json!({"shapes": [], "anchors": []}) {
                             return Ok(());
                         }
-                        let params = with(json!({"glyph": glyph, "layer": master, "dx": dx, "dy": dy}), all);
+                        let params = with(json!({"glyph": glyph, "layer": master, "dx": dx, "dy": dy, "matchLayers": every}), all);
                         session.execute("selection.move", &params).map(|_| ())
                     })
                 });

@@ -33,7 +33,7 @@ pub fn there(session: &Session, text: &str) -> Vec<String> {
 /// Selects the glyphs a paste brought in or changed. The components that came with them are not selected.
 pub fn select(stand: &mut Stand, answer: &Value) {
     let names = ["glyphs", "added"].into_iter().filter_map(|key| answer.get(key)?.as_array()).flatten();
-    let came: std::collections::BTreeSet<String> = names.filter_map(Value::as_str).map(str::to_owned).collect();
+    let came: glyphcraft_kit::state::Picked = names.filter_map(Value::as_str).map(str::to_owned).collect();
     if !came.is_empty() {
         stand.picked = came;
     }

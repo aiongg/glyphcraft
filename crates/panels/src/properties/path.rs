@@ -145,7 +145,7 @@ fn widths(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
 }
 
 /// The width of a field for a number, with room for one button after it.
-fn short(ui: &Ui) -> f32 {
+pub(super) fn short(ui: &Ui) -> f32 {
     (ui.available_width() - size::CONTROL - gap::S).clamp(size::CONTROL, size::CONTROL * 3.0)
 }
 

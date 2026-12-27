@@ -185,3 +185,24 @@ fn lines_take_the_place_of_others_with_their_weight_and_size() {
     tab.replace_lines(5, 1, vec![Line::new(letters("x"))]);
     assert_eq!(rows(tab), ["", "cd"]);
 }
+
+#[test]
+fn what_is_selected_has_a_new_number_after_a_change_and_equals_the_same_names() {
+    let names = || ["A".to_owned(), "B".to_owned()];
+    let picked = Picked::from_iter(names());
+    let mut copy = picked.clone();
+    assert_eq!((copy.version(), &copy), (picked.version(), &picked));
+    copy.insert("C".to_owned());
+    assert_ne!((copy.version(), &copy), (picked.version(), &picked));
+    copy.remove("C");
+    assert_ne!(copy.version(), picked.version());
+    // The set of a tab is made again in every frame.
+    assert_eq!(Picked::from_iter(names()), picked);
+    assert_eq!(serde_json::to_value(&picked).unwrap(), serde_json::json!(["A", "B"]));
+
+    let mut stand = Stand { picked: picked.clone(), ..Stand::default() };
+    stand.follow(|_| None);
+    assert_eq!(stand.picked.version(), picked.version());
+    stand.follow(|name| (name == "A").then_some("D"));
+    assert_eq!(stand.picked, Picked::from_iter(["B".to_owned(), "D".to_owned()]));
+}

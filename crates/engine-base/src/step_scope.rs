@@ -1,0 +1,158 @@
+//! What an undo step changed itself, and the steps that take another one back, for Undo per glyph.
+//!
+//! An edit is noted before the composites, linked metrics and spaced marks follow it, so a glyph that only followed
+//! is not among a step's own.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use glyphcraft_model::{Font, Glyph, Renamed};
+
+use crate::filter_steps::FilterChange;
+use crate::include_files::IncludeTexts;
+use crate::spacing_state::SpacingState;
+use crate::{EngineError, Result, Session};
+
+/// An entry of the undo list that takes an older step back for one glyph or as a whole, or does that again.
+#[derive(Clone, Debug)]
+pub struct TakeBack {
+    /// The number of the older step.
+    pub step: u64,
+    /// The glyph, by the name it had when this entry was made; `None` for all the step changed.
+    pub glyph: Option<String>,
+    /// It does the step again.
+    pub redo: bool,
+    /// The number of the entry that Redo without `glyph` took away again by making this one.
+    pub cancels: Option<u64>,
+}
+
+/// The edits made since the last step was recorded.
+#[derive(Clone, Debug, Default)]
+pub struct StepScope {
+    direct: BTreeSet<String>,
+    whole: bool,
+    told: bool,
+    made_in: Option<String>,
+}
+
+/// The two glyphs differ in more than their names.
+pub fn drawn_differently(a: &Arc<Glyph>, b: &Arc<Glyph>) -> bool {
+    if Arc::ptr_eq(a, b) {
+        return false;
+    }
+    if a.name == b.name {
+        return a != b;
+    }
+    let mut a = Glyph::clone(a);
+    a.name.clone_from(&b.name);
+    a != **b
+}
+
+/// The same glyph names in the same order.
+fn same_names(a: &Font, b: &Font) -> bool {
+    let (a, b) = (a.glyphs.as_arcs(), b.glyphs.as_arcs());
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.name == b.name)
+}
+
+impl StepScope {
+    /// Notes the edit that leads from `before` to `after`.
+    pub(crate) fn add(&mut self, before: &Font, after: &Font, renamed: bool, made_in: Option<&str>) {
+        self.told = true;
+        self.made_in = made_in.map(str::to_string);
+        if renamed || !same_names(before, after) {
+            self.whole = true;
+            return;
+        }
+        let mut rest = after.clone();
+        rest.glyphs = before.glyphs.clone();
+        self.whole |= !rest.same_as(before);
+        let pairs = before.glyphs.as_arcs().iter().zip(after.glyphs.as_arcs());
+        self.direct.extend(pairs.filter(|(a, b)| !Arc::ptr_eq(a, b) && a != b).map(|(_, b)| b.name.clone()));
+    }
+
+    /// The glyphs the step from `before` to `after` changed itself, and whether it changed more than glyphs. A step
+    /// no edit was noted for changed more, as far as anybody knows.
+    pub(crate) fn take(&mut self, before: &Font, after: &Font) -> (Arc<[String]>, bool, Option<String>) {
+        let scope = std::mem::take(self);
+        let changed = |name: &String| match (before.glyph(name), after.glyph(name)) {
+            (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && a != b,
+            _ => true,
+        };
+        (scope.direct.into_iter().filter(changed).collect(), scope.whole || !scope.told, scope.made_in)
+    }
+}
+
+/// An entry that takes back or does again an older step ([`Session::push_take_back`]).
+pub struct TakeBackStep {
+    /// The older step's label.
+    pub label: Arc<str>,
+    pub of: TakeBack,
+    /// The glyphs the entry renames.
+    pub renames: Arc<[Renamed]>,
+    /// The included files it puts back.
+    pub includes: IncludeTexts,
+    /// The filters on the computer it puts back.
+    pub filters: Option<FilterChange>,
+}
+
+impl Session {
+    /// Makes `restored` the font of the document at `at`, with what follows from the change brought up to date, as a new
+    /// step that takes an older one back. The font `before_step` or the saved one stands in for an equal result, so that
+    /// a document taken back to its file is unmodified. Returns the new step's number.
+    pub fn push_take_back(&mut self, at: usize, step: TakeBackStep, restored: Font, before_step: &Arc<Font>) -> Result<u64> {
+        let data = self.glyph_data_of(self.documents().get(at).ok_or(EngineError::NoDocument)?)?;
+        let (doc_id, current) = self.documents().get(at).map(|d| (d.id, Arc::clone(&d.font))).ok_or(EngineError::NoDocument)?;
+        restored.check_changed(&current)?;
+        let restored = Arc::new(restored);
+        let mut links = self.slot_mut::<SpacingState>().take_links(doc_id);
+        let mut upkeep = std::mem::take(&mut self.upkeep);
+        let followed = match self.docs.get_mut(at) {
+            Some(doc) => {
+                super::realigned(&step.label, &current, &restored, &data, (&mut links, (doc_id, &self.stated)), &mut doc.ids, None, &mut upkeep)
+            }
+            None => Err(EngineError::NoDocument),
+        };
+        self.upkeep = upkeep;
+        self.slot_mut::<SpacingState>().keep_links(doc_id, links);
+        let next = followed?.unwrap_or(restored);
+        self.record_take_back(at, step, next, before_step)
+    }
+
+    /// [`Session::push_take_back`] for a font of the history itself, which is put back as it is.
+    pub fn push_exact_take_back(&mut self, at: usize, step: TakeBackStep, font: Arc<Font>) -> Result<u64> {
+        let before = Arc::clone(&font);
+        self.record_take_back(at, step, font, &before)
+    }
+
+    fn record_take_back(&mut self, at: usize, step: TakeBackStep, mut next: Arc<Font>, before_step: &Arc<Font>) -> Result<u64> {
+        let budget = self.undo_budget();
+        let doc_id = self.documents().get(at).ok_or(EngineError::NoDocument)?.id;
+        let current = self.documents().get(at).map(|d| Arc::clone(&d.font)).ok_or(EngineError::NoDocument)?;
+        let doc = self.docs.get_mut(at).ok_or(EngineError::NoDocument)?;
+        if next.same_as(&doc.saved) {
+            next = Arc::clone(&doc.saved);
+        } else if next.same_as(before_step) {
+            next = Arc::clone(before_step);
+        }
+        let revision = doc.revision;
+        doc.font = next;
+        doc.bump_revision();
+        crate::text_session::follow_glyphs(doc, &current, &step.renames);
+        doc.note_renames(&step.renames);
+        let number = crate::undo_steps::next_number();
+        let dropped = super::push_numbered(doc, number, step.label, current, revision, Arc::clone(&step.renames), budget);
+        if let Some(entry) = doc.history.undo.last_mut() {
+            entry.one_edit = true;
+            entry.whole = false;
+            entry.includes = step.includes;
+            entry.filters = step.filters;
+            entry.takes_back = Some(step.of);
+            entry.made_in = None;
+        }
+        self.font_changes.renamed(doc_id, &step.renames);
+        if let Some(dropped) = dropped {
+            self.note_dropped(dropped);
+        }
+        Ok(number)
+    }
+}

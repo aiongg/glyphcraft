@@ -19,6 +19,8 @@
 //! - What depends on the drawing (the parameter a segment is split at, the new type of a toggled
 //!   node, how nodes pair up) is settled on the edited layer and repeated on the others, so the
 //!   layers stay compatible.
+//! - Where the edit gives the layers different numbers of width points on a segment, those with fewer get more that change no
+//!   drawing ([`Level`]).
 //! - After the edit every matched layer must have the edited layer's shapes and node types again;
 //!   otherwise, as when one layer refuses the edit, the whole edit is refused. With `"together"` only that layer is put
 //!   back and listed in `skipped` with `why: "refused"`, and the others keep the edit.
@@ -31,6 +33,7 @@ use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide};
 use serde_json::{Value, json};
 
+use super::super::keep_widths::Level;
 use super::{Sig, signature};
 use crate::params::{Params, Targets};
 use crate::{EngineError, Result};
@@ -157,6 +160,8 @@ pub struct Plan {
     source: String,
     /// The ids of the layers that take the same edit.
     layers: Vec<String>,
+    /// Keeps the numbers of width points alike on all of them.
+    level: Level,
     /// The layers left alone, for the reply.
     skipped: Vec<Value>,
     /// A layer that cannot take the edit is put back and the others keep it ([`TOGETHER`]).
@@ -217,7 +222,13 @@ impl Plan {
                 plan.skipped.push(json!({"glyph": plan.glyph, "layer": layer.id, "reason": format!("{name}: {reason}")}));
             }
         }
+        plan.level = Level::before(r.glyph, plan.side, |l| plan.edits(l));
         Ok(Some(plan))
+    }
+
+    /// Whether `layer` is the edited layer or a matched one.
+    fn edits(&self, layer: &Layer) -> bool {
+        layer.id == self.source || self.layers.contains(&layer.id)
     }
 
     /// Takes out of the match each layer `why` gives a reason against; a master or intermediate
@@ -301,6 +312,9 @@ impl Plan {
                 return Err(p.bad(format!("matching layer {}: {}", name.unwrap_or_else(|| id.clone()), message(e))));
             }
         }
+        if !self.layers.is_empty() {
+            self.level.after(&mut *font.glyph_mut(&self.glyph)?, self.side, |l| self.edits(l));
+        }
         Ok(())
     }
 
@@ -340,6 +354,7 @@ impl Plan {
                 (Ok(()), None) => return Err(incompatible(p, &name)),
             }
         }
+        self.level.after(&mut g, self.side, |l| self.edits(l));
         Ok(())
     }
 

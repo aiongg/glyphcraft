@@ -121,7 +121,7 @@ fn set_context(s: &mut Session, v: &Value) -> Result<Value> {
     if deletes && previous.is_none() {
         return Err(p.bad(format!("master `{master}` has no contextual kerning `{text}`")));
     }
-    if at.is_none() && stored.len() >= MAX_CONTEXTS {
+    if at.is_none() && font.kerning.applied_contexts().count() >= MAX_CONTEXTS {
         return Err(p.bad(format!("a font may have at most {MAX_CONTEXTS} kerning contexts")));
     }
     let title = if deletes { "Delete Contextual Kerning" } else { "Set Contextual Kerning" };

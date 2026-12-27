@@ -112,6 +112,7 @@ when = "v1"
 ref = "ours"
 details = [
   "Each master counts separately.",
+  "Parts such as `_corner.serif` and glyphs that are not exported are left out.",
 ]
 open = [
   ["What counts as “never set”?", "the width is still that of a new glyph, and no side was typed, moved or linked."],
@@ -308,6 +309,7 @@ details = [
 id = "6.2.11"
 name = "Scale kerning"
 what = "Make all values stronger or weaker."
+how = "Kerning › *Scale Kerning…*"
 when = "later"
 ref = "ours"
 details = [

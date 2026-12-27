@@ -6,11 +6,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_kit::controls::list_row;
+use glyphcraft_kit::engine::model::Review;
 use glyphcraft_kit::{Cx, Overview, Ui, Value, json, size};
 use glyphcraft_widgets::{Asked, is_changed};
 
+use crate::parts;
 use crate::sidebar::name_and_count;
-use crate::{parts, review};
 
 const UNSPACED: &str = "spacing.listUnspaced";
 
@@ -48,7 +49,8 @@ impl Changed {
 /// The rows at the top of the section Filters.
 #[derive(Default)]
 pub(crate) struct Rows {
-    to_review: Asked,
+    /// The font and its state, and how many glyphs are to review there.
+    to_review: Option<((u64, u64), usize)>,
     unspaced: Asked,
     changed: Changed,
 }
@@ -58,9 +60,13 @@ impl Rows {
         if let Some(answer) = unspaced(ui, cx, &self.unspaced) {
             row(ui, cx, "Unspaced", names(&answer).count(), |overview| &mut overview.unspaced);
         }
-        let params = json!({ "rules": { "all": [review::rule()] }, "knownCompatibility": true });
-        if let Some(answer) = self.to_review.get(ui, cx, "fontView.queryGlyphs", &params) {
-            let count = answer.get("glyphs").and_then(Value::as_array).map_or(0, Vec::len);
+        if let Some(doc) = cx.doc() {
+            let now = (doc.id, doc.revision);
+            let count = match self.to_review {
+                Some((of, count)) if of == now => count,
+                _ => doc.font.glyphs.iter().filter(|glyph| glyph.info.review() == Some(Review::ToReview)).count(),
+            };
+            self.to_review = Some((now, count));
             row(ui, cx, "To Review", count, |overview| &mut overview.to_review);
         }
         let changed = self.changed.read(cx).len();

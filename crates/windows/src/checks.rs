@@ -10,6 +10,7 @@ use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Align, FontId, Layout, RichText, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{button, button_if, check, icon_button, pick, segments, text};
 use glyphcraft_kit::menu::{context_menu, menu_row};
+use glyphcraft_kit::message::{Tone, strip};
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, icons, json, plain, size};
 use glyphcraft_widgets::form;
 
@@ -348,7 +349,14 @@ impl Checks {
             found.kinds.iter().filter(|kind| kind.severity == severity && !usual(&kind.check)).map(|kind| kind.units.len()).sum::<usize>()
         };
         let (errors, warnings, hints) = (count(0), count(1), count(2));
-        quiet(ui, &format!("{}, {}, {}", several(errors, "error"), several(warnings, "warning"), several(hints, "hint")));
+        if errors + warnings + hints == 0 {
+            let all = found.report.get("checks").and_then(Value::as_array).map_or(0, Vec::len);
+            let skipped = found.report.pointer("/summary/skipped").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+            let ran = several(all.saturating_sub(skipped), "check");
+            strip(ui, Tone::Good, &format!("No problems. {ran} ran."), None);
+        } else {
+            quiet(ui, &format!("{}, {}, {}", several(errors, "error"), several(warnings, "warning"), several(hints, "hint")));
+        }
         for kind in found.kinds.iter().filter(|kind| !usual(&kind.check)) {
             line(ui, kind, &mut self.open, deeds);
         }

@@ -9,8 +9,9 @@
 //! under a mirroring transform is reversed, as export decomposition reverses it, and so are the
 //! contours of a component with the Reverse Paths attribute; a component that stays takes the
 //! attribute on. A stroke stays a stroke, as thick as it was drawn ([`glyphcraft_model::stroke_scale`]);
-//! where a width and a height cannot say how thick, it becomes its outline. Decomposed shapes take the component's place in the layer's shape order, and the
-//! layer's hints are renumbered so they keep pointing at the same nodes.
+//! where a width and a height cannot say how thick, it becomes its outline, on every layer built like this one that is decomposed
+//! with it, so that they still interpolate ([`outline_strokes`]). Decomposed shapes take the component's place in the layer's shape
+//! order, and the layer's hints are renumbered so they keep pointing at the same nodes.
 //!
 //! A locked component named by its index is refused; a command given a whole layer or many glyphs
 //! leaves it in place and lists it in `skipped`. The lock covers a component on its own layer only:
@@ -23,17 +24,20 @@
 //! [`MAX_CALL_NODES`] nodes and [`MAX_CALL_SHAPES`] shapes over all its layers, and visits at most
 //! [`MAX_CALL_VISITS`] components; past these the command is refused and nothing changes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_compile::thickness::outline_of_pen;
+use glyphcraft_compile::thickness::{outline_of_pen, outlines_of_pen};
 use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, base_layer, effective_anchors_with};
 use glyphcraft_geom::Affine;
 use glyphcraft_hinting::{RemapMode, RemapReport, remap_layer};
 use glyphcraft_model::ORIGIN_ANCHOR;
 use glyphcraft_model::corner::{self, CornerTarget};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::stroke_scale::{has_strokes, place_stroke, turn_stroked};
-use glyphcraft_model::{Anchor, Component, Font, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Shape, smart};
+use glyphcraft_model::signature::{Sig, signature_of};
+use glyphcraft_model::stroke_scale::{has_strokes, path_pen, place_stroke, turn_stroked};
+use glyphcraft_model::{
+    Anchor, Component, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Path, Shape, smart,
+};
 use serde_json::{Value, json};
 
 use super::common::{LOCKED, Outcome, Scope, components_by_lock, in_range, locked_component, report_locked, scope};
@@ -59,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose Glyph",
             ["Glyph"],
             Some("Cmd+Shift+D"),
-            "{glyph: name} or {glyphs: [names]}, with {layer?: id} or {layers?: [ids]} (default: the first master's layer) replace every component of the layer by the paths of its base glyph, descending through nested components until none remain. A smart component becomes its outline at its values; corner components of the base glyphs are fitted in first; the paths of a component with the Reverse Paths attribute are reversed. The anchors the components passed on that the layer lacks are added, so marks attach as before. Hints on the layer's paths keep pointing at the same nodes. A layer without components, a locked glyph or a missing layer is skipped and listed; with one `glyph` each is an error. A locked component stays as it is and is listed, with one `glyph` too; `component` in its entry is its index after the command → {glyphs: [names], skipped: [{glyph, layer?, component?: index, reason}], anchorsAdded: number, warnings: [string]}",
+            "{glyph: name} or {glyphs: [names]}, with {layer?: id} or {layers?: [ids]} (default: the first master's layer) replace every component of the layer by the paths of its base glyph, descending through nested components until none remain. A smart component becomes its outline at its values; corner components of the base glyphs are fitted in first; the paths of a component with the Reverse Paths attribute are reversed. The anchors the components passed on that the layer lacks are added, so marks attach as before. Hints on the layer's paths keep pointing at the same nodes. A stroke that a component scales so that a width and a height cannot say how thick it is becomes its outline, on all the layers given that are built alike; `warnings` name a layer that no longer matches. A layer without components, a locked glyph or a missing layer is skipped and listed; with one `glyph` each is an error. A locked component stays as it is and is listed, with one `glyph` too; `component` in its entry is its index after the command → {glyphs: [names], skipped: [{glyph, layer?, component?: index, reason}], anchorsAdded: number, warnings: [string]}",
             has_doc,
             decompose_glyph
         )
@@ -88,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [indices]} (`shapes` is accepted in place of `components`) replace the chosen components (default: every component of the layer) by their contents, one level deep: components inside their base glyphs stay components, with the transforms combined. A smart component becomes its outline at its values; corner components of the base glyph are fitted in first; the paths of a component with the Reverse Paths attribute are reversed, and the components inside it take the attribute on. No anchors are added. An index that is not a component is an error, and so is one of a locked component; without indices the locked components stay as they are and are listed in `skipped`, each with its index after the command. A component that was locked inside the base glyph comes in unlocked → {glyph, layer, decomposed: number, warnings: [string], skipped?: [{glyph, layer, component: index, reason}], selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, components?: [indices]} (`shapes` is accepted in place of `components`) replace the chosen components (default: every component of the layer) by their contents, one level deep: components inside their base glyphs stay components, with the transforms combined. A smart component becomes its outline at its values; corner components of the base glyph are fitted in first; the paths of a component with the Reverse Paths attribute are reversed, and the components inside it take the attribute on. A stroke that the component scales so that a width and a height cannot say how thick it is becomes its outline; `warnings` name a layer that no longer matches then. No anchors are added. An index that is not a component is an error, and so is one of a locked component; without indices the locked components stay as they are and are listed in `skipped`, each with its index after the command. A component that was locked inside the base glyph comes in unlocked → {glyph, layer, decomposed: number, warnings: [string], skipped?: [{glyph, layer, component: index, reason}], selection: {glyph, layer, shapes}}",
             has_doc,
             decompose_components
         )
@@ -122,7 +126,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// What one command may still spend over every layer it decomposes ([`MAX_CALL_NODES`],
 /// [`MAX_CALL_SHAPES`], [`MAX_CALL_VISITS`]).
-struct CallBudget {
+pub(crate) struct CallBudget {
     nodes_left: usize,
     shapes_left: usize,
     visits_left: usize,
@@ -131,7 +135,7 @@ struct CallBudget {
 }
 
 impl CallBudget {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { nodes_left: MAX_CALL_NODES, shapes_left: MAX_CALL_SHAPES, visits_left: MAX_CALL_VISITS, spent: false }
     }
 }
@@ -151,6 +155,26 @@ fn take(left: &mut usize, spent: &mut bool, n: usize, what: &str, limit: usize) 
     }
 }
 
+/// What one layer may still hold.
+struct Room {
+    nodes_left: usize,
+    shapes_left: usize,
+}
+
+impl Room {
+    fn new() -> Self {
+        Self { nodes_left: MAX_OUTLINE_ELEMENTS, shapes_left: MAX_LAYER_SHAPES }
+    }
+
+    /// Takes one shape with `nodes` nodes from the layer's budget and the command's.
+    fn charge(&mut self, nodes: usize, call: &mut CallBudget) -> std::result::Result<(), String> {
+        self.shapes_left = self.shapes_left.checked_sub(1).ok_or_else(|| format!("the layer would hold more than {MAX_LAYER_SHAPES} shapes"))?;
+        self.nodes_left = self.nodes_left.checked_sub(nodes).ok_or_else(|| format!("the layer would hold more than {MAX_OUTLINE_ELEMENTS} nodes"))?;
+        take(&mut call.shapes_left, &mut call.spent, 1, "shapes", MAX_CALL_SHAPES)?;
+        take(&mut call.nodes_left, &mut call.spent, nodes, "nodes", MAX_CALL_NODES)
+    }
+}
+
 /// Turns components into the shapes they draw, within the work limits of one layer and of the
 /// command.
 struct Expander<'f, 'b> {
@@ -159,8 +183,7 @@ struct Expander<'f, 'b> {
     master: &'f str,
     /// Descend through nested components (Decompose Glyph) instead of keeping them (Decompose).
     nested: bool,
-    nodes_left: usize,
-    shapes_left: usize,
+    room: Room,
     visits_left: usize,
     smart_draws: usize,
     call: &'b mut CallBudget,
@@ -173,8 +196,7 @@ impl<'f, 'b> Expander<'f, 'b> {
             font,
             master,
             nested,
-            nodes_left: MAX_OUTLINE_ELEMENTS,
-            shapes_left: MAX_LAYER_SHAPES,
+            room: Room::new(),
             visits_left: MAX_LAYER_SHAPES,
             smart_draws: smart::MAX_SMART_DRAWS_PER_LAYER,
             call,
@@ -184,11 +206,7 @@ impl<'f, 'b> Expander<'f, 'b> {
 
     /// Takes one shape with `nodes` nodes from the layer's budget and the command's.
     fn charge(&mut self, nodes: usize) -> std::result::Result<(), String> {
-        self.shapes_left = self.shapes_left.checked_sub(1).ok_or_else(|| format!("the layer would hold more than {MAX_LAYER_SHAPES} shapes"))?;
-        self.nodes_left = self.nodes_left.checked_sub(nodes).ok_or_else(|| format!("the layer would hold more than {MAX_OUTLINE_ELEMENTS} nodes"))?;
-        let call = &mut *self.call;
-        take(&mut call.shapes_left, &mut call.spent, 1, "shapes", MAX_CALL_SHAPES)?;
-        take(&mut call.nodes_left, &mut call.spent, nodes, "nodes", MAX_CALL_NODES)
+        self.room.charge(nodes, self.call)
     }
 
     /// Counts one component, or one shape that draws nothing, looked at: a component whose base
@@ -245,7 +263,7 @@ impl<'f, 'b> Expander<'f, 'b> {
     }
 
     /// Appends `shape` of `context` to `out` as the component `within` places it; as it is without
-    /// one.
+    /// one. A stroke whose thickness a width and a height cannot say still has its pen ([`outline_strokes`]).
     fn place(
         &mut self,
         shape: &Shape,
@@ -270,15 +288,7 @@ impl<'f, 'b> Expander<'f, 'b> {
                 if (affine.determinant() < 0.0) != within.is_some_and(Component::is_reversed) {
                     turn_stroked(&mut path);
                 }
-                match outline_of_pen(&path)? {
-                    Some(paths) => {
-                        for path in paths {
-                            self.charge(path.nodes.len())?;
-                            out.push(Shape::Path(path));
-                        }
-                    }
-                    None => out.push(Shape::Path(path)),
-                }
+                out.push(Shape::Path(path));
             }
             Shape::Component(inner) => {
                 let mut inner = inner.clone();
@@ -324,7 +334,136 @@ struct Decomposed {
     warnings: Vec<String>,
 }
 
-/// Decomposes the components of `layer` at `which` (every component when `None`).
+impl Decomposed {
+    /// Gives the shapes the numbers they have after [`outline_strokes`].
+    fn follow(&mut self, places: &[usize]) {
+        for at in self.map.iter_mut().flatten() {
+            *at = places.get(*at).copied().unwrap_or(*at);
+        }
+        let start = |i: usize| places.get(i).copied().unwrap_or(self.shapes.len());
+        self.added = self.added.iter().flat_map(|&i| start(i)..start(i + 1)).collect();
+    }
+}
+
+/// What [`outline_strokes`] did to a layer.
+pub(crate) struct Outlined {
+    /// The new index of every shape; a stroke that became outlines has that of the first one.
+    places: Vec<usize>,
+    /// Which layers have the same number were built alike and got the same outlines.
+    group: usize,
+    /// How the layer was built before one of its strokes became outlines; `None` when none did.
+    was: Option<Vec<Sig>>,
+}
+
+/// Puts outlines in place of the strokes in `layers`, decomposed layers of one glyph with what a message calls each, whose
+/// thickness a width and a height cannot say. Where one layer has such a stroke, those built like it get the outline of the same
+/// path too, with the same nodes, so that they still interpolate. Where that cannot be made, `warnings` say so and each layer is
+/// treated alone. A layer that would come out too large has the reason in its place, and its shapes stay.
+pub(crate) fn outline_strokes(
+    layers: &mut [(&str, &mut Vec<Shape>)],
+    call: &mut CallBudget,
+    warnings: &mut Vec<String>,
+) -> Vec<std::result::Result<Outlined, String>> {
+    let penned = |path: &Path| path_pen(&path.info.attrs).is_some();
+    if !layers.iter().any(|(_, shapes)| shapes.iter().any(|s| matches!(s, Shape::Path(path) if penned(path)))) {
+        return layers.iter().map(|(_, shapes)| Ok(Outlined { places: (0..shapes.len()).collect(), group: 0, was: None })).collect();
+    }
+    let mut groups: Vec<(Vec<Sig>, Vec<usize>)> = Vec::new();
+    for (i, (_, shapes)) in layers.iter().enumerate() {
+        let sig = signature_of(shapes);
+        match groups.iter_mut().find(|(other, _)| *other == sig) {
+            Some((_, group)) => group.push(i),
+            None => groups.push((sig, vec![i])),
+        }
+    }
+    let mut out: Vec<(usize, std::result::Result<Outlined, String>)> = Vec::with_capacity(layers.len());
+    for (number, (sig, group)) in groups.into_iter().enumerate() {
+        let mut made: Vec<(Room, BTreeMap<usize, Vec<Path>>, Option<String>)> = group
+            .iter()
+            .map(|i| {
+                let mut room = Room::new();
+                let shapes = layers.get(*i).map(|(_, shapes)| shapes.as_slice()).unwrap_or_default();
+                let nodes: usize = shapes.iter().map(|s| if let Shape::Path(path) = s { path.nodes.len() } else { 0 }).sum();
+                room.nodes_left = room.nodes_left.saturating_sub(nodes);
+                room.shapes_left = room.shapes_left.saturating_sub(shapes.len());
+                (room, BTreeMap::new(), None)
+            })
+            .collect();
+        for shape in 0..sig.len() {
+            let path = |i: &usize| {
+                let (label, shapes) = layers.get(*i)?;
+                if let Some(Shape::Path(path)) = shapes.get(shape) { Some((path, *label)) } else { None }
+            };
+            let (paths, labels): (Vec<&Path>, Vec<&str>) = group.iter().filter_map(path).unzip();
+            if !paths.iter().any(|path| penned(path)) {
+                continue;
+            }
+            let together = if paths.len() > 1 { outlines_of_pen(&paths, &labels) } else { Ok(None) };
+            let outlines: Vec<std::result::Result<Option<Vec<Path>>, String>> = match together {
+                Ok(Some(list)) => list.into_iter().map(|paths| Ok(Some(paths))).collect(),
+                other => {
+                    if let Err(why) = other {
+                        warnings.push(format!(
+                            "the stroke of shape {shape} cannot become outlines with the same nodes on the layers {} ({why}), so they no longer match",
+                            labels.iter().map(|label| format!("`{label}`")).collect::<Vec<_>>().join(", ")
+                        ));
+                    }
+                    paths.iter().map(|path| outline_of_pen(path)).collect()
+                }
+            };
+            for (outline, (room, put, failed)) in outlines.into_iter().zip(&mut made).filter(|(_, (_, _, failed))| failed.is_none()) {
+                let charged = outline.and_then(|paths| {
+                    paths.iter().flatten().try_for_each(|path| room.charge(path.nodes.len(), call))?;
+                    Ok(paths)
+                });
+                match charged {
+                    Ok(Some(paths)) => {
+                        put.insert(shape, paths);
+                    }
+                    Ok(None) => {}
+                    Err(why) => *failed = Some(why),
+                }
+            }
+        }
+        for (i, (_, mut put, failed)) in group.into_iter().zip(made) {
+            if let Some(why) = failed {
+                out.push((i, Err(why)));
+                continue;
+            }
+            let Some((_, shapes)) = layers.get_mut(i) else { continue };
+            let was = (!put.is_empty()).then(|| sig.clone());
+            let mut places = Vec::with_capacity(shapes.len());
+            let mut new = Vec::with_capacity(shapes.len());
+            for (k, shape) in std::mem::take(&mut **shapes).into_iter().enumerate() {
+                places.push(new.len());
+                match put.remove(&k) {
+                    Some(paths) => new.extend(paths.into_iter().map(Shape::Path)),
+                    None => new.push(shape),
+                }
+            }
+            **shapes = new;
+            out.push((i, Ok(Outlined { places, group: number, was })));
+        }
+    }
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, done)| done).collect()
+}
+
+/// What to say when strokes became outlines on the layer `id` of `glyph`, built like `was` before that, and another layer that
+/// was built like it, before the command or then, is not among `with`, the layers decomposed in the same step.
+fn left_behind(glyph: &Glyph, id: &str, was: &[Sig], with: &[&str]) -> Option<String> {
+    let before = glyph.layers.iter().find(|l| l.id == id).map(|l| signature_of(&l.shapes));
+    let other = glyph.layers.iter().filter(|l| l.id != id && l.is_source_layer() && !with.contains(&l.id.as_str())).find(|l| {
+        let own = signature_of(&l.shapes);
+        own == was || Some(&own) == before.as_ref()
+    })?;
+    Some(format!(
+        "glyph `{}`: a stroke became its outline on layer `{id}` and not on layer `{}`, so they no longer match; decompose both in one step to keep them alike",
+        glyph.name, other.id
+    ))
+}
+
+/// Decomposes the components of `layer` at `which` (every component when `None`). Strokes keep their pens ([`outline_strokes`]).
 fn decompose_shapes(
     font: &Font,
     layer: &Layer,
@@ -358,8 +497,22 @@ fn decompose_shapes(
 
 /// `shapes` (one side of `layer`) with every component of a glyph `doomed` accepts decomposed,
 /// including those that decomposing brings in from nested glyphs; other components are kept,
-/// with the transforms combined (glyph.removeGlyph with `components: "decompose"`).
+/// with the transforms combined.
 pub(crate) fn decompose_where(
+    font: &Font,
+    layer: &Layer,
+    shapes: &[Shape],
+    doomed: impl Fn(&str) -> bool,
+) -> std::result::Result<Vec<Shape>, String> {
+    let mut shapes = decompose_with_pens(font, layer, shapes, doomed)?;
+    let done = outline_strokes(&mut [(layer.id.as_str(), &mut shapes)], &mut CallBudget::new(), &mut Vec::new());
+    done.into_iter().collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(shapes)
+}
+
+/// [`decompose_where`] for one of several layers of a glyph (glyph.removeGlyph with `components: "decompose"`): strokes keep their
+/// pens, and [`outline_strokes`] of all the layers follows.
+pub(crate) fn decompose_with_pens(
     font: &Font,
     layer: &Layer,
     shapes: &[Shape],
@@ -404,7 +557,7 @@ struct FullDecomposition {
 /// `layer` of `glyph` with the components at `free` decomposed down to paths and those at `held`
 /// left in place, plus the anchors its components passed on that it lacks. The held components'
 /// anchors are added too: what a component passes on depends on the components before it and on the
-/// layer's own anchors, so alone it may pass on others.
+/// layer's own anchors, so alone it may pass on others. Strokes keep their pens ([`outline_strokes`]).
 fn full_decomposition(
     font: &Font,
     data: &GlyphData,
@@ -508,6 +661,44 @@ fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, stri
                 continue;
             }
             let first_change = changes.len();
+            let bad = |id: &str, reason: &str| p.bad(format!("glyph `{name}` layer `{id}`: {reason}"));
+            let mut made: Vec<(&str, std::result::Result<FullDecomposition, String>)> = Vec::new();
+            for layer in sc.layers.iter().filter_map(|id| glyph.layers.iter().find(|l| l.id == *id)) {
+                let (free, held) = components_by_lock(layer);
+                if free.is_empty() {
+                    continue;
+                }
+                let done = full_decomposition(font, &data, name, layer, (free, held), &mut call);
+                match done {
+                    Err(reason) if sc.single || call.spent => return Err(bad(&layer.id, &reason)),
+                    done => made.push((&layer.id, done)),
+                }
+            }
+            // The strokes of all the layers at once, so that they stay alike.
+            let mut notes = Vec::new();
+            let outlined = {
+                let ready = made.iter_mut().filter_map(|(id, done)| Some((*id, &mut done.as_mut().ok()?.layer.shapes)));
+                outline_strokes(&mut ready.collect::<Vec<_>>(), &mut call, &mut notes)
+            };
+            let ids: Vec<&str> = made.iter().map(|(id, _)| *id).collect();
+            let mut told = BTreeSet::new();
+            for ((id, done), outlined) in made.iter_mut().filter(|(_, done)| done.is_ok()).zip(outlined) {
+                match outlined {
+                    Ok(outlined) => {
+                        if let Ok(done) = done {
+                            done.held.iter_mut().for_each(|at| *at = outlined.places.get(*at).copied().unwrap_or(*at));
+                        }
+                        if let Some(was) = &outlined.was
+                            && told.insert(outlined.group)
+                        {
+                            warnings.extend(left_behind(glyph, id, was, &ids));
+                        }
+                    }
+                    Err(reason) if sc.single || call.spent => return Err(bad(id, &reason)),
+                    Err(reason) => *done = Err(reason),
+                }
+            }
+            warnings.extend(notes.into_iter().map(|note| format!("glyph `{name}`: {note}")));
             for id in &sc.layers {
                 let Some(layer) = glyph.layers.iter().find(|l| l.id == *id) else {
                     if sc.single && strict {
@@ -518,6 +709,7 @@ fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, stri
                 };
                 let (free, held) = components_by_lock(layer);
                 any_held |= !held.is_empty();
+                let done = made.iter().position(|(own, _)| own == id).map(|i| made.remove(i).1);
                 if free.is_empty() {
                     if held.is_empty() {
                         out.skip(name, Some(id.as_str()), "the layer has no components");
@@ -525,15 +717,15 @@ fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, stri
                     out.skipped.extend(held.into_iter().map(|i| locked_component(name, id, i)));
                     continue;
                 }
-                match full_decomposition(font, &data, name, layer, (free, held), &mut call) {
-                    Ok(done) => {
+                match done {
+                    Some(Ok(done)) => {
                         out.skipped.extend(done.held.into_iter().map(|i| locked_component(name, id, i)));
                         anchors_added += done.anchors_added;
                         warnings.extend(done.warnings);
                         changes.push((name.clone(), done.layer));
                     }
-                    Err(reason) if sc.single || call.spent => return Err(p.bad(format!("glyph `{name}` layer `{id}`: {reason}"))),
-                    Err(reason) => out.skip(name, Some(id.as_str()), reason),
+                    Some(Err(reason)) => out.skip(name, Some(id.as_str()), reason),
+                    None => {}
                 }
             }
             if changes.len() > first_change {
@@ -600,7 +792,14 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
                 let held: Vec<Value> = held.into_iter().map(|i| locked_component(&t.glyph, &layer.id, i)).collect();
                 return Ok((Vec::new(), 0, Vec::new(), held));
             }
-            let d = decompose_shapes(font, layer, Some(&which), false, &mut CallBudget::new()).map_err(|m| p.bad(m))?;
+            let mut call = CallBudget::new();
+            let mut d = decompose_shapes(font, layer, Some(&which), false, &mut call).map_err(|m| p.bad(m))?;
+            let outlined = outline_strokes(&mut [(layer.id.as_str(), &mut d.shapes)], &mut call, &mut Vec::new());
+            for done in outlined {
+                let done = done.map_err(|m| p.bad(m))?;
+                d.follow(&done.places);
+                d.warnings.extend(done.was.and_then(|was| left_behind(r.glyph, &layer.id, &was, &[])));
+            }
             let at = |i: usize| d.map.get(i).copied().flatten();
             let held: Vec<Value> = held.into_iter().filter_map(at).map(|i| locked_component(&t.glyph, &layer.id, i)).collect();
             let mut new = layer.clone();

@@ -4,9 +4,10 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_model::{Font, Layer, MAX_COORDINATE, MAX_UNICODES, Master, Metrics, Shape, metric};
+use glyphcraft_model::{Font, Layer, LayerSide, MAX_COORDINATE, MAX_UNICODES, Master, Metrics, Shape, metric};
 use serde_json::{Value, json};
 
+use super::keep_widths::Level;
 use crate::EngineError;
 use crate::Result;
 use crate::params::{Params, codepoint, kind};
@@ -214,14 +215,18 @@ pub fn each_layer(
             out.skip(name, Some(id.as_str()), "the glyph has no such layer");
         }
         let mut g = font.glyph_mut(name)?;
-        let mut changed = false;
+        let level = Level::before(&g, LayerSide::Foreground, |l| scope.layers.contains(&l.id));
+        let mut changed: HashSet<String> = HashSet::new();
         for layer in g.layers.iter_mut().filter(|l| scope.layers.contains(&l.id)) {
             match f(name, layer)? {
                 Some(reason) => out.skip(name, Some(layer.id.as_str()), reason),
-                None => changed = true,
+                None => {
+                    changed.insert(layer.id.clone());
+                }
             }
         }
-        if changed {
+        if !changed.is_empty() {
+            level.after(&mut g, LayerSide::Foreground, |l| changed.contains(&l.id));
             out.glyphs.push(name.clone());
         }
     }

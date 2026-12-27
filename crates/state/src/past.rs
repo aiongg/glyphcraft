@@ -140,14 +140,14 @@ impl Past {
         }
     }
 
-    /// Whether Undo takes back something typed before it takes back the font's newest step, `font_step`.
-    pub fn can_undo(&self, font_step: u64) -> bool {
-        self.back.last().is_some_and(|step| step.font_step >= font_step)
+    /// Whether Undo takes back something typed before it takes back `font`, the step of the font it would come to here.
+    pub fn can_undo(&self, font: Option<u64>) -> bool {
+        self.back.last().is_some_and(|step| font.is_none_or(|font| step.font_step >= font))
     }
 
-    /// The same for Redo; `font_can` says whether the font has a step to bring back.
-    pub fn can_redo(&self, font_step: u64, font_can: bool) -> bool {
-        self.forth.last().is_some_and(|step| !font_can || step.font_step <= font_step)
+    /// Whether Redo brings back something typed before `font`, the step of the font it would bring back here.
+    pub fn can_redo(&self, font: Option<u64>) -> bool {
+        self.forth.last().is_some_and(|step| font.is_none_or(|font| step.font_step < font))
     }
 
     pub fn undo(&mut self, lines: &mut Vec<Line>) -> Option<Stood> {

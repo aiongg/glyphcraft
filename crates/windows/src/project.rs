@@ -12,6 +12,8 @@ use glyphcraft_widgets::side_list::{self, Did, Item};
 
 /// The width of the list of instances.
 const LIST: f32 = 280.0;
+/// The room of the sentences and the buttons at the foot.
+const FOOT: f32 = 2.0 * size::CONTROL + 2.0 * gap::M;
 
 #[derive(Default)]
 struct View {
@@ -126,10 +128,12 @@ impl Part for ExportProject {
             self.none(ui, cx);
             return;
         };
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            self.foot(ui, cx, &told);
-            ui.with_layout(Layout::top_down(Align::Min), |ui| self.body(ui, cx, &told));
+        let height = (ui.available_height() - FOOT).max(0.0);
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| {
+            ui.set_min_height(height);
+            self.body(ui, cx, &told);
         });
+        self.foot(ui, cx, &told);
     }
 }
 
@@ -292,7 +296,7 @@ impl ExportProject {
         });
     }
 
-    /// Drawn from the bottom up.
+    /// Why Export is not possible or what the last command said, over the buttons.
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, told: &Value) {
         let project = told.get("project");
         let saved = project.and_then(|project| project.get("path")).is_some_and(|path| !path.is_null());
@@ -306,6 +310,18 @@ impl ExportProject {
             .collect();
         // Export saves first, so these two do not stop it.
         let stop = blocked.iter().find(|(code, _)| !matches!(*code, "neverSaved" | "unsaved"));
+        let why = match stop {
+            Some((_, message)) => Some((*message).to_owned()),
+            None if !saved => Some("Save the project before exporting.".to_owned()),
+            None => None,
+        };
+        if let Some(why) = why {
+            let mut letters = why.chars();
+            let why: String = letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect());
+            ui.label(egui::RichText::new(why).size(size::WORDS).color(Look::of(ui).warn));
+        }
+        self.words(ui);
+        ui.add_space(gap::S);
         let mut outlines = self.outlines.unwrap_or([true, false]);
         ui.horizontal(|ui| {
             if button(ui, "Open…") {
@@ -338,18 +354,6 @@ impl ExportProject {
             });
         });
         self.outlines = Some(outlines);
-        ui.add_space(gap::S);
-        self.words(ui);
-        let why = match stop {
-            Some((_, message)) => Some((*message).to_owned()),
-            None if !saved => Some("Save the project before exporting.".to_owned()),
-            None => None,
-        };
-        if let Some(why) = why {
-            let mut letters = why.chars();
-            let why: String = letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect());
-            ui.label(egui::RichText::new(why).size(size::WORDS).color(Look::of(ui).warn));
-        }
     }
 
     fn save(&self, cx: &Cx<'_>, saved: bool) {

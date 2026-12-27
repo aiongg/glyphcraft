@@ -17,8 +17,8 @@ pub(super) enum Editor {
     Between { layer: Option<String>, at: Vec<Option<f64>> },
     /// A switch shape, within a range on each axis.
     Switch { layer: Option<String>, ranges: Vec<(Option<f64>, Option<f64>)> },
-    /// An axis of a component: its name before the change, and what it shall be.
-    Axis { axis: String, name: String, min: f64, max: f64 },
+    /// An axis of a component: its name before the change, `None` for a new one, and what it shall be.
+    Axis { axis: Option<String>, name: String, min: f64, max: f64 },
 }
 
 impl Editor {
@@ -42,7 +42,7 @@ impl Editor {
 
     /// Whether it makes a new drawing: its fields then stand under the master one works in.
     pub(super) fn is_new(&self) -> bool {
-        matches!(self, Editor::Between { layer: None, .. } | Editor::Switch { layer: None, .. })
+        matches!(self, Editor::Between { layer: None, .. } | Editor::Switch { layer: None, .. } | Editor::Axis { axis: None, .. })
     }
 
     /// Whether its fields stand under the row of the drawing `id`; a name is changed in the row itself.
@@ -135,7 +135,37 @@ impl Editor {
                     })
                 });
             }
-            Editor::Axis { axis, name, min, max } => {
+            Editor::Axis { axis: None, name, min, max } => {
+                let drawn = here.font.masters.iter().filter(|master| here.layer(&master.id).is_some());
+                let masters: Vec<String> = drawn.map(|master| master.id.clone()).collect();
+                let current = here.master.to_owned();
+                // Each master gets the drawing of the other end, which starts as a copy of its own: one step with the axis.
+                add_and_open(cx, here.master, move |session| {
+                    session.one_step("Add Axis", |session| {
+                        let name = name.trim();
+                        let mut params = json!({"glyph": glyph, "min": min, "max": max});
+                        if let Some(params) = params.as_object_mut().filter(|_| !name.is_empty()) {
+                            params.insert("name".to_owned(), json!(name));
+                        }
+                        let made = session.execute("smartGlyph.addProperty", &params)?;
+                        let axis = &made["property"]["name"];
+                        let mut open = Value::Null;
+                        for master in &masters {
+                            session.execute("smartGlyph.setLayerPole", &json!({"glyph": glyph, "layer": master, "property": axis, "pole": "min"}))?;
+                            let added = session.execute("layers.addBackupLayer", &json!({"glyphs": [&glyph], "master": master, "name": axis}))?;
+                            session.execute(
+                                "smartGlyph.setLayerPole",
+                                &json!({"glyph": glyph, "layer": added["layer"], "property": axis, "pole": "max"}),
+                            )?;
+                            if *master == current {
+                                open = added;
+                            }
+                        }
+                        Ok(open)
+                    })
+                });
+            }
+            Editor::Axis { axis: Some(axis), name, min, max } => {
                 cx.enter(field_of(here), "smartGlyph.setProperty", json!({"glyph": glyph, "property": axis, "name": name, "min": min, "max": max}));
             }
         }
