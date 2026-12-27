@@ -26,7 +26,7 @@ use std::sync::Arc;
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::{
     Features, Font, Glyph, Image, Instance, KernGroups, Layer, MAX_GLYPHS, Master, MetricDef, MetricId, NumberDef, NumberId, Param, Shape, Snippet,
-    StemDef, StemId,
+    StemDef, StemId, Target,
 };
 use serde_json::{Map, json};
 
@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Family Comparison Report",
             [],
             None,
-            "{documents?: [index|title|path|reference], attribute: componentNames|anchors|leftKerningGroup|rightKerningGroup|glyphs|drawing, master?: name (a document's master of that name, else its first; default the first of each), filter?: all|missingInOne|ignoreIfMissingInOne, offset?: number, limit?: number} one glyph attribute across open documents (default: all, in the order they were opened), read from one master of each document. A drawing cell is {paths, nodes, components, sameAs}, with sameAs the position in columns of the first font that draws the glyph the same. A cell is null when the value is empty and {missing: true} when the document has no such glyph. all: glyphs with a value in some document; missingInOne: glyphs absent from at least one document; ignoreIfMissingInOne: glyphs with a value that every document has → {columns: [{document, title, master}], total, rows: [{glyph, cells, same}]}",
+            "{documents?: [index|title|path|reference], attribute: componentNames|anchors|leftKerningGroup|rightKerningGroup|glyphs|drawing|fontValues, master?: name (a document's master of that name, else its first; default the first of each), filter?: all|missingInOne|ignoreIfMissingInOne, offset?: number, limit?: number} one glyph attribute across open documents (default: all, in the order they were opened), read from one master of each document. A cell of glyphs is {width, shapes, nodes, left, right}, with left and right the sidebearings of its outline, null without one. A drawing cell is {paths, nodes, components, sameAs}, with sameAs the position in columns of the first font that draws the glyph the same. A cell is null when the value is empty and {missing: true} when the document has no such glyph. all: glyphs with a value in some document; missingInOne: glyphs absent from at least one document; ignoreIfMissingInOne: glyphs with a value that every document has. fontValues instead compares the fonts, as an export of that master writes them, with a row for each name, vertical metric, class and for the languages of each feature; for it a filter other than all is refused → {columns: [{document, title, master}], total, rows: [{glyph, cells, same}]}, for fontValues rows: [{value: key, label, cells, same}]",
             has_doc,
             report
         ),
@@ -1069,6 +1069,7 @@ enum Attribute {
     RightKerningGroup,
     Glyphs,
     Drawing,
+    FontValues,
 }
 
 impl Attribute {
@@ -1080,6 +1081,7 @@ impl Attribute {
             "rightKerningGroup" => Attribute::RightKerningGroup,
             "glyphs" => Attribute::Glyphs,
             "drawing" => Attribute::Drawing,
+            "fontValues" => Attribute::FontValues,
             _ => return None,
         })
     }
@@ -1090,6 +1092,8 @@ impl Attribute {
         let list = |items: Vec<&str>| if items.is_empty() { Value::Null } else { json!(items) };
         let group = |name: &Option<String>| name.as_deref().filter(|n| !n.is_empty()).map_or(Value::Null, |n| json!(n));
         match self {
+            // One row per value of the fonts, not per glyph.
+            Attribute::FontValues => Value::Null,
             Attribute::ComponentNames => list(
                 layer
                     .map(|l| {
@@ -1136,11 +1140,93 @@ enum Filter {
     IgnoreIfMissingInOne,
 }
 
+/// The space left and right of the outline `layer` draws; `None` without an outline.
+fn side_bearings(font: &Font, layer: &Layer) -> Option<(f64, f64)> {
+    let outline = glyphcraft_compile::drawing::layer_outline(font, layer).ok()?;
+    let bounds = outline.iter().filter(|p| !p.elements().is_empty()).map(|p| p.bounding_box()).reduce(|a, b| a.union(b))?;
+    Some((bounds.x0, layer.width - bounds.x1))
+}
+
+/// The values of a font one after the other: key, label and value.
+type FontValues = Vec<(String, String, Value)>;
+
+/// The values an export of `master` writes for the font as a whole.
+fn font_values(font: &Font, master: &str) -> Result<FontValues> {
+    let bare = Font { glyphs: Default::default(), kerning: Default::default(), ..font.clone() };
+    let resolved = glyphcraft_compile::drawing::resolve(&bare, &Target::Master(master.to_string()))?;
+    let info = glyphcraft_compile::info::derive(&resolved, "", &mut Vec::new());
+    let m = &info.metrics;
+    let mut out: FontValues = Vec::new();
+    let mut add = |key: &str, label: &str, value: Value| out.push((key.to_string(), label.to_string(), value));
+    for (id, key, label) in [
+        (1, "familyName", "Family name in menus"),
+        (2, "styleName", "Style name in menus"),
+        (16, "typographicFamilyName", "Typographic family name"),
+        (17, "typographicStyleName", "Typographic style name"),
+        (4, "fullName", "Full name"),
+        (6, "postscriptName", "PostScript name"),
+        (5, "versionString", "Version"),
+        (0, "copyright", "Copyright"),
+    ] {
+        add(key, label, json!(info.name(id)));
+    }
+    add("vendor", "Vendor", json!(info.vendor.to_string().trim()));
+    add("unitsPerEm", "Units per em", json!(font.units_per_em));
+    for (key, label, value) in [
+        ("ascender", "Ascender", m.ascender),
+        ("capHeight", "Cap height", m.cap_height),
+        ("xHeight", "x-height", m.x_height),
+        ("descender", "Descender", m.descender),
+        ("typoAscender", "Typo ascender", m.typo_ascender),
+        ("typoDescender", "Typo descender", m.typo_descender),
+        ("typoLineGap", "Typo line gap", m.typo_line_gap),
+        ("winAscent", "Win ascent", m.win_ascent),
+        ("winDescent", "Win descent", m.win_descent),
+        ("hheaAscender", "hhea ascender", m.hhea_ascender),
+        ("hheaDescender", "hhea descender", m.hhea_descender),
+        ("hheaLineGap", "hhea line gap", m.hhea_line_gap),
+        ("underlinePosition", "Underline position", m.underline_position),
+        ("underlineThickness", "Underline thickness", m.underline_thickness),
+        ("italicAngle", "Italic angle", info.italic_angle),
+    ] {
+        add(key, label, json!(value));
+    }
+    add("weightClass", "Weight class", json!(info.weight_class));
+    add("widthClass", "Width class", json!(info.width_class));
+    add("panose", "PANOSE", json!(info.panose));
+    add("embedding", "Embedding", json!(info.fs_type));
+    for (tag, languages) in glyphcraft_features::auto::feature_languages(&font.features) {
+        add(&format!("feature:{tag}"), &format!("Feature {tag}"), json!(languages));
+    }
+    Ok(out)
+}
+
+/// One row per value that some font has, in the order of the first font, then what each later font adds.
+fn value_rows(fonts: &[FontValues]) -> Vec<Value> {
+    let by_key: Vec<HashMap<&str, &Value>> = fonts.iter().map(|f| f.iter().map(|(key, _, value)| (key.as_str(), value)).collect()).collect();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut rows = Vec::new();
+    for (key, label, _) in fonts.iter().flatten() {
+        if !seen.insert(key) {
+            continue;
+        }
+        let cells: Vec<Value> = by_key.iter().map(|f| f.get(key.as_str()).map_or(Value::Null, |v| (*v).clone())).collect();
+        if cells.iter().all(Value::is_null) {
+            continue;
+        }
+        let same = cells.windows(2).all(|w| matches!(w, [a, b] if a == b));
+        rows.push(json!({ "value": key, "label": label, "cells": cells, "same": same }));
+    }
+    rows
+}
+
 fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("compareFamily.report", p)?;
     let attribute = p.str("attribute")?;
     let attribute = Attribute::parse(attribute).ok_or_else(|| {
-        p.bad(format!("unknown attribute `{attribute}`: use componentNames, anchors, leftKerningGroup, rightKerningGroup, glyphs or drawing"))
+        p.bad(format!(
+            "unknown attribute `{attribute}`: use componentNames, anchors, leftKerningGroup, rightKerningGroup, glyphs, drawing or fontValues"
+        ))
     })?;
     let filter = match p.opt_str("filter")? {
         None | Some("all") => Filter::All,
@@ -1179,6 +1265,17 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     if columns.is_empty() {
         return Err(EngineError::NoDocument);
     }
+    if attribute == Attribute::FontValues {
+        if filter != Filter::All {
+            return Err(p.bad("fontValues has no glyphs to filter: leave `filter` out"));
+        }
+        let values = columns.iter().map(|(font, master, _)| font_values(font, master)).collect::<Result<Vec<_>>>()?;
+        let rows = value_rows(&values);
+        let total = rows.len();
+        let rows: Vec<Value> = rows.into_iter().skip(offset).take(limit).collect();
+        let columns: Vec<Value> = columns.into_iter().map(|(_, _, c)| c).collect();
+        return Ok(json!({ "columns": columns, "total": total, "rows": rows }));
+    }
     // Glyph names in the first document's order, then the names each later document adds.
     let mut names: Vec<&str> = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
@@ -1216,6 +1313,16 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
         }
         total += 1;
         if total > offset && rows.len() < limit {
+            if attribute == Attribute::Glyphs {
+                for (cell, (font, master, _)) in cells.iter_mut().zip(&columns) {
+                    let (Some(cell), Some(layer)) = (cell.as_object_mut(), font.glyph(name).and_then(|g| g.layer(master))) else { continue };
+                    let nodes: usize = layer.shapes.iter().map(|s| if let Shape::Path(path) = s { path.nodes.len() } else { 0 }).sum();
+                    let (left, right) = side_bearings(font, layer).unzip();
+                    cell.insert("nodes".into(), json!(nodes));
+                    cell.insert("left".into(), json!(left));
+                    cell.insert("right".into(), json!(right));
+                }
+            }
             if attribute == Attribute::Drawing {
                 let drawings: Vec<_> = columns.iter().map(|(font, master, _)| font.glyph(name)?.layer(master).map(|l| &l.shapes)).collect();
                 for (cell, drawing) in cells.iter_mut().zip(&drawings) {
