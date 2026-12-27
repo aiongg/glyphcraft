@@ -56,7 +56,7 @@ details = [
 [[group.f]]
 id = "4.1.4"
 name = "Reorder shapes"
-what = "Shapes, components and serifs are rows in the panel."
+what = "Shapes, components and corner components are rows in the panel."
 how = "*Layers* › drag a row"
 when = "v1"
 ref = "DesignCraft"

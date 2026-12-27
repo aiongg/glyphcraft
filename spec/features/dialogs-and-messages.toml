@@ -207,7 +207,7 @@ rows = [
 id = "23.2.8"
 name = "Component Name"
 what = "The name of the new glyph."
-how = "*Create Component from Selection…*, or *Make Serif from Selection…*"
+how = "*Create Component from Selection…*, or *Make Corner Component from Selection…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["5.2.2", "5.3.1"]
@@ -901,7 +901,7 @@ rows = [
   { label = "An accent held by its anchor", serves = ["5.1.4"], note = "*Free It*" },
   { label = "Missing anchor", serves = ["5.1.6"], note = "names the letter and the anchor" },
   { label = "Form for this place is missing", serves = ["5.5.1"], note = "the component had to shrink a lot" },
-  { label = "Serif that can’t fit", serves = ["5.3.1"] },
+  { label = "Corner component that can’t fit", serves = ["5.3.1"] },
   { label = "Master that lacks the node", serves = ["5.3.2", "1.4.2"] },
   { label = "Shape pasted far outside", serves = ["1.1.5"], note = "*Move into the Letter*" },
   { label = "No glyph `pixel` yet", serves = ["1.1.7"], when = "later" },
