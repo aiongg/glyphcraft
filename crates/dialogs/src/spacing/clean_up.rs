@@ -87,8 +87,28 @@ fn key(pair: &Value) -> Option<Key> {
     Some((word("direction")?, word("left")?, word("right")?))
 }
 
+/// The place in [`KINDS`] of the reason a pair goes for.
+fn kind_of(reason: &Value) -> usize {
+    match reason.as_str().unwrap_or_default() {
+        "covered" => COVERED,
+        "small" => SMALL,
+        _ => MISSING,
+    }
+}
+
 fn count_of(pairs: &Value) -> usize {
     pairs.as_array().into_iter().flatten().filter_map(key).collect::<BTreeSet<_>>().len()
+}
+
+/// The kind of each pair, as its row in the list says.
+fn kinds(removed: &Value) -> HashMap<Key, usize> {
+    let mut kinds = HashMap::new();
+    for pair in removed.as_array().into_iter().flatten() {
+        if let Some(key) = key(pair) {
+            kinds.entry(key).or_insert_with(|| kind_of(&pair["reason"]));
+        }
+    }
+    kinds
 }
 
 /// What the command would do with `params`.
@@ -116,11 +136,11 @@ fn found(session: &mut Session, on: [bool; 3], up_to: f64) -> Result<Found, Stri
         let direction = Direction::from_name(way).unwrap_or(Direction::Ltr);
         let name = pair["name"].as_str().unwrap_or_default();
         let by = |side: &str| pair["by"][side].as_str().unwrap_or_default();
-        let (kind, why) = match pair["reason"].as_str().unwrap_or_default() {
-            "covered" => (COVERED, format!("same as {}  {}", by("left"), by("right"))),
-            "small" => (SMALL, "very small".to_owned()),
-            "emptyGroup" => (MISSING, format!("@{name} has no letters")),
-            _ => (MISSING, format!("no glyph {name}")),
+        let why = match pair["reason"].as_str().unwrap_or_default() {
+            "covered" => format!("same as {}  {}", by("left"), by("right")),
+            "small" => "very small".to_owned(),
+            "emptyGroup" => format!("@{name} has no letters"),
+            _ => format!("no glyph {name}"),
         };
         rows.push(Row {
             letters: [letter(&index, direction, Position::First, left), letter(&index, direction, Position::Second, right)],
@@ -128,7 +148,7 @@ fn found(session: &mut Session, on: [bool; 3], up_to: f64) -> Result<Found, Stri
             right: right.clone(),
             right_to_left: direction == Direction::Rtl,
             values: vec![(master.to_owned(), value)],
-            kind,
+            kind: kind_of(&pair["reason"]),
             why,
         });
         at.insert(key, rows.len() - 1);
@@ -138,8 +158,9 @@ fn found(session: &mut Session, on: [bool; 3], up_to: f64) -> Result<Found, Stri
         *count = if on.get(kind) == Some(&true) {
             rows.iter().filter(|row| row.kind == kind).count()
         } else {
-            let alone = std::array::from_fn(|one| one == kind);
-            count_of(&asked(session, &self::params(alone, up_to))?["removed"])
+            // As many as a tick would add: a pair that goes for what is ticked isn't counted twice.
+            let with = std::array::from_fn(|one| one == kind || on.get(one) == Some(&true));
+            kinds(&asked(session, &self::params(with, up_to))?["removed"]).values().filter(|one| **one == kind).count()
         };
     }
     let size = |row: &Row| row.values.iter().map(|(_, value)| value.abs()).fold(0.0, f64::max);
