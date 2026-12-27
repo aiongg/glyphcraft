@@ -2,7 +2,8 @@
 //! open a panel, a window or a dialog.
 
 use craft::ui::runtime::windows::WindowHost;
-use glyphcraft_kit::{Desk, Front, RowState, json};
+use glyphcraft_kit::{Desk, Front, RowState, Tool, View, json};
+use glyphcraft_state::{Drawing, Tab};
 
 use crate::app::App;
 use crate::closing::Then;
@@ -62,6 +63,19 @@ fn front(app: &mut App, change: impl FnOnce(&mut Desk, Front) -> Front) {
     app.window.stand.front = change(app.desk(), now);
 }
 
+/// The tab this window shows; `None` in the Glyphs view.
+fn tab(app: &App) -> Option<&Tab> {
+    app.desk_now()?.front(app.window.stand.front)
+}
+
+fn change_tab(app: &mut App, change: impl FnOnce(&mut Tab)) {
+    if let Front::Tab(id) = app.window.stand.front
+        && let Some(tab) = app.desk().tab_mut(id)
+    {
+        change(tab);
+    }
+}
+
 fn bar(app: &mut App, below: bool) {
     if below {
         app.window.stand.on.insert(BAR_BELOW)
@@ -107,6 +121,45 @@ static ROWS: &[ShellRow] = &[
     },
     ShellRow { row: "edit.undo", state: |app| when(app.doc().is_some_and(|doc| !doc.history.undo.is_empty())), run: |app| run(app, "edit.undo") },
     ShellRow { row: "edit.redo", state: |app| when(app.doc().is_some_and(|doc| !doc.history.redo.is_empty())), run: |app| run(app, "edit.redo") },
+    ShellRow {
+        row: "edit.new-line",
+        state: |app| when(tab(app).is_some()),
+        run: |app| {
+            let writes = app.window.stand.tool == Tool::Text;
+            app.window.stand.tool = Tool::Text;
+            change_tab(app, |tab| {
+                if !writes {
+                    tab.enter_text();
+                }
+                tab.new_line();
+            });
+        },
+    },
+    ShellRow {
+        row: "edit.show-all-masters",
+        state: |app| when(tab(app).is_some_and(|tab| !tab.is_empty()) && app.doc().is_some_and(|doc| doc.font.masters.len() > 1)),
+        run: |app| {
+            let masters: Vec<String> = app.doc().into_iter().flat_map(|doc| doc.font.masters.iter()).map(|master| master.id.clone()).collect();
+            change_tab(app, |tab| {
+                tab.show_masters(masters.into_iter());
+                tab.go(View::AllLines);
+            });
+        },
+    },
+    ShellRow {
+        row: "path.edit-background",
+        state: |app| {
+            tab(app)
+                .filter(|tab| tab.open_letter().is_some())
+                .map_or(RowState::OFF, |tab| ticked(tab.drawing().is_some_and(|drawing| drawing.background)))
+        },
+        run: |app| {
+            change_tab(app, |tab| {
+                let now = tab.drawing().cloned().unwrap_or_default();
+                tab.open_drawing(Drawing { background: !now.background, ..now });
+            });
+        },
+    },
     ShellRow { row: "view.glyphs", state: |app| ticked(app.window.stand.front == Front::Glyphs), run: |app| app.window.stand.front = Front::Glyphs },
     ShellRow { row: "view.new-tab", state: on, run: new_tab },
     ShellRow { row: "view.next-tab", state: on, run: |app| front(app, |desk, now| desk.step(now, 1)) },
@@ -140,6 +193,22 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, true) },
     ShellRow { row: "window.hide-panels", state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
 ];
+
+/// Why a row of the shell is gray when it is.
+pub fn needs(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "edit.undo" => "There is nothing to undo",
+        "edit.redo" => "There is nothing to redo",
+        "file.revert" => "The font has no changes since the last save",
+        "view.reopen-closed-tab" => "No tab was closed",
+        CLEAR_RECENT => "No font was opened yet",
+        "path.edit-background" => "Open a letter first",
+        "edit.new-line" => "Open a tab first",
+        "edit.show-all-masters" => "Needs an open letter and a font with several masters",
+        DELETE_WORKSPACE => "You have no workspace of your own",
+        _ => return None,
+    })
+}
 
 pub fn find(id: &str) -> Option<&'static ShellRow> {
     ROWS.iter().find(|row| row.row == id)

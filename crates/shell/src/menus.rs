@@ -39,6 +39,7 @@ pub fn files_of(intake: &Intake) -> Vec<PathBuf> {
 
 /// Makes the menus again and keeps them when something in them changed.
 pub fn refresh(app: &mut App) {
+    app.offer();
     let bar = app.read(|cx| bar(app, cx, cfg!(target_os = "macos")));
     if *app.window.menu != bar {
         app.window.menu = Tracked::new(bar);
@@ -101,12 +102,28 @@ fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
     if let Some(first) = defs.next().map(|def| (def.state)(cx)) {
         return Some(if first.enabled { first } else { defs.map(|def| (def.state)(cx)).find(|state| state.enabled).unwrap_or(first) });
     }
+    if let Some(offer) = app.window.offers.of(row.id) {
+        return Some(RowState { enabled: offer.refused.is_none(), checked: offer.checked });
+    }
     if let Some(def) = rows::find(row.id) {
         return Some((def.state)(app));
     }
-    let surface = surfaces::opened_by(row)?;
+    let surface = surfaces::opened_by(row).filter(|surface| app.registry.has(surface.id))?;
     let checked = (surface.kind == Kind::Panel).then(|| app.window.shows(PanelId(surface.id)));
     Some(RowState { enabled: true, checked })
+}
+
+/// Why a row that is built can't be used now.
+fn reason(app: &App, row: &list::MenuRow) -> Option<String> {
+    if app.window.font.is_none() && !rows::without_font(row.id) {
+        return Some("Open a font first".to_owned());
+    }
+    let needs = || app.registry.rows.iter().find(|def| def.row == row.id && !def.needs.is_empty()).map(|def| def.needs);
+    app.window
+        .offers
+        .of(row.id)
+        .and_then(|offer| offer.refused.map(str::to_owned))
+        .or_else(|| Some(needs().or_else(|| rows::needs(row.id))?.to_owned()))
 }
 
 fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
@@ -161,8 +178,12 @@ fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {
     if let Some(checked) = state.and_then(|state| state.checked) {
         item = item.check(checked);
     }
-    if state.is_none() {
-        item = item.disabled_reason(NOT_BUILT);
+    let reason = if state.is_none() { Some(NOT_BUILT.to_owned()) } else { reason(app, row) };
+    if let Some(reason) = reason {
+        item = item.disabled_reason(reason);
+    }
+    if let Some(held) = app.window.offers.of(row.id).and_then(|offer| offer.held) {
+        item = item.alternate(held);
     }
     Node::Item(item.platforms(Platforms::ALL))
 }
@@ -191,7 +212,7 @@ fn parts(app: &App) -> Menu {
             Kind::Window => "Windows",
             Kind::Dialog => surface.entries.first().map_or("", |entry| entry.group.as_str()),
         };
-        let built = app.registry.parts.iter().any(|def| def.id == surface.id);
+        let built = app.registry.has(surface.id);
         let item = Item::new(CommandRef::new(format!("{}{}", rows::OPEN_PART, surface.id)), format!("{}  {}", surface.id, surface.name)).check(built);
         match groups.last_mut().filter(|(name, _)| *name == group) {
             Some((_, items)) => items.push(Node::Item(item)),
@@ -214,19 +235,29 @@ pub fn nodes_of(id: &str, menu: &MenuBar) -> Vec<Node> {
     menu.menus.iter().find_map(|menu| find(row.label, &menu.children)).map(<[Node]>::to_vec).unwrap_or_default()
 }
 
-/// A context menu by its name in the list. Its rows run what the row of the same name in the menu bar runs.
-pub fn context(name: &str) -> Vec<Node> {
-    let Some(entry) = list::entries().iter().find(|entry| entry.id.starts_with("21.2.") && entry.name == name) else { return Vec::new() };
-    list::context_menu(&entry.id).map_or_else(Vec::new, |menu| plain(&menu.rows))
-}
-
-fn plain(rows: &[list::Node]) -> Vec<Node> {
-    let node = |node: &list::Node| match node {
-        list::Node::Line => Node::Separator,
-        list::Node::Row(row) if row.rows.is_empty() => {
-            Node::Item(Item::new(CommandRef::new(row.id), row.label).enabled(rows::find(row.id).is_some()).disabled_reason(NOT_BUILT))
+/// Every row of the menu bar with its state, to see what is missing: `none` nobody has built, `gray` can't be used now, `on`.
+pub fn as_list(app: &App) -> String {
+    app.read(|cx| {
+        fn walk(app: &App, cx: &Cx<'_>, rows: &[list::Node], text: &mut String) {
+            for node in rows {
+                let list::Node::Row(row) = node else { continue };
+                if !row.rows.is_empty() {
+                    walk(app, cx, &row.rows, text);
+                    continue;
+                }
+                let state = match state(app, cx, row) {
+                    None if row.later => "later",
+                    None => "none",
+                    Some(state) if state.enabled => "on",
+                    Some(_) => "gray",
+                };
+                text.push_str(&format!("{state}\t{}\t{}\n", row.id, row.note.unwrap_or_default()));
+            }
         }
-        list::Node::Row(row) => Node::submenu(row.label, plain(&row.rows)).open_with_disabled_children(true),
-    };
-    tidy(rows.iter().map(node).collect())
+        let mut text = String::new();
+        for menu in list::menus() {
+            walk(app, cx, &menu.rows, &mut text);
+        }
+        text
+    })
 }

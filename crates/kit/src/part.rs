@@ -76,17 +76,24 @@ pub struct RowDef {
     pub row: &'static str,
     pub state: fn(&Cx<'_>) -> RowState,
     pub run: fn(&Cx<'_>),
+    /// What a gray row says when the pointer is over it: `Select a node first`.
+    pub needs: &'static str,
 }
 
 impl RowDef {
     /// A row that can always be used.
     pub const fn new(row: &'static str, run: fn(&Cx<'_>)) -> RowDef {
-        RowDef { row, state: |_| RowState::ON, run }
+        RowDef { row, state: |_| RowState::ON, run, needs: "" }
     }
 
     /// A row that can be used while `state` says so.
     pub const fn when(self, state: fn(&Cx<'_>) -> RowState) -> RowDef {
         RowDef { state, ..self }
+    }
+
+    /// Says why the row is gray when it is.
+    pub const fn needs(self, needs: &'static str) -> RowDef {
+        RowDef { needs, ..self }
     }
 }
 
@@ -106,6 +113,13 @@ pub struct Registry {
     pub glyphs: Option<fn() -> Box<dyn Part>>,
     /// What stands in the place of the panel Glyphs while the Glyphs view is seen.
     pub sidebar: Option<fn() -> Box<dyn Part>>,
+}
+
+impl Registry {
+    /// Whether the panel, window or dialog with this number is built.
+    pub fn has(&self, id: &str) -> bool {
+        self.parts.iter().any(|def| def.id == id)
+    }
 }
 
 /// One step of a change that is seen while the pointer is still down. It becomes one step of Undo.
