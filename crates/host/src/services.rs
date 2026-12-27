@@ -19,6 +19,7 @@
 use std::ffi::OsString;
 use std::time::Duration;
 
+use glyphcraft_engine::clock::system_clock;
 use glyphcraft_engine::cmd::external_changes::{DiskChange, changed_on_disk};
 use glyphcraft_engine::extensions::{self, FOLDER_POLL_MS};
 use glyphcraft_engine::recovery::{self, Copies};
@@ -118,6 +119,11 @@ impl Host {
             folder = folder.without_writes();
         }
         let mut notices: Vec<Notice> = folder.load(session).into_iter().map(Notice::Settings).collect();
+        // Work that is kept is a person's: changed glyphs and ignored problems get the time. A script gets none, so
+        // that it writes the same file each time.
+        if options.recovery {
+            session.set_clock(Some(system_clock()));
+        }
         let dir = folder.place().dir();
         if !options.dry_run {
             let own = recovery::settings_dir_is_own(given);

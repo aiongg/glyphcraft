@@ -160,8 +160,10 @@ details = [
   "⌘1 to ⌘9 follow the order of the masters in Font Info. From six masters on, the buttons become one menu.",
   "Letter, cursor, zoom and selection stay.",
   "The line you work in changes. Other lines keep theirs, so Regular and Bold can stand below each other.",
-  "A click on a master in *Layers* changes only the letter you are editing.",
-  "*Edit › Show All Masters* puts the letter into the line once for each master.",
+  "A click on a master in *Layers* changes only the letter you are editing. The name of its master stands small under it.",
+  "Letters selected with the Text tool change alone, whichever way the master is chosen.",
+  "*Edit › Show All Masters* puts the letter into the line once for each master, side by side. ⌘1 to ⌘9 then go from one to the other.",
+  "Our choice: two letters in different masters can't be kerned, and the field says why. A kerning value belongs to one master, so there is none that could be written.",
 ]
 open = [
   ["Does ⌘1 change the whole line or only the letter being edited?", "the whole line."],

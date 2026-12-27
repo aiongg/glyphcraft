@@ -158,8 +158,8 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     if did.is_empty() && !fresh {
         return;
     }
-    let (drawing, side) = page.drawing(row);
-    let target = EditTarget { glyph: Some(worked.glyph), layer: Some(drawing), master: Some(row.master.clone()), side, focus: None };
+    let (drawing, side) = page.drawing(letter);
+    let target = EditTarget { glyph: Some(worked.glyph), layer: Some(drawing), master: Some(letter.master.clone()), side, focus: None };
     let size = (f64::from(page.room.width()), f64::from(page.room.height()));
     let small = page.little_room(row, letter);
     let (held, ctx) = (Rc::clone(held), ui.ctx().clone());
@@ -234,9 +234,7 @@ impl Hand {
 
     /// Selects what was right-clicked. What can't be selected, as it is locked, is left out.
     pub fn take_selection(&mut self, session: &mut Session, target: EditTarget, view: View, selection: Selection) -> Selection {
-        if self.tools.edit_target() != &target {
-            self.tools.set_edit_target(target);
-        }
+        self.edit(target);
         self.tools.set_view(view, None);
         self.tools.set_selection(session, selection).selection
     }
@@ -247,6 +245,16 @@ impl Hand {
         let click = [PointerKind::Down, PointerKind::Up].map(|kind| PointerEvent { kind, pos: at, mods: Modifiers::NONE });
         let selected = self.tools.pointer(session, &click).is_ok_and(|report| report.image_selected);
         self.image = selected.then(|| glyph.to_owned());
+    }
+
+    /// Works on `target`. The paths in focus stay so in the same drawing.
+    fn edit(&mut self, mut target: EditTarget) {
+        let now = self.tools.edit_target();
+        target.focus.clone_from(&now.focus);
+        if *now != target {
+            target.focus = None;
+            self.tools.set_edit_target(target);
+        }
     }
 
     /// Carries out a row of the context menu: commands of the engine, and those about the selection and the focus.
@@ -312,9 +320,7 @@ impl Hand {
         }
         self.tools.set_view(view, Some(size));
         self.tools.set_little_room(small);
-        if self.tools.edit_target() != &target {
-            self.tools.set_edit_target(target);
-        }
+        self.edit(target);
         let (glyph, layer) = (target_glyph, target_layer);
         let letter = Letter { glyph: &glyph, master: &master, layer: &layer, side };
         self.give(session, tool, &mut said);
