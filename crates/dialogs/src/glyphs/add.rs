@@ -66,7 +66,7 @@ impl Preview {
             return Preview::default();
         }
         let worked = session.detached().and_then(|copy| {
-            let mut copy = copy.session();
+            let mut copy = Session::from(copy.session());
             let answer = copy.execute(COMMAND, &json!({ "text": text }))?;
             Ok((copy, answer))
         });
@@ -182,7 +182,7 @@ impl Part for Add {
             count.push_str(&format!(", {} in the font", preview.there.len()));
         }
         ui.label(egui::RichText::new(count).size(size::SMALL).color(look.quiet));
-        let drawn = preview.copy.as_ref().and_then(Session::active).zip(cx.master());
+        let drawn = preview.copy.as_ref().and_then(|copy| copy.active()).zip(cx.master());
         ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, preview.rows.len(), |ui, shown| {
             for row in preview.rows.get(shown).unwrap_or_default() {
                 let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
