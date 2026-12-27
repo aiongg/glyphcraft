@@ -117,8 +117,13 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         held.borrow_mut().deaf = ui.input(|input| input.pointer.any_down());
         return;
     }
-    // A row of the context menu works with the Hand and Zoom tools too.
     let wish = cx.stand.wish.filter(|wish| wish.starts_with("edit."));
+    if typing && wish.is_some() {
+        // ⌘A and the like mean the text in the field.
+        cx.desk(|_, stand| stand.wish = None);
+        return;
+    }
+    // A row of the context menu works with the Hand and Zoom tools too.
     let wished = wish.is_some() || !cx.stand.steps.is_empty();
     let wished = (wished && cx.tool() != Tool::Text).then_some("select");
     let (Some(tool), Some(tab)) = (id_of(cx.tool(), cx.stand.note).or(wished), cx.tab()) else { return };

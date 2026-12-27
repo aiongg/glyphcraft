@@ -3,8 +3,8 @@
 
 use egui::{Align2, FontId, Label, RichText, Sense, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
-use glyphcraft_widgets::files_in::{self, NO_GLYPH, bring_in};
+use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, RowDef, RowState, Ui, gap, json, size};
+use glyphcraft_widgets::files_in::{self, bring_in};
 use glyphcraft_widgets::form;
 
 pub const IMPORT: RowDef = RowDef::new("file.import.outlines", import).when(|cx| if cx.font().is_some() { RowState::ON } else { RowState::OFF });
