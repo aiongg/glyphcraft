@@ -52,17 +52,17 @@ fn appearance_follows_the_system_always_light_and_the_master_background() {
 
     let light = edit(&mut s, false);
     assert_eq!((&light["dark"], &light["canvas"]), (&json!(false), &json!("#336699")));
-    assert_eq!(light["colors"]["canvas"], "#f4f4f4");
-    assert_eq!(light["colors"]["foregroundStroke"], "#202020");
+    assert_eq!(light["colors"]["canvas"], "#ffffff");
+    assert_eq!(light["colors"]["foregroundStroke"], "#15171a");
     assert_eq!(light["handleSize"], "regular");
     assert_eq!(light["guideOpacity"]["zones"], json!(100.0));
     let dark = edit(&mut s, true);
     assert_eq!((&dark["dark"], &dark["canvas"]), (&json!(true), &json!("#0a141e")));
-    assert_eq!(dark["colors"]["foregroundStroke"], "#e6e6e6");
+    assert_eq!(dark["colors"]["foregroundStroke"], "#e4e6e9");
 
     // Font View takes no master background.
     let font_view = run(&mut s, "appearance.resolve", json!({"view": "fontView", "dark": true}));
-    assert_eq!((&font_view["dark"], &font_view["canvas"]), (&json!(true), &json!("#1e1e1e")));
+    assert_eq!((&font_view["dark"], &font_view["canvas"]), (&json!(true), &json!("#17191b")));
 
     // Always use Light Mode for Edit View gives the light set and the light background, and leaves Font View dark.
     run(&mut s, "settings.set", json!({"id": "appearance.alwaysLightModeEditView", "value": true}));
@@ -84,7 +84,7 @@ fn a_master_background_is_painted_over_the_canvas_and_an_unreadable_one_is_ignor
     let mut s = Session::new();
     s.add_document(font, None).unwrap();
     let out = run(&mut s, "appearance.resolve", json!({"view": "editView"}));
-    assert_eq!(out["canvas"], "#f4f4f4");
+    assert_eq!(out["canvas"], "#ffffff");
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn appearance_refuses_a_bad_view_master_or_flag() {
         assert!(s.execute("appearance.resolve", &p).is_err(), "{p}");
     }
     let mut empty = Session::new();
-    assert_eq!(run(&mut empty, "appearance.resolve", json!({"view": "editView"}))["canvas"], "#f4f4f4");
+    assert_eq!(run(&mut empty, "appearance.resolve", json!({"view": "editView"}))["canvas"], "#ffffff");
     assert!(empty.execute("appearance.resolve", &json!({"view": "editView", "master": "m01"})).is_err());
 }
 

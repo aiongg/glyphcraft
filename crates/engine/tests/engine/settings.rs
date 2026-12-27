@@ -201,7 +201,7 @@ fn settings_schema_describes_every_preference_and_reserved_id() {
     assert_eq!(canvas["kind"], "color");
     assert_eq!(canvas["isSet"], true);
     assert_eq!(canvas["value"], "#102030");
-    assert_eq!(canvas["default"], "#1e1e1e");
+    assert_eq!(canvas["default"], "#17191b");
 
     let reserved = schema["reserved"].as_array().unwrap();
     assert_eq!(reserved.len(), Reserved::ALL.len());
