@@ -24,6 +24,8 @@ pub struct Letter {
     pub x: f64,
     pub baseline: f64,
     pub advance: f64,
+    /// What kerning put between the letter before and this one.
+    pub kern: f64,
 }
 
 /// One row on the canvas: a line of the tab, or a piece of one that wraps.
@@ -150,6 +152,7 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, index: 
                     x: MARGIN + placed.x * scale,
                     baseline,
                     advance: placed.advance * scale,
+                    kern: placed.kern * scale,
                 })
             });
             let letters = letters.collect();
