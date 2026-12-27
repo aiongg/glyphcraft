@@ -5,7 +5,7 @@
 //! |---|---|
 //! | [`plan`] | where every letter stands |
 //! | `accents` | accents on the letters before them |
-//! | `camera` | what is seen: fitting a view, moving, zooming |
+//! | `camera` | what is seen: fitting a letter or the lines, moving, zooming |
 //! | `letters` | painting the lines |
 //! | `open` | painting the open letter |
 //! | `behind` | what lies behind it: ground, heights, zones, guides, background, other drawings |
@@ -16,6 +16,7 @@
 //! | `nodes` | its nodes and handles |
 //! | `input` | clicks and keys that move the view or open a letter |
 //! | `hand` | the drawing tools |
+//! | `editing` | the bar over the page while a component, a background or another drawing is open |
 //! | `drop` | files dragged onto the page |
 //! | [`edit`] | cut, copy, paste, delete and select all in the open letter |
 //! | `notes` | notes beside the letter, and typing one |
@@ -37,6 +38,7 @@ mod camera;
 mod cloud;
 mod drop;
 pub mod edit;
+mod editing;
 mod faults;
 mod features;
 mod foot;
@@ -66,7 +68,7 @@ mod widths;
 
 use egui::Rect;
 use glyphcraft_kit::engine::model::LayerSide;
-use glyphcraft_kit::{Cx, Look, Part, RowDef, RowState, Tool, Ui, Value, View, size};
+use glyphcraft_kit::{Cx, Fit, Look, Part, RowDef, RowState, Tool, Ui, Value, size};
 
 use plan::Plan;
 
@@ -75,16 +77,11 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 21] = [
+pub const ROWS: [RowDef; 22] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
-    RowDef::new("view.zoom-to-letter", |cx| {
-        cx.change_tab(|tab| {
-            tab.go(View::Letter);
-            tab.camera = None;
-        });
-    })
-    .when(in_tab),
+    RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.fit = Some(Fit::Letter))).when(in_tab),
+    RowDef::new("view.zoom-to-all-lines", |cx| cx.change_tab(|tab| tab.fit = Some(Fit::AllLines))).when(in_tab),
     RowDef::new(TO_SELECTION, |cx| cx.desk(|_, stand| stand.wish = Some(TO_SELECTION)))
         .when(|cx| if cx.tool() != Tool::Text && cx.tab().is_some_and(|tab| !tab.selection.is_empty()) { RowState::ON } else { RowState::OFF }),
     RowDef::new("edit.add-placeholder", |cx| {
@@ -250,6 +247,7 @@ fn see(cx: &Cx<'_>, tab: &glyphcraft_kit::state::Tab, plan: &Plan, uses: &mut Op
         right_to_left: plan.reads_left(line, at),
         behind: open.and_then(|open| Some((open, plan.behind_ligature(open)?))),
         uses: uses.clone(),
+        large: tab.shown.large,
     };
     if tab.shown != shown {
         cx.change_tab(move |tab| tab.shown = shown);
@@ -266,12 +264,17 @@ impl Part for Canvas {
         let compiled = self.features.of_tab(ui, cx);
         let plan = self.plan.of(doc, tab, f64::from(room.width()), compiled.as_ref());
         see(cx, tab, &plan, &mut self.uses);
-        let mut camera = tab.camera.map_or_else(|| camera::fitted(tab, &plan, room), |camera| camera::moved_in(camera, tab.view(), room));
+        let fit = tab.fit;
+        let mut camera = match (fit, tab.camera) {
+            (Some(fit), _) => camera::fitted(tab, &plan, cx.font(), fit, room),
+            (None, Some(before)) => camera::moved_in(before, camera::large(Some(tab), &plan, cx.font(), &before), room),
+            (None, None) => camera::beginning(&plan, room),
+        };
         if cx.tool() != Tool::Text && tab.placeholders_wait() {
             cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
         }
         let caret = (cx.tool() == Tool::Text).then(|| (tab.id, tab.caret()));
-        if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| caret.is_some() && caret != self.caret) {
+        if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| fit.is_none() && caret.is_some() && caret != self.caret) {
             camera = camera::showing(camera, (x, row.top, x, row.bottom));
             // Who types sees the start of the line again as soon as there is room for it.
             if self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan)) {
@@ -282,6 +285,7 @@ impl Part for Canvas {
         let open = tab.open_place().map(|place| (tab.id, place));
         let other_lines = self.before.upgrade().is_none_or(|before| !std::sync::Arc::ptr_eq(&before, &plan));
         if caret.is_none()
+            && fit.is_none()
             && open != self.open
             && other_lines
             && self.open.is_some_and(|(id, _)| id == tab.id)
@@ -294,6 +298,10 @@ impl Part for Canvas {
         self.caret = caret;
         let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
         inside::keep(&page);
+        let large = page.large();
+        if tab.shown.large != large {
+            cx.change_tab(move |tab| tab.shown.large = large);
+        }
         if cx.stand.wish == Some(TO_SELECTION) {
             let to = open::selected_place(&page).and_then(|frame| camera::framed(&page, frame));
             cx.desk(move |desk, stand| {
@@ -316,8 +324,8 @@ impl Part for Canvas {
         self.pans = input::pans(ui, &response, cx.tool(), self.pans);
         input::cursor(ui, &response, cx.tool(), self.pans);
         let bare = input::space(ui, cx.tool(), self.pans);
-        if cx.in_background() && tab.view() == View::Letter {
-            inner.painter().rect_filled(room, 0.0, page.look.ink.gamma_multiply(0.07));
+        if let Some(tint) = editing::ground(&page) {
+            inner.painter().rect_filled(room, 0.0, tint);
         }
         letters::paint(&inner, &page, bare);
         pairs::members(&inner, &page);
@@ -354,6 +362,7 @@ impl Part for Canvas {
         }
         drop::paint(&inner, &page);
         menu::show(ui, &response, &page, &self.hand);
+        editing::show(ui, &page);
         if strip.is_positive() {
             self.strip.show(ui, strip, &page);
         }
@@ -361,15 +370,18 @@ impl Part for Canvas {
         glyphcraft_kit::theme::as_window(ui, foot, |ui| {
             foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features, &mut self.strip.styled)
         });
-        if let Some((row, letter)) = tab.open_place().filter(|_| tab.view() == View::Letter).and_then(|place| plan.letter(place)) {
+        if let Some((row, letter)) = tab.open_place().filter(|_| large).and_then(|place| plan.letter(place)) {
             glyphcraft_kit::cx::set_letter_foot(ui, page.screen(letter.x + letter.advance / 2.0, row.bottom));
         }
         let before = tab.camera;
-        if before != Some(camera) {
+        if before != Some(camera) || fit.is_some() {
             // What a click did to the camera in this frame counts more.
             cx.change_tab(move |tab| {
                 if tab.camera == before {
                     tab.camera = Some(camera);
+                }
+                if tab.fit == fit {
+                    tab.fit = None;
                 }
             });
         }

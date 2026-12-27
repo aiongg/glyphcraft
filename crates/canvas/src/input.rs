@@ -2,10 +2,10 @@
 
 use egui::{CursorIcon, Event, Key, PointerButton, Pos2, Rect, Response, Ui};
 use glyphcraft_kit::controls::{escape, fresh};
-use glyphcraft_kit::{Caret, Front, Tool, View, json};
+use glyphcraft_kit::{Caret, Fit, Front, Place, Tool, json};
 
 use crate::hand::{self, Held};
-use crate::{Page, camera, sided, typing};
+use crate::{Page, camera, editing, sided, typing};
 
 /// How far the wheel turns, in points, until the zoom is e times as large.
 const WHEEL: f64 = 200.0;
@@ -79,15 +79,10 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, t
             }
         }
     }
-    // Two clicks with Select open the letter under them; two on the letter that stands large already belong to the tool.
-    let selects = matches!(cx.tool(), Tool::Select | Tool::Lasso);
     // The press is over when the click is counted, so the pointer's own place is asked.
     let pointed = response.interact_pointer_pos().or_else(|| response.hover_pos());
-    let under = pointed.map(|at| page.canvas(at)).and_then(|(x, y)| page.plan.letter_at(x, y));
-    let opens = under.filter(|place| {
-        selects && !pans && response.double_clicked() && cx.tab().is_some_and(|tab| tab.view() != View::Letter || tab.open_place() != Some(*place))
-    });
-    hand::take(ui, response, page, held, opens.is_none(), typing, pans);
+    let zooms = pointed.filter(|_| !pans && response.double_clicked()).and_then(|at| zooms_to(page, held, at));
+    hand::take(ui, response, page, held, zooms.is_none(), typing, pans);
     let busy = typing || held.borrow().busy;
     let Some(at) = pointed.map(|at| page.canvas(at)) else {
         keys(ui, page, busy);
@@ -108,24 +103,36 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, t
         }
         Tool::Zoom | Tool::Hand => {}
         _ => {
-            if let Some(place) = opens {
-                let lacking = cx.tab().and_then(|tab| tab.letter(place)).filter(|name| cx.font().is_some_and(|font| font.glyph(name).is_none()));
-                if let Some(name) = lacking {
+            if let Some(place) = zooms {
+                if let Some(name) = lacking(page, place) {
                     cx.run("glyph.newGlyph", json!({ "name": name }));
                 }
                 cx.change_tab(move |tab| {
-                    let other = tab.open_place() != Some(place);
-                    tab.open_at(place);
-                    if tab.view() == View::Letter && other {
-                        // The neighbour stands large in the place of the one before.
-                        tab.camera = None;
-                    }
-                    tab.go(View::Letter);
+                    // The second press may have taken something of the letter.
+                    tab.selection = glyphcraft_tools::Selection::new();
+                    tab.fit = Some(Fit::Letter);
                 });
             }
         }
     }
     keys(ui, page, busy);
+}
+
+/// The name of the letter at `place` when the font lacks it.
+fn lacking<'a>(page: &'a Page<'_>, place: Place) -> Option<&'a str> {
+    page.cx.tab().and_then(|tab| tab.letter(place)).filter(|name| page.cx.font().is_some_and(|font| font.glyph(name).is_none()))
+}
+
+/// The letter that two clicks with Select or Lasso bring large into the window: the one the first click opened, or the open one
+/// while it is small. Two clicks on a letter that is large already belong to the tool.
+fn zooms_to(page: &Page<'_>, held: &Held, at: Pos2) -> Option<Place> {
+    let open = page.cx.tab().filter(|_| matches!(page.cx.tool(), Tool::Select | Tool::Lasso))?.open_place()?;
+    if held.borrow().opened == Some(open) {
+        return Some(open);
+    }
+    let (x, y) = page.canvas(at);
+    let on = page.plan.letters_at(x, y).any(|letter| letter.at == open);
+    (on && !editing::sets_apart(page) && (!page.large() || lacking(page, open).is_some())).then_some(open)
 }
 
 /// The Text tool: a click puts the cursor there, with ⇧ it selects up to there, as a drag does; two clicks select a word,
@@ -182,7 +189,7 @@ fn moved(ui: &Ui, response: &Response, page: &Page<'_>, pans: bool) {
     }
 }
 
-/// Esc leaves the text, or goes one step back on the way. Home and End put another glyph into the place of the open one;
+/// Esc leaves the text, a component or a background, and deselects when nothing is open; what is seen of the page stays. Home and End put another glyph into the place of the open one;
 /// on a Mac ⌃⌥1 to ⌃⌥8 set the tension of the selected curves.
 fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
     let cx = page.cx;
@@ -197,8 +204,15 @@ fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
                 }
             });
         } else {
-            cx.change_tab(|tab| {
-                tab.go_back();
+            cx.desk(|desk, stand| {
+                if let Front::Tab(id) = stand.front
+                    && let Some(tab) = desk.tab_mut(id)
+                    && !tab.go_out()
+                    && tab.open_letter().is_some()
+                {
+                    // The tools let go of a picture and of a width point, too.
+                    stand.wish = Some("edit.deselect-all");
+                }
             });
         }
     }

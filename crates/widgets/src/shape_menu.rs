@@ -20,7 +20,7 @@ use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::list::{self, Node};
 use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, submenu};
-use glyphcraft_kit::{Cx, Front, Tool, Value, View, json, plain};
+use glyphcraft_kit::{Cx, Fit, Front, Tool, Value, json, plain};
 use glyphcraft_tools::Selection;
 
 use crate::acting::{masters_left_out, users};
@@ -54,6 +54,8 @@ pub struct Right {
     pub at: Option<[f64; 2]>,
     /// The component's own glyph, or the serif's.
     pub part: Option<String>,
+    /// The place of that component among the shapes.
+    pub shape: Option<usize>,
     /// The path or component that was clicked, when it is locked: it can't be selected, so the engine doesn't know of it.
     pub locked: Option<usize>,
     /// The node that makes a corner between the masters.
@@ -128,6 +130,8 @@ pub enum Act {
     Parts(&'static str, Value, &'static str, &'static str),
     /// These glyphs in a new tab.
     Open(Vec<String>),
+    /// Edits the component with this place among the shapes in its letter.
+    Inside(usize, String),
     Dialog(&'static str),
     /// The forms this letter has for languages, in Font Info.
     Languages(String),
@@ -358,6 +362,17 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let text = cx.stand.attributes.as_deref()?;
             line(row.label, Some(Act::Run("edit.pasteAttributes", right.targets(Some(text)))))
         }
+        "edit-component" => {
+            let part = right.part.as_ref()?;
+            line(
+                row.label,
+                right.shape.filter(|shape| cx.tool() != Tool::Text && can_enter(font, right, *shape)).map(|shape| Act::Inside(shape, part.clone())),
+            )
+        }
+        "open-in-new-tab" => {
+            let part = right.part.as_ref()?;
+            line(row.label, font.glyph(part).map(|_| Act::Open(vec![part.clone()])))
+        }
         "show-all-glyphs-that-use-this" => {
             let of = right.part.as_ref().unwrap_or(glyph);
             let found = all_users(font, of);
@@ -454,6 +469,16 @@ fn open_corners(font: &Font, right: &Right) -> Vec<[usize; 2]> {
         }
     }
     ends.into_iter().collect()
+}
+
+/// Whether the component `shape` can be edited in its letter: the font has its glyph, and it isn't squeezed flat there.
+fn can_enter(font: &Font, right: &Right, shape: usize) -> bool {
+    let layer = font.glyph(&right.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == right.layer));
+    let layer = layer.map(|layer| glyphcraft_tools::side_view(layer, right.side));
+    match layer.as_ref().and_then(|layer| layer.shapes.get(shape)) {
+        Some(Shape::Component(part)) => font.glyph(&part.glyph).is_some() && part.affine().determinant().abs() > 1e-6,
+        _ => false,
+    }
 }
 
 /// Every glyph that has `name` in it, also inside another component, in the order of the font.
@@ -563,6 +588,10 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
             cx.work(move |session, desk, stand| run_steps(session, desk, stand, &step));
         }
         Act::Open(names) => open(cx, names.clone(), right.master.clone()),
+        Act::Inside(shape, glyph) => {
+            let (shape, glyph) = (*shape, glyph.clone());
+            cx.change_tab(move |tab| tab.go_inside(shape, glyph));
+        }
         Act::Dialog(id) => cx.open(id),
         Act::Filter(row) => {
             let row = *row;
@@ -620,7 +649,7 @@ fn open(cx: &Cx<'_>, names: Vec<String>, master: String) {
             if let Some(line) = tab.line_mut(0) {
                 line.master = Some(master);
             }
-            tab.go(if names.len() == 1 { View::Letter } else { View::Line });
+            tab.fit = Some(if names.len() == 1 { Fit::Letter } else { Fit::Line });
         }
     });
 }
@@ -720,6 +749,7 @@ fn object(layer: &Layer, what: What, right: &mut Right, selection: &mut Selectio
                 right.number = "21.2.3";
                 right.locked = component.info.locked.then_some(shape);
                 right.part = Some(component.glyph.to_string());
+                right.shape = Some(shape);
                 if !selection.shapes.contains(&shape) {
                     alone(selection);
                     selection.shapes.insert(shape);

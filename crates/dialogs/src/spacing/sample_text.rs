@@ -10,7 +10,7 @@ use glyphcraft_engine_core::sample_strings::as_text;
 use glyphcraft_kit::controls::{button, field_escape, fresh, list_row, words};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::state::{Line, Tab};
-use glyphcraft_kit::{Caret, Cx, Desk, Front, Look, Part, Place, Room, RowDef, RowState, TabId, Tool, Ui, Value, View, gap, json, plain, size};
+use glyphcraft_kit::{Caret, Cx, Desk, Fit, Front, Look, Part, Place, Room, RowDef, RowState, TabId, Tool, Ui, Value, gap, json, plain, size};
 use glyphcraft_textlayout::{Item, MAX_ITEMS, parse};
 use glyphcraft_widgets::{Asked, form};
 
@@ -203,11 +203,8 @@ impl SampleText {
                     tab.open_at(place);
                 }
             }
-            if tab.view() == View::Letter {
-                tab.go(View::Line);
-            }
             if count > 1 {
-                tab.go(View::AllLines);
+                tab.fit = Some(Fit::AllLines);
             }
             (held.count, held.after) = (count, rows(tab));
             None

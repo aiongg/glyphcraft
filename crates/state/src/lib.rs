@@ -18,7 +18,7 @@ mod tests;
 
 pub use kept::KeptDesk;
 pub use picked::Picked;
-pub use tab::{Camera, Caret, Direction, Drawing, Features, Inside, Line, Mode, Place, Shown, Tab, View};
+pub use tab::{Camera, Caret, Direction, Drawing, Features, Fit, Inside, Line, Mode, Place, Shown, Tab};
 
 /// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
 pub const MAX_LETTERS: usize = 20_000;
@@ -381,6 +381,8 @@ pub struct Overview {
     pub changed: bool,
     /// Only the components of this kind, as `glyph.listComponents` names it, in its order.
     pub components: Option<String>,
+    /// Only the glyphs that use this one as a component.
+    pub uses: Option<String>,
     /// The order of the components: by name, not the most useful first.
     pub components_by_name: bool,
     pub search: String,
@@ -398,11 +400,12 @@ impl Overview {
     pub fn show_all(&mut self) {
         self.entries.clear();
         self.tags.clear();
-        (self.to_review, self.unspaced, self.changed, self.components) = (false, false, false, None);
+        (self.to_review, self.unspaced, self.changed, self.components, self.uses) = (false, false, false, None, None);
     }
 
     /// Whether nothing in the sidebar is selected but *All*.
     pub fn shows_all(&self) -> bool {
-        self.entries.is_empty() && self.tags.is_empty() && !(self.to_review || self.unspaced || self.changed) && self.components.is_none()
+        let own = self.to_review || self.unspaced || self.changed || self.components.is_some() || self.uses.is_some();
+        self.entries.is_empty() && self.tags.is_empty() && !own
     }
 }

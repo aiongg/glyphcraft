@@ -1,7 +1,8 @@
-//! What is seen of the canvas. The view of a tab decides what fits; after that only moving and zooming change it.
+//! What is seen of the canvas: all lines of the tab lie on it, and the camera says which part is in the window, and how large.
 
 use egui::{Pos2, Rect, pos2};
-use glyphcraft_kit::View;
+use glyphcraft_kit::Fit;
+use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::state::{Camera, Tab};
 
 use crate::Page;
@@ -13,8 +14,10 @@ const MOST: f64 = 400.0;
 /// How much of the window the open letter and a single line take.
 const LETTER: f64 = 0.62;
 const LINE: f64 = 0.7;
-/// From this height of the em on the screen on, in points, every handle of the open letter shows.
+/// From this height of the em on the screen on, in points, the open letter is large: every handle of it shows.
 const ROOM: f64 = 340.0;
+/// The least height of the em, in points, that *Zoom to All Lines* makes: smaller letters can't be read.
+const READABLE: f64 = 24.0;
 
 impl Page<'_> {
     /// A point of the canvas on the screen.
@@ -23,16 +26,19 @@ impl Page<'_> {
         pos2(self.room.left() + x as f32, self.room.top() + y as f32)
     }
 
-    /// Whether the open letter is so small that only the handles of selected nodes show. A letter that was opened large
-    /// has room for all of them, however low the window is.
+    /// Whether the open letter is so small that only the handles of selected nodes show.
     pub fn little_room(&self, row: &Row, letter: &Letter) -> bool {
-        let opened = letter_scale(row, letter, self.room);
-        self.em(row) < ROOM && (self.cx.tab().is_none_or(|tab| tab.view() != View::Letter) || self.camera.scale < opened * 0.99)
+        !is_large(self.cx.font(), (row, letter), &self.camera)
+    }
+
+    /// Whether the open letter is large. Then it has the page to itself: nothing marks its line, and guides cross the whole page.
+    pub fn large(&self) -> bool {
+        large(self.cx.tab(), self.plan, self.cx.font(), &self.camera)
     }
 
     /// How high the em of a row is on the screen, in points.
     pub fn em(&self, row: &Row) -> f64 {
-        row.scale * self.camera.scale * self.cx.font().map_or(1000.0, |font| f64::from(font.units_per_em))
+        em(self.cx.font(), row, self.camera.scale)
     }
 
     pub fn canvas(&self, at: Pos2) -> (f64, f64) {
@@ -41,35 +47,65 @@ impl Page<'_> {
     }
 }
 
-/// The camera a view starts with.
-pub fn fitted(tab: &Tab, plan: &Plan, room: Rect) -> Camera {
-    let (width, height) = (f64::from(room.width()).max(1.0), f64::from(room.height()).max(1.0));
-    let start = Camera { x: 0.0, y: 0.0, scale: 1.0, room: [width, height] };
-    let found = tab.open_place().and_then(|place| plan.letter(place));
-    let (left, right, row, scale) = match (tab.view(), found) {
-        // The first line is seen whole, never larger than its own size.
-        (View::AllLines, _) => {
-            let whole = plan.rows.first().map_or(1.0, |row| width / (row.ends().1 + MARGIN).max(1.0));
-            return Camera { scale: whole.clamp(LEAST, 1.0), ..start };
-        }
-        (View::Letter, Some((row, letter))) => (letter.x, letter.x + letter.advance, row, letter_scale(row, letter, room)),
-        _ => {
-            let Some(row) = plan.rows.first() else { return start };
-            let (left, right) = row.ends();
-            (left, right, row, filling(row, right - left, room, LINE))
-        }
-    };
-    Camera { x: (left + right) / 2.0 - width / scale / 2.0, y: (row.top + row.bottom) / 2.0 - height / scale / 2.0, scale, room: [width, height] }
+fn em(font: Option<&Font>, row: &Row, scale: f64) -> f64 {
+    row.scale * scale * font.map_or(1000.0, |font| f64::from(font.units_per_em))
 }
 
-/// The zoom of a letter that was opened large.
-fn letter_scale(row: &Row, letter: &Letter, room: Rect) -> f64 {
+/// A letter that *Zoom to Letter* shows is large, however low the window is.
+fn is_large(font: Option<&Font>, (row, letter): (&Row, &Letter), camera: &Camera) -> bool {
+    em(font, row, camera.scale) >= ROOM || camera.scale >= letter_scale(row, letter, camera.room) * 0.99
+}
+
+/// Whether the open letter is large when seen through `camera`.
+pub fn large(tab: Option<&Tab>, plan: &Plan, font: Option<&Font>, camera: &Camera) -> bool {
+    tab.and_then(Tab::open_place).and_then(|place| plan.letter(place)).is_some_and(|letter| is_large(font, letter, camera))
+}
+
+/// The camera a tab begins with: at the upper left, the first line seen whole and never larger than its own size.
+pub fn beginning(plan: &Plan, room: Rect) -> Camera {
+    let whole = plan.rows.first().map_or(1.0, |row| f64::from(room.width()) / (row.ends().1 + MARGIN).max(1.0));
+    Camera { x: 0.0, y: 0.0, scale: whole.clamp(LEAST, 1.0), room: size_of(room) }
+}
+
+/// The camera that brings `fit` into the window.
+pub fn fitted(tab: &Tab, plan: &Plan, font: Option<&Font>, fit: Fit, room: Rect) -> Camera {
+    let start = beginning(plan, room);
+    let [width, height] = start.room;
+    let open = tab.open_place().and_then(|place| plan.letter(place));
+    // From the upper left of these rows as many as go into the window.
+    let from_left = |rows: &[&Row]| {
+        let (Some(first), Some(last)) = (rows.first(), rows.last()) else { return start };
+        let right = rows.iter().map(|row| row.ends().1).fold(0.0, f64::max);
+        let top = if first.top <= MARGIN { 0.0 } else { first.top - MARGIN / 2.0 };
+        let least = READABLE / em(font, first, 1.0).max(1.0);
+        let scale = (height / (last.bottom + MARGIN / 2.0 - top).max(1.0)).max(least).min(width / (right + MARGIN).max(1.0));
+        Camera { y: top, scale: scale.clamp(LEAST, 1.0), ..start }
+    };
+    let (left, right, row, scale) = match (fit, open) {
+        (Fit::AllLines, _) => return from_left(&plan.rows.iter().collect::<Vec<_>>()),
+        (Fit::Letter, Some((row, letter))) => (letter.x, letter.x + letter.advance, row, letter_scale(row, letter, start.room)),
+        _ => {
+            let line = open.map_or(tab.line_now(), |(row, _)| row.line);
+            let rows: Vec<&Row> = plan.rows.iter().filter(|row| row.line == line).collect();
+            let [row] = rows.as_slice() else { return from_left(&rows) };
+            let (left, right) = row.ends();
+            (left, right, *row, filling(row, right - left, start.room, LINE))
+        }
+    };
+    Camera { x: (left + right) / 2.0 - width / scale / 2.0, y: (row.top + row.bottom) / 2.0 - height / scale / 2.0, scale, ..start }
+}
+
+fn size_of(room: Rect) -> [f64; 2] {
+    [f64::from(room.width()).max(1.0), f64::from(room.height()).max(1.0)]
+}
+
+/// The zoom of a letter that is brought into the window.
+fn letter_scale(row: &Row, letter: &Letter, room: [f64; 2]) -> f64 {
     filling(row, letter.advance, room, LETTER)
 }
 
 /// The zoom at which `across` of a row takes this share of the height, as far as the width allows.
-fn filling(row: &Row, across: f64, room: Rect, share: f64) -> f64 {
-    let (width, height) = (f64::from(room.width()).max(1.0), f64::from(room.height()).max(1.0));
+fn filling(row: &Row, across: f64, [width, height]: [f64; 2], share: f64) -> f64 {
     (height * share / (row.bottom - row.top).max(1.0)).min(width * 0.9 / across.max(1.0)).clamp(LEAST, MOST)
 }
 
@@ -89,12 +125,12 @@ pub fn framed(page: &Page<'_>, frame: Rect) -> Option<Camera> {
     (scale.is_finite() && scale > 0.0).then(|| Camera { x: x - width / scale / 2.0, y: y - height / scale / 2.0, scale, ..page.camera })
 }
 
-/// The camera after the room changed its size: what stood in the middle stays there; all lines keep their upper left.
-pub fn moved_in(camera: Camera, view: View, room: Rect) -> Camera {
-    let (wide, high) = (f64::from(room.width()), f64::from(room.height()));
-    let [width, height] = camera.room;
-    let share = if view == View::AllLines { 0.0 } else { 0.5 / camera.scale };
-    Camera { x: camera.x - (wide - width) * share, y: camera.y - (high - height) * share, room: [wide, high], ..camera }
+/// The camera after the room changed its size. Around a large letter what stood in the middle stays there; else, and where
+/// the page is still at its beginning, the upper left stays.
+pub fn moved_in(camera: Camera, large: bool, room: Rect) -> Camera {
+    let ([wide, high], [width, height]) = (size_of(room), camera.room);
+    let half = |at: f64, by: f64| if large && at != 0.0 { at - by / 2.0 / camera.scale } else { at };
+    Camera { x: half(camera.x, wide - width), y: half(camera.y, high - height), room: [wide, high], ..camera }
 }
 
 /// Moves just so far that the box from `(left, top)` to `(right, bottom)` is seen.
@@ -120,20 +156,20 @@ pub fn at_start(camera: Camera, x: f64) -> Camera {
     if camera.x > 0.0 && x + MARGIN / 2.0 < width / camera.scale { Camera { x: 0.0, ..camera } } else { camera }
 }
 
-/// Zooms around the middle of the window. All lines keep their upper left while it is seen, and zooming out brings no more
-/// empty canvas left of the lines or above them.
+/// Zooms around the middle of the window. A page at its beginning keeps its upper left, and zooming out brings no empty canvas
+/// left of the lines or above them where none was seen.
 pub fn zoom_middle(tab: &mut Tab, by: f64) {
     let Some(camera) = tab.camera else { return };
-    let [width, height] = camera.room;
-    let lines = tab.view() == View::AllLines;
-    if lines && camera.x <= 0.0 && camera.y <= 0.0 {
-        tab.camera = Some(zoomed(camera, by, (camera.x, camera.y)));
+    if camera.x == 0.0 && camera.y == 0.0 {
+        tab.camera = Some(zoomed(camera, by, (0.0, 0.0)));
         return;
     }
+    let [width, height] = camera.room;
     let middle = (camera.x + width / 2.0 / camera.scale, camera.y + height / 2.0 / camera.scale);
     let mut to = zoomed(camera, by, middle);
-    if lines && by < 1.0 {
-        (to.x, to.y) = (to.x.max(camera.x.min(0.0)), to.y.max(camera.y.min(0.0)));
+    if by < 1.0 {
+        let least = |at: f64, to: f64| if at >= 0.0 { to.max(0.0) } else { to };
+        (to.x, to.y) = (least(camera.x, to.x), least(camera.y, to.y));
     }
     tab.camera = Some(to);
 }

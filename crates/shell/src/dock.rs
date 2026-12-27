@@ -20,7 +20,7 @@ use crate::app::{App, Lit};
 use crate::saving::SAVING;
 use crate::tabs::Tabs;
 use crate::window::{Parts, Window};
-use crate::{bar, path, surfaces, tabs};
+use crate::{bar, surfaces, tabs};
 
 /// A panel by its number in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, PlainData)]
@@ -44,7 +44,7 @@ impl<'de> Deserialize<'de> for PanelId {
     }
 }
 
-/// The page: tabs, path, and the lines or the Glyphs view. It can't be closed or moved.
+/// The page: tabs, and the lines or the Glyphs view. It can't be closed or moved.
 pub const PAGE: PanelId = PanelId("page");
 
 const COLOR: PanelId = PanelId("20.1.1");
@@ -264,14 +264,9 @@ impl Panels<'_, '_> {
     }
 
     fn page(&mut self, ui: &mut Ui, rect: Rect) {
-        let (row, mut rest) = rect.split_top_bottom_at_y(rect.top() + size::TABS);
+        let (row, rest) = rect.split_top_bottom_at_y(rect.top() + size::TABS);
         timed("tabs", || tabs::show(ui, row, self.tabs, self.cx));
         let lines = self.cx.tab().is_some();
-        if lines {
-            let (row, below) = rest.split_top_bottom_at_y(rest.top() + size::PATH);
-            timed("path", || path::show(ui, row, self.cx));
-            rest = below;
-        }
         let part = if lines { &mut self.parts.canvas } else { &mut self.parts.glyphs };
         let light = if lines { self.lit.letter } else { self.lit.glyphs };
         theme::page(ui, rest, light, |ui| {

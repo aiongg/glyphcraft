@@ -82,24 +82,23 @@ fn closed_tabs_come_back_where_they_stood() {
     assert_eq!(order(&desk), ids);
 }
 
-/// Esc goes back the way one came, to the same place and size.
+/// One step at a time: out of a component's background, the component, and the background it was opened in.
 #[test]
-fn the_way_back_ends_at_the_same_place_and_size() {
+fn going_out_ends_at_the_front_of_the_letter() {
     let mut desk = Desk::default();
     let id = desk.add(letters("abc")).unwrap();
     let tab = desk.tab_mut(id).unwrap();
-    let (far, near) = (Camera { x: 1.0, y: 2.0, scale: 0.5, room: [900.0, 700.0] }, Camera { x: 7.0, y: 8.0, scale: 3.0, room: [900.0, 700.0] });
-    tab.camera = Some(far);
-    tab.go(View::Line);
-    tab.camera = Some(near);
-    tab.go(View::Letter);
-    assert_eq!(tab.camera, None);
-    assert!(tab.go_back());
-    assert_eq!((tab.view(), tab.camera), (View::Line, Some(near)));
-    tab.go(View::Letter);
-    tab.go(View::AllLines);
-    assert_eq!((tab.view(), tab.camera), (View::AllLines, Some(far)));
-    assert!(!tab.go_back());
+    let behind = Drawing { layer: None, background: true };
+    tab.open_drawing(behind.clone());
+    tab.go_inside(1, "dot".to_owned());
+    tab.open_drawing(behind.clone());
+    assert!(tab.go_out());
+    assert_eq!((tab.open_letter(), tab.drawing()), (Some("dot"), None));
+    assert!(tab.go_out());
+    assert_eq!((tab.open_letter(), tab.drawing()), (Some("a"), Some(&behind)));
+    assert!(tab.go_out());
+    assert_eq!((tab.open_letter(), tab.drawing()), (Some("a"), None));
+    assert!(!tab.go_out());
 }
 
 /// The tabs come back as they were left, and nothing damaged in the file gets into them.
@@ -114,7 +113,6 @@ fn a_desk_comes_back_as_it_was_left() {
     tab.insert(letters("xyz"));
     tab.line_mut(1).unwrap().master = Some("bold".to_owned());
     tab.open_at(Place { line: 1, letter: 2 });
-    tab.go(View::Letter);
     tab.camera = Some(Camera { x: 3.0, y: -4.0, scale: 0.5, room: [900.0, 600.0] });
     stand.front = Front::Tab(second);
 
@@ -124,16 +122,27 @@ fn a_desk_comes_back_as_it_was_left() {
     let again = read.again(&mut shown);
     assert_eq!(KeptDesk::of(&again, &shown), kept);
     let tab = again.front(shown.front).unwrap();
-    assert_eq!((tab.own_name(), tab.open_letter(), tab.view()), (Some("Pairs"), tab.letter(Place { line: 1, letter: 2 }), View::Letter));
+    assert_eq!((tab.own_name(), tab.open_letter()), (Some("Pairs"), tab.letter(Place { line: 1, letter: 2 })));
+    assert!(tab.camera.is_some());
 
-    let damaged = r#"{"front": 9, "tabs": [{"lines": [{"letters": ["a"], "size": -5}], "caret": [7, 7], "open": [3, 3], "view": "letter",
-        "camera": {"x": 0, "y": 0, "scale": 0, "room": [1, 1]}}, {"lines": [], "view": "letter"}]}"#;
+    // A camera from a page that showed one line alone is let go.
+    let seen = |view: &str| {
+        let kept = format!(
+            r#"{{"tabs": [{{"lines": [{{"letters": ["a"]}}], "view": "{view}", "camera": {{"x": 0, "y": 0, "scale": 2, "room": [9, 9]}}}}]}}"#
+        );
+        let desk = serde_json::from_str::<KeptDesk>(&kept).unwrap().again(&mut Stand::default());
+        desk.tabs()[0].camera.is_some()
+    };
+    assert_eq!(["allLines", "line", "letter"].map(seen), [true, false, false]);
+
+    let damaged = r#"{"front": 9, "tabs": [{"lines": [{"letters": ["a"], "size": -5}], "caret": [7, 7], "open": [3, 3],
+        "camera": {"x": 0, "y": 0, "scale": 0, "room": [1, 1]}}, {"lines": []}]}"#;
     let again = serde_json::from_str::<KeptDesk>(damaged).unwrap().again(&mut shown);
     assert_eq!(shown.front, Front::Glyphs);
     let [first, empty] = again.tabs() else { panic!("two tabs") };
     assert_eq!((first.open_letter(), first.caret(), first.camera), (Some("a"), Caret { line: 0, at: 1 }, None));
     assert!(first.lines()[0].size > 0.0);
-    assert_eq!((empty.lines().len(), empty.view(), empty.open_place()), (1, View::AllLines, None));
+    assert_eq!((empty.lines().len(), empty.open_place()), (1, None));
 }
 
 /// A letter in a master of its own keeps it while others are typed and taken back; ⌘ and a number take the whole line, or go to

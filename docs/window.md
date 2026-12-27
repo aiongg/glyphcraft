@@ -10,7 +10,7 @@ What to check and test, and when, is in `docs/development.md`.
 | `kit` | the interfaces (`part`, `cx`), the list (`list`), controls, colors and sizes (`look`), icons, drawing letters |
 | `canvas`, `glyphs`, `bars` | a tab with lines; the overview; the control bar |
 | `panels` | area 20, a file or folder for each panel |
-| `shell` | title bar, tabs, path, tools, docking, menus, windows, dialogs, files, the control channel; it knows no feature |
+| `shell` | title bar, tabs, tools, docking, menus, windows, dialogs, files, the control channel; it knows no feature |
 | `apps/glyphcraft` | `registry.rs`: what stands in the window |
 
 `spec/features/*.toml` (areas 18 to 24) is the list of everything in the window. Titles, menu rows, keys and buttons are read
