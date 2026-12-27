@@ -32,6 +32,7 @@ pub mod edit;
 mod faults;
 mod foot;
 mod hand;
+mod hints;
 mod input;
 mod letters;
 mod marks;
@@ -45,10 +46,12 @@ mod open;
 mod pairs;
 mod parts;
 pub mod plan;
+mod stems;
 mod typing;
 
 use egui::Rect;
-use glyphcraft_kit::{Cx, Look, Part, RowDef, RowState, Tool, Ui, View, size};
+use glyphcraft_kit::engine::model::LayerSide;
+use glyphcraft_kit::{Cx, Look, Part, RowDef, RowState, Tool, Ui, Value, View, size};
 
 use plan::Plan;
 
@@ -57,7 +60,7 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 15] = [
+pub const ROWS: [RowDef; 18] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.go(View::Letter))).when(in_tab),
@@ -70,6 +73,9 @@ pub const ROWS: [RowDef; 15] = [
     RowDef::new(DIRECTION, |cx| cx.switch(DIRECTION, !cx.is_on(DIRECTION))).when(|cx| ticked(cx, DIRECTION)),
     RowDef::new(COMPATIBILITY, |cx| cx.switch(COMPATIBILITY, !cx.is_on(COMPATIBILITY))).when(|cx| ticked(cx, COMPATIBILITY)),
     RowDef::new(MISTAKES, |cx| cx.switch(MISTAKES, !cx.is_on(MISTAKES))).when(|cx| ticked(cx, MISTAKES)),
+    RowDef::new(HINTS, |cx| cx.switch(HINTS, !cx.is_on(HINTS))).when(|cx| ticked(cx, HINTS)),
+    RowDef::new(STEMS, |cx| cx.switch(STEMS, !cx.is_on(STEMS))).when(|cx| ticked(cx, STEMS)),
+    RowDef::new(COUNTERS, |cx| cx.switch(COUNTERS, !cx.is_on(COUNTERS))).when(|cx| ticked(cx, COUNTERS)),
     RowDef::new(MEASUREMENT_LINE, |cx| cx.switch(MEASUREMENT_LINE, !cx.is_on(MEASUREMENT_LINE))).when(|cx| ticked(cx, MEASUREMENT_LINE)),
     RowDef::new(GROUP_MEMBERS, |cx| cx.switch(GROUP_MEMBERS, !cx.is_on(GROUP_MEMBERS))).when(|cx| ticked(cx, GROUP_MEMBERS)),
     RowDef::new(PREVIEW, |cx| cx.switch(PREVIEW, !cx.is_on(PREVIEW))).when(|cx| ticked(cx, PREVIEW)),
@@ -83,6 +89,9 @@ pub(crate) const BACKGROUND: &str = "view.show-background";
 pub(crate) const DIRECTION: &str = "view.show-path-direction";
 pub(crate) const COMPATIBILITY: &str = "view.show-master-compatibility";
 pub(crate) const MISTAKES: &str = "view.show-mistakes";
+pub(crate) const HINTS: &str = "view.show-hints";
+pub(crate) const STEMS: &str = "view.show-stems";
+pub(crate) const COUNTERS: &str = "view.show-counters";
 pub(crate) const MEASUREMENT_LINE: &str = "view.show-measurement-line";
 pub(crate) const GROUP_MEMBERS: &str = "view.show-group-members";
 pub(crate) const PREVIEW: &str = "view.show-preview";
@@ -105,6 +114,8 @@ struct Canvas {
     accents: glyphcraft_widgets::Asked,
     faults: faults::Faults,
     level: pairs::Level,
+    hints: glyphcraft_widgets::Asked,
+    stems: stems::Stems,
     /// How the masters of the open letter match.
     matching: glyphcraft_widgets::Asked,
     /// What each guide that shows distances crosses.
@@ -124,6 +135,27 @@ pub(crate) struct Page<'a> {
     pub camera: glyphcraft_kit::state::Camera,
     pub room: Rect,
     pub look: Look,
+}
+
+/// Whether the keyboard belongs to this widget. `Response::has_focus` is also false while another window is in front.
+pub(crate) fn has_keys(response: &egui::Response) -> bool {
+    response.ctx.memory(|memory| memory.has_focus(response.id))
+}
+
+impl Page<'_> {
+    /// The layer of the open letter that is worked on, `row` being its line, and its side.
+    pub fn drawing(&self, row: &plan::Row) -> (String, LayerSide) {
+        let side = if self.cx.in_background() { LayerSide::Background } else { LayerSide::Foreground };
+        (self.cx.layer().unwrap_or(&row.master).to_owned(), side)
+    }
+}
+
+/// `params` of a command or query about one side of a layer.
+pub(crate) fn sided(mut params: Value, side: LayerSide) -> Value {
+    if let Some(map) = params.as_object_mut().filter(|_| side == LayerSide::Background) {
+        map.insert("side".to_owned(), side.as_str().into());
+    }
+    params
 }
 
 /// Opens the dialog for the size of a shape after a click with Rectangle or Ellipse.
@@ -159,6 +191,10 @@ impl Part for Canvas {
         let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
         let response = ui.interact(room, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Canvas"));
+        if has_keys(&response) {
+            // A menu that closes gives the keyboard back to what it was opened on; the tools take keys only while nothing has it.
+            response.surrender_focus();
+        }
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("lines"));
         inner.set_clip_rect(room.intersect(ui.clip_rect()));
         let bare = input::space(ui, cx.tool());
@@ -169,8 +205,8 @@ impl Part for Canvas {
         if !bare {
             matching::paint(&inner, &page, &self.matching);
             cloud::paint(&inner, &page, &self.accents);
-            open::paint(&inner, &page, &self.hand.borrow());
-            typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand);
+            open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
+            typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
             self.faults.show(&mut inner, &page, &self.hand);
             measure::guides(&inner, &page, &mut self.guides);
             measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);
@@ -183,7 +219,8 @@ impl Part for Canvas {
             size_of_shape(cx, &self.hand);
         }
         menu::show(ui, &response, &page, &self.hand);
-        foot::show(ui, Rect::from_min_max(foot.min, all.max), &page);
+        let foot = Rect::from_min_max(foot.min, all.max);
+        glyphcraft_kit::theme::as_window(ui, foot, |ui| foot::show(ui, foot, &Page { look: Look::of(ui), ..page }));
         let before = tab.camera;
         if before != Some(camera) {
             // What a click did to the camera in this frame counts more.

@@ -1,7 +1,6 @@
 //! `slots` of `glyphcraft_engine_base`, with the commands installed.
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine_base::slots::*;
 
 use serde_json::json;
 

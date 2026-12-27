@@ -1,6 +1,5 @@
 //! `file_access::command` of `glyphcraft_engine_base`, with the commands installed.
 
-use glyphcraft_engine_base::Result;
 use glyphcraft_engine_base::cmd::FileAccess;
 use glyphcraft_engine_base::cmd::FileParam;
 use glyphcraft_engine_base::file_access::Access;

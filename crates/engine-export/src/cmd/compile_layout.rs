@@ -97,7 +97,7 @@ impl Layouts {
 #[cfg(test)]
 mod tests {
     use super::super::instance::layout::tests::glyphs_source_with;
-    use glyphcraft_engine::Session;
+
     use glyphcraft_tables::sfnt::Tag;
     use serde_json::json;
 

@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use crate::Session;
+use glyphcraft_engine::Session;
 
 fn scratch(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("glyphcraft-outlines-curves-{tag}-{}", std::process::id()));

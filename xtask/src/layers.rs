@@ -151,7 +151,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["craft-ext", "kit", "widgets", "glyphs"],
     &["craft-ext", "kit", "widgets", "panels"],
     &["craft-ext", "kit", "widgets", "font-info"],
-    &["kit", "canvas"],
+    &["craft-ext", "kit", "widgets", "canvas"],
     &["craft-ext", "kit", "shell"],
     &["craft-ext", "ui"],
     &["host", "ui"],

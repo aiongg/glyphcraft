@@ -4,11 +4,12 @@
 use egui::{Align2, FontId, Key, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::{field_escape, fresh};
+use glyphcraft_kit::engine::model::LayerSide;
 use glyphcraft_kit::{gap, json, size};
 
-use crate::Page;
 use crate::hand::Held;
 use crate::open::Open;
+use crate::{Page, has_keys, sided};
 
 const WIDTH: f32 = 300.0;
 const ROW: f32 = 22.0;
@@ -37,6 +38,7 @@ const NAMES: [(&str, &str); 12] = [
 pub(crate) struct Naming {
     glyph: String,
     layer: String,
+    side: LayerSide,
     at: Point,
     /// The name before; `None` for a new anchor.
     was: Option<String>,
@@ -49,11 +51,11 @@ pub(crate) struct Naming {
 }
 
 impl Naming {
-    pub fn add(glyph: &str, layer: &str, at: Point) -> Naming {
-        Naming { glyph: glyph.to_owned(), layer: layer.to_owned(), at, was: None, text: String::new(), row: None, begins: true, marked: false }
+    pub fn add(glyph: &str, (layer, side): (&str, LayerSide), at: Point) -> Naming {
+        Naming { glyph: glyph.to_owned(), layer: layer.to_owned(), side, at, was: None, text: String::new(), row: None, begins: true, marked: false }
     }
 
-    pub fn rename(glyph: &str, layer: &str, at: Point, name: String) -> Naming {
+    pub fn rename(glyph: &str, layer: (&str, LayerSide), at: Point, name: String) -> Naming {
         Naming { was: Some(name.clone()), text: name, ..Naming::add(glyph, layer, at) }
     }
 }
@@ -64,7 +66,10 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
         return held.borrow().naming.is_some();
     }
     let Some(mut naming) = held.borrow_mut().naming.take() else { return false };
-    let Some(open) = Open::of(page).filter(|open| open.glyph.name == *naming.glyph && open.layer.id == naming.layer) else { return false };
+    let Some(open) = Open::of(page).filter(|open| open.glyph.name == *naming.glyph && open.layer.id == naming.layer && open.side == naming.side)
+    else {
+        return false;
+    };
     // Asked before the field is drawn, which takes the keys out of the input.
     let escape = fresh(ui) && field_escape(ui);
     let enter = fresh(ui) && ui.input(|input| input.key_pressed(Key::Enter));
@@ -129,23 +134,32 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
         return true;
     }
     if naming.begins && !escape && !enter {
-        naming.begins = !field.has_focus();
+        naming.begins = !has_keys(&field);
         if naming.begins {
             field.request_focus();
+            // The old name is marked, so that typing replaces it.
             if !std::mem::replace(&mut naming.marked, true) {
-                select_all(ui, field.id, naming.text.chars().count());
+                mark(ui, field.id, 0, naming.text.chars().count());
             }
             ui.ctx().request_repaint();
         }
         held.borrow_mut().naming = Some(naming);
         return true;
     }
-    let (down, up, pressed, at) = ui.input(|input| {
+    let (down, up, tab, pressed, at) = ui.input(|input| {
         let key = |key| input.key_pressed(key);
-        (key(Key::ArrowDown), key(Key::ArrowUp), input.pointer.any_pressed(), input.pointer.interact_pos())
+        (key(Key::ArrowDown), key(Key::ArrowUp), key(Key::Tab), input.pointer.any_pressed(), input.pointer.interact_pos())
     });
     if field.changed() {
         naming.row = None;
+    }
+    // Tab writes the chosen suggestion, or the only one, into the field.
+    let only = rows.first().filter(|_| rows.len() == 1);
+    if tab && let Some((name, _)) = naming.row.and_then(|row| rows.get(row)).or(only) {
+        naming.text = (*name).to_owned();
+        naming.row = None;
+        let end = naming.text.chars().count();
+        mark(ui, field.id, end, end);
     }
     let last = rows.len().checked_sub(1);
     if down {
@@ -181,19 +195,19 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
     true
 }
 
-/// The old name is marked, so that typing replaces it.
-fn select_all(ui: &Ui, id: egui::Id, length: usize) {
+/// Marks a part of the text; without a length it is where the cursor stands.
+pub(crate) fn mark(ui: &Ui, id: egui::Id, from: usize, to: usize) {
     use egui::text::{CCursor, CCursorRange};
     let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
-    state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(length))));
+    state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(from), CCursor::new(to))));
     state.store(ui.ctx(), id);
 }
 
 fn take(page: &Page<'_>, naming: Naming, name: &str) {
-    let Naming { glyph, layer, at, was, .. } = naming;
+    let Naming { glyph, layer, side, at, was, .. } = naming;
     match was {
         Some(was) if was == name => {}
-        Some(was) => page.cx.run("anchor.rename", json!({ "glyph": glyph, "layer": layer, "anchor": was, "name": name })),
-        None => page.cx.run("anchor.add", json!({ "glyph": glyph, "layer": layer, "name": name, "x": at.x, "y": at.y })),
+        Some(was) => page.cx.run("anchor.rename", sided(json!({ "glyph": glyph, "layer": layer, "anchor": was, "name": name }), side)),
+        None => page.cx.run("anchor.add", sided(json!({ "glyph": glyph, "layer": layer, "name": name, "x": at.x, "y": at.y }), side)),
     }
 }

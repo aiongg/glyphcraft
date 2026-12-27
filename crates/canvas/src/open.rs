@@ -1,6 +1,7 @@
 //! The open letter: its ground, what lies behind it (`behind`), the pale fill, the outline and its parts (`parts`), nodes and
 //! handles, and the box around what is selected.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use egui::{Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2};
@@ -8,13 +9,14 @@ use glyphcraft_kit::Tool;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{self, Glyph, Layer, LayerSide, Master};
 use glyphcraft_kit::letters::{BezPath, flatten};
-use glyphcraft_tools::Scene;
 use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
+use glyphcraft_tools::{Scene, side_view};
+use glyphcraft_widgets::Asked;
 use kurbo::Affine;
 
 use crate::hand::Hand;
 use crate::plan::{Letter, Row};
-use crate::{Page, behind, marks, nodes, notes, parts};
+use crate::{Page, behind, hints, marks, nodes, notes, parts};
 
 /// The width of the outline, of a small letter and of a large one.
 const OUTLINE: (f32, f32) = (1.0, 1.3);
@@ -28,7 +30,9 @@ pub(crate) struct Open<'a> {
     pub row: &'a Row,
     pub glyph: &'a Arc<Glyph>,
     pub master: &'a Master,
-    pub layer: &'a Layer,
+    /// The layer that is worked on; for its background as `side_view` turns it.
+    pub layer: Cow<'a, Layer>,
+    pub side: LayerSide,
     /// Points for one unit of the font.
     pub scale: f64,
     pub origin: Pos2,
@@ -42,13 +46,16 @@ impl<'a> Open<'a> {
         let (doc, tab) = (page.cx.doc().filter(|_| page.cx.tool() != Tool::Text)?, page.cx.tab()?);
         let (row, letter): (&Row, &Letter) = page.plan.letter(tab.open_place()?)?;
         let glyph = doc.font.glyph(&letter.glyph)?;
+        let (id, side) = page.drawing(row);
+        let own = glyph.layers.iter().find(|layer| layer.id == id)?;
         Some(Open {
             page,
             doc,
             row,
             glyph,
             master: doc.font.master(&row.master).ok()?,
-            layer: glyph.layers.iter().find(|layer| layer.id == row.master)?,
+            layer: side_view(own, side),
+            side,
             scale: row.scale * page.camera.scale,
             origin: page.screen(letter.x, letter.baseline),
             small: page.little_room(row, letter),
@@ -57,6 +64,15 @@ impl<'a> Open<'a> {
 
     pub fn at(&self, x: f64, y: f64) -> Pos2 {
         pos2(self.origin.x + (x * self.scale) as f32, self.origin.y - (y * self.scale) as f32)
+    }
+
+    /// The outline of the side that is worked on, with its components.
+    pub fn outline(&self) -> Option<Arc<BezPath>> {
+        let letters = self.page.cx.letters;
+        match self.side {
+            LayerSide::Foreground => letters.outline(self.doc, &self.glyph.name, &self.layer.id),
+            LayerSide::Background => letters.background(self.doc, &self.glyph.name, &self.layer.id),
+        }
     }
 
     /// The contours of a path on the screen, as lines.
@@ -70,12 +86,18 @@ impl<'a> Open<'a> {
     }
 }
 
-pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand) {
+pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     let cx = page.cx;
     let (Some(open), Some(tab)) = (Open::of(page), cx.tab()) else { return };
     let (painter, look) = (ui.painter(), &page.look);
     behind::paint(painter, &open, &tab.selection);
-    cx.letters.paint(painter, open.doc, &open.glyph.name, &open.layer.id, open.origin, open.scale as f32, look.ink.gamma_multiply(0.12));
+    let hinted = hints::marks(ui, &open, asked);
+    if let Some(marks) = &hinted {
+        hints::bands(painter, &open, marks, &tab.selection.hints);
+    }
+    if open.side == LayerSide::Foreground {
+        cx.letters.paint(painter, open.doc, &open.glyph.name, &open.layer.id, open.origin, open.scale as f32, look.ink.gamma_multiply(0.12));
+    }
     parts::outlines(painter, &open, &tab.selection);
     for shape in &open.layer.shapes {
         if let model::Shape::Path(path) = shape
@@ -86,8 +108,11 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand) {
     }
     let at = |x: f64, y: f64| open.at(x, y);
     let size = (page.em(open.row), open.small);
-    painter.extend(nodes::shapes(open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect()));
+    painter.extend(nodes::shapes(&open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect()));
     parts::anchors(ui, &open, &tab.selection);
+    if let Some(marks) = &hinted {
+        hints::labels(painter, &open, marks, &tab.selection.hints);
+    }
     if cx.tool() == Tool::Select {
         painter.extend(selection_box(&open, tab));
     }
@@ -101,7 +126,7 @@ fn selection_box(open: &Open<'_>, tab: &glyphcraft_kit::state::Tab) -> Vec<Shape
         return Vec::new();
     }
     let units = 1.0 / open.scale;
-    let scene = Scene::from_font_side(&open.doc.font, None, &open.glyph.name, Some(&open.layer.id), LayerSide::Foreground);
+    let scene = Scene::from_font_side(&open.doc.font, None, &open.glyph.name, Some(&open.layer.id), open.side);
     let Some(frame) = scene.and_then(|scene| shown_box(&scene, &tab.selection)).filter(|_| units.is_finite()) else { return Vec::new() };
     let look = &open.page.look;
     let drawn = drawn_box(frame, units);

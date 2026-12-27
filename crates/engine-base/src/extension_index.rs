@@ -376,7 +376,6 @@ mod tests {
 
     use super::*;
     use serde_json::json;
-    use std::path::PathBuf;
 
     fn entry_json(id: &str, version: &str) -> Value {
         json!({

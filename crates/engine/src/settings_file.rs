@@ -464,6 +464,7 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+    use crate::Session;
 
     const ID: &str = "appearance.displayUnicodeValue";
 

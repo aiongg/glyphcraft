@@ -15,7 +15,7 @@ use super::made_up::{self, Rng};
 use super::marks::{self, BY_DRAWING};
 use super::tests::{running, undo_steps};
 use super::*;
-use glyphcraft_engine_base::Session;
+use crate::Session;
 
 /// How many fonts each command is run on.
 const CASES: u64 = 40;
