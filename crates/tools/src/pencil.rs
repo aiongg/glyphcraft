@@ -5,6 +5,10 @@
 //! ([`glyphcraft_geom::fit::fit_polyline`]), so the path follows the hand closely and has many
 //! nodes. A stroke that ends where it began, within the hit tolerance, gives a closed path. On
 //! release one `path.addPath` adds the path: one undo step.
+//!
+//! A stroke that begins on the end of an open path continues that path: the new piece is joined to it with
+//! `path.connectNodes` in the same step. Let go on the path's other end it closes the path, on an end of another path it
+//! joins the two.
 
 use glyphcraft_geom::fit::MAX_FIT_POINTS;
 use glyphcraft_geom::{BezPath, PathEl, Point};
@@ -15,8 +19,9 @@ use crate::draw::params;
 use crate::drawn::Drawn;
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
-use crate::output::{Invocation, Output, Overlay, OverlayKind};
-use crate::selection::Selection;
+use crate::hit::{Hit, HitResult, hit_test};
+use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
+use crate::selection::{Item, Selection};
 use crate::stroked::{curved, drawn};
 use crate::tool::{Context, Tool};
 
@@ -32,8 +37,28 @@ const SMOOTH_SINE: f64 = 0.017_452_4;
 #[derive(Clone, Debug, Default)]
 pub struct PencilTool {
     stroke: Option<Vec<Point>>,
+    /// The end of an open path the stroke began on.
+    from: Option<OpenEnd>,
     /// The line that was just finished, for the toolbox.
     drawn: Option<Drawn>,
+}
+
+/// An end of an open path.
+#[derive(Clone, Copy, Debug)]
+struct OpenEnd {
+    shape: usize,
+    node: usize,
+    at: Point,
+}
+
+impl OpenEnd {
+    /// The end that lies at `pos`, in a path that can be changed.
+    fn at(cx: &Context<'_>, pos: Point) -> Option<Self> {
+        let hit = hit_test(cx.scene, &cx.view, pos, cx.settings.hit_tolerance).filter(|h| !h.locked)?;
+        let HitResult { hit: Hit::Node { shape, node }, .. } = hit else { return None };
+        let at = cx.scene.path(shape)?.nodes.get(node)?.point();
+        (cx.scene.is_open_end(shape, node) && cx.scene.shape_editable(shape)).then_some(Self { shape, node, at })
+    }
 }
 
 /// The nodes of the first subpath of `path`, quadratic pieces raised to cubic ones. For a closed
@@ -136,6 +161,56 @@ pub(crate) fn ends_cleared(stroke: &[Point], near: f64) -> Vec<Point> {
 }
 
 impl PencilTool {
+    /// What joins a finished stroke to the path it began on, or `None` when it is too short.
+    fn join(cx: &Context<'_>, from: OpenEnd, mut stroke: Vec<Point>) -> Option<Output> {
+        let path = cx.scene.path(from.shape)?;
+        let count = path.nodes.len();
+        let has = |kind: NodeKind| path.nodes.iter().any(|n| n.kind == kind);
+        let quadratic = if has(NodeKind::QCurve) {
+            Some(true)
+        } else if has(NodeKind::Curve) {
+            Some(false)
+        } else {
+            cx.settings.options.quadratic
+        };
+        let released = *stroke.last()?;
+        // How many nodes a quadratic piece gets is the engine's, so its last one can't be named to join another path.
+        let to = OpenEnd::at(cx, released)
+            .filter(|to| (to.shape, to.node) != (from.shape, from.node) && (to.shape == from.shape || quadratic != Some(true)));
+        if let (Some(to), Some(last)) = (to, stroke.last_mut()) {
+            *last = to.at;
+        }
+        let nodes = Drawn::new(stroke, false, cx.view.units(1.0)).draw(cx.settings.options.smoothing)?;
+        let list: Vec<Value> = nodes.iter().map(node_json).collect();
+        let base = Selection::new().targets(cx.scene);
+        let step = |command: &str, extra: Value| json!({"command": command, "params": params(&base, extra)});
+        let new = cx.scene.layer.shapes.len();
+        let mut piece = json!({"closed": false, "nodes": list});
+        if let (Some(quadratic), Some(piece)) = (quadratic, piece.as_object_mut()) {
+            piece.insert("curve".into(), json!(if quadratic { "quadratic" } else { "cubic" }));
+        }
+        let mut steps = vec![step("path.addPath", piece), step("path.connectNodes", json!({"points": [[from.shape, from.node], [new, 0]]}))];
+        let mut shape = from.shape;
+        match to {
+            Some(to) if to.shape == from.shape => {
+                steps.push(step("path.closeOpenPaths", json!({"shapes": [shape]})));
+                steps.push(step("path.reverseContours", json!({"shapes": [shape], "holes": true})));
+            }
+            Some(to) => {
+                // The new piece ends the path now, whichever end it was drawn from.
+                let last = (count + nodes.len()).checked_sub(2)?;
+                steps.push(step("path.connectNodes", json!({"points": [[shape, last], [to.shape, to.node]]})));
+                shape = shape.min(to.shape);
+            }
+            // Joining at the first node turns the path round; this turns it back.
+            None if from.node == 0 && count > 1 => steps.push(step("path.reverseContours", json!({"shapes": [shape]}))),
+            None => {}
+        }
+        let mut out = Output::with(Action::Run { invocation: Invocation::new("command.batch", json!({"label": "Draw", "steps": steps})) });
+        out.push(Action::Select { selection: Selection::from_items([Item::Shape(shape)]) });
+        Some(out)
+    }
+
     /// What adds the path of a finished stroke, or `None` when it is too short to make a path.
     fn finish(&mut self, cx: &Context<'_>, stroke: Vec<Point>) -> Option<Output> {
         let (first, last) = (*stroke.first()?, *stroke.last()?);
@@ -164,7 +239,8 @@ impl Tool for PencilTool {
         };
         match ev.kind {
             PointerKind::Down => {
-                self.stroke = Some(vec![ev.pos]);
+                self.from = OpenEnd::at(cx, ev.pos);
+                self.stroke = Some(vec![self.from.map_or(ev.pos, |end| end.at)]);
                 Output::handled()
             }
             PointerKind::Drag => match &mut self.stroke {
@@ -181,7 +257,11 @@ impl Tool for PencilTool {
                 if stroke.len() < MAX_FIT_POINTS && stroke.last().is_none_or(|q| dist(*q, ev.pos) > 0.0) {
                     stroke.push(ev.pos);
                 }
-                self.finish(cx, stroke).unwrap_or_else(Output::handled)
+                let made = match self.from.take() {
+                    Some(from) => Self::join(cx, from, stroke),
+                    None => self.finish(cx, stroke),
+                };
+                made.unwrap_or_else(Output::handled)
             }
             PointerKind::Move | PointerKind::DoubleClick => Output::default(),
         }
