@@ -33,7 +33,7 @@ use glyphcraft_model::{Font, Glyph, Layer, MAX_OUTLINE_ELEMENTS, Metrics, ModelE
 use glyphcraft_pathops::stem_filters::{
     self as sf, AdjustStems, ChangeWeight, ChangeXHeight, CondenseExtend, CounterMode, PositionMap, StemRule, WeightMethod,
 };
-use glyphcraft_pathops::{Contour, NodeKind as PKind, contours_from_bez, round_to_grid};
+use glyphcraft_pathops::{self as po, Contour, NodeKind as PKind, contours_from_bez, round_to_grid};
 use serde_json::{Map, json};
 
 use super::common::{Outcome, Scope, each_layer, grid, in_range, master_metrics, scope};
@@ -82,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Condense / Extend…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], counters?: {scale?: percent (default 100), add?: units (default 0)}, sidebearings?: {scale?: percent, add?: units}} narrows or widens the outline while the vertical stems keep their widths: the spaces between and beside the stems scale, each counter between two stems also takes `add`, and both sidebearings scale and take their own `add`; the advance width follows. A slanted master is unslanted by its italic angle first and reslanted after. Unlocked anchors and unaligned components move across as the outline does; aligned components are left to realignment. Scales above 0% and at most 1000%. A drawing without an advance width is left as it is and listed in `skipped` → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], counters?: {scale?: percent (default 100), add?: units (default 0)}, sidebearings?: {scale?: percent, add?: units}} narrows or widens the outline while the vertical stems keep their widths: the spaces between and beside the stems scale, each counter between two stems also takes `add`, and both sidebearings scale and take their own `add`; the advance width follows. Straight diagonal strokes keep their thickness too. A slanted master is unslanted by its italic angle first and reslanted after. Unlocked anchors and unaligned components move across as the outline does; aligned components are left to realignment. Scales above 0% and at most 1000%. A drawing without an advance width is left as it is and listed in `skipped` → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             condense_extend
         )
@@ -696,6 +696,24 @@ fn keep_sidebearings(before: &[Contour], change: &mut Change, grid: f64) {
     change.width_change = round((new_right - new_left) - (right - left));
 }
 
+/// Gives the straight diagonal strokes their old thickness back. The sidebearings stay where the filter put them: the
+/// outline begins where it began, and the width grows by what the outline grows.
+fn keep_diagonal_strokes(before: &[Contour], change: &mut Change, grid: f64) {
+    let across = |contours: &[Contour]| {
+        contours.iter().filter_map(|c| c.to_bez().ok()).map(|path| path.bounding_box()).reduce(|a, b| a.union(b)).map(|b| (b.x0, b.x1))
+    };
+    let Some((left, right)) = across(&change.contours) else { return };
+    po::keep_diagonals(before, &mut change.contours, grid);
+    let Some((new_left, new_right)) = across(&change.contours) else { return };
+    let round = |v: f64| round_to_grid(Point::new(v, 0.0), grid).x;
+    let dx = round(left - new_left);
+    for node in change.contours.iter_mut().flat_map(|c| &mut c.nodes) {
+        node.point.x += dx;
+    }
+    change.map = std::mem::take(&mut change.map).shifted(dx);
+    change.width_change += round((new_right - new_left) - (right - left));
+}
+
 // ── filter.condenseExtend ───────────────────────────────────────────────────────────────────────
 
 /// `{scale?: percent, add?: units}` of the parameter `key`, as (factor, add).
@@ -729,7 +747,10 @@ fn condense_extend(s: &mut Session, v: &Value) -> Result<Value> {
     let out = run_layers(s, &p, "Condense / Extend", |cx, contours, work| {
         let out =
             sf::condense_extend_within(contours, cx.whole.as_deref(), &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
-        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map, share: out.share }))
+        let mut change =
+            Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map, share: out.share };
+        keep_diagonal_strokes(contours, &mut change, cx.grid);
+        Ok(Some(change))
     })?;
     super::filter::remember_filter(s, "filter.condenseExtend", v);
     Ok(out)
