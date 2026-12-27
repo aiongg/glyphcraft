@@ -2,15 +2,18 @@
 //! must return `Ok` or `Err` (never panic). After `Err` the session is unchanged; after `Ok` every
 //! invariant still holds, and no hint node reference dangles (M10.3). Extend
 //! `glyphcraft_testkit::junk_values` when a new kind of parameter appears; a command added to the
-//! registry is swept without further work.
+//! registry is swept without further work. With `GLYPHCRAFT_FULL_SWEEP` set, every junk value is thrown.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::sync::Arc;
+
+use glyphcraft_engine::model::Font;
 use glyphcraft_engine::{Session, command_specs};
 use glyphcraft_hinting::{
     Direction, Edge, NodeRef, PsHint, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, ps_hints, set_ps_hints, set_tt_instructions, tt_instructions,
 };
-use glyphcraft_testkit::{Fixture, catch_quiet, check_session, junk_params, snapshot, temp_dir};
+use glyphcraft_testkit::{Fixture, Value, catch_quiet, check_session, junk_params, temp_dir};
 
 type State = (&'static str, fn() -> Session);
 
@@ -104,32 +107,54 @@ fn chunk_of(id: &str) -> u64 {
     id.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)) % CHUNKS
 }
 
-/// Runs every command of one chunk, with every junk parameter set, from one starting state.
+/// A session as it was: its fonts, which no command changes in place, and the rest of its state.
+struct Was {
+    fonts: Vec<Arc<Font>>,
+    rest: (Value, usize),
+}
+
+impl Was {
+    fn of(s: &Session) -> Was {
+        Was { fonts: s.documents().iter().map(|d| Arc::clone(&d.font)).collect(), rest: (s.inspect(), s.journal().len()) }
+    }
+
+    fn is(&self, s: &Session) -> bool {
+        let docs = s.documents();
+        docs.len() == self.fonts.len()
+            && docs.iter().zip(&self.fonts).all(|(d, f)| Arc::ptr_eq(&d.font, f) || *d.font == **f)
+            && self.rest == (s.inspect(), s.journal().len())
+    }
+}
+
+/// Runs every command of one chunk, with every junk parameter set, from one starting state. A session that a call left
+/// as it was serves the next call too.
 fn sweep(state: &str, chunk: u64) {
     let (fx, make) = states().into_iter().find(|(name, _)| *name == state).unwrap();
     let scratch = temp_dir(&format!("sweep-{fx}-{chunk}"));
     let mut failures = Vec::new();
     let mut calls = 0usize;
+    let mut ready: Option<(Session, Was)> = None;
     for spec in command_specs().iter().filter(|spec| chunk_of(spec.id) == chunk) {
         let files: Vec<&str> = spec.files.iter().map(|f| f.name).collect();
         for params in junk_params(spec.params, &files, &scratch) {
-            let mut s = make();
-            let before = snapshot(&s);
+            let (mut s, before) = ready.take().unwrap_or_else(|| {
+                let s = make();
+                let was = Was::of(&s);
+                (s, was)
+            });
             calls += 1;
-            match catch_quiet(|| s.execute(spec.id, &params)) {
-                Err(panic) => failures.push(format!("PANIC {} {params} [{fx}]: {panic}", spec.id)),
-                Ok(Err(_)) => {
-                    if snapshot(&s) != before {
-                        failures.push(format!("{} {params} [{fx}]: returned an error but changed the session", spec.id));
-                    }
+            let result = catch_quiet(|| s.execute(spec.id, &params));
+            let failed = match result {
+                Err(panic) => Some(format!("PANIC {panic}")),
+                Ok(Err(_)) if before.is(&s) => {
+                    ready = Some((s, before));
+                    None
                 }
-                Ok(Ok(_)) => {
-                    if let Err(e) = check_session(&s) {
-                        failures.push(format!("{} {params} [{fx}]: {e}", spec.id));
-                    } else if let Some(e) = dangling(&s) {
-                        failures.push(format!("{} {params} [{fx}]: {e}", spec.id));
-                    }
-                }
+                Ok(Err(_)) => Some("returned an error but changed the session".into()),
+                Ok(Ok(_)) => check_session(&s).err().or_else(|| dangling(&s)),
+            };
+            if let Some(e) = failed {
+                failures.push(format!("{} {params} [{fx}]: {e}", spec.id));
             }
         }
     }

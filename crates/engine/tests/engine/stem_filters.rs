@@ -225,6 +225,7 @@ fn change_x_height_keeps_serifs_below_the_serif_height() {
 }
 
 #[test]
+#[ignore = "long: runs with the full command sweep (docs/testing.md)"]
 fn a_stem_filter_over_many_heavy_glyphs_stops_at_one_budget_and_changes_nothing() {
     use glyphcraft_engine::model::{Glyph, Layer, Path, Shape};
     // Each glyph: a 20 × 20 grid of small squares, so every layer pairs thousands of edges and

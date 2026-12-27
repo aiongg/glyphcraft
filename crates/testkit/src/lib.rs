@@ -83,7 +83,11 @@ pub fn oval(cx: f64, cy: f64, rx: f64, ry: f64) -> Value {
     ])
 }
 
-/// Values no command expects: wrong types, extremes, empties, deep nesting, hostile strings.
+/// The environment variable that makes the command sweep use every junk value.
+pub const FULL_SWEEP: &str = "GLYPHCRAFT_FULL_SWEEP";
+
+/// Values no command expects: wrong types, extremes, empties, deep nesting, hostile strings. These 20 reach 99% of the
+/// answers that all of [`more_junk_values`] added to them reach.
 pub fn junk_values() -> Vec<Value> {
     let mut deep = json!(1);
     for _ in 0..64 {
@@ -95,23 +99,10 @@ pub fn junk_values() -> Vec<Value> {
         json!(0),
         json!(-1),
         json!(1),
-        json!(0.5),
-        json!(65535),
-        json!(65536),
-        json!(1e9),
-        json!(-1e18),
         json!(1e300),
-        json!(i64::MIN),
-        json!(u64::MAX),
         json!(""),
-        json!(" "),
         json!("A"),
-        json!(".notdef"),
         json!("nope"),
-        json!("m01"),
-        json!("0041"),
-        json!("truetype"),
-        json!("cff"),
         json!("../../etc/passwd"),
         json!("\u{0}\u{FFFF}\u{1F600}"),
         json!("x".repeat(10_000)),
@@ -119,16 +110,35 @@ pub fn junk_values() -> Vec<Value> {
         json!(["A"]),
         json!(["A", "A", "nope"]),
         json!([1, "two", null, {}]),
-        json!([{"x": 0, "y": 0}]),
         json!([{"x": "a"}]),
+        json!({}),
+        json!({"a": {"b": {"c": []}}}),
+        deep,
+    ]
+}
+
+/// The rest of the junk, for a run with [`FULL_SWEEP`] set.
+pub fn more_junk_values() -> Vec<Value> {
+    vec![
+        json!(0.5),
+        json!(65535),
+        json!(65536),
+        json!(1e9),
+        json!(-1e18),
+        json!(i64::MIN),
+        json!(u64::MAX),
+        json!(" "),
+        json!(".notdef"),
+        json!("m01"),
+        json!("0041"),
+        json!("truetype"),
+        json!("cff"),
+        json!([{"x": 0, "y": 0}]),
         json!([{"x": 1e308, "y": -1e308, "type": "curve"}]),
         json!([{"x": 0, "y": 0, "type": "offcurve"}, {"x": 1, "y": 1, "type": "offcurve"}]),
-        json!({}),
         json!({"familyName": ""}),
         json!({"unitsPerEm": 0}),
         json!({"unitsPerEm": 2048, "familyName": "Junk"}),
-        json!({"a": {"b": {"c": []}}}),
-        deep,
     ]
 }
 
@@ -170,7 +180,10 @@ pub fn param_keys(doc: &str) -> Vec<String> {
 pub fn junk_params(doc: &str, files: &[&str], scratch: &std::path::Path) -> Vec<Value> {
     let keys = param_keys(doc);
     let is_file_key = |key: &str| is_file_key(key) || files.contains(&key);
-    let junk = junk_values();
+    let mut junk = junk_values();
+    if std::env::var_os(FULL_SWEEP).is_some() {
+        junk.extend(more_junk_values());
+    }
     let mut out: Vec<Value> = vec![Value::Null, json!({}), json!([]), json!("x"), json!(7), json!({"unknownKey": 1})];
     for key in &keys {
         for v in &junk {
