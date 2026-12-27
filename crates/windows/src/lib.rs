@@ -7,6 +7,7 @@ mod export;
 mod opened;
 mod proof;
 mod rows;
+mod sample_texts;
 mod settings;
 mod tables;
 
