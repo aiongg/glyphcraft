@@ -157,6 +157,8 @@ pub struct Placed {
     /// The glyph is attached to the one before it by cursive attachment, which replaces the
     /// kerning between them.
     pub cursive: bool,
+    /// The part of [`Placed::advance`] that the active features added to the width; zero in a line shaped whole ([`crate::shape_line`]).
+    pub spacing: f64,
 }
 
 /// One line (column) of a layout.
@@ -356,6 +358,7 @@ struct ExtraGlyph {
     advance: f64,
     width: f64,
     top: f64,
+    moved: (f64, f64),
 }
 
 /// What one item contributes before line breaking.
@@ -370,6 +373,9 @@ struct Metrics {
     master_last: usize,
     /// The glyphs after the first, when shaping made the item several glyphs.
     extra: Vec<ExtraGlyph>,
+    /// What features added to the advances, and moved the first glyph by.
+    spacing: f64,
+    moved: (f64, f64),
     /// Shaping merged the item's glyph into an earlier item's.
     merged: bool,
     /// The first glyph's `entry` anchor and the last glyph's `exit` anchor, for cursive
@@ -502,6 +508,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             master: home,
             master_last: home,
             extra: Vec::new(),
+            spacing: 0.0,
+            moved: (0.0, 0.0),
             merged: false,
             entry,
             exit,
@@ -519,6 +527,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         master: home,
         master_last: home,
         extra: Vec::new(),
+        spacing: 0.0,
+        moved: (0.0, 0.0),
         merged: false,
         entry: None,
         exit: None,
@@ -559,7 +569,10 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         shaping_error.clone_from(&shaped.1);
         for (at, (m, glyphs)) in items.iter_mut().zip(&shaped.0).enumerate() {
             let Some(glyphs) = glyphs else { continue };
-            let mut found = glyphs.iter().filter_map(|name| font.glyph(name).map(|g| metrics_of(name.clone(), g, at)));
+            let mut found = glyphs.iter().filter_map(|shaped| {
+                let m = metrics_of(shaped.name.clone(), font.glyph(&shaped.name)?, at);
+                Some(Metrics { advance: m.advance + shaped.spacing, spacing: shaped.spacing, moved: shaped.moved, ..m })
+            });
             let Some(mut first) = found.next() else {
                 *m = Metrics { merged: true, ..blank(false, 0.0, false) };
                 continue;
@@ -567,11 +580,12 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             first.is_space = m.is_space;
             for more in found {
                 first.advance += more.advance;
+                first.spacing += more.spacing;
                 first.kern_last = more.kern_id;
                 first.master_last = more.master_last;
                 first.exit = more.exit;
                 if let Some(name) = more.glyph {
-                    first.extra.push(ExtraGlyph { name, advance: more.advance, width: more.width, top: more.top });
+                    first.extra.push(ExtraGlyph { name, advance: more.advance, width: more.width, top: more.top, moved: more.moved });
                 }
             }
             *m = first;
@@ -859,9 +873,10 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                         Direction::Vertical => (base(*line) - e.width / 2.0, -offset - along - e.top),
                     };
                     along += e.advance;
-                    (e.name.clone(), at.0, at.1)
+                    (e.name.clone(), at.0 + e.moved.0, at.1 + e.moved.1)
                 })
                 .collect();
+            let (x, y) = (x + m.moved.0, y + m.moved.1);
             Placed {
                 glyph: m.glyph.clone(),
                 x,
@@ -873,6 +888,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 line: *line,
                 extra,
                 cursive: *cursive,
+                spacing: m.spacing,
             }
         })
         .collect();

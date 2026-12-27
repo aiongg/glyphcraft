@@ -258,7 +258,7 @@ GlyphCraft's choices where the handbook is silent:
     each other), the drawing to the cap height or the x-height, or a unit of the file for a unit of
     the font. A drawing without an artboard is as high as a capital.
   - Width: the artboard's, or the drawing's with a sidebearing on both sides.
-  - Icons are symbols with codes from E001 on, past those the font has. Glyphs take code and
+  - Icons are symbols with codes from E000 on, past those the font has. Glyphs take code and
     category from their names, which are the files'.
   - An SVG is read as it looks in the one colour of a font (`read_svg_painted`): a line has its thickness,
     caps and joins, as a stroke of the path; what is painted white (each part of the colour 245 or more) is cut out of

@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_components::describe::{self, SmartModel};
-use glyphcraft_model::{LayerSide, MAX_LAYER_HINTS};
+use glyphcraft_model::{LayerSide, MAX_LAYER_HINTS, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -19,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Components",
             [],
             None,
-            "{glyph: name, layer?: id, shapes?: [indices] (default: every shape of the layer; shapes that are not components are skipped)} the component part of the Info box for the listed components of the foreground: a field holds the value they all share and is null where they differ → {glyph, layer, component: null (no component listed) | {glyph, layer, components: [indices], base, x, y, scaleX, scaleY (percent), slant, rotation (degrees; null also for a matrix with slant), xFree, yFree (X, Y can be edited on at least one: not when aligned automatically, only Y when aligned horizontally, neither when locked), editable (scale, slant and rotation on at least one), smart: [indices of components of smart glyphs], anchors: [names all of them can attach to], anchor}}",
+            "{glyph: name, layer?: id, shapes?: [indices] (default: every shape of the layer; shapes that are not components are skipped)} the component part of the Info box for the listed components of the foreground: a field holds the value they all share and is null where they differ → {glyph, layer, component: null (no component listed) | {glyph, layer, components: [indices], base, x, y, scaleX, scaleY (percent), slant, rotation (degrees; null also for a matrix with slant), xFree, yFree (X, Y can be edited on at least one: not when aligned automatically, only Y when aligned horizontally, neither when locked), editable (scale, slant and rotation on at least one), smart: [indices of components of smart glyphs], anchors: [names all of them can attach to], anchor, scaleStrokes (percent; how much of the scale strokes take)}}",
             has_doc,
             describe_components
         )
@@ -102,8 +102,14 @@ fn describe_components(s: &mut Session, v: &Value) -> Result<Value> {
     let mut shapes: Vec<usize> = if t.shapes.is_empty() { (0..r.layer.shapes.len()).collect() } else { t.shapes.clone() };
     shapes.sort_unstable();
     shapes.dedup();
-    let b = describe::component_box(font, data.as_deref(), &r.glyph.name, r.layer, &shapes);
-    Ok(json!({"glyph": r.glyph.name, "layer": r.layer.id, "component": to_json(&p, b)?}))
+    let mut b = to_json(&p, describe::component_box(font, data.as_deref(), &r.glyph.name, r.layer, &shapes))?;
+    if let Some(fields) = b.as_object_mut() {
+        let mut shares =
+            shapes.iter().filter_map(|i| if let Some(Shape::Component(c)) = r.layer.shapes.get(*i) { Some(c.scale_strokes()) } else { None });
+        let first = shares.next();
+        fields.insert("scaleStrokes".into(), json!(first.filter(|first| shares.all(|share| share == *first))));
+    }
+    Ok(json!({"glyph": r.glyph.name, "layer": r.layer.id, "component": b}))
 }
 
 fn describe_attachments(s: &mut Session, v: &Value) -> Result<Value> {

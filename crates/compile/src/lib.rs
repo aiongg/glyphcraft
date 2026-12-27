@@ -514,7 +514,7 @@ fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Opti
 }
 
 /// `font` as the compile stages read it: corners, caps, segments, brushes, smart and pinned
-/// components drawn into the paths ([`glyphcraft_model::smart_stuff::draw_smart_stuff`]). A corner,
+/// components, and those whose strokes are not scaled with them, drawn into the paths ([`glyphcraft_model::smart_stuff::draw_smart_stuff`]). A corner,
 /// cap, segment or brush that cannot be fitted is left out on every master, and a
 /// smart component that cannot be drawn stays as it is, with a warning. A corner, cap, segment or
 /// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
@@ -532,6 +532,7 @@ pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a,
     }
     warnings.extend(done.smart.kept.into_iter().map(|e| format!("a smart component was written as a plain component: {e}")));
     warnings.extend(done.pinned.kept.into_iter().map(|e| format!("a pinned component was written from its glyph's own layer: {e}")));
+    warnings.extend(done.restroked.kept.into_iter().map(|e| format!("a component with strokes was not drawn into its glyph: {e}")));
     out
 }
 

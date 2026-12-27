@@ -5,10 +5,15 @@
 //! where some node has is stroked by the variable one, with the nodes' widths in the order of
 //! the path's on-curve points ([`glyphcraft_model::node_width`]).
 
-use glyphcraft_geom::BezPath;
+use std::borrow::Cow;
+
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_model::stroke_scale::{path_pen, set_path_pen};
 use glyphcraft_model::{Node, NodeKind, Path, node_width};
 use glyphcraft_pathops::thickness::{Widths, stroke_outline_widths};
 use glyphcraft_pathops::{StrokeStyle, redraw_stroke, stroke_outline};
+
+use crate::drawing::stroke_style;
 
 /// The outline and stroke a path adds to a layer's composite: a path with per-node widths comes
 /// back already stroked, with no stroke left to apply; any other path as it is, with `stroke`.
@@ -31,6 +36,68 @@ pub fn stroke_path(path: &Path, style: &StrokeStyle) -> Result<Vec<BezPath>, Str
 pub fn redraw_path(outline: &[BezPath], path: &Path, style: &StrokeStyle) -> Result<Vec<BezPath>, String> {
     let widths = if node_width::has_any(path) { knot_widths(path) } else { Vec::new() };
     redraw_stroke(outline, &path.to_bez()?, style, &widths).map_err(|e| e.to_string())
+}
+
+/// The outline of the stroke of `path` as paths, when a component gave it a pen that a stroke's width and height cannot say
+/// ([`path_pen`]): what a document gets in its place. `None` for every other path.
+pub fn outline_of_pen(path: &Path) -> Result<Option<Vec<Path>>, String> {
+    if path_pen(&path.info.attrs).is_none() {
+        return Ok(None);
+    }
+    let Some(style) = stroke_style(&path.info.attrs)? else { return Ok(None) };
+    let mut template = path.clone();
+    let attrs = &mut template.info.attrs;
+    attrs.fill = false;
+    (attrs.line_join, attrs.line_cap_start, attrs.line_cap_end, attrs.stroke_pos) = (None, None, None, None);
+    if let Some(color) = attrs.stroke_color.take() {
+        attrs.fill_color = Some(color);
+    }
+    // As in a build: a path is reversed before it is stroked, one with node widths after it.
+    let (mut path, after) = (Cow::Borrowed(path), path.info.attrs.reverse_paths && node_width::has_any(path));
+    if path.info.attrs.reverse_paths && !after {
+        path.to_mut().reverse();
+    }
+    let outline = redraw_path(&stroke_path(&path, &style)?, &path, &style)?;
+    let mut paths = Vec::with_capacity(outline.len());
+    for contour in &outline {
+        // [`path_of`] reads the last segment as the one that returns to the start.
+        let mut contour: Vec<PathEl> = contour.elements().iter().copied().filter(|el| *el != PathEl::ClosePath).collect();
+        let (start, end) = (contour.first().and_then(PathEl::end_point), contour.last().and_then(PathEl::end_point));
+        if let Some(start) = start.filter(|_| start != end) {
+            contour.push(PathEl::LineTo(start));
+        }
+        contour.push(PathEl::ClosePath);
+        let contour = BezPath::from_vec(contour);
+        paths.extend(path_of(&if after { contour.reverse_subpaths() } else { contour }, &template));
+    }
+    Ok(Some(paths))
+}
+
+/// The closed contour `contour`, whose last segment returns to its start, as a path with
+/// `template`'s attributes and no stroke. Every point is kept, however close to its neighbours,
+/// so sources with the same segments get the same nodes. `None` for a contour without segments.
+pub(crate) fn path_of(contour: &BezPath, template: &Path) -> Option<Path> {
+    let node = |p: Point, kind| Node::new(p.x, p.y, kind);
+    let mut nodes = Vec::new();
+    for el in contour.elements() {
+        match *el {
+            PathEl::MoveTo(_) | PathEl::ClosePath => {}
+            PathEl::LineTo(p) => nodes.push(node(p, NodeKind::Line)),
+            PathEl::QuadTo(a, p) => nodes.extend([node(a, NodeKind::OffCurve), node(p, NodeKind::QCurve)]),
+            PathEl::CurveTo(a, b, p) => nodes.extend([node(a, NodeKind::OffCurve), node(b, NodeKind::OffCurve), node(p, NodeKind::Curve)]),
+        }
+    }
+    // A closed path's first node ends the segment that wraps round from its last nodes.
+    let end = nodes.pop()?;
+    nodes.insert(0, end);
+    let mut path = Path::new(true, nodes);
+    path.info = template.info.clone();
+    path.info.attrs.stroke_width = None;
+    path.info.attrs.stroke_height = None;
+    path.info.attrs.reverse_paths = false;
+    set_path_pen(&mut path.info.attrs, None);
+    path.info.tidy();
+    Some(path)
 }
 
 /// The nodes' own widths in the order `Path::to_bez` emits on-curve points: the first on-curve

@@ -1,6 +1,7 @@
 //! 22.2 The separate windows. A file for each.
 #![forbid(unsafe_code)]
 
+mod all_glyphs;
 mod checks;
 mod compare;
 mod export;

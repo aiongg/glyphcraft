@@ -1,6 +1,6 @@
 //! The steps of the filter window (2.5.1): how they are written down, those kept under a name, and the last filter again (2.5.2).
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::settings::Reserved;
@@ -29,8 +29,6 @@ pub struct Named {
 thread_local! {
     static LAST: RefCell<Vec<Step>> = const { RefCell::new(Vec::new()) };
     static KEPT: RefCell<Vec<Named>> = const { RefCell::new(Vec::new()) };
-    /// The settings were asked for both.
-    static READ: Cell<bool> = const { Cell::new(false) };
 }
 
 fn write(steps: &[Step]) -> Value {
@@ -57,23 +55,10 @@ fn read(steps: &Value) -> Vec<Step> {
     steps.as_array().into_iter().flatten().filter_map(one).take(MOST).collect()
 }
 
-/// Reads both from the settings, once.
-pub fn load(cx: &Cx<'_>) {
-    if !READ.replace(true) {
-        cx.work(|session, _, _| {
-            from_settings(session);
-            None
-        });
-    }
-}
-
-fn from_settings(session: &Session) {
+/// Reads both from the settings, when the app starts.
+pub fn from_settings(session: &Session) {
     let stored = |which| session.settings().reserved::<Value>(which).ok().flatten().unwrap_or_default();
-    LAST.with_borrow_mut(|last| {
-        if last.is_empty() {
-            *last = read(&stored(Reserved::LastFilter));
-        }
-    });
+    LAST.set(read(&stored(Reserved::LastFilter)));
     let all = stored(Reserved::FilterSteps);
     let named = |one: &Value| Some(Named { name: one.get("name")?.as_str()?.to_owned(), steps: read(one.get("steps")?) });
     KEPT.set(all.as_array().into_iter().flatten().filter_map(named).filter(|one| !one.steps.is_empty()).take(MOST_KEPT).collect());
@@ -130,7 +115,6 @@ pub fn last() -> Option<&'static str> {
 
 /// Rerun can be used when there is a last filter and a letter for it.
 pub fn can_rerun(cx: &Cx<'_>) -> RowState {
-    load(cx);
     if last().is_none() { RowState::OFF } else { super::state(cx) }
 }
 
