@@ -38,6 +38,18 @@ const BUILT_IN_NAMES: &[&str] = &[
     "iacute_j.loclNLD",
 ];
 
+/// A letter, the languages that need another form of it, and the glyphs that can be the form, the usual one first.
+pub type KnownForm = (&'static str, &'static [&'static str], &'static [&'static str]);
+
+/// The forms that languages need and that have names of their own ([`built_in_sets`] writes their rules).
+pub const KNOWN_FORMS: &[KnownForm] = &[
+    ("i", &["TRK", "AZE", "CRT", "KAZ", "TAT"], &["idotaccent", "i.TRK", "i.loclTRK"]),
+    ("Scedilla", &["ROM", "MOL"], &["Scommaaccent"]),
+    ("scedilla", &["ROM", "MOL"], &["scommaaccent"]),
+    ("Tcedilla", &["ROM", "MOL"], &["Tcommaaccent"]),
+    ("tcedilla", &["ROM", "MOL"], &["tcommaaccent"]),
+];
+
 struct Locl;
 
 static LOCL: Locl = Locl;
@@ -169,6 +181,11 @@ fn locl_tag(segment: &str) -> Option<&str> {
         && tag.chars().next().is_some_and(|c| c.is_ascii_uppercase())
         && tag.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
     valid.then_some(tag)
+}
+
+/// Whether an ending is one of a language's forms, as the generator reads it.
+pub(super) fn is_locl(ending: &str) -> bool {
+    locl_tag(ending).is_some()
 }
 
 /// The base name and language of a `.loclXXX` glyph name: the name without that segment.

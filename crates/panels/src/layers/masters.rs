@@ -108,10 +108,8 @@ fn drawing(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, row: &LayerRow, panel: &mu
     let mut text = inside.with_min_x(inside.left() + size::ICON + gap::S);
     if let Some(layer) = here.layer(&row.id) {
         let square = picture::frame(ui, text);
-        if !picture::paint_color(ui, cx, square, here.font.units_per_em, here.glyph, layer)
-            && let Ok(outline) = here.font.layer_outline_of(here.glyph, layer)
-        {
-            picture::paint(ui, square, here.font.units_per_em, layer.width, &outline, look.ink);
+        if !picture::paint_color(ui, cx, square, here.font.units_per_em, here.glyph, layer) {
+            picture::paint_glyph(ui, cx, square, layer.width, &here.glyph.name, &layer.id, look.ink);
         }
         text = text.with_min_x(square.right() + gap::S);
     }

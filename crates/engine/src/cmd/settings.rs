@@ -162,8 +162,8 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
         Reserved::Shortcuts => &["settings.setShortcut", "settings.removeShortcut", "settings.resetShortcut", "settings.importShortcuts"],
         Reserved::ScriptCommands => &["script.allowCommands"],
         Reserved::OwnTheme => &["app.appearance", "app.settings"],
-        // The filter window writes them, no command.
-        Reserved::LastFilter | Reserved::FilterSteps => &[],
+        // Every filter command writes the first; the filter window writes the others.
+        Reserved::LastFilter | Reserved::LastSteps | Reserved::FilterSteps => &[],
     }
 }
 

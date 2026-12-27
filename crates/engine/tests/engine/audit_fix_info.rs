@@ -84,6 +84,7 @@ fn font_info_sync_vertical_metrics_clears_the_three_metric_checks() {
     assert_eq!((get("typoLineGap"), get("hheaLineGap")), (Some(0.0), Some(0.0)));
     assert_eq!((get("winAscent"), get("winDescent")), (Some(900.0), Some(120.0)));
     assert!(font.instances[0].params.get("typoAscender").is_none(), "the instance no longer overrides the master");
+    assert!(font.info.params.get("Use Typo Metrics").is_some());
     for c in checks {
         assert_eq!(found(&mut s, c, json!({})), 0, "{c} passes after the fix");
     }

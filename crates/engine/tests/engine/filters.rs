@@ -200,3 +200,21 @@ fn repeat_drops_the_selection_for_an_applied_filter_that_takes_none() {
     assert_eq!(v["glyphs"], json!(["B"]), "{v}");
     assert!(v["repeated"]["params"].get("points").is_none(), "{v}");
 }
+
+/// The stem filters and Simplify are not in the filter registry; each is the last filter too. The last one is also kept
+/// in the settings, where a new session finds it.
+#[test]
+fn repeat_last_filter_runs_a_stem_filter_and_is_kept_in_the_settings() {
+    let mut s = fixture();
+    run(&mut s, "filter.roundCorners", json!({"glyph": "B", "radius": 10}));
+    run(&mut s, "filter.condenseExtend", json!({"glyph": "A", "sidebearings": {"add": 7}}));
+    let v = run(&mut s, "filter.repeatLastFilter", json!({"glyph": "B"}));
+    assert_eq!(v["repeated"]["command"], "filter.condenseExtend");
+
+    let mut after_restart = fixture();
+    *after_restart.settings_mut() = s.settings().clone();
+    let last = run(&mut after_restart, "filter.list", json!({}))["last"].clone();
+    assert_eq!(last["command"], "filter.condenseExtend");
+    let v = run(&mut after_restart, "filter.repeatLastFilter", json!({"glyph": "A"}));
+    assert_eq!(v["repeated"]["params"], json!({"glyph": "A", "sidebearings": {"add": 7}}));
+}

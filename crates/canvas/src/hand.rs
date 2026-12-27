@@ -11,14 +11,15 @@ use glyphcraft_editing::target::EditTarget;
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::engine::model::{Layer, LayerSide};
+use glyphcraft_kit::engine::model::{Layer, LayerSide, Shape};
 use glyphcraft_kit::state::Tab;
-use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value, json, plain};
+use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value, json, plain, sentence};
 use glyphcraft_tools::annotate::{handle, hits};
 use glyphcraft_tools::hit::{Hit, hit_test};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, Scene, Selection, View, side_view};
 
 use crate::edit::Letter;
+use crate::inside::can_open;
 use crate::menu::{Clicked, seen};
 use crate::naming::Naming;
 use crate::notes::{Writing, enter};
@@ -126,9 +127,9 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     // A row of the context menu works with the Hand and Zoom tools too.
     let wished = wish.is_some() || !cx.stand.steps.is_empty();
     let wished = (wished && cx.tool() != Tool::Text).then_some("select");
-    let (Some(tool), Some(tab)) = (id_of(cx.tool(), cx.stand.note).or(wished), cx.tab()) else { return };
-    let Some((row, letter)) = tab.open_place().and_then(|place| page.plan.letter(place)) else { return };
-    let origin = page.screen(letter.x, letter.baseline);
+    let (Some(tool), Some(worked)) = (id_of(cx.tool(), cx.stand.note).or(wished), page.worked()) else { return };
+    let (row, letter) = (worked.row, worked.letter);
+    let origin = page.origin(&worked);
     let view = View::new(row.scale * page.camera.scale, Point::new(f64::from(origin.x), f64::from(origin.y)));
     let mut did = Vec::new();
     let before = held.borrow().mods;
@@ -157,8 +158,8 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     if did.is_empty() && !fresh {
         return;
     }
-    let (drawing, side) = page.drawing(row);
-    let target = EditTarget { glyph: Some(letter.glyph.clone()), layer: Some(drawing), master: Some(row.master.clone()), side, focus: None };
+    let (drawing, side) = page.drawing(letter);
+    let target = EditTarget { glyph: Some(worked.glyph), layer: Some(drawing), master: Some(letter.master.clone()), side, focus: None };
     let size = (f64::from(page.room.width()), f64::from(page.room.height()));
     let small = page.little_room(row, letter);
     let (held, ctx) = (Rc::clone(held), ui.ctx().clone());
@@ -183,6 +184,35 @@ pub(crate) fn note_at(layer: &Layer, view: &View, at: Point, selection: &Selecti
     layer.info.annotations.iter().enumerate().rev().find(on).map(|(index, _)| index)
 }
 
+/// Opens the component at `at` in its letter; `false` when there is none.
+fn enter_component(
+    session: &Session,
+    tab: &mut Tab,
+    (glyph, layer, side): (&str, &str, LayerSide),
+    view: &View,
+    at: Point,
+    said: &mut Option<String>,
+) -> bool {
+    let (Ok(font), data) = (session.font(), session.glyph_data().ok()) else { return false };
+    let Some(scene) = Scene::from_font_side(font, data.as_deref(), glyph, Some(layer), side) else { return false };
+    let Some(Hit::Component { shape }) = hit_test(&scene, view, at, NEAR).map(|found| found.hit) else { return false };
+    let Some(Shape::Component(part)) = scene.layer.shapes.get(shape) else { return false };
+    if font.glyph(&part.glyph).is_none() {
+        *said = Some(format!("The font has no glyph {}", part.glyph));
+    } else if !can_open(part.affine()) {
+        *said = Some(format!("{} is squeezed flat here. Open it in a tab of its own", part.glyph));
+    } else {
+        tab.go_inside(shape, part.glyph.clone());
+    }
+    true
+}
+
+/// What a tool says, as a person reads it: without the name of the command that refused.
+fn in_words(said: &str) -> String {
+    let own = said.split_once(": ").filter(|(command, _)| command.contains('.') && !command.contains(' ')).map_or(said, |(_, own)| own);
+    sentence(own)
+}
+
 impl Hand {
     fn give(&mut self, session: &mut Session, tool: &'static str, said: &mut Option<String>) {
         if self.given != Some(tool) {
@@ -204,9 +234,7 @@ impl Hand {
 
     /// Selects what was right-clicked. What can't be selected, as it is locked, is left out.
     pub fn take_selection(&mut self, session: &mut Session, target: EditTarget, view: View, selection: Selection) -> Selection {
-        if self.tools.edit_target() != &target {
-            self.tools.set_edit_target(target);
-        }
+        self.edit(target);
         self.tools.set_view(view, None);
         self.tools.set_selection(session, selection).selection
     }
@@ -217,6 +245,16 @@ impl Hand {
         let click = [PointerKind::Down, PointerKind::Up].map(|kind| PointerEvent { kind, pos: at, mods: Modifiers::NONE });
         let selected = self.tools.pointer(session, &click).is_ok_and(|report| report.image_selected);
         self.image = selected.then(|| glyph.to_owned());
+    }
+
+    /// Works on `target`. The paths in focus stay so in the same drawing.
+    fn edit(&mut self, mut target: EditTarget) {
+        let now = self.tools.edit_target();
+        target.focus.clone_from(&now.focus);
+        if *now != target {
+            target.focus = None;
+            self.tools.set_edit_target(target);
+        }
     }
 
     /// Carries out a row of the context menu: commands of the engine, and those about the selection and the focus.
@@ -282,9 +320,7 @@ impl Hand {
         }
         self.tools.set_view(view, Some(size));
         self.tools.set_little_room(small);
-        if self.tools.edit_target() != &target {
-            self.tools.set_edit_target(target);
-        }
+        self.edit(target);
         let (glyph, layer) = (target_glyph, target_layer);
         let letter = Letter { glyph: &glyph, master: &master, layer: &layer, side };
         self.give(session, tool, &mut said);
@@ -307,7 +343,10 @@ impl Hand {
                         pointed.is_some() && {
                             let data = session.glyph_data().ok();
                             let guides = stand.on.contains(GUIDES);
-                            let scene = session.font().ok().and_then(|font| seen(font, data.as_deref(), self.tools.edit_target(), guides));
+                            let mut scene = session.font().ok().and_then(|font| seen(font, data.as_deref(), self.tools.edit_target(), guides));
+                            if let Some(scene) = &mut scene {
+                                scene.hide_shapes(&session.hidden_shapes);
+                            }
                             scene.is_some_and(|scene| hit_test(&scene, &view, event.pos, NEAR).is_none())
                         }
                     }
@@ -325,6 +364,13 @@ impl Hand {
                     if tool == "select" && self.name_anchor(session, &glyph, (&layer, side), &view, pos) =>
                 {
                     continue;
+                }
+                Did::Pointer(PointerEvent { kind: PointerKind::DoubleClick, pos, .. })
+                    if tool == "select" && enter_component(session, tab, (&glyph, &layer, side), &view, pos, &mut said) =>
+                {
+                    // The next frame has the component in hand; the rest of what was done here meant the letter around it.
+                    (self.overlays, self.busy, self.image) = (Vec::new(), false, None);
+                    return said;
                 }
                 Did::Pointer(event) => {
                     let count = |session: &Session| {
@@ -387,7 +433,7 @@ impl Hand {
         (self.overlays, self.focus, self.busy) = (report.overlays, report.focus, report.busy || self.tools.open());
         tab.selection = report.selection;
         self.image = report.image_selected.then_some(glyph);
-        said
+        said.map(|said| in_words(&said))
     }
 
     /// Whether the picture behind the open letter is selected.

@@ -4,14 +4,19 @@
 //! The windows of a font share its [`Desk`]; which tab a window shows is the window's own ([`Front`]).
 #![forbid(unsafe_code)]
 
+use std::collections::HashSet;
+
+use glyphcraft_tools::ShapeId;
+
 mod kept;
+mod past;
 mod tab;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests;
 
 pub use kept::KeptDesk;
-pub use tab::{Camera, Caret, Direction, Drawing, Features, Line, Mode, Place, Shown, Tab, View};
+pub use tab::{Camera, Caret, Direction, Drawing, Features, Inside, Line, Mode, Place, Shown, Tab, View};
 
 /// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
 pub const MAX_LETTERS: usize = 20_000;
@@ -45,6 +50,10 @@ pub struct Desk {
     /// Closed tabs with the place each stood at, the last one closed at the end.
     closed: Vec<(usize, Tab)>,
     next: u64,
+    /// The shapes of the letters that are hidden from sight, as the engine has them.
+    pub hidden: HashSet<ShapeId>,
+    /// The id of the font's first master, which a line without one shows.
+    pub first_master: Option<String>,
 }
 
 impl Desk {
@@ -58,6 +67,13 @@ impl Desk {
 
     pub fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
         self.tabs.iter_mut().find(|tab| tab.id == id)
+    }
+
+    /// Says which step of the font is its newest: what is typed from now on came after it.
+    pub fn stamp(&mut self, font_step: u64) {
+        for tab in &mut self.tabs {
+            tab.font_step = font_step;
+        }
     }
 
     /// Moves a line to the end of another tab.
@@ -153,18 +169,30 @@ impl Desk {
         to.checked_sub(1).and_then(|at| self.tabs.get(at)).map_or(Front::Glyphs, |tab| Front::Tab(tab.id))
     }
 
-    /// Shows the master `id` in the line one works in, or in the Glyphs view, and in the open letter the drawing of it.
+    /// Shows the master `id`: with the Text tool in the selected letters, else in the line one works in; in the Glyphs view in
+    /// all of it. Where the open letter stands side by side in several masters, the one in `id` opens.
     pub fn show_master(&mut self, stand: &mut Stand, id: &str) {
+        self.in_front(stand, id, Tab::show_master);
+    }
+
+    /// The same for the open letter alone, or the selected letters.
+    pub fn show_letter_master(&mut self, stand: &mut Stand, id: &str) {
+        self.in_front(stand, id, Tab::show_letter_master);
+    }
+
+    fn in_front(&mut self, stand: &mut Stand, id: &str, show: impl FnOnce(&mut Tab, &str, bool)) {
+        let first = self.first_master.clone();
         let tab = match stand.front {
             Front::Glyphs => None,
             Front::Tab(tab) => self.tab_mut(tab),
         };
-        let tab = tab.map(|tab| {
-            tab.open_drawing(Drawing::default());
-            tab
-        });
-        match tab.and_then(|tab| tab.line_mut(tab.line_now())) {
-            Some(line) => line.master = Some(id.to_owned()),
+        match tab {
+            Some(tab) => {
+                if let Some(first) = first {
+                    tab.name_first(&first);
+                }
+                show(tab, id, stand.tool == Tool::Text);
+            }
             None => stand.master = Some(id.to_owned()),
         }
     }
@@ -172,7 +200,7 @@ impl Desk {
     /// Follows a renamed glyph in every line.
     pub fn renamed(&mut self, old: &str, new: &str) {
         let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));
-        for letter in open.flat_map(|tab| &mut tab.lines).flat_map(|line| &mut line.letters) {
+        for letter in open.flat_map(Tab::every_letter) {
             if letter == old {
                 *letter = new.to_owned();
             }
@@ -182,7 +210,7 @@ impl Desk {
     /// Follows glyphs that were all renamed at once, in every line; `now` gives a glyph's new name.
     pub fn follow<'a>(&mut self, now: impl Fn(&str) -> Option<&'a str>) {
         let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));
-        for letter in open.flat_map(|tab| &mut tab.lines).flat_map(|line| &mut line.letters) {
+        for letter in open.flat_map(Tab::every_letter) {
             if let Some(name) = now(letter) {
                 *letter = name.to_owned();
             }
@@ -282,6 +310,8 @@ pub struct Stand {
     pub attributes: Option<String>,
     /// The pairs selected in the panel Kerning, for the dialogs about kerning.
     pub pairs: KernPairs,
+    /// The picture behind the open letter is selected.
+    pub picture: bool,
 }
 
 /// Kerning pairs of a font, each side as the commands spell it: a glyph's name or `@group`.

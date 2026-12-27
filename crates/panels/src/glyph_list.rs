@@ -152,7 +152,8 @@ impl GlyphList {
     }
 }
 
-/// The entries of the sidebar as rows of a menu: path and label, a child set in under its parent.
+/// The entries of the sidebar as rows of a menu: path and label, a child set in under its parent. The languages of a script are
+/// left out: there can be more than a thousand.
 fn entries(list: &Value, depth: usize, out: &mut Vec<(String, String)>) {
     for item in list.as_array().into_iter().flatten() {
         if out.len() >= MOST_ENTRIES || depth > 3 {
@@ -160,6 +161,9 @@ fn entries(list: &Value, depth: usize, out: &mut Vec<(String, String)>) {
         }
         let path: Vec<&str> = item["path"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         let path = path.join("/");
+        if item["kind"].as_str() == Some("language") {
+            continue;
+        }
         let section = item["kind"].as_str() == Some("section");
         if !section
             && path != "all"

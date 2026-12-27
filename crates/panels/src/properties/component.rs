@@ -6,9 +6,10 @@ use std::cell::Cell;
 use glyphcraft_kit::controls::{Slide, button_if, check, slider};
 use glyphcraft_kit::engine::model::Layer;
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Ui, Value, json};
+use glyphcraft_kit::{Ask, Cx, Ui, Value, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::changed_component::changed_component;
+use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::form::row;
 
 use super::choice;
@@ -37,6 +38,7 @@ impl Components {
         if !about.is_null() {
             alignment(ui, cx, chosen, about);
             anchor(ui, cx, chosen, about);
+            strokes(ui, cx, chosen, about);
         }
         let axes = self.axes.get(ui, cx, "smart.describe", &question).filter(|answer| *answer.asked == question);
         for axis in axes.as_deref().and_then(|answer| answer["rows"].as_array()).into_iter().flatten() {
@@ -80,7 +82,7 @@ impl Components {
         }
         let (low, high) = (min.min(max), min.max(max));
         let one = <[Value; 1]>::try_from(params.clone()).ok();
-        for slide in slider(ui, name, value.unwrap_or(low), low..=high.max(low + 1.0), low < high) {
+        for slide in slider(ui, name, value, low..=high.max(low + 1.0), low < high) {
             let live = |live| cx.ask(Ask::Live(live));
             match (&one, slide) {
                 (_, Slide::Set(value)) => all(value),
@@ -105,6 +107,25 @@ fn alignment(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
         let command = if on { "component.enableAutomaticAlignment" } else { "component.disableAutomaticAlignment" };
         cx.run(command, json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts}));
     }
+}
+
+/// How much of its scale the strokes of the glyph take. Without a scale it changes nothing.
+fn strokes(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
+    let scaled = ["scaleX", "scaleY"].iter().any(|side| about[*side].as_f64().is_none_or(|percent| percent.abs() != 100.0));
+    let now = about["scaleStrokes"].as_f64();
+    if !scaled && now == Some(0.0) {
+        return;
+    }
+    row(ui, "Scale Strokes", |ui| {
+        let width = ui.available_width().min(size::CONTROL * 3.0);
+        if let Some(new) = Num::shared("Scale Strokes", now).decimals(0).unit("%").show(ui, width) {
+            let share = new.clamp(0.0, 100.0);
+            cx.run(
+                "component.setTransform",
+                json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts, "scaleStrokes": share}),
+            );
+        }
+    });
 }
 
 fn anchor(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {

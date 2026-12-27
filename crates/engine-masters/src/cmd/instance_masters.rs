@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Instance for Each Master",
             [],
             None,
-            "{masters?: [id|name|index]} add one active static instance per master (default: every master, in master order), named after the master, at the master's axis coordinates and with the weight and width class of that place, each placed in the list as font.instance.add places one; an instance is added even when one already sits there → {instances: [{index, name, master}], warnings: [string]}",
+            "{masters?: [id|name|index]} add one active static instance per master (default: every master, in master order), named after the master, at the master's axis coordinates and with the weight and width class of that place, each placed in the list as font.instance.add places one; a master whose place already has a static instance gets no other: `present` names that instance → {instances: [{index, name, master}], present: [{name, master}], warnings: [string]}",
             has_doc,
             add_for_each_master
         ),
@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Generate Instances",
             ["File"],
             None,
-            "{instances?: [id|name|index], open?: bool = true, destination?: folder} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name, but refused when that would replace a file an open document was opened from or the active one reads (a designspace's UFOs). Images keep naming the same files; a UFO holds a copy of its glyphs' image files. Every instance is interpolated before anything is opened or written. At most 256 instances per run. Without `instances`, an instance beyond the masters is left out, with a warning, while the font's Ignore out of bounds instances parameter is on → {documents: [{instance, title?, index?, path?, warnings}], warnings}",
+            "{instances?: [id|name|index], open?: bool = true, destination?: folder, emptyMismatched?: bool = false} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name, but refused when that would replace a file an open document was opened from or the active one reads (a designspace's UFOs). Images keep naming the same files; a UFO holds a copy of its glyphs' image files. Every instance is interpolated before anything is opened or written. A glyph whose layers don't match between the masters refuses the run; with emptyMismatched it has no shapes in the new documents but a red color label and a line in its note, and `empty` names it. At most 256 instances per run. Without `instances`, an instance beyond the masters is left out, with a warning, while the font's Ignore out of bounds instances parameter is on → {documents: [{instance, title?, index?, path?, warnings, empty?: [name]}], warnings}",
             has_doc,
             generate_instances
         )
@@ -186,16 +186,34 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
     let mut made = Vec::with_capacity(indices.len());
     let mut added = Vec::with_capacity(indices.len());
     let mut warnings = Vec::new();
+    let mut present: Vec<Value> = Vec::new();
+    let mut places: Vec<Vec<f64>> = Vec::new();
     for &i in &indices {
         let m = font.masters.get(i).ok_or_else(|| p.bad(format!("there is no master #{i}")))?;
         let name = if m.name.trim().is_empty() { m.id.clone() } else { m.name.clone() };
         let location: Vec<f64> = (0..axis_count).map(|a| m.location.design(&font.axes, a)).collect();
+        let stands = |inst: &Instance| {
+            let own: Vec<f64> = (0..axis_count).map(|a| inst.location.design(&font.axes, a)).collect();
+            !is_variable_setting(inst) && same_location(&own, &location)
+        };
+        if let Some(inst) = font.instances.iter().find(|inst| stands(inst)) {
+            present.push(json!({"name": target::instance_name(inst), "master": m.id}));
+            continue;
+        }
+        // Two masters at one place get one instance.
+        if places.iter().any(|place| same_location(place, &location)) {
+            continue;
+        }
+        places.push(location.clone());
         if font.instances.iter().any(|inst| !is_variable_setting(inst) && target::instance_name(inst) == name) {
             warnings.push(format!("another instance is already called `{name}`"));
         }
         made.push((name.clone(), m.id.clone()));
         let (weight_class, width_class) = classes_at(font, &location);
         added.push(Instance { name, location: font.axes.at(location), weight_class, width_class, ..Instance::default() });
+    }
+    if added.is_empty() {
+        return Ok(json!({"instances": [], "present": present, "warnings": warnings}));
     }
     let places = s.edit("Add Instance for Each Master", |font| {
         let mut places: Vec<usize> = Vec::with_capacity(added.len());
@@ -208,7 +226,7 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
         Ok(places)
     })?;
     let made: Vec<Value> = made.iter().zip(places).map(|((name, id), at)| json!({"index": at, "name": name, "master": id})).collect();
-    Ok(json!({"instances": made, "warnings": warnings}))
+    Ok(json!({"instances": made, "present": present, "warnings": warnings}))
 }
 
 /// The weight and width class nearest to a place on the axes, by its external coordinates; none for an axis the font lacks.
@@ -590,6 +608,10 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
             crate::image_carry::settle_on_disk(&mut copy, from.path.as_deref())
         };
         crate::assets::carry_image_paths(&mut copy, ImageBase::of(from), ImageBase::of(into));
+        let (their_upm, upm) = (copy.units_per_em, into.font.units_per_em);
+        if their_upm != upm {
+            copy = glyphcraft_fontinfo::scale::scale_font(&copy, upm).map_err(|e| p.bad(format!("`sources[{n}]`: {e}")))?;
+        }
         let mut other = Arc::new(copy);
         if super::paste_scale::mask_version(&other) != super::paste_scale::mask_version(&into.font) {
             super::paste_scale::keep_masks(Arc::make_mut(&mut other), &into.font);
@@ -619,11 +641,8 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
                 )
             ));
         }
-        if other.units_per_em != font.units_per_em {
-            warnings.push(format!(
-                "master `{}` comes from a font with {} units per em; this font has {}, and nothing was scaled",
-                label, other.units_per_em, font.units_per_em
-            ));
+        if their_upm != upm {
+            warnings.push(format!("master `{label}` comes from a font with {their_upm} units per em and was scaled to the {upm} of this font"));
         }
         let missing = font.glyphs.iter().filter(|g| other.glyph(&g.name).is_none()).count();
         if missing > 0 {
@@ -750,6 +769,8 @@ fn file_stem(font: &Font, style: &str, taken: &mut HashSet<String>) -> String {
 fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.generateInstances", v)?;
     let open = p.bool_or("open", true)?;
+    let gaps = p.bool_or("emptyMismatched", false)?;
+    let mut empty: Vec<Vec<String>> = Vec::new();
     let destination = p.opt_str("destination")?.map(std::path::PathBuf::from);
     if !open && destination.is_none() {
         return Err(p.bad("with `open: false`, give a `destination` folder: otherwise nothing is made"));
@@ -790,11 +811,14 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     let mut made: Vec<(String, Font, Vec<String>)> = Vec::with_capacity(indices.len());
     for &i in &indices {
         let name = font.instances.get(i).map(|inst| target::instance_name(inst).to_string()).unwrap_or_default();
-        let (f, notes) = generated_font(&p, &font, i, true).map_err(|e| match e {
+        let one =
+            if gaps { generated_font_with_gaps(&p, &font, i) } else { generated_font(&p, &font, i, true).map(|(f, notes)| (f, notes, Vec::new())) };
+        let (f, notes, without) = one.map_err(|e| match e {
             EngineError::BadParams { message, .. } => p.bad(format!("instance `{name}`: {message}")),
             other => other,
         })?;
         made.push((name, f, notes));
+        empty.push(without);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -830,8 +854,11 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     }
 
     let mut documents = Vec::with_capacity(made.len());
-    for ((name, f, notes), path) in made.into_iter().zip(paths) {
+    for (((name, f, notes), path), empty) in made.into_iter().zip(paths).zip(empty) {
         let mut entry = json!({"instance": name, "warnings": notes});
+        if let Some(o) = entry.as_object_mut().filter(|_| !empty.is_empty()) {
+            o.insert("empty".into(), json!(empty));
+        }
         if let (Some(path), Some(o)) = (&path, entry.as_object_mut()) {
             o.insert("path".into(), json!(path.to_string_lossy()));
         }

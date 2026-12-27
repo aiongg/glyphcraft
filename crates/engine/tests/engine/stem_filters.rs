@@ -106,17 +106,23 @@ fn adjust_stems_changes_the_stems_whose_width_a_rule_holds() {
 fn change_weight_keeps_heights_with_method_lcg() {
     let mut s = fixture();
     let w = width(&mut s, "H");
-    run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 20, "method": "lcg", "counters": "squish"}));
+    run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 20, "method": "lcg", "keep": "width"}));
     assert_eq!(bounds(&mut s, "H"), (-10.0, 0.0, 610.0, 700.0), "the cap height and baseline stay");
-    assert_eq!(width(&mut s, "H"), w, "squish keeps the width");
+    assert_eq!(width(&mut s, "H"), w, "the width was to be kept");
 
-    // The default counters with lcg keep the counter: the right stem moves over by the amount.
+    // By default the sidebearings stay: H still begins at 0 and the width grows with the stems.
     let mut s = fixture();
     run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 20}));
-    assert_eq!(bounds(&mut s, "H"), (-10.0, 0.0, 630.0, 700.0));
-    let h = points(&mut s, "H");
-    assert!(h.iter().any(|p| p.0 == 90.0) && h.iter().any(|p| p.0 == 530.0), "the counter stays 440 wide: {h:?}");
+    assert_eq!(bounds(&mut s, "H"), (0.0, 0.0, 620.0, 700.0));
     assert_eq!(width(&mut s, "H"), w + 20.0);
+
+    // Kept counters: the right stem moves over by the amount, and the width grows by that too.
+    let mut s = fixture();
+    run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 20, "keep": "counters"}));
+    assert_eq!(bounds(&mut s, "H"), (0.0, 0.0, 640.0, 700.0));
+    let h = points(&mut s, "H");
+    assert!(h.iter().any(|p| p.0 == 100.0) && h.iter().any(|p| p.0 == 540.0), "the counter stays 440 wide: {h:?}");
+    assert_eq!(width(&mut s, "H"), w + 40.0);
 
     // cjk only expands.
     let mut s = fixture();
@@ -136,7 +142,7 @@ fn change_weight_keeps_heights_with_method_lcg() {
         json!({"glyph": "H", "amount": 20, "method": "heavy"}),
         json!({"glyph": "H", "amount": 20, "zones": {"bottom": 700, "top": 0}}),
         json!({"glyph": "H", "amount": 5000}),
-        json!({"glyph": "H", "amount": 20, "counters": "keep"}),
+        json!({"glyph": "H", "amount": 20, "keep": "nothing"}),
     ] {
         assert!(s.execute("filter.changeWeight", &bad).is_err(), "{bad}");
     }
@@ -331,12 +337,12 @@ fn change_x_height_lifts_anchors_and_component_offsets() {
 #[test]
 fn change_weight_moves_anchors_with_the_stems_only_when_counters_are_kept() {
     let mut s = anchored();
-    run(&mut s, "filter.changeWeight", json!({"glyph": "n", "amount": 40, "counters": "squish"}));
+    run(&mut s, "filter.changeWeight", json!({"glyph": "n", "amount": 40, "keep": "width"}));
     assert_eq!(anchors(&s, "n")[0], ("top".into(), 300.0, 500.0));
     let mut s = anchored();
-    run(&mut s, "filter.changeWeight", json!({"glyph": "n", "amount": 40, "counters": "retain"}));
-    // The second stem moves right by 40, the middle of the counter by half of it; heights stay.
-    assert_eq!(anchors(&s, "n"), vec![("top".into(), 320.0, 500.0), ("held".into(), 300.0, 500.0)]);
+    run(&mut s, "filter.changeWeight", json!({"glyph": "n", "amount": 40, "keep": "counters"}));
+    // The first stem moves right by 20 and the second by 60, the middle of the counter by 40; heights stay.
+    assert_eq!(anchors(&s, "n"), vec![("top".into(), 340.0, 500.0), ("held".into(), 300.0, 500.0)]);
 }
 
 /// Shapes that would cross themselves with the whole change: a part of it, or none, and the reply names them.
@@ -368,7 +374,7 @@ fn a_drawing_without_room_for_a_change_of_weight_gets_less_and_is_named() {
 #[test]
 fn a_level_stroke_can_get_less_than_an_upright_one() {
     let mut s = fixture();
-    run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 30, "horizontal": 10, "counters": "squish"}));
+    run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 30, "horizontal": 10, "keep": "width"}));
     let h = points(&mut s, "H");
     assert_eq!(bounds(&mut s, "H"), (-15.0, 0.0, 615.0, 700.0));
     let bar: Vec<f64> = h.iter().filter(|p| p.0 == 95.0 && p.1 > 100.0 && p.1 < 600.0).map(|p| p.1).collect();
@@ -419,4 +425,20 @@ fn a_drawing_without_an_advance_is_not_narrowed_and_gets_no_width_from_a_change_
     run(&mut s, "filter.changeWeight", json!({"glyph": "o", "amount": -10, "counters": "retain"}));
     assert_eq!(width(&mut s, "o"), 0.0);
     assert_ne!(points(&mut s, "o"), before, "its strokes still get thinner");
+}
+
+#[test]
+fn change_x_height_moves_the_line_only_with_every_small_letter() {
+    let mut s = fixture();
+    let line = |s: &Session| {
+        let font = s.font().unwrap();
+        font.metric_pos(&font.masters[0], glyphcraft_engine::model::metric::X_HEIGHT, 0.0)
+    };
+    let before = line(&s);
+    run(&mut s, "filter.changeXHeight", json!({"glyph": "x", "to": 540}));
+    assert_eq!(line(&s), before, "o is a small letter too");
+    run(&mut s, "filter.changeXHeight", json!({"glyphs": ["o", "x"], "to": 560}));
+    assert_eq!(line(&s), 560.0);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(line(&s), before, "one step for the outlines and the line");
 }

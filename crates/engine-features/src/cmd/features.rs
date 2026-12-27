@@ -154,7 +154,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Update",
             [],
             None,
-            "{add?: bool (default true: add the entries the glyph names now call for)} regenerate every automatic prefix, class and feature, add those entries and remove automatic entries the glyph names no longer call for, in one undo step; manual entries stay as they are, and optional entries (the classes, cpsp) are only refreshed when present → {added: [{kind, name}], updated: [{kind, name}], removed: [{kind, name}], notGenerated: [{name, reason}]}",
+            "{add?: bool (default true: add the entries the glyph names now call for)} regenerate every automatic prefix, class and feature, add those entries and remove automatic entries the glyph names no longer call for, in one undo step; manual entries stay as they are, and optional entries (the classes, cpsp) are only refreshed when present → {added: [{kind, name}], updated: [{kind, name}], removed: [{kind, name}], notGenerated: [{name, reason}], misplaced: [{name, before, message}] (features for small or petite capitals that stand after ligatures of the same letters, so that these never become small capitals: `name` belongs before `before`, which font.features.reorder does), names: [{glyph, kind: \"language\" | \"order\", message, likely: name | null}] (glyph names with a language code there is none of, or with endings in the wrong order, as glyph.nameAdvice gives them)}",
             has_doc,
             update
         ),
@@ -746,6 +746,8 @@ fn update(s: &mut Session, raw: &Value) -> Result<Value> {
         "updated": pairs_json(&report.updated),
         "removed": pairs_json(&report.removed),
         "notGenerated": not_generated,
+        "misplaced": report.misplaced.iter().map(|m| json!({"name": m.name, "before": m.before, "message": m.message})).collect::<Vec<_>>(),
+        "names": super::name_endings::misnamed(&cx),
     }))
 }
 

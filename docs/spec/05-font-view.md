@@ -172,6 +172,12 @@ Four entry points.
    incomplete and a checkmark when complete. The entry's context menu opens the list of missing
    names; *Generate* adds the selected ones (Cmd+A selects all).
 
+A combining mark added by the first, third or fourth way has its default anchors in every master, by the names the font
+uses (ours; the reference adds it without). It is 600 wide like other new glyphs, but 0 where more than half of the drawn
+combining marks of that master have no width, unless the font states a *Default Layer Width*. **Guess:** the reference
+always takes 600. On export its advance is 0 either way. The anchors follow its drawing until one is moved. An accent with a
+width of its own (U+00B4) gets none.
+
 A new glyph receives its Unicode values, category, subcategory, script and default composition from
 the database record of its name (§4).
 
@@ -409,8 +415,8 @@ and category; `eacute.sc` → `eacute.pc` changes nothing else). Since unset pro
 live, "updating" means: drop nothing the user overrode, and let unset properties follow the new
 name. Whether the reference also rewrites stored Unicode values on rename is an open question.
 
-Feature code follows a rename only on request: `updateFeatureCode` on `glyph.rename`,
-`edit.findAndReplace`, `glyph.updateGlyphInfo` and `font.renameGlyphsByNamelist`, off by default.
+Feature code written by hand follows a rename (ours): `updateFeatureCode: false` on `glyph.rename`,
+`edit.findAndReplace`, `glyph.updateGlyphInfo` and `font.renameGlyphsByNamelist` leaves it as it is.
 `docs/spec/12-feature-code.md` § 2 says what is rewritten.
 
 ### 4.3 Naming rules
@@ -645,6 +651,7 @@ Rules and what they inspect:
 | Glyph Name | glyph | text |
 | Count of Paths | first master's layer | number |
 | Count of Components | first master's layer | number |
+| Count of Pictures (ours) | selected master's layer and its background | number |
 | Tags | glyph | text set |
 | Script | glyph | choice |
 | Category & Subcategory | glyph | choice |
@@ -663,6 +670,8 @@ Rules and what they inspect:
 | Has Custom Glyph Info | glyph | bool |
 | Has Annotations | selected master's layer | bool |
 | Is Auto-Aligned | selected master's layer | bool |
+| Is Auto-Aligned in All Masters (ours) | every master layer | bool |
+| Vertical Origin (ours) | selected master's layer; 0 where it stands at the ascender | number |
 | Has Metrics Keys | glyph | bool |
 | Metrics Keys Out of Sync | glyph | bool |
 | Has Kerning Groups | glyph | bool |

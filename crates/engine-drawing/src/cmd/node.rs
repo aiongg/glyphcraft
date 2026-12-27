@@ -298,7 +298,7 @@ fn pair_param(p: &Params, key: &str) -> Result<Option<(usize, usize)>> {
 }
 
 /// `[x, y]` within the coordinate limit.
-fn point_param(p: &Params, key: &str) -> Result<Option<Point>> {
+pub(super) fn point_param(p: &Params, key: &str) -> Result<Option<Point>> {
     let Some(v) = p.get(key) else { return Ok(None) };
     let num = |v: &Value| v.as_f64().filter(|n| n.is_finite() && n.abs() <= MAX_COORDINATE);
     if let Value::Array(a) = v
@@ -327,7 +327,7 @@ fn remove_at<T>(v: &mut Vec<T>, indices: &BTreeSet<usize>) {
     });
 }
 
-fn is_open_end(path: &Path, n: usize) -> bool {
+pub(super) fn is_open_end(path: &Path, n: usize) -> bool {
     !path.closed && (n == 0 || n + 1 == path.nodes.len()) && ops::on(path, n)
 }
 

@@ -13,7 +13,7 @@ use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::asked::{Answer, COMPARED};
 
 use crate::filing::Filing;
-use crate::review;
+use crate::{other_filters, review};
 
 const FIND: &str = "edit.find-glyph";
 const INDENT: f32 = 12.0;
@@ -192,6 +192,7 @@ impl Sidebar {
                     if menu_row(ui, "New Folder", true) {
                         cx.run("fontView.addFilterFolder", json!({ "name": "New Folder", "parent": FONT_FILTERS }));
                     }
+                    other_filters::show(ui, cx, &self.asked);
                 });
             }
             _ => {}

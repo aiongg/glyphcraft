@@ -3,10 +3,11 @@
 
 use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::state::Mode;
-use glyphcraft_kit::{Cx, Part, Place, Ui, Value, json};
+use glyphcraft_kit::{Cx, Part, Place, TWO_MASTERS, Ui, Value, json};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Lock, Position, Side, facing, locked_pair, locks};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, Num};
+use glyphcraft_widgets::pair_context::PairContext;
 
 use crate::grid::{self, Column, Fit, Group, line};
 use crate::letter::set;
@@ -50,6 +51,8 @@ pub struct Pair {
 /// at the right.
 struct Found {
     direction: Direction,
+    /// The two letters are shown in different masters.
+    apart: bool,
     first: Option<String>,
     second: Option<String>,
     master: Option<String>,
@@ -59,6 +62,8 @@ struct Found {
     /// The pair whose value counts, and the one a typed value is for.
     counts: Option<(String, String)>,
     writes: Option<(String, String)>,
+    /// In the mode Context Kerning, what counts beside the letters around the pair.
+    context: Option<PairContext>,
     of: String,
 }
 
@@ -88,10 +93,13 @@ impl Pair {
             let index = self.index.take().map(|(_, index)| index).filter(|index| index.is_current(&doc.font));
             self.index = Some(((doc.id, doc.revision), index.unwrap_or_else(|| KernIndex::new(&doc.font))));
         }
-        let master = cx.master().map(str::to_owned);
+        let shared = cx.tab().map_or_else(|| cx.master(), |tab| cx.master_beside(tab.caret()));
+        let apart = cx.tab().is_some() && shared.is_none();
+        let master = shared.map(str::to_owned);
         let mut found = Found {
             of: format!("{first:?} {second:?} {master:?} {direction:?}"),
             direction,
+            apart,
             first,
             second,
             master,
@@ -100,6 +108,7 @@ impl Pair {
             value: None,
             counts: None,
             writes: None,
+            context: None,
         };
         let Some((_, index)) = &self.index else { return found };
         let group = |letter: &Option<String>, at: Position| index.group(letter.as_deref()?, facing(direction, at)).map(str::to_owned);
@@ -112,8 +121,20 @@ impl Pair {
             found.writes = Some((word(first), word(second)));
             if let Ok(Some(applied)) = index.lookup(direction, master, left, right) {
                 found.value = Some(applied.value);
-                found.counts = Some((applied.first.to_owned(), applied.second.to_owned()));
+                // A stored group has its side in its name, which the commands don't take.
+                let name = |stored: &str, letter: &str, group: &Option<String>| match group {
+                    Some(group) if stored != letter => format!("@{group}"),
+                    _ => letter.to_owned(),
+                };
+                let [of_first, of_second] = &found.groups;
+                found.counts = Some((name(applied.first, left, of_first), name(applied.second, right, of_second)));
             }
+        }
+        if let Some(tab) = cx.tab().filter(|tab| tab.mode == Mode::Context && direction == Direction::Ltr && tab.text_selection().is_none())
+            && let Some(master) = &found.master
+        {
+            let caret = tab.caret();
+            found.context = PairContext::at(index, master, &tab.shown_line(caret.line), caret.at);
         }
         found
     }
@@ -133,7 +154,7 @@ impl Part for Pair {
             Field::Group(end) => found.group(ui, cx, end),
             Field::Kerning => found.kerning(ui, cx, mode),
             Field::Mode => {
-                let rows = MODES.map(|(mode, name)| Row { name: name.to_owned(), gray: mode == Mode::Context, ..Row::default() });
+                let rows = MODES.map(|(_, name)| Row { name: name.to_owned(), ..Row::default() });
                 let now = MODES.iter().position(|(of, _)| *of == mode).unwrap_or(0);
                 let width = ui.available_width();
                 if let Some((mode, _)) = choose(ui, "Mode", now, &rows, true, width, None).and_then(|at| MODES.get(at)) {
@@ -160,7 +181,25 @@ impl Found {
 
     fn kerning(&self, ui: &mut Ui, cx: &Cx<'_>, mode: Mode) {
         ui.add_space((ui.available_width() - VALUE) / 2.0);
+        if mode == Mode::Context {
+            let context = self.context.as_ref();
+            let tip = match context {
+                Some(context) if context.stored => "Kerning beside these letters. Empty the field to delete it.",
+                Some(_) => "Kerning that counts only with the letters that follow. Now the ordinary kerning counts here.",
+                None if self.apart => TWO_MASTERS,
+                None => "Needs a pair with a letter beside it, in a line read from the left",
+            };
+            let field = Num::maybe("Kerning", context.and_then(|context| context.value)).icon("kerning").rest(1);
+            let entered = field.enabled(context.is_some()).tip(tip).of(&self.of).entered(ui, VALUE);
+            if let (Some(value), Some(context)) = (entered, context)
+                && (value.is_some() || context.stored)
+            {
+                set(cx, "kerning.setContext", context.set(value));
+            }
+            return;
+        }
         let entered = Num::maybe("Kerning", self.value).icon("kerning").rest(1).enabled(self.writes.is_some() && mode != Mode::Spacing).of(&self.of);
+        let entered = if self.apart { entered.tip(TWO_MASTERS) } else { entered };
         match (entered.entered(ui, VALUE), &self.writes, &self.counts) {
             (Some(Some(value)), Some((left, right)), _) => self.run(cx, "kerning.setPair", (left, right), json!({ "value": value })),
             (Some(None), _, Some((left, right))) => self.run(cx, "kerning.removePair", (left, right), json!({})),

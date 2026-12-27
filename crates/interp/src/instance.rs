@@ -67,8 +67,8 @@ use glyphcraft_model::master_lists::is_list_part;
 use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
-    Anchor, Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, MetricId,
-    NumberId, Param, Params, Path, Shape, StemId, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
+    Anchor, Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernPattern, KernTable, Kerning, Layer, Master, MasterKerning,
+    MetricId, NumberId, Param, Params, Path, Shape, StemId, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
 };
 
 use crate::InterpError;
@@ -747,7 +747,7 @@ fn build_instance(
     for (names, what) in [
         (
             differ,
-            "the masters disagree on having a stroke, or on its join, cap, fill or mask (a master without a stroke counts as width 0; the rest is the heaviest master's)",
+            "the masters disagree on having a stroke, on its join, cap, fill or mask, or on the number of width points on a segment (a master without a stroke counts as width 0; the rest is the heaviest master's)",
         ),
         (expressions, "a stroke value is an expression, so the heaviest master's is kept"),
         (vanished, "a stroke's width comes out as 0, so its path has no stroke"),
@@ -2255,8 +2255,9 @@ fn groups_of(font: &Font, master: Option<&Master>) -> KernGroups {
 /// A pair one master lacks takes the value its groups give it there, as in fontMath's kerning
 /// math: the pair itself, then the second side's group, the first side's group, and both groups;
 /// otherwise zero. The order is the compiled kern lookup's (`compile.kernValueLookup`); fontMath
-/// tries the first side's group before the second. A kerning context a master lacks counts as
-/// zero there. A master whose metrics are linked counts with the pairs, groups and contexts of the
+/// tries the first side's group before the second. A kerning context a master lacks has the value
+/// of the longest context of its pair there that its letters contain, else that of the pair, as that is what the master kerns; one in a form [`KernPattern`] does not
+/// parse counts as zero. A master whose metrics are linked counts with the pairs, groups and contexts of the
 /// master it follows ([`metrics_source`]), as in a compiled master and a variable font; its weight
 /// stays its own. With `round`, the values are rounded half up.
 fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str, round: bool) -> Result<Kerning, InterpError> {
@@ -2335,14 +2336,33 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str, rou
         Ok(if firsts.is_empty() { KernTable::default() } else { KernTable(vec![MasterKerning { master: target.to_string(), firsts }]) })
     };
     let k = &font.kerning;
+    let ordinary = ordinary_beside_contexts(font, &weighted_masters);
+    // The contexts of each pair, those with the most letters first.
+    let mut of_pair: HashMap<(String, String), Vec<(KernPattern<'_>, &KernContext)>> = HashMap::new();
+    for c in &k.context {
+        let Some(pattern) = KernPattern::parse(&c.context) else { continue };
+        let list = of_pair.entry(context_pair(&pattern)).or_default();
+        if list.len() < MAX_CONTEXTS_OF_PAIR {
+            list.push((pattern, c));
+        }
+    }
+    for list in of_pair.values_mut() {
+        list.sort_by_key(|(p, _)| std::cmp::Reverse(p.letters()));
+    }
     let context = k
         .context
         .iter()
         .filter_map(|c| {
-            let value = |id: &str| c.values.iter().find(|(m, _)| m == id).map(|(_, v)| *v);
             // A context no weighted master kerns is not in the instance.
-            weighted_masters.iter().find_map(|(id, _)| value(id))?;
-            let v = weighted(&sources, |id| Some(value(id).unwrap_or(0.0)))?;
+            weighted_masters.iter().find_map(|(id, _)| c.value(id))?;
+            let pattern = KernPattern::parse(&c.context);
+            let pair = pattern.as_ref().map(context_pair);
+            let shorter = |id: &str| {
+                let list = of_pair.get(pair.as_ref()?)?;
+                list.iter().filter(|(p, _)| pattern.as_ref().is_some_and(|own| own.holds_letters_of(p))).find_map(|(_, other)| other.value(id))
+            };
+            let pair_value = |id: &str| ordinary.get(id)?.get(pair.as_ref()?).copied();
+            let v = weighted(&sources, |id| Some(c.value(id).or_else(|| shorter(id)).or_else(|| pair_value(id)).unwrap_or(0.0)))?;
             Some(KernContext { values: vec![(target.to_string(), stored(v))], ..c.clone() })
         })
         .collect();
@@ -2352,6 +2372,52 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str, rou
         vertical: table(&k.vertical, PairDirection::Vertical)?,
         context,
     })
+}
+
+/// Most contexts of one pair that are looked through for the value of a longer one.
+const MAX_CONTEXTS_OF_PAIR: usize = 2_000;
+
+/// The pair of a context in the reference's spelling.
+fn context_pair(pattern: &KernPattern<'_>) -> (String, String) {
+    (glyphcraft_model::glyphs_side(pattern.first).into_owned(), glyphcraft_model::glyphs_side(pattern.second).into_owned())
+}
+
+/// Per weighted master, the value its left-to-right pairs give the pair of each context the master lacks; a pair
+/// without one is left out.
+fn ordinary_beside_contexts<'m>(font: &Font, masters: &[(&'m str, f64)]) -> HashMap<&'m str, PairValues> {
+    let patterns: Vec<(&KernContext, (String, String))> =
+        font.kerning.context.iter().filter_map(|c| Some((c, context_pair(&KernPattern::parse(&c.context)?)))).collect();
+    let mut out = HashMap::new();
+    for (id, _) in masters {
+        let groups = side_groups(font, font.masters.iter().find(|m| m.id == *id), PairDirection::LeftToRight);
+        // The spellings that can hold the value of a pair, in lookup order.
+        let mut wanted: HashMap<(String, String), Option<f64>> = HashMap::new();
+        let mut spellings: Vec<(&(String, String), Vec<(String, String)>)> = Vec::new();
+        for (_, pair) in patterns.iter().filter(|(c, _)| c.value(id).is_none()) {
+            let (a, b) = pair;
+            let group_of =
+                |side: &String, of: &HashMap<String, String>| (glyphcraft_model::side_group(side).is_none()).then(|| of.get(side).cloned()).flatten();
+            let (ga, gb) = (group_of(a, &groups.first), group_of(b, &groups.second));
+            let list = [(Some(a), Some(b)), (Some(a), gb.as_ref()), (ga.as_ref(), Some(b)), (ga.as_ref(), gb.as_ref())];
+            let list: Vec<(String, String)> = list.into_iter().filter_map(|(a, b)| Some((a?.clone(), b?.clone()))).collect();
+            wanted.extend(list.iter().map(|key| (key.clone(), None)));
+            spellings.push((pair, list));
+        }
+        if spellings.is_empty() {
+            continue;
+        }
+        for f in font.kerning.ltr.0.iter().filter(|m| m.master == *id).flat_map(|m| &m.firsts) {
+            let first = glyphcraft_model::glyphs_side(&f.first);
+            for (second, v) in &f.seconds {
+                if let Some(slot) = wanted.get_mut(&(first.to_string(), glyphcraft_model::glyphs_side(second).into_owned())) {
+                    *slot = Some(*v);
+                }
+            }
+        }
+        let value = |list: &[(String, String)]| list.iter().find_map(|key| wanted.get(key).copied().flatten());
+        out.insert(*id, spellings.iter().filter_map(|(pair, list)| Some(((*pair).clone(), value(list)?))).collect());
+    }
+    out
 }
 
 /// Variation models of a designspace's glyphs, cached by their sources' normalized locations, so

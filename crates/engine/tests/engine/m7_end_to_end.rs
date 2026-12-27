@@ -94,7 +94,7 @@ fn seven_sans() -> Session {
     step(&mut s, "font.info.setLocalizedValue", json!({"key": "familyNames", "language": "DEU", "value": "Sieben Sans"}));
 
     // Two masters on Weight, the second a new master.
-    step(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    step(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     let regular = s.font().unwrap().masters[0].id.clone();
     step(&mut s, "font.master.set", json!({"masters": [regular], "name": "Regular", "axes": {"wght": 400}}));
     let bold = step(&mut s, "font.master.add", json!({"name": "Bold", "axes": {"wght": 700}}));

@@ -99,15 +99,15 @@ fn enforce_compatibility_check_off_hides_the_indicators_but_not_the_filter() {
 }
 
 #[test]
-fn without_an_instance_between_the_masters_nothing_is_incompatible() {
+fn without_any_instance_all_masters_are_compared() {
     let mut s = session();
     s.edit("no instances", |font| {
         font.instances = Arc::new(Vec::new());
         Ok(())
     })
     .unwrap();
-    assert!(s.glyph_compat("e").unwrap().ok, "no instance needs both masters (compatibility.checkScope)");
-    assert!(!s.shows_incompatible("e"));
+    assert!(!s.glyph_compat("e").unwrap().ok, "a variable font of this takes both masters");
+    assert!(s.shows_incompatible("e"));
 }
 
 /// The predicate attribute `mastersCompatible`, as the text of a Custom rule, reads the same

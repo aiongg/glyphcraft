@@ -18,9 +18,9 @@
 //!
 //! A glyph that already exists under the new name gets new layers for the masters the command
 //! works on; its other layers stay. The substitutions go into the font's features: lines missing
-//! from a hand-written feature with the tag are appended to it, a feature with the tag is added
-//! when there is none, and an automatic feature with the tag is regenerated instead; the report
-//! says so when it cannot be. Running a command twice does not repeat a line.
+//! from a hand-written feature with the tag are appended to it, and an automatic feature with the
+//! tag is regenerated instead; the report says so when it cannot be. Without a feature with the tag
+//! one is added: automatic when the glyph names alone give the substitutions, else with the lines. Running a command twice does not repeat a line.
 //!
 //! Paths are scaled node by node; components are scaled with them, and a component whose base
 //! glyph has a derived glyph (made in the same run or already in the font) points at that glyph
@@ -83,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Small Caps…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default `v`: the lowercase n's stem ÷ the capital H's, `h`: the same as `v`), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, its stems thickened toward the lowercase weight. A letter built from components takes the width of its base's small capital, with its accents centered on it again. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\" | \"notRegenerated\" (an automatic feature that could not be regenerated keeps its code, with a warning), lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default `v`: the lowercase n's stem ÷ the capital H's, `h`: the same as `v`), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, its stems thickened toward the lowercase weight. A letter built from components takes the width of its base's small capital, with its accents centered on it again. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, regenerated when that feature is automatic, or added as a new feature, which is automatic where the glyph names alone give the substitutions. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\" | \"notRegenerated\" (an automatic feature that could not be regenerated keeps its code, with a warning), lines}], warnings: [text]}",
             has_doc,
             add_small_caps
         )
@@ -93,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Subscripts / Superscripts…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf, numr and dnom; 150 per 1000 down for subs and sinf; 0 for dnom; for numr, on each master, what puts the numerators' top at the figures' top: the figures' height × (1 − scale), the height being the top of one, else of seven, else the cap height, and 450 per 1000 up without any of them)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. A glyph built from components takes the width of its base's copy, with its accents centered on it again. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action (as for glyph.addSmallCaps), lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf, numr and dnom; 150 per 1000 down for subs and sinf; 0 for dnom; for numr, on each master, what puts the numerators' top at the figures' top: the figures' height × (1 − scale), the height being the top of one, else of seven, else the cap height, and 450 per 1000 up without any of them)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. A glyph built from components takes the width of its base's copy, with its accents centered on it again. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, regenerated when that feature is automatic, or added as a new feature, which is automatic where the glyph names alone give the substitutions. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action (as for glyph.addSmallCaps), lines}], warnings: [text]}",
             has_doc,
             add_sub_superscripts
         )
@@ -959,15 +959,26 @@ fn write_features(font: &mut Font, data: &GlyphData, command: &str, lines: &[(St
                         message: format!("the font already has {MAX_ENTRIES} prefixes, classes and features"),
                     });
                 }
-                let mut code = wanted.join("\n");
-                code.push('\n');
+                // A feature the generators write from the names stays theirs, so that Update keeps it complete.
+                let own = AutoContext::from_font(font, data, None).and_then(|cx| auto::generated_code(&cx, EntryKind::Feature, tag));
+                let own = own.ok().flatten().filter(|code| {
+                    let have: HashSet<&str> = code.lines().collect();
+                    wanted.iter().all(|line| have.contains(line))
+                });
+                let automatic = own.is_some();
+                let mut code = own.unwrap_or_else(|| wanted.join("\n"));
+                if !code.ends_with('\n') {
+                    code.push('\n');
+                }
                 if code.len() > MAX_ENTRY_BYTES {
                     return Err(EngineError::BadParams {
                         command: command.into(),
                         message: format!("the feature `{tag}` would hold more than {MAX_ENTRY_BYTES} bytes"),
                     });
                 }
-                Arc::make_mut(&mut font.features).features.push(Snippet { name: tag.to_string(), code, ..Snippet::default() });
+                let features = &mut Arc::make_mut(&mut font.features).features;
+                let at = if automatic { auto::place_of(features, EntryKind::Feature, tag).min(features.len()) } else { features.len() };
+                features.insert(at, Snippet { name: tag.to_string(), code, automatic, ..Snippet::default() });
                 "added"
             }
         };

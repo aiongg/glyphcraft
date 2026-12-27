@@ -66,6 +66,7 @@ pub mod layout_tables;
 pub mod left_out;
 pub mod live;
 mod live_gpos;
+pub mod lost_kerning;
 mod lost_rules;
 pub mod makeotf;
 mod marks;
@@ -513,7 +514,7 @@ fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Opti
 }
 
 /// `font` as the compile stages read it: corners, caps, segments, brushes, smart and pinned
-/// components drawn into the paths ([`glyphcraft_model::smart_stuff::draw_smart_stuff`]). A corner,
+/// components, and those whose strokes are not scaled with them, drawn into the paths ([`glyphcraft_model::smart_stuff::draw_smart_stuff`]). A corner,
 /// cap, segment or brush that cannot be fitted is left out on every master, and a
 /// smart component that cannot be drawn stays as it is, with a warning. A corner, cap, segment or
 /// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
@@ -531,6 +532,7 @@ pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a,
     }
     warnings.extend(done.smart.kept.into_iter().map(|e| format!("a smart component was written as a plain component: {e}")));
     warnings.extend(done.pinned.kept.into_iter().map(|e| format!("a pinned component was written from its glyph's own layer: {e}")));
+    warnings.extend(done.restroked.kept.into_iter().map(|e| format!("a component with strokes was not drawn into its glyph: {e}")));
     out
 }
 
@@ -699,10 +701,40 @@ pub fn hinted_instance_font(
     index: usize,
     options: &glyphcraft_interp::InterpOptions,
 ) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError> {
+    hinted_instance(font, index, options, glyphcraft_interp::instance::instance_font_with_notes)
+}
+
+/// [`hinted_instance_font`] where a glyph that cannot be interpolated has no shapes instead of failing the font; it keeps the
+/// width and the anchors of the nearest source. Gives the names of these glyphs too, in glyph order.
+pub fn hinted_instance_font_with_gaps(
+    font: &Font,
+    index: usize,
+    options: &glyphcraft_interp::InterpOptions,
+) -> Result<(Font, Vec<String>, Vec<String>), glyphcraft_interp::InterpError> {
+    let mut empty = Vec::new();
+    let (out, notes) = hinted_instance(font, index, options, |font, index, options| {
+        let (mut out, notes, stand_ins) = glyphcraft_interp::instance::instance_font_with_stand_ins(font, index, options)?;
+        for stand_in in stand_ins {
+            if let Some(mut glyph) = out.glyphs.get_mut(&stand_in.glyph) {
+                glyph.layers.iter_mut().for_each(|layer| layer.shapes.clear());
+            }
+            empty.push(stand_in.glyph);
+        }
+        Ok((out, notes))
+    })?;
+    Ok((out, notes, empty))
+}
+
+fn hinted_instance(
+    font: &Font,
+    index: usize,
+    options: &glyphcraft_interp::InterpOptions,
+    interpolate: impl FnOnce(&Font, usize, &glyphcraft_interp::InterpOptions) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError>,
+) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError> {
     let differing = tt_hints::tt_count_note(font, index, options);
     let staged = if differing.is_none() { tt_hints::with_tt_values(font) } else { None };
     let mut notes: Vec<String> = differing.into_iter().collect();
-    let (mut out, interpolated) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, options)?;
+    let (mut out, interpolated) = interpolate(staged.as_ref().unwrap_or(font), index, options)?;
     notes.extend(interpolated);
     tt_hints::finish_instance_source(font, index, &mut out, &mut notes);
     Ok((out, notes))
@@ -833,18 +865,21 @@ pub(crate) fn compile_stages_with(
     }
     preflight::check_cmap(&glyphs)?;
     let glyph_data = font.and_then(|_| compile_glyph_data(options));
+    // A variable compile has drawn them out before it made glyphs of the layers.
+    let colored = if var.is_some() { None } else { color::drawn_out(font, &glyphs, &mut warnings) };
+    let color_font = colored.as_ref().or(font);
     let mut color_plan = if var.is_some() {
         color::variable_plan(
-            font,
+            color_font,
             &resolved.master,
             &glyphcraft_color::export::Switches { cbdt: options.cbdt, ..glyphcraft_color::export::Switches::from_params(&resolved.params) },
             var_layout.map_or(&[][..], |v| v.layout.masters()),
         )
     } else {
-        color::plan(font, &resolved, options)
+        color::plan(color_font, &resolved, options)
     };
     color::remove_palette_entries(&mut color_plan, &edits.removed_colors);
-    let (glyphs, made) = color::append_layer_glyphs(font, &mut color_plan, &resolved, glyphs, &mut warnings)?;
+    let (glyphs, made) = color::append_layer_glyphs(color_font, &mut color_plan, &resolved, glyphs, &mut warnings)?;
     check_stop()?;
     let layout = layout_tables(font, glyph_data.as_deref(), &resolved, &glyphs, &edits, options, var_layout, &mut warnings)?;
     check_stop()?;
@@ -879,7 +914,7 @@ pub(crate) fn compile_stages_with(
     check_stop()?;
     extra.math = math::plan(font, &resolved, &edits);
     extra.cid = cid_plan;
-    let color_tables = color::build(font, &color_plan, &color::GlyphOrder::new(&glyphs, &made)?, options, &mut warnings)?;
+    let color_tables = color::build(color_font, &color_plan, &color::GlyphOrder::new(&glyphs, &made)?, options, &mut warnings)?;
     extra.cpal = color_tables.cpal;
     check_stop()?;
     let bytes = build::assemble(
@@ -933,7 +968,7 @@ pub(crate) fn layout_tables(
             Some(v) => v.layout.masters().iter().map(|m| m.id.as_str()).collect(),
             None => vec![resolved.master.as_str()],
         };
-        kern::warn_contextual(font, &masters, warnings);
+        kern::warn_contextual(font, &masters, !options.skip_features, warnings);
     }
     if options.skip_features {
         return Ok(layout::LayoutTables::default());

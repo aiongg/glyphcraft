@@ -79,10 +79,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_compile::export_params::DISABLE_AUTOMATIC;
+use glyphcraft_compile::thickness::outline_of_pen;
 use glyphcraft_compile::{CompileError, Compiled, Flavour, Options};
 use glyphcraft_geom::{Affine, Point};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Num, Number, Value as PValue};
+use glyphcraft_model::stroke_scale::{place_stroke, turn_stroked};
 use glyphcraft_model::{
     Anchor, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Master, Params, Resolved, Shape, Target, Transform, param_flag,
 };
@@ -1248,7 +1250,7 @@ fn decompose_master(font: &Font, drawn: Option<Font>, master: &str, inherited: &
         let start = MAX_OUTLINE_ELEMENTS.min(budget);
         let mut layer_budget = start;
         let mut shapes = Vec::with_capacity(layer.shapes.len());
-        let result = decompose(&out, &layer.shapes, master, (Affine::IDENTITY, false), 0, &mut layer_budget, &mut shapes);
+        let result = decompose(&out, &layer.shapes, master, (Affine::IDENTITY, Affine::IDENTITY, false), 0, &mut layer_budget, &mut shapes);
         budget = budget.saturating_sub(start.saturating_sub(layer_budget));
         match result {
             Ok(()) => changes.push((i, shapes)),
@@ -1312,19 +1314,26 @@ fn inherited_anchors(font: &Font, master: &str, data: &GlyphData, warnings: &mut
 /// missing stays.
 pub fn as_paths(font: &Font, shapes: &[Shape], master: &str) -> std::result::Result<Vec<Shape>, String> {
     let (mut budget, mut out) = (MAX_OUTLINE_ELEMENTS, Vec::new());
-    decompose(font, shapes, master, (Affine::IDENTITY, false), 0, &mut budget, &mut out)?;
-    Ok(out)
+    decompose(font, shapes, master, (Affine::IDENTITY, Affine::IDENTITY, false), 0, &mut budget, &mut out)?;
+    let mut plain = Vec::with_capacity(out.len());
+    for shape in out {
+        match if let Shape::Path(path) = &shape { outline_of_pen(path)? } else { None } {
+            Some(paths) => plain.extend(paths.into_iter().map(Shape::Path)),
+            None => plain.push(shape),
+        }
+    }
+    Ok(plain)
 }
 
 /// Adds `shapes` to `out` with every component replaced by its base glyph's shapes in `master`,
 /// moved by `affine` (a path under a mirroring transform is reversed, as export decomposition
-/// does) and turned round when `reversed`. A component whose base is missing stays a component.
+/// does), stroked with `pen`, and turned round when `reversed`. A component whose base is missing stays a component.
 /// Each node and each component takes one from `budget`.
 fn decompose(
     font: &Font,
     shapes: &[Shape],
     master: &str,
-    (affine, reversed): (Affine, bool),
+    (affine, pen, reversed): (Affine, Affine, bool),
     depth: usize,
     budget: &mut usize,
     out: &mut Vec<Shape>,
@@ -1344,8 +1353,9 @@ fn decompose(
                         n.x = at.x;
                         n.y = at.y;
                     }
+                    place_stroke(&mut path, pen);
                     if (affine.determinant() < 0.0) != reversed {
-                        path.reverse();
+                        turn_stroked(&mut path);
                     }
                 }
                 out.push(Shape::Path(path));
@@ -1353,7 +1363,10 @@ fn decompose(
             Shape::Component(c) => {
                 *budget = budget.checked_sub(1).ok_or_else(too_big)?;
                 match font.glyph(&c.glyph).and_then(|g| g.layer(master)) {
-                    Some(base) => decompose(font, &base.shapes, master, (affine * c.affine(), reversed != c.is_reversed()), depth + 1, budget, out)?,
+                    Some(base) => {
+                        let place = (affine * c.affine(), pen * c.stroke_pen(), reversed != c.is_reversed());
+                        decompose(font, &base.shapes, master, place, depth + 1, budget, out)?;
+                    }
                     None => {
                         let mut c = c.clone();
                         if depth > 0 {

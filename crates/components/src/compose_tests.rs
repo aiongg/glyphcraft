@@ -15,14 +15,16 @@ fn data() -> GlyphData {
 }
 
 /// The model's starter font (A–Z, a–z, one master `m01` with x-height 500, cap height 700 and
-/// ascender 800) plus empty glyphs with these names.
+/// ascender 800) plus empty glyphs with these names; the forms of marks among them are drawn.
 fn font_with(names: &[&str]) -> Font {
     let mut font = Font::new("Compose");
     for n in names {
-        font.add_glyph(n, Vec::new(), 0.0).unwrap();
+        draw(&mut font, n, 0.0, ACCENT.filter(|_| n.contains("comb.")), &[]);
     }
     font
 }
+
+const ACCENT: Option<(f64, f64, f64, f64)> = Some((0.0, 550.0, 100.0, 700.0));
 
 /// Gives `name` (added when missing) a width, an optional box outline and anchors on `m01`.
 fn draw(font: &mut Font, name: &str, width: f64, rect: Option<(f64, f64, f64, f64)>, anchors: &[(&str, f64, f64)]) {
@@ -84,6 +86,25 @@ fn uppercase_composites_prefer_case_marks() {
     assert_eq!(parts(&font, "agrave"), names(&["a", "gravecomb"]));
 }
 
+/// The plain mark stands until the form has a drawing, in every master the plain one is drawn in.
+#[test]
+fn a_form_without_a_drawing_is_not_used() {
+    let mut font = font_with(&["gravecomb", "acutecomb"]);
+    for form in ["gravecomb.case", "gravecomb.narrow", "gravecomb_acutecomb"] {
+        font.add_glyph(form, Vec::new(), 0.0).unwrap();
+    }
+    font.add_glyph("idotless", vec![0x131], 0.0).unwrap();
+    assert_eq!(parts(&font, "Agrave"), names(&["A", "gravecomb"]));
+    assert_eq!(parts(&font, "igrave"), names(&["idotless", "gravecomb"]));
+    draw(&mut font, "gravecomb.case", 0.0, ACCENT, &[]);
+    draw(&mut font, "gravecomb.narrow", 0.0, ACCENT, &[]);
+    assert_eq!(parts(&font, "Agrave"), names(&["A", "gravecomb.case"]));
+    assert_eq!(parts(&font, "igrave"), names(&["idotless", "gravecomb.narrow"]));
+    font.remove_glyph("gravecomb").unwrap();
+    draw(&mut font, "gravecomb.case", 0.0, None, &[]);
+    assert_eq!(parts(&font, "Agrave"), names(&["A", "gravecomb.case"]), "the only one there is");
+}
+
 #[test]
 fn a_suffix_goes_to_the_base_and_preferably_to_the_marks() {
     let mut font = font_with(&["a.sc", "gravecomb", "gravecomb.sc", "gravecomb.case"]);
@@ -110,12 +131,12 @@ fn marks_above_take_the_dot_off_i_and_j_and_prefer_narrow_marks() {
     assert_eq!(parts(&font, "jcircumflex"), names(&["jdotless", "circumflexcomb"]));
     // A mark below keeps the dot.
     assert_eq!(parts(&font, "iogonek"), names(&["i", "ogonekcomb"]));
-    font.add_glyph("macroncomb.i", Vec::new(), 0.0).unwrap();
-    font.add_glyph("circumflexcomb.narrow", Vec::new(), 0.0).unwrap();
+    draw(&mut font, "macroncomb.i", 0.0, ACCENT, &[]);
+    draw(&mut font, "circumflexcomb.narrow", 0.0, ACCENT, &[]);
     assert_eq!(parts(&font, "imacron"), names(&["idotless", "macroncomb.i"]));
     assert_eq!(parts(&font, "jcircumflex"), names(&["jdotless", "circumflexcomb.narrow"]));
     // Uppercase I keeps its shape and takes case marks, not narrow ones.
-    font.add_glyph("macroncomb.case", Vec::new(), 0.0).unwrap();
+    draw(&mut font, "macroncomb.case", 0.0, ACCENT, &[]);
     assert_eq!(parts(&font, "Imacron"), names(&["I", "macroncomb.case"]));
 }
 
@@ -138,7 +159,7 @@ fn our_exceptions_to_the_unicode_decomposition() {
     assert_eq!(parts(&font, "scedilla"), names(&["s", "cedillacomb"]));
     // The vertical caron, when the font has one.
     assert_eq!(parts(&font, "dcaron"), names(&["d", "caroncomb"]));
-    font.add_glyph("caroncomb.alt", Vec::new(), 0.0).unwrap();
+    draw(&mut font, "caroncomb.alt", 0.0, ACCENT, &[]);
     assert_eq!(parts(&font, "dcaron"), names(&["d", "caroncomb.alt"]));
     assert_eq!(parts(&font, "Lcaron"), names(&["L", "caroncomb.alt"]));
     assert_eq!(parts(&font, "ccaron"), names(&["c", "caroncomb"]));
@@ -177,9 +198,9 @@ fn a_yeh_with_hamza_is_built_from_the_yeh_without_dots_in_every_form() {
 fn two_marks_become_their_mark_ligature_when_the_font_has_it() {
     let mut font = font_with(&["circumflexcomb", "gravecomb"]);
     assert_eq!(parts(&font, "Acircumflexgrave"), names(&["A", "circumflexcomb", "gravecomb"]));
-    font.add_glyph("circumflexcomb_gravecomb", Vec::new(), 0.0).unwrap();
+    draw(&mut font, "circumflexcomb_gravecomb", 0.0, ACCENT, &[]);
     assert_eq!(parts(&font, "Acircumflexgrave"), names(&["A", "circumflexcomb_gravecomb"]));
-    font.add_glyph("circumflexcomb_gravecomb.case", Vec::new(), 0.0).unwrap();
+    draw(&mut font, "circumflexcomb_gravecomb.case", 0.0, ACCENT, &[]);
     assert_eq!(parts(&font, "Acircumflexgrave"), names(&["A", "circumflexcomb_gravecomb.case"]));
     // The mark ligature itself is composed from its parts.
     assert_eq!(parts(&font, "circumflexcomb_gravecomb"), names(&["circumflexcomb", "gravecomb"]));
@@ -193,7 +214,7 @@ fn parts_are_found_by_their_characters() {
     let add = |font: &mut Font, name: &str, code: u32| font.add_glyph(name, vec![code], 0.0).unwrap();
     add(&mut font, "uni0307", 0x307);
     assert_eq!(parts(&font, "Ndotaccent"), names(&["N", "uni0307"]));
-    font.add_glyph("uni0307.case", Vec::new(), 0.0).unwrap();
+    draw(&mut font, "uni0307.case", 0.0, ACCENT, &[]);
     assert_eq!(parts(&font, "Ndotaccent"), names(&["N", "uni0307.case"]));
     assert_eq!(parts(&font, "ndotaccent"), names(&["n", "uni0307"]));
     // A name of the font's own, the dotless i among them.
@@ -461,6 +482,21 @@ fn custom_anchor_lists_and_glyphs_without_anchors() {
     let font = font_with(&["period", "uni4E00"]);
     assert!(default_anchor_names(&font, &data(), "period").is_empty());
     assert!(default_anchor_names(&font, &data(), "uni4E00").is_empty());
+    // Marks of other scripts by where they stand; accents with a width of their own attach to nothing.
+    for (glyph, first) in [
+        ("fatha-ar", Some("_top")),
+        ("kasra-ar", Some("_bottom")),
+        ("hiriq-hb", Some("_bottom")),
+        ("maiEk-thai", Some("_top")),
+        ("saraU-thai", Some("_bottom")),
+        ("nukta-deva", Some("_bottom")),
+        ("pulli-tamil", Some("_top")),
+        ("acute", None),
+        ("cedilla", None),
+        ("ogonek", None),
+    ] {
+        assert_eq!(default_anchor_names(&font, &data(), glyph).first().map(String::as_str), first, "{glyph}");
+    }
     let custom = GlyphData::with_custom(vec![vec![Record { name: "a".into(), anchors: Some("top, , extra".into()), ..Record::default() }]]).unwrap();
     assert_eq!(default_anchor_names(&font, &custom, "a"), names(&["top", "extra"]));
     // A suffixed glyph takes its base glyph's custom list.

@@ -9,6 +9,7 @@ use craft::theme::{
 use craft::ui::contract::{ShowContainer as _, ThemeScope};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::RootEnv;
+use craft::ui::runtime::measure;
 use craft::ui::style::StyleCx;
 use craft::ui::text::NumberLook;
 
@@ -94,10 +95,14 @@ fn sizes() -> Arc<AppSizes> {
 
 fn in_mode(ui: &mut Ui, rect: Rect, mode: Mode, show: impl FnOnce(&mut Ui)) {
     let mut show = Some(show);
+    let measured = measure::active(ui.ctx());
     let mut place = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("mode"));
     place.set_clip_rect(rect.intersect(ui.clip_rect()));
     Stack::new().fill().theme(ThemeScope::new().mode(mode)).show(&mut place, |ui, _| {
-        if let Some(show) = show.take() {
+        // craft can run this once more before, only to measure it. The place is given, so nothing has to be measured.
+        if measure::active(ui.ctx()) == measured
+            && let Some(show) = show.take()
+        {
             show(ui);
         }
     });

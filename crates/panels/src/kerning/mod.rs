@@ -2,15 +2,19 @@
 //! letters into the line; a right click opens the row's menu (21.2.17).
 
 mod collisions;
+mod contexts;
 mod groups;
 mod line;
 mod pairs;
 
+use std::collections::HashMap;
+
 use egui::{Rect, pos2, vec2};
 use glyphcraft_kit::controls::segments;
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::engine::model::Glyph;
+use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::menu::{menu_button, menu_row};
+use glyphcraft_kit::state::Mode;
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
 
 /// Glyphs dragged from the panel Glyphs, or out of a group, to be put into a group.
@@ -25,6 +29,7 @@ const VALUE: f32 = 46.0;
 pub struct Kerning {
     page: usize,
     pairs: pairs::Pairs,
+    contexts: contexts::Contexts,
     groups: groups::Groups,
     collisions: collisions::Collisions,
 }
@@ -43,6 +48,7 @@ impl Part for Kerning {
             menu_button(ui, "more", "Kerning Menu", true, |ui| menu(ui, cx));
         });
         match self.page {
+            0 if cx.tab().is_some_and(|tab| tab.mode == Mode::Context) => self.contexts.show(ui, cx),
             0 => self.pairs.show(ui, cx),
             1 => self.groups.show(ui, cx),
             _ => {
@@ -92,6 +98,34 @@ fn facing<'a>(glyph: &'a Glyph, direction: &str, first: bool) -> Option<&'a str>
         (_, false) => &groups.top,
     };
     side.as_deref()
+}
+
+/// The letter each group is shown as, by the side of the pair: the member named like it, else the first.
+struct Shown<'a>([HashMap<&'a str, &'a str>; 2]);
+
+impl<'a> Shown<'a> {
+    fn of(font: &'a Font, direction: &str) -> Shown<'a> {
+        let mut groups: [HashMap<&str, &str>; 2] = [HashMap::new(), HashMap::new()];
+        for glyph in font.glyphs.iter() {
+            for (first, shown) in [true, false].into_iter().zip(&mut groups) {
+                let Some(group) = facing(glyph, direction, first) else { continue };
+                if group == glyph.name {
+                    shown.insert(group, &glyph.name);
+                } else {
+                    shown.entry(group).or_insert(&glyph.name);
+                }
+            }
+        }
+        Shown(groups)
+    }
+
+    /// The glyph a side is shown as; `None` for a group without one.
+    fn letter(&self, font: &Font, side: &str, at: usize) -> Option<String> {
+        match side.strip_prefix('@') {
+            Some(group) => self.0.get(at)?.get(group).map(|name| (*name).to_owned()),
+            None => font.glyph(side).map(|glyph| glyph.name.to_string()),
+        }
+    }
 }
 
 /// Two letters as they stand with `value` between them, set in the font itself, as large as fits `room`.

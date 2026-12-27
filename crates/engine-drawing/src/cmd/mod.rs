@@ -21,6 +21,7 @@ pub mod drawn_shape;
 pub mod filter;
 pub mod find_outline;
 pub mod fit_curve;
+pub mod freehand;
 pub mod geometry_helpers;
 pub mod make_shape;
 pub mod mirror_attached;
@@ -41,6 +42,7 @@ pub mod transform_layers;
 pub mod view_switches;
 pub mod weight_kinks;
 pub mod weight_stems;
+pub mod width_points;
 
 pub use glyphcraft_engine_base::cmd::*;
 

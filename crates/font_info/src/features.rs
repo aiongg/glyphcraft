@@ -10,9 +10,11 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::features::EntryKind;
 use glyphcraft_kit::engine::features::auto::is_generated;
 use glyphcraft_kit::engine::features::registry;
-use glyphcraft_kit::engine::model::{Features as Entries, Snippet};
+use glyphcraft_kit::engine::language_name;
+use glyphcraft_kit::engine::model::{Features as Entries, Font, Snippet};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Room, Value, gap, icons, json, size};
+use glyphcraft_widgets::code_place::CodePlace;
 use glyphcraft_widgets::fields::{Cursor, Line};
 use glyphcraft_widgets::finder::{Choice, Finder};
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign};
@@ -22,6 +24,7 @@ use crate::find::Find;
 use crate::forms::Forms;
 use crate::masters::{list_plus, plus_menu};
 use crate::names::Names;
+use crate::regional;
 use crate::sheet::{Hand, side_by_side};
 use crate::take_in::{TakeIn, export};
 
@@ -123,6 +126,16 @@ impl Key {
     }
 }
 
+/// The word at a line and column of the code, both from 1; the end of the line when the column lies behind it.
+fn bytes_at(code: &str, line: usize, column: usize) -> Range<usize> {
+    let from: usize = code.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum();
+    let text = code.get(from..).and_then(|rest| rest.lines().next()).unwrap_or_default();
+    let start = text.char_indices().nth(column.saturating_sub(1)).map_or(text.len(), |(at, _)| at);
+    let word = text.get(start..).unwrap_or_default();
+    let long = word.find(|c: char| c.is_whitespace() || matches!(c, ';' | '[' | ']' | '{' | '}' | '\'')).unwrap_or(word.len());
+    from + start..from + start + long
+}
+
 /// What a look at all the code found.
 struct Checked {
     faults: Vec<Fault>,
@@ -190,6 +203,19 @@ impl Features {
     /// Gives the font what was typed, before the page goes.
     pub fn save(&mut self, cx: &Cx<'_>, hand: &Hand) {
         self.code.save(cx, hand);
+    }
+
+    /// Shows a place of the code with the next frame, the cursor in it.
+    pub fn go_to(&mut self, all: &Entries, place: &CodePlace) {
+        let Some(key) = Key::read(&place.entry).and_then(|key| key.now(all)) else { return };
+        let bytes = key.entry(all).map(|entry| bytes_at(&entry.code, place.line, place.column));
+        *self.next.borrow_mut() = Next { choose: Some(key), name: false, go: bytes.map(|bytes| (bytes, true)) };
+    }
+
+    /// Shows the page Languages with the forms of one letter.
+    pub fn show_languages(&mut self, letter: String) {
+        self.table = true;
+        self.forms.find(letter);
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
@@ -281,7 +307,11 @@ impl Features {
         }
         if menu_row(ui, "Export…", any) {
             self.code.save(cx, hand);
-            export(cx, hand);
+            export(cx, hand, false);
+        }
+        if menu_row(ui, "Export with Kerning…", cx.font().is_some_and(|font| !font.kerning.is_empty())) {
+            self.code.save(cx, hand);
+            export(cx, hand, true);
         }
     }
 
@@ -727,12 +757,22 @@ fn look_through(session: &mut Session) -> Result<Checked, String> {
     // Only errors of a compiled font come with repairs.
     session.execute("font.features.compile", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
     let answer = session.query("font.features.listErrors", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
-    let faults = answer.get("diagnostics").and_then(Value::as_array).into_iter().flatten().filter_map(read_fault).collect();
+    let mut faults: Vec<Fault> = answer.get("diagnostics").and_then(Value::as_array).into_iter().flatten().filter_map(read_fault).collect();
+    faults.extend(session.font().map(unknown_languages).unwrap_or_default());
     let writes = Key::all(&before).any(|key| key.entry(&before).is_some_and(|entry| entry.automatic));
     let stale = writes
         && session.execute("font.features.update", &json!({})).is_ok()
         && session.font().is_ok_and(|font| codes(&font.features) != codes(&before));
     Ok(Checked { faults, stale })
+}
+
+/// A warning for each language code in the names of the glyphs that is no code of a language.
+fn unknown_languages(font: &Font) -> Vec<Fault> {
+    let mut seen = std::collections::BTreeSet::new();
+    let forms = regional::forms(font).filter(|(.., tag)| language_name(tag).is_none());
+    let first = forms.filter(|(.., tag)| seen.insert(*tag));
+    let words = first.map(|(_, name, tag)| format!("{name}: no language has the code {tag}"));
+    words.map(|words| Fault { entry: None, error: false, words, range: 0..0, line: 0, fix: None }).collect()
 }
 
 fn codes(all: &Entries) -> Vec<(&str, &str)> {

@@ -49,7 +49,7 @@ fn ell(weight: f64) -> Value {
 /// first master in each, whose ids are returned.
 fn session() -> (Session, [String; 2]) {
     let mut s = Session::with_document();
-    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     run(&mut s, "font.master.add", json!({"name": "Bold"}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [400]}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": [700]}));

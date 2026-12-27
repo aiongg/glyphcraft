@@ -2,13 +2,15 @@
 //! The engine keeps a person's own keys, finds clashes and knows the keys of the system; it lists the rows and fixed keys
 //! handed over here ([`all`]).
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use craft::keymap::Overrides;
 use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandRef, CommandSet as _, EditCommands, ModalRule, Scope};
+use craft::ui::shell::ScreenModeCommands;
 use glyphcraft_kit::Value;
 use glyphcraft_kit::engine::settings::{MAX_RECENT_DOCUMENTS, Reserved};
-use glyphcraft_kit::engine::shortcuts::{Custom, WindowCommand};
+use glyphcraft_kit::engine::shortcuts::{Chord, Custom, WindowCommand};
 use glyphcraft_kit::list::{self, MenuRow, Node};
 use glyphcraft_state::Tool;
 
@@ -45,6 +47,23 @@ fn at_start(row: &MenuRow) -> Option<String> {
     }
 }
 
+/// What each row runs while Option is held: its id, its row, and the key of the row with Option. No key when the row has
+/// none or one with Option already, or when that is the key of another row. `own` are the keys the person gave to rows.
+fn held_keys(own: &HashMap<&str, Option<Chord>>) -> Vec<(String, &'static str, Option<String>)> {
+    let of = |row: &MenuRow| match own.get(row.id) {
+        Some(chord) => *chord,
+        None => at_start(row).and_then(|key| Chord::parse(&key).ok()),
+    };
+    let rows = list::rows();
+    let taken: HashSet<String> = rows.values().filter(|row| is_command(row)).filter_map(|row| of(row)).map(|chord| chord.pressed().text()).collect();
+    let with_option = |row: &'static str| {
+        let chord = rows.get(row).and_then(|row| of(row)).filter(|chord| !chord.alt)?;
+        let chord = Chord { alt: true, ..chord };
+        (!taken.contains(&chord.pressed().text())).then(|| chord.text())
+    };
+    held_rows().map(|(id, row)| (id, row, with_option(row))).collect()
+}
+
 /// The rows that have a key of the app: the system has its own, and one row can stand for many.
 fn is_command(row: &MenuRow) -> bool {
     (!row.system || row.id == rows::QUIT) && !row.note.is_some_and(|note| note.starts_with("one row each"))
@@ -74,9 +93,10 @@ pub fn input() -> CommandInput {
         let def = CommandDef::new(CommandRef::new(format!("{}{at}", rows::MASTER)), format!("Master {at}"), Scope::app());
         binding(format!("Cmd+{at}")).into_iter().fold(def, CommandDef::with_default)
     }));
-    defs.extend(held_rows().map(|(id, row)| {
+    defs.extend(held_keys(&HashMap::new()).into_iter().map(|(id, row, key)| {
         let name = list::rows().get(row).map_or(row, |row| row.label);
-        CommandDef::new(CommandRef::new(id), name, Scope::app())
+        let def = CommandDef::new(CommandRef::new(id), name, Scope::app());
+        key.and_then(binding).into_iter().fold(def, CommandDef::with_default)
     }));
     let numbered = [
         (rows::OPEN_RECENT, "Open Recent", MAX_RECENT_DOCUMENTS),
@@ -98,7 +118,7 @@ pub fn input() -> CommandInput {
     }
     defs.sort_by(|a, b| a.command.id.cmp(&b.command.id));
     match AppCatalog::new(defs, 1) {
-        Ok(catalog) => CommandInput::new().catalog(catalog),
+        Ok(catalog) => CommandInput::new().catalog(catalog).overrides(Arc::new(without_screen_modes())),
         Err(e) => {
             log::error!("the keys of the menus: {e:?}");
             CommandInput::new()
@@ -204,6 +224,15 @@ fn each(text: &str, note: &str) -> Vec<String> {
     keys
 }
 
+/// craft gives F and ⇧F to screen modes, which the list has not; ⇧F is the key of the Ellipse tool.
+fn without_screen_modes() -> Overrides {
+    let mut overrides = Overrides::new();
+    for command in [ScreenModeCommands::Cycle, ScreenModeCommands::CycleBack] {
+        overrides.insert(command.id(), Vec::new());
+    }
+    overrides
+}
+
 impl App {
     /// Takes over the keys the person changed in Settings since the last frame.
     pub(crate) fn take_keys(&mut self) {
@@ -212,9 +241,16 @@ impl App {
         if self.own_keys.0 == now {
             return;
         }
-        let mut overrides = Overrides::new();
-        for (id, chord) in Custom::of(settings).iter().filter(|(id, _)| list::rows().contains_key(id) && !OF_FIELDS.contains(id)) {
-            overrides.insert(id, chord.map(|chord| chord.text()).into_iter().collect());
+        let mut overrides = without_screen_modes();
+        let custom = Custom::of(settings);
+        let own = custom.iter().filter(|(id, _)| list::rows().contains_key(id) && !OF_FIELDS.contains(id)).collect::<HashMap<_, _>>();
+        for (id, chord) in &own {
+            overrides.insert(*id, chord.map(|chord| chord.text()).into_iter().collect());
+        }
+        if !own.is_empty() {
+            for (id, _, key) in held_keys(&own) {
+                overrides.insert(id, key.into_iter().collect());
+            }
         }
         self.input = self.input.clone().overrides(Arc::new(overrides));
         self.own_keys = Own(now);

@@ -1,0 +1,72 @@
+//! `kerning.takeFromCode`: the exported font kerns the same before and after, and Undo gives the code back.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::sync::Arc;
+
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Font, Snippet, Target};
+use glyphcraft_shaping::{Direction, ShapeRequest, ShapingFont, Tag, shape};
+use serde_json::json;
+
+const LETTERS: [char; 7] = ['A', 'V', 'T', 'o', 'e', '.', 'y'];
+
+fn snippet(name: &str, code: &str) -> Snippet {
+    Snippet { name: name.into(), code: code.into(), ..Snippet::default() }
+}
+
+/// The advance of the first of every two letters in the exported font.
+fn exported(s: &Session) -> Vec<(String, i32)> {
+    let font = Arc::clone(&s.doc().unwrap().font);
+    let made = compile(&font, &Target::Master("m01".into()), Flavour::TrueType, &Options::default()).unwrap();
+    let shaper = ShapingFont::new(Arc::from(made.bytes.as_slice()), &[]).unwrap();
+    let mut out = Vec::new();
+    for a in LETTERS {
+        for b in LETTERS {
+            let text = format!("{a}{b}");
+            let request = ShapeRequest { script: Some(Tag::new(b"latn")), direction: Direction::LeftToRight, ..ShapeRequest::new(&text) };
+            let advance = shape(&shaper, &request).unwrap()[0].x_advance;
+            out.push((text, advance));
+        }
+    }
+    out
+}
+
+#[test]
+fn the_font_kerns_the_same_and_undo_gives_the_code_back() {
+    let mut f = Font::new("Kern");
+    for c in LETTERS {
+        let name = if c == '.' { "period".to_string() } else { c.to_string() };
+        f.add_glyph(&name, vec![u32::from(c)], 600.0).ok();
+    }
+    Arc::make_mut(&mut f.kerning).ltr.set("m01", "A", "V", -5.0);
+    let features = Arc::make_mut(&mut f.features);
+    features.features.retain(|s| s.name != "kern");
+    features.features.push(snippet(
+        "kern",
+        "pos A V -40;\n@round = [o e];\npos @round period -30;\nlookup tees {\n  pos T o -50;\n} tees;\npos [A y] e -10;\npos y e -25;\n",
+    ));
+    features.prefixes.push(snippet("Own", "feature kern {\n  pos V A -15;\n} kern;\n"));
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let code = |s: &Session| {
+        let features = &s.doc().unwrap().font.features;
+        (features.features.clone(), features.prefixes.clone())
+    };
+    let (before, written) = (exported(&s), code(&s));
+
+    let out = s.execute("kerning.takeFromCode", &json!({})).unwrap();
+    // The two rules that share the pair y e stay.
+    assert_eq!((out["taken"].as_u64(), out["keptCount"].as_u64()), (Some(4), Some(2)), "{out}");
+    assert_eq!(out["groups"].as_array().unwrap().len(), 1, "{out}");
+    assert_eq!(exported(&s), before);
+    let left = code(&s);
+    let kern = &left.0.iter().find(|s| s.name == "kern").unwrap().code;
+    assert!(kern.contains("pos y e -25;") && !kern.contains("period") && !kern.contains("tees"), "{kern}");
+    assert!(!left.1.iter().any(|s| s.code.contains("feature kern")), "{:?}", left.1);
+
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(code(&s), written);
+    assert_eq!(exported(&s), before);
+}
