@@ -16,3 +16,4 @@ glyphcraft-kit.workspace = true
 glyphcraft-tools.workspace = true
 glyphcraft-widgets.workspace = true
 egui.workspace = true
+serde_json.workspace = true
