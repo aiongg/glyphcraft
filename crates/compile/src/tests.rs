@@ -354,13 +354,36 @@ fn a_ufo_is_renamed_only_through_its_own_map() {
     let out = compile_sample(&f);
     let names = post_names(&out);
     assert_eq!((names["A-cy"].as_str(), names["acutecomb"].as_str()), ("A-cy", "acutecomb"));
-    // A UFO states its advances.
-    let font = FontRef::new(&out.bytes).unwrap();
-    assert_eq!(font.hmtx().unwrap().advance(gid_of(&out, "acutecomb")), Some(300));
     f.glyph_mut("A").unwrap().info.production = Some("Aprod".into());
     // With a map, every name is made valid, as fontc does.
     let names = post_names(&compile_sample(&f));
     assert_eq!((names["A"].as_str(), names["A-cy"].as_str()), ("Aprod", "Acy"));
+}
+
+#[test]
+fn a_mark_exports_the_same_before_a_ufo_is_saved_and_after_it_is_opened() {
+    use glyphcraft_io_ufo::ufo;
+    let advance = |f: &Font| {
+        let out = compile_sample(f);
+        FontRef::new(&out.bytes).unwrap().hmtx().unwrap().advance(gid_of(&out, "acutecomb"))
+    };
+    let mut plain = sample();
+    plain.source.format = glyphcraft_model::SourceFormat::Ufo;
+    let mut f = plain.clone();
+    f.add_glyph("acutecomb", vec![0x301], 300.0).unwrap();
+    let opened = ufo::read(&ufo::write(&f).unwrap()).unwrap();
+    assert_eq!(opened.glyph("acutecomb").unwrap().layers[0].width, 300.0, "the drawn width stays");
+    assert_eq!((advance(&f), advance(&opened)), (Some(0), Some(0)));
+    // A mark that takes the place of one that was read is a new one.
+    let mut again = opened;
+    glyphcraft_model::rename_glyphs(&mut again, &[("acutecomb".into(), "other".into())]).unwrap();
+    again.add_glyph("acutecomb", vec![], 300.0).unwrap();
+    assert_eq!(advance(&again), Some(0));
+    // The files of this one have no mark whose advance was written as 0: its advances are as drawn.
+    let mut plain = ufo::read(&ufo::write(&plain).unwrap()).unwrap();
+    plain.add_glyph("acutecomb", vec![0x301], 300.0).unwrap();
+    let opened = ufo::read(&ufo::write(&plain).unwrap()).unwrap();
+    assert_eq!((advance(&plain), advance(&opened)), (Some(300), Some(300)));
 }
 
 #[test]

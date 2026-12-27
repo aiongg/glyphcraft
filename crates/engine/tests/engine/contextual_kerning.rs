@@ -106,3 +106,30 @@ fn exported_fonts_kern_a_context_instead_of_the_pair() {
         assert_eq!([&light, &thin, &bold].map(|f| kern_of(f, text, at)), [in_light, in_light, in_bold], "{text}");
     }
 }
+
+/// The place of the middle master, 0.3, is no whole number of the font's steps.
+#[test]
+fn a_context_replaces_the_pair_at_a_master_in_the_middle_of_the_axis_too() {
+    let mut s = font();
+    s.edit("middle master", |font| {
+        let light = font.masters[0].clone();
+        let id = light.id.clone();
+        Arc::make_mut(&mut font.masters).push(Master { id: "mid".into(), name: "Middle".into(), location: PerAxis::as_read(vec![340.0]), ..light });
+        for at in 0..font.glyphs.len() {
+            let mut glyph = font.glyphs.get_mut_at(at).unwrap();
+            let layer = glyph.layer_mut(&id).unwrap().clone();
+            glyph.layers.push(Layer { id: "mid".into(), master: "mid".into(), ..layer });
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "kerning.setPair", json!({"left": "D", "right": "V", "value": -95, "master": "mid"}));
+    for (master, value) in [("m01", -10), ("mid", 25), ("bold", -20)] {
+        run(&mut s, "kerning.setContext", json!({"first": "D", "second": "V", "after": ["T"], "value": value, "master": master}));
+    }
+    let font = Arc::clone(&s.doc().unwrap().font);
+    let var = compile_variable(&font, None, &Options::default(), &VariableOptions::default()).unwrap();
+    let var = ShapingFont::new(Arc::from(var.compiled.bytes.as_slice()), &[]).unwrap();
+    let middle = var.at_location(&[(Tag::new(b"wght"), 340.0)]);
+    assert_eq!([kern_of(&middle, "DV", 0), kern_of(&middle, "DVT", 0)], [-95, 25]);
+}

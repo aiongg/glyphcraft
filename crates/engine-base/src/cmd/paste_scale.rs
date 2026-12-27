@@ -4,7 +4,7 @@
 //! that they keep their size relative to the em. `scale: false` pastes the numbers as they are.
 //!
 //! What counts as a length is [`glyphcraft_fontinfo::scale`]'s table, the same as for
-//! `font.info.scaleToUnitsPerEm`: metrics keys, component scales and angles are kept. Results are
+//! `font.info.scaleToUnitsPerEm`: the lengths in metrics keys too, while component scales and angles are kept. Results are
 //! rounded to the target font's grid.
 //!
 //! They carry the file format version of that font too ([`mask_version`]): a paste keeps what each

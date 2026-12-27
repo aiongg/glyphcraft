@@ -184,6 +184,26 @@ fn an_export_lists_the_kerning_it_leaves_out() {
     assert_eq!(told(&font).as_deref(), Some(want));
 }
 
+/// An export writes the automatic classes anew, and one without the capitals has nothing for `Uppercase`; the code still names it.
+#[test]
+fn a_font_without_the_letters_of_an_automatic_class_loses_only_its_rules() {
+    let mut font = font();
+    font.add_glyph("A", vec![u32::from('A')], 500.0).unwrap();
+    let mut glyph = font.glyph_mut("A").unwrap();
+    let light = glyph.layers[0].clone();
+    glyph.layers = vec![light.clone(), Layer { id: "bold".into(), master: "bold".into(), ..light }];
+    glyph.export = false;
+    drop(glyph);
+    let features = Arc::make_mut(&mut font.features);
+    features.classes.push(Snippet { automatic: true, ..entry("Uppercase", "A") });
+    features.features = vec![entry("ccmp", "sub @Uppercase a' by a.alt;\nsub b by c;")];
+    for made in [statically(&font).bytes, compile_variable(&font, None, &Options::default(), &VariableOptions::default()).unwrap().compiled.bytes] {
+        let face = ShapingFont::new(Arc::from(made.as_slice()), &[]).unwrap();
+        let first = |text: &str| shape(&face, &ShapeRequest::new(text)).unwrap()[0].glyph;
+        assert_eq!(first("b"), first("c"));
+    }
+}
+
 /// Each rule that stays acts on the glyphs that stay as in the full font, whatever stood between, before or around it.
 #[test]
 fn the_rules_left_act_as_in_the_full_font() {
