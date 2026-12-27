@@ -11,6 +11,8 @@ use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::sections::Section;
 use craft::ui::style::GlyphRole;
 use craft::ui::text::{NumberField, TextField};
+use egui::text::{CCursor, CCursorRange};
+use egui::text_edit::TextEditState;
 use egui::{Align, Align2, FontId, Layout, Rect, Response, Sense, Ui, vec2};
 
 use crate::icons;
@@ -22,12 +24,12 @@ pub fn fresh(ui: &Ui) -> bool {
     ui.ctx().current_pass_index() == 0
 }
 
-/// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. craft takes the key out
-/// of `ui.input`, so nobody finds it there.
+/// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. A tooltip doesn't count:
+/// one shows over each tool that was just clicked. craft takes the key out of `ui.input`, so nobody finds it there.
 pub fn escape(ui: &Ui) -> bool {
     use craft::ui::runtime::{keys, overlay};
     let ctx = ui.ctx();
-    fresh(ui) && !keys::escape_places(ctx).is_empty() && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
+    fresh(ui) && !keys::escape_places(ctx).is_empty() && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Keys)
 }
 
 /// Whether the keys that are pressed are for what lies in the window: no field takes them and no menu or dialog is
@@ -35,7 +37,7 @@ pub fn escape(ui: &Ui) -> bool {
 pub fn keys_free(ui: &Ui) -> bool {
     use craft::ui::runtime::overlay;
     let ctx = ui.ctx();
-    fresh(ui) && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
+    fresh(ui) && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Keys)
 }
 
 /// A button. `true` when it was pressed.
@@ -181,6 +183,10 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
     }
     if !field.has_focus() {
         field.request_focus();
+        // The old name is selected, so that what is typed takes its place.
+        let mut state = TextEditState::load(ui.ctx(), field.id).unwrap_or_default();
+        state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(name.chars().count()))));
+        state.store(ui.ctx(), field.id);
     }
     None
 }
@@ -209,6 +215,7 @@ pub struct Heading<'a> {
     name: &'a str,
     count: Option<usize>,
     buttons: &'a [HeadingButton<'a>],
+    controls: Option<&'a mut dyn FnMut(&mut Ui)>,
 }
 
 /// A button at the end of a heading: its icon, what it does, and whether it can be pressed.
@@ -221,7 +228,7 @@ impl<'a> Heading<'a> {
     const BOLD: f32 = 1.06;
 
     pub fn new(name: &'a str) -> Heading<'a> {
-        Heading { name, count: None, buttons: &[] }
+        Heading { name, count: None, buttons: &[], controls: None }
     }
 
     /// Stands beside the title, in gray; nothing for 0.
@@ -233,13 +240,19 @@ impl<'a> Heading<'a> {
         Heading { buttons, ..self }
     }
 
+    /// Draws what stands at the end of the heading where plain buttons don't do, such as a button with a menu.
+    pub fn controls(self, controls: &'a mut dyn FnMut(&mut Ui)) -> Self {
+        Heading { controls: Some(controls), ..self }
+    }
+
     /// Shows the section with what `add` puts into it; gives the place of the button that was pressed.
     pub fn show(self, ui: &mut Ui, mut add: impl FnMut(&mut Ui)) -> Option<usize> {
         let mut pressed = None;
         let mut section = Section::new(self.name.to_owned()).id_salt(self.name.to_owned());
-        if self.count.is_some() || !self.buttons.is_empty() {
+        if self.count.is_some() || !self.buttons.is_empty() || self.controls.is_some() {
             let (left, painter) = (ui.max_rect().left(), ui.painter().clone());
             let (name, count, buttons) = (self.name, self.count, self.buttons);
+            let mut controls = self.controls;
             let pressed = &mut pressed;
             section = section.controls(move |ui, _| {
                 let mut middle = ui.max_rect().center().y;
@@ -247,6 +260,10 @@ impl<'a> Heading<'a> {
                     if icon_button(ui, icon, tip, *enabled) {
                         *pressed = Some(at);
                     }
+                    middle = ui.min_rect().center().y;
+                }
+                if let Some(controls) = &mut controls {
+                    controls(ui);
                     middle = ui.min_rect().center().y;
                 }
                 let Some(count) = count else { return };

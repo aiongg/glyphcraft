@@ -25,6 +25,11 @@ pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
 pub const PASTE: &str = "edit.paste";
 /// The menu row under which a debug build lists every part, to open those no menu opens.
 pub const OPEN_PART: &str = "parts.";
+/// The rows of the fonts opened last, each with its place after it.
+pub const OPEN_RECENT: &str = "file.open-recent.at-";
+/// The row of the list that stands for them, and the one that empties the list.
+pub const RECENT_FONTS: &str = "file.open-recent.recent-fonts";
+const CLEAR_RECENT: &str = "file.open-recent.clear-menu";
 
 fn on(_: &App) -> RowState {
     RowState::ON
@@ -77,6 +82,7 @@ pub fn anywhere(id: &str) -> bool {
 static ROWS: &[ShellRow] = &[
     ShellRow { row: "file.new", state: on, run: |app| app.open_with("file.new", &json!({})) },
     ShellRow { row: "file.open", state: on, run: App::ask_open },
+    ShellRow { row: CLEAR_RECENT, state: |app| when(!app.recent.files.is_empty()), run: App::clear_recent },
     ShellRow { row: "file.save", state: |app| when(app.doc().is_some()), run: |app| app.save(app.whose()) },
     ShellRow { row: "file.save-as", state: |app| when(app.doc().is_some()), run: |app| app.ask_save(app.whose(), None) },
     ShellRow { row: "file.close-tab", state: on, run: close_tab },

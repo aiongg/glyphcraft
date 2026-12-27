@@ -27,7 +27,7 @@ use glyphcraft_io_ufo::ufo::FilesFrom;
 use glyphcraft_model::axes::{
     SAME_VALUE, default_source, design_for_user, instance_class_value, mapping, mapping_parameter, master_stated_value, uses_axis_locations,
 };
-use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, MAX_NAME_LEN, Master, PerAxis, SourceFormat};
+use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, MAX_NAME_LEN, Master, PerAxis, Shape, SourceFormat};
 use serde_json::json;
 
 use super::*;
@@ -79,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Other Font",
             [],
             None,
-            "{sources: [{font: index|title|path|reference, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title, the path it was opened from or its reference) into the active document, each added at the end of the master list as one undo step. A copy keeps its name (a name the active font has already becomes `name copy`), metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning; the kerning of a group whose glyphs the active font groups differently becomes pairs of glyphs with the same values. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag: the master stands where the active font's axis map gives it the value it has by the map of its own font, and an Axis Mappings parameter that ends before it is taken as far. On an axis the other font lacks that value is the one it states all the same: an Axis Location, or its weight or width class; where it states none, the master takes the place of the active font's default master, with a warning. A master that stands where another one does has a warning too, and so has one that its class puts far from the others on an axis without a map. Where every master has an Axis Location, the new one gets it too. An intermediate layer a glyph has where a new master stands is left out of interpolation, as glyph.setSourceActive does it, with a warning → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
+            "{sources: [{font: index|title|path|reference, master: id|name|index}], addGlyphs?: [name] (glyphs only the other fonts have, to add as well)} copy masters of open documents (font: the document's position in the session, its title, the path it was opened from or its reference) into the active document, each added at the end of the master list as one undo step. A copy keeps its name (a name the active font has already becomes `name copy`), metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning; the kerning of a group whose glyphs the active font groups differently becomes pairs of glyphs with the same values. Glyphs only the other font has are not added, except those in `addGlyphs` and the ones their components name: such a glyph gets the drawing of the new master, its kerning groups and its other settings, the code points that are free here, and an empty layer in every other master. Glyphs the other font lacks get an empty layer. Coordinates are matched by axis tag: the master stands where the active font's axis map gives it the value it has by the map of its own font, and an Axis Mappings parameter that ends before it is taken as far. On an axis the other font lacks that value is the one it states all the same: an Axis Location, or its weight or width class; where it states none, the master takes the place of the active font's default master, with a warning. A master that stands where another one does has a warning too, and so has one that its class puts far from the others on an axis without a map. Where every master has an Axis Location, the new one gets it too. An intermediate layer a glyph has where a new master stands is left out of interpolation, as glyph.setSourceActive does it, with a warning → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
             has_doc,
             add_from_other_font
         ),
@@ -523,6 +523,26 @@ fn imported_master(p: &Params, font: &Font, other: &Font, m: &Master, id: &str) 
     Ok(Imported { master: out, users, unstated, far })
 }
 
+/// Those of the glyphs `wanted` that `other` has and `font` lacks, with the lacking ones their components need in `master`.
+fn with_components(other: &Font, font: &Font, master: &str, wanted: &[&str]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut open: Vec<&str> = wanted.iter().rev().copied().collect();
+    let mut found = Vec::new();
+    while let Some(name) = open.pop() {
+        let Some(glyph) = other.glyph(name).filter(|_| font.glyph(name).is_none()) else { continue };
+        if !seen.insert(name) {
+            continue;
+        }
+        found.push(name.to_string());
+        let layer = glyph.layers.iter().find(|l| l.id == master);
+        open.extend(layer.into_iter().flat_map(|l| &l.shapes).filter_map(|shape| match shape {
+            Shape::Component(c) => Some(c.glyph.as_str()),
+            _ => None,
+        }));
+    }
+    found
+}
+
 fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.master.addFromOtherFont", v)?;
     let list = p.array("sources")?;
@@ -533,12 +553,13 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
     if font.masters.len().saturating_add(list.len()) > MAX_MASTERS {
         return Err(p.bad(format!("a font has at most {MAX_MASTERS} masters")));
     }
+    let wanted: Vec<&str> = p.opt_strings("addGlyphs")?.unwrap_or_default();
     let mut taken = taken_ids(font);
     let mut names: HashSet<String> = font.masters.iter().map(|m| font.master_name(m).to_string()).collect();
     let mut copies_of: HashMap<String, usize> = HashMap::new();
     let mut far = Vec::new();
-    // (other font, master id there, document index, new master, its kerning under the id there)
-    let mut plan: Vec<(Arc<Font>, String, usize, Imported, Kerning)> = Vec::with_capacity(list.len());
+    // (other font, master id there, document index, new master, its kerning under the id there, glyphs to add)
+    let mut plan: Vec<(Arc<Font>, String, usize, Imported, Kerning, Vec<String>)> = Vec::with_capacity(list.len());
     let mut warnings = Vec::new();
     for (n, entry) in list.iter().enumerate() {
         let obj = entry.as_object().ok_or_else(|| p.bad(format!("`sources[{n}]` must be an object {{font, master}}")))?;
@@ -595,7 +616,8 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
                 glyphs = glyphcraft_model::noun(missing, "glyph is", "glyphs are")
             ));
         }
-        let extra = other.glyphs.iter().filter(|g| font.glyph(&g.name).is_none()).count();
+        let added = with_components(&other, font, &m.id, &wanted);
+        let extra = other.glyphs.iter().filter(|g| font.glyph(&g.name).is_none()).count().saturating_sub(added.len());
         if extra > 0 {
             warnings.push(format!(
                 "master `{label}`: {extra} {glyphs} not added",
@@ -621,14 +643,18 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
             }
         };
         let other_id = m.id.clone();
-        plan.push((other, other_id, doc, imported, kerning));
+        plan.push((other, other_id, doc, imported, kerning, added));
     }
-    let first_id = s.font()?.default_master()?.id.clone();
-    let start = s.font()?.masters.len();
+    let font = s.font()?;
+    if let Some(unknown) = wanted.iter().find(|name| font.glyph(name).is_none() && !plan.iter().any(|(.., added)| added.iter().any(|a| a == *name))) {
+        return Err(p.bad(format!("`addGlyphs`: none of the other fonts has the glyph `{}`", glyphcraft_engine_base::events::clip(unknown))));
+    }
+    let first_id = font.default_master()?.id.clone();
+    let start = font.masters.len();
     let made: Vec<Value> = plan
         .iter()
         .enumerate()
-        .map(|(n, (_, from, doc, Imported { master: m, .. }, _))| {
+        .map(|(n, (_, from, doc, Imported { master: m, .. }, ..))| {
             json!({"index": start + n, "id": m.id, "name": m.name, "from": {"document": doc, "master": from}})
         })
         .collect();
@@ -636,10 +662,21 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
     // Where a master stands comes first: the window shows one warning.
     let (told, left_out) = s.edit("Add Other Font", |font| {
         let (mut told, mut left_out) = (Vec::new(), Vec::new());
-        for (other, from, _, Imported { master, users, unstated, .. }, kerning) in plan {
+        for (other, from, _, Imported { master, users, unstated, .. }, kerning, added) in plan {
             let id = master.id.clone();
             left_out.extend(map_reaches(font, &master, &users));
             let other = other.with_ids_of(&[&*font]);
+            for like in added.iter().filter_map(|name| other.glyph(name)) {
+                // An earlier source may have brought it.
+                if font.glyph(&like.name).is_none() {
+                    let width = like.layers.iter().find(|l| l.id == from).map_or(0.0, |l| l.width);
+                    super::compare::add_glyph_like(font, like, width)?;
+                    let mut glyph = font.glyph_mut(&like.name)?;
+                    glyph.export = like.export;
+                    glyph.kern_groups = like.kern_groups.clone();
+                    glyph.info = like.info.clone();
+                }
+            }
             let mut copies = Copies::new(&other, font, &data);
             Arc::make_mut(&mut font.masters).push(master);
             for gi in 0..font.glyphs.len() {
