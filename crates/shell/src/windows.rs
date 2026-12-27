@@ -213,6 +213,7 @@ impl App {
         window.folded.clone_from(&self.window.folded);
         window.workspace_id.clone_from(&self.window.workspace_id);
         window.noted.clone_from(&self.window.noted);
+        window.leave_pulled_out();
         window.cameras = self.window.font.and_then(|font| self.desks.get(&font)).map(cameras).unwrap_or_default();
         self.add(window);
         self.windows.to_front = Some(id);
@@ -263,6 +264,7 @@ impl App {
                 let id = self.windows.number();
                 let mut window = Window::new(id, Some(font), &self.registry, &self.workspaces);
                 window.after = self.window.outer;
+                window.leave_pulled_out();
                 self.add(window);
             }
             self.give_desk(font);
@@ -345,7 +347,7 @@ impl App {
         }
         self.turn_to(front);
         // The command of a key arrives with the next frame of the root. A key pressed in another window doesn't ask for one.
-        if keys != ViewportId::ROOT && ui.ctx().input_for(keys, |input| !input.raw.events.is_empty()) {
+        if keys != ViewportId::ROOT && is_there(ui.ctx(), keys) && ui.ctx().input_for(keys, |input| !input.raw.events.is_empty()) {
             ui.ctx().request_repaint_of(ViewportId::ROOT);
         }
     }
@@ -431,6 +433,14 @@ impl App {
     fn title(&self) -> String {
         self.doc().map_or_else(|| "GlyphCraft".to_owned(), DocState::shown_name)
     }
+}
+
+/// Whether the window `at` of the system is still drawn. A part's window can close in any frame, and egui makes an empty one
+/// that nobody closes for whoever asks it about one that is gone (`input_for`, `viewport_for`), sends it something
+/// (`send_viewport_cmd_to`) or wants it drawn (`request_repaint_of`). So ask this before, or name [`ViewportId::ROOT`]: with
+/// it every window is drawn.
+pub(crate) fn is_there(ctx: &Context, at: ViewportId) -> bool {
+    at == ViewportId::ROOT || ctx.cumulative_pass_nr_for(at) > 0
 }
 
 fn cameras(desk: &Desk) -> window::Cameras {

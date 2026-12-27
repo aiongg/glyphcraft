@@ -35,6 +35,8 @@ pub struct Workspaces {
     bar_moved: BTreeMap<String, bool>,
     /// Those saved with the control bar below the page.
     bar_below: BTreeSet<String>,
+    /// A panel opened from its icon closes with a click elsewhere (Auto-Collapse in the menu of the column).
+    pub auto_collapse: bool,
     #[serde(skip)]
     asking: Option<(u64, Question)>,
 }
@@ -47,7 +49,13 @@ enum Question {
 
 impl Default for Workspaces {
     fn default() -> Workspaces {
-        let mut workspaces = Workspaces { set: WorkspaceSet::new(Vec::new()), bar_moved: BTreeMap::new(), bar_below: BTreeSet::new(), asking: None };
+        let mut workspaces = Workspaces {
+            set: WorkspaceSet::new(Vec::new()),
+            bar_moved: BTreeMap::new(),
+            bar_below: BTreeSet::new(),
+            auto_collapse: false,
+            asking: None,
+        };
         workspaces.fit();
         workspaces
     }
@@ -146,6 +154,19 @@ impl Window {
         }
         self.noted = Some((Arc::clone(&self.workspace), below));
     }
+
+    /// Closes the panels that stand in windows of their own, in a font window that opens beside another: there each would
+    /// lie exactly over the same panel of the other. The workspace doesn't take that for a change.
+    pub(crate) fn leave_pulled_out(&mut self) {
+        let layout = self.workspace.layout();
+        let out: Vec<PanelId> = dock::all().filter(|panel| layout.floating.iter().any(|window| window.contains(panel))).collect();
+        for panel in out {
+            let _ = Arc::make_mut(&mut self.workspace).set_visible(panel, false, None, false, dock::permissions);
+        }
+        if let Some((seen, _)) = &mut self.noted {
+            *seen = Arc::clone(&self.workspace);
+        }
+    }
 }
 
 impl App {
@@ -173,6 +194,17 @@ impl App {
         let id = self.window.workspace_id.clone();
         self.workspaces.forget_moves(&id);
         self.window.show_workspace(&self.workspaces, &id);
+    }
+
+    /// Brings back an arrangement that can be shown when that of the window in hand can't: as the workspace was saved, else the
+    /// first of the app.
+    pub(crate) fn mend_workspace(&mut self) {
+        self.reset_workspace();
+        if self.window.workspace.validate().is_err() {
+            self.window.show_workspace(&self.workspaces, dock::ESSENTIALS);
+        }
+        self.window.say = "The panels could not be shown as they were left. They stand as at the start again.".to_owned();
+        self.ctx.request_repaint();
     }
 
     pub(crate) fn choose_own_workspace(&mut self, at: usize) {

@@ -83,7 +83,7 @@ details = [
   "A new Latin font starts with 800, 700, 500, 0 and −200.",
   "Moving a line doesn’t change any drawing.",
   "An italic angle slants the letter box; sidebearings are measured along the slant.",
-  "A node exactly on a line gets a mark.",
+  "A node exactly on a line gets a diamond.",
   "*View › Show Metrics* (⇧⌘M) hides the lines and bands.",
   "The font file gets x-height and cap height. Line spacing is set under *Vertical metrics*.",
 ]
@@ -98,7 +98,7 @@ ref = "Glyphs"
 details = [
   "Above a line the number is positive, below it negative, such as −16 at the baseline.",
   "A new font starts with 16.",
-  "Nodes inside a band are marked.",
+  "A node inside a band gets a circle, so you see at once whether an o has the right overshoot.",
   "In the font, the bands keep round and flat letters the same height at small sizes.",
   "0 means no band.",
   "Bands that overlap, are too big or too many are named, also at export. *(ours)*",
@@ -200,7 +200,8 @@ open = [
 id = "3.3.3"
 name = "Note dimensions"
 what = "Write down target values, such as the stem of H."
-when = "later"
+how = "Font Info › *Masters › Dimensions* › type"
+when = "v1"
 ref = "Glyphs"
 details = [
   "A small drawing of typical letters with a place for each number.",
