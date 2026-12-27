@@ -36,8 +36,8 @@ the window is judged in the running app and has no review.
 - [ ] Parameters read through `Params`; every count and size capped; targets explicit.
 - [ ] Fonts change only inside `Session::edit`.
 - [ ] A test through the command if it falls under [`testing.md`](testing.md) › What to test. The command
-      sweep calls every command with bad parameters, so they need no test of their own. It doesn't check
-      Undo.
+      sweep calls every command with bad parameters, so they need no test of their own. The Undo
+      test needs a line for the new command in `crates/engine/tests/engine/undo_calls.jsonl`: a call that succeeds.
 - [ ] If the junk-parameter generator has no value that could break your parameter kind, add one
       to `glyphcraft_testkit::junk_values`.
 - [ ] The feature's line in `spec/status.toml` is right, and `cargo features` passes.

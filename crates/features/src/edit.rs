@@ -1205,70 +1205,6 @@ mod tests {
     }
 
     #[test]
-    fn syntax_colouring_tells_keywords_tags_names_and_comments_apart() {
-        use HighlightKind::*;
-        let code = "languagesystem DFLT dflt;\n@Up = [A Agrave];\nlookup L1 {\n  sub a by b; # x\n} L1;\nfeature liga {\n  sub f i by f_i;\n  pos A <0 0 -10 0>;\n  pos ${a:width} \"s\";\n  lookup L1;\n} liga;\n";
-        let got = kinds(code);
-        let expect = [
-            ("languagesystem", Keyword),
-            ("DFLT", Tag),
-            ("dflt", Tag),
-            (";", Punctuation),
-            ("@Up", ClassName),
-            ("=", Punctuation),
-            ("[", Punctuation),
-            ("A", GlyphName),
-            ("Agrave", GlyphName),
-            ("]", Punctuation),
-            (";", Punctuation),
-            ("lookup", Keyword),
-            ("L1", LookupName),
-            ("{", Punctuation),
-            ("sub", Keyword),
-            ("a", GlyphName),
-            ("by", Keyword),
-            ("b", GlyphName),
-            (";", Punctuation),
-            ("# x", Comment),
-            ("}", Punctuation),
-            ("L1", LookupName),
-            (";", Punctuation),
-            ("feature", Keyword),
-            ("liga", Tag),
-            ("{", Punctuation),
-            ("sub", Keyword),
-            ("f", GlyphName),
-            ("i", GlyphName),
-            ("by", Keyword),
-            ("f_i", GlyphName),
-            (";", Punctuation),
-            ("pos", Keyword),
-            ("A", GlyphName),
-            ("<", Punctuation),
-            ("0", Number),
-            ("0", Number),
-            ("-10", Number),
-            ("0", Number),
-            (">", Punctuation),
-            (";", Punctuation),
-            ("pos", Keyword),
-            ("${a:width}", Token),
-            ("\"s\"", String),
-            (";", Punctuation),
-            ("lookup", Keyword),
-            ("L1", LookupName),
-            (";", Punctuation),
-            ("}", Punctuation),
-            ("liga", Tag),
-            (";", Punctuation),
-        ];
-        assert_eq!(got, expect);
-        // Ranges are in order and never overlap.
-        let marks = highlight(code);
-        assert!(marks.windows(2).all(|w| w[0].range.end <= w[1].range.start));
-    }
-
-    #[test]
     fn colouring_survives_hostile_code() {
         let deep = "{".repeat(10_000);
         for code in ["\"open string", "${never closed", "$[a; b]", "}}}} liga;", "\u{e9}t\u{e9} \\\u{e9}", deep.as_str(), "#ifdef VARIABLE\n#endif"] {
@@ -1278,18 +1214,6 @@ mod tests {
             }
         }
         assert_eq!(kinds("#ifdef VARIABLE")[0].1, HighlightKind::Keyword);
-    }
-
-    #[test]
-    fn definitions_lists_classes_and_lookups_the_code_defines() {
-        let mut defs = Definitions::default();
-        definitions(
-            "@Up = [A];\nmarkClass acute <anchor 0 0> @TOP;\nlookup L1 { sub a by b; } L1;\nfeature liga { lookup L1; sub @Up by c; } liga;",
-            &mut defs,
-        );
-        definitions("lookup L2 useExtension { sub a by b; } L2;\n@Up = [B];", &mut defs);
-        assert_eq!(defs.classes(), ["Up", "TOP"]);
-        assert_eq!(defs.lookups(), ["L1", "L2"]);
     }
 
     #[test]

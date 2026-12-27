@@ -214,14 +214,6 @@ fn bad_requests_change_nothing() {
     let before = s.font().unwrap().clone();
     let refused = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} should refuse {p}")).to_string();
 
-    let e = refused(&mut s, FIND, json!({"pattern": open(&SERIF), "allowRotated": 1}));
-    assert!(e.contains("true or false"), "{e}");
-    let e = refused(&mut s, FIND, json!({"pattern": open(&SERIF), "patternGlyph": "I"}));
-    assert!(e.contains("not both"), "{e}");
-    let e = refused(&mut s, REPLACE, json!({"pattern": open(&SERIF), "replacement": [{"nodes": nodes(&WEDGE)}]}));
-    assert!(e.contains("one open path"), "{e}");
-    let e = refused(&mut s, REPLACE, json!({"pattern": open(&SERIF)}));
-    assert!(e.contains("replacement"), "{e}");
     let e = refused(&mut s, FIND, json!({"pattern": open(&SERIF), "tolerance": f64::MAX}));
     assert!(e.contains("tolerance"), "{e}");
     let huge: Vec<Pt> = (0..1_100).map(|i| (f64::from(i), 0.0)).collect();

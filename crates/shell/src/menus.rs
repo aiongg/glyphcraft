@@ -129,8 +129,22 @@ fn reason(app: &App, row: &list::MenuRow) -> Option<String> {
     app.window
         .offers
         .of(row.id)
-        .and_then(|offer| offer.refused.map(str::to_owned))
+        .and_then(|offer| offer.refused.map(|words| said(row.label, words)))
         .or_else(|| Some(needs().or_else(|| rows::needs(row.id))?.to_owned()))
+}
+
+/// The engine's reason in the words of the window: without the name of the row, which stands beside it, and with "open a
+/// letter" where the engine says "edit a glyph".
+fn said(label: &str, words: &str) -> String {
+    let own = words.strip_prefix(label).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(words);
+    if let Some(rest) = own.strip_prefix("edit a glyph") {
+        return format!("Open a letter{rest}");
+    }
+    if own == "select a glyph first" {
+        return "Open a letter or select glyphs first".to_owned();
+    }
+    let mut letters = own.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
 fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
@@ -179,8 +193,14 @@ fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
 
 fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {
     // `Rerun: *last filter*` names what stands there once there is something.
-    let label = row.label.split(": *").next().unwrap_or(row.label);
+    let label = match row.id {
+        rows::UNDO if rows::of_text(app, row.id) => "Undo Typing",
+        rows::REDO if rows::of_text(app, row.id) => "Redo Typing",
+        _ => row.label.split(": *").next().unwrap_or(row.label),
+    };
     let state = state(app, cx, row);
+    let named = app.registry.rows.iter().filter(|def| def.row == row.id).find_map(|def| (def.names)(cx));
+    let label = named.map_or_else(|| label.to_owned(), |name| format!("{label}: {name}"));
     let mut item = Item::new(keys::command(row.id), label).enabled(state.is_some_and(|state| state.enabled));
     if let Some(checked) = state.and_then(|state| state.checked) {
         item = item.check(checked);
@@ -254,11 +274,14 @@ pub fn as_list(app: &App) -> String {
                 }
                 let state = match state(app, cx, row) {
                     None if row.later => "later",
+                    None if row.system => "system",
+                    None if row.note.is_some_and(|note| note.starts_with("one row each")) => "many",
                     None => "none",
                     Some(state) if state.enabled => "on",
                     Some(_) => "gray",
                 };
-                text.push_str(&format!("{state}\t{}\t{}\n", row.id, row.note.unwrap_or_default()));
+                let why = Some(row).filter(|_| state == "gray").and_then(|row| reason(app, row)).unwrap_or_default();
+                text.push_str(&format!("{state}\t{}\t{why}\t{}\n", row.id, row.note.unwrap_or_default()));
             }
         }
         let mut text = String::new();

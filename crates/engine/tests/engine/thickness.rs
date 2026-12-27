@@ -65,32 +65,16 @@ fn set_node_widths_shapes_the_stroke_and_clear_restores_it() {
 }
 
 #[test]
-fn set_node_widths_refusals_change_nothing() {
+fn set_node_widths_refuses_a_locked_glyph() {
     let mut s = stroked_line();
-    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(200.0, 0.0, 300.0, 100.0)}));
     let before = layer(&s);
-    for bad in [
-        json!({"glyph": "A", "points": [[0, 1]]}),
-        json!({"glyph": "A", "points": [[0, 1]], "left": -1}),
-        json!({"glyph": "A", "points": [[0, 1]], "left": 1e9}),
-        json!({"glyph": "A", "points": [[0, 1]], "left": [1, 2]}),
-        json!({"glyph": "A", "points": [[0, 1]], "left": "wide"}),
-        json!({"glyph": "A", "points": [[0, 1]], "left": 5, "clear": true}),
-        json!({"glyph": "A", "points": [[0, 7]], "left": 5}),
-        json!({"glyph": "A", "points": [[1, 0]], "left": 5}),
-        json!({"glyph": "A", "shapes": [0], "left": 5}),
-        json!({"glyph": "A", "left": 5}),
-    ] {
-        assert!(s.execute("path.setNodeWidths", &bad).is_err(), "{bad}");
-    }
-    assert_eq!(layer(&s), before);
-
     s.edit("Lock", |font| {
         font.glyph_mut("A")?.info.locked = true;
         Ok(())
     })
     .unwrap();
     assert!(s.execute("path.setNodeWidths", &json!({"glyph": "A", "points": [[0, 1]], "left": 5})).is_err());
+    assert_eq!(layer(&s), before);
 }
 
 #[test]

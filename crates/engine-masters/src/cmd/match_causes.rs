@@ -343,6 +343,40 @@ fn first_apart<K: PartialEq>(layer: &Layer, against: &Layer, of: impl Fn(&Path) 
     paths(layer).zip(paths(against)).find(|((_, a), (_, b))| of(a) != of(b)).map(|((shape, _), _)| shape)
 }
 
+/// The most paths of which [`changed_places`] looks for the order.
+const MAX_PLACED: usize = 64;
+
+/// Where the paths of `layer`, each taken for the one of `against` that it is nearest to in place and size, run and are
+/// built like those: the first shape of `layer` out of place, and the order of its shapes that puts them right.
+fn changed_places(against: &Layer, layer: &Layer) -> Option<(usize, Vec<usize>)> {
+    let bounds = |path: &Path| {
+        path.nodes.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |[x0, y0, x1, y1], n| {
+            [x0.min(n.x), y0.min(n.y), x1.max(n.x), y1.max(n.y)]
+        })
+    };
+    let (there, here): (Vec<_>, Vec<_>) = (paths(against).collect(), paths(layer).collect());
+    if there.len() != here.len() || here.len() > MAX_PLACED {
+        return None;
+    }
+    let mut free: Vec<(usize, &Path)> = here.clone();
+    let mut order: Vec<usize> = (0..layer.shapes.len()).collect();
+    let mut first = None;
+    for ((_, wanted), (at, _)) in there.iter().zip(&here) {
+        let box_a = bounds(wanted);
+        let far = |path: &Path| bounds(path).iter().zip(&box_a).map(|(a, b)| (a - b).abs()).sum::<f64>();
+        let nearest = free.iter().enumerate().min_by(|(_, a), (_, b)| far(a.1).total_cmp(&far(b.1)))?.0;
+        let (from, path) = free.remove(nearest);
+        if built(path) != built(wanted) || counter_clockwise(path) != counter_clockwise(wanted) {
+            return None;
+        }
+        *order.get_mut(*at)? = from;
+        if from != *at && first.is_none() {
+            first = Some(from);
+        }
+    }
+    Some((first?, order))
+}
+
 /// What an entry says beside its cause and the two drawings.
 #[derive(Default)]
 struct Extra {
@@ -443,8 +477,15 @@ fn of_group<'a>(
     };
     let found = voted(&left, &pairs).into_iter().map(crossed).collect();
     add(&mut left, Kind::Order, found);
-
     let ways = |layer: &Layer| paths(layer).map(|(_, path)| counter_clockwise(path)).collect::<Vec<_>>();
+    // An outline and a counter that changed places turn other ways, which is not a way they run wrong.
+    let found = apart(&left, ways).into_iter().filter_map(|apart| {
+        let (shape, order) = changed_places(apart.against, apart.layer)?;
+        Some((apart, Extra { shape: Some(shape), order: Some(order), ..Extra::default() }))
+    });
+    let found = found.collect();
+    add(&mut left, Kind::Order, found);
+
     let found = apart(&left, ways).into_iter().map(|apart| {
         let shape = first_apart(apart.layer, apart.against, counter_clockwise);
         (apart, Extra { shape, ..Extra::default() })

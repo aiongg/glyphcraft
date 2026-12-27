@@ -64,6 +64,7 @@ pub mod other_font;
 pub mod preview_font;
 pub mod preview_shapers;
 pub mod project;
+pub mod proposals;
 pub mod recovery;
 pub mod selection_targets;
 pub mod shortcuts;
@@ -73,9 +74,6 @@ pub mod stated_placement;
 pub mod stem_width;
 pub mod step_names;
 pub mod tabs;
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-mod tabs_tests;
 pub mod text_session;
 pub mod undo_steps;
 #[cfg(not(target_arch = "wasm32"))]
@@ -322,6 +320,7 @@ fn push_numbered(
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
         doc.history.undo.drain(..extra);
+        doc.history.dropped = doc.history.dropped.saturating_add(extra);
     }
     doc.history.redo.clear();
     let (undo, redo) = doc.history.trim_to(budget);
@@ -417,6 +416,8 @@ pub struct HistoryEntry {
 pub struct History {
     pub undo: Vec<HistoryEntry>,
     pub redo: Vec<HistoryEntry>,
+    /// How many of the oldest undo steps were given up, for their number or for memory.
+    pub dropped: usize,
 }
 
 impl History {
@@ -458,6 +459,7 @@ impl History {
             undo += 1;
         }
         self.undo.drain(..undo);
+        self.dropped = self.dropped.saturating_add(undo);
         (undo, redo)
     }
 }
@@ -705,6 +707,8 @@ pub struct Session {
     pub active: Option<usize>,
     journal: Vec<(String, Value)>,
     depth: u32,
+    /// A command that builds characters runs ([`proposals`]).
+    proposing: bool,
     /// What became of the fonts, for the host ([`font_changes`]).
     pub font_changes: font_changes::Changes,
     /// What the edits of the running command removed or unlinked of the hints and links on nodes that went.
@@ -1068,6 +1072,9 @@ impl Session {
         glyphcraft_model::axes::widen_stated_ranges(&mut next, &doc.font);
         if next.same_as(&doc.font) {
             return Ok(out);
+        }
+        if self.proposing {
+            proposals::mark(&mut next, &doc.font);
         }
         doc.ids.number_with(&mut next, &doc.font, &renames, &done.states);
         if !stands {
@@ -1699,7 +1706,10 @@ impl Session {
         if own {
             (self.path_rule, self.path_reach) = (locks::path_rule(spec.id, params), locks::reach(spec.id, params));
         }
+        let proposing = self.proposing;
+        self.proposing |= proposals::proposes(spec.id);
         let out = cmd::off_grid::run(spec.id, params, || (spec.run)(self, params));
+        self.proposing = proposing;
         (self.path_rule, self.path_reach) = (outer.0, outer.1);
         let held = std::mem::replace(&mut self.held_glyphs, outer.2);
         out.map(|reply| locks::list_held(reply, &held))

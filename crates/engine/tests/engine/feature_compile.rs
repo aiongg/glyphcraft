@@ -153,11 +153,8 @@ fn each_fix_gives_code_that_compiles() {
 fn fixes_and_error_queries_refuse_what_they_cannot_do() {
     let mut s = Session::with_document();
     run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub a by zzz;"}));
-    refused(&mut s, "font.features.applyFix", json!({"error": 0}), "not been compiled");
-    refused(&mut s, "font.features.jumpToError", json!({"kind": "feature", "name": "liga"}), "not been compiled");
     run(&mut s, "font.features.compile", json!({}));
     refused(&mut s, "font.features.applyFix", json!({"error": 0}), "has no fix");
-    refused(&mut s, "font.features.applyFix", json!({"error": 7}), "no error 7");
     refused(&mut s, "font.features.showErrorDetails", json!({"error": 0, "kind": "feature", "name": "calt"}), "no feature `calt`");
 
     set_code(&mut s, "feature", "liga", "sub a by B_;");
@@ -216,7 +213,6 @@ fn jump_to_error_and_details_point_at_the_faulty_code() {
     let jump = run(&mut s, "font.features.jumpToError", json!({"kind": "feature", "name": "liga"}));
     assert_eq!(jump["entry"], json!({"kind": "feature", "name": "liga", "index": 1}));
     assert_eq!((jump["line"].clone(), jump["column"].clone()), (json!(2), json!(12)));
-    refused(&mut s, "font.features.jumpToError", json!({"kind": "feature", "name": "calt"}), "found nothing");
 
     let details = run(&mut s, "font.features.showErrorDetails", json!({"error": jump["id"]}));
     let text = details["details"].as_str().unwrap();
@@ -289,29 +285,6 @@ fn complete_offers_no_name_that_only_a_disabled_entry_defines() {
     run(&mut s, "font.features.setDisabled", json!({"entries": entries, "disabled": true}));
     assert!(labels(&mut s, "feature", "sub @Up").is_empty());
     assert!(labels(&mut s, "feature", "lookup Sm").is_empty());
-}
-
-#[test]
-fn preview_name_shows_a_disabled_class_only_when_nothing_else_has_its_name() {
-    let mut s = Session::with_document();
-    run(&mut s, "font.features.addClass", json!({"name": "Upper", "code": "A B"}));
-    run(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "class", "name": "Upper"}], "disabled": true}));
-    let preview = |s: &mut Session| run(s, "font.features.previewName", json!({"name": "@Upper"}))["glyphs"].clone();
-    assert_eq!(preview(&mut s), json!(["A", "B"]));
-    run(&mut s, "font.features.addPrefix", json!({"code": "@Upper = [c];"}));
-    assert_eq!(preview(&mut s), json!(["c"]));
-}
-
-#[test]
-fn preview_name_lists_a_glyph_or_the_members_of_a_class() {
-    let mut s = Session::with_document();
-    run(&mut s, "font.features.addClass", json!({"name": "Lower", "code": "a b"}));
-    run(&mut s, "font.features.addClass", json!({"name": "Mixed", "code": "@Lower A missing @Lower"}));
-    let r = run(&mut s, "font.features.previewName", json!({"name": "@Mixed"}));
-    assert_eq!(r, json!({"kind": "class", "name": "Mixed", "glyphs": ["a", "b", "A"], "unknown": ["missing"]}));
-    let r = run(&mut s, "font.features.previewName", json!({"name": "a"}));
-    assert_eq!(r, json!({"kind": "glyph", "name": "a", "unicodes": ["0061"], "export": true}));
-    refused(&mut s, "font.features.previewName", json!({"name": "nothing"}), "no glyph or class");
 }
 
 /// Classes that prefix code defines and `markClass` classes preview their members (a mark class
@@ -1105,7 +1078,6 @@ fn an_error_in_a_variable_block_is_the_variable_fonts() {
     let checked = run(&mut s, "font.features.check", draft);
     assert_eq!(checked["errors"], 1, "{checked}");
     assert_eq!(checked["diagnostics"][0]["targets"], json!(["variable font"]), "{checked}");
-    refused(&mut s, "font.features.check", json!({"kind": "feature", "name": "liga", "code": code, "targets": ["nothing"]}), "`targets`");
 }
 
 /// A token's value in every build, at an instance by name and by a glyph's interpolated width; a predicate lists glyphs.

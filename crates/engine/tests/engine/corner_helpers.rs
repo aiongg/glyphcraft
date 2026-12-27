@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Number, Value as Plist};
-use glyphcraft_model::{Component, Font, Keyed, LayerSide, Node, NodeKind, Path, Shape, StemDef};
+use glyphcraft_model::{Font, Keyed, LayerSide, Node, NodeKind, Path, Shape, StemDef};
 use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
@@ -81,17 +81,6 @@ fn make_ink_trap_splits_a_corner_by_the_given_or_the_masters_width() {
 }
 
 #[test]
-fn make_ink_trap_refuses_what_is_not_a_corner() {
-    let mut s = session(vec![ell(), lines(false, &[(500.0, 0.0), (600.0, 0.0)])]);
-    // The ends of an open path have one segment each.
-    let e = run_err(&mut s, "path.makeInkTrap", json!({"glyph": "g", "points": [[1, 0], [1, 1]]}));
-    assert!(e.contains("corner"), "{e}");
-    run_err(&mut s, "path.makeInkTrap", json!({"glyph": "g", "points": []}));
-    run_err(&mut s, "path.makeInkTrap", json!({"glyph": "g", "points": [[0, 3]], "width": -5}));
-    run_err(&mut s, "path.makeInkTrap", json!({"glyph": "g", "shapes": [0]}));
-}
-
-#[test]
 fn loop_corner_crosses_the_segments_past_the_corner() {
     let mut s = session(vec![lines(true, &[(100.0, 0.0), (400.0, 0.0), (400.0, 500.0), (100.0, 500.0)])]);
     let out = run(&mut s, "path.loopCorner", json!({"glyph": "g", "points": [[0, 1]], "size": 10}));
@@ -131,15 +120,11 @@ fn replace_with_corner_restores_a_cut_corner_and_closes_a_gap() {
 }
 
 #[test]
-fn replace_with_corner_refuses_parallel_neighbours_and_wrong_targets() {
+fn replace_with_corner_refuses_parallel_neighbours() {
     let slot = lines(true, &[(0.0, 0.0), (100.0, 0.0), (100.0, 10.0), (0.0, 10.0)]);
     let mut s = session(vec![slot]);
     let e = run_err(&mut s, "path.replaceWithCorner", json!({"glyph": "g", "segments": [[0, 2]]}));
     assert!(e.contains("parallel"), "{e}");
-    let e = run_err(&mut s, "path.replaceWithCorner", json!({"glyph": "g", "shapes": [0]}));
-    assert!(e.contains("closed"), "{e}");
-    run_err(&mut s, "path.replaceWithCorner", json!({"glyph": "g", "segments": [[0, 1], [0, 2]]}));
-    run_err(&mut s, "path.replaceWithCorner", json!({"glyph": "g"}));
 }
 
 #[test]
@@ -195,15 +180,6 @@ fn scale_to_same_size_matches_the_widest_path_or_the_advance() {
     let mut s = session(vec![small]);
     run(&mut s, "path.scaleToSameSize", json!({"glyph": "g", "shapes": [0], "dimension": "width"}));
     assert_eq!(nodes(&s, 0), vec![(-250.0, -125.0), (350.0, -125.0), (350.0, 175.0), (-250.0, 175.0)]);
-}
-
-#[test]
-fn scale_to_same_size_refuses_components_and_unknown_dimensions() {
-    let mut s = session(vec![lines(true, &[(0.0, 0.0), (100.0, 0.0), (100.0, 50.0)]), Shape::Component(Component::new("b", 0.0, 0.0))]);
-    run_err(&mut s, "path.scaleToSameSize", json!({"glyph": "g", "shapes": [0], "dimension": "depth"}));
-    let e = run_err(&mut s, "path.scaleToSameSize", json!({"glyph": "g", "shapes": [0, 1], "dimension": "width"}));
-    assert!(e.contains("not a path"), "{e}");
-    run_err(&mut s, "path.scaleToSameSize", json!({"glyph": "g", "dimension": "height"}));
 }
 
 /// The only handle of a quadratic segment follows both its nodes: once, not once for each.

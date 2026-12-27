@@ -149,6 +149,7 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
     let angles = glyph_angles(font, &scope, &*s.glyph_data()?);
     let step = grid(font);
     let font_quadratic = font.draws_quadratic();
+    let matching = font.masters.len() > 1;
     // Chosen before the first master changes, for all of them.
     let alike = args.flag("compatible") && selected.is_none();
     let corners = if alike { corners_of(font, &scope) } else { HashMap::new() };
@@ -165,6 +166,7 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
                 vertical_stems: data.map(|d| d.vertical.as_slice()).unwrap_or_default(),
                 horizontal_stems: data.map(|d| d.horizontal.as_slice()).unwrap_or_default(),
                 metrics,
+                matching,
                 ..Context::default()
             };
             let corners = alike.then(|| corners.get(&(name.to_string(), layer.id.clone())).map(Vec::as_slice).unwrap_or_default());

@@ -5,7 +5,7 @@ use craft::ui::contract::{BodyCx, Gap, ShowContainer as _, Tracked};
 use craft::ui::layout_components::Stack;
 use craft::ui::primitives::IconSpec;
 use craft::ui::rails::{LastUsed, RailTool, ToolRail, ToolSlot};
-use craft::ui::runtime::commands::{CommandRef, CommandScope, CommandState, Commands as _};
+use craft::ui::runtime::commands::{CommandRef, CommandScope, CommandState, CommandStates};
 use egui::{Key, Modifiers, Ui};
 use glyphcraft_kit::{icons, list};
 use glyphcraft_state::{Front, Tool};
@@ -56,12 +56,24 @@ impl Tools {
 }
 
 pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
-    let _ = Stack::new().gap(Gap::None).command_scope(SCOPE).show(ui, |ui, cx| {
-        for tool in Tool::ALL {
-            cx.publish(command(tool), CommandState::new().enabled(works(app, tool)));
+    let _ = Stack::new().gap(Gap::None).command_scope(SCOPE).show(ui, |ui, _| rail(ui, app));
+}
+
+impl App {
+    /// Which tools have something to do in the window in front, for craft: it takes the states of an app's own commands
+    /// from the app and not from the part that shows them. The tools of a window beside it are as those of the one in front.
+    pub(crate) fn take_tools(&mut self) {
+        let now = Tool::ALL.map(|tool| works(self, tool));
+        if self.tools_work.as_ref() == Some(&now) {
+            return;
         }
-        rail(ui, app);
-    });
+        let mut states = CommandStates::new();
+        for (tool, works) in Tool::ALL.into_iter().zip(now) {
+            states.set(command(tool), CommandState::new().enabled(works));
+        }
+        self.input = self.input.clone().states(&Tracked::new(states));
+        self.tools_work = Some(now);
+    }
 }
 
 fn rail(ui: &mut Ui, app: &mut App) {

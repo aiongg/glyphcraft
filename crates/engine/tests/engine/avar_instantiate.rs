@@ -194,24 +194,9 @@ fn instantiate_refuses_what_it_cannot_build_and_leaves_no_file() {
         assert_eq!(dir.files(), files, "{p}: a refused run leaves no file and no temporary file behind");
         e
     };
-    refuse(json!({"input": input, "location": {"opsz": 12}, "static": true, "output": dir.join("a.ttf")}));
-    refuse(json!({"input": input, "location": {"wght": 500}, "clamp": false, "output": dir.join("b.ttf")}));
-    refuse(json!({"input": input, "indices": [5], "outputDir": dir.join("c")}));
-    refuse(json!({"input": input, "named": "Bold", "outputDir": dir.join("d")}));
-    refuse(json!({"input": input, "location": {"wght": "sideways"}, "output": dir.join("e.ttf")}));
-    refuse(json!({"input": input, "location": {"wght": {"min": 600, "default": 500, "max": 700}}, "output": dir.join("f.ttf")}));
-    refuse(json!({"input": input, "location": {"wght": 500}, "to": "otf", "output": dir.join("g.ttf")}));
     refuse(json!({"input": dir.join("missing.ttf"), "location": {"wght": 500}}));
     let e = refuse(json!({"input": input, "location": {"wght": 500}, "output": input}));
     assert!(!e.is_empty());
-    // A static font has nothing to instantiate.
-    let static_font = dir.join("Static.ttf");
-    let at = run(&mut s, "font.instantiate", json!({"input": input, "location": {"wght": 500}, "output": static_font}));
-    assert_eq!(at["results"][0]["static"], json!(true));
-    let files = dir.files();
-    let e = s.execute("font.instantiate", &json!({"input": static_font, "location": {"wght": 500}})).expect_err("a font without axes");
-    assert!(!e.to_string().is_empty());
-    assert_eq!(dir.files(), files);
 }
 
 // ── avar ────────────────────────────────────────────────────────────────────────────────────────
@@ -477,7 +462,7 @@ fn decompose_for_all_masters_resolves_nested_components_in_each_master() {
 }
 
 #[test]
-fn decompose_for_all_masters_skips_what_it_cannot_and_refuses_bad_targets() {
+fn decompose_for_all_masters_skips_what_it_cannot() {
     let mut s = session();
     // Several glyphs: the ones that cannot be decomposed are listed, the others still are.
     let r = run(&mut s, "glyph.decomposeGlyphForAllMasters", json!({"glyphs": ["mid", "plain", "locked"]}));
@@ -493,21 +478,6 @@ fn decompose_for_all_masters_skips_what_it_cannot_and_refuses_bad_targets() {
     assert_eq!(layer_in(s.font().unwrap(), "locked", "m01").shapes.len(), 1);
     assert!(matches!(layer_in(s.font().unwrap(), "locked", "m01").shapes[0], Shape::Component(_)), "a locked glyph keeps its component");
     assert_eq!(spans(layer_in(s.font().unwrap(), "mid", "m02")), [(200.0, 350.0), (400.0, 480.0)]);
-
-    // Refused: the font is the very object it was, and no step was added.
-    let steps = s.doc().unwrap().font.clone();
-    for p in [
-        json!({"glyph": "nothing"}),
-        json!({"glyph": "plain"}),
-        json!({"glyph": "locked"}),
-        json!({"glyph": "top", "layer": "m01"}),
-        json!({"glyphs": ["top"], "layers": ["brace"]}),
-        json!({}),
-    ] {
-        let e = s.execute("glyph.decomposeGlyphForAllMasters", &p).expect_err(&p.to_string());
-        assert!(!e.to_string().is_empty(), "{p}");
-        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &steps), "{p}: a refused command changed the font");
-    }
 }
 
 /// Two instances of one name, the first of them left out because it lies beyond the masters: the file that is built is

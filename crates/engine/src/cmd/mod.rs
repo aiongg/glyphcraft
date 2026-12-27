@@ -70,6 +70,7 @@ pub use glyphcraft_engine_features::cmd::features_io;
 use glyphcraft_engine_features::cmd::features_rules;
 use glyphcraft_engine_features::cmd::features_rules_edit;
 pub use glyphcraft_engine_features::cmd::features_targets;
+pub use glyphcraft_engine_features::cmd::kern_from_code;
 use glyphcraft_engine_glyphs::cmd::edit_view_input;
 use glyphcraft_engine_glyphs::cmd::edit_view_text;
 use glyphcraft_engine_spacing::cmd::edit_view_layout;
@@ -85,6 +86,7 @@ use glyphcraft_engine_features::cmd::glyph_alternate;
 pub use glyphcraft_engine_glyphs::cmd::font_view;
 use glyphcraft_engine_glyphs::cmd::font_view_rows;
 use glyphcraft_engine_glyphs::cmd::glyph;
+use glyphcraft_engine_glyphs::cmd::glyph_find;
 use glyphcraft_engine_glyphs::cmd::glyph_info;
 use glyphcraft_engine_glyphs::cmd::glyph_menu;
 use glyphcraft_engine_glyphs::cmd::glyph_order;
@@ -348,12 +350,11 @@ pub fn add_detail(entry: &mut Value) {
 }
 
 /// Every command module's table, in registry order: the order menus and listings show commands
-/// in, which `tests/engine/command_ids.txt` pins.
+/// in.
 ///
 /// **A new command module registers with two lines**: `mod my_area;` in the module list above,
 /// and `my_area::specs,` at the end of this list (or after the module whose menu neighbours it
-/// should follow). Then rewrite the golden list with `GLYPHCRAFT_BLESS=1 cargo test -p
-/// glyphcraft-engine --test engine registry::` and check that its diff only adds your ids.
+/// should follow).
 pub const COMMAND_TABLES: &[CommandTable] = &[
     file::specs,
     recent::specs,
@@ -446,6 +447,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     font_view::specs,
     font_view_rows::specs,
     new_document::specs,
+    glyph_find::specs,
     glyph_search::specs,
     glyph_data_file::specs,
     text::specs,
@@ -490,6 +492,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     anchor_context::specs,
     anchor::specs,
     features_io::specs,
+    kern_from_code::specs,
     features_rules::specs,
     features_rules_edit::specs,
     features_dots::specs,

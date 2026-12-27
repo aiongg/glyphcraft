@@ -182,17 +182,10 @@ fn spacing_set_top_and_bottom_sidebearings_change_the_vertical_box() {
 }
 
 #[test]
-fn spacing_setters_refuse_bad_keys_and_evaluation_errors() {
+fn spacing_setters_refuse_huge_input_and_change_a_whole_list_or_nothing() {
     let mut s = session();
-    for (value, needle) in [("=o+", "byte 3"), ("=o+1+2", "byte"), ("=", "byte"), ("=nope", "nope"), ("=o/0", "zero"), ("=space", "space")] {
-        let e = refused(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": value}));
-        assert!(e.contains("`value`") && e.contains(needle), "{value}: {e}");
-    }
     refused(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": "x".repeat(1_000_000)}));
     refused(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 1e9}));
-    refused(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n", "nope"], "value": 10}));
-    refused(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": [], "value": 10}));
-    refused(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "layer": "nope", "value": 10}));
     // The whole list is refused when one glyph fails: `o`, which comes first, is not changed.
     run(&mut s, "spacing.setWidth", json!({"glyphs": ["n"], "value": 440}));
     refused(&mut s, "spacing.decreaseRightSidebearing", json!({"glyphs": ["o", "n"], "amount": 460}));
@@ -218,10 +211,6 @@ fn spacing_commands_refuse_a_linked_master() {
     for id in ["spacing.setLeftSidebearing", "spacing.setWidth", "spacing.setTopSidebearing"] {
         let e = refused(&mut s, id, json!({"glyphs": ["n"], "layer": "m02", "value": 10}));
         assert!(e.contains("Linked") && e.contains("Regular"), "{e}");
-    }
-    for id in ["spacing.increaseLeftSidebearing", "spacing.shiftOutlineRightBy10"] {
-        let e = refused(&mut s, id, json!({"glyphs": ["n"], "layer": "m02"}));
-        assert!(e.contains("`layer`"), "{e}");
     }
 }
 

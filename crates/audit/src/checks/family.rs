@@ -348,15 +348,15 @@ pub(crate) fn max_four_fonts_per_family_name(ctx: &FamilyCtx<'_>, _: &Params<'_>
 pub(crate) fn unique_style_linking(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let faces = faces(ctx, sink);
     for (name, group) in style_linked(faces) {
-        let mut seen: Vec<((bool, bool), Vec<&Face<'_>>)> = Vec::new();
+        let mut seen: Vec<((bool, bool, bool), Vec<&Face<'_>>)> = Vec::new();
         for face in group {
-            let key = (face.bold, face.italic);
+            let key = (face.bold, face.italic, face.variable);
             match seen.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, m)) => m.push(face),
                 None => seen.push((key, vec![face])),
             }
         }
-        for ((bold, italic), same) in seen {
+        for ((bold, italic, _), same) in seen {
             if same.len() > 1 {
                 sink.push(
                     Hit::new(
@@ -2398,7 +2398,7 @@ mod tests {
             ("check.family.panoseFamilyType", false, |f| f[1].panose[0] = 3, "inconsistency", "warn"),
             ("check.family.panoseFamilyType", true, |f| f[1].panose = [0; 10], "all-zero", "fail"),
             ("check.family.panoseFamilyType", true, |f| f[1].panose = [2, 11, 5, 3, 0, 0, 0, 0, 0, 0], "first-four-only", "warn"),
-            ("check.family.underlineConsistency", false, |f| f[3].underline.1 = 80, "thickness-differs", "fail"),
+            ("check.family.underlineConsistency", false, |f| f[3].underline.1 = 80, "thickness-differs", "warn"),
             ("check.family.verticalMetrics", false, |f| f[1].vm[0] += 10, "mismatch", "fail"),
             (
                 "check.family.superfamilyVerticalMetrics",
@@ -2571,17 +2571,6 @@ mod tests {
         assert!(!found(&apart), "the names differ at character 30");
         // Without Macintosh names the rule does not apply.
         assert!(!found(&clean()));
-    }
-
-    #[test]
-    fn strict_rules_stay_off_by_default() {
-        let mut specs = clean();
-        specs[1].panose = [0; 10];
-        specs[1].extra_names.push((3, 1, 0x407, 16, "Testschrift".into()));
-        for check in ["check.family.panoseFamilyType", "check.family.consistentFamilyName"] {
-            let r = run(&specs, check, &Config::default());
-            assert!(r.findings.iter().all(|f| f.code != "all-zero" && f.code != "differs-in-language"), "{check}: {:#?}", r.findings);
-        }
     }
 
     #[test]

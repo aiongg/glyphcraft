@@ -31,7 +31,8 @@ pub const MAX_STACKED: usize = 500;
 pub const MAX_PROPOSAL_PAIRS: usize = 10_000;
 
 /// The `kerning.autoKern` options a review proposal passes on.
-const AUTO_KERN_OPTIONS: &[&str] = &["separation", "minKern", "onlyCloser", "touching", "keepExisting", "round", "step", "depth", "depthShare"];
+const AUTO_KERN_OPTIONS: &[&str] =
+    &["separation", "minKern", "onlyCloser", "touching", "keepExisting", "round", "step", "depth", "depthShare", "whole"];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![

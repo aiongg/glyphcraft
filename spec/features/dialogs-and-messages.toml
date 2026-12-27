@@ -137,9 +137,9 @@ details = [
 
 [[group.f]]
 id = "23.2.3"
-name = "Add Languages"
-what = "Which languages stand in the sidebar."
-how = "Glyphs › sidebar › *Languages › +*"
+name = "Add Glyph Sets"
+what = "Which scripts, languages and character sets stand in the sidebar."
+how = "Glyphs › sidebar › *Glyph Sets › +*"
 when = "v1"
 ref = "Glyphs"
 serves = ["10.1.5"]
@@ -153,8 +153,8 @@ rows = [
 [[group.f]]
 id = "23.2.4"
 name = "Missing Glyphs"
-what = "What the font lacks for this language, with pictures."
-how = "Glyphs › sidebar › right-click a language › *Missing Glyphs…*"
+what = "What the font lacks for this glyph set, with pictures."
+how = "Glyphs › sidebar › right-click a glyph set › *Missing Glyphs…*"
 when = "v1"
 ref = "Glyphs"
 serves = ["10.1.5", "5.1.1"]
@@ -285,6 +285,33 @@ rows = [
   { label = "Name", serves = ["10.2.4"] },
   { label = "Rules", serves = ["10.2.4", "10.2.8"], note = "joined with *All*, *Any* or *None*, also in groups; one of them asks for *To Review* or *Reviewed*" },
   { label = "Number of glyphs", serves = ["10.2.4"], note = "follows while you choose" },
+]
+
+[[group.f]]
+id = "23.2.14"
+name = "Find Glyph"
+what = "Puts a glyph into the line, also one without a code."
+how = "⌘F in a tab. In the Glyphs view ⌘F goes to the search there."
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.2", "11.4"]
+buttons = "*Cancel*, **Insert** (**Add to Font** for a glyph the font doesn’t have yet)"
+rows = [
+  { label = "Name field", serves = ["10.1.2", "11.4"], note = "the field of 19.1.9 with its list; several names go in together" },
+]
+
+[[group.f]]
+id = "23.2.15"
+name = "Add Component"
+what = "Glyphs of the font as parts of the open letter."
+how = "⇧⌘C"
+when = "v1"
+ref = "Glyphs"
+serves = ["5.2.1"]
+buttons = "*Cancel*, **Add**"
+rows = [
+  { label = "In All Masters", serves = ["5.2.1"], note = "off" },
+  { label = "Name field", serves = ["5.2.1", "10.1.2"], note = "the field of 19.1.9, only with glyphs of the font" },
 ]
 
 [[group]]
@@ -727,18 +754,18 @@ buttons = "*Discard*, **Recover**"
 [[group.f]]
 id = "23.7.2"
 name = "Report Crash"
-what = "Sent only if you agree."
+what = "The app sends nothing by itself."
 how = "At the next start after a crash, after *Recover Work*."
 when = "v1"
 ref = "Glyphs"
 serves = ["12.2.7"]
-buttons = "*No*, *Send Report*"
+buttons = "*Delete Report*, *Copy Report*, *Open Issue Page*"
 details = [
   "**Return:** nothing.",
 ]
 rows = [
-  { label = "Report", serves = ["12.2.7"], note = "to read before you send it" },
-  { label = "Name and email", serves = ["12.2.7"], note = "optional" },
+  { label = "Report", serves = ["12.2.7"], note = "to read and copy" },
+  { label = "What to do with it", serves = ["12.2.7"], note = "paste it into a new issue on GitHub; issues are public, and the report can contain a file or font name" },
 ]
 
 [[group.f]]

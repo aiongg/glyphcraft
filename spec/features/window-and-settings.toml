@@ -251,19 +251,19 @@ details = [
 [[group.f]]
 id = "12.2.7"
 name = "Report crash"
-what = "Send a report, only if you agree."
+what = "The app sends nothing. You can copy the report and post it yourself."
 how = "Asked at the next start"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "You can read the whole report before you send it.",
+  "You can read the whole report. *Copy Report* copies it, *Delete Report* removes it.",
   "It says what the app was doing, its version and your system. No drawings, no font.",
-  "Name and email are optional, for an answer.",
-  "*No* sends nothing.",
+  "*Open Issue Page* opens an empty issue of the project in the browser. Nothing of the report is in its address.",
+  "The dialog says that issues are public and that the report can contain a file or font name.",
   "Your unsaved work is offered back first, then you are asked about the report.",
 ]
 open = [
-  ["Where do reports go?", "to an issue on the project’s page that you send yourself, so no server is needed."],
+  ["Where do reports go?", "to an issue on the project’s page that you write and send yourself, so no server is needed."],
 ]
 
 [[group.f]]

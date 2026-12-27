@@ -230,7 +230,7 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
   is `radius / tan(a / 2)` units (straight-line distance) from a corner of inner angle `a`. A curved
   neighbour is split on its own curve, so it keeps its shape.
 - That distance is at most half of either neighbouring segment, so the radius shrinks where it
-  does not fit. A segment between two roundings that meet disappears.
+  does not fit.
 - Selected corners are selected on-curve nodes and both end nodes of selected segments.
 - Outward-pointing means the outline turns toward the filled side. The filled side is read from
   nesting, as Correct Path Direction does, so a glyph drawn in the wrong direction gets the same
@@ -266,6 +266,8 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
 - The stem is the `stem` parameter, or the one of the master's vertical stems nearest the ending's
   width when it is 0 or left out. Endings thinner than the stem (arms, crossbar ends) are rounded too. With no vertical
   stem and no `stem`, the filter fails and names the missing stem.
+- In a font of several masters, an ending whose sides are too short for a half circle gets a flatter
+  cap, so every master gets the same nodes. In a font of one master it stays square.
 - Each ending becomes a half circle as wide as the ending: two smooth quarter-circle cubics. The
   half circle covers the area of the square end it replaces, so the sides get `w·π/8` shorter and
   the tip stands `w·(1 − π/4)/2` (about a tenth of the width `w`) past the old end. That is the

@@ -56,9 +56,7 @@ impl Font {
         let on = |key: &str| settings.as_ref().and_then(|all| all.get(key)?.as_bool()).unwrap_or(false);
         if !entries.is_empty() {
             add |= list_plus(ui, "Custom Parameters", entries.len(), "Add an entry", |ui| {
-                for entry in &entries {
-                    self.sheet.entry(ui, cx, hand, &answer, *entry);
-                }
+                self.sheet.entries(ui, cx, hand, &answer, entries.iter().copied());
             });
         }
         if add {

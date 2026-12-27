@@ -10,7 +10,7 @@ use egui::{Rect, pos2, vec2};
 use glyphcraft_kit::controls::segments;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::Glyph;
-use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
+use glyphcraft_kit::menu::{menu_button, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
 
 /// Glyphs dragged from the panel Glyphs, or out of a group, to be put into a group.
@@ -60,8 +60,6 @@ fn menu(ui: &mut Ui, cx: &Cx<'_>) {
             cx.open(dialog);
         }
     }
-    menu_line(ui);
-    menu_row(ui, "Scale Kerning…", false);
 }
 
 /// The columns of a row: the picture of the pair, its two sides and a number.

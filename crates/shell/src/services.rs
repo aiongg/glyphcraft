@@ -29,6 +29,8 @@ pub struct Services {
     recover: bool,
     /// Whether to ask about the report of a crash.
     pub crashed: bool,
+    /// The report was copied, which the dialog says.
+    pub copied: bool,
     /// What changed in the file of a font, while that is asked about.
     changed: Option<Changed>,
 }
@@ -53,7 +55,8 @@ impl Services {
         let (host, notices) = Host::open(session, &options, Arc::new(move || ctx.request_repaint()));
         let recover = !session.recovery_pending().is_empty();
         let crashed = !session.crash_pending().is_empty();
-        let services = Services { host: Some(host), watch: Watch::default(), started: Instant::now(), recover, crashed, changed: None };
+        let services =
+            Services { host: Some(host), watch: Watch::default(), started: Instant::now(), recover, crashed, copied: false, changed: None };
         (services, notices.into_iter().filter_map(words).last().unwrap_or_default())
     }
 }

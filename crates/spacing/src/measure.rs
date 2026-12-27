@@ -12,16 +12,41 @@
 //! `italicAngle` entry is measured at that angle.
 
 use glyphcraft_geom::{Affine, BezPath, Line, ParamCurve, Point, Rect, Shape as _};
-use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, Shape, metric, shown_metrics};
+use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_model::{Family, Font, Glyph, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, Shape, ShapeAttrs, metric, shown_metrics};
+use glyphcraft_pathops::{LayerShape, MaskMode, composite};
 
 use crate::{EvalError, Field};
 
+/// The native extra entry of a shape that says what its mask does, where the format version has no code for it.
+pub const MASK_MODE_KEY: &str = "maskMode";
+
+/// What a shape with `attrs` does as a mask, if it is one.
+pub fn mask_mode(attrs: &ShapeAttrs, glyphs_version: u32) -> Option<MaskMode> {
+    let mode = attrs.mask.and_then(|code| MaskMode::from_code(code, glyphs_version))?;
+    match attrs.extra.get(Family::Native, MASK_MODE_KEY).and_then(Plist::as_str) {
+        Some("intersect") => Some(MaskMode::Intersect),
+        Some("subtract") => Some(MaskMode::Subtract),
+        _ => Some(mode),
+    }
+}
+
 /// The outline of one layer (master or not), its components read from their glyphs' layers of
-/// the layer's master. Bounded by the model's component-depth and outline-size limits.
+/// the layer's master, its masks applied unless a shape of the layer is stroked. Bounded by the model's component-depth and outline-size limits.
 pub fn outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError> {
-    let mut out = BezPath::new();
+    let mut parts = Vec::with_capacity(layer.shapes.len());
     let mut budget = MAX_OUTLINE_ELEMENTS;
+    let version = font.source.glyphs_version.unwrap_or(3);
+    let (mut masked, mut stroked) = (false, false);
     for shape in &layer.shapes {
+        let attrs = match shape {
+            Shape::Path(p) => Some(&p.info.attrs),
+            Shape::Component(c) => Some(&c.info.attrs),
+            Shape::Image(_) | Shape::Raw(_) => None,
+        };
+        let mask = attrs.and_then(|a| mask_mode(a, version));
+        masked |= mask.is_some();
+        stroked |= attrs.is_some_and(|a| a.stroke_width.is_some());
         let part = match shape {
             Shape::Path(p) => p.to_bez().map_err(EvalError::Measure)?,
             Shape::Component(c) => {
@@ -34,9 +59,20 @@ pub fn outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError> {
             Shape::Image(_) | Shape::Raw(_) => continue,
         };
         budget = budget.checked_sub(part.elements().len()).ok_or_else(|| EvalError::Measure("the outline is too large to measure".into()))?;
-        out.extend(part);
+        parts.push((part, mask));
     }
-    Ok(out)
+    if !masked || stroked {
+        return Ok(parts.into_iter().fold(BezPath::new(), |mut all, (part, _)| {
+            all.extend(part);
+            all
+        }));
+    }
+    let shapes: Vec<LayerShape> = parts.into_iter().map(|(part, mask)| LayerShape { outline: vec![part], stroke: None, mask }).collect();
+    let drawn = composite(&shapes).map_err(|e| EvalError::Measure(e.to_string()))?;
+    Ok(drawn.into_iter().fold(BezPath::new(), |mut all, part| {
+        all.extend(part);
+        all
+    }))
 }
 
 /// For a layer with an italic angle (its master's, or its glyph's script's `italicAngle`): the

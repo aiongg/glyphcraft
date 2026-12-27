@@ -1,12 +1,13 @@
 //! Kerning maintenance from the Kerning window's actions menu: Clean Up, Compress, and renaming a
 //! kerning group. The logic is `glyphcraft_spacing::kerning::maintain`.
 
+use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::{
-    self, CompressReport, Direction, GroupSide, KeptWhy, MaintainError, NamedPair, Obsolete, Pair, Position, RenameScope, Side,
+    self, CompressReport, Direction, GroupSide, KeptWhy, MaintainError, NamedPair, Obsolete, Pair, Position, RenameScope, Side, Tidy, Why,
 };
 use serde_json::{Value, json};
 
-use super::shared::{direction, master};
+use super::shared::{MAX_KERN_VALUE, direction, master};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -18,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Clean Up",
             [],
             None,
-            "{master?: id (default: the first master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr)} delete the obsolete pairs of one master and direction: pairs that name a glyph the font no longer has, or a group no glyph belongs to on the side facing the pair. A master that shows another master's kerning is refused → {master, direction, removed: [{left, right, value, reason: \"missingGlyph\" | \"emptyGroup\", name}]}",
+            "{master?: id (default: the first master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr), everywhere?: bool (default false: one master and one direction; true: every master with kerning of its own, in every direction), missing?: bool (default true: pairs that name a glyph the font no longer has, or a group no glyph belongs to on the side facing the pair), covered?: bool (default false; true: pairs of a glyph without which the same value applies, because a pair of its group has it; pairs of glyphs that share a value first become one pair of their groups where that changes nothing between any two glyphs, and other values stay as exceptions), upTo?: units (pairs whose value is at most this in size, where nothing larger applies in their place), apply?: bool (default true; false changes nothing and gives the same answer)} delete the pairs that are of no use. A master that shows another master's kerning is refused → {master, direction (without everywhere), removed: [{master, direction, left, right, value, reason: \"missingGlyph\" | \"emptyGroup\" | \"covered\" | \"small\", name? (what is missing), by?: {left, right} (the pair that applies in its place)}], made: [{master, direction, left, right, value}] (pairs of groups in place of pairs of their glyphs), unread: number of pairs that stay because too many glyphs would have to be compared}",
             has_doc,
             clean_up
         ),
@@ -67,24 +68,53 @@ fn named_json(pair: &NamedPair) -> Value {
 fn clean_up(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("kerning.cleanUp", v)?;
     let direction = direction(&p)?;
-    let master = master(&p, s.font()?)?;
-    let removed = s.edit("Clean Up Kerning", |font| kerning::clean_up(font, direction, &master).map_err(|e| maintain_error(&p, e)))?;
-    let removed: Vec<Value> = removed
-        .iter()
-        .map(|r| {
-            let (reason, name) = match &r.reason {
-                Obsolete::MissingGlyph(n) => ("missingGlyph", n),
-                Obsolete::EmptyGroup(n) => ("emptyGroup", n),
-            };
-            let mut out = pair_json(&r.pair);
-            if let Some(o) = out.as_object_mut() {
-                o.insert("reason".into(), json!(reason));
-                o.insert("name".into(), json!(name));
+    let font = s.font()?;
+    let master = master(&p, font)?;
+    let everywhere = p.bool_or("everywhere", false)?;
+    let up_to = match p.opt_f64("upTo")? {
+        Some(value) if !(0.0..=MAX_KERN_VALUE).contains(&value) => {
+            return Err(p.bad(format!("`upTo` must be from 0 to {MAX_KERN_VALUE}")));
+        }
+        value => value,
+    };
+    let wanted = Tidy { missing: p.bool_or("missing", true)?, covered: p.bool_or("covered", false)?, up_to };
+    let (masters, directions) = if everywhere {
+        let own = font.masters.iter().filter(|one| kerning::check_editable(font, &one.id).is_ok());
+        (own.map(|one| one.id.clone()).collect(), Direction::ALL.to_vec())
+    } else {
+        (vec![master.clone()], vec![direction])
+    };
+    let clean = |font: &mut Font| kerning::tidy(font, &masters, &directions, &wanted).map_err(|e| maintain_error(&p, e));
+    let done = if p.bool_or("apply", true)? { s.edit("Clean Up Kerning", clean)? } else { clean(&mut s.font()?.clone())? };
+    let (mut removed, mut made, mut unread) = (Vec::new(), Vec::new(), 0usize);
+    for table in &done {
+        let told = |pair: &Pair, more: Value| {
+            let mut out = pair_json(pair);
+            if let (Some(out), Value::Object(more)) = (out.as_object_mut(), more) {
+                out.insert("master".into(), json!(table.master));
+                out.insert("direction".into(), json!(table.direction.name()));
+                out.extend(more);
             }
             out
-        })
-        .collect();
-    Ok(json!({"master": master, "direction": direction.name(), "removed": removed}))
+        };
+        removed.extend(table.gone.iter().map(|(pair, why)| {
+            let why = match why {
+                Why::Obsolete(Obsolete::MissingGlyph(name)) => json!({"reason": "missingGlyph", "name": name}),
+                Why::Obsolete(Obsolete::EmptyGroup(name)) => json!({"reason": "emptyGroup", "name": name}),
+                Why::Covered(first, second) => json!({"reason": "covered", "by": sides(first, second)}),
+                Why::Small => json!({"reason": "small"}),
+            };
+            told(pair, why)
+        }));
+        made.extend(table.made.iter().map(|pair| told(pair, json!({}))));
+        unread = unread.saturating_add(table.unread);
+    }
+    let mut out = json!({"removed": removed, "made": made, "unread": unread});
+    if let Some(out) = out.as_object_mut().filter(|_| !everywhere) {
+        out.insert("master".into(), json!(master));
+        out.insert("direction".into(), json!(direction.name()));
+    }
+    Ok(out)
 }
 
 fn compress_json(master: &str, direction: Direction, r: &CompressReport) -> Value {
