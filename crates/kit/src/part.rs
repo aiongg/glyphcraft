@@ -11,6 +11,11 @@ pub trait Part {
     /// Draws the part into `ui` and asks `cx` for what the person did.
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>);
 
+    /// The title of a dialog when it is not its name in the list. It has to be known when the dialog opens.
+    fn title(&self, _cx: &Cx<'_>) -> Option<String> {
+        None
+    }
+
     /// How much room a dialog takes when it opens.
     fn room(&self) -> Room {
         Room::Size([440.0, 300.0])
@@ -21,10 +26,20 @@ pub trait Part {
         true
     }
 
+    /// Other words for a button at the foot of a dialog than those of the list. [`Part::ready`] and [`Part::press`] get those
+    /// of the list all the same.
+    fn label(&self, _button: &str, _cx: &Cx<'_>) -> Option<String> {
+        None
+    }
+
     /// A button at the foot of a dialog was pressed. `false` keeps the dialog open.
     fn press(&mut self, _button: &str, _cx: &Cx<'_>) -> bool {
         true
     }
+
+    /// The part goes without one of its buttons: by Esc, the close button of the window, ⌘W, or because its font closes. What
+    /// it was showing in the font is taken back here.
+    fn closed(&mut self, _cx: &Cx<'_>) {}
 }
 
 /// The room of a dialog, in points.
@@ -76,17 +91,24 @@ pub struct RowDef {
     pub row: &'static str,
     pub state: fn(&Cx<'_>) -> RowState,
     pub run: fn(&Cx<'_>),
+    /// What a gray row says when the pointer is over it: `Select a node first`.
+    pub needs: &'static str,
 }
 
 impl RowDef {
     /// A row that can always be used.
     pub const fn new(row: &'static str, run: fn(&Cx<'_>)) -> RowDef {
-        RowDef { row, state: |_| RowState::ON, run }
+        RowDef { row, state: |_| RowState::ON, run, needs: "" }
     }
 
     /// A row that can be used while `state` says so.
     pub const fn when(self, state: fn(&Cx<'_>) -> RowState) -> RowDef {
         RowDef { state, ..self }
+    }
+
+    /// Says why the row is gray when it is.
+    pub const fn needs(self, needs: &'static str) -> RowDef {
+        RowDef { needs, ..self }
     }
 }
 
@@ -106,6 +128,13 @@ pub struct Registry {
     pub glyphs: Option<fn() -> Box<dyn Part>>,
     /// What stands in the place of the panel Glyphs while the Glyphs view is seen.
     pub sidebar: Option<fn() -> Box<dyn Part>>,
+}
+
+impl Registry {
+    /// Whether the panel, window or dialog with this number is built.
+    pub fn has(&self, id: &str) -> bool {
+        self.parts.iter().any(|def| def.id == id)
+    }
 }
 
 /// One step of a change that is seen while the pointer is still down. It becomes one step of Undo.

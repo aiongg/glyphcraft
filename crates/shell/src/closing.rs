@@ -40,6 +40,7 @@ impl App {
             "Close the file window first.".clone_into(&mut self.window.say);
             return;
         }
+        self.take_back();
         let (scope, only) = match then {
             Then::Quit => (CloseScope::Quit, None),
             Then::Revert(font) => (CloseScope::Revert, Some(font)),

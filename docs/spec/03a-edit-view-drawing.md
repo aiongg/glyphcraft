@@ -46,7 +46,8 @@ Appears at launch when no document is open, and on demand from Window › Start 
 
 - `file.new` (`Cmd+N`): opens a new document holding the basic ASCII glyphs, no questions.
 - `file.save` (`Cmd+S`): first save asks for name, folder and one of three source formats; the
-  native single-file format is the default.
+  native single-file format is the default. So does the next save once the file was moved or deleted (ours).
+  A path with the ending of a finished font is refused (ours): fonts are exported.
 - `file.saveAs` (`Cmd+Shift+S`): also the way to change an existing document's source format.
 
 ## 3. Tabs and Edit View modes

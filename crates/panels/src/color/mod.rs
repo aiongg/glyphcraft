@@ -1,17 +1,18 @@
-//! 20.1.1 Color: the color of the selected shape and the palettes of the font. A click chooses a swatch, a double click
-//! changes its color with the picker, where a drag is one step of Undo. A master with palettes of its own shows and changes
-//! those.
+//! 20.1.1 Color: the color of the selected shape and the palettes of the font. A click chooses a swatch, and gives it to the
+//! shapes selected in a color drawing; a double click changes it with the picker. A master with palettes of its own shows
+//! and changes those.
 
-use craft::behavior::GesturePhase;
-use craft::color_ui::ui::{ColorPopover, PickedColor};
-use craft::theme::Srgba;
-use craft::ui::contract::Bind;
+mod picker;
+mod shape;
+
 use egui::{Color32, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{Heading, field_row, fresh, pick, segments, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_row};
-use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Look, Part, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
+
+use picker::{Picker, Rgba};
+use shape::{Selected, Shapes};
 
 /// The side of a swatch.
 const CELL: f32 = 26.0;
@@ -27,9 +28,10 @@ pub struct Color {
     chosen: Option<usize>,
     /// The swatch whose picker is open.
     picking: Option<usize>,
-    /// What the picker holds during a drag. The font's answer is a frame behind and rounded to bytes, and the picker would
-    /// take either for a change from elsewhere and give the drag up.
-    dragged: Option<PickedColor>,
+    picker: Picker,
+    shapes: Shapes,
+    /// The palette that new colors of a shape go into, as it was when the pointer went down.
+    held: Vec<Rgba>,
 }
 
 /// One palette of the answer.
@@ -37,7 +39,7 @@ struct Palette {
     name: String,
     light: bool,
     dark: bool,
-    colors: Vec<[u8; 4]>,
+    colors: Vec<Rgba>,
 }
 
 impl Part for Color {
@@ -45,18 +47,12 @@ impl Part for Color {
         if cx.doc().is_none() {
             return;
         }
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let _ = Heading::new("Shape").show(ui, |ui| {
-                let words = egui::RichText::new("Select a shape in a color layer").color(Look::of(ui).quiet);
-                ui.add(egui::Label::new(words).wrap());
-            });
-            self.palettes(ui, cx);
-        });
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.sections(ui, cx));
     }
 }
 
 impl Color {
-    fn palettes(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+    fn sections(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let master = cx.master();
         let question = match master {
             Some(master) => json!({"master": master}),
@@ -74,6 +70,22 @@ impl Color {
         };
         self.palette = self.palette.min(palettes.len().saturating_sub(1));
         let at = self.palette;
+        let selected = Selected::of(cx);
+        // Shapes take their colors from the first palette, which is the normal one.
+        if !ui.input(|input| input.pointer.any_down()) {
+            self.held = palettes.first().map(|palette| palette.colors.clone()).unwrap_or_default();
+        }
+        let _ = Heading::new("Shape").show(ui, |ui| match &selected {
+            Some(selected) => {
+                ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
+                let held = self.held.clone();
+                self.shapes.show(ui, cx, selected, &shape::Palette { colors: &held, master: own });
+            }
+            None => {
+                let words = egui::RichText::new("Select a shape in a color layer").color(Look::of(ui).quiet);
+                ui.add(egui::Label::new(words).wrap());
+            }
+        });
         let buttons = [("plus", "Add Palette", true), ("trash", "Remove Palette", palettes.len() > 1)];
         let pressed = Heading::new("Palettes").buttons(&buttons).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(gap::XS, gap::S);
@@ -87,7 +99,9 @@ impl Color {
             if own.is_some() {
                 ui.label(egui::RichText::new("This master has its own palettes").color(Look::of(ui).quiet));
             }
-            self.swatches(ui, cx, shown.map(|palette| palette.colors.as_slice()).unwrap_or_default(), &to);
+            let colors = shown.map(|palette| palette.colors.as_slice()).unwrap_or_default();
+            // Shapes name a place in the palette, whichever of the palettes shows.
+            self.swatches(ui, cx, colors, selected.as_ref(), &to);
             let Some(shown) = shown else { return };
             let now = match (shown.light, shown.dark) {
                 (true, false) => 1,
@@ -114,7 +128,7 @@ impl Color {
     }
 
     /// The colors of the palette that shows, and the cell that adds one.
-    fn swatches(&mut self, ui: &mut Ui, cx: &Cx<'_>, colors: &[[u8; 4]], to: &dyn Fn(Value) -> Value) {
+    fn swatches(&mut self, ui: &mut Ui, cx: &Cx<'_>, colors: &[Rgba], selected: Option<&Selected>, to: &dyn Fn(Value) -> Value) {
         let shown = colors.len().min(MOST);
         let step = CELL + gap::XS;
         let across = ((ui.available_width() + gap::XS) / step).floor().max(1.0) as usize;
@@ -125,13 +139,16 @@ impl Color {
         for (at, color) in colors.iter().take(shown).enumerate() {
             let rect = cell(at);
             let response = ui.interact(rect, ui.scope_id().with(("swatch", self.palette, at)), Sense::click());
-            let color = self.dragged.filter(|_| self.picking == Some(at)).map_or(*color, |dragged| to_bytes(&dragged));
+            let color = if self.picking == Some(at) { self.picker.painted(*color) } else { *color };
             paint_swatch(ui, rect, color);
             let chosen = self.chosen == Some(at);
             let edge = if chosen { Stroke::new(2.0, look.text) } else { Stroke::new(1.0, look.quiet.gamma_multiply(0.5)) };
             ui.painter().rect_stroke(rect, size::RADIUS, edge, if chosen { StrokeKind::Outside } else { StrokeKind::Inside });
             if response.clicked() && fresh(ui) {
                 self.chosen = Some(at);
+                if let Some(selected) = selected {
+                    shape::use_swatch(cx, selected, at);
+                }
             }
             if response.double_clicked() && fresh(ui) {
                 self.picking = Some(at);
@@ -145,10 +162,15 @@ impl Color {
                     (self.chosen, self.picking) = (None, None);
                 }
             });
+            let response = response.on_hover_text(hex(color));
             if self.picking == Some(at) {
-                self.picker(ui, cx, &response.on_hover_text(hex(color)), at, color, to);
-            } else {
-                response.on_hover_text(hex(color));
+                let palette = self.palette;
+                let set = |color: Rgba| ("colorPalette.setColor", to(json!({"palette": palette, "index": at, "color": hex(color)})));
+                let mut open = true;
+                self.picker.show(ui, cx, &response, &mut open, color, &set);
+                if !open {
+                    self.picking = None;
+                }
             }
         }
         let rect = cell(shown);
@@ -159,42 +181,6 @@ impl Color {
         if response.clicked() && fresh(ui) {
             cx.run("colorPalette.addColor", to(json!({})));
             self.chosen = Some(colors.len());
-        }
-    }
-
-    fn picker(&mut self, ui: &mut Ui, cx: &Cx<'_>, swatch: &egui::Response, at: usize, color: [u8; 4], to: &dyn Fn(Value) -> Value) {
-        let mut open = true;
-        let [r, g, b, a] = color.map(|part| f32::from(part) / 255.0);
-        let now = self.dragged.unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
-        let shown =
-            ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(&mut open)).show(ui);
-        let palette = self.palette;
-        let set = |color: [u8; 4]| to(json!({"palette": palette, "index": at, "color": hex(color)}));
-        for event in shown.events.iter() {
-            let color = event.value().map(to_bytes);
-            let live = |live| cx.ask(Ask::Live(live));
-            match (event.phase(), color) {
-                (None, Some(color)) => cx.run("colorPalette.setColor", set(color)),
-                (Some(GesturePhase::Begin), _) => live(Live::Begin("Set Palette Color".to_owned())),
-                (Some(GesturePhase::Update), Some(color)) => {
-                    self.dragged = event.value().copied();
-                    live(Live::Preview("colorPalette.setColor".to_owned(), set(color)));
-                }
-                (Some(GesturePhase::Commit), color) => {
-                    if let Some(color) = color {
-                        live(Live::Preview("colorPalette.setColor".to_owned(), set(color)));
-                    }
-                    live(Live::Commit);
-                }
-                (Some(GesturePhase::Cancel), _) => live(Live::Cancel),
-                _ => {}
-            }
-        }
-        if !ui.input(|input| input.pointer.any_down()) {
-            self.dragged = None;
-        }
-        if !open {
-            self.picking = None;
         }
     }
 }
@@ -212,29 +198,24 @@ fn read(answer: &Value) -> Vec<Palette> {
                 name: info.and_then(|info| info["name"].as_str()).map_or_else(|| format!("Palette {}", at + 1), str::to_owned),
                 light: flag("light"),
                 dark: flag("dark"),
-                colors: colors.as_array().into_iter().flatten().filter_map(Value::as_str).map(bytes).collect(),
+                colors: colors.as_array().into_iter().flatten().filter_map(Value::as_str).map(parse).collect(),
             }
         })
         .collect()
 }
 
-fn to_bytes(picked: &PickedColor) -> [u8; 4] {
-    let color = picked.color;
-    [color.r, color.g, color.b, color.a].map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8)
-}
-
 /// `#RRGGBBAA` as its four bytes; what is missing is black and opaque.
-fn bytes(text: &str) -> [u8; 4] {
+fn parse(text: &str) -> Rgba {
     let part = |at: usize, or: u8| text.get(1 + 2 * at..3 + 2 * at).and_then(|two| u8::from_str_radix(two, 16).ok()).unwrap_or(or);
     [part(0, 0), part(1, 0), part(2, 0), part(3, 255)]
 }
 
-fn hex([r, g, b, a]: [u8; 4]) -> String {
+fn hex([r, g, b, a]: Rgba) -> String {
     format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
 }
 
 /// A color, over a checkered ground where it lets light through.
-fn paint_swatch(ui: &Ui, rect: Rect, [r, g, b, a]: [u8; 4]) {
+fn paint_swatch(ui: &Ui, rect: Rect, [r, g, b, a]: Rgba) {
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     if a < 255 {
         painter.rect_filled(rect, size::RADIUS, Color32::WHITE);

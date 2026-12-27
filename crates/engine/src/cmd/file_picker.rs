@@ -167,10 +167,10 @@ fn split_ending<'n, 'e>(name: &'n str, endings: &[&'e str]) -> Option<(&'n str, 
     endings.iter().find(|ending| ending.eq_ignore_ascii_case(last)).map(|ending| (stem, *ending))
 }
 
-/// Whether saving `doc` needs a file chosen first: it was never saved, or Save cannot write its
-/// format back.
+/// Whether saving `doc` needs a file chosen first: it was never saved, its file was moved or deleted, or Save
+/// cannot write its format back.
 pub fn needs_save_path(doc: &DocState) -> bool {
-    doc.path.is_none() || save_extension(doc.file_format()).is_none()
+    doc.path.is_none() || save_extension(doc.file_format()).is_none() || doc.file_is_gone()
 }
 
 /// A picker, as `file.pickerRequest` answers it.

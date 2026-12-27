@@ -609,6 +609,12 @@ impl DocState {
         io::stamp_with(self.path.as_deref()?, &self.saved, self.file_format(), self.written_ufos())
     }
 
+    /// Whether the document's file was read or written here and is there no more: it was moved, renamed or deleted, or its
+    /// drive is gone. Never for a request that may not know what became of it.
+    pub fn file_is_gone(&self) -> bool {
+        self.stamp.is_some() && self.tells_of_files() && self.stamp_now().is_none()
+    }
+
     /// The files and folders [`DocState::stamp_now`] looks at, the document's own first; none without a file.
     pub fn stamped_files(&self) -> Vec<PathBuf> {
         self.path.as_deref().map_or_else(Vec::new, |path| io::stamped_files(path, &self.saved, self.file_format(), self.written_ufos()))
