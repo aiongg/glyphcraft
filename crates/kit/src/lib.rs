@@ -6,7 +6,8 @@
 //! | [`part`] | [`Part`], the interface of everything the shell shows, and what the app registers |
 //! | [`cx`] | [`Cx`]: what a part reads, and what it asks the shell to do |
 //! | [`list`] | every menu row, panel, window and dialog by name and number, from `spec/features` |
-//! | [`look`] | colours, distances and sizes |
+//! | [`look`] | colors, distances and sizes |
+//! | [`theme`] | the app's own theme, in those colors |
 //! | [`controls`] | buttons, fields, rows and sections |
 //! | [`menu`] | a part's context menus and the menus under its buttons |
 //! | [`letters`] | drawing letters |
@@ -24,6 +25,7 @@ pub mod look;
 pub mod menu;
 pub mod part;
 pub mod skeleton;
+pub mod theme;
 
 pub use cx::{Ask, Cx, plain};
 pub use egui::Ui;

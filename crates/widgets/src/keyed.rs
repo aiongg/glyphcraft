@@ -4,10 +4,10 @@ use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::text::TextField;
 use craft_ext::ui::text::{ArrowSteps, StepKeys as _};
 use egui::Ui;
-use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, format_number, parse_number};
+use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, parse_number};
 use glyphcraft_kit::{Value, size};
 
-use crate::fields::{SEVERAL, SEVERAL_SHORT, room};
+use crate::fields::{EXACT, Rest, SEVERAL, SEVERAL_SHORT, room, trimmed};
 
 /// The most letters of a link.
 const MOST: usize = 256;
@@ -51,8 +51,8 @@ impl Keyed {
     }
 
     /// The link alone, and what the field shows: `80`, `=n (80)`, `auto (80)`.
-    fn shown(&self) -> (String, String) {
-        let number = self.now.value.map(format_number).unwrap_or_default();
+    fn shown(&self, decimals: usize) -> (String, String) {
+        let number = self.now.value.map(|value| trimmed(value, decimals)).unwrap_or_default();
         let link = match &self.now.key {
             Some(key) => key.clone(),
             None if self.now.derived => "auto".to_owned(),
@@ -66,10 +66,14 @@ impl Keyed {
     /// is given before others are shown.
     pub fn show(&self, ui: &mut Ui, name: &str, of: &str, enabled: bool, width: f32) -> Option<Entered> {
         let holds = self.mixed || self.now.value.is_some() || self.now.key.is_some() || self.now.derived;
-        let (link, shown) = self.shown();
+        let (link, exact) = self.shown(EXACT);
+        let (_, short) = self.shown(1);
+        let rest = Rest::of(ui, name);
+        let shown = if rest.edited(ui) { &exact } else { &short };
         let tip = match &self.message {
             Some(message) => format!("{name}: {message}"),
             None if self.mixed => format!("{name}: {SEVERAL}"),
+            None if self.now.key.is_some() || self.now.derived || short != exact => format!("{name}: {exact}"),
             None => name.to_owned(),
         };
         let mut field = TextField::new(name.to_owned(), Bind::given(shown.clone()))
@@ -86,10 +90,12 @@ impl Keyed {
             field = field.placeholder(SEVERAL_SHORT.to_owned());
         }
         let edit = room(ui, width, size::CONTROL, |ui| field.show(ui));
+        rest.keep(ui, &edit.response);
         if let Some(text) = edit.events.committed()
-            && *text != shown
+            && *text != short
+            && *text != exact
         {
-            return self.entered(text, &link, &shown);
+            return self.entered(text, &link, &exact);
         }
         let plain = self.now.key.is_none() && !self.now.derived;
         let by = if enabled && plain { edit.arrow_steps(ui, ArrowSteps::UNITS) } else { None }?;

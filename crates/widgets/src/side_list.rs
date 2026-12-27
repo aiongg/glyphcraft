@@ -2,7 +2,7 @@
 //! **+** and **−** at the foot, which belong to the page.
 
 use egui::{Align2, FontId, Modifiers, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{list_row, words_in};
+use glyphcraft_kit::controls::{fresh, list_row, words_in};
 use glyphcraft_kit::{Look, gap, size};
 
 const ROW: f32 = 30.0;
@@ -77,7 +77,8 @@ pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], thumb: 
     });
     ui.add_space(gap::XS);
     ui.horizontal(foot);
-    did
+    // ⌘ on a row that is counted twice would choose it and leave it again.
+    did.filter(|_| fresh(ui))
 }
 
 /// What is chosen after a click on `at`: with ⌘ one more or one less, with ⇧ all up to it, else it alone.

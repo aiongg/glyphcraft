@@ -9,7 +9,7 @@ mod tab;
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests;
 
-pub use tab::{Camera, Caret, Direction, Line, Place, Tab, View};
+pub use tab::{Camera, Caret, Direction, Line, Mode, Place, Tab, View};
 
 /// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
 pub const MAX_LETTERS: usize = 20_000;
@@ -161,6 +161,16 @@ impl Desk {
         }
     }
 
+    /// Follows glyphs that were all renamed at once, in every line; `now` gives a glyph's new name.
+    pub fn follow<'a>(&mut self, now: impl Fn(&str) -> Option<&'a str>) {
+        let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));
+        for letter in open.flat_map(|tab| &mut tab.lines).flat_map(|line| &mut line.letters) {
+            if let Some(name) = now(letter) {
+                *letter = name.to_owned();
+            }
+        }
+    }
+
     fn place_of(&self, id: TabId) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.id == id)
     }
@@ -223,6 +233,24 @@ pub struct Stand {
     pub picked: std::collections::BTreeSet<String>,
     /// Which glyphs the overview shows.
     pub overview: Overview,
+    /// What a dialog is asking about before a command runs.
+    pub question: Option<Question>,
+}
+
+/// A command that waits until it is said what happens to the glyphs the font already has (23.2.2).
+#[derive(Clone, Debug)]
+pub struct Question {
+    pub command: &'static str,
+    /// The command's parameters without the answer.
+    pub params: serde_json::Value,
+    pub names: Vec<String>,
+}
+
+impl Stand {
+    /// Follows glyphs that were all renamed at once in what is selected.
+    pub fn follow<'a>(&mut self, now: impl Fn(&str) -> Option<&'a str>) {
+        self.picked = std::mem::take(&mut self.picked).into_iter().map(|name| now(&name).map_or(name, str::to_owned)).collect();
+    }
 }
 
 /// What narrows the overview: the rows of its sidebar and its search field. The sidebar writes it, the grid reads it.

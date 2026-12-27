@@ -31,6 +31,7 @@ icon_set![
     "checks",
     "chevron-down",
     "chevron-right",
+    "chevrons-right",
     "chevron-up",
     "close",
     "closed-path",
