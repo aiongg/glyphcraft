@@ -71,6 +71,15 @@ impl Default for Transform {
     }
 }
 
+/// Whether nothing but components is selected in the open letter.
+fn only_components(cx: &Cx<'_>, target: &Target<'_>) -> bool {
+    let (Target::Letter { layer, chosen: true, .. }, Some(tab)) = (target, cx.tab()) else { return false };
+    let shapes = &tab.selection.shapes;
+    !shapes.is_empty()
+        && tab.selection.len() == shapes.len()
+        && shapes.iter().all(|shape| matches!(layer.shapes.get(*shape), Some(Shape::Component(_))))
+}
+
 impl Part for Transform {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let target = Target::of(cx);
@@ -81,7 +90,9 @@ impl Part for Transform {
         // Runs a command of the engine on the target, about the chosen center.
         let turn = |command: &'static str, more: Value| {
             if let Some(target) = &target {
-                cx.run(command, with(with(target.params(cx), more), json!({"origin": origin})));
+                // An aligned component stays on its anchor.
+                let more = with(more, json!({"origin": origin, "keepAlignment": only_components(cx, target)}));
+                cx.run(command, with(target.params(cx), more));
             }
         };
         ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
