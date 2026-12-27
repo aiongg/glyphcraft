@@ -3,7 +3,7 @@
 
 use egui::{CursorIcon, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::state::Tab;
-use glyphcraft_kit::{Caret, Place, TabId, Tool, gap};
+use glyphcraft_kit::{Caret, Place, TabId, Tool, View, gap};
 use glyphcraft_widgets::styled::{Item, Shows, Styled};
 
 use crate::Page;
@@ -120,6 +120,10 @@ impl Strip {
                         tab.set_caret(Caret { line: place.line, at: place.letter.saturating_add(1) });
                     } else {
                         tab.open_at(place);
+                        if tab.view() == View::Letter {
+                            // The page goes to the letter, too.
+                            tab.camera = None;
+                        }
                     }
                 });
             }
