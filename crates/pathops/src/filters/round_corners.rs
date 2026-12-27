@@ -12,6 +12,10 @@
 //! radius shrinks where it does not fit; where two roundings meet in the middle of a segment, the
 //! segment goes. Of a quadratic spline, the piece next to the corner is the neighbouring segment,
 //! and the arc next to a quadratic segment is quadratic.
+//!
+//! With `compatible` the nodes depend only on which corners are rounded ([`Context::corners`], one choice
+//! for all masters), never on the radius or the drawing: a rounding without room has all its nodes on the
+//! corner, and one that meets the next keeps the segment between them with no length.
 
 use std::collections::HashSet;
 use std::f64::consts::PI;
@@ -37,6 +41,8 @@ const ARC_TOLERANCE: f64 = 0.25;
 /// An on-curve point this close to the midpoint of the off-curve points around it is the implied
 /// point of one spline.
 const IMPLIED_EPSILON: f64 = 1e-6;
+/// The off-curve points of every quadratic arc with `compatible`: 0.2 units off at a radius of 1000.
+const ARC_POINTS: usize = 3;
 /// Steps of the search along a curve for the point at a given distance from one end, then
 /// bisection steps between the two samples around it.
 const SEARCH_STEPS: usize = 64;
@@ -63,9 +69,18 @@ const PARAMS: &[Param] = &[
         slot: Slot::Position(1),
         doc: "every rounding starts `radius` units from its corner: a smaller radius at sharp corners, a larger one at blunt corners",
     },
+    Param {
+        key: "compatible",
+        label: "Compatible Outlines",
+        kind: ParamKind::Bool,
+        default: Value::Bool(false),
+        required: false,
+        slot: Slot::None,
+        doc: "the nodes don't depend on the radius or on the drawing, so masters that match still match",
+    },
 ];
 
-const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), points?: [[shape, node]], segments?: [[shape, node]] (with one glyph and one layer), radius: units (0 to 1000000), visualCorrections?: bool (default false)} replaces corner nodes with arcs of the given radius. With points or segments, exactly the selected corners are rounded (selected nodes and the end nodes of selected segments), inward or outward; without them, only outward-pointing corners, and every corner of an open path. With visualCorrections every rounding starts `radius` units from its corner, so sharp corners get a smaller radius and blunt corners a larger one. The radius shrinks where it does not fit in half of a neighboring segment. Next to a quadratic spline that segment is the piece the corner touches, and the arc is quadratic. Smooth nodes stay; components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: RoundCorner; radius; visualcorrection → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
+const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), points?: [[shape, node]], segments?: [[shape, node]] (with one glyph and one layer), radius: units (0 to 1000000), visualCorrections?: bool (default false), compatible?: bool (default false)} replaces corner nodes with arcs of the given radius. With points or segments, exactly the selected corners are rounded (selected nodes and the end nodes of selected segments), inward or outward; without them, only outward-pointing corners, and every corner of an open path. With visualCorrections every rounding starts `radius` units from its corner, so sharp corners get a smaller radius and blunt corners a larger one. The radius shrinks where it does not fit in half of a neighboring segment. Next to a quadratic spline that segment is the piece the corner touches, and the arc is quadratic. Smooth nodes stay; components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. With compatible, masters that match still match: a corner that any matching master rounds is rounded in all of them, a rounding without room keeps its nodes on one spot, and a segment between two roundings that meet stays with no length; points and segments then name exactly the nodes to round, so leave out smooth ones. Export string: RoundCorner; radius; visualcorrection → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
 
 impl Filter for RoundCorners {
     fn id(&self) -> &'static str {
@@ -93,7 +108,8 @@ impl Filter for RoundCorners {
     }
 
     fn apply(&self, contours: &[Contour], args: &Args, cx: &Context) -> Result<Vec<Contour>, PathOpError> {
-        round_corners(contours, args.number("radius"), args.flag("visualCorrections"), cx)
+        let (radius, visual) = (args.number("radius"), args.flag("visualCorrections"));
+        if args.flag("compatible") { round_compatible(contours, radius, visual, cx) } else { round_corners(contours, radius, visual, cx) }
     }
 }
 
@@ -101,6 +117,51 @@ impl Filter for RoundCorners {
 /// rule is in [`Filter::takes_selection`]'s terms: with `cx.selection`, exactly those corners;
 /// without, the corners that point out of the filled area, and every corner of an open contour.
 pub fn round_corners(contours: &[Contour], radius: f64, visual: bool, cx: &Context) -> Result<Vec<Contour>, PathOpError> {
+    let rings = checked(contours, radius)?;
+    if radius == 0.0 {
+        return Ok(contours.to_vec());
+    }
+    let pick = picker(contours, &rings, cx.selection)?;
+    rounded(&rings, cx.grid, |i, ring| round_ring(ring, radius, visual, cx.grid, &|src, cross| pick(i, src, cross)))
+}
+
+/// Round Corners so that masters with the same nodes keep the same nodes: the corners of `cx.corners` are rounded, without
+/// them those this layer rounds by itself.
+pub fn round_compatible(contours: &[Contour], radius: f64, visual: bool, cx: &Context) -> Result<Vec<Contour>, PathOpError> {
+    let rings = checked(contours, radius)?;
+    let own;
+    let corners = match cx.corners {
+        Some(corners) => corners,
+        None => {
+            own = corners_to_round(contours, cx.selection)?;
+            &own
+        }
+    };
+    let corners: HashSet<(usize, usize)> = corners.iter().copied().collect();
+    rounded(&rings, cx.grid, |i, ring| round_ring_compatible(ring, radius, visual, cx.grid, &|src| corners.contains(&(i, src))))
+}
+
+/// The nodes Round Corners changes, as (contour, node): the corners among `selection`, without one those that point outward and
+/// every corner of an open path.
+pub fn corners_to_round(contours: &[Contour], selection: &[(usize, usize)]) -> Result<Vec<(usize, usize)>, PathOpError> {
+    let rings = contours.iter().map(Ring::from_contour).collect::<Result<Vec<_>, _>>()?;
+    let pick = picker(contours, &rings, selection)?;
+    let mut out = Vec::new();
+    for (i, ring) in rings.iter().enumerate() {
+        let ring = expanded(ring);
+        for (j, node) in ring.nodes.iter().enumerate() {
+            if let Some(src) = node.src
+                && fit(&ring, j).is_some_and(|(_, cross)| pick(i, Some(src), cross))
+            {
+                out.push((i, src));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The contours as rings, once the radius and their size are within the limits.
+fn checked(contours: &[Contour], radius: f64) -> Result<Vec<Ring>, PathOpError> {
     if !radius.is_finite() {
         return Err(PathOpError::NotFinite);
     }
@@ -111,24 +172,29 @@ pub fn round_corners(contours: &[Contour], radius: f64, visual: bool, cx: &Conte
     if total > MAX_NODES {
         return Err(PathOpError::TooManyNodes(total));
     }
-    let rings = contours.iter().map(Ring::from_contour).collect::<Result<Vec<_>, _>>()?;
-    if radius == 0.0 {
-        return Ok(contours.to_vec());
-    }
-    let selected: HashSet<(usize, usize)> = cx.selection.iter().copied().collect();
-    let sides = if selected.is_empty() { fill_sides(contours, &rings)? } else { Vec::new() };
+    contours.iter().map(Ring::from_contour).collect()
+}
+
+/// Whether node `src` of contour `i`, a corner that turns by `cross`, is one to round.
+fn picker(contours: &[Contour], rings: &[Ring], selection: &[(usize, usize)]) -> Result<impl Fn(usize, Option<usize>, f64) -> bool, PathOpError> {
+    let selected: HashSet<(usize, usize)> = selection.iter().copied().collect();
+    let sides = if selected.is_empty() { fill_sides(contours, rings)? } else { Vec::new() };
+    Ok(move |i: usize, src: Option<usize>, cross: f64| {
+        if selected.is_empty() {
+            let side = sides.get(i).copied().unwrap_or(0.0);
+            side == 0.0 || cross * side > 0.0
+        } else {
+            src.is_some_and(|s| selected.contains(&(i, s)))
+        }
+    })
+}
+
+/// The contours of `rings`, each with its splines [`expanded`], as `round` makes them.
+fn rounded(rings: &[Ring], grid: f64, round: impl Fn(usize, &Ring) -> Ring) -> Result<Vec<Contour>, PathOpError> {
     let mut out = Vec::with_capacity(rings.len());
     let mut count = 0usize;
     for (i, ring) in rings.iter().enumerate() {
-        let pick = |src: Option<usize>, cross: f64| {
-            if selected.is_empty() {
-                let side = sides.get(i).copied().unwrap_or(0.0);
-                side == 0.0 || cross * side > 0.0
-            } else {
-                src.is_some_and(|s| selected.contains(&(i, s)))
-            }
-        };
-        let contour = joined(round_ring(&expanded(ring), radius, visual, cx.grid, &pick), cx.grid).to_contour();
+        let contour = joined(round(i, &expanded(ring)), grid).to_contour();
         for n in &contour.nodes {
             crate::check(n.point.x)?;
             crate::check(n.point.y)?;
@@ -293,6 +359,90 @@ fn round_ring(ring: &Ring, radius: f64, visual: bool, grid: f64, pick: &impl Fn(
         });
     }
     Ring { closed: ring.closed, nodes }
+}
+
+/// [`round_ring`] for `compatible`: every node `pick` takes that has a segment on both sides becomes two with an arc between them.
+fn round_ring_compatible(ring: &Ring, radius: f64, visual: bool, grid: f64, pick: &impl Fn(usize) -> bool) -> Ring {
+    let m = ring.len();
+    let picked = |j: usize| ring.nodes.get(j).and_then(|r| r.src).is_some_and(pick);
+    let all = |_: Option<usize>, _: f64| true;
+    let mut corners: Vec<Option<Corner>> =
+        (0..m).map(|j| if picked(j) { corner(ring, j, radius, visual, &all).or_else(|| on_the_spot(ring, j)) } else { None }).collect();
+    // Two roundings that would overlap on a curve meet halfway between their ends.
+    for k in ring.segment_ends() {
+        let Some(before) = ring.prev(k) else { continue };
+        let (Some(prev), Some(this)) = (corners.get(before).copied().flatten(), corners.get(k).copied().flatten()) else { continue };
+        let Some(bez) = ring.seg(k).as_ref().and_then(Bez::of).filter(|_| this.t_in < prev.t_out) else { continue };
+        let t = f64::midpoint(this.t_in, prev.t_out);
+        let at = bez.eval(t);
+        if let Some(Some(c)) = corners.get_mut(before) {
+            (c.t_out, c.p2, c.d2) = (t, at, bez.direction(t).unwrap_or(c.d2));
+        }
+        if let Some(Some(c)) = corners.get_mut(k) {
+            (c.t_in, c.p1, c.d1) = (t, at, bez.direction(t).unwrap_or(c.d1));
+        }
+    }
+    let round = |p: Point| round_to_grid(p, grid);
+    let at = |j: Option<usize>| j.and_then(|j| corners.get(j).copied().flatten());
+    let mut nodes: Vec<RNode> = Vec::with_capacity(m + 3 * corners.iter().flatten().count());
+    for (k, r) in ring.nodes.iter().enumerate() {
+        let Some(seg) = ring.seg(k) else {
+            nodes.push(r.clone());
+            continue;
+        };
+        let (before, this) = (at(ring.prev(k)), at(Some(k)));
+        let ctrl = match Bez::of(&seg) {
+            Some(b) if before.is_some() || this.is_some() => {
+                let part = b.sub(before.map_or(0.0, |c| c.t_out), this.map_or(1.0, |c| c.t_in));
+                part.ctrl().into_iter().map(|p| Node::off(round(p))).collect()
+            }
+            _ => r.ctrl.clone(),
+        };
+        // Whether the implied point of a spline still is one would depend on how much was cut off beside it.
+        let beside = r.mark && (before.is_some() || at(ring.next(k)).is_some());
+        let Some(c) = this else {
+            let mut node = RNode { ctrl, ..r.clone() };
+            if beside {
+                (node.node.point, node.mark) = (round(node.node.point), false);
+            }
+            nodes.push(node);
+            continue;
+        };
+        nodes.push(RNode { node: Node { point: round(c.p1), smooth: true, ..r.node }, ctrl, src: r.src, mark: false });
+        let quadratic = [Some(seg.kind), ring.next(k).and_then(|n| ring.seg(n)).map(|s| s.kind)].contains(&Some(NodeKind::QCurve));
+        let (h1, h2) = arc_handles(&c);
+        let (kind, points) =
+            if quadratic { (NodeKind::QCurve, spline_points(&CubicBez::new(c.p1, h1, h2, c.p2))) } else { (NodeKind::Curve, vec![h1, h2]) };
+        nodes.push(RNode {
+            node: Node { point: round(c.p2), kind, smooth: true, tag: None },
+            ctrl: points.into_iter().map(|p| Node::off(round(p))).collect(),
+            src: None,
+            mark: false,
+        });
+    }
+    Ring { closed: ring.closed, nodes }
+}
+
+/// The rounding of node `j` with no size, `None` for the end of an open path.
+fn on_the_spot(ring: &Ring, j: usize) -> Option<Corner> {
+    let at = ring.nodes.get(j)?.node.point;
+    ring.seg(j)?;
+    ring.seg(ring.next(j)?)?;
+    let (d1, d2) = (ring.tangent_in(j).unwrap_or_default(), ring.tangent_out(j).unwrap_or_default());
+    Some(Corner { t_in: 1.0, t_out: 0.0, p1: at, d1, p2: at, d2 })
+}
+
+/// The [`ARC_POINTS`] off-curve points of a quadratic spline close to `arc`, with the same direction at both ends: one for each of
+/// as many equal pieces, where the handles of the piece, half as long again, meet.
+fn spline_points(arc: &CubicBez) -> Vec<Point> {
+    let step = 1.0 / ARC_POINTS as f64;
+    (0..ARC_POINTS)
+        .map(|n| {
+            let piece = arc.subsegment(n as f64 * step..(n + 1) as f64 * step);
+            let (from, to) = (piece.p0 + (piece.p1 - piece.p0) * 1.5, piece.p3 + (piece.p2 - piece.p3) * 1.5);
+            from.lerp(to, n as f64 / (ARC_POINTS - 1) as f64)
+        })
+        .collect()
 }
 
 /// The room a corner has for a rounding.

@@ -84,13 +84,14 @@ use glyphcraft_geom::{Affine, Point};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Num, Number, Value as PValue};
 use glyphcraft_model::{
-    Anchor, Font, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Master, Params, Resolved, Shape, Target, Transform, param_flag,
+    Anchor, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Master, Params, Resolved, Shape, Target, Transform, param_flag,
 };
 use glyphcraft_plugins::Plugin;
 use glyphcraft_plugins::export_filter::{self as module_filter, FilterCall};
 use serde_json::{Map, Value};
 
 use crate::cmd::compile::{Container, Job};
+use crate::cmd::filter::{Alike, Places, alike, corners_alike, run_filter_string, run_offset_compatible, run_round_compatible};
 use crate::extensions::{ModuleEntry, ModuleScope, ModuleSet};
 use crate::{EngineError, Result};
 
@@ -263,10 +264,10 @@ pub fn run_steps(
     if !pre.is_empty() {
         match drawn.take() {
             Some(d) => {
-                source = run_filters(source, &master, &pre, &mut Vec::new())?;
-                drawn = Some(run_filters(d, &master, &pre, warnings)?);
+                source = run_filters(source, &master, &pre, None, &mut Vec::new())?;
+                drawn = Some(run_filters(d, &master, &pre, None, warnings)?);
             }
-            None => source = run_filters(source, &master, &pre, warnings)?,
+            None => source = run_filters(source, &master, &pre, None, warnings)?,
         }
     }
     if let Some(upm) = upm {
@@ -294,7 +295,7 @@ pub fn run_steps(
         }
         let inherited = if disabled { Inherited::new() } else { inherited_anchors(&source, &master, ctx.data, warnings) };
         let decomposed = decompose_master(&source, drawn, &master, &inherited, warnings);
-        source = run_filters(decomposed, &master, &post, warnings)?;
+        source = run_filters(decomposed, &master, &post, None, warnings)?;
         // Nothing is left to draw in it.
         drawn = None;
     }
@@ -319,9 +320,9 @@ fn scaled(font: &Font, upm: u16, label: &str, warnings: &mut Vec<String>) -> Res
 /// changes every source of a glyph alike. Every PreFilter runs before any Filter, and between the
 /// two the whole font is scaled to the setting's Scale to UPM, else the font's; before Filter,
 /// the components of the special layers are drawn as outlines, as the masters' are
-/// ([`decompose_special_layers`]). A glyph whose sources Offset Curve leaves incompatible takes the
-/// outlines it gets with Keep Compatible instead (`filter.offsetCurve.keepCompatible`), with a
-/// warning. The compile refuses outlines the filters otherwise leave incompatible.
+/// ([`decompose_special_layers`]). A glyph whose sources Offset Curve or Round Corners leaves incompatible
+/// takes the outlines it gets with Keep Compatible (`filter.offsetCurve.keepCompatible`) or Compatible
+/// Outlines (`filter.roundCorners.compatible`) instead, with a warning. The compile refuses outlines the filters otherwise leave incompatible.
 /// `font` may already hold the strings of `extra` as Filter parameters of its own
 /// (`font.compile` adds them for its static fonts).
 pub fn prepare_variable<'f>(
@@ -379,17 +380,18 @@ pub fn prepare_variable<'f>(
             .find_map(|p| p.get(DISABLE_AUTOMATIC).and_then(param_flag))
             .unwrap_or(false),
         data: ctx.data,
+        alike: &[],
     };
-    let offsets = pre.iter().chain(&post).any(FilterStep::is_offset_curve);
-    let before = offsets.then(|| out.clone());
+    let which: Vec<Alike> = pre.iter().chain(&post).filter_map(FilterStep::alike).collect();
+    let before = (!which.is_empty()).then(|| out.clone());
     out = steps.run(out, &pre, &post, &mut notes)?;
     if let Some(before) = before {
         let broken = incompatible_glyph_names(&out, setting);
         if !broken.is_empty() {
             let (pre, post) = (keeping_compatible(pre), keeping_compatible(post));
             // It reports what the first run has reported.
-            let again = steps.run(before, &pre, &post, &mut Vec::new())?;
-            out = Cow::Owned(take_compatible(out.into_owned(), &again, setting, broken, &mut notes));
+            let again = VariableSteps { alike: &broken, ..steps }.run(before, &pre, &post, &mut Vec::new())?;
+            out = Cow::Owned(take_compatible(out.into_owned(), &again, setting, (broken, &which), &mut notes));
         }
     }
     // Every master says the same of a filter that could not be used.
@@ -410,6 +412,8 @@ struct VariableSteps<'a> {
     /// Composites keep the anchors they inherit.
     propagates: bool,
     data: &'a GlyphData,
+    /// The glyphs whose sources Round Corners keeps alike.
+    alike: &'a [String],
 }
 
 impl VariableSteps<'_> {
@@ -417,11 +421,7 @@ impl VariableSteps<'_> {
     fn run<'f>(&self, mut out: Cow<'f, Font>, pre: &[FilterStep], post: &[FilterStep], notes: &mut Vec<String>) -> Result<Cow<'f, Font>> {
         let specials = self.specials;
         if !pre.is_empty() {
-            for (master, layers) in specials {
-                crate::work::check()?;
-                out = Cow::Owned(run_filters(out.into_owned(), master, pre, notes)?);
-                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, pre, None, notes)?);
-            }
+            out = self.run_on_sources(out, pre, None, notes)?;
         }
         if let Some(upm) = self.upm.filter(|u| *u != out.units_per_em) {
             crate::work::check()?;
@@ -442,24 +442,92 @@ impl VariableSteps<'_> {
             }
             for ((master, _), inherited) in specials.iter().zip(&inherited) {
                 crate::work::check()?;
-                let decomposed = decompose_master(&out, None, master, inherited, notes);
-                out = Cow::Owned(run_filters(decomposed, master, post, notes)?);
+                out = Cow::Owned(decompose_master(&out, None, master, inherited, notes));
             }
-            for (master, layers) in specials {
+            out = self.run_on_sources(out, post, Some(&drawn), notes)?;
+        }
+        Ok(out)
+    }
+
+    /// `out` with `steps` run on every source. With `drawn`, the special layers begin with their decomposed shapes.
+    fn run_on_sources<'f>(
+        &self,
+        mut out: Cow<'f, Font>,
+        steps: &[FilterStep],
+        drawn: Option<&DrawnLayers>,
+        notes: &mut Vec<String>,
+    ) -> Result<Cow<'f, Font>> {
+        // The corners to round are chosen for all sources at once, from what the steps before have made of them.
+        let together = steps.iter().any(|step| step.keeps_compatible() && step.alike() == Some(Alike::RoundCorners));
+        for (at, steps) in steps.chunks(if together { 1 } else { steps.len().max(1) }).enumerate() {
+            let drawn = drawn.filter(|_| at == 0);
+            let corners = if together { self.corners(&out, drawn) } else { AlikeCorners::new() };
+            for (master, _) in self.specials {
                 crate::work::check()?;
-                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, post, Some(&drawn), notes)?);
+                out = Cow::Owned(run_filters(out.into_owned(), master, steps, corners.get(master), notes)?);
+            }
+            for (master, layers) in self.specials {
+                crate::work::check()?;
+                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, steps, (drawn, &corners), notes)?);
             }
         }
         Ok(out)
     }
+
+    /// The corners Round Corners rounds in the sources of the glyphs [`VariableSteps::alike`].
+    fn corners(&self, font: &Font, drawn: Option<&DrawnLayers>) -> AlikeCorners {
+        let mut out = AlikeCorners::new();
+        for glyph in with_bases(font, self.alike) {
+            let mut layers: Vec<Layer> = glyph.layers.iter().filter(|layer| layer.is_source_layer()).cloned().collect();
+            for layer in &mut layers {
+                if let Some(shapes) = drawn.and_then(|drawn| drawn.get(&(glyph.name.clone(), layer.id.clone()))) {
+                    layer.shapes.clone_from(shapes);
+                }
+                // The filters run on locked paths too.
+                for shape in &mut layer.shapes {
+                    if let Shape::Path(path) = shape {
+                        path.info.locked = false;
+                    }
+                }
+            }
+            let corners = corners_alike(&layers.iter().collect::<Vec<_>>(), false);
+            for (layer, corners) in layers.into_iter().zip(corners) {
+                out.entry(layer.id).or_default().insert(glyph.name.clone(), corners);
+            }
+        }
+        out
+    }
 }
 
-/// `steps` with Keep Compatible on for every Offset Curve.
+/// The glyphs `names` and all that they are built from, each once.
+fn with_bases<'f>(font: &'f Font, names: &[String]) -> Vec<&'f Glyph> {
+    let mut out: Vec<&Glyph> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut next: Vec<&Glyph> = names.iter().filter_map(|name| font.glyph(name)).map(|glyph| &**glyph).collect();
+    while let Some(glyph) = next.pop() {
+        if !seen.insert(glyph.name.as_str()) {
+            continue;
+        }
+        out.push(glyph);
+        let shapes = glyph.layers.iter().filter(|layer| layer.is_source_layer()).flat_map(|layer| &layer.shapes);
+        let bases = shapes.filter_map(|shape| match shape {
+            Shape::Component(component) => font.glyph(&component.glyph),
+            _ => None,
+        });
+        next.extend(bases.map(|glyph| &**glyph));
+    }
+    out
+}
+
+/// The corners to round, as (shape, node), by layer id and glyph name.
+type AlikeCorners = HashMap<String, HashMap<String, Places>>;
+
+/// `steps` in the form that keeps the masters alike, where a filter has one.
 fn keeping_compatible(mut steps: Vec<FilterStep>) -> Vec<FilterStep> {
     for step in &mut steps {
-        let offset = step.is_offset_curve();
+        let has_one = step.alike().is_some();
         if let FilterStep::BuiltIn { keep_compatible, .. } = step {
-            *keep_compatible = offset;
+            *keep_compatible = has_one;
         }
     }
     steps
@@ -473,8 +541,14 @@ fn incompatible_glyph_names(font: &Font, setting: Option<usize>) -> Vec<String> 
 }
 
 /// `font` with each of the `broken` glyphs that is compatible in `again` taken from there, and one
-/// warning naming them.
-fn take_compatible(mut font: Font, again: &Font, setting: Option<usize>, broken: Vec<String>, warnings: &mut Vec<String>) -> Font {
+/// warning naming them. `which`: the filters that ran in another form.
+fn take_compatible(
+    mut font: Font,
+    again: &Font,
+    setting: Option<usize>,
+    (broken, which): (Vec<String>, &[Alike]),
+    warnings: &mut Vec<String>,
+) -> Font {
     let still: HashSet<String> = incompatible_glyph_names(again, setting).into_iter().collect();
     let mut taken = Vec::new();
     for name in broken.into_iter().filter(|name| !still.contains(name)) {
@@ -486,7 +560,12 @@ fn take_compatible(mut font: Font, again: &Font, setting: Option<usize>, broken:
         let list = taken.iter().take(MAX_NAMED_GLYPHS).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
         let more = taken.len().saturating_sub(MAX_NAMED_GLYPHS);
         let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
-        warnings.push(format!("after Offset Curve the masters of {list}{rest} no longer matched, so it ran with Keep Compatible on these glyphs"));
+        let (filters, how) = match (which.contains(&Alike::OffsetCurve), which.contains(&Alike::RoundCorners)) {
+            (true, true) => ("Offset Curve and Round Corners", "they ran with Keep Compatible and Compatible Outlines"),
+            (false, true) => ("Round Corners", "it ran with Compatible Outlines"),
+            _ => ("Offset Curve", "it ran with Keep Compatible"),
+        };
+        warnings.push(format!("after {filters} the masters of {list}{rest} no longer matched, so {how} on these glyphs"));
     }
     font
 }
@@ -706,16 +785,23 @@ fn with_autohint(mut font: Font, index: usize) -> Font {
 
 /// One Filter or PreFilter string to run.
 enum FilterStep {
-    /// A built-in filter, run through `filter.apply`. `keep_compatible` runs an Offset Curve
-    /// with Keep Compatible on.
+    /// A built-in filter, run through `filter.apply`. `keep_compatible` runs one that has such a form
+    /// ([`Alike`]) so that the masters still match.
     BuiltIn { param: &'static str, text: String, keep_compatible: bool },
     /// An installed filter module.
     Module(ModuleStep),
 }
 
 impl FilterStep {
-    fn is_offset_curve(&self) -> bool {
-        matches!(self, FilterStep::BuiltIn { text, .. } if crate::cmd::filter::is_offset_curve(text))
+    fn alike(&self) -> Option<Alike> {
+        match self {
+            FilterStep::BuiltIn { text, .. } => alike(text),
+            FilterStep::Module(_) => None,
+        }
+    }
+
+    fn keeps_compatible(&self) -> bool {
+        matches!(self, FilterStep::BuiltIn { keep_compatible: true, .. })
     }
 }
 
@@ -799,8 +885,14 @@ fn module_for(param: &'static str, text: &str, name: &str, modules: Option<&Modu
 }
 
 /// `font` with each of `steps` run on the master layers of `master`, in order. A string that
-/// cannot be run is skipped with a warning.
-fn run_filters(mut font: Font, master: &str, steps: &[FilterStep], warnings: &mut Vec<String>) -> Result<Font> {
+/// cannot be run is skipped with a warning. `corners`: those Round Corners rounds in each glyph, where the masters are to match.
+fn run_filters(
+    mut font: Font,
+    master: &str,
+    steps: &[FilterStep],
+    corners: Option<&HashMap<String, Places>>,
+    warnings: &mut Vec<String>,
+) -> Result<Font> {
     unlock(&mut font, master);
     bake_origin(&mut font, master);
     let mut s = crate::Session::new();
@@ -809,8 +901,15 @@ fn run_filters(mut font: Font, master: &str, steps: &[FilterStep], warnings: &mu
     for step in steps {
         match step {
             FilterStep::BuiltIn { param, text, keep_compatible } => {
-                let run = if *keep_compatible { crate::cmd::filter::run_offset_compatible } else { crate::cmd::filter::run_filter_string };
-                match run(&mut s, text, &layers) {
+                let result = match step.alike().filter(|_| *keep_compatible) {
+                    Some(Alike::OffsetCurve) => run_offset_compatible(&mut s, text, &layers),
+                    Some(Alike::RoundCorners) => match corners {
+                        Some(corners) => run_round_compatible(&mut s, text, master, corners).map(|()| Value::Null),
+                        None => Ok(Value::Null),
+                    },
+                    None => run_filter_string(&mut s, text, &layers),
+                };
+                match result {
                     Ok(result) => left_as_they_were(&result, param, text, warnings),
                     Err(e) => warnings.push(format!("the {param} parameter \"{text}\" was not used: {e}")),
                 }
@@ -1015,7 +1114,7 @@ fn filter_special_layers(
     master: &str,
     layers: &[(String, Vec<String>)],
     steps: &[FilterStep],
-    drawn: Option<&DrawnLayers>,
+    (drawn, corners): (Option<&DrawnLayers>, &AlikeCorners),
     warnings: &mut Vec<String>,
 ) -> Result<Font> {
     let passes = layers.iter().map(|(_, ids)| ids.len()).max().unwrap_or(0);
@@ -1051,7 +1150,9 @@ fn filter_special_layers(
         if placed.is_empty() {
             continue;
         }
-        let filtered = run_filters(work, &tmp, steps, warnings)?;
+        let here = |&(name, id): &(&str, &str)| Some((name.to_string(), corners.get(id)?.get(name)?.clone()));
+        let here: HashMap<String, Places> = placed.iter().filter_map(here).collect();
+        let filtered = run_filters(work, &tmp, steps, Some(&here), warnings)?;
         for (name, id) in placed {
             let Some(mut new) = filtered.glyph(name).and_then(|g| g.layer(&tmp)).cloned() else { continue };
             new.id = id.to_string();

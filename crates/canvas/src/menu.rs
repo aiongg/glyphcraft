@@ -2,7 +2,7 @@
 //! drawing, on another letter and between two letters. Here is what lies under the pointer, and the rows of a letter in the
 //! line; the other rows are those of `glyphcraft_widgets::shape_menu`, which *Layers* shows too.
 
-use egui::{Context, PointerButton, Response, Ui, ViewportCommand};
+use egui::{Context, PointerButton, Response, Ui};
 use glyphcraft_editing::marks::ps_marks;
 use glyphcraft_editing::target::EditTarget;
 use glyphcraft_geom::Point;
@@ -366,7 +366,7 @@ fn letters(ctx: &Context, cx: &Cx<'_>, glyph: &str, place: Option<Place>, clip: 
         }
     }
     match clip {
-        "paste" => ctx.send_viewport_cmd(ViewportCommand::RequestPaste),
+        "paste" => glyphcraft_kit::controls::ask_paste(ctx),
         "cut" | "delete" => {
             let Some(place) = place else { return };
             cx.change_tab(move |tab| {

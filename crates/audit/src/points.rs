@@ -8,7 +8,7 @@ use glyphcraft_geom::Point;
 use glyphcraft_model::NodeKind;
 
 use crate::contour::{SegKind, angle_between, dist_to_line, dist_to_segment};
-use crate::{Hit, LayerInput, Nth, Params, Sink, Threshold, num};
+use crate::{Hit, LayerInput, Nth, Params, Sink, Threshold, long_in, num, runs_on};
 
 pub(crate) const NEAR_COINCIDENT_MIN_DISTANCE: Threshold = Threshold {
     name: "minDistance",
@@ -77,14 +77,17 @@ pub(crate) const JAGGY_MAX_ANGLE: Threshold = Threshold {
     doc: "Segments that meet at an angle sharper than this many radians are reported.",
 };
 
-/// Two consecutive on-curve points at the same place: a segment of length zero.
+/// Two consecutive on-curve points at the same place: a segment of length zero. One that has a length in another master
+/// is there for that one, as after Round Corners in a master too thin for the radius; and between two smooth nodes, where the
+/// outline runs straight on, two roundings meet.
 pub(crate) fn coincident_points(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
     for c in input.finite() {
         if c.on_curve_count() < 2 {
             continue;
         }
+        let mut others = None;
         for seg in c.segs.iter().filter(|s| s.is_valid()) {
-            if seg.points().iter().all(|p| *p == seg.p0) {
+            if seg.points().iter().all(|p| *p == seg.p0) && !runs_on(c, seg) && !long_in(others.get_or_insert_with(|| input.same_path(c)), c, seg) {
                 sink.push(
                     Hit::new("coincident", format!("Nodes {} and {} of path {} are at the same place.", Nth(seg.start), Nth(seg.end), Nth(c.shape)))
                         .points(vec![[c.shape, seg.start], [c.shape, seg.end]])

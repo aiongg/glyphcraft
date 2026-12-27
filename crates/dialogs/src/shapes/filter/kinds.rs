@@ -111,7 +111,11 @@ const OFFSET: &[Field] = &[
     ),
     check("keepCompatible", "Keep Compatible", false),
 ];
-const CORNERS: &[Field] = &[number("radius", "Radius", (0.0, LONG), 20.0, ""), check("visualCorrections", "Visual Corrections", false)];
+const CORNERS: &[Field] = &[
+    number("radius", "Radius", (0.0, LONG), 20.0, ""),
+    check("visualCorrections", "Visual Corrections", false),
+    check(COMPATIBLE, "Compatible Outlines", false),
+];
 const SIMPLIFY: &[Field] = &[number("tolerance", "How Close", (0.1, 100.0), 1.0, "")];
 const EXTRUDE: &[Field] = &[
     number("offset", "Length", (0.0, LONG), 50.0, ""),
@@ -132,6 +136,8 @@ const ROUGHEN: &[Field] = &[
     number("vertical", "Up and Down", (0.0, LONG), 10.0, ""),
 ];
 const OPEN: &str = "open";
+/// The check box of Round Corners that keeps the masters alike. It follows the font each time the window opens.
+pub const COMPATIBLE: &str = "compatible";
 
 impl Kind {
     pub const ALL: [Kind; 11] = [
@@ -185,11 +191,14 @@ impl Kind {
         }
     }
 
-    /// Values that come from the master: the angle of an italic, the stem to change.
+    /// Values that come from the font and the master: the angle of an italic, the stem to change, whether there are masters to match.
     pub fn from_master(self, font: &Font, master: &str) -> Values {
         let mut values = Values::new();
         let Ok(master) = font.master(master) else { return values };
         match self {
+            Kind::RoundCorners => {
+                values.insert(COMPATIBLE, json!(font.masters.len() > 1));
+            }
             Kind::Slanter => {
                 if let Some(angle) = italic_angle(font, master, None).filter(|angle| *angle != 0.0) {
                     values.insert("slant", json!(angle));
@@ -267,7 +276,10 @@ impl Kind {
                 }
                 ("filter.offsetCurve", params)
             }
-            Kind::RoundCorners => ("filter.roundCorners", json!({"radius": number("radius"), "visualCorrections": flag("visualCorrections")})),
+            Kind::RoundCorners => (
+                "filter.roundCorners",
+                json!({"radius": number("radius"), "visualCorrections": flag("visualCorrections"), "compatible": flag(COMPATIBLE)}),
+            ),
             Kind::RoundedFont => ("filter.roundedFont", json!({})),
             Kind::Simplify => ("path.simplify", json!({"tolerance": number("tolerance")})),
             Kind::Extrude => ("filter.extrude", json!({"offset": number("offset"), "angle": number("angle"), "dontSubtract": flag("dontSubtract")})),
