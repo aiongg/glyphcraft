@@ -493,10 +493,10 @@ pub struct Catalog<'a> {
     visible_scripts: Vec<String>,
     /// The languages and character sets chosen one by one: script and id.
     chosen: Vec<(String, String)>,
-    /// The positions in `font.glyphs` of the glyphs with each code point. With the font's index
-    /// by name, a language entry is counted from its own characters rather than by a pass over
-    /// every glyph.
-    by_code: HashMap<u32, Vec<usize>>,
+    /// Every code point of the font with the position in `font.glyphs` of the glyph that has it, in order, when first
+    /// asked for. With the font's index by name, a language entry or block is counted from its own characters rather than
+    /// by a pass over every glyph.
+    by_code: OnceCell<Vec<(u32, usize)>>,
     /// Whether an expected glyph counts as present only under its own name. Off by default: a
     /// glyph with the expected code point also counts (`docs/spec/05-font-view.md` question 21).
     missing_by_name: bool,
@@ -513,12 +513,6 @@ impl<'a> Catalog<'a> {
         let font = env.font;
         let subjects: Vec<Subject<'a>> =
             glyph_order(font).into_iter().filter_map(|i| font.glyphs.as_arcs().get(i)).map(|g| Subject::new(g.as_ref())).collect();
-        let mut by_code: HashMap<u32, Vec<usize>> = HashMap::with_capacity(subjects.len());
-        for (i, g) in font.glyphs.iter().enumerate() {
-            for &c in &g.unicodes {
-                by_code.entry(c).or_default().push(i);
-            }
-        }
         Catalog {
             env,
             subjects,
@@ -532,7 +526,7 @@ impl<'a> Catalog<'a> {
             groups: None,
             visible_scripts: DEFAULT_VISIBLE_SCRIPTS.iter().map(|s| (*s).to_string()).collect(),
             chosen: Vec::new(),
-            by_code,
+            by_code: OnceCell::new(),
             missing_by_name: false,
         }
     }
@@ -591,6 +585,20 @@ impl<'a> Catalog<'a> {
         self
     }
 
+    /// The code points from `first` to `last` that the font has, each with the position of its glyph.
+    fn coded(&self, first: u32, last: u32) -> &[(u32, usize)] {
+        let all = self.by_code.get_or_init(|| {
+            let glyphs = self.env.font.glyphs.iter().enumerate();
+            let mut all: Vec<(u32, usize)> = glyphs.flat_map(|(i, g)| g.unicodes.iter().map(move |&c| (c, i))).collect();
+            all.sort_unstable();
+            all.dedup();
+            all
+        });
+        let from = all.partition_point(|(c, _)| *c < first);
+        let to = all.partition_point(|(c, _)| *c <= last);
+        all.get(from..to).unwrap_or_default()
+    }
+
     fn named(&self) -> &Named {
         match self.index {
             Some(index) => &index.named,
@@ -604,7 +612,7 @@ impl<'a> Catalog<'a> {
         let cell = self.hits.get_or_init(|| named.cps.iter().map(|_| OnceCell::new()).collect()).get(id)?;
         Some(cell.get_or_init(|| {
             let name = named.name(id, self.env.data);
-            let mut glyphs: Vec<usize> = named.cp(id).and_then(|cp| self.by_code.get(&cp)).cloned().unwrap_or_default();
+            let mut glyphs: Vec<usize> = named.cp(id).into_iter().flat_map(|cp| self.coded(cp, cp)).map(|(_, i)| *i).collect();
             if let Some(i) = self.env.font.glyphs.position(name)
                 && !glyphs.contains(&i)
             {
@@ -685,7 +693,7 @@ impl<'a> Catalog<'a> {
     }
 
     fn present(&self, e: &Expected) -> bool {
-        self.env.font.glyph(&e.name).is_some() || (!self.missing_by_name && e.code_point.is_some_and(|c| self.by_code.contains_key(&c)))
+        self.env.font.glyph(&e.name).is_some() || (!self.missing_by_name && e.code_point.is_some_and(|c| !self.coded(c, c).is_empty()))
     }
 
     fn count(&self, m: &Member) -> usize {
@@ -699,9 +707,7 @@ impl<'a> Catalog<'a> {
     fn count_codes<'n>(&self, codes: impl Iterator<Item = u32>, names: impl Iterator<Item = &'n str>) -> usize {
         let mut hit: HashSet<usize> = HashSet::new();
         for c in codes {
-            if let Some(list) = self.by_code.get(&c) {
-                hit.extend(list.iter().copied());
-            }
+            hit.extend(self.coded(c, c).iter().map(|(_, i)| *i));
         }
         hit.extend(names.filter_map(|n| self.env.font.glyphs.position(n)));
         hit.len()
@@ -738,31 +744,41 @@ impl<'a> Catalog<'a> {
         (block.first..=block.last).filter(move |cp| data.is_assigned(*cp))
     }
 
-    /// The font's glyphs named as the glyph data names a code point, each with that code point. It looks at the
-    /// font's names, so no name is made for the code points of a block.
-    fn named_code_points(&self) -> Vec<(u32, &'a str)> {
+    /// The code points the font has a glyph for that is named as the glyph data names them, each with the position of the
+    /// glyph. It looks at the font's names, so no name is made for the code points of a block.
+    fn named_code_points(&self) -> Vec<(u32, usize)> {
         let data = self.env.data;
         self.env
             .font
             .glyphs
             .iter()
-            .filter_map(|g| {
-                let name: &'a str = &g.name;
+            .enumerate()
+            .filter_map(|(i, g)| {
+                let name = g.name.as_str();
                 let cp = parse_code_point_name(name).or_else(|| data.record(name).and_then(|r| r.unicode))?;
-                (data.nice_name(cp) == name).then_some((cp, name))
+                (data.nice_name(cp) == name).then_some((cp, i))
             })
             .collect()
     }
 
     /// The block's assigned code points the font has a glyph for, by name or (unless missing is by name) code.
-    fn block_present(&self, block: &'static Block, named: &[(u32, &str)]) -> HashSet<u32> {
-        let by_code = self.by_code.keys().copied().filter(|_| !self.missing_by_name);
+    fn block_present(&self, block: &'static Block, named: &[(u32, usize)]) -> HashSet<u32> {
+        let by_code = self.coded(block.first, block.last).iter().map(|(cp, _)| *cp).filter(|_| !self.missing_by_name);
         named.iter().map(|(cp, _)| *cp).chain(by_code).filter(|cp| in_block(block, *cp) && self.env.data.is_assigned(*cp)).collect()
     }
 
-    fn block_member(&self, block: &'static Block, named: &[(u32, &str)]) -> Member {
-        let names = named.iter().filter(|(cp, _)| in_block(block, *cp)).map(|(_, n)| (*n).to_string()).collect();
-        Member::Block { block, names }
+    fn block_member(&self, block: &'static Block, named: &[(u32, usize)]) -> Member {
+        let glyphs = named.iter().filter(|(cp, _)| in_block(block, *cp)).filter_map(|(_, i)| self.env.font.glyphs.as_arcs().get(*i));
+        Member::Block { block, names: glyphs.map(|g| g.name.clone()).collect() }
+    }
+
+    /// How many glyphs [`Catalog::block_member`] contains.
+    fn block_count(&self, block: &'static Block, named: &[(u32, usize)]) -> usize {
+        let named = named.iter().filter(|(cp, _)| in_block(block, *cp));
+        let mut hit: Vec<usize> = named.chain(self.coded(block.first, block.last)).map(|(_, i)| *i).collect();
+        hit.sort_unstable();
+        hit.dedup();
+        hit.len()
     }
 
     fn block_items(&self) -> Vec<SidebarItem> {
@@ -776,7 +792,7 @@ impl<'a> Catalog<'a> {
                     path: vec!["languages".into(), "han".into(), (*id).into()],
                     label: block.name.into(),
                     kind: "block",
-                    count: self.count(&self.block_member(block, &named)),
+                    count: self.block_count(block, &named),
                     expected: Some(expected),
                     present: Some(self.block_present(block, &named).len()),
                     children: Vec::new(),

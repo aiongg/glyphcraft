@@ -94,6 +94,8 @@ pub struct Report {
     pub hoi_picks: Vec<glyphcraft_tools::hoi::Knob>,
     /// The edited side's placed image is selected, and nothing else is.
     pub image_selected: bool,
+    /// The selected width point of a stroke: the shape, the node that ends its segment and its number there.
+    pub width_point: Option<glyphcraft_tools::width_drag::Place>,
     /// The TrueType instructions the Instructor has selected, by index in the edited layer's list.
     pub instructions: Vec<usize>,
     /// The camera the tools measured with, and the canvas size in screen points when the caller gave one.
@@ -125,6 +127,7 @@ impl Report {
             "options": self.options.to_json(),
             "hoiPicks": serde_json::to_value(&self.hoi_picks).unwrap_or(Value::Null),
             "imageSelected": self.image_selected,
+            "widthPoint": self.width_point.map(|(shape, node, index)| json!([shape, node, index])),
             "instructions": self.instructions,
             "layers": self.layers,
             "view": {
@@ -243,11 +246,9 @@ impl ToolSession {
         self.toolbox.base_id() == glyphcraft_tools::all_layers::ID
     }
 
-    /// Puts the layers an edit of the Select All Layers tool left alone in the status message.
+    /// Puts the layers an edit in all masters left alone in the status message.
     fn note_skipped(&mut self, reply: &Value) {
-        if self.all_layers()
-            && let Some(message) = crate::all_layers::skipped_message(reply)
-        {
+        if let Some(message) = crate::all_layers::skipped_message(reply) {
             self.status = Some(message);
         }
     }
@@ -357,6 +358,7 @@ impl ToolSession {
             options: self.options.clone(),
             hoi_picks: self.toolbox.hoi_picks().to_vec(),
             image_selected: self.handles.image_selected() && self.kept.selection.is_empty(),
+            width_point: self.handles.width_point().filter(|_| self.kept.selection.is_empty()),
             instructions: self.handles.instructions(),
             layers,
             view: self.view,

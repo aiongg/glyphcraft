@@ -4041,7 +4041,6 @@ name = "glyphcraft-glyphs"
 version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
- "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-widgets",
 ]

@@ -1,0 +1,164 @@
+//! The app's own filters: To Review, Unspaced and Changed. Their rows in the sidebar, and what they and a kind of component
+//! leave of the glyphs the engine answers.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use glyphcraft_kit::controls::list_row;
+use glyphcraft_kit::{Cx, Overview, Ui, Value, json, size};
+use glyphcraft_widgets::{Asked, is_changed};
+
+use crate::sidebar::name_and_count;
+use crate::{parts, review};
+
+const UNSPACED: &str = "spacing.listUnspaced";
+
+fn unspaced(ui: &Ui, cx: &Cx<'_>, asked: &Asked) -> Option<Rc<Value>> {
+    asked.get(ui, cx, UNSPACED, &json!({ "masters": [cx.master()?] })).map(|answer| answer.value)
+}
+
+/// The glyphs in an answer of [`UNSPACED`] about one master.
+fn names(answer: &Value) -> impl Iterator<Item = &str> {
+    let list = answer.get("glyphs").and_then(Value::as_array);
+    list.into_iter().flatten().filter_map(Value::as_str)
+}
+
+/// The glyphs changed since the last save.
+#[derive(Default)]
+struct Changed {
+    /// The font, its state and the saved font they were looked for in.
+    of: Option<(u64, u64, usize)>,
+    names: Rc<HashSet<String>>,
+}
+
+impl Changed {
+    fn read(&mut self, cx: &Cx<'_>) -> Rc<HashSet<String>> {
+        if let Some(doc) = cx.doc() {
+            let now = Some((doc.id, doc.revision, Arc::as_ptr(&doc.saved).addr()));
+            if self.of != now {
+                self.of = now;
+                self.names = Rc::new(doc.font.glyphs.iter().filter(|glyph| is_changed(doc, glyph)).map(|glyph| glyph.name.to_string()).collect());
+            }
+        }
+        self.names.clone()
+    }
+}
+
+/// The rows at the top of the section Filters.
+#[derive(Default)]
+pub(crate) struct Rows {
+    to_review: Asked,
+    unspaced: Asked,
+    changed: Changed,
+}
+
+impl Rows {
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        if let Some(answer) = unspaced(ui, cx, &self.unspaced) {
+            row(ui, cx, "Unspaced", names(&answer).count(), |overview| &mut overview.unspaced);
+        }
+        let params = json!({ "rules": { "all": [review::rule()] }, "knownCompatibility": true });
+        if let Some(answer) = self.to_review.get(ui, cx, "fontView.queryGlyphs", &params) {
+            let count = answer.get("glyphs").and_then(Value::as_array).map_or(0, Vec::len);
+            row(ui, cx, "To Review", count, |overview| &mut overview.to_review);
+        }
+        let changed = self.changed.read(cx).len();
+        row(ui, cx, "Changed", changed, |overview| &mut overview.changed);
+    }
+}
+
+/// A filter with how many glyphs it leaves. A click shows them alone; with ⌘ the filter narrows what is shown, as a tag does.
+fn row(ui: &mut Ui, cx: &Cx<'_>, label: &str, count: usize, of: fn(&mut Overview) -> &mut bool) {
+    let chosen = *of(&mut cx.stand.overview.clone());
+    let (rect, response) = list_row(ui, ("own filter", label), chosen, size::CONTROL);
+    name_and_count(ui, rect, rect.left() + 14.0, label, &count.to_string());
+    if response.clicked() {
+        let add = ui.input(|input| input.modifiers.command);
+        cx.desk(move |_, stand| {
+            if !add {
+                stand.overview.show_all();
+            }
+            let on = of(&mut stand.overview);
+            *on = !*on;
+        });
+    }
+}
+
+/// What the filters leave, and for a kind of component its order. Two are the same when they were read from the same answers.
+#[derive(Default)]
+pub(crate) struct Left {
+    unspaced: Option<Rc<Value>>,
+    changed: Option<Rc<HashSet<String>>>,
+    components: Option<(Rc<Value>, String)>,
+}
+
+impl PartialEq for Left {
+    fn eq(&self, other: &Left) -> bool {
+        fn same<T>(a: Option<&Rc<T>>, b: Option<&Rc<T>>) -> bool {
+            match (a, b) {
+                (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        let kind = |left: &Left| left.components.as_ref().map(|(_, kind)| kind.clone());
+        same(self.unspaced.as_ref(), other.unspaced.as_ref())
+            && same(self.changed.as_ref(), other.changed.as_ref())
+            && same(self.components.as_ref().map(|(answer, _)| answer), other.components.as_ref().map(|(answer, _)| answer))
+            && kind(self) == kind(other)
+    }
+}
+
+impl Left {
+    /// `names` without the glyphs the filters leave out.
+    pub fn of(&self, mut names: Vec<String>) -> Vec<String> {
+        if let Some(answer) = &self.unspaced {
+            let keep: HashSet<&str> = self::names(answer).collect();
+            names.retain(|name| keep.contains(name.as_str()));
+        }
+        if let Some(changed) = &self.changed {
+            names.retain(|name| changed.contains(name));
+        }
+        if let Some((answer, kind)) = &self.components {
+            let places: HashMap<&str, usize> = parts::names(answer, kind).enumerate().map(|(at, name)| (name, at)).collect();
+            names.retain(|name| places.contains_key(name.as_str()));
+            names.sort_by_key(|name| places.get(name.as_str()).copied());
+        }
+        names
+    }
+}
+
+/// Asks for what the selected filters leave.
+#[derive(Default)]
+pub(crate) struct Filters {
+    unspaced: Asked,
+    components: Asked,
+    changed: Changed,
+}
+
+impl Filters {
+    /// `None` until every answer is there; an error when the engine refuses one.
+    pub fn read(&mut self, ui: &Ui, cx: &Cx<'_>) -> Result<Option<Left>, String> {
+        let overview = &cx.stand.overview;
+        let mut left = Left::default();
+        if overview.unspaced {
+            match (unspaced(ui, cx, &self.unspaced), self.unspaced.refused()) {
+                (Some(answer), _) => left.unspaced = Some(answer),
+                (None, Some(problem)) => return Err(problem),
+                (None, None) => return Ok(None),
+            }
+        }
+        if let Some(kind) = &overview.components {
+            match (parts::ask(ui, cx, &self.components), self.components.refused()) {
+                (Some(answer), _) => left.components = Some((answer, kind.clone())),
+                (None, Some(problem)) => return Err(problem),
+                (None, None) => return Ok(None),
+            }
+        }
+        if overview.changed {
+            left.changed = Some(self.changed.read(cx));
+        }
+        Ok(Some(left))
+    }
+}

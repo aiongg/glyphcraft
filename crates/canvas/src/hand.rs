@@ -6,17 +6,20 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Event, PointerButton, Pos2, Response, Ui};
+use glyphcraft_components::align::{Standing, standing};
 use glyphcraft_editing::ToolSession;
 use glyphcraft_editing::target::EditTarget;
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Layer, LayerSide, Shape};
+use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Tab;
 use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value, json, plain, sentence};
 use glyphcraft_tools::annotate::{handle, hits};
 use glyphcraft_tools::hit::{Hit, hit_test};
-use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, Scene, Selection, View, side_view};
+use glyphcraft_tools::width_drag::Place;
+use glyphcraft_tools::{Item, Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, Scene, Selection, View, side_view};
 
 use crate::edit::Letter;
 use crate::inside::can_open;
@@ -56,8 +59,18 @@ pub(crate) struct Hand {
     pub naming: Option<Naming>,
     /// The next paste is *Paste After*.
     after: bool,
+    /// What brings the pasted shapes into the letter, when they lie far outside.
+    far: Option<Value>,
+    /// What didn't come along with the last paste.
+    left_out: Option<String>,
+    /// What frees the component that was dragged, and the words that name the anchor it stands on.
+    held: Option<(String, Value)>,
+    /// The press of a drag was told about already.
+    told: bool,
     /// The glyph whose picture is selected.
     image: Option<String>,
+    /// The selected width point of a stroke, and its glyph.
+    width: Option<(String, Place)>,
     /// What Copy and Cut put on the clipboard.
     copied: Option<String>,
 }
@@ -154,6 +167,25 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         cx.desk(|_, stand| stand.steps.clear());
         did.push(Did::Steps(cx.stand.steps.clone()));
     }
+    let (far, left_out) = {
+        let mut hand = held.borrow_mut();
+        (hand.far.take(), hand.left_out.take())
+    };
+    match (far, left_out) {
+        (Some(params), left_out) => {
+            let mut words = "What you pasted lies far outside the letter".to_owned();
+            if let Some(left_out) = left_out {
+                words = format!("{words}. {left_out}");
+            }
+            cx.say_with(words, "Move It Here", move |cx| cx.run("selection.move", params));
+        }
+        (None, Some(left_out)) => cx.say(left_out),
+        (None, None) => {}
+    }
+    let stays = held.borrow_mut().held.take();
+    if let Some((words, params)) = stays {
+        cx.say_with(words, "Turn Off Alignment", move |cx| cx.run("component.disableAutomaticAlignment", params));
+    }
     let fresh = held.borrow().given.is_none_or(|given| given != tool && given != NOTE_SELECT);
     if did.is_empty() && !fresh {
         return;
@@ -207,9 +239,39 @@ fn enter_component(
     true
 }
 
+/// Why a drag of the selected components moves nothing: anchors hold them all. The second value turns their alignment off.
+fn held(session: &Session, (glyph, layer): (&str, &str), selection: &Selection) -> Option<(String, Value)> {
+    let only = Selection::from_items(selection.shapes.iter().map(|shape| Item::Shape(*shape)));
+    if selection.shapes.is_empty() || only != *selection {
+        return None;
+    }
+    let (font, data) = (session.font().ok()?, session.glyph_data().ok()?);
+    let of = font.glyph(glyph)?;
+    let places = standing(font, &data, of, of.layers.iter().find(|own| own.id == layer)?).ok()?;
+    let anchor = |shape: &usize| {
+        places.iter().find_map(|(own, why)| match why {
+            Standing::Held(anchor) if own == shape => Some(anchor.as_str()),
+            _ => None,
+        })
+    };
+    let first = anchor(selection.shapes.iter().next()?)?;
+    if !selection.shapes.iter().all(|shape| anchor(shape).is_some()) {
+        return None;
+    }
+    let words = if selection.shapes.len() == 1 {
+        format!("The anchor {first} holds this component in its place")
+    } else {
+        "Anchors hold these components in their places".to_owned()
+    };
+    Some((words, json!({ "glyph": glyph, "layer": layer, "components": selection.shapes })))
+}
+
 /// What a tool says, as a person reads it: without the name of the command that refused.
 fn in_words(said: &str) -> String {
-    let own = said.split_once(": ").filter(|(command, _)| command.contains('.') && !command.contains(' ')).map_or(said, |(_, own)| own);
+    let mut own = said;
+    while let Some((_, rest)) = own.split_once(": ").filter(|(command, _)| command.contains('.') && !command.contains(' ')) {
+        own = rest;
+    }
     sentence(own)
 }
 
@@ -271,6 +333,7 @@ impl Hand {
             }
             match session.execute(id, &params) {
                 Ok(reply) => {
+                    said = after(&reply, session.font().ok()).or(said);
                     if let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok()) {
                         self.tools.set_selection(session, selection);
                     }
@@ -323,7 +386,10 @@ impl Hand {
         self.edit(target);
         let (glyph, layer) = (target_glyph, target_layer);
         let letter = Letter { glyph: &glyph, master: &master, layer: &layer, side };
-        self.give(session, tool, &mut said);
+        // A note that is being dragged keeps its tool from one frame to the next.
+        if !(tool == "select" && self.given == Some(NOTE_SELECT)) {
+            self.give(session, tool, &mut said);
+        }
         if *self.tools.selection() != tab.selection {
             self.tools.set_selection(session, tab.selection.clone());
         }
@@ -351,6 +417,7 @@ impl Hand {
                         }
                     }
                     Did::Key(..) => !self.tools.selection().annotations.is_empty(),
+                    Did::Pointer(event) if event.kind == PointerKind::Move => false,
                     _ => self.given == Some(NOTE_SELECT),
                 };
                 self.give(session, if on_note { NOTE_SELECT } else { tool }, &mut said);
@@ -369,7 +436,7 @@ impl Hand {
                     if tool == "select" && enter_component(session, tab, (&glyph, &layer, side), &view, pos, &mut said) =>
                 {
                     // The next frame has the component in hand; the rest of what was done here meant the letter around it.
-                    (self.overlays, self.busy, self.image) = (Vec::new(), false, None);
+                    (self.overlays, self.busy, self.image, self.width) = (Vec::new(), false, None, None);
                     return said;
                 }
                 Did::Pointer(event) => {
@@ -379,6 +446,16 @@ impl Hand {
                     };
                     let before = count(session);
                     let report = self.tools.pointer(session, &[event]);
+                    match event.kind {
+                        PointerKind::Down => self.told = false,
+                        PointerKind::Drag if tool == "select" && !self.told && !event.mods.alt => {
+                            self.told = true;
+                            if side == LayerSide::Foreground {
+                                self.held = held(session, (&glyph, &layer), self.tools.selection());
+                            }
+                        }
+                        _ => {}
+                    }
                     if let (NOTE_TEXT, PointerKind::Up, Some(before), Some(now)) = (tool, event.kind, before, count(session))
                         && now == before + 1
                     {
@@ -410,7 +487,12 @@ impl Hand {
                 Did::Paste(text) => {
                     let now = self.tools.selection().clone();
                     let after = std::mem::take(&mut self.after);
-                    letter.paste(session, &now, &text, after).map(|selection| self.tools.set_selection(session, selection.unwrap_or(now)))
+                    letter.paste(session, &now, &text, after).map(|pasted| {
+                        self.far = pasted.back;
+                        // With the button of what lies far outside there is one message for both.
+                        self.left_out = pasted.left_out;
+                        self.tools.set_selection(session, pasted.selection.unwrap_or(now))
+                    })
                 }
                 Did::Space(on, mods) => {
                     let event = if on { KeyEvent::press(Key::Space, mods) } else { KeyEvent::release(Key::Space, mods) };
@@ -432,8 +514,15 @@ impl Hand {
         let report = self.tools.report(session, Vec::new());
         (self.overlays, self.focus, self.busy) = (report.overlays, report.focus, report.busy || self.tools.open());
         tab.selection = report.selection;
+        self.width = report.width_point.map(|place| (glyph.clone(), place));
         self.image = report.image_selected.then_some(glyph);
         said.map(|said| in_words(&said))
+    }
+
+    /// The selected width point of the open letter.
+    pub fn width_point(&self, tab: &Tab) -> Option<Place> {
+        let (glyph, place) = self.width.as_ref()?;
+        (tab.open_letter() == Some(glyph.as_str()) && tab.selection.is_empty()).then_some(*place)
     }
 
     /// Whether the picture behind the open letter is selected.

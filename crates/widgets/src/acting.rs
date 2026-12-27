@@ -1,6 +1,8 @@
 //! Which glyphs a row, a menu or a dialog acts on, and which others use them.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
@@ -8,6 +10,40 @@ use glyphcraft_kit::{Cx, Value, plain};
 
 /// The most warnings that are shown.
 const SAID: usize = 3;
+
+/// The font, the state of it and the number of what is selected.
+type About = (u64, u64, u64);
+
+thread_local! {
+    /// What [`chosen`] gave last for the Glyphs view.
+    static CHOSEN: RefCell<Option<(About, Rc<Vec<String>>)>> = const { RefCell::new(None) };
+}
+
+/// What the glyphs selected in the Glyphs view depend on: the same as long as nothing changes, for whoever keeps something
+/// worked out from them.
+pub fn about(cx: &Cx<'_>) -> Option<About> {
+    cx.doc().map(|doc| (doc.id, doc.revision, cx.stand.picked.version()))
+}
+
+/// The [`targets`], for a part that looks at them in every frame: all 65,000 glyphs of a large font can be selected. In the
+/// Glyphs view the list is worked out once for as long as [`about`] is the same.
+pub fn chosen(cx: &Cx<'_>) -> Rc<Vec<String>> {
+    let (Some(about), None) = (about(cx), cx.tab()) else { return Rc::new(targets(cx)) };
+    CHOSEN.with_borrow_mut(|kept| match kept {
+        Some((of, names)) if *of == about => Rc::clone(names),
+        _ => Rc::clone(&kept.insert((about, Rc::new(targets(cx)))).1),
+    })
+}
+
+/// Whether there are [`targets`], without a list of them.
+pub fn any(cx: &Cx<'_>) -> bool {
+    let Some(font) = cx.font() else { return false };
+    let there = |name: &str| font.glyph(name).is_some();
+    match cx.tab() {
+        None => cx.stand.picked.iter().any(|name| there(name)),
+        Some(tab) => tab.open_letter().is_some_and(there) || !cx.selected_letters().is_empty(),
+    }
+}
 
 /// The glyphs a row or menu acts on: the selected ones, in the Glyphs view or in the text, else the open letter of the tab.
 pub fn targets(cx: &Cx<'_>) -> Vec<String> {
@@ -34,6 +70,40 @@ pub fn warned(answer: &Value) -> Option<String> {
         lines.push(format!("… and {} more", said.len() - SAID));
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// The masters an edit with `matchLayers` left as they were, each with the reason, the first few.
+pub fn masters_left_out(font: &Font, answer: &Value) -> Option<String> {
+    // A brush lists nodes under `skipped` and its masters beside them.
+    let matched = answer.get("matched").and_then(Value::as_array)?;
+    let lists = ["skipped", "skippedLayers"].into_iter().filter_map(|key| answer.get(key)?.as_array()).flatten();
+    let left: Vec<String> = lists
+        .filter_map(|one| {
+            let layer = one.get("layer")?.as_str()?;
+            let reason = one.get("reason")?.as_str()?;
+            // The reason names the master, but not where the edit was tried there and refused.
+            let refused = one.get("why").and_then(Value::as_str) == Some("refused");
+            let master = font.masters.iter().find(|master| refused && master.id == layer);
+            Some(master.map_or_else(|| reason.to_owned(), |master| format!("{}: {reason}", master.name)).replace('`', ""))
+        })
+        .collect();
+    let more = left.len().saturating_sub(SAID);
+    let mut lines: Vec<String> = left.into_iter().take(SAID).map(|one| format!("Not in {one}")).collect();
+    if more > 0 {
+        lines.push(format!("… and {more} more; done in {}", matched.len().saturating_add(1)));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// Runs an edit of a drawing, on every master when `all`. The masters it left as they were are named at the foot of the window.
+pub fn run_in_masters(cx: &Cx<'_>, all: bool, command: &'static str, mut params: Value) {
+    if let (Some(params), true) = (params.as_object_mut(), all) {
+        params.insert("matchLayers".to_owned(), Value::Bool(true));
+    }
+    cx.work(move |session, _, _| match session.execute(command, &params) {
+        Ok(answer) => session.font().ok().and_then(|font| masters_left_out(font, &answer)),
+        Err(e) => Some(plain(&e)),
+    });
 }
 
 /// Where feature code still has an old name after a rename: in files the font includes, which the app doesn't change.

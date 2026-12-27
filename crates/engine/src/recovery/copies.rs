@@ -25,7 +25,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, channel, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -55,6 +55,8 @@ const MAX_THREADS: usize = 4;
 const MAX_FILES: usize = 100_000;
 /// Most requests waiting for the thread. A copy that does not fit is written with the document's next change.
 const MAX_WAITING: usize = 4 * MAX_DOCUMENTS;
+/// Longest a save waits for the copy before it: the largest fonts take about half of it.
+const BEFORE_SAVE: Duration = Duration::from_secs(60);
 /// Longest wait for the thread as the run ends.
 const FINISH: Duration = Duration::from_secs(10);
 
@@ -150,16 +152,10 @@ pub struct Copies {
 
 impl Copies {
     /// The copies in the folder that goes with the settings folder ([`folder`]); `None` when everything is kept in
-    /// memory or the folder cannot be made.
-    pub fn open(settings_dir: Option<&Path>, own: bool) -> Option<Copies> {
-        let dir = folder(settings_dir, own, |name| std::env::var_os(name))?;
-        match Copies::at(&dir) {
-            Ok(copies) => Some(copies),
-            Err(e) => {
-                eprintln!("glyphcraft: no copies of unsaved work are kept: {}: {e}", dir.display());
-                None
-            }
-        }
+    /// memory. The error says that no copies are kept, and why.
+    pub fn open(settings_dir: Option<&Path>, own: bool) -> Result<Option<Copies>, String> {
+        let Some(dir) = folder(settings_dir, own, |name| std::env::var_os(name)) else { return Ok(None) };
+        Copies::at(&dir).map(Some).map_err(|e| format!("no copies of unsaved work are kept: {}: {e}", dir.display()))
     }
 
     /// The copies in `dir`.
@@ -515,9 +511,18 @@ impl RecoveryHost for Copies {
             stop.store(true, Ordering::Relaxed);
         }
         let (answer, done) = channel();
+        let document = snapshot.document;
         self.ask_copy(snapshot, Some(answer));
-        // The thread drops the question without an answer when it cannot take it.
-        done.recv().unwrap_or_else(|_| Err("the copy was not written".into()))
+        done.recv_timeout(BEFORE_SAVE).unwrap_or_else(|e| match e {
+            RecvTimeoutError::Timeout => {
+                if let Some((_, stop)) = self.stops.get(&document) {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                Err(format!("it was not written within {} seconds", BEFORE_SAVE.as_secs()))
+            }
+            // The thread drops the question without an answer when it cannot take it.
+            RecvTimeoutError::Disconnected => Err("it could not be written".into()),
+        })
     }
 
     fn busy(&mut self) -> bool {
