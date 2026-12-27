@@ -181,13 +181,13 @@ fn short(reason: &str) -> &str {
 }
 
 /// A reason of the engine as a sentence of its own.
-fn sentence(reason: &str) -> String {
+pub fn sentence(reason: &str) -> String {
     let words = reason.replace('`', "");
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
-fn counted(count: usize, one: &str) -> String {
+pub fn counted(count: usize, one: &str) -> String {
     format!("{count} {one}{}", if count == 1 { "" } else { "s" })
 }
 
