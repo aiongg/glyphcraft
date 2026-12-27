@@ -106,14 +106,20 @@ fn kerning_auto_kern_goes_toward_the_reference_gap_with_its_options() {
     let out = undo_restores(&mut s, "kerning.autoKern", json!({"pairs": pairs, "round": 1}));
     let targets = &out["targets"]["m01"];
     assert_eq!(targets["lowercase"], targets["capitals"], "without H, capitals take the lowercase target");
-    // Tighter than n n, so looser, a quarter of the way; more open than n n, so closer, about half of the way.
+    // Tighter than n n, but without touching: left alone. More open than n n, so closer, about half of the way.
     let off = |r: &Value| r["target"].as_f64().unwrap() - r["gap"].as_f64().unwrap();
     let (tight, open) = (row(&out, "n", "i"), row(&out, "n", "v"));
     assert!(off(tight) > 20.0 && off(open) < -20.0, "{out}");
-    assert_eq!(tight["value"], json!((off(tight) * 0.225 + 0.5).floor()));
+    assert_eq!((&tight["value"], &tight["result"]), (&json!(0.0), &json!("dropped")));
     assert_eq!(open["value"], json!((off(open) * 0.45 + 0.5).floor()));
-    assert_eq!((kern(&s, "n", "i"), kern(&s, "n", "v")), (tight["value"].as_f64(), open["value"].as_f64()), "stored as listed");
+    assert_eq!((kern(&s, "n", "i"), kern(&s, "n", "v")), (None, open["value"].as_f64()), "stored as listed");
     assert_eq!((row(&out, "n", "n")["result"].as_str(), kern(&s, "n", "n")), (Some("dropped"), None));
+
+    // With a target of its own a call loosens it, a quarter of the way.
+    let out = run(&mut s, "kerning.autoKern", json!({"pairs": [["n", "i"]], "round": 1, "separation": 200}));
+    let tight = row(&out, "n", "i");
+    assert_eq!(tight["value"], json!((off(tight) * 0.225 + 0.5).floor()));
+    assert_eq!(kern(&s, "n", "i"), tight["value"].as_f64());
 
     // Stored pairs are kept by default.
     let stored = kern(&s, "n", "i");
@@ -160,6 +166,19 @@ fn kerning_auto_kern_goes_toward_the_reference_gap_with_its_options() {
     refused(&mut s, "kerning.autoKern", json!({"pairs": pairs, "masters": ["nosuch"]}));
     refused(&mut s, "kerning.autoKern", json!({"pairs": pairs, "step": 0.1}));
     refused(&mut s, "kerning.autoKern", json!({"pairs": [["n", "@nosuch"]]}));
+}
+
+/// The arm of f runs into l, so the two are moved apart. The i passes under the arm and is not.
+#[test]
+fn auto_kern_moves_glyphs_apart_only_where_they_touch() {
+    let mut s = Session::with_document();
+    draw(&mut s, "n", &[rect(60.0, 0.0, 440.0, 500.0)], 500.0);
+    draw(&mut s, "f", &[rect(60.0, 0.0, 140.0, 700.0), rect(60.0, 660.0, 400.0, 700.0)], 200.0);
+    draw(&mut s, "l", &[rect(60.0, 0.0, 140.0, 700.0)], 200.0);
+    draw(&mut s, "i", &[rect(60.0, 0.0, 140.0, 440.0)], 200.0);
+    let out = run(&mut s, "kerning.autoKern", json!({"pairs": [["f", "l"], ["f", "i"]], "round": 1}));
+    assert!((10.0..=140.0).contains(&value(&out, "f", "l")), "{out}");
+    assert!(value(&out, "f", "i") <= 0.0, "{out}");
 }
 
 /// Capitals with serifs 700 high, drawn as polygons: H, and A and V whose serifs stand on their feet and arms. Serifs make
@@ -353,7 +372,7 @@ fn kerning_auto_kern_measures_letters_that_stand_apart_and_not_the_joined_form_o
         run(&mut s, "glyph.newGlyph", json!({"name": name}));
         draw(&mut s, name, &[rect(left, 0.0, 180.0, 600.0)], 200.0 + left);
     }
-    let ask = |second: &str| json!({"pairs": [["beh-ar.init", second]], "direction": "rtl", "round": 1, "apply": false});
+    let ask = |second: &str| json!({"pairs": [["beh-ar.init", second]], "direction": "rtl", "round": 1, "separation": 400, "apply": false});
     let alone = run(&mut s, "kerning.autoKern", ask("alef-ar"))["pairs"][0]["value"].clone();
     assert!(alone.as_f64().is_some_and(|v| v != 0.0), "{alone}");
     // The member named like the group is the one it is measured on.
