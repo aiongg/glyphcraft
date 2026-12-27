@@ -1113,11 +1113,17 @@ impl<'a> IgnoreIndex<'a> {
 
     /// Is a result of `check` at this glyph, master and location on the ignore list?
     pub fn is_ignored(&self, check: &str, glyph: Option<&str>, master: Option<&str>, location: &Location) -> bool {
-        let mut targets = vec![(check, None)];
+        self.entry(check, glyph, master, location).is_some()
+    }
+
+    /// The entry that hides a result of `check` at this glyph, master and location; of several the
+    /// one for its glyph.
+    pub fn entry(&self, check: &str, glyph: Option<&str>, master: Option<&str>, location: &Location) -> Option<&'a IgnoreEntry> {
+        let mut targets = vec![(check, glyph)];
         if glyph.is_some() {
-            targets.push((check, glyph));
+            targets.push((check, None));
         }
-        targets.into_iter().filter_map(|t| self.by_target.get(&t)).flatten().any(|e| e.covers(check, glyph, master, location))
+        targets.into_iter().filter_map(|t| self.by_target.get(&t)).flatten().copied().find(|e| e.covers(check, glyph, master, location))
     }
 }
 
