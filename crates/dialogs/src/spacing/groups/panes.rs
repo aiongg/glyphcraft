@@ -7,7 +7,7 @@ use glyphcraft_kit::menu::{context_menu, menu_row};
 use glyphcraft_kit::{Cx, Look, Ui, gap, json, size};
 use glyphcraft_widgets::{GlyphCell, Signs, kern_pairs};
 
-use super::{Dragged, Groups, Target, new_group};
+use super::{Dragged, Groups, Target};
 
 /// The height of a group's name.
 const HEAD: f32 = 26.0;
@@ -110,7 +110,8 @@ impl Groups {
                     *over = Some(Target::Group(group.name.clone()));
                 }
                 let head = Rect::from_min_size(block.min, vec2(block.width(), HEAD)).shrink2(vec2(gap::XS, 0.0));
-                let response = ui.interact(head, ui.scope_id().with(&group.name), Sense::click());
+                // A group is often named like one of its glyphs, whose cell has the plain name.
+                let response = ui.interact(head, ui.scope_id().with(("group", &group.name)), Sense::click());
                 words_in(ui, head, &group.members.len().to_string(), FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
                 let name = head.with_max_x(head.right() - 40.0);
                 match self.renaming.as_mut().filter(|renaming| renaming.0 == group.name) {
@@ -241,7 +242,7 @@ impl Groups {
         context_menu(ui, &response, "Glyph in Kerning Groups", |ui| {
             let picked: Vec<String> = self.picked.iter().cloned().collect();
             if menu_row(ui, "New Group", true) {
-                new_group(cx, side, &picked);
+                self.new_group(cx, side, &picked);
             }
             let any = picked.iter().any(|name| self.groups.iter().any(|group| group.members.contains(name))) || grouped;
             if menu_row(ui, "Remove from Group", any) {
