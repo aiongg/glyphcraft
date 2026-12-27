@@ -11,6 +11,7 @@ use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::sections::Section;
 use craft::ui::style::GlyphRole;
 use craft::ui::text::{NumberField, TextField};
+use craft::ui::value_drag::Slider;
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{Align, Align2, Context, FontId, Id, Layout, Rect, Response, Sense, Ui, ViewportId, vec2};
@@ -185,6 +186,15 @@ pub fn slider(ui: &mut Ui, label: &str, value: f64, range: std::ops::RangeInclus
     asks
 }
 
+/// A slider alone, thin and pale, for how large something shows; it moves with the pointer. `name` is its tooltip.
+pub fn bare_slider(ui: &mut Ui, name: &str, value: f64, range: std::ops::RangeInclusive<f64>, width: f32) -> Option<f64> {
+    let mut now = value;
+    wide(ui, width, |ui| {
+        Slider::new(Bind::bound(&mut now), range).sizing(Sizing::FillWidth).tooltip(name.to_owned()).id_salt(name.to_owned()).show(ui);
+    });
+    (now != value).then_some(now)
+}
+
 /// A field for words.
 pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> Option<String> {
     let field = TextField::new(name.to_owned(), Bind::given(value.to_owned())).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
@@ -242,6 +252,8 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
         return Some(false);
     }
     if field.lost_focus() {
+        // The Return that ends the typing is not for the open letter as well, where it would change the selected nodes.
+        ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
         return Some(true);
     }
     if !field.has_focus() {

@@ -4,7 +4,7 @@
 use egui::{Align2, FontId, Rect, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::Glyph;
-use glyphcraft_kit::{Tool, View, gap, icons, size};
+use glyphcraft_kit::{DraggedLine, Tool, View, gap, icons, size};
 use glyphcraft_widgets::color_paint;
 
 use crate::open::Open;
@@ -26,6 +26,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
             let ground = page.screen(0.0, row.top).y..=page.screen(0.0, row.bottom).y;
             painter.rect_filled(Rect::from_x_y_ranges(page.room.x_range(), ground), 0.0, page.look.pane.gamma_multiply(0.6));
         }
+    }
+    if typing {
+        selected(ui, page);
     }
     if let Some(open) = Open::of(page).filter(|_| !bare) {
         behind::ground(painter, &open);
@@ -61,7 +64,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
             }
             let room = Rect::from_min_max(pos2(at.x, top), pos2(at.x + advance, bottom));
             let Some(glyph) = doc.font.glyph(&letter.glyph) else {
-                missing(ui, page, room, &letter.glyph);
+                missing(ui, page, room, (&letter.glyph, at.y, scale * f32::from(doc.font.units_per_em)));
                 continue;
             };
             let colored = glyph.layer(&row.master).is_some_and(|layer| color_paint::paint(painter, page.cx, glyph, layer, at, scale, page.look.ink));
@@ -120,14 +123,20 @@ fn pale(ui: &Ui, page: &Page<'_>, doc: &DocState, (glyph, master): (&Glyph, &str
         return false;
     }
     let character = glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
-    let em = scale * f32::from(doc.font.units_per_em);
-    let Some(character) = character.filter(|_| em > 4.0 && em.is_finite()) else { return false };
-    let points = em.min(LARGEST);
-    let galley = ui.painter().layout_no_wrap(character.to_string(), FontId::proportional(points), page.look.pale);
-    let ascent = galley.rows.first().and_then(|row| row.glyphs.first()).map_or(points * 0.8, |glyph| glyph.pos.y);
-    let mut letter = egui::Shape::galley(egui::Pos2::ZERO - vec2(0.0, ascent), galley, page.look.pale);
     // In the middle of its box, whose width was set without looking at this face.
     let width = glyph.layer(master).map_or(0.0, |layer| layer.width as f32 * scale);
+    character.is_some_and(|character| in_window_font(ui, page, &character.to_string(), at, (scale * f32::from(doc.font.units_per_em), width)))
+}
+
+/// Characters in the window's own font, pale, on the baseline at `at` and in the middle of `width`.
+fn in_window_font(ui: &Ui, page: &Page<'_>, characters: &str, at: egui::Pos2, (em, width): (f32, f32)) -> bool {
+    if !(em > 4.0 && em.is_finite()) {
+        return false;
+    }
+    let points = em.min(LARGEST);
+    let galley = ui.painter().layout_no_wrap(characters.to_owned(), FontId::proportional(points), page.look.pale);
+    let ascent = galley.rows.first().and_then(|row| row.glyphs.first()).map_or(points * 0.8, |glyph| glyph.pos.y);
+    let mut letter = egui::Shape::galley(egui::Pos2::ZERO - vec2(0.0, ascent), galley, page.look.pale);
     let beside = (width - letter.visual_bounding_rect().width() * em / points) / 2.0;
     letter.transform(egui::emath::TSTransform::new(at.to_vec2() + vec2(if beside.is_finite() { beside } else { 0.0 }, 0.0), em / points));
     ui.painter().add(letter);
@@ -145,7 +154,7 @@ fn kerning(ui: &Ui, page: &Page<'_>, row: &Row, (top, bottom): (f32, f32)) {
         let color = if letter.kern < 0.0 { page.look.side } else { page.look.wider };
         let bar = Rect::from_x_y_ranges(from.min(to)..=from.max(to).max(from.min(to) + 1.0), top..=bottom);
         ui.painter().rect_filled(bar, 0.0, if here { color } else { color.gamma_multiply(0.45) });
-        if here && row.scale > 0.0 {
+        if here && row.scale > 0.0 && page.cx.tab().is_some_and(|tab| tab.text_selection().is_none()) {
             let words = format!("{}", (letter.kern / row.scale).round());
             ui.painter().text(pos2(bar.center().x, bottom + 2.0), Align2::CENTER_TOP, words, FontId::proportional(size::SMALL), page.look.hold);
         }
@@ -179,17 +188,83 @@ fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) {
     }
 }
 
-/// A glyph the font doesn't have: its name in an empty box.
-fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, name: &str) {
+/// A glyph the font doesn't have: its character, pale, or its name in an empty box.
+fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f32, f32)) {
+    let known = |data: &glyphcraft_kit::engine::model::glyphdata::GlyphData| {
+        let own = data.record(name).and_then(|record| record.unicode).and_then(char::from_u32).map(String::from);
+        own.unwrap_or_else(|| data.name_to_text(name))
+    };
+    let text = behind::data().map(known).filter(|text| !text.is_empty() && !text.contains(char::is_control));
+    if text.is_some_and(|text| in_window_font(ui, page, &text, pos2(rect.left(), baseline), (em, rect.width()))) {
+        return;
+    }
     let rect = rect.shrink2(vec2(2.0, rect.height() * 0.2));
     ui.painter().rect_stroke(rect, 2.0, page.look.rule(), egui::StrokeKind::Inside);
     glyphcraft_kit::controls::words_in(ui, rect, name, FontId::proportional(size::SMALL), page.look.quiet, Align2::CENTER_CENTER);
 }
 
+/// The blue edge can be dragged: onto another tab the line moves there.
+pub(crate) fn edge(ui: &Ui, page: &Page<'_>) {
+    /// How far from the edge of the page it can be taken.
+    const REACH: f32 = 8.0;
+    let Some(tab) = page.cx.tab().filter(|tab| tab.view() == View::AllLines) else { return };
+    let line = tab.line_now();
+    let mut rows = page.plan.rows.iter().filter(|row| row.line == line);
+    let Some(first) = rows.next() else { return };
+    let bottom = rows.next_back().unwrap_or(first).bottom;
+    let (top, bottom) = (page.screen(0.0, first.top).y, page.screen(0.0, bottom).y);
+    let own = Rect::from_min_max(pos2(page.room.left(), top), pos2(page.room.left() + REACH, bottom)).intersect(page.room);
+    if !own.is_positive() {
+        return;
+    }
+    let response = ui.interact(own, ui.scope_id().with("edge"), egui::Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
+    let response = response.on_hover_text("Drag the line onto another tab");
+    response.dnd_set_drag_payload(DraggedLine(tab.id, line));
+    if response.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    }
+}
+
 fn cursor(ui: &Ui, page: &Page<'_>) {
     let Some(tab) = page.cx.tab() else { return };
+    // A selection shows by itself where one is.
+    if tab.text_selection().is_some() {
+        return;
+    }
     let caret = tab.caret();
     let Some((x, row)) = page.plan.caret(caret.line, caret.at) else { return };
     let (top, bottom) = (page.screen(x, row.top), page.screen(x, row.bottom));
     ui.painter().line_segment([top, bottom], Stroke::new(1.5, page.look.hold));
+}
+
+/// The ground of the letters that are selected in the text.
+fn selected(ui: &Ui, page: &Page<'_>) {
+    let Some((tab, (from, to))) = page.cx.tab().and_then(|tab| Some((tab, tab.text_selection()?))) else { return };
+    let color = page.look.hold.gamma_multiply(0.22);
+    for row in page.plan.rows.iter().filter(|row| (from.line..=to.line).contains(&row.line)) {
+        let start = if row.line == from.line { from.at } else { 0 };
+        let end = if row.line == to.line { to.at } else { usize::MAX };
+        let mut spans: Vec<(f64, f64)> = Vec::new();
+        for letter in row.letters.iter().filter(|letter| (start..end).contains(&letter.at.letter)) {
+            let [into, out] = letter.edges;
+            spans.push((into.min(out), into.max(out)));
+        }
+        if row.letters.is_empty() && row.line < to.line && tab.lines().get(row.line).is_some_and(|line| line.letters.is_empty()) {
+            // An empty line in between shows that it is taken too.
+            spans.push((row.start, row.start + (row.bottom - row.top) / 5.0));
+        }
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Letters side by side have one ground: the kerning between them is no gap in it.
+        let near = (row.bottom - row.top) / 4.0;
+        let mut joined: Vec<(f64, f64)> = Vec::new();
+        for (left, right) in spans {
+            match joined.last_mut().filter(|last| left - last.1 < near) {
+                Some(last) => last.1 = last.1.max(right),
+                None => joined.push((left, right)),
+            }
+        }
+        for (left, right) in joined {
+            ui.painter().rect_filled(Rect::from_two_pos(page.screen(left, row.top), page.screen(right, row.bottom)), 0.0, color);
+        }
+    }
 }

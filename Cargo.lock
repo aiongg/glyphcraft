@@ -3459,11 +3459,16 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "craft",
  "egui",
+ "glyphcraft-engine-core",
  "glyphcraft-format",
+ "glyphcraft-geom",
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
+ "glyphcraft-net",
+ "glyphcraft-spacing",
  "glyphcraft-tools",
  "glyphcraft-widgets",
+ "log",
  "serde_json",
 ]
 
@@ -4462,6 +4467,7 @@ dependencies = [
  "glyphcraft-craft-ext",
  "glyphcraft-engine-core",
  "glyphcraft-geom",
+ "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-render",
  "glyphcraft-tools",

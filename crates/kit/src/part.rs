@@ -27,7 +27,7 @@ pub trait Part {
     }
 
     /// Other words for a button at the foot of a dialog than those of the list. [`Part::ready`] and [`Part::press`] get those
-    /// of the list all the same.
+    /// of the list all the same. An empty one leaves the button out.
     fn label(&self, _button: &str, _cx: &Cx<'_>) -> Option<String> {
         None
     }

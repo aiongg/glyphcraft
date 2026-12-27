@@ -10,6 +10,7 @@
 //! | `open` | painting the open letter |
 //! | `behind` | what lies behind it: ground, heights, zones, guides, background, other drawings |
 //! | `images` | the picture behind the letter |
+//! | `strip` | the finished letters at the foot |
 //! | `parts` | its outline, components and anchors |
 //! | `cloud` | the accents on a selected anchor |
 //! | `nodes` | its nodes and handles |
@@ -55,6 +56,7 @@ mod pairs;
 mod parts;
 pub mod plan;
 mod stems;
+mod strip;
 mod typing;
 
 use egui::Rect;
@@ -152,6 +154,7 @@ struct Canvas {
     level: pairs::Level,
     hints: glyphcraft_widgets::Asked,
     stems: stems::Stems,
+    strip: strip::Strip,
     /// How the masters of the open letter match.
     matching: glyphcraft_widgets::Asked,
     /// What each guide that shows distances crosses.
@@ -235,7 +238,9 @@ impl Part for Canvas {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let (Some(tab), Some(doc)) = (cx.tab(), cx.doc()) else { return };
         let all = ui.max_rect();
-        let (room, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
+        let (rest, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
+        let strip = if cx.is_on(PREVIEW) { self.strip.height(rest.height()) } else { 0.0 };
+        let (room, strip) = rest.split_top_bottom_at_y(rest.bottom() - strip);
         let compiled = self.features.of_tab(ui, cx);
         let plan = self.plan.of(doc, tab, f64::from(room.width()), compiled.as_ref());
         see(cx, tab, &plan);
@@ -277,6 +282,7 @@ impl Part for Canvas {
         letters::paint(&inner, &page, bare);
         pairs::members(&inner, &page);
         self.level.show(&mut inner, &page);
+        letters::edge(&inner, &page);
         let mut typing = false;
         if !bare {
             matching::paint(&inner, &page, &self.matching);
@@ -299,8 +305,13 @@ impl Part for Canvas {
         }
         drop::paint(&inner, &page);
         menu::show(ui, &response, &page, &self.hand);
+        if strip.is_positive() {
+            self.strip.show(ui, strip, &page);
+        }
         let foot = Rect::from_min_max(foot.min, all.max);
-        glyphcraft_kit::theme::as_window(ui, foot, |ui| foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features));
+        glyphcraft_kit::theme::as_window(ui, foot, |ui| {
+            foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features, &mut self.strip.styled)
+        });
         let before = tab.camera;
         if before != Some(camera) {
             // What a click did to the camera in this frame counts more.

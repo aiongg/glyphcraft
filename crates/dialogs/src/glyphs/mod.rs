@@ -10,6 +10,7 @@ pub mod part;
 pub mod paste;
 pub mod rename;
 pub mod replace;
+pub mod same_change;
 
 use egui::{Align2, FontId, Rect};
 use glyphcraft_kit::engine::model::glyphdata::{NameProblem, validate};
@@ -17,6 +18,7 @@ use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::engine::{DocState, EngineError, Session};
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::{Cx, Look, Ui, Value, json};
+use glyphcraft_widgets::acting::path;
 
 /// Runs a command that adds glyphs, says what it does with those the font has, and selects what came in.
 fn add_glyphs(cx: &Cx<'_>, command: &'static str, mut params: Value, on_existing: &'static str) {
@@ -57,14 +59,8 @@ fn sidebar_languages(session: &mut Session) -> Result<Vec<Value>, EngineError> {
     })
 }
 
-/// The path of an entry of the sidebar, as [`glyphcraft_kit::state::Overview::entries`] has it.
-fn path(entry: &Value) -> String {
-    let parts = entry.get("path").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
-    parts.collect::<Vec<_>>().join("/")
-}
-
 /// The small picture of a glyph in a list: its drawing, or its character in gray while it has none.
-fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str, master: &str, character: Option<char>) {
+pub fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str, master: &str, character: Option<char>) {
     let look = Look::of(ui);
     let empty = letters.outline(doc, glyph, master).is_none_or(|path| path.elements().is_empty());
     match character.filter(|_| empty) {
@@ -76,7 +72,7 @@ fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str,
 }
 
 /// The character a glyph stands for, if it has one.
-fn character(font: &Font, glyph: &str) -> Option<char> {
+pub fn character(font: &Font, glyph: &str) -> Option<char> {
     font.glyph(glyph).and_then(|glyph| glyph.unicodes.first().copied()).and_then(char::from_u32)
 }
 

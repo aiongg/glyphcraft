@@ -11,7 +11,7 @@ use craft::ui::sections::{DialogRole, FooterButton};
 use egui::{Context, Ui};
 use glyphcraft_host::services::{Host, Notice, Options};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Value, json};
+use glyphcraft_kit::{Value, json, plain};
 
 use crate::app::App;
 use crate::asking::{Given, dialog, list, paragraph, text};
@@ -27,6 +27,8 @@ pub struct Services {
     started: Instant,
     /// Whether unsaved work of an earlier run waits for an answer.
     recover: bool,
+    /// Whether to ask about the report of a crash.
+    pub crashed: bool,
     /// What changed in the file of a font, while that is asked about.
     changed: Option<Changed>,
 }
@@ -50,7 +52,8 @@ impl Services {
         let ctx = ctx.clone();
         let (host, notices) = Host::open(session, &options, Arc::new(move || ctx.request_repaint()));
         let recover = !session.recovery_pending().is_empty();
-        let services = Services { host: Some(host), watch: Watch::default(), started: Instant::now(), recover, changed: None };
+        let crashed = !session.crash_pending().is_empty();
+        let services = Services { host: Some(host), watch: Watch::default(), started: Instant::now(), recover, crashed, changed: None };
         (services, notices.into_iter().filter_map(words).last().unwrap_or_default())
     }
 }
@@ -100,7 +103,7 @@ impl App {
 
     /// Whether a question or a file window waits for an answer.
     pub(crate) fn waits(&self) -> bool {
-        self.asks() || self.services.recover || self.services.changed.is_some() || self.session.interaction().is_some()
+        self.asks() || self.services.recover || self.services.crashed || self.services.changed.is_some() || self.session.interaction().is_some()
     }
 
     /// Whether something else is asked at the moment.
@@ -114,7 +117,7 @@ impl App {
         if gone {
             self.services.changed = None;
         }
-        if self.services.changed.is_some() || self.services.recover || self.asks() || self.session.interaction().is_some() {
+        if self.services.changed.is_some() || self.services.recover || self.services.crashed || self.asks() || self.session.interaction().is_some() {
             return;
         }
         let Some(font) = self.services.watch.changed() else { return };
@@ -142,7 +145,7 @@ impl App {
             Some(accept) => json!({ "font": at, "accept": accept }),
             None => json!({ "font": at }),
         };
-        self.session.execute("file.reviewExternalChanges", &params).map_err(|e| e.to_string())
+        self.session.execute("file.reviewExternalChanges", &params).map_err(|e| plain(&e))
     }
 
     /// Takes the file as it is now, in place of the font or beside its own changes. Undo brings back what was there.
@@ -185,6 +188,10 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     if app.services.recover {
         if app.windows.order.first() == Some(&app.window.id) {
             recover(ui, app);
+        }
+    } else if app.services.crashed {
+        if app.windows.order.first() == Some(&app.window.id) {
+            crate::crash::show(ui, app);
         }
     } else if app.services.changed.as_ref().is_some_and(|changed| app.window_of(changed.font) == Some(app.window.id)) {
         changed(ui, app);

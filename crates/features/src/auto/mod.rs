@@ -54,7 +54,7 @@ pub use ccmp::{LacksForm, SoftDottedLetter, is_soft_dotted, soft_dotted_letters}
 pub use fractions::FIGURES;
 pub use joining::{POSITIONAL_SUFFIXES, positional_forms};
 pub use ligatures::rule_of_name;
-pub use locl::locl_languages;
+pub use locl::{locl_languages, split_locl};
 
 /// Most bytes of code one generated entry may hold.
 pub const MAX_GENERATED_BYTES: usize = 4 << 20;
@@ -231,6 +231,8 @@ pub struct AutoContext {
     font: Option<Font>,
     /// The style the figures without a suffix are drawn in, once it was asked for ([`figures`]).
     plain_figures: OnceLock<Option<figures::Style>>,
+    /// The files the code by hand includes, by name, with their text ([`AutoContext::with_included`]).
+    included: Vec<(String, Arc<str>)>,
 }
 
 /// What the generators measure ([`AutoContext::measured`]), by glyph name.
@@ -260,6 +262,11 @@ fn chosen_glyphs<'a>(font: &'a Font, glyphs: Option<&[String]>) -> Vec<&'a Glyph
 }
 
 impl AutoContext {
+    /// Update adds nothing beside what these included files, given by name and text, write at their top level.
+    pub fn with_included(self, included: Vec<(String, Arc<str>)>) -> Self {
+        AutoContext { included, ..self }
+    }
+
     /// Refused: more than `glyphcraft_model::MAX_GLYPHS` glyphs.
     pub fn new(mut glyphs: Vec<AutoGlyph>, existing: Arc<Features>) -> Result<Self, FeatureError> {
         if glyphs.len() > glyphcraft_model::MAX_GLYPHS {
@@ -286,6 +293,7 @@ impl AutoContext {
             source: None,
             font: None,
             plain_figures: OnceLock::new(),
+            included: Vec::new(),
         })
     }
 
@@ -540,7 +548,7 @@ fn merge_one(entries: &mut Features, entry: AutoEntry, report: &mut UpdateReport
     snippets.insert(at, Snippet { name: entry.name, code: entry.code, automatic: true, ..Snippet::default() });
 }
 
-/// [`merge_one`], unless the font lacks the entry and one of the prefixes `written` says it by hand.
+/// [`merge_one`], unless the font lacks the entry and one of the prefixes and included files `written` says it by hand.
 fn merge_unwritten(entries: &mut Features, entry: AutoEntry, written: &[(String, TopLevel)], report: &mut UpdateReport) {
     let by_hand = |code: &TopLevel| match entry.kind {
         EntryKind::Feature => code.features.contains(&entry.name),
@@ -549,9 +557,9 @@ fn merge_unwritten(entries: &mut Features, entry: AutoEntry, written: &[(String,
     };
     if !entry.optional
         && !list(entries, entry.kind).iter().any(|s| s.name == entry.name)
-        && let Some((prefix, _)) = written.iter().find(|(_, code)| by_hand(code))
+        && let Some((place, _)) = written.iter().find(|(_, code)| by_hand(code))
     {
-        report.not_generated.push((entry.name.clone(), format!("the prefix `{prefix}` writes it by hand")));
+        report.not_generated.push((entry.name.clone(), format!("{place} writes it by hand")));
         return;
     }
     merge_one(entries, entry, report);
@@ -565,7 +573,7 @@ fn merge_unwritten(entries: &mut Features, entry: AutoEntry, written: &[(String,
 ///   cpsp), which Update only refreshes;
 /// - a feature that a prefix writes as a `feature tag { … }` block (a UFO's feature file is one
 ///   prefix) is not added beside it, nor is the Languagesystems prefix beside `languagesystem`
-///   statements in another one, since the compiler refuses a second `languagesystem DFLT dflt;`:
+///   statements in another one or in an included file, since the compiler refuses a second `languagesystem DFLT dflt;`:
 ///   they are listed in [`UpdateReport::not_generated`];
 /// - aalt and the Languagesystems prefix are computed last, from the merged features.
 pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, FeatureError> {
@@ -606,8 +614,9 @@ fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateR
         });
     }
     let wanted = |merged: &Features, entry: &AutoEntry| add || list(merged, entry.kind).iter().any(|s| s.name == entry.name);
-    let written: Vec<(String, TopLevel)> =
-        merged.prefixes.iter().filter(|p| !p.disabled && p.name != langsys::NAME).map(|p| (p.name.clone(), top_level(&p.code))).collect();
+    let prefixes = merged.prefixes.iter().filter(|p| !p.disabled && p.name != langsys::NAME);
+    let mut written: Vec<(String, TopLevel)> = prefixes.map(|p| (format!("the prefix `{}`", p.name), top_level(&p.code))).collect();
+    written.extend(cx.included.iter().map(|(name, code)| (format!("the included file `{name}`"), top_level(code))));
     for entry in generated {
         if wanted(&merged, &entry) {
             merge_unwritten(&mut merged, entry, &written, &mut report);

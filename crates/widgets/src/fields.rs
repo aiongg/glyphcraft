@@ -191,7 +191,7 @@ impl<'a> Line<'a> {
 }
 
 /// Gives the field the cursor, if the wish is still open.
-fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
+pub(crate) fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
     if cursor.granted() {
         return;
     }
