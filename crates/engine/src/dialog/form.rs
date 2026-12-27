@@ -4,7 +4,6 @@ pub use glyphcraft_engine_base::dialog::form::*;
 
 use serde_json::Value;
 
-use super::fields::{self};
 use super::spec::{DialogSpec, Fields};
 
 /// The spec `id` names and its tabs; a dialog with tabs gives the tab `tab` (its id, its dialog's id or its position;

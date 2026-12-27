@@ -2,7 +2,6 @@
 
 pub use glyphcraft_engine_base::include_files::*;
 
-use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -11,7 +10,6 @@ use serde_json::{Value, json};
 
 use crate::cmd::features_compile::positions;
 use crate::feature_state::SessionFeaturesExt as _;
-use crate::file_access::Access;
 use crate::io::{self};
 use crate::params::Params;
 use crate::{DocState, EngineError, Result, Session, file_access, push_undo};
@@ -413,4 +411,22 @@ pub fn problems(s: &Session, file: &File) -> (Vec<Problem>, bool) {
     let problems = about.iter().zip(ranges).zip(places);
     let problems = problems.map(|((d, range), (line, _))| Problem { error: d.is_error(), message: d.message.clone(), line, range });
     (problems.collect(), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_keeps_the_line_ends_and_the_byte_order_mark() {
+        let edit = |stored: &str, change: &dyn Fn(&str) -> String| stored_as(stored, &change(&shown(stored)));
+        assert_eq!(edit("\u{feff}a\r\nb\r\n", &|t| t.replace('b', "b2\nc")), "\u{feff}a\r\nb2\r\nc\r\n");
+        assert_eq!(edit("a\nb\r\nc\n", &|t| t.replace('c', "d")), "a\nb\r\nd\n");
+        assert_eq!(edit("a\r\nb", &|t| format!("{t}\nc")), "a\r\nb\r\nc");
+        assert_eq!(edit("", &|_| "a\n".into()), "a\n");
+        for text in ["", "a", "a\r\nb\n\rc\r", "\u{feff}\r\n"] {
+            assert_eq!(edit(text, &str::to_string), text);
+        }
+        assert_eq!(shown_at("\u{feff}a\r\nb", 6), 2);
+    }
 }

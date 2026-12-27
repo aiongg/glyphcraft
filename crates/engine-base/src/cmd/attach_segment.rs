@@ -1,7 +1,7 @@
 //! Part of `cmd::attach_segment`: what more than one area uses of it.
 
 use glyphcraft_model::attach::{self, Attachment, BRUSH_PREFIX, SEGMENT_PREFIX, SegmentHint};
-use glyphcraft_model::{Font, Hint, MAX_NAME_LEN, Shape};
+use glyphcraft_model::{Font, Hint, MAX_NAME_LEN};
 
 use super::attachment_match::Attached;
 use super::*;

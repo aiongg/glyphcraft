@@ -3,11 +3,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_model::attach::used_glyph;
-use glyphcraft_model::corner::{self};
 use glyphcraft_model::{Font, Shape};
-
-use super::*;
-use crate::params::kind;
 
 /// A component, in a glyph that stays, pointing at a glyph being removed.
 pub struct ComponentUse {

@@ -11,7 +11,6 @@ use glyphcraft_compile::live::feature_code;
 use glyphcraft_fea::{IncludedFile, Limits, VirtualFiles, included_files};
 use glyphcraft_model::Font;
 
-use crate::feature_state::SessionFeaturesExt as _;
 use crate::{DocState, Result, Session, file_access};
 
 /// What the root of the code is called; no file on disk is looked for under it.

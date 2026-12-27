@@ -6,7 +6,7 @@ use std::sync::Arc;
 use glyphcraft_compile::drawing::resolve;
 use glyphcraft_compile::info::derive;
 use glyphcraft_fontinfo::made_names::{self, Basis, Names, Of, leave_out};
-use glyphcraft_model::{Font, GlyphTable, Instance, Master, Target, axes};
+use glyphcraft_model::{Font, GlyphTable, Instance, Master, Target};
 
 /// [`made_names::follow`] with the names an export builds.
 #[must_use]

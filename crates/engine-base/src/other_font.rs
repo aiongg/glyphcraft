@@ -4,8 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
-use glyphcraft_geom::Shape as _;
-use glyphcraft_model::{Font, Master, Shape};
+use glyphcraft_model::{Font, Master};
 
 use crate::io::Stamp;
 use crate::{EngineError, Result, Session};

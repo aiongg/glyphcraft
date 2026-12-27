@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use glyphcraft_plugins::sha256;
 use serde_json::{Value, json};
 
 /// The extension of module files.

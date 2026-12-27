@@ -5,17 +5,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS};
-use glyphcraft_interp::designspace::Location;
 use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, AxisLocationEntry, VIRTUAL_MASTER};
 use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::plist::{Num, Value as PValue};
 use glyphcraft_model::{
     Axes, Axis, Defs, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, MAX_GLYPHS, MAX_NAME_LEN, Master, MasterKerning, MetricDef,
-    NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
+    NumberDef, Params as ModelParams, Source, StemDef, StyleClass, fc_keys, guide_data,
 };
-
-use super::*;
-use crate::params::kind;
 
 /// The parameter that places the glyphs it names elsewhere than their export: design coordinates
 /// in axis order, then `include:` and the glyphs.

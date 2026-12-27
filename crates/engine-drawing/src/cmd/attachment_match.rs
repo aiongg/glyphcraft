@@ -8,7 +8,6 @@ pub use glyphcraft_engine_base::cmd::attachment_match::*;
 
 use std::collections::BTreeSet;
 
-use glyphcraft_model::attach::attachment;
 use glyphcraft_model::{Hint, Layer};
 use serde_json::{Map, Value, json};
 

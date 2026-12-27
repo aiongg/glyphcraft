@@ -3,11 +3,10 @@
 pub use glyphcraft_engine_base::color_drawing::files::*;
 
 use std::collections::HashSet;
-use std::hash::Hash;
 use std::sync::Arc;
 
 use glyphcraft_imagery::Rgba8;
-use glyphcraft_render::color::artwork::{Item, Pattern};
+use glyphcraft_render::color::artwork::Item;
 
 use super::Content;
 

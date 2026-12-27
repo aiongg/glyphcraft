@@ -9,8 +9,8 @@
 
 pub use glyphcraft_engine_base::cmd::bitmap_region::*;
 
+use glyphcraft_model::Font;
 use glyphcraft_model::strike::{self, BitmapStrike, StrikeGlyph};
-use glyphcraft_model::{Font, Shape};
 use glyphcraft_tools::bitmap_driver::DriverTool;
 use serde_json::{Value, json};
 

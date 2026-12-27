@@ -7,7 +7,7 @@ use glyphcraft_fontinfo::target;
 use glyphcraft_fontinfo::warnings::own_family;
 use glyphcraft_interp::InterpOptions;
 use glyphcraft_interp::instance::options_for;
-use glyphcraft_model::{Family, Font, Instance};
+use glyphcraft_model::Font;
 
 use super::*;
 use crate::EngineError;

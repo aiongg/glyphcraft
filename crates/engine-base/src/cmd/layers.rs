@@ -2,8 +2,6 @@
 
 use glyphcraft_model::{Font, Glyph, Layer};
 
-use super::*;
-
 /// Most layers one glyph may have; adding a backup beyond it is refused.
 pub const MAX_LAYERS: usize = 4096;
 

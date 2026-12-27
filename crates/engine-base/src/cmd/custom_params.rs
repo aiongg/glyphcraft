@@ -3,8 +3,6 @@
 use glyphcraft_fontinfo::Scope;
 use glyphcraft_model::Font;
 
-use super::*;
-
 pub fn where_(scope: Scope, font: &Font, i: usize) -> String {
     match scope {
         Scope::Font => "the font".into(),

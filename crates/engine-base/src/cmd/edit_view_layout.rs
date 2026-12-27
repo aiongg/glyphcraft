@@ -8,7 +8,6 @@ use glyphcraft_textlayout::{LENGTH_RANGE, Layout, MAX_ITEMS, Options, Shaping, T
 use serde_json::Value;
 
 use super::layer_display::vertical_span;
-use super::text::tab;
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;

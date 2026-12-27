@@ -61,7 +61,6 @@ pub use glyphcraft_engine_base::cmd::*;
 pub use self::clipboard_route::over_another;
 pub use self::glyph_set::copied_names;
 
-use serde::Serialize;
 use serde_json::Value;
 
 use crate::params::TargetKind;

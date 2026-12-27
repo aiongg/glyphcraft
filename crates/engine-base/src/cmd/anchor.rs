@@ -1,6 +1,6 @@
 //! Part of `cmd::anchor`: what more than one area uses of it.
 
-use glyphcraft_model::{Font, Shape};
+use glyphcraft_model::Font;
 use serde_json::Value;
 
 use super::*;

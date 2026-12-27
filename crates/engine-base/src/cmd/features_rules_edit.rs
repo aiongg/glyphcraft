@@ -16,7 +16,6 @@ use super::features_check::{CheckContext, check_context};
 use super::features_compile::{positions, snippet_of};
 use super::features_rules::with_sets;
 use super::features_targets::{CheckTarget, Cuts, TargetCheck, check_edit, check_targets, writes_anew};
-use super::*;
 use crate::params::Params;
 use crate::{Result, Session};
 

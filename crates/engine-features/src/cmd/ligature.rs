@@ -15,9 +15,9 @@ use std::sync::Arc;
 use glyphcraft_components::compose::{composite_glyph, is_mark};
 use glyphcraft_features::auto::{AutoContext, POSITIONAL_SUFFIXES, rule_of_name};
 use glyphcraft_features::registry::optional;
-use glyphcraft_features::rules::{self, RuleKind, edit};
+use glyphcraft_features::rules::{RuleKind, edit};
 use glyphcraft_model::glyphdata::{Direction as Written, GlyphData};
-use glyphcraft_model::{Alignment, Component, Features, Font, Glyph, KernWrite, MAX_NAME_LEN, Shape, glyph_props, insert_by_sort_key};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, KernWrite, MAX_NAME_LEN, Shape, glyph_props, insert_by_sort_key};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, facing};
 use serde_json::{Value, json};
 

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 
 use glyphcraft_geom::{Affine, Vec2, round_to_grid};
-use glyphcraft_model::{Hint, LayerParts, Shape, hint_place};
+use glyphcraft_model::{Hint, LayerParts, hint_place};
 
 use crate::params::Targets;
 

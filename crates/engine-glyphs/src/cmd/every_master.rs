@@ -5,7 +5,7 @@ pub use glyphcraft_engine_base::cmd::every_master::*;
 pub use super::clipboard_masters::Open;
 
 use glyphcraft_interp::labels::layer_title;
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, Layer};
 
 use super::node::{Differs, differs};
 use super::pathops::same_but_for_order;

@@ -78,7 +78,7 @@ use std::sync::Arc;
 
 use glyphcraft_hinting::Upkeep;
 use glyphcraft_interp::labels::layer_title;
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Font, Layer, Shape};
 use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};

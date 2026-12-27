@@ -9,18 +9,16 @@ pub use glyphcraft_engine_base::cmd::edit_view_layout::*;
 
 use std::collections::HashMap;
 
-use glyphcraft_model::{Font, Glyph};
+use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::{GroupSide, Position, facing, members};
 use glyphcraft_spacing::{Field, glyph_metric, glyph_sidebearings_at_height};
 use glyphcraft_textlayout::edit_view::{self as geometry};
-use glyphcraft_textlayout::{Direction, Item, Layout, Text};
+use glyphcraft_textlayout::{Direction, Item, Layout};
 use serde_json::{Value, json};
 
 use super::text::{no_tab, tab};
 use super::*;
 use crate::params::Params;
-use crate::prelude::*;
-use crate::text_session::SessionTextExt;
 
 /// Most members Show Group Members draws for one glyph; a larger group gives its first ones in glyph order.
 pub const MAX_MEMBERS: usize = 200;

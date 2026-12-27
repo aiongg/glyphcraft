@@ -4,7 +4,7 @@ pub use glyphcraft_engine_base::cmd::merged_layers::*;
 
 use glyphcraft_model::alternates::in_plain_form;
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::{Axis, AxisId, Font, Layer, Missing, PerAxis, Shape};
+use glyphcraft_model::{Axis, AxisId, Font, Layer, Missing, PerAxis};
 
 use super::axis_refs::{TagEdit, edit_glyphs};
 

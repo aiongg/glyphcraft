@@ -2,8 +2,6 @@
 
 use glyphcraft_model::Layer;
 
-use super::*;
-
 /// The 25 built-in master icons: a lowercase n at five weights and five widths. The normal width
 /// is spelled by the weight alone, the others `Weight_Width`, as source files store them.
 pub const MASTER_ICONS: [&str; 25] = [

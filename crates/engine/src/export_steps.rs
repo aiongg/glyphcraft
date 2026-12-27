@@ -2,7 +2,7 @@
 
 pub use glyphcraft_engine_base::export_steps::*;
 
-use glyphcraft_model::{Font, Master, Shape, Target};
+use glyphcraft_model::{Font, Target};
 
 use crate::Result;
 use crate::cmd::compile::Job;

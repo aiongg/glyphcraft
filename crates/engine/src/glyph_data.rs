@@ -5,7 +5,6 @@ pub use glyphcraft_engine_base::glyph_data::*;
 use std::sync::Arc;
 
 use glyphcraft_glyphquery::LanguageSet;
-use glyphcraft_model::glyphdata::sets;
 
 use crate::Result;
 

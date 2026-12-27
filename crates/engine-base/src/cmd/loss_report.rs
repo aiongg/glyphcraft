@@ -2,8 +2,6 @@
 
 use serde_json::Value;
 
-use super::*;
-
 /// A loss that a report has and an earlier one did not, or had less of.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct Fresh {

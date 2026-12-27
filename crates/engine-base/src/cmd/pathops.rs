@@ -1,13 +1,9 @@
 //! Part of `cmd::pathops`: what more than one area uses of it.
 
-use glyphcraft_geom::{CubicBez, ParamCurve as _, Point, Shape as _, cubics_to_quadratic_splines, round_point};
+use glyphcraft_geom::{CubicBez, ParamCurve as _, Point, cubics_to_quadratic_splines, round_point};
 use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape};
 
 use super::keep_marks::Marks;
-use super::node::group;
-use super::*;
-use crate::params::kind;
-use crate::prelude::*;
 
 /// How many nodes of a layer are compared at most with those of another to find the ones that belong together, over all its paths. A
 /// path that would take more than is left keeps its own list.
@@ -177,7 +173,7 @@ fn offs(path: &Path, list: &[usize]) -> Vec<Node> {
 /// `path` with every quadratic segment as cubic ones, exactly, and how many segments changed;
 /// `None` when it has none. A closed path of off-curve points only gets an on-curve node at the
 /// implied point between its last and first one.
-fn cubic_path(path: &Path) -> Option<(Path, usize)> {
+pub fn cubic_path(path: &Path) -> Option<(Path, usize)> {
     let mut path = path.clone();
     if path.closed && path.nodes.len() > 1 && path.nodes.iter().all(|n| !n.on_curve()) {
         let (a, b) = (path.nodes.last()?.point(), path.nodes.first()?.point());

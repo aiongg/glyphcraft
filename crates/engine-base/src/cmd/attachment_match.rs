@@ -4,8 +4,6 @@ use glyphcraft_model::Hint;
 use glyphcraft_model::attach::{Attachment, attachment};
 use glyphcraft_model::corner::{CornerTarget, corner_hint};
 
-use super::*;
-
 /// The kinds of attachment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Attached {

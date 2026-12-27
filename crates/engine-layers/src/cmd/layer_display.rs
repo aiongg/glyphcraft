@@ -13,7 +13,7 @@ use glyphcraft_geom::{BezPath, NodeType};
 use glyphcraft_model::attach::fit_layer;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{ShownMetric, shown_metrics};
-use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Master, MetricDef, Path, Shape, metric};
+use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Master, MetricDef, Path, Shape};
 use serde_json::{Value, json};
 
 use super::stroke::{CornerCache, OpenCorners, drawn_outline, drawn_shapes, format_version, mask_mode, stroke_style};

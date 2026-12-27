@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_format::output;
-use glyphcraft_io_ufo::images::{self, MAX_CONVERTED};
+use glyphcraft_io_ufo::images::MAX_CONVERTED;
 use glyphcraft_model::Font;
 
 use crate::{EngineError, Result};

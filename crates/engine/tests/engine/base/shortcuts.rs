@@ -1,6 +1,6 @@
-//! `shortcuts` of `glyphcraft_engine_base`, with the commands installed.
+//! `shortcuts`, with the commands installed.
 
-use glyphcraft_engine_base::shortcuts::*;
+use glyphcraft_engine::shortcuts::*;
 use serde_json::json;
 
 #[test]
@@ -45,7 +45,7 @@ fn chords_display_as_the_platform_shows_them() {
 /// comes before the edit view's ([`resolve`]), so those pairs are meant.
 #[test]
 fn no_built_in_shortcut_is_another_commands_on_any_platform() {
-    use glyphcraft_engine_base::window_commands::{WINDOW_COMMANDS, numbered_keys};
+    use glyphcraft_engine::window_commands::{WINDOW_COMMANDS, numbered_keys};
 
     let specs = glyphcraft_engine::cmd::command_specs();
     for (id, own) in OFF_MAC {

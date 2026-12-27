@@ -39,13 +39,11 @@
 
 pub use glyphcraft_engine_features::include_files::*;
 
-use std::hash::{Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
 
 use glyphcraft_fea::IncludedFile;
 use serde_json::{Map, Value, json};
 
-use crate::feature_state::SessionFeaturesExt as _;
 use crate::file_access::{Access, AutomationRoots};
 use crate::io::{self, SaveFormat};
 use crate::params::Params;
@@ -441,22 +439,4 @@ pub(crate) fn bring_along(doc: &DocState, from: &IncludeFolder, to: &IncludeFold
         out.left.push((name.clone(), format!("the code reads `{other}` in the new folder and not `{name}`, which went along")));
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_change_keeps_the_line_ends_and_the_byte_order_mark() {
-        let edit = |stored: &str, change: &dyn Fn(&str) -> String| stored_as(stored, &change(&shown(stored)));
-        assert_eq!(edit("\u{feff}a\r\nb\r\n", &|t| t.replace('b', "b2\nc")), "\u{feff}a\r\nb2\r\nc\r\n");
-        assert_eq!(edit("a\nb\r\nc\n", &|t| t.replace('c', "d")), "a\nb\r\nd\n");
-        assert_eq!(edit("a\r\nb", &|t| format!("{t}\nc")), "a\r\nb\r\nc");
-        assert_eq!(edit("", &|_| "a\n".into()), "a\n");
-        for text in ["", "a", "a\r\nb\n\rc\r", "\u{feff}\r\n"] {
-            assert_eq!(edit(text, &str::to_string), text);
-        }
-        assert_eq!(shown_at("\u{feff}a\r\nb", 6), 2);
-    }
 }

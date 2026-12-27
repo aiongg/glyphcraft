@@ -3,7 +3,6 @@
 pub use glyphcraft_engine_base::cmd::custom_params_effective::*;
 
 use glyphcraft_compile::information::Build;
-use glyphcraft_fontinfo::catalog::{self};
 use glyphcraft_fontinfo::{Scope, value as fv};
 use glyphcraft_model::{Font, Target};
 use serde_json::{Map, Value, json};

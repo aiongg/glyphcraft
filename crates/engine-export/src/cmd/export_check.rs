@@ -21,7 +21,7 @@ use glyphcraft_compile::{CompileError, Options, information};
 use glyphcraft_features::EntryDiagnostic;
 use glyphcraft_interp::InterpError;
 use glyphcraft_model::glyphdata::{GlyphData, validate};
-use glyphcraft_model::{Features, Font, Target};
+use glyphcraft_model::{Font, Target};
 use serde_json::{Value, json};
 
 use super::compile::{self, Dest, FontSource, Job, Report, Request, Sink};

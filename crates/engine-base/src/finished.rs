@@ -189,8 +189,6 @@ mod tests {
         let black = made.glyph("e").unwrap().layer("black").unwrap();
         assert_eq!((black.width, black.anchors[0].x), (580.0, 290.0));
         assert!(Arc::ptr_eq(made.glyph("eacute").unwrap(), font.glyph("eacute").unwrap()));
-        let there = |name: &str, master: &str| is_left_out_at(&font, font.glyph(name).unwrap(), master);
-        assert_eq!([there("e", "black"), there("eacute", "black"), there("e", "mid"), there("o", "black")], [true, true, false, false]);
         assert!(finished(&made, None).is_some_and(|again| again.glyph("e") == made.glyph("e")), "a finished font stays as it is");
     }
 

@@ -3,7 +3,7 @@
 pub use glyphcraft_engine_base::cmd::match_masters::*;
 
 use glyphcraft_geom::Shape as _;
-use glyphcraft_model::{Font, Glyph, Layer, Path, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::Value;
 
 use super::common::{Outcome, scope};

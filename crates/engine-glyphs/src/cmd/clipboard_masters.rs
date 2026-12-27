@@ -44,7 +44,6 @@ mod tests;
 pub use glyphcraft_engine_base::cmd::clipboard_masters::*;
 
 use std::collections::HashSet;
-use std::hash::{BuildHasher as _, Hasher as _};
 
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_io_svg::clipboard::{

@@ -4,9 +4,7 @@ pub use glyphcraft_engine_base::cmd::file::*;
 
 use std::sync::Arc;
 
-#[cfg(not(target_arch = "wasm32"))]
-use glyphcraft_model::SourceFormat;
-use glyphcraft_model::{Font, Shape};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::*;

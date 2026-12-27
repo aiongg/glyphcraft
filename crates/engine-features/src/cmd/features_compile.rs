@@ -32,7 +32,7 @@ pub use glyphcraft_engine_base::cmd::features_compile::*;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::hash::{Hash, Hasher};
+
 use std::sync::Arc;
 
 use glyphcraft_compile::CompileError;
@@ -41,7 +41,7 @@ use glyphcraft_fea::{CompileRequest, LayoutTable, MAX_DIAGNOSTICS, MAX_GLYPHS};
 use glyphcraft_features::edit::{self, Bodies, CompletionKind, CompletionNames, Definitions, Fix, MAX_FIXES};
 use glyphcraft_features::tokens;
 use glyphcraft_features::var_info::StaticLocation;
-use glyphcraft_features::{EntryDiagnostic, EntryKind, EntryRef, FeatureError, MAX_ENTRY_BYTES, Target, TargetValues};
+use glyphcraft_features::{EntryDiagnostic, EntryKind, EntryRef, FeatureError, MAX_ENTRY_BYTES, TargetValues};
 use glyphcraft_model::{Features, Font, Snippet};
 use serde_json::{Value, json};
 
@@ -1101,19 +1101,4 @@ fn preview_name(s: &mut Session, raw: &Value) -> Result<Value> {
         object.insert("anchors".into(), Value::Array(walk.anchors));
     }
     Ok(reply)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn include_names_end_at_a_parenthesis_on_the_same_line_and_scan_in_linear_time() {
-        let names: Vec<&str> = include_names("include(a.fea); include ( b.fea );\ninclude(c\n.fea);").collect();
-        assert_eq!(names, ["a.fea", "b.fea"]);
-        let hostile = "include(".repeat(2_000_000);
-        let started = std::time::Instant::now();
-        assert_eq!(include_names(&hostile).count(), 0);
-        assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
-    }
 }

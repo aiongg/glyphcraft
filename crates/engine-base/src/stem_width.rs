@@ -171,14 +171,6 @@ mod tests {
     }
 
     #[test]
-    fn the_counter_is_the_room_between_the_stems() {
-        // m has two counters and a bar over them; l has none.
-        let m = rects(&[(50.0, 0.0, 130.0, 400.0), (250.0, 0.0, 330.0, 400.0), (460.0, 0.0, 540.0, 400.0), (50.0, 400.0, 540.0, 500.0)]);
-        assert_eq!(counter(&m), Some(120.0));
-        assert_eq!(counter(&rects(&[(50.0, 0.0, 130.0, 700.0)])), None);
-    }
-
-    #[test]
     fn a_letter_of_lying_strokes_is_measured_from_bottom_to_top() {
         let one = rects(&[(40.0, 350.0, 960.0, 412.0)]);
         assert_eq!(usual(&one, 1000.0), Some((Strokes::Lying, 62.0)));

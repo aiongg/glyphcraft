@@ -8,7 +8,7 @@ use std::sync::Arc;
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_spacing::kerning::pairs::{self};
-use glyphcraft_spacing::{afm, metrics_source, pfm};
+use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
 use super::*;

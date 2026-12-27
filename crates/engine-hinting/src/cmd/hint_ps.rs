@@ -31,7 +31,7 @@ use glyphcraft_hinting::{
     Edge, HintSettings, MAX_LAYER_HINTS, NodeRef, PsHint, PsHintKind, PsZone, Severity, grid_step, needs_grid_widening, ps_hints, set_ps_hints,
     validate_font_hints, widen_zone,
 };
-use glyphcraft_model::{Font, Layer, MAX_COORDINATE, Node, Shape, Target};
+use glyphcraft_model::{Font, Layer, MAX_COORDINATE, Target};
 use serde_json::{Value, json};
 
 use super::*;

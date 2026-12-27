@@ -46,7 +46,6 @@ pub use glyphcraft_engine_base::cmd::*;
 
 pub use self::autotrace::{TRACE_SMOOTHNESS, TRACE_THRESHOLD};
 
-use serde::Serialize;
 use serde_json::Value;
 
 use crate::params::TargetKind;

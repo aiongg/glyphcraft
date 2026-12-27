@@ -2,10 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use glyphcraft_model::MAX_NAME_LEN;
 use glyphcraft_model::glyphdata::validate;
-use glyphcraft_model::{Glyph, MAX_NAME_LEN, Shape};
-
-use super::*;
 
 /// Largest encoding or name-list file read.
 pub const MAX_FILE_BYTES: usize = 8 << 20;

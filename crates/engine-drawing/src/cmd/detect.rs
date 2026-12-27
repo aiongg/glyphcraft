@@ -42,7 +42,7 @@ use glyphcraft_components::AnchorCache;
 use glyphcraft_components::compose;
 use glyphcraft_geom::{Affine, Point, Vec2};
 use glyphcraft_model::glyphdata::{Case, Category, GlyphData, Info, SubCategory};
-use glyphcraft_model::{Component, Font, Layer, Node, Path, Shape};
+use glyphcraft_model::{Component, Font, Layer, Shape};
 use glyphcraft_pathops::matcher::{
     JOIN_SLACK, Match, MatchOptions, Signature, coinciding, fused_fits, match_outline_within, partial_offset, signature,
 };

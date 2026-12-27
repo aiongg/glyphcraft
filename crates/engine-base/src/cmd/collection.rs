@@ -2,10 +2,6 @@
 
 use std::path::Path;
 
-use glyphcraft_tables::collection::{self};
-
-use super::*;
-
 /// Whether the file at `path` (on disk or in the memory store) is a font collection (or a WOFF2
 /// one), by its first bytes.
 pub fn is_collection_file(path: &Path) -> bool {

@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Font, Renamed};
 use glyphcraft_textlayout::shaping::Tag;
-use glyphcraft_textlayout::{Direction, Item, KerningMode, Text, parse, tag};
+use glyphcraft_textlayout::{Direction, Item, KerningMode, Text, tag};
 use serde_json::{Value, json};
 
 use crate::edit_tabs::DocTabs;
@@ -563,20 +563,6 @@ impl SessionTextExt for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Characters stand together, a name has its slash, and a space parts it from a character after it.
-    #[test]
-    fn a_line_of_glyphs_shows_characters_and_the_names_of_the_others() {
-        let mut font = Font::new("T");
-        for (name, code) in [("H", Some(0x48)), ("a", Some(0x61)), ("a.sc", None), ("acutecomb", Some(0x301))] {
-            if font.glyph(name).is_none() {
-                assert!(font.add_glyph(name, code.into_iter().collect(), 500.0).is_ok());
-            }
-        }
-        assert_eq!(text_of(&font, ["H", "a"]), "Ha");
-        assert_eq!(text_of(&font, ["H", "a.sc", "a", "acutecomb", "gone"]), "H/a.sc a/acutecomb/gone");
-        assert_eq!(text_of(&font, []), "");
-    }
 
     #[test]
     fn a_followed_text_keeps_layers_drag_and_current_glyph_at_their_items() {

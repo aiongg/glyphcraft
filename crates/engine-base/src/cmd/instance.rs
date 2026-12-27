@@ -4,10 +4,7 @@ pub mod source;
 
 pub use source::without_axes;
 
-use glyphcraft_tables::instance::{self};
 use glyphcraft_tables::sfnt::SfntFont;
-
-use super::{always, cmd};
 
 /// Seconds from 1904-01-01 (the `head` epoch) to 1970-01-01.
 const HEAD_EPOCH_OFFSET: i64 = 2_082_844_800;

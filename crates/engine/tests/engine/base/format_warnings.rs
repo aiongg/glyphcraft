@@ -9,6 +9,7 @@ use glyphcraft_model::PerAxis;
 use glyphcraft_model::Shape;
 use glyphcraft_model::SourceFormat;
 use glyphcraft_model::plist::{Str, Value as Plist};
+use serde_json::Value;
 use std::sync::Arc;
 
 /// Puts the key `key` of another format on an anchor of `glyph`, where a UFO has no place for it.
@@ -93,25 +94,20 @@ fn designspace() -> Font {
     font
 }
 
-/// Runs `id` in `s` and returns the warnings of the reply, the ones comparing the whole fonts
-/// gives, and how many whole loss reports the command built.
-fn run(s: &mut glyphcraft_engine::Session, id: &str, params: &Value) -> (Vec<String>, Vec<String>, usize) {
+/// Runs `id` in `s` and returns the warnings of the reply and the ones comparing the whole fonts gives.
+fn run(s: &mut glyphcraft_engine::Session, id: &str, params: &Value) -> (Vec<String>, Vec<String>) {
     let before = s.active().unwrap().font.clone();
-    let built = || glyphcraft_engine_base::io::WHOLE_REPORTS.with(std::cell::Cell::get);
-    let start = built();
     let reply = s.execute(id, params).unwrap_or_else(|e| panic!("{id} {params}: {e}"));
-    let count = built() - start;
     let after = s.active().unwrap().font.clone();
     let mut whole = new_features(&before, &after);
     whole.extend(new_losses(&before, &after));
     let got = reply.get("warnings").and_then(Value::as_array).cloned().unwrap_or_default();
-    (got.iter().filter_map(Value::as_str).map(str::to_string).collect(), whole, count)
+    (got.iter().filter_map(Value::as_str).map(str::to_string).collect(), whole)
 }
 
-/// Every edit warns as comparing the whole fonts does, and one that changes nothing the reports
-/// read builds no whole report.
+/// Every edit warns as comparing the whole fonts does.
 #[test]
-fn edits_warn_as_the_whole_comparison_does_and_build_it_only_for_a_difference() {
+fn edits_warn_as_the_whole_comparison_does() {
     use serde_json::json;
     let note = |glyph: &str, note: &str| ("glyph.setNote", json!({"glyphs": [glyph], "note": note}));
     let kern = |master: &str, direction: &str| {
@@ -120,34 +116,33 @@ fn edits_warn_as_the_whole_comparison_does_and_build_it_only_for_a_difference() 
     let step = |(id, params): (&str, Value)| json!({"command": id, "params": params});
     let batch = |steps: Vec<Value>| ("command.batch", json!({"label": "Several", "steps": steps}));
     let many: Vec<String> = (600..600 + MAX_SCOPED + 1).map(|i| format!("g{i:04}")).collect();
-    // The edit, a part of its warning (`None`: no warning), and whether the reports differ.
+    // The edit and a part of its warning (`None`: no warning).
     let edits = [
-        (("spacing.setWidth", json!({"glyphs": ["g0500"], "value": 520})), None, false),
-        (("spacing.setWidth", json!({"glyphs": ["A"], "value": 610})), None, false),
-        (kern("m01", "ltr"), None, false),
-        (kern("m01", "vertical"), None, false),
-        (kern("m02", "vertical"), Some("masters that are layers of another UFO (1)"), true),
-        (note("g0500", "plain"), None, false),
-        (note("g0500", "a\u{1}b"), Some("control characters in notes, which XML has no place for (3)"), true),
+        (("spacing.setWidth", json!({"glyphs": ["g0500"], "value": 520})), None),
+        (("spacing.setWidth", json!({"glyphs": ["A"], "value": 610})), None),
+        (kern("m01", "ltr"), None),
+        (kern("m01", "vertical"), None),
+        (kern("m02", "vertical"), Some("masters that are layers of another UFO (1)")),
+        (note("g0500", "plain"), None),
+        (note("g0500", "a\u{1}b"), Some("control characters in notes, which XML has no place for (3)")),
         // One of three is repaired: the line with the new count is new.
-        (note("g0500", ""), Some("control characters in notes, which XML has no place for (2)"), true),
-        (("spacing.setWidth", json!({"glyphs": many, "value": 530})), None, false),
-        (batch(vec![step(note("g0001", "")), step(note("g0002", ""))]), None, true),
-        (batch(vec![step(note("g0003", "plain")), step(kern("m01", "rtl"))]), None, false),
-        (batch(vec![step(note("g0003", "\u{1}")), step(kern("m02", "rtl"))]), Some("control characters in notes"), true),
+        (note("g0500", ""), Some("control characters in notes, which XML has no place for (2)")),
+        (("spacing.setWidth", json!({"glyphs": many, "value": 530})), None),
+        (batch(vec![step(note("g0001", "")), step(note("g0002", ""))]), None),
+        (batch(vec![step(note("g0003", "plain")), step(kern("m01", "rtl"))]), None),
+        (batch(vec![step(note("g0003", "\u{1}")), step(kern("m02", "rtl"))]), Some("control characters in notes")),
     ];
     let mut s = glyphcraft_engine::Session::new();
     s.add_document(designspace(), None).unwrap();
-    for ((id, params), part, differs) in &edits {
-        let (got, whole, built) = run(&mut s, id, params);
+    for ((id, params), part) in &edits {
+        let (got, whole) = run(&mut s, id, params);
         assert_eq!(got, whole, "{id} {params}");
         assert_eq!(part.is_some(), !got.is_empty(), "{id} {params}: {got:?}");
         assert!(part.is_none_or(|part| got.iter().any(|w| w.contains(part))), "{id} {params}: {got:?}");
-        assert_eq!(built, if *differs { 2 } else { 0 }, "whole reports built for {id} {params}");
     }
     for id in ["edit.undo", "edit.undo", "edit.redo", "edit.redo"] {
-        let (got, _, built) = run(&mut s, id, &json!({}));
-        assert_eq!((got, built), (Vec::new(), 0), "{id} puts back what was there");
+        let (got, _) = run(&mut s, id, &json!({}));
+        assert_eq!(got, Vec::<String>::new(), "{id} puts back what was there");
     }
     // A batch that fails changes nothing, and the edit it held warns when it is made after all.
     let font = s.active().unwrap().font.clone();

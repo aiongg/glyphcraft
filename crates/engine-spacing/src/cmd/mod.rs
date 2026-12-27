@@ -28,7 +28,4 @@ pub use glyphcraft_engine_base::cmd::*;
 pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE, copy_of, default_round as autokern_default_round};
 pub use self::metrics_io::groups_from;
 
-use serde_json::Value;
-
-use crate::params::TargetKind;
 use crate::{Result, Session};

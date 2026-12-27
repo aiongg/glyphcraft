@@ -7,17 +7,16 @@ use std::sync::Arc;
 use glyphcraft_features::auto::{AutoContext, rule_of_name};
 use glyphcraft_features::registry::default_on;
 use glyphcraft_features::rules::sets::Sets as Classes;
-use glyphcraft_features::rules::{self, Build, Item, Place, Rule, RuleKind, edit};
+use glyphcraft_features::rules::{self, Build, Item, Place, Rule, RuleKind};
 use glyphcraft_features::{EntryKind, EntryRef};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Features, Font, Shape, Snippet};
+use glyphcraft_model::{Features, Font, Snippet};
 use serde_json::json;
 
 use super::features_compile::snippet_of;
 use super::features_rules::{lookup_users, with_sets};
 use super::features_rules_edit::{Join, join_all};
 use super::glyph_alternate::follow;
-use super::*;
 use crate::params::Params;
 use crate::{Result, Session};
 

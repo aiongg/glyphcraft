@@ -8,8 +8,3 @@ pub mod image_carry;
 pub mod ready_letters;
 
 pub use glyphcraft_engine_base::*;
-
-use std::collections::HashMap;
-
-use glyphcraft_model::Font;
-use glyphcraft_model::glyphdata::GlyphData;

@@ -4,7 +4,6 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
-use super::*;
 use crate::{Result, Session};
 
 /// Rules and letters of a set of letters read at a time: the most `font.features.rules` gives.

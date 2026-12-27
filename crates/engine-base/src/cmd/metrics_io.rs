@@ -3,7 +3,7 @@
 use glyphcraft_components::AnchorCache;
 use glyphcraft_components::align::{Before, align_layer_after};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Layer, Shape};
+use glyphcraft_model::{Font, Layer};
 
 use super::*;
 use crate::EngineError;

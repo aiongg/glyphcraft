@@ -2,8 +2,8 @@
 
 pub use glyphcraft_engine_base::cmd::spacing::*;
 
+use glyphcraft_model::Glyph;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
-use glyphcraft_model::{Glyph, Layer};
 use glyphcraft_spacing::{self as spacing, Field};
 use serde_json::{Map, Value, json};
 

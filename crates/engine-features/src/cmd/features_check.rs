@@ -35,7 +35,6 @@ use super::features_targets::{check_targets, count, names_json, targets_json, ta
 use super::*;
 use crate::feature_state::FeatureState;
 use crate::params::Params;
-use crate::prelude::*;
 use crate::{Result, Session};
 
 /// Most bytes of draft code a check reads: the most one entry may hold.

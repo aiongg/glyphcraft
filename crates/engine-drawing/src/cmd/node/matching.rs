@@ -5,7 +5,6 @@ pub use glyphcraft_engine_base::cmd::node::matching::*;
 use glyphcraft_model::{Layer, LayerPartsMut, LayerSide, Shape};
 
 use super::signature;
-use crate::Result;
 use crate::params::Params;
 
 /// The undo label of the command of `p`, whose one-layer form is labelled `base`.

@@ -1,7 +1,6 @@
 //! Part of `cmd::mark_giving`: what more than one area uses of it.
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::Shape;
 
 /// How far a part or the width may be from where alignment has it before that counts: files round.
 pub const ROUNDING: f64 = 1.0;

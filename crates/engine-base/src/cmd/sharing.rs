@@ -2,8 +2,6 @@
 
 use std::net::IpAddr;
 
-use super::*;
-
 /// Most devices waiting for an answer at once; more are not listed until one is answered.
 pub const MAX_PENDING_DEVICES: usize = 8;
 

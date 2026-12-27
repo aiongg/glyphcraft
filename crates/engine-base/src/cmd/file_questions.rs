@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use super::*;
 use crate::file_access::Reader;
 
 /// Most warnings a document keeps.

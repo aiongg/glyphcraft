@@ -16,7 +16,7 @@ use glyphcraft_compile::cid::CidOptions;
 use glyphcraft_compile::var::{self, VarFlavour, VariableOptions};
 use glyphcraft_compile::{CffOptions, Flavour, Options};
 use glyphcraft_glyphquery::Pattern;
-use glyphcraft_model::{Font, Instance};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::compile::{

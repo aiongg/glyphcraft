@@ -1,13 +1,7 @@
 //! Part of `cmd::view_export`: what more than one area uses of it.
 
-use base64::Engine as _;
-use glyphcraft_geom::{BezPath, PathEl, Point, Shape as _};
-use glyphcraft_model::Shape;
+use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_proof::Segment;
-
-use super::*;
-use crate::interp_cache::SessionInterpExt as _;
-use crate::prelude::*;
 
 /// `path` as the proof's writers take an outline.
 pub fn segments(path: &BezPath) -> Vec<Segment> {

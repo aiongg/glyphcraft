@@ -2,9 +2,7 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_model::{Anchor, Background, Layer, LayerSide, Shape};
-
-use super::*;
+use glyphcraft_model::{Anchor, Layer, LayerSide, Shape};
 
 /// A layer that had no background keeps none when it is left empty.
 pub fn tidy_background(layer: &mut Layer, had: bool) {

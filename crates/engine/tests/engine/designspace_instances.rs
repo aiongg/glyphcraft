@@ -435,7 +435,7 @@ fn feature_code_beside_a_designspace_is_read_by_checks_and_exports() {
     let compiled = |r: &Value| r["target"]["fonts"].as_array().unwrap().iter().filter(|f| f["format"] == "ttf").count();
     assert_eq!(compiled(&r), 5, "{}", r["target"]);
     // The same when the run works on a copy on another thread, as a window's does.
-    let mut away = s.detached().unwrap().session();
+    let mut away = glyphcraft_engine::Session::from(s.detached().unwrap().session());
     let r = run(&mut away, "audit.run", json!({ "scope": ["binary"], "includeIgnored": true }));
     assert_eq!(compiled(&r), 5, "{}", r["target"]);
 

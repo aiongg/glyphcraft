@@ -3,8 +3,6 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use skrifa::MetadataProvider;
-use skrifa::raw::TableProvider;
 
 use super::*;
 

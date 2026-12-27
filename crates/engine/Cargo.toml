@@ -56,7 +56,17 @@ craft-settings.workspace = true
 fs4 = "0.13"
 
 [dev-dependencies]
+glyphcraft-compile.workspace = true
+glyphcraft-components.workspace = true
+glyphcraft-decompile.workspace = true
+glyphcraft-imagery.workspace = true
+glyphcraft-io-bitmap.workspace = true
+glyphcraft-io-pdf.workspace = true
+glyphcraft-render.workspace = true
+glyphcraft-shaping.workspace = true
+glyphcraft-tables.workspace = true
 base64.workspace = true
 glyphcraft-testkit.workspace = true
 skrifa.workspace = true
 wat.workspace = true
+miniz_oxide = "0.8"

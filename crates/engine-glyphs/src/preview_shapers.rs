@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use glyphcraft_textlayout::PreviewShaper;
 
-use crate::feature_state::SessionFeaturesExt as _;
 use crate::{Result, Session};
 
 /// The shaper of the active document's full preview font (`GSUB` and `GPOS`) at `place`, as Text Preview shapes.

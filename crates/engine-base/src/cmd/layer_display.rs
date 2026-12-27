@@ -1,11 +1,9 @@
 //! Part of `cmd::layer_display`: what more than one area uses of it.
 
 use glyphcraft_geom::BezPath;
-use glyphcraft_model::{Font, Layer, Master, Path, Shape, metric};
+use glyphcraft_model::{Font, Layer, Master, Shape, metric};
 
 use super::stroke::drawn_outline;
-use super::*;
-use crate::interp_cache::SessionInterpExt as _;
 
 /// Most outline elements kept for one background or other layer.
 const MAX_ELEMENTS: usize = 200_000;

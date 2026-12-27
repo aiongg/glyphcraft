@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::super::node::differs;
 use super::{MAX_OTHER_PARTS, Open};
 use crate::Session;
-use crate::cmd::every_master::pastes_into_others;
+use crate::cmd::clipboard::pastes_into_others;
 
 fn rectangle(x: f64, y: f64, width: f64, height: f64) -> Shape {
     let corners = [(x, y), (x + width, y), (x + width, y + height), (x, y + height)];

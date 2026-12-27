@@ -25,7 +25,7 @@ use glyphcraft_fontinfo::catalog::Names;
 use glyphcraft_fontinfo::names::names_of;
 use glyphcraft_interp::Designspace;
 use glyphcraft_model::axes::{design_value, whole};
-use glyphcraft_model::plist::{Dict, Num, Str, Value as Plist};
+use glyphcraft_model::plist::{Num, Str, Value as Plist};
 use glyphcraft_model::{Family, Font, Param, Shape, fc_keys};
 
 use crate::Result;

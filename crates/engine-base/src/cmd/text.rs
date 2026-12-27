@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::params::Params;
-use crate::prelude::*;
+
 use crate::text_session::{DEFAULT_TAB, SessionTextExt, TextSession, check_tab};
 
 /// Whether the parameters name no tab ([`CommandSpec::showing_tab`]): [`tab`] then gives the one that shows.

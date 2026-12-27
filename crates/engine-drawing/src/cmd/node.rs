@@ -30,16 +30,15 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::align::released_components;
-use glyphcraft_geom::{Point, Shape as _, Vec2, round_point, round_to_grid};
-use glyphcraft_model::guide_follow::placed_x;
+use glyphcraft_geom::{Point, Vec2, round_point, round_to_grid};
 use glyphcraft_model::signature::{Sig, signature};
 use glyphcraft_model::{Alignment, Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use self::moving::Mode;
 use super::common::{grid, locked_entry, report_locked};
 use super::*;
-use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind as K, Targets};
+use crate::params::{GuideScope, Params, TargetKind as K, Targets};
 
 pub fn specs() -> Vec<CommandSpec> {
     const ALL: &[K] = &[K::Layer, K::Points, K::Segments, K::Shapes, K::Anchors, K::Guides, K::Annotations];

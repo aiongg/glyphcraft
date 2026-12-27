@@ -8,7 +8,6 @@ use glyphcraft_model::{Font, Instance};
 use serde_json::{Map, json};
 
 use super::*;
-use crate::EngineError;
 use crate::params::Params;
 use crate::project::ProjectData;
 
