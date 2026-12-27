@@ -14,8 +14,8 @@ use glyphcraft_textlayout::shaping::Tag;
 use glyphcraft_textlayout::text::{Item, Text};
 use glyphcraft_textlayout::{Direction, PreviewShaper, Shaping, bidi, tag};
 
-use crate::accents;
 use crate::features::Compiled;
+use crate::{accents, behind};
 
 /// The canvas beside and above the lines, in points.
 pub const MARGIN: f64 = 40.0;
@@ -265,13 +265,19 @@ struct Set<'a> {
     marks: Option<&'a HashSet<String>>,
 }
 
+/// A letter of a line. One the font lacks takes its character, and with it its direction, from the glyph data.
+fn item(doc: &DocState, name: &str) -> Item {
+    let typed = if doc.font.glyph(name).is_none() { behind::character(name) } else { None };
+    Item::Glyph { name: Arc::from(name), typed }
+}
+
 /// Whether a line is read from right to left: as the tab says, else by its first letter that has a direction.
 fn from_right(doc: &DocState, line: &Line, way: Way) -> bool {
     match way {
         Way::LeftToRight => false,
         Way::RightToLeft => true,
         Way::Automatic => {
-            let letters = line.letters.iter().map(|name| bidi::char_of(&doc.font, &Item::glyph(name), None));
+            let letters = line.letters.iter().map(|name| bidi::char_of(&doc.font, &item(doc, name), None));
             letters.into_iter().find(|c| c.is_alphabetic()).is_some_and(bidi::is_strong_rtl)
         }
     }
@@ -383,7 +389,7 @@ fn share(letters: &mut [Letter], first: usize, parts: usize) {
 
 fn laid_out(doc: &DocState, line: &Line, master: &str, room: Option<f64>, set: &Set<'_>, right_to_left: bool) -> Result<Layout, String> {
     let mut text = Text::new();
-    text.insert(0, line.letters.iter().map(|name| Item::glyph(name)).collect()).map_err(|e| e.to_string())?;
+    text.insert(0, line.letters.iter().map(|name| item(doc, name)).collect()).map_err(|e| e.to_string())?;
     let whole = Options::default();
     let kerning = if set.index.is_some() { KerningMode::Kerning } else { KerningMode::None };
     let options = Options {

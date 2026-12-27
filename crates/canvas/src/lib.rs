@@ -20,6 +20,7 @@
 //! | [`edit`] | cut, copy, paste, delete and select all in the open letter |
 //! | `notes` | notes beside the letter, and typing one |
 //! | `matching` | the other masters beside the open letter |
+//! | `squares` | the square and the grid behind a character |
 //! | `faults` | mistakes in the drawing, and masters that don't match |
 //! | `menu` | the menus at a right click |
 //! | `naming` | the field for the name of an anchor |
@@ -56,10 +57,12 @@ mod open;
 mod pairs;
 mod parts;
 pub mod plan;
+mod squares;
 mod standing;
 mod stems;
 mod strip;
 mod typing;
+mod widths;
 
 use egui::Rect;
 use glyphcraft_kit::engine::model::LayerSide;
@@ -159,6 +162,8 @@ struct Canvas {
     strip: strip::Strip,
     /// How the masters of the open letter match.
     matching: glyphcraft_widgets::Asked,
+    /// The square and the grid behind a character.
+    squares: glyphcraft_widgets::Asked,
     /// What each guide that shows distances crosses.
     guides: Vec<glyphcraft_widgets::Asked>,
     /// Where the text cursor stood in the last frame, to follow it when it moves.
@@ -318,10 +323,15 @@ impl Part for Canvas {
             matching::paint(&inner, &page, &self.matching);
             cloud::paint(&inner, &page, &self.accents);
             let selected = self.hand.borrow().image_selected(tab);
+            let width = self.hand.borrow().width_point(tab);
+            if cx.stand.width_point != width {
+                cx.desk(move |_, stand| stand.width_point = width);
+            }
             if cx.stand.picture != selected {
                 cx.desk(move |_, stand| stand.picture = selected);
             }
             self.images.paint(&inner, &page, selected);
+            squares::paint(&inner, &page, &self.squares);
             open::paint(&inner, &page, &self.hand.borrow(), &self.hints);
             typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand) | self.stems.show(&mut inner, &page);
             self.faults.show(&mut inner, &page, &self.hand);

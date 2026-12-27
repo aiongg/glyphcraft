@@ -799,6 +799,23 @@ pub fn out_of_scope(font: &Font, data: &glyphcraft_model::glyphdata::GlyphData, 
         .collect()
 }
 
+/// Takes the lines out of `lines` whose filter leaves `glyph` out. A filter that does not read as a glyph predicate keeps its
+/// line.
+pub fn keep_in_scope(
+    lines: &mut Vec<shown_metrics::ShownMetric>,
+    font: &Font,
+    data: &glyphcraft_model::glyphdata::GlyphData,
+    glyph: &glyphcraft_model::Glyph,
+    master: &Master,
+) {
+    let Ok(env) = glyphcraft_glyphquery::Env::new(font, data, Some(&master.id)) else { return };
+    lines.retain(|line| {
+        let Some(text) = line.filter.as_deref().map(str::trim).filter(|text| !text.is_empty()) else { return true };
+        let Ok(scope) = glyphcraft_glyphquery::parse_predicate(text) else { return true };
+        glyphcraft_glyphquery::guide_in_scope(Some(&scope), glyph, &env)
+    });
+}
+
 /// The multiples of `step` from `lo` to `hi`, at most [`MAX_GRID_LINES`] of them.
 pub fn grid_steps(lo: f64, hi: f64, step: f64) -> impl Iterator<Item = f64> {
     let (lo, hi) = (lo.min(hi), lo.max(hi));
