@@ -1,8 +1,12 @@
 //! 20.1.9 Transform: change the selection by exact numbers. With nothing selected the whole letter is changed, in the
 //! Glyphs view every selected glyph. Each press of a button is one step of Undo.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use egui::{Align, Layout, ScrollArea, Sense, vec2};
 use glyphcraft_kit::controls::{fresh, icon_button, number, pick, words};
+use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
 
 use crate::target::{Target, with};
@@ -40,11 +44,13 @@ const CENTERS: [(&str, &str, &str); 7] = [
 pub struct Transform {
     /// How far the direction buttons move, right and up.
     step: [f64; 2],
+    /// The session's values for this panel, as they were after the last frame.
+    settings: Rc<RefCell<TransformSettings>>,
 }
 
 impl Default for Transform {
     fn default() -> Self {
-        Transform { step: [STEP, STEP] }
+        Transform { step: [STEP, STEP], settings: Rc::default() }
     }
 }
 
@@ -52,7 +58,7 @@ impl Part for Transform {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let target = Target::of(cx);
         let on = target.is_some();
-        let settings = &cx.session.tool_state().palette.transform;
+        let settings = self.settings.borrow().clone();
         let origin = settings.origin_param();
         // Runs a command of the engine on the target, about the chosen center.
         let turn = |command: &'static str, more: Value| {
@@ -66,7 +72,7 @@ impl Part for Transform {
             row(ui, "Center", NINE, |ui| {
                 nine_points(ui, cx, &origin);
                 ui.add_space(gap::XS);
-                center_menu(ui, cx, &origin);
+                center_menu(ui, cx, &origin, settings.point.is_some());
             });
 
             row(ui, "Right", size::CONTROL, |ui| {
@@ -150,6 +156,16 @@ impl Part for Transform {
                 }
             });
         });
+        // Read after what was asked above, so a value entered now is seen in the next frame.
+        let (seen, ctx) = (Rc::clone(&self.settings), ui.ctx().clone());
+        cx.work(move |session, _, _| {
+            let now = &session.tool_state().palette.transform;
+            if *seen.borrow() != *now {
+                seen.borrow_mut().clone_from(now);
+                ctx.request_repaint();
+            }
+            None
+        });
     }
 }
 
@@ -192,8 +208,7 @@ fn nine_points(ui: &mut Ui, cx: &Cx<'_>, origin: &Value) {
     }
 }
 
-fn center_menu(ui: &mut Ui, cx: &Cx<'_>, origin: &Value) {
-    let placed = cx.session.tool_state().palette.transform.point.is_some();
+fn center_menu(ui: &mut Ui, cx: &Cx<'_>, origin: &Value, placed: bool) {
     // The clicked point is offered once there is one.
     let centers = if placed { &CENTERS[..] } else { CENTERS.split_last().map_or(&CENTERS[..], |(_, rest)| rest) };
     let mode = origin["mode"].as_str().unwrap_or("box");
