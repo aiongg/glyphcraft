@@ -151,6 +151,9 @@ is only how the Info box shows and takes a local key.
 - Agent queries (ours): `spacing.getMetrics`, `spacing.evaluateMetricsKey`,
   `spacing.listOutOfSyncMetrics`.
 
+- `spacing.listUnspaced` (ours) lists the letters whose sides were never set (6.1.6): still as wide as a new glyph, without a
+  key, and neither typed nor moved. Where a spaced layer has that width again, `com.glyphcraft.spaced` in its user data says so.
+
 ### 2.3 Automatic alignment
 
 A glyph under automatic alignment shows `auto` and the derived value in parentheses in its
@@ -245,7 +248,14 @@ ending alignment; meant for composites whose marks reach outside the glyph box.
   has the values of its group.
 - `kerning.newGroups` makes a group of each of many sets of glyphs in one step. `deleteEmptied` of the
   four setters deletes the pairs of a group that loses its last glyph.
-- Renaming is done in the Kerning window (`kerning.renameGroup`, section 3.8).
+- Renaming is done in the Kerning window (`kerning.renameGroup`, section 3.8). (Our choice:) feature code written by hand
+  names a group as `@MMK_L_A` or `@MMK_R_A` and follows the new name in the same step, also when another command moves all
+  glyphs of a group to one with a new name. Onto the name of another group it is refused, or with `merge` joins the two. Code
+  that names a group that is gone is reported (`stillUsed`).
+- `kerning.buildGroups` (ours) never mixes scripts. A letter built from another one with nothing but marks added goes with that
+  one on each side where no mark reaches out, and joins the group it has. A side that joins the next letter, as in the forms
+  of Arabic letters, gets no group.
+- `kerning.auditExceptions` measures every stored pair, of groups and of single glyphs.
 - View › Show More › Show Group Members (`view.showGroupMembers`): draws fellow members in the background
   for the current glyph and the glyph before it only, each with the group that faces the pair
   (current glyph: left group) (`kerning.groupMembersDisplayScope`).

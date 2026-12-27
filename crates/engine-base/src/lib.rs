@@ -69,6 +69,7 @@ pub mod recovery;
 pub mod selection_targets;
 pub mod shortcuts;
 pub mod slots;
+pub mod spaced;
 pub mod spacing_state;
 pub mod stated_placement;
 pub mod stem_width;
@@ -143,9 +144,10 @@ pub const MAX_DEPTH: u32 = 16;
 /// `new` with the automatic layers, anchor expressions and composites that follow its changes
 /// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
 /// ends in `glyphcraft_components::metrics::realign`), then the linked metrics that follow ([`link_follow`], with `links` the
-/// document's cache of them), checked as every edit is; `None` when nothing moves. `what` names the command or interaction
-/// in the error; `data` is the document's glyph data. The glyphs that follow get `stamp` as their last change, as edited
-/// glyphs do, and what is made anew in them its numbers from `ids`. What names nodes follows them ([`follow_nodes`]).
+/// document's cache of them) and the marks of letters that were spaced ([`spaced`]), checked as every edit is; `None` when
+/// nothing changes. `what` names the command or interaction in the error; `data` is the document's glyph data. The glyphs
+/// that follow get `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`.
+/// What names nodes follows them ([`follow_nodes`]).
 fn realigned(
     what: &str,
     old: &Arc<Font>,
@@ -162,6 +164,7 @@ fn realigned(
     let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new), data)
         .and_then(|next| link_follow::followed(links, old, next, data))
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
+    spaced::mark(old, &mut next, data);
     if next.same_as(new) {
         return Ok(None);
     }
