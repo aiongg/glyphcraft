@@ -3,6 +3,7 @@
 
 mod drop;
 mod filing;
+mod flow;
 mod foot;
 mod grid;
 mod keys;
@@ -64,12 +65,11 @@ struct Glyphs {
     reveal: Option<String>,
     /// The glyph that was selected alone at the last frame.
     seen: Option<String>,
-    /// How far the view is scrolled, and how many cells a row and rows a page hold.
+    /// How far the view is scrolled, and how many rows a page holds.
     offset: f32,
-    columns: usize,
     page_rows: usize,
-    /// The size of a cell at the last frame, and the glyph that keeps its height while the cells change.
-    cell: egui::Vec2,
+    /// Where the cells stood at the last frame, and the glyph that keeps its height while they change.
+    flow: flow::Flow,
     held: Option<zoom::Anchor>,
     /// The letters typed to jump to a glyph, and when the last one was typed.
     typed: (String, f64),
@@ -161,6 +161,18 @@ impl Glyphs {
             "edit.cut" => menu::cut(cx, ui.ctx(), acting::targets(cx)),
             "view.zoom-in" => self.zoom(1.25),
             "view.zoom-out" => self.zoom(0.8),
+            rows::SHOW => {
+                // What the sidebar or the search hides comes into view by letting go of both.
+                if cx.stand.picked.iter().any(|name| list.place(name).is_none()) {
+                    cx.desk(|_, stand| {
+                        stand.overview.show_all();
+                        stand.overview.search.clear();
+                    });
+                }
+                self.cursor = list.names.iter().find(|name| cx.stand.picked.contains(*name)).cloned().or_else(|| cx.stand.picked.first().cloned());
+                self.anchor.clone_from(&self.cursor);
+                self.reveal.clone_from(&self.cursor);
+            }
             "edit.paste" => ask_paste(ui.ctx()),
             review::REVIEWED => review::reviewed(cx, acting::targets(cx), list),
             "edit.select-all" => {

@@ -44,15 +44,16 @@ impl Glyphs {
         if modifiers.command || modifiers.alt {
             return;
         }
-        let columns = if self.show == crate::Show::Table { 1 } else { self.columns.max(1) };
+        let table = self.show == crate::Show::Table;
+        let columns = if table { 1 } else { self.flow.columns.max(1) };
         let page = columns.saturating_mul(self.page_rows.max(1));
         let last = list.len().saturating_sub(1);
         let now = self.place(cx, list);
         let to = match key {
             Key::ArrowLeft => now.map(|at| at.saturating_sub(1)),
             Key::ArrowRight => now.map(|at| at.saturating_add(1)),
-            Key::ArrowUp => now.map(|at| if at >= columns { at - columns } else { at }),
-            Key::ArrowDown => now.map(|at| if at.saturating_add(columns) <= last { at + columns } else { at }),
+            Key::ArrowUp => now.map(|at| if table { at.saturating_sub(1) } else { self.flow.step(at, false) }),
+            Key::ArrowDown => now.map(|at| if table { at.saturating_add(1) } else { self.flow.step(at, true) }),
             Key::PageUp => now.map(|at| at.saturating_sub(page)),
             Key::PageDown => now.map(|at| at.saturating_add(page)),
             Key::Home => Some(0),

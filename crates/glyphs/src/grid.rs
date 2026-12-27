@@ -2,13 +2,15 @@
 
 use std::collections::HashMap;
 
-use egui::{Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
+use egui::{Align2, FontId, Rect, ScrollArea, Sense, UiBuilder, vec2};
+use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::state::Picked;
-use glyphcraft_kit::{Cx, Ui, Value, gap, json};
+use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
 use glyphcraft_widgets::{GlyphCell, Signs};
 
+use crate::flow::{Flow, HEAD, Line};
 use crate::shown::{List, capital};
 use crate::{Glyphs, Show};
 
@@ -29,18 +31,19 @@ impl Glyphs {
         let columns = ((page.width() - gap::S) / self.side).floor().max(1.0) as usize;
         // The cells share what is left of the row, so that the grid ends at the edge.
         let cell = vec2((page.width() - gap::S) / columns as f32, self.side + GlyphCell::signs_height(named) + GlyphCell::words_height(named, more));
-        let rows = list.len().div_ceil(columns);
-        let kept = self.keep(cx, page, cell, columns, list, pointer);
-        (self.columns, self.cell) = (columns, cell);
+        let flow = Flow::new(list.len(), &list.groups, cell, columns);
+        let kept = self.keep(cx, page, &flow, list, pointer);
         self.page_rows = ((page.height() / cell.y).floor() as usize).max(1);
 
         let mut area = ScrollArea::vertical().auto_shrink(false);
         let mut scroll = kept;
         if let Some(place) = self.place_to_reveal(cx, list) {
-            let top = (place / columns) as f32 * cell.y;
+            let top = flow.top_of(place);
             let from = scroll.unwrap_or(self.offset);
             if top < from {
-                scroll = Some(top);
+                // With the heading of its group, where it is the first of it.
+                let head = list.groups.iter().any(|(title, first)| !title.is_empty() && (*first..first.saturating_add(columns)).contains(&place));
+                scroll = Some((top - if head { HEAD } else { 0.0 }).max(0.0));
             } else if top + cell.y > from + page.height() {
                 scroll = Some((top + cell.y - page.height()).max(0.0));
             }
@@ -52,25 +55,27 @@ impl Glyphs {
         let mut inner = ui.new_child(UiBuilder::new().max_rect(page).id_salt("grid"));
         inner.spacing_mut().item_spacing = egui::Vec2::ZERO;
         let mut origin = None;
-        let output = area.show_rows(&mut inner, cell.y, rows, |ui, seen| {
-            let first = seen.start.saturating_mul(columns);
-            let names: Vec<&str> = list
-                .names
+        let output = area.show_viewport(&mut inner, |ui, view| {
+            let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), flow.height), Sense::hover());
+            // A drag over the cells is measured from here.
+            origin = Some(all.min);
+            let seen: Vec<&Line> = flow.lines.iter().skip(flow.from(view.top())).take_while(|line| line.top < view.bottom()).collect();
+            let names: Vec<&str> = seen
                 .iter()
-                .skip(first)
-                .take(seen.len().saturating_mul(columns))
+                .flat_map(|line| list.names.iter().skip(line.first).take(line.count))
                 .map(String::as_str)
                 .filter(|name| doc.font.glyph(name).is_some())
                 .collect();
             let marks = self.marks.of(ui, cx, &names, master);
             let lines = if details { self.details(ui, cx, &names, master) } else { HashMap::new() };
-            for row in seen {
-                let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), cell.y), Sense::hover());
-                // Where the first row would start: a drag over the cells is measured from it.
-                origin.get_or_insert(pos2(line.left(), line.top() - row as f32 * cell.y));
-                for column in 0..columns {
-                    let Some(name) = row.checked_mul(columns).and_then(|first| list.names.get(first.checked_add(column)?)) else { break };
-                    let own = Rect::from_min_size(pos2(line.left() + column as f32 * cell.x, line.top()), cell);
+            for line in seen {
+                let at = all.min + vec2(0.0, line.top);
+                if let Some((title, _)) = line.group.and_then(|group| list.groups.get(group)) {
+                    let head = Rect::from_min_size(at + vec2(gap::XS, 0.0), vec2(all.width(), line.height));
+                    words_in(ui, head, title, FontId::proportional(size::WORDS * 1.25), Look::of(ui).text, Align2::LEFT_CENTER);
+                }
+                for (column, name) in list.names.iter().skip(line.first).take(line.count).enumerate() {
+                    let own = Rect::from_min_size(at + vec2(column as f32 * cell.x, 0.0), cell);
                     let mark = marks.get(name.as_str());
                     let more_lines = lines.get(name.as_str()).map_or(&[] as &[String], Vec::as_slice);
                     self.cell(ui, own, cx, doc, master, list, name, mark, named, more_lines, more);
@@ -78,8 +83,9 @@ impl Glyphs {
             }
         });
         self.offset = output.state.clamped_offset().y;
+        self.flow = flow;
         if let Some(origin) = origin {
-            self.drag(ui, cx, list, origin, cell, columns, page);
+            self.drag(ui, cx, list, origin, page);
         }
     }
 
@@ -162,7 +168,7 @@ impl Glyphs {
 
     /// A drag over the cells selects from the cell it began on to the one under the pointer.
     #[allow(clippy::too_many_arguments)]
-    fn drag(&mut self, ui: &Ui, cx: &Cx<'_>, list: &List, origin: egui::Pos2, cell: egui::Vec2, columns: usize, page: Rect) {
+    fn drag(&mut self, ui: &Ui, cx: &Cx<'_>, list: &List, origin: egui::Pos2, page: Rect) {
         if self.dragged.is_none() {
             return;
         }
@@ -171,9 +177,8 @@ impl Glyphs {
             self.dragged = None;
             return;
         };
-        let column = (((at.x - origin.x) / cell.x).floor().max(0.0) as usize).min(columns.saturating_sub(1));
-        let row = ((at.y - origin.y) / cell.y).floor().max(0.0) as usize;
-        let place = row.saturating_mul(columns).saturating_add(column).min(list.len().saturating_sub(1));
+        let column = ((at.x - origin.x) / self.flow.cell.x).floor().max(0.0) as usize;
+        let place = self.flow.at(at.y - origin.y, column.min(self.flow.columns.saturating_sub(1)));
         let Some(under) = list.names.get(place) else { return };
         let Some(from) = self.anchor.as_deref().and_then(|name| list.place(name)) else { return };
         let mut picked = self.dragged.clone().unwrap_or_default();

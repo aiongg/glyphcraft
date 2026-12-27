@@ -2,7 +2,7 @@
 
 use glyphcraft_kit::engine::model::{Font, Shape};
 use glyphcraft_kit::state::Question;
-use glyphcraft_kit::{Cx, RowDef, RowState, json, plain};
+use glyphcraft_kit::{Cx, Front, RowDef, RowState, json, plain};
 use glyphcraft_widgets::acting::{self, other_users, targets};
 use glyphcraft_widgets::{composite, copied_glyphs};
 
@@ -126,7 +126,27 @@ fn reviewed(cx: &Cx<'_>) {
     }
 }
 
+/// From the open letter, or the letters selected in a line, to their cells.
+pub(crate) const SHOW: &str = "view.show-in-glyphs-view";
+
+fn show_in_glyphs(cx: &Cx<'_>) {
+    let glyphs = targets(cx);
+    if glyphs.is_empty() {
+        return;
+    }
+    cx.desk(move |_, stand| {
+        stand.picked = glyphs.into_iter().collect();
+        stand.front = Front::Glyphs;
+        stand.overview.wish = Some(SHOW);
+    });
+}
+
+fn in_a_tab(cx: &Cx<'_>) -> RowState {
+    enabled(cx.tab().is_some() && acting::any(cx))
+}
+
 pub const ROWS: &[RowDef] = &[
+    RowDef::new(SHOW, show_in_glyphs).when(in_a_tab),
     RowDef::new("view.zoom-in", |cx| wish(cx, "view.zoom-in")).when(in_glyphs),
     RowDef::new("view.zoom-out", |cx| wish(cx, "view.zoom-out")).when(in_glyphs),
     RowDef::new("edit.cut", |cx| wish(cx, "edit.cut")).when(picked_in_glyphs),
