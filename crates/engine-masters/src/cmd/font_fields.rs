@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Localized Value",
             [],
             None,
-            "{scope: 'font'|'master'|'instance', target?: id|name|index or targets?: [id|name|index] (one of them required below the font), key: string, language: string, value?: string, from?: string, onlyMissing?: bool} add or change one language of a localizable field on each target as one undo step, adding the field where a target lacks it. language: dflt (the default) or a language-system tag the name table maps to a Windows language (DEU, FRA…). from: the text of that language moves to `language`, in its place; a target without it is left alone, and without `value` each target keeps its own text. onlyMissing: targets that have the language are left alone. `value` is required without `from` → {key, language, targets: [index] (the changed ones), warnings?: [string]}",
+            "{scope: 'font'|'master'|'instance', target?: id|name|index or targets?: [id|name|index] (one of them required below the font), key: string, language: string, value?: string, from?: string, onlyMissing?: bool} add or change one language of a localizable field on each target as one undo step, adding the field where a target lacks it. language: dflt (the default) or a language-system tag the name table maps to a Windows language (DEU, FRA…). from: the text of that language moves to `language`; a target without it is left alone, and without `value` each target keeps its own text. When a target already has a text in `language` the move is refused, since that text would be lost. onlyMissing: targets that have the language are left alone. With neither `value` nor `from` the language starts with a copy of the default text, as with onlyMissing → {key, language, targets: [index] (the changed ones), warnings?: [string]}",
             has_doc,
             set_localized
         ),
@@ -601,13 +601,11 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
     let language = language_of(&p, "language")?.ok_or_else(|| p.bad("`language` is required"))?;
     let from = p.opt_str("from")?.map(str::trim);
     let text = p.opt_str("value")?;
-    if text.is_none() && from.is_none() {
-        return Err(p.bad("`value` is required"));
-    }
     if text.is_some_and(|t| t.len() > glyphcraft_fontinfo::MAX_FIELD_BYTES) {
         return Err(p.bad(format!("`value` is longer than {} bytes", glyphcraft_fontinfo::MAX_FIELD_BYTES)));
     }
-    let only_missing = p.bool_or("onlyMissing", false)?;
+    let copies = text.is_none() && from.is_none();
+    let only_missing = p.bool_or("onlyMissing", false)? || copies;
     let mut plan: Vec<(usize, String, Vec<Localized>)> = Vec::with_capacity(targets.len());
     for &i in &targets {
         let (stored, mut entries) = languages_at(&p, font, scope, i, key)?;
@@ -617,11 +615,10 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
             continue;
         }
         let at = match from {
-            // The text under `from` moves to `language`, taking the place of a text there.
             Some(from) => {
                 let Some(old) = entries.iter().find(|l| l.language == from).map(|l| l.value.clone()) else { continue };
-                if from != language {
-                    entries.retain(|l| l.language != language);
+                if from != language && there.is_some() {
+                    return Err(p.bad(format!("`{stored}` already has a text in `{language}`: change that one, or remove it first")));
                 }
                 if let Some(l) = entries.iter_mut().find(|l| l.language == from) {
                     l.language = language.clone();
@@ -632,7 +629,9 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
             }
             None => there,
         };
-        let value = text.unwrap_or_default().to_string();
+        let main = || entries.iter().rfind(|l| l.language == DEFAULT_LANGUAGE).map(|l| l.value.clone());
+        let named = || (stored == "familyNames").then(|| font.family_name.clone());
+        let value = text.map(str::to_string).or_else(|| main().or_else(named)).unwrap_or_default();
         let languages = entries.len();
         match at.and_then(|at| entries.get_mut(at)) {
             Some(l) => l.value = value,

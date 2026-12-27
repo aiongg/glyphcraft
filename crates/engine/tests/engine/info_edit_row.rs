@@ -49,6 +49,23 @@ fn a_localized_field_changes_language_in_one_undo_step() {
     assert_eq!(languages(&mut s), json!([{"language": "dflt", "value": "Ana"}, {"language": "DEU", "value": "Anna"}]));
 }
 
+/// Choosing a language that has a text already must not drop that text, and a new one starts with a copy of the main text.
+#[test]
+fn a_language_is_chosen_once_and_starts_with_the_main_text() {
+    let mut s = session();
+    run(&mut s, "font.info.addField", json!({"scope": "font", "key": "designers", "value": "Ana"}));
+    run(&mut s, "font.info.setLocalizedValue", json!({"scope": "font", "key": "designers", "language": "FRA", "value": "Anne"}));
+    let edit = |edit: Value| json!({"scope": "font", "row": {"kind": "field", "key": "designers"}, "edit": edit});
+    run(&mut s, "font.info.editRow", edit(json!({"kind": "addLanguage", "language": "DEU"})));
+    let languages = |s: &mut Session| row(&run(s, "font.info.rows", json!({"scope": "font"}))["general"], "designers")["editor"]["languages"].clone();
+    let all = json!([{"language": "dflt", "value": "Ana"}, {"language": "FRA", "value": "Anne"}, {"language": "DEU", "value": "Ana"}]);
+    assert_eq!(languages(&mut s), all);
+    for again in [json!({"kind": "changeLanguage", "language": "DEU", "to": "FRA"}), json!({"kind": "addLanguage", "language": "FRA"})] {
+        assert!(s.execute("font.info.editRow", &edit(again.clone())).is_err(), "{again}");
+        assert_eq!(languages(&mut s), all);
+    }
+}
+
 #[test]
 fn typed_text_for_a_number_parameter_is_stored_as_a_number() {
     let mut s = session();
