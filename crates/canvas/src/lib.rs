@@ -308,7 +308,9 @@ impl Part for Canvas {
             self.strip.show(ui, strip, &page);
         }
         let foot = Rect::from_min_max(foot.min, all.max);
-        glyphcraft_kit::theme::as_window(ui, foot, |ui| foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features, &mut self.strip.styled));
+        glyphcraft_kit::theme::as_window(ui, foot, |ui| {
+            foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features, &mut self.strip.styled)
+        });
         let before = tab.camera;
         if before != Some(camera) {
             // What a click did to the camera in this frame counts more.
