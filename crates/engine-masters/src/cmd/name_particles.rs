@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Composed Styles",
             [],
             None,
-            "{} the styles the building blocks give, one for each combination in the order of the axes, and what font.nameParticles.apply would do: state new is not in the export list yet, renamed is there under the name in was, same is there as it should be. An axis without building blocks stays at the origin master's place for new styles. unnamed lists the static instances at a place without a building block, on the axes named → {styles: [{name, names: {language: text}, axes: {tag: internal coordinate}, weightClass?, widthClass?, state: \"new\"|\"renamed\"|\"same\", instance?: index, was?}], unnamed: [{instance: index, name, axes: [tag]}], warnings: [string]}",
+            "{axes?: as in font.nameParticles.set (default: the stored building blocks; an axis not named keeps its own)} the styles the building blocks give, one for each combination in the order of the axes, and what font.nameParticles.apply would do: state new is not in the export list yet, renamed is there under the name in was, same is there as it should be. An axis without building blocks stays at the origin master's place for new styles. unnamed lists the static instances at a place without a building block, on the axes named → {styles: [{name, names: {language: text}, axes: {tag: internal coordinate}, weightClass?, widthClass?, state: \"new\"|\"renamed\"|\"same\", instance?: index, was?}], unnamed: [{instance: index, name, axes: [tag]}], warnings: [string]}",
             has_doc,
             styles
         ),
@@ -107,24 +107,7 @@ fn listed(font: &Font) -> Vec<Value> {
 fn set(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.nameParticles.set", v)?;
     let font = s.font()?;
-    let given = p.opt_object("axes")?.filter(|axes| !axes.is_empty()).ok_or_else(|| p.bad("`axes` names the axes and their building blocks"))?;
-    let mut all = NameParticles::of(font);
-    for (tag, list) in given {
-        axis_at(&p, font, tag)?;
-        let list = list.as_array().ok_or_else(|| p.bad(format!("`axes.{tag}` must be a list, got {}", kind(list))))?;
-        if list.len() > MAX_PARTICLES {
-            return Err(p.bad(format!("`axes.{tag}` holds {} building blocks; an axis has at most {MAX_PARTICLES}", list.len())));
-        }
-        let mut read: Vec<Particle> = Vec::with_capacity(list.len());
-        for (i, item) in list.iter().enumerate() {
-            let particle = particle(&p, item, &format!("axes.{tag}[{i}]"))?;
-            if let Some(other) = read.iter().find(|other| (other.place - particle.place).abs() <= SAME_PLACE) {
-                return Err(p.bad(format!("`{}` and `{}` are both at {} on the axis `{tag}`", other.name, particle.name, particle.place)));
-            }
-            read.push(particle);
-        }
-        all.set(tag, read);
-    }
+    let all = given(&p, font)?.ok_or_else(|| p.bad("`axes` names the axes and their building blocks"))?;
     s.edit("Set Name Building Blocks", |font| {
         all.store(font);
         Ok(())
@@ -132,26 +115,53 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "axes": listed(s.font()?) }))
 }
 
+/// The building blocks of `font` with those of the parameter `axes` in place of the ones their axes have; `None` without it.
+fn given(p: &Params, font: &Font) -> Result<Option<NameParticles>> {
+    let Some(given) = p.opt_object("axes")?.filter(|axes| !axes.is_empty()) else { return Ok(None) };
+    let mut all = NameParticles::of(font);
+    for (tag, list) in given {
+        axis_at(p, font, tag)?;
+        let list = list.as_array().ok_or_else(|| p.bad(format!("`axes.{tag}` must be a list, got {}", kind(list))))?;
+        if list.len() > MAX_PARTICLES {
+            return Err(p.bad(format!("`axes.{tag}` holds {} building blocks; an axis has at most {MAX_PARTICLES}", list.len())));
+        }
+        let mut read: Vec<Particle> = Vec::with_capacity(list.len());
+        for (i, item) in list.iter().enumerate() {
+            let particle = particle(p, item, tag, i)?;
+            if let Some(other) = read.iter().find(|other| (other.place - particle.place).abs() <= SAME_PLACE) {
+                return Err(p.bad(format!("`{}` and `{}` are both at {} on the axis `{tag}`", other.name, particle.name, particle.place)));
+            }
+            read.push(particle);
+        }
+        all.set(tag, read);
+    }
+    Ok(Some(all))
+}
+
 fn axis_at(p: &Params, font: &Font, tag: &str) -> Result<usize> {
     font.axes.iter().position(|a| a.tag == tag).ok_or_else(|| p.bad(format!("the font has no axis `{tag}`")))
 }
 
-/// The building block `v`, the parameter `at`.
-fn particle(p: &Params, v: &Value, at: &str) -> Result<Particle> {
+/// The building block `v`, number `i` of the axis `tag`. A refusal names the axis and the place.
+fn particle(p: &Params, v: &Value, tag: &str, i: usize) -> Result<Particle> {
+    let at = match v.get("place").and_then(Value::as_f64) {
+        Some(place) => format!("axes.{tag}[{i}]` at {place} on the axis `{tag}"),
+        None => format!("axes.{tag}[{i}]"),
+    };
     let text = |v: Option<&Value>, key: &str| -> Result<String> {
-        let text = v.and_then(Value::as_str).map(str::trim).ok_or_else(|| p.bad(format!("`{at}.{key}` must be a text")))?;
+        let text = v.and_then(Value::as_str).map(str::trim).ok_or_else(|| p.bad(format!("`{at}`: `{key}` must be a text")))?;
         if text.is_empty() || text.len() > MAX_FIELD_BYTES {
-            return Err(p.bad(format!("`{at}.{key}` must have 1 to {MAX_FIELD_BYTES} bytes")));
+            return Err(p.bad(format!("`{at}`: `{key}` must have 1 to {MAX_FIELD_BYTES} bytes")));
         }
         Ok(text.to_string())
     };
     let name = text(v.get("name"), "name")?;
     let place = v.get("place").and_then(Value::as_f64).filter(|v| v.is_finite() && v.abs() <= MAX_COORDINATE);
-    let place = place.ok_or_else(|| p.bad(format!("`{at}.place` must be a number within ±{MAX_COORDINATE}")))?;
+    let place = place.ok_or_else(|| p.bad(format!("`{at}`: `place` must be a number within ±{MAX_COORDINATE}")))?;
     let elidable = match v.get("elidable") {
         None | Some(Value::Null) => None,
         Some(Value::Bool(on)) => Some(*on),
-        Some(other) => return Err(p.bad(format!("`{at}.elidable` must be true or false, got {}", kind(other)))),
+        Some(other) => return Err(p.bad(format!("`{at}`: `elidable` must be true or false, got {}", kind(other)))),
     };
     let mut names = Vec::new();
     match v.get("names") {
@@ -159,12 +169,12 @@ fn particle(p: &Params, v: &Value, at: &str) -> Result<Particle> {
         Some(Value::Object(given)) if given.len() <= MAX_LANGUAGES => {
             for (language, name) in given {
                 if language == DEFAULT_LANGUAGE || language_id(language).is_none() {
-                    return Err(p.bad(format!("`{at}.names`: `{language}` is no language tag such as `DEU`")));
+                    return Err(p.bad(format!("`{at}`: `names`: `{language}` is no language tag such as `DEU`")));
                 }
                 names.push((language.clone(), text(Some(name), &format!("names.{language}"))?));
             }
         }
-        Some(_) => return Err(p.bad(format!("`{at}.names` must be an object of at most {MAX_LANGUAGES} language tags and texts"))),
+        Some(_) => return Err(p.bad(format!("`{at}`: `names` must be an object of at most {MAX_LANGUAGES} language tags and texts"))),
     }
     Ok(Particle { name, place, elidable, names })
 }
@@ -280,8 +290,7 @@ struct Proposal {
     warnings: Vec<String>,
 }
 
-fn proposal(p: &Params, font: &Font) -> Result<Proposal> {
-    let all = NameParticles::of(font);
+fn proposal(p: &Params, font: &Font, all: &NameParticles) -> Result<Proposal> {
     let named: Vec<(usize, &[Particle])> =
         font.axes.iter().enumerate().map(|(i, axis)| (i, all.on(&axis.tag))).filter(|(_, list)| !list.is_empty()).collect();
     let mut out = Proposal { styles: Vec::new(), unnamed: Vec::new(), warnings: Vec::new() };
@@ -402,7 +411,8 @@ fn set_style_names(properties: &mut Properties, names: &[(String, String)]) {
 fn styles(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.nameParticles.styles", v)?;
     let font = s.font()?;
-    let Proposal { styles, unnamed, warnings } = proposal(&p, font)?;
+    let all = given(&p, font)?.unwrap_or_else(|| NameParticles::of(font));
+    let Proposal { styles, unnamed, warnings } = proposal(&p, font, &all)?;
     let class = |class: Option<StyleClass>| match class {
         Some(StyleClass::Number(n)) => json!(n),
         _ => Value::Null,
@@ -450,7 +460,7 @@ fn apply(s: &mut Session, v: &Value) -> Result<Value> {
     let (add, rename) = (p.bool_or("add", true)?, p.bool_or("rename", true)?);
     let only = p.opt_strings("styles")?;
     let font = s.font()?;
-    let Proposal { styles, warnings, .. } = proposal(&p, font)?;
+    let Proposal { styles, warnings, .. } = proposal(&p, font, &NameParticles::of(font))?;
     if styles.is_empty() {
         return Err(p.bad("the font has no name building blocks: set them first"));
     }
