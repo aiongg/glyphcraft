@@ -8,12 +8,13 @@ use std::sync::Arc;
 
 use egui::Ui;
 use glyphcraft_kit::engine::prelude::SessionFeaturesExt as _;
-use glyphcraft_kit::engine::preview_shapers::shaper_of;
+use glyphcraft_kit::engine::preview_shapers::{PreviewPlace, full_shaper};
 use glyphcraft_kit::engine::{DocState, Session, feature_name, language_name, script_name};
 use glyphcraft_kit::menu::{menu_check, menu_line, menu_row, menu_words};
 use glyphcraft_kit::state::Features;
 use glyphcraft_kit::{Cx, Look, icons, json, plain, size};
 use glyphcraft_textlayout::PreviewShaper;
+use glyphcraft_textlayout::shape::LIVE;
 use glyphcraft_textlayout::shaping::Tag;
 use glyphcraft_widgets::{Beside, ChangedGlyphs, changed_sign};
 
@@ -26,13 +27,11 @@ const WIDTH: f32 = 150.0;
 pub(crate) struct Compiled {
     /// The state of the font it read ([`Shaped::state`]).
     of: u64,
-    /// The code the shaper was made from, compiled.
-    bytes: u64,
     /// `None` when the font has no features; that of the compile before while the code has an error.
     pub shaper: Option<Arc<PreviewShaper>>,
     /// The glyphs that are accents.
     pub marks: HashSet<String>,
-    /// The features that replace letters: tag and name.
+    /// The features that replace, space or move letters: tag and name.
     features: Vec<(String, String)>,
     /// Script and language, by their tags.
     languages: Vec<(String, String)>,
@@ -185,15 +184,12 @@ fn compiled(session: &mut Session, of: u64, before: Compiled) -> Compiled {
         // The lines and the menu stay as they are when someone is writing code.
         return if wrong.is_some() { Compiled { of, marks, wrong, ..before } } else { Compiled { of, marks, ..Compiled::default() } };
     };
-    let mut hasher = DefaultHasher::new();
-    (&preview.bytes, &preview.glyph_order).hash(&mut hasher);
-    let bytes = hasher.finish();
-    // The shaper is kept with the texts it has shaped.
-    let shaper = before.shaper.filter(|_| before.bytes == bytes).or_else(|| shaper_of(preview).ok());
+    let (master, features) = (preview.master.clone(), state.as_ref().map(|state| state.features.clone()).unwrap_or_default());
+    let shaper = full_shaper(session, &PreviewPlace::Master(master)).ok().and_then(Result::ok);
     let own = session.doc().map(|doc| doc.font.features.features.clone()).unwrap_or_default();
     let own_name = |tag: &str| own.iter().find(|entry| entry.name == tag).and_then(|entry| entry.labels.first()).map(|label| label.value.clone());
-    let mut made = Compiled { of, bytes, shaper, marks, wrong, ..Compiled::default() };
-    for feature in &preview.features {
+    let mut made = Compiled { of, shaper, marks, wrong, ..Compiled::default() };
+    for feature in features.iter().filter(|feature| !LIVE.contains(&feature.tag)) {
         let tag = text(feature.tag);
         if tag == "locl" {
             for (script, language) in &feature.language_systems {
