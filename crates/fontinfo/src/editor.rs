@@ -94,6 +94,30 @@ pub const FEATURE_CODE_PARAMS: [&str; 6] = ["Add Class", "Add Prefix", "Add Feat
 pub const WEIGHT_CLASSES: [u16; 9] = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 /// The standard width classes the Exports tab's menu lists.
 pub const WIDTH_CLASSES: [u16; 9] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+/// The standard weight classes with their usual names.
+pub const NAMED_WEIGHT_CLASSES: [(u16, &str); 9] = [
+    (100, "Thin"),
+    (200, "ExtraLight"),
+    (300, "Light"),
+    (400, "Regular"),
+    (500, "Medium"),
+    (600, "SemiBold"),
+    (700, "Bold"),
+    (800, "ExtraBold"),
+    (900, "Black"),
+];
+/// The width classes with their usual names.
+pub const NAMED_WIDTH_CLASSES: [(u16, &str); 9] = [
+    (1, "Ultra Condensed"),
+    (2, "Extra Condensed"),
+    (3, "Condensed"),
+    (4, "SemiCondensed"),
+    (5, "Medium (normal)"),
+    (6, "Semi Expanded"),
+    (7, "Expanded"),
+    (8, "Extra Expanded"),
+    (9, "Ultra Expanded"),
+];
 /// Class names older sources store instead of numbers: letters and digits only, lower case.
 const WEIGHT_NAMES: &[(&str, u16)] = &[
     ("thin", 100),
