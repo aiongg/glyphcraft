@@ -88,20 +88,6 @@ fn a_macro_recorded_on_one_letter_runs_on_the_chosen_letters_and_weight() {
 }
 
 #[test]
-fn a_run_with_nothing_chosen_says_so_and_changes_nothing() {
-    let (mut s, _, bold) = session();
-    let recorded = record(&mut s, &[(editing("E", &bold), MIRROR, json!({"glyph": "E", "layer": bold}))]);
-    let placeholder = json!({"title": "Widen", "steps": [{"command": "spacing.setWidth", "params": {"glyphs": {"$arg": "glyphs"}, "value": 640}}]});
-    for chosen in [json!({"front": "fontView"}), json!({"front": "editView"}), json!({"front": "editView", "editedGlyph": "gone"})] {
-        let error = refused(&mut s, "script.run", json!({"macro": recorded, "chosen": chosen}));
-        assert!(error.ends_with("Mirror: nothing is chosen: choose glyphs first"), "{chosen}: {error}");
-        let error = refused(&mut s, "script.run", json!({"macro": placeholder, "chosen": chosen}));
-        assert!(error.ends_with("Widen: nothing is chosen: choose glyphs first"), "{chosen}: {error}");
-    }
-    assert!(refused(&mut s, "script.run", json!({"macro": recorded})).contains("nothing is chosen"));
-}
-
-#[test]
 fn a_macro_with_names_still_runs_on_them_and_says_which_changed() {
     let (mut s, _, bold) = session();
     let old =

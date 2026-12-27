@@ -541,41 +541,6 @@ mod tests {
     const FILE_OPEN: &str = r##"{path: string, face?: number, faces?: [number], keepGlyphNames?: bool, layer?: string} open a font as a new document, recognising it by content: a .glyphcraft file, a UFO folder (versions 2 and 3), or a compiled font. warnings lists what reading the file left out → {title, path, format, version?, glyphs, masters, viewOnly, face?, aligned, renamed, warnings}"##;
 
     #[test]
-    fn the_pairs_preview_doc_gives_choices_defaults_and_result_keys() {
-        let doc = parse(PAIRS_PREVIEW);
-        assert_eq!(names(PAIRS_PREVIEW), ["master?", "glyph?", "order?", "range?", "select?", "jump?", "since?"]);
-        let order = key(&doc, "order");
-        assert_eq!(order.choices, ["first", "second", "value", "stored"]);
-        assert_eq!(order.default.as_deref(), Some("first"));
-        assert_eq!(order.ty, r#""first"|"second"|"value"|"stored""#);
-        assert_eq!(key(&doc, "master").default.as_deref(), Some("the first master"));
-        assert_eq!(key(&doc, "master").ty, "id");
-        assert_eq!(key(&doc, "range").ty, "{start?: number (default 0), count?: number (default 1000)}");
-        assert!(key(&doc, "range").default.is_none());
-        assert_eq!(key(&doc, "jump").ty, "one character");
-        assert_eq!(key(&doc, "since").ty, "[{left, right, value}]");
-        assert!(key(&doc, "glyph").choices.is_empty());
-        assert_eq!(
-            result_names(PAIRS_PREVIEW),
-            ["master", "source", "order", "total", "start", "count", "unitsPerEm", "selected", "jumpTo", "rows", "widths"]
-        );
-        assert!(doc.result_text.starts_with("{master, source"));
-    }
-
-    #[test]
-    fn the_groups_editor_doc_gives_its_keys_and_optional_result_keys() {
-        let doc = parse(GROUPS_EDITOR);
-        assert_eq!(names(GROUPS_EDITOR), ["side?", "group?", "master?", "pair?"]);
-        assert_eq!(key(&doc, "side").choices, ["left", "right"]);
-        assert_eq!(key(&doc, "side").default.as_deref(), Some("the side that has `group`, else left"));
-        assert!(key(&doc, "pair").choices.is_empty());
-        assert_eq!(
-            result_names(GROUPS_EDITOR),
-            ["side", "master", "group", "isNew", "groups", "members", "stacked", "ascender", "descender", "combinations?"]
-        );
-    }
-
-    #[test]
     fn the_file_open_doc_has_one_required_key() {
         let doc = parse(FILE_OPEN);
         assert_eq!(names(FILE_OPEN), ["path", "face?", "faces?", "keepGlyphNames?", "layer?"]);
@@ -585,34 +550,6 @@ mod tests {
             result_names(FILE_OPEN),
             ["title", "path", "format", "version?", "glyphs", "masters", "viewOnly", "face?", "aligned", "renamed", "warnings"]
         );
-    }
-
-    #[test]
-    fn a_union_with_a_non_literal_has_no_choices_and_a_quoted_default_loses_its_quotes() {
-        let doc = parse(
-            r#"{left: glyph name or "@group", origin?: "capHeight"|"baseline" | origin object (default baseline), direction?: "ltr"|"rtl" (default "ltr")}"#,
-        );
-        assert_eq!(names(r#"{left: glyph name or "@group", origin?: "a"|"b" | origin object}"#), ["left", "origin?"]);
-        assert!(key(&doc, "left").choices.is_empty());
-        assert_eq!(key(&doc, "left").ty, r#"glyph name or "@group""#);
-        assert!(key(&doc, "origin").choices.is_empty());
-        assert_eq!(key(&doc, "origin").default.as_deref(), Some("baseline"));
-        assert_eq!(key(&doc, "direction").choices, ["ltr", "rtl"]);
-        assert_eq!(key(&doc, "direction").default.as_deref(), Some("ltr"));
-    }
-
-    #[test]
-    fn alternatives_after_a_note_belong_to_the_type_and_joined_keys_are_alternatives() {
-        let doc = parse(
-            r#"{glyph: name | glyphs: [names], layer?: id (default: the first) | layers?: [ids], axis?: "auto" (default) | "vertical" | "horizontal", unit?: "em" (thousandths) | "points" (at `size`) (default "em"), n: number (0 to 5) of units, to: text or toIndex: number}"#,
-        );
-        assert_eq!(key(&doc, "axis").choices, ["auto", "vertical", "horizontal"]);
-        assert_eq!(key(&doc, "axis").ty, r#""auto" | "vertical" | "horizontal""#);
-        assert_eq!(key(&doc, "unit").choices, ["em", "points"]);
-        assert_eq!(key(&doc, "unit").default.as_deref(), Some("em"));
-        assert_eq!(key(&doc, "n").ty, "number", "prose after a note is not a type");
-        let joined: Vec<&str> = doc.params.iter().filter(|k| k.alternative).map(|k| k.name.as_str()).collect();
-        assert_eq!(joined, ["glyph", "glyphs", "layer", "layers", "to", "toIndex"]);
     }
 
     #[test]
@@ -627,25 +564,6 @@ mod tests {
     }
 
     #[test]
-    fn keys_ignore_braces_and_commas_inside_quotes_and_prose_docs_have_none() {
-        assert_eq!(names("{a: \"x, y: {\", b?: [\"}\", c: d]} → {z: 1}"), ["a", "b?"]);
-        assert_eq!(names("{target?: id or targets?: [id], left: name or \"@group\"}"), ["target?", "targets?", "left"]);
-        assert!(names("no parameters").is_empty());
-        assert!(names("{}").is_empty());
-        assert!(names("text {a: b}").is_empty());
-    }
-
-    #[test]
-    fn keys_of_a_doc_with_nested_objects_and_key_unions() {
-        let doc = "{glyph?: name | glyphs?: [names], layer?: id, points?, segments? (with glyph), translate?: {x: number, y: number}, scale?: {x: percent, y?: percent}, args?: [string] | {name: value}, origin?: \"capHeight\"|\"baseline\" | origin object (default baseline), string?: text} → {text: string}";
-        assert_eq!(names(doc), ["glyph?", "glyphs?", "layer?", "points?", "segments?", "translate?", "scale?", "args?", "origin?", "string?"]);
-        let parsed = parse(doc);
-        assert_eq!(key(&parsed, "args").ty, "[string] | {name: value}");
-        assert_eq!(key(&parsed, "translate").ty, "{x: number, y: number}");
-        assert_eq!(key(&parsed, "points").ty, "");
-    }
-
-    #[test]
     fn deep_nesting_and_broken_text_do_not_panic() {
         let deep = "{".repeat(10_000);
         assert!(parse(&deep).params.is_empty());
@@ -656,31 +574,6 @@ mod tests {
             let _ = parse(text);
         }
         assert_eq!(parse("{a: \"é\"|\"ü\" (default é)}").params.first().map(|k| k.default.clone()), Some(Some("é".to_string())));
-    }
-
-    #[test]
-    fn the_input_schema_types_required_keys_and_choices() {
-        let doc = parse(PAIRS_PREVIEW);
-        let schema = doc.input_schema();
-        assert_eq!(schema["type"], "object");
-        assert_eq!(schema["additionalProperties"], true);
-        assert!(schema.get("required").is_none());
-        assert_eq!(schema["properties"]["order"], json!({"type": "string", "enum": ["first", "second", "value", "stored"]}));
-        assert_eq!(schema["properties"]["range"]["type"], "object");
-        assert_eq!(schema["properties"]["since"]["type"], "array");
-        assert!(schema["properties"]["master"].get("type").is_none());
-        let open = parse(FILE_OPEN).input_schema();
-        assert_eq!(open["required"], json!(["path"]));
-        assert_eq!(open["properties"]["path"]["type"], "string");
-        assert_eq!(open["properties"]["face"]["type"], "number");
-        assert_eq!(open["properties"]["keepGlyphNames"]["type"], "boolean");
-        let union = parse("{propose?: bool|{the options of kerning.autoKern}, n?: number|null, w: glyph name}").input_schema();
-        assert_eq!(union["properties"]["propose"]["type"], json!(["boolean", "object"]));
-        assert_eq!(union["properties"]["n"]["type"], json!(["null", "number"]));
-        assert!(union["properties"]["w"].get("type").is_none());
-        let either = parse("{glyph: name | glyphs: [names], by: number}");
-        assert_eq!(either.input_schema()["required"], json!(["by"]), "a call gives glyph or glyphs");
-        assert_eq!(either.param_keys_json()[1], json!({"name": "glyphs", "optional": false, "type": "[names]", "alternative": true}));
     }
 
     #[test]

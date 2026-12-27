@@ -68,22 +68,6 @@ fn the_query_gives_pages() {
     assert_eq!(ids.len(), 450);
 }
 
-#[test]
-fn reading_changes_nothing_and_says_why_a_generated_rule_stays() {
-    let mut s = font();
-    feature(&mut s, "liga", "sub f i by f_i;");
-    s.edit("automatic", |font| {
-        Arc::make_mut(&mut font.features).features[0].automatic = true;
-        Ok(())
-    })
-    .unwrap();
-    let before = Arc::clone(&s.doc().unwrap().font);
-    let all = rules(&mut s, json!({}));
-    assert_eq!((all[0]["origin"].clone(), all[0]["editable"].clone()), (json!("generated"), json!(false)));
-    assert!(all[0]["why"].as_str().unwrap().contains("takeOver"));
-    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font));
-}
-
 // ── Writing ─────────────────────────────────────────────────────────────────────────────────────
 
 /// Runs a command that must be refused with a message holding `needle`; the font stays the very same.

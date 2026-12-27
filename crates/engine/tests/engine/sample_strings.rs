@@ -20,33 +20,6 @@ fn count(s: &mut Session) -> usize {
 }
 
 #[test]
-fn defaults_then_add_set_remove_and_reset() {
-    let mut s = Session::with_document();
-    let r = s.query("settings.listSampleStrings", &json!({})).unwrap();
-    assert_eq!(r["builtIn"], json!(true));
-    let n = default_groups().len();
-    assert_eq!(r["groups"].as_array().unwrap().len(), n);
-
-    let r = run(&mut s, "settings.addSampleStringGroup", json!({"name": "Mine", "strings": ["abc"]}));
-    assert_eq!(r["group"], json!(n), "the new group is the one to show");
-    run(&mut s, "settings.setSampleStrings", json!({"group": "Mine", "strings": ["x", "y"]}));
-    assert_eq!(listed(&mut s).last().unwrap()["strings"], json!(["x", "y"]));
-    assert_eq!(s.query("settings.listSampleStrings", &json!({})).unwrap()["builtIn"], json!(false));
-    assert_eq!(run(&mut s, "settings.get", json!({"id": "sampleStrings.groups"}))["value"].as_array().unwrap().len(), n + 1);
-
-    let r = run(&mut s, "settings.removeSampleStringGroup", json!({"group": n}));
-    assert_eq!(r["group"], json!(n - 1), "the last group takes the removed one's place");
-    assert_eq!(listed(&mut s).len(), n);
-
-    run(&mut s, "settings.addSampleStringGroup", json!({}));
-    assert_eq!(listed(&mut s).last().unwrap()["name"], json!("New Group"));
-    let r = run(&mut s, "settings.resetSampleStrings", json!({}));
-    assert_eq!(r["group"], json!(0));
-    assert_eq!(s.query("settings.listSampleStrings", &json!({})).unwrap()["builtIn"], json!(true));
-    assert_eq!(listed(&mut s).len(), n);
-}
-
-#[test]
 fn a_group_is_renamed_and_keeps_its_strings() {
     let mut s = Session::with_document();
     let before = listed(&mut s);

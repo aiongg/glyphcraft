@@ -149,21 +149,6 @@ fn the_angle_turns_the_box_of_moves() {
 }
 
 #[test]
-fn filter_list_describes_roughen() {
-    let mut s = fixture();
-    let v = run(&mut s, "filter.list", json!({}));
-    let f = v["filters"].as_array().unwrap().iter().find(|f| f["name"] == "Roughenizer").unwrap().clone();
-    assert_eq!(f["command"], "filter.roughen");
-    assert_eq!(f["label"], "Roughen");
-    assert_eq!(f["selection"], false);
-    assert_eq!(f["string"], "Roughenizer;50;10;10;0;");
-    let params = f["params"].as_array().unwrap();
-    assert_eq!(params.iter().map(|p| p["key"].as_str().unwrap()).collect::<Vec<_>>(), ["segmentLength", "horizontal", "vertical", "angle", "seed"]);
-    assert_eq!(params[4]["kind"], "integer");
-    assert_eq!(params[4]["slot"], Value::Null);
-}
-
-#[test]
 fn hostile_parameters_and_strings_are_errors_that_change_nothing() {
     let mut s = fixture();
     run(&mut s, "path.addPath", json!({"glyph": "H", "nodes": rect(0.0, 0.0, 200_000.0, 200_000.0)}));

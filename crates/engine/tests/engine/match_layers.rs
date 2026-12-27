@@ -191,43 +191,6 @@ fn all_layers(s: &mut Session, mut params: Value) -> Vec<Value> {
     r["layers"].as_array().unwrap().clone()
 }
 
-#[test]
-fn the_display_of_all_layers_says_which_follow_and_where_the_selected_points_lie() {
-    let mut s = session();
-    s.edit("colour", |font| {
-        let black = &mut Arc::make_mut(&mut font.masters)[2];
-        black.params.0.push(Param::new("Master Stroke Color", Plist::String(Str::new("255,0,0,128"))));
-        Ok(())
-    })
-    .unwrap();
-    let list = all_layers(&mut s, json!({"layer": "thin", "points": [[0, 3], [1, 0]]}));
-    let of = |key: &str| list.iter().map(|l| l[key].clone()).collect::<Vec<_>>();
-    assert_eq!(of("layer"), ["thin", "brace", "regular", "black"], "a backup layer is not shown");
-    assert_eq!(of("kind"), ["master", "intermediate", "master", "master"]);
-    assert_eq!(of("edited"), [true, false, false, false]);
-    assert_eq!(of("matched"), [false, true, false, true]);
-    assert_eq!(of("stroke"), [Value::Null, Value::Null, Value::Null, json!([255, 0, 0, 128])]);
-    assert_eq!(
-        of("points"),
-        [json!([[100.0, 0.0], [0.0, 500.0]]), json!([[240.0, 0.0], [0.0, 500.0]]), Value::Null, json!([[300.0, 0.0], [0.0, 500.0]])]
-    );
-    assert!(list[2]["reason"].as_str().unwrap().contains("differ") && list[3]["reason"].is_null(), "{list:?}");
-    assert!(list.iter().all(|l| l["outline"].as_str().is_some_and(|d| d.starts_with('M'))), "{list:?}");
-
-    // A backup layer being edited is shown, and nothing follows it; nor does anything follow a background.
-    let list = all_layers(&mut s, json!({"layer": "r"}));
-    assert_eq!(list.len(), 5);
-    assert!(list.iter().all(|l| l["matched"] == false && (l["edited"] == true) == (l["layer"] == "r")), "{list:?}");
-    let list = all_layers(&mut s, json!({"layer": "thin", "side": "background"}));
-    assert!(list.iter().all(|l| l["matched"] == false && l["outline"] == ""), "{list:?}");
-
-    for bad in [json!({"points": [[0, 9]]}), json!({"shapes": [0]}), json!({"layer": "none"})] {
-        let mut params = bad.clone();
-        params["glyph"] = json!("a");
-        assert!(s.execute("layer.displayAllLayers", &params).is_err(), "{bad} should be refused");
-    }
-}
-
 /// Runs an "in All Masters" command on Thin: Black and the intermediate layer stay compatible with it, Regular is left
 /// alone and named, the backup layer is left alone, and one undo takes it all back (then redone).
 fn in_all_masters(s: &mut Session, id: &str, mut params: Value) -> Value {

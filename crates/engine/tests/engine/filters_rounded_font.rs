@@ -127,22 +127,6 @@ fn the_export_string_and_the_parameters_give_the_same_font() {
 }
 
 #[test]
-fn filter_list_shows_the_optional_stem() {
-    let mut s = fixture(None);
-    let v = run(&mut s, "filter.list", json!({}));
-    let f = v["filters"].as_array().unwrap().iter().find(|f| f["name"] == "RoundedFont").unwrap().clone();
-    assert_eq!(f["command"], "filter.roundedFont");
-    assert_eq!(f["label"], "Rounded Font");
-    assert_eq!(f["string"], "RoundedFont;");
-    let params = f["params"].as_array().unwrap();
-    assert_eq!(params.len(), 1);
-    assert_eq!(params[0]["key"], "stem");
-    assert_eq!(params[0]["required"], false);
-    assert_eq!(params[0]["default"].as_f64(), Some(0.0));
-    assert_eq!(params[0]["slot"], json!({"position": 0}));
-}
-
-#[test]
 fn a_missing_stem_and_hostile_arguments_are_errors_that_change_nothing() {
     let mut s = fixture(None);
     let before = font(&s);

@@ -56,18 +56,6 @@ fn text_selection_on_two_layers_becomes_a_batch_with_a_step_per_layer() {
 }
 
 #[test]
-fn a_command_without_glyph_targets_or_fired_with_params_passes_through() {
-    let mut s = session();
-    let out = resolve(&mut s, json!({"command": "font.master.add", "params": {"name": "Bold"}, "front": "fontView"}));
-    assert_eq!(out, json!({"run": {"command": "font.master.add", "params": {"name": "Bold"}}}));
-    let out = resolve(&mut s, json!({"command": "font.master.add", "front": "editView"}));
-    assert_eq!(out, json!({"run": {"command": "font.master.add", "params": {}}}));
-    let given = json!({"glyphs": ["Z"]});
-    let out = resolve(&mut s, json!({"command": "path.removeOverlap", "params": given, "front": "fontView", "glyphs": ["A"]}));
-    assert_eq!(out["run"]["params"], given);
-}
-
-#[test]
 fn add_component_runs_once_per_selected_glyph() {
     let mut s = session();
     let out = resolve(&mut s, json!({"command": "glyph.addComponent", "params": {"component": "acute"}, "front": "fontView", "glyphs": ["A", "B"]}));

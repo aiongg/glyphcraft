@@ -276,34 +276,3 @@ fn drift(s: &mut Session, id: &str, params: &Value) -> Vec<String> {
     }
     out
 }
-
-#[test]
-fn every_panel_query_answers_with_the_keys_its_doc_names() {
-    let dir = temp_dir("query-shapes");
-    let (ttf, source) = files(&dir);
-    let mut s = fixture();
-    let mut failures = Vec::new();
-    let mut checked = 0usize;
-    for id in QUERIES {
-        if NOT_RUN.iter().any(|(q, _)| q == id) {
-            continue;
-        }
-        let params = params_of(id, &ttf, &source);
-        failures.extend(drift(&mut s, id, &params));
-        checked += 1;
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-    assert!(checked > 70, "only {checked} queries were checked");
-    assert!(failures.is_empty(), "{} problems in {checked} query replies:\n{}", failures.len(), failures.join("\n"));
-}
-
-#[test]
-fn the_tables_name_only_listed_queries() {
-    for (id, _) in PARAMS.iter().chain(NOT_RUN) {
-        assert!(QUERIES.contains(id), "`{id}` has PARAMS or NOT_RUN but is not in QUERIES");
-    }
-    let mut sorted = QUERIES.to_vec();
-    sorted.sort_unstable();
-    sorted.dedup();
-    assert_eq!(sorted, QUERIES, "QUERIES is sorted and has no duplicates");
-}

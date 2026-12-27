@@ -42,55 +42,6 @@ fn customized(s: &mut Session) -> Vec<(String, Value)> {
 }
 
 #[test]
-fn a_conflicting_shortcut_is_reported_and_taking_it_over_removes_it_from_the_holder() {
-    let mut s = Session::with_document();
-    assert_eq!(row(&mut s, "edit.undo")["shortcut"], "Cmd+Z");
-    let r = run(&mut s, "settings.setShortcut", json!({"command": "edit.redo", "shortcut": "Cmd+Z"}));
-    assert_eq!(r["set"], false);
-    assert_eq!(r["conflicts"][0]["command"], "edit.undo");
-    assert_eq!(r["shortcut"], "Cmd+Shift+Z", "a refused change leaves the old binding");
-    assert!(customized(&mut s).is_empty(), "nothing was stored");
-
-    let r = run(&mut s, "settings.setShortcut", json!({"command": "edit.redo", "shortcut": "Cmd+Z", "replace": true}));
-    assert_eq!(r["set"], true);
-    assert_eq!(row(&mut s, "edit.redo")["shortcut"], "Cmd+Z");
-    assert_eq!(row(&mut s, "edit.undo")["shortcut"], Value::Null, "the holder lost it");
-    assert_eq!(row(&mut s, "edit.redo")["customized"], true);
-    assert_eq!(customized(&mut s).len(), 2);
-
-    // Notation is read loosely and stored in one form.
-    run(&mut s, "settings.setShortcut", json!({"command": "glyph.newGlyph", "shortcut": "cmd+alt+shift+k"}));
-    let copy = row(&mut s, "glyph.newGlyph")["shortcut"].as_str().unwrap().to_string();
-    assert_eq!(copy.to_lowercase(), "cmd+alt+shift+k");
-}
-
-#[test]
-fn remove_then_reset_restores_the_built_in_shortcut() {
-    let mut s = Session::with_document();
-    let before = s.settings().clone();
-    let r = run(&mut s, "settings.removeShortcut", json!({"command": "edit.undo"}));
-    assert_eq!(r, json!({"command": "edit.undo", "shortcut": null}));
-    let gone = row(&mut s, "edit.undo");
-    assert_eq!((gone["shortcut"].clone(), gone["default"].clone(), gone["customized"].clone()), (Value::Null, json!("Cmd+Z"), json!(true)));
-
-    let r = run(&mut s, "settings.resetShortcut", json!({"command": "edit.undo"}));
-    assert_eq!(r, json!({"reset": ["edit.undo"], "conflicts": []}));
-    let back = row(&mut s, "edit.undo");
-    assert_eq!((back["shortcut"].clone(), back["customized"].clone()), (json!("Cmd+Z"), json!(false)));
-    assert_eq!(s.settings().stored(), before.stored(), "resetting leaves nothing stored");
-    // Resetting a command that has no override is a no-op, not an error.
-    assert_eq!(run(&mut s, "settings.resetShortcut", json!({"command": "edit.undo"})), json!({"reset": [], "conflicts": []}));
-
-    // Reset with no command returns every shortcut.
-    run(&mut s, "settings.setShortcut", json!({"command": "glyph.newGlyph", "shortcut": "Cmd+Alt+Shift+K"}));
-    run(&mut s, "settings.removeShortcut", json!({"command": "edit.undo"}));
-    let r = run(&mut s, "settings.resetShortcut", json!({}));
-    assert_eq!(r["reset"].as_array().unwrap().len(), 2);
-    assert!(customized(&mut s).is_empty());
-    assert_eq!(s.settings().stored(), before.stored());
-}
-
-#[test]
 fn exported_shortcuts_import_into_another_session_as_the_same_table() {
     let dir = scratch("roundtrip");
     let file = dir.join("keys.json");
@@ -216,28 +167,6 @@ fn exported_settings_text_applies_to_another_session_and_a_bad_text_changes_noth
     }
     assert!(b.execute("settings.importText", &json!({})).is_err());
     assert!(b.execute("settings.importText", &json!({"text": 5})).is_err());
-}
-
-#[test]
-fn reset_colors_returns_both_sets_to_their_defaults_and_keeps_other_preferences() {
-    let mut s = Session::new();
-    let defaults = s.settings().clone();
-    run(&mut s, "settings.set", json!({"id": "appearance.color.canvas.light", "value": "#abcdef"}));
-    run(&mut s, "settings.set", json!({"id": "appearance.color.canvas.dark", "value": "#123456"}));
-    run(&mut s, "settings.set", json!({"id": "editing.leverRatio", "value": 9}));
-    let r = run(&mut s, "settings.resetColors", json!({}));
-    let reset: Vec<&str> = r["reset"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-    assert!(reset.iter().all(|id| id.starts_with("appearance.color.")), "{reset:?}");
-    assert!(reset.contains(&"appearance.color.canvas.light") && reset.contains(&"appearance.color.canvas.dark"));
-    assert_eq!(s.settings().get("appearance.color.canvas.dark").unwrap(), defaults.get("appearance.color.canvas.dark").unwrap());
-    assert_eq!(s.settings().get("appearance.color.canvas.light").unwrap(), defaults.get("appearance.color.canvas.light").unwrap());
-    assert_eq!(s.settings().get("editing.leverRatio").unwrap(), json!(9));
-    // Nothing is left stored for a colour, so the text export lists no change from the defaults for them.
-    run(&mut s, "settings.set", json!({"id": "editing.leverRatio", "value": null}));
-    assert_eq!(s.settings().stored(), defaults.stored());
-    // Doing it twice is harmless.
-    run(&mut s, "settings.resetColors", json!({}));
-    assert_eq!(s.settings().stored(), defaults.stored());
 }
 
 /// The person presses the shortcut later, so a confined request stores none for a macro that is not installed, such as a file

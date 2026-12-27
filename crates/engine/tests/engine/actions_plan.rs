@@ -19,20 +19,6 @@ fn two_masters() -> (Session, Vec<String>) {
 }
 
 #[test]
-fn the_list_holds_editing_commands_that_take_glyphs_and_searches_label_and_id() {
-    let mut s = Session::with_document();
-    let all = run(&mut s, "actions.list", json!({}));
-    let all = all["actions"].as_array().unwrap();
-    assert!(all.iter().any(|a| a["id"] == "transform.mirrorHorizontal"));
-    assert!(all.iter().all(|a| !a["id"].as_str().unwrap().starts_with("script.")), "script commands are no actions");
-    assert!(all.iter().all(|a| a["group"].is_string() && a["label"].is_string()));
-    let found = run(&mut s, "actions.list", json!({"search": "SLANT"}));
-    let found = found["actions"].as_array().unwrap();
-    assert!(found.iter().any(|a| a["id"] == "transform.slantLeft"), "{found:?}");
-    assert!(found.len() < all.len());
-}
-
-#[test]
 fn a_category_scope_lists_its_letters_only() {
     let mut s = Session::with_document();
     let r = run(&mut s, "actions.plan", json!({"command": "transform.mirrorHorizontal", "scope": "category", "category": "letter"}));

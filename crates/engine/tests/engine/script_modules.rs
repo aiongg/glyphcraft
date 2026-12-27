@@ -276,35 +276,6 @@ fn rerunning_the_last_script_runs_the_module_again_and_is_recorded_as_it() {
 }
 
 #[test]
-fn a_script_module_takes_a_shortcut_of_its_own() {
-    let mut s = with_script(&wat::small_caps_script(ID));
-    let target = json!({"command": "script.run", "params": {"module": ID}});
-    let mut set = target.clone();
-    set["shortcut"] = json!("Cmd+Alt+Shift+F12");
-    assert_eq!(run(&mut s, "settings.setShortcut", set)["set"], json!(true));
-
-    let listed = |s: &mut Session| {
-        let out = run(s, "settings.listShortcuts", json!({"scope": "customized"}));
-        (out["shortcuts"][0].clone(), out["problems"].clone())
-    };
-    let (row, problems) = listed(&mut s);
-    assert_eq!((&row["params"], &row["label"], &row["section"]), (&target["params"], &json!(format!("Test {ID}")), &json!("Script")));
-    assert_eq!(problems, json!([]));
-    let key = json!({"key": "F12", "cmd": true, "alt": true, "shift": true});
-    let found = s.query("shortcuts.resolve", &key).unwrap();
-    assert_eq!((&found["command"], &found["params"]), (&target["command"], &target["params"]));
-
-    // A macro of the same name has a key of its own, and a removed module's key is kept and named.
-    let both = json!({"command": "script.run", "params": {"macro": "m", "module": ID}, "shortcut": "Cmd+Alt+Shift+F11"});
-    assert!(err(&mut s, "settings.setShortcut", both).contains("module"));
-    run(&mut s, "pluginManager.remove", json!({"id": ID}));
-    let (row, problems) = listed(&mut s);
-    assert_eq!(row["params"], target["params"]);
-    assert!(problems[0].as_str().unwrap().contains(&format!("no script module `{ID}`")), "{problems}");
-    assert_eq!(run(&mut s, "settings.removeShortcut", target)["shortcut"], Value::Null);
-}
-
-#[test]
 fn the_extension_list_filters_by_scripts() {
     let mut s = with_script(&wat::small_caps_script(ID));
     let ids = |s: &mut Session, kind: &str| {

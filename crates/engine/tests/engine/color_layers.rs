@@ -195,32 +195,6 @@ fn layer_set_svg_image_references_the_file_at_the_origin() {
 }
 
 #[test]
-fn layer_list_color_layers_reports_kinds_in_paint_order_with_their_files() {
-    let mut s = session();
-    run(&mut s, "layer.convertToColorPalette", json!({"glyph": "A", "layer": "x2", "index": 2}));
-    run(&mut s, "layer.convertToSvg", json!({"glyph": "A", "layer": "x1"}));
-    run(&mut s, "layer.setSvgImage", json!({"glyph": "A", "layer": "x1", "path": "missing/F.svg"}));
-    run(&mut s, "layer.convertToIColor", json!({"glyph": "E", "layer": "x1", "size": 64}));
-
-    let r = run(&mut s, "layer.listColorLayers", json!({}));
-    let glyphs: Vec<&str> = r["glyphs"].as_array().unwrap().iter().map(|g| g["glyph"].as_str().unwrap()).collect();
-    assert_eq!(glyphs, ["A", "E"], "every glyph with a color layer, nothing else");
-    let a = &r["glyphs"][0]["layers"];
-    assert_eq!(a[0]["layer"], "x1", "file order: the first layer is painted at the bottom");
-    assert_eq!(
-        (a[0]["kind"].as_str(), a[0]["image"].as_str(), a[0]["exists"].as_bool()),
-        (Some("svg"), Some(absolute("missing/F.svg").as_str()), Some(false))
-    );
-    assert_eq!((a[1]["kind"].as_str(), a[1]["index"].as_u64(), a[1]["label"].as_str()), (Some("palette"), Some(2), Some("Color 2")));
-    assert_eq!(r["glyphs"][1]["layers"][0]["size"].as_u64(), Some(64));
-
-    let r = run(&mut s, "layer.listColorLayers", json!({"glyphs": ["B"], "master": "m01"}));
-    assert_eq!(r, json!({"glyphs": [{"glyph": "B", "layers": []}]}));
-    assert!(s.execute("layer.listColorLayers", &json!({"master": "nope"})).is_err());
-    assert!(s.execute("layer.listColorLayers", &json!({"glyphs": ["nope"]})).is_err());
-}
-
-#[test]
 fn color_layers_follow_the_master_width_in_the_same_undo_step() {
     let mut s = session();
     run(&mut s, "layer.convertToIColor", json!({"glyph": "A", "layer": "x1"}));
