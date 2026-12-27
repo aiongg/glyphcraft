@@ -145,6 +145,9 @@ fn create<A: WindowApp + 'static>(
         if let Some(decision) = spec.frame {
             install = install.frame(decision);
         }
+        if spec.windowless_root {
+            install = install.windowless_root();
+        }
         if spec.stories {
             install = install.stories();
         }

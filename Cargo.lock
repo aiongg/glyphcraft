@@ -3314,6 +3314,8 @@ dependencies = [
  "egui",
  "glyphcraft-kit",
  "glyphcraft-spacing",
+ "glyphcraft-tools",
+ "glyphcraft-widgets",
 ]
 
 [[package]]
@@ -3587,6 +3589,7 @@ dependencies = [
  "craft",
  "egui",
  "glyphcraft-kit",
+ "glyphcraft-pathops",
  "glyphcraft-widgets",
  "serde_json",
 ]
@@ -3864,6 +3867,7 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
  "glyphcraft-kit",
+ "glyphcraft-widgets",
 ]
 
 [[package]]
@@ -4067,6 +4071,8 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "craft",
  "egui",
+ "glyphcraft-craft-ext",
+ "glyphcraft-engine-core",
  "glyphcraft-kit",
 ]
 

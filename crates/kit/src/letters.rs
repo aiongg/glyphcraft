@@ -1,13 +1,14 @@
 //! Drawing letters: the filled shape of a glyph in a master, as large as asked. A shape is filled once for each size and
 //! kept until the font changes.
 
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use egui::{Color32, Mesh, Painter, Pos2, Rect, pos2, vec2};
 use glyphcraft_engine::DocState;
-use kurbo::{Affine, BezPath, PathEl, Shape as _};
+pub use kurbo::BezPath;
+use kurbo::{Affine, PathEl, Shape as _};
 
 use crate::fill::nonzero;
 
@@ -20,28 +21,35 @@ const MAX_KEPT_SIDE: f64 = 400.0;
 
 type Key = (String, String, u32, u32);
 
-/// The filled letters of one font.
+/// The filled letters of each open font.
 #[derive(Default)]
 pub struct Letters {
-    kept: RefCell<Kept>,
+    /// By the font's id.
+    kept: RefCell<HashMap<u64, Kept>>,
 }
 
 #[derive(Default)]
 struct Kept {
-    /// The font the shapes belong to: its id and revision.
-    of: (u64, u64),
+    /// The revision of the font the shapes belong to.
+    revision: u64,
     paths: HashMap<(String, String), Option<Arc<BezPath>>>,
     meshes: HashMap<Key, Option<Arc<Mesh>>>,
 }
 
 impl Letters {
-    fn fresh(&self, doc: &DocState) -> std::cell::RefMut<'_, Kept> {
-        let mut kept = self.kept.borrow_mut();
-        let now = (doc.id, doc.revision);
-        if kept.of != now {
-            *kept = Kept { of: now, ..Kept::default() };
-        }
-        kept
+    fn fresh(&self, doc: &DocState) -> RefMut<'_, Kept> {
+        RefMut::map(self.kept.borrow_mut(), |fonts| {
+            let kept = fonts.entry(doc.id).or_default();
+            if kept.revision != doc.revision {
+                *kept = Kept { revision: doc.revision, ..Kept::default() };
+            }
+            kept
+        })
+    }
+
+    /// Drops what is kept of a font that was closed.
+    pub fn forget(&self, font: u64) {
+        self.kept.borrow_mut().remove(&font);
     }
 
     /// The outline of a glyph with its components, in font units. `None` for a glyph the master lacks.
@@ -92,6 +100,15 @@ impl Letters {
         let width = doc.font.glyph(glyph).and_then(|g| g.layers.iter().find(|layer| layer.id == master)).map_or(0.0, |layer| layer.width);
         let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
         self.paint(&painter.with_clip_rect(painter.clip_rect().intersect(rect)), doc, glyph, master, at, scale, colour);
+    }
+}
+
+/// Fills an outline that is no glyph of a master, such as one calculated for an instance: its origin at `at`, `scale` points
+/// for one font unit. It is filled anew each time, so it is for a few small letters.
+pub fn fill(painter: &Painter, path: &BezPath, at: Pos2, scale: f32, colour: Color32) {
+    let affine = Affine::new([f64::from(scale), 0.0, 0.0, -f64::from(scale), f64::from(at.x), f64::from(at.y)]);
+    if let Some(mesh) = nonzero(&flatten(path, affine), painter.clip_rect(), colour, painter.ctx().pixels_per_point()) {
+        painter.add(mesh);
     }
 }
 

@@ -46,8 +46,8 @@ const SPACING: &[(&str, [&str; 3])] = &[
     ("Descender", ["typoDescender", "hheaDescender", "winDescent"]),
     ("Line Gap", ["typoLineGap", "hheaLineGap", ""]),
 ];
-const LOCATION: &str = "Axis Location";
-const FIELD: f32 = 76.0;
+pub const LOCATION: &str = "Axis Location";
+pub const FIELD: f32 = 76.0;
 
 /// The choice a command made, for the next frame: the masters it added.
 type Next = Rc<RefCell<Option<Vec<String>>>>;
@@ -391,7 +391,7 @@ fn is_static(instance: &model::Instance) -> bool {
 }
 
 /// The glyph that stands for a master: the one its icon names, else its n.
-fn icon_of<'a>(font: &model::Font, master: &'a Master) -> &'a str {
+pub fn icon_of<'a>(font: &model::Font, master: &'a Master) -> &'a str {
     master.icon.as_deref().filter(|icon| font.glyph(icon).is_some()).unwrap_or("n")
 }
 
@@ -451,7 +451,7 @@ fn follows(font: &model::Font, axis: usize, master: &Master) -> f64 {
 }
 
 /// A number without the digits nobody typed.
-fn rounded(value: f64) -> f64 {
+pub fn rounded(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
 }
 
@@ -557,7 +557,7 @@ fn rule(ui: &mut Ui, now: &str) -> Option<&'static str> {
 }
 
 /// The small names over the columns of numbers.
-fn heads(ui: &mut Ui, names: &[&str]) {
+pub fn heads(ui: &mut Ui, names: &[&str]) {
     cells(ui, |ui| {
         ui.allocate_exact_size(vec2(LABEL, size::SMALL), Sense::hover());
         for name in names {
@@ -567,7 +567,7 @@ fn heads(ui: &mut Ui, names: &[&str]) {
     });
 }
 
-fn cells(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub fn cells(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap::S;
         add(ui);

@@ -18,14 +18,14 @@
 "1.2.3" = { engine = "complete", window = "none", old_window = "complete" }
 "1.2.4" = { engine = "complete", window = "none", old_window = "complete" }
 "1.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Handles only change length, never angle" }
-"1.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Unequal handles show one averaged number" }
+"1.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Unequal handles show one averaged number" }
 "1.2.7" = { engine = "complete", window = "none", old_window = "complete" }
 "1.2.8" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Outlines made of straight pieces stay unchanged; no corner angle setting" }
 "1.2.9" = { engine = "complete", window = "none", old_window = "complete" }
 "1.2.10" = { engine = "n/a", window = "none", old_window = "complete" }
 "1.2.12" = { engine = "complete", window = "none", old_window = "complete" }
 "1.3.1" = { engine = "mostly", window = "none", old_window = "mostly" }
-"1.3.2" = { engine = "complete", window = "none", old_window = "mostly" }
+"1.3.2" = { engine = "complete", window = "partial", old_window = "mostly" }
 "1.3.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "1.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A node with an anchor aligns the wrong way" }
 "1.3.5" = { engine = "complete", window = "none", old_window = "partial" }
@@ -47,8 +47,8 @@
 "2.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No message when the knife crosses a component" }
 "2.1.5" = { engine = "complete", window = "none", old_window = "complete" }
 "2.1.6" = { engine = "complete", window = "none", old_window = "complete" }
-"2.2.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Locked paths get transformed too" }
-"2.2.2" = { engine = "complete", window = "none", old_window = "complete" }
+"2.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Locked paths get transformed too" }
+"2.2.2" = { engine = "complete", window = "partial", old_window = "complete" }
 "2.2.3" = { engine = "mostly", window = "none", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first" }
 "2.3.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Sidebearings shrink; too-thin parts change partly and the letter is not named" }
 "2.3.2" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -60,7 +60,7 @@
 "2.4.4" = { engine = "complete", window = "none", old_window = "complete" }
 "2.5.1" = { engine = "complete", window = "none", old_window = "mostly" }
 "2.5.2" = { engine = "partial", window = "none", old_window = "partial", missing = "After Change Weight, Repeat runs an older filter" }
-"2.5.3" = { engine = "mostly", window = "none", old_window = "mostly" }
+"2.5.3" = { engine = "mostly", window = "partial", old_window = "mostly" }
 
 "3.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A guide can't stay in the middle when the width changes" }
 "3.1.2" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -76,10 +76,10 @@
 "3.3.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Can't be filled from the drawings" }
 "3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed guide position leaves the letter as it was" }
 
-"4.1.1" = { engine = "complete", window = "none", old_window = "mostly" }
+"4.1.1" = { engine = "complete", window = "partial", old_window = "mostly" }
 "4.1.2" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.1.3" = { engine = "complete", window = "none", old_window = "mostly" }
-"4.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A shape can't be hidden; message about order blames path direction" }
+"4.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "A shape can't be hidden; message about order blames path direction" }
 "4.2.1" = { engine = "complete", window = "none", old_window = "complete" }
 "4.2.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Components stay components and show this font's shape" }
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -96,7 +96,7 @@
 "5.2.1" = { engine = "complete", window = "none", old_window = "complete" }
 "5.2.2" = { engine = "complete", window = "none", old_window = "mostly" }
 "5.2.3" = { engine = "complete", window = "none", old_window = "partial" }
-"5.2.4" = { engine = "complete", window = "none", old_window = "complete" }
+"5.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
 "5.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No Scale Strokes" }
 "5.2.6" = { engine = "partial", window = "none", old_window = "partial", missing = "No grouping of components; found only by name, such as _part" }
 "5.2.7" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -111,9 +111,9 @@
 "5.4.1" = { engine = "mostly", window = "none", old_window = "partial" }
 "5.5.1" = { engine = "none", window = "none", old_window = "none", missing = "Nothing is composed from parts; each component must be placed by hand" }
 
-"6.1.1" = { engine = "complete", window = "none", old_window = "mostly" }
-"6.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Letters linked to a changed glyph follow only after Update Metrics" }
-"6.1.3" = { engine = "mostly", window = "none", old_window = "partial", missing = "Paste Special fills only one of several letters" }
+"6.1.1" = { engine = "complete", window = "partial", old_window = "mostly" }
+"6.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Letters linked to a changed glyph follow only after Update Metrics" }
+"6.1.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Paste Special fills only one of several letters" }
 "6.1.4" = { engine = "complete", window = "none", old_window = "complete" }
 "6.1.5" = { engine = "complete", window = "none", old_window = "complete" }
 "6.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "Doesn't know which letters were never spaced" }
@@ -166,7 +166,7 @@
 "9.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Every master starts at 0 on the new axis" }
 "9.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No message when two masters share a place" }
 "9.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Missing letters are counted, not named; other units per em are not scaled" }
-"9.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No evenly spaced batch; no message for a value outside the masters" }
+"9.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No evenly spaced batch; no message for a value outside the masters" }
 "9.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "One mismatched letter stops the whole run; only the first is named" }
 "9.1.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 "9.1.7" = { engine = "complete", window = "none", old_window = "complete" }
@@ -216,7 +216,7 @@
 "12.1.1" = { engine = "partial", window = "none", old_window = "mostly", missing = "Commands only show and hide panels, they don't place them" }
 "12.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No ready workspaces; moves are not remembered" }
 "12.1.3" = { engine = "complete", window = "none", old_window = "complete" }
-"12.1.4" = { engine = "partial", window = "none", old_window = "partial", missing = "Only a split view in the one window" }
+"12.1.4" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Tried only on Linux with X11" }
 "12.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No zoom to the selection" }
 "12.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "Lines are lost unless the font is saved; zoom and place not kept" }
 "12.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Earlier versions are off at the start" }
@@ -257,7 +257,7 @@
 "14.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No export without the unmatched letter; useless settings not named" }
 "14.2.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "The browser version offers no files instead" }
 "14.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Color glyphs open" }
-"14.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "SemiBold as Bold of Regular gets a family of its own" }
+"14.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "SemiBold as Bold of Regular gets a family of its own" }
 "14.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "An error in added code doesn't name the setting" }
 "14.2.8" = { engine = "complete", window = "none", old_window = "none" }
 "14.2.9" = { engine = "mostly", window = "none", old_window = "mostly" }
@@ -303,8 +303,8 @@
 "19.1.7" = { window = "complete" }
 "19.1.8" = { window = "none" }
 "19.1.9" = { window = "none" }
-"19.2.1" = { window = "none" }
-"19.2.2" = { window = "none" }
+"19.2.1" = { window = "mostly", missing = "After a rename the lines keep the old name; no letters chosen in a line" }
+"19.2.2" = { window = "mostly", missing = "The angle of a guide or component; after Undo of Subtract the selection is that of the result" }
 "19.2.3" = { window = "none" }
 "19.3.1" = { window = "none" }
 "19.3.2" = { window = "none" }
@@ -312,14 +312,14 @@
 "19.3.4" = { window = "none" }
 
 "20.1.1" = { window = "none" }
-"20.1.2" = { window = "none" }
+"20.1.2" = { window = "mostly", missing = "Unequal handles can't be set one by one; no mark for the step a curve is on" }
 "20.1.3" = { window = "none" }
 "20.1.4" = { window = "none" }
 "20.1.5" = { window = "none" }
-"20.1.6" = { window = "none" }
+"20.1.6" = { window = "mostly", missing = "Shapes can't be hidden; the shape menu has only Hide and Lock; the eye does not yet draw anything behind the letter" }
 "20.1.7" = { window = "none" }
 "20.1.8" = { window = "none" }
-"20.1.9" = { window = "none" }
+"20.1.9" = { window = "mostly", missing = "A clicked center needs the Rotate or Scale tool" }
 "20.2.1" = { window = "none" }
 "20.2.2" = { window = "none" }
 "20.2.3" = { window = "none" }
@@ -360,8 +360,8 @@
 "21.2.20" = { window = "complete" }
 
 "22.1.1" = { window = "partial", missing = "⌘Z is not proven in this window; the cursor doesn't start in Family Name; Scale… and Axis Mappings… open dialogs that show only names; entries with a dialog of their own show only their value" }
-"22.1.2" = { window = "partial", missing = "Only looked at, not used yet; Sync Vertical Metrics… and Add Other Font… open dialogs that show only names" }
-"22.1.3" = { window = "none" }
+"22.1.2" = { window = "partial", missing = "Only names, coordinates and metrics were tried; Sync Vertical Metrics… and Add Other Font… open dialogs that show only names" }
+"22.1.3" = { window = "partial", missing = "Color is missing; style linking, the choice of glyphs, moving filters and the variable font were not tried" }
 "22.1.4" = { window = "none" }
 "22.1.5" = { window = "none" }
 "22.2.1" = { window = "none" }
@@ -371,7 +371,7 @@
 "22.2.5" = { window = "none" }
 "22.2.6" = { window = "none" }
 "22.2.7" = { window = "none" }
-"22.2.8" = { window = "none" }
+"22.2.8" = { window = "mostly", missing = "Tried only on Linux with X11" }
 "22.2.9" = { window = "none" }
 "22.2.10" = { window = "none" }
 "22.2.11" = { window = "none" }
@@ -407,7 +407,7 @@
 "23.3.8" = { window = "none" }
 "23.3.9" = { window = "none" }
 "23.4.1" = { window = "none" }
-"23.4.2" = { window = "none" }
+"23.4.2" = { window = "partial", missing = "Even Stems: the engine has no command that gives the places" }
 "23.4.3" = { window = "none" }
 "23.4.4" = { window = "none" }
 "23.4.5" = { window = "none" }
@@ -441,7 +441,7 @@
 "23.8.3" = { window = "none" }
 "23.8.4" = { window = "none" }
 
-"24.1" = { window = "none" }
+"24.1" = { window = "partial", missing = "Recent fonts have no picture and no time" }
 "24.2" = { window = "none" }
 "24.3" = { window = "none" }
 "24.4" = { window = "none" }

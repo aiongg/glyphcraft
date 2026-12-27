@@ -3,7 +3,10 @@
 //! A value counts as soon as it is entered, and Undo takes it back; the window has no OK.
 #![forbid(unsafe_code)]
 
+mod add_instances;
 mod entries;
+mod exports;
+mod filters;
 mod font;
 mod languages;
 mod masters;
@@ -18,7 +21,8 @@ use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size, skeleton};
 use sheet::Hand;
 
 /// The window and its dialogs, by their numbers. One that is missing here shows the names of its rows.
-pub const PARTS: &[PartDef] = &[PartDef::new("22.1", || Box::new(FontInfo::new()))];
+pub const PARTS: &[PartDef] =
+    &[PartDef::new("22.1", || Box::new(FontInfo::new())), PartDef::new("23.4.2", || Box::<add_instances::AddInstances>::default())];
 
 /// The pages by their numbers.
 const PAGES: &[&str] = &["22.1.1", "22.1.2", "22.1.3", "22.1.4", "22.1.5"];
@@ -30,17 +34,26 @@ struct FontInfo {
     hand: Hand,
     font: font::Font,
     masters: masters::Masters,
+    exports: exports::Exports,
 }
 
 impl FontInfo {
     fn new() -> FontInfo {
-        FontInfo { of: None, page: 0, hand: Hand::default(), font: font::Font::new(), masters: masters::Masters::new() }
+        FontInfo {
+            of: None,
+            page: 0,
+            hand: Hand::default(),
+            font: font::Font::new(),
+            masters: masters::Masters::new(),
+            exports: exports::Exports::new(),
+        }
     }
 
     fn page(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         match self.page {
             0 => scrolled(ui, |ui| self.font.show(ui, cx, &self.hand)),
             1 => self.masters.show(ui, cx, &self.hand),
+            2 => self.exports.show(ui, cx, &self.hand),
             at => {
                 if let Some(entry) = PAGES.get(at).and_then(|id| list::entry(id)) {
                     scrolled(ui, |ui| skeleton::show(ui, entry));

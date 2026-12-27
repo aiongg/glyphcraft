@@ -41,7 +41,7 @@ pub fn update(app: &mut App, ctx: &Context) {
     let _ = native.take_opened();
     let clicks = native.take_clicks(ctx);
     let menu = &app.window.menu;
-    native.sync_with(&(menu.revision(), keymap_generation(ctx)), || laid_out(menu, ctx));
+    native.sync_with(&(app.window.id, menu.revision(), keymap_generation(ctx)), || laid_out(menu, ctx));
     for command in clicks {
         app.run_row(&command.id);
     }
