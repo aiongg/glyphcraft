@@ -1,16 +1,19 @@
 //! The tools at the left: eleven buttons in six groups, from the list. A letter key chooses a tool while no field has the
 //! keyboard and no text is typed.
 
-use craft::ui::contract::{BodyCx, Props as _, Tracked};
+use craft::ui::contract::{BodyCx, Gap, Props as _, ShowContainer as _, Tracked};
+use craft::ui::layout_components::Stack;
 use craft::ui::primitives::IconSpec;
 use craft::ui::rails::{LastUsed, RailTool, ToolRail, ToolSlot};
-use craft::ui::runtime::commands::{CommandRef, CommandState, CommandStates};
+use craft::ui::runtime::commands::{CommandRef, CommandScope, CommandState, Commands as _};
 use egui::{Key, Modifiers, Sense, Ui, vec2};
 use glyphcraft_kit::{Look, gap, icons, list};
 use glyphcraft_state::{Front, Tool};
 
 use crate::app::App;
 
+/// The scope of the tools' commands: each window says for itself which of them have something to do.
+pub const SCOPE: CommandScope = CommandScope::new("Tools");
 /// The number of the row of tools in the list.
 const ENTRY: &str = "19.1.4";
 /// The room of the line between two groups.
@@ -27,9 +30,6 @@ pub struct Tools {
     groups: Vec<Tracked<Vec<ToolSlot<usize>>>>,
     last_used: Tracked<LastUsed<usize>>,
     listed: Vec<ListedTool>,
-    /// Which of [`Tool::ALL`] have something to do, and the same for craft.
-    working: Option<[bool; Tool::ALL.len()]>,
-    states: Tracked<CommandStates>,
 }
 
 impl Tools {
@@ -57,13 +57,7 @@ impl Tools {
                 }
             }
         }
-        Tools {
-            groups: groups.into_iter().map(Tracked::new).collect(),
-            last_used: Tracked::new(LastUsed::default()),
-            listed,
-            working: None,
-            states: Tracked::new(CommandStates::new()),
-        }
+        Tools { groups: groups.into_iter().map(Tracked::new).collect(), last_used: Tracked::new(LastUsed::default()), listed }
     }
 
     pub fn listed(&self) -> &[ListedTool] {
@@ -72,6 +66,15 @@ impl Tools {
 }
 
 pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
+    let _ = Stack::new().gap(Gap::None).command_scope(SCOPE).show(ui, |ui, cx| {
+        for tool in Tool::ALL {
+            cx.publish(command(tool), CommandState::new().enabled(works(app, tool)));
+        }
+        rails(ui, app);
+    });
+}
+
+fn rails(ui: &mut Ui, app: &mut App) {
     let look = Look::of(ui);
     let now = Tool::ALL.iter().position(|tool| *tool == app.window.stand.tool).unwrap_or(0);
     let (mut chosen, mut last_used) = (None, None);
@@ -102,21 +105,7 @@ fn works(app: &App, tool: Tool) -> bool {
     tab.is_some_and(|tab| !tool.draws() || tab.open_letter().is_some())
 }
 
-/// The states of the tools for craft, made again when what one sees changes.
-pub fn states(app: &mut App) -> &Tracked<CommandStates> {
-    let now = Tool::ALL.map(|tool| works(app, tool));
-    let tools = &mut app.window.tools;
-    if tools.working != Some(now) {
-        let mut states = CommandStates::new();
-        for (tool, works) in Tool::ALL.into_iter().zip(now) {
-            states.set(command(tool), CommandState::new().enabled(works));
-        }
-        (tools.working, tools.states) = (Some(now), Tracked::new(states));
-    }
-    &tools.states
-}
-
-fn command(tool: Tool) -> CommandRef {
+pub fn command(tool: Tool) -> CommandRef {
     CommandRef::new(format!("tool.{}", format!("{tool:?}").to_lowercase()))
 }
 
