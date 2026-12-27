@@ -5,7 +5,7 @@ use craft::theme::Srgba;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::display::Divider;
 use craft::ui::menu::{Menu, MenuItem};
-use egui::{Align2, Color32, FontId, Rect, Response, Sense, Ui, pos2, vec2};
+use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::controls::icon_control;
 use crate::look::{Look, gap, size};
@@ -26,7 +26,8 @@ pub fn menu_words(ui: &mut Ui, name: &str, words: &str, width: f32, mut rows: im
     let (rect, button) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::click());
     button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     let look = Look::of(ui);
-    ui.painter().rect_filled(rect, size::RADIUS, if button.hovered() { look.hover } else { look.pane });
+    let ground = if button.hovered() { look.hover } else { look.paper };
+    ui.painter().rect(rect, size::RADIUS, ground, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     let arrow = pos2(rect.right() - gap::S - 4.0, rect.center().y);
     crate::icons::paint(ui.painter(), arrow, "chevron-down", 12.0, look.icon);
     let room = Rect::from_min_max(pos2(rect.left() + gap::S, rect.top()), pos2(arrow.x - gap::S, rect.bottom()));

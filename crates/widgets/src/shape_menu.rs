@@ -20,6 +20,7 @@ use glyphcraft_kit::{Cx, Front, Tool, Value, View, json, plain};
 use glyphcraft_tools::Selection;
 
 use crate::acting::users;
+use crate::changed_component::changed_component;
 use crate::color_rows::color_rows;
 
 /// The most rows of serifs, brushes and the like.
@@ -242,7 +243,12 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
     // The open letter carries them out, which has the tools; with the Text tool there is none.
     let wish = |row: &'static str| (cx.tool() != Tool::Text).then_some(Act::Wish(row));
     match slug {
-        "cut" | "copy" | "paste" | "delete" if right.number == "21.2.8" => None,
+        // The clipboard holds no picture.
+        "cut" | "copy" | "paste" if right.number == "21.2.8" => None,
+        "delete" if right.number == "21.2.8" => {
+            let locked = right.item("image.unlock").is_some();
+            line(row.label, (!locked).then(|| Act::Run("edit.delete", right.of_layer(json!({ "image": true })))))
+        }
         // Two nodes hold a segment; a single one is nothing to copy.
         "cut" | "copy" if right.number == "21.2.1" && !two(right) => None,
         "cut" => line(row.label, wish("edit.cut")),
@@ -262,7 +268,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             right.item("guide.makeLocal").and_then(|_| line(row.label, Some(Act::Dialog("23.1.6"))))
         }
         "create-component-from-selection" => line(row.label, Some(Act::Dialog("23.2.8"))),
-        "same-change-in-other-glyphs" => line(row.label, None),
+        "same-change-in-other-glyphs" => line(row.label, changed_component(cx).map(|_| Act::Dialog("23.2.7"))),
         "copy-attributes" => line(row.label, Some(Act::Take(right.targets(None)))),
         "paste-attributes" => {
             let text = cx.stand.attributes.as_deref()?;
