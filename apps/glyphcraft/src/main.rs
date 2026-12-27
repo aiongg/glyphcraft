@@ -11,7 +11,7 @@ const HELP: &str = "glyphcraft [options] [font]
   --control <port>   listen for screenshots, clicks and keys on this computer (docs/window.md);
                      clients sign in with the token in GLYPHCRAFT_CONTROL_TOKEN
   --dark, --light    whatever the system says
-  --size <w>x<h>     the size of the window in points
+  --size <w>x<h>     the size a window has the first time, in points
   --settings <dir>   keep settings, recent fonts and copies of unsaved work in this folder; empty keeps none";
 
 fn main() -> ExitCode {

@@ -20,12 +20,12 @@ pub(crate) fn zoom_frame(ui: &Ui, page: &Page<'_>) -> Option<Rect> {
     (frame.width().max(frame.height()) > 6.0).then_some(frame)
 }
 
-/// Whether Space is held: the open letter is black like its neighbours then.
+/// Whether Space is held: the open letter is black like its neighbours then. During a drag Space belongs to the tool.
 pub(crate) fn space(ui: &Ui, tool: Tool) -> bool {
-    tool != Tool::Text && !ui.ctx().egui_wants_keyboard_input() && ui.input(|input| input.key_down(Key::Space))
+    tool != Tool::Text && !ui.ctx().egui_wants_keyboard_input() && ui.input(|input| input.key_down(Key::Space) && !input.pointer.any_down())
 }
 
-pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held) {
+pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, typing: bool) {
     let cx = page.cx;
     if !fresh(ui) {
         return;
@@ -42,8 +42,8 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held) {
     let opens = under.filter(|place| {
         selects && response.double_clicked() && cx.tab().is_some_and(|tab| tab.view() != View::Letter || tab.open_place() != Some(*place))
     });
-    hand::take(ui, response, page, held, opens.is_none());
-    let busy = held.borrow().busy;
+    hand::take(ui, response, page, held, opens.is_none(), typing);
+    let busy = typing || held.borrow().busy;
     let Some(at) = pointed.map(|at| page.canvas(at)) else {
         keys(ui, page, busy);
         return;

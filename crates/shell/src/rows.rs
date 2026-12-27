@@ -1,8 +1,6 @@
 //! The menu rows the shell carries out itself: tabs, workspaces, the window. All others belong to the parts (`RowDef`) or
 //! open a panel, a window or a dialog.
 
-use std::sync::Arc;
-
 use craft::ui::runtime::windows::WindowHost;
 use glyphcraft_kit::{Desk, Front, RowState, json};
 
@@ -21,14 +19,24 @@ pub struct ShellRow {
 pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
 /// The row that quits.
 pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
-/// The row that pastes.
+/// The rows of the clipboard, which go to the window with the keys.
+pub const CUT: &str = "edit.cut";
+pub const COPY: &str = "edit.copy";
 pub const PASTE: &str = "edit.paste";
+pub const CLIP: [&str; 3] = [CUT, COPY, PASTE];
 /// The menu row under which a debug build lists every part, to open those no menu opens.
 pub const OPEN_PART: &str = "parts.";
 /// The rows of the fonts opened last, each with its place after it.
 pub const OPEN_RECENT: &str = "file.open-recent.at-";
 /// The row of the list that stands for them, and the one that empties the list.
 pub const RECENT_FONTS: &str = "file.open-recent.recent-fonts";
+/// The rows of a person's own workspaces, to show and to delete one, each with its place after it, and the rows of the list
+/// that stand for them.
+pub const OWN_WORKSPACE: &str = "window.workspace.own-";
+pub const DELETE_OWN: &str = "window.workspace.delete-own-";
+pub const OWN_WORKSPACES: &str = "window.workspace.your-workspaces";
+pub const DELETABLE: &str = "window.workspace.delete-workspace.your-own-workspaces";
+const DELETE_WORKSPACE: &str = "window.workspace.delete-workspace";
 const CLEAR_RECENT: &str = "file.open-recent.clear-menu";
 
 fn on(_: &App) -> RowState {
@@ -54,12 +62,6 @@ fn front(app: &mut App, change: impl FnOnce(&mut Desk, Front) -> Front) {
     app.window.stand.front = change(app.desk(), now);
 }
 
-fn arrange(app: &mut App, name: &str) {
-    if let Some(workspace) = dock::workspace(name) {
-        app.window.arrange(name, Arc::new(workspace));
-    }
-}
-
 fn bar(app: &mut App, below: bool) {
     if below {
         app.window.stand.on.insert(BAR_BELOW)
@@ -77,6 +79,12 @@ pub fn without_font(id: &str) -> bool {
 /// Whether the key of a row works while a window such as Font Info has the keys. Those that change the open letter don't.
 pub fn anywhere(id: &str) -> bool {
     ["file.", "window.", "glyphcraft.", "help."].iter().any(|start| id.starts_with(start)) || id == "font.font-info"
+}
+
+/// Whether the key of a row works in a window beside the font's: what works anywhere, Undo and Redo, and in a pulled-out
+/// panel the view of the window it belongs to.
+pub fn beside(id: &str, panel: bool) -> bool {
+    anywhere(id) || matches!(id, "edit.undo" | "edit.redo") || panel && id.starts_with("view.")
 }
 
 static ROWS: &[ShellRow] = &[
@@ -111,31 +119,23 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: "window.new-window", state: on, run: App::new_window },
     ShellRow {
         row: "window.workspace.essentials",
-        state: |app| ticked(app.window.workspace_name == dock::ESSENTIALS),
-        run: |app| arrange(app, dock::ESSENTIALS),
+        state: |app| ticked(app.window.workspace_id == dock::ESSENTIALS),
+        run: |app| app.choose_workspace(dock::ESSENTIALS),
     },
     ShellRow {
         row: "window.workspace.numbers-at-letter",
-        state: |app| ticked(app.window.workspace_name == dock::NUMBERS),
-        run: |app| arrange(app, dock::NUMBERS),
+        state: |app| ticked(app.window.workspace_id == dock::NUMBERS),
+        run: |app| app.choose_workspace(dock::NUMBERS),
     },
     ShellRow {
         row: "window.workspace.spacing-and-kerning",
-        state: |app| ticked(app.window.workspace_name == dock::SPACING),
-        run: |app| arrange(app, dock::SPACING),
+        state: |app| ticked(app.window.workspace_id == dock::SPACING),
+        run: |app| app.choose_workspace(dock::SPACING),
     },
-    ShellRow {
-        row: "window.workspace.reset",
-        state: on,
-        run: |app| {
-            let name = app.window.workspace_name.clone();
-            let own = app.window.own_workspaces.iter().find(|(own, _)| *own == name).map(|(_, workspace)| Arc::clone(workspace));
-            match own {
-                Some(workspace) => app.window.arrange(&name, workspace),
-                None => arrange(app, &name),
-            }
-        },
-    },
+    ShellRow { row: "window.workspace.reset", state: on, run: App::reset_workspace },
+    ShellRow { row: "window.workspace.new-workspace", state: App::new_workspace_state, run: App::ask_new_workspace },
+    // Gray until there is one of one's own; then a submenu.
+    ShellRow { row: DELETE_WORKSPACE, state: |_| when(false), run: |_| {} },
     ShellRow { row: "window.control-bar.above-the-tabs", state: |app| ticked(!app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, false) },
     ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, true) },
     ShellRow { row: "window.hide-panels", state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },

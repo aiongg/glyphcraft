@@ -124,6 +124,8 @@ pub enum Sign {
     Minus,
     /// Closes the path.
     Circle,
+    /// Opens the path at the node.
+    Gap,
     /// Goes on from an open end, or joins it.
     Slash,
     /// Sets a hint that lies.

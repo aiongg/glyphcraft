@@ -380,7 +380,7 @@ pub fn run(root: &Path, check_only: bool) -> Result<(), String> {
             eprintln!("  {d}");
         }
         return Err(format!(
-            "{} window command(s) differ between crates/ui and crates/engine/src/window_commands/table.rs: change one so they agree",
+            "{} window command(s) differ between crates/ui and crates/engine-automation/src/window_commands/table.rs: change one so they agree",
             drift.len()
         ));
     }

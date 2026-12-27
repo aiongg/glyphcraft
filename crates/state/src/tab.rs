@@ -1,11 +1,12 @@
 //! One tab: its lines, the cursor, the open letter and what of it is seen.
 
 use glyphcraft_tools::Selection;
+use serde::{Deserialize, Serialize};
 
 use crate::{MAX_LETTERS, MAX_LINES, TabId};
 
 /// The size a new line has, in points for one em.
-const LINE_SIZE: f64 = 120.0;
+pub(crate) const LINE_SIZE: f64 = 120.0;
 
 /// One line of a tab.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,7 +40,8 @@ pub struct Caret {
 }
 
 /// What of a tab is seen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum View {
     /// Every line, below each other.
     #[default]
@@ -51,7 +53,8 @@ pub enum View {
 }
 
 /// The writing direction of the whole tab.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Direction {
     #[default]
     Automatic,
@@ -60,7 +63,8 @@ pub enum Direction {
 }
 
 /// What counts between two letters of a tab: the menu beside the kerning value.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Mode {
     /// Kerning and sides can both be changed.
     #[default]
@@ -75,7 +79,7 @@ pub enum Mode {
 
 /// Where the page is looked at: the point of the page at the upper left of the window, and points on the screen for one
 /// point of the page.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Camera {
     pub x: f64,
     pub y: f64,
@@ -84,16 +88,25 @@ pub struct Camera {
     pub room: [f64; 2],
 }
 
+/// What of the open letter is worked on, when it is more than the drawing of the line's master.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Drawing {
+    /// A color layer, special layer or other drawing of the letter, by its layer id; `None` for the master's.
+    pub layer: Option<String>,
+    /// The background of that drawing rather than its front.
+    pub background: bool,
+}
+
 /// A tab with lines.
 #[derive(Clone, Debug)]
 pub struct Tab {
     pub id: TabId,
     /// The name someone gave it.
-    name: Option<String>,
+    pub(crate) name: Option<String>,
     pub(crate) lines: Vec<Line>,
-    caret: Caret,
-    open: Option<Place>,
-    view: View,
+    pub(crate) caret: Caret,
+    pub(crate) open: Option<Place>,
+    pub(crate) view: View,
     /// `None` until the page has shown it: the page then fits what is seen.
     pub camera: Option<Camera>,
     /// Where one came from: Esc and the path go back to the same place and size.
@@ -102,6 +115,8 @@ pub struct Tab {
     pub mode: Mode,
     /// What is selected in the open letter.
     pub selection: Selection,
+    /// The drawing chosen, and the letter it was chosen in.
+    drawing: Option<(String, Drawing)>,
 }
 
 impl Tab {
@@ -120,6 +135,7 @@ impl Tab {
             direction: Direction::default(),
             mode: Mode::default(),
             selection: Selection::new(),
+            drawing: None,
         }
     }
 
@@ -185,6 +201,24 @@ impl Tab {
     pub fn open_at(&mut self, place: Place) {
         if self.letter(place).is_some() && self.open != Some(place) {
             self.open = Some(place);
+            self.selection = Selection::new();
+            self.drawing = None;
+        }
+    }
+
+    /// The drawing chosen in the open letter. Whoever reads it checks that the letter has that layer for the master in
+    /// hand: it may have been deleted, or the line shows another master.
+    pub fn drawing(&self) -> Option<&Drawing> {
+        let (letter, drawing) = self.drawing.as_ref()?;
+        (self.open_letter() == Some(letter.as_str())).then_some(drawing)
+    }
+
+    /// Works on `drawing` of the open letter; the default is the front of the master's.
+    pub fn open_drawing(&mut self, drawing: Drawing) {
+        let Some(letter) = self.open_letter().map(str::to_owned) else { return };
+        let chosen = (drawing != Drawing::default()).then_some((letter, drawing));
+        if self.drawing != chosen {
+            self.drawing = chosen;
             self.selection = Selection::new();
         }
     }
@@ -330,7 +364,7 @@ impl Tab {
     }
 
     /// One letter is always open while there is one: after the text changed, the one at the cursor.
-    fn keep_open(&mut self) {
+    pub(crate) fn keep_open(&mut self) {
         self.open = None;
         self.leave_text();
     }

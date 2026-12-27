@@ -16,6 +16,7 @@ glyphcraft-kit.workspace = true
 glyphcraft-craft-ext.workspace = true
 glyphcraft-host.workspace = true
 glyphcraft-render.workspace = true
+craft-atomic.workspace = true
 craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "platform", "automation", "window", "dialogs", "quit"] }
 egui.workspace = true
 eframe.workspace = true

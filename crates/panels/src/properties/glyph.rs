@@ -77,7 +77,7 @@ impl Glyphs {
         let one = written.as_deref().and_then(|words| words.split(", ").next()).filter(|code| !code.is_empty()).map(str::to_owned);
         row(ui, "Unicode", |ui| {
             let width = (ui.available_width() - size::CONTROL - gap::S).max(size::CONTROL);
-            if let Some(words) = Line::new("Unicode", written.as_deref()).mono().of(of).show(ui, width) {
+            if let Some(words) = Line::new("Unicode", written.as_deref()).of(of).show(ui, width) {
                 self.refused = None;
                 match taken(font, names, &words) {
                     Some(why) => self.refused = Some((names.to_vec(), why)),

@@ -14,6 +14,7 @@ use glyphcraft_widgets::side_list::order;
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::entries::{FAMILY_NAMES, NAMES};
+use crate::masters::list_plus;
 use crate::sheet::{Hand, Row, Sheet, aside};
 
 /// Entries that are settings of the font: they are there while they are on.
@@ -54,7 +55,7 @@ impl Font {
         let entries = Row::all(&answer, "params");
         let on = |key: &str| settings.as_ref().and_then(|all| all.get(key)?.as_bool()).unwrap_or(false);
         if !entries.is_empty() {
-            add |= section_plus(ui, "Custom Parameters", "Add an entry", |ui| {
+            add |= list_plus(ui, "Custom Parameters", entries.len(), "Add an entry", |ui| {
                 for entry in &entries {
                     self.sheet.entry(ui, cx, hand, &answer, *entry);
                 }

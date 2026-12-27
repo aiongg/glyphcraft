@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Query Glyphs",
             [],
             None,
-            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, knownCompatibility?: bool} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name, or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first",
+            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, knownCompatibility?: bool} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name (fontFilters/Name for a filter the font keeps itself), or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first",
             has_doc,
             query_glyphs
         ),
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Smart Filter",
             [],
             None,
-            "{name: string, rules?: ruleTree, folder?: path} add a smart filter to the Filters section (in `folder`, a path inside the section such as `Work`, or the sidebar's `filters/Work`; else at the top). Without rules it has one rule every glyph matches. Kept in the user settings → {filter: path}",
+            "{name: string, rules?: ruleTree, folder?: path} add a smart filter to the Filters section (in `folder`, a path inside the section such as `Work`, or the sidebar's `filters/Work`; else at the top). Without rules it has one rule every glyph matches. Kept in the user settings, or in the font as for fontView.addListFilter → {filter: path}",
             always,
             add_smart_filter
         ),
@@ -209,7 +209,7 @@ const FILTERS_SECTION: &str = "filters";
 
 /// Whether a sidebar path that starts with `section` needs what filters ask about the font.
 fn is_filter_section(section: &str) -> bool {
-    section == FILTERS_SECTION || section == "fileFilters"
+    [FILTERS_SECTION, FONT_FILTERS, "fileFilters"].contains(&section)
 }
 
 /// Where a filter is kept, and its path there ([`Shelf::split`]).
@@ -257,11 +257,6 @@ fn opt_list_names(s: &mut Session, p: &Params) -> Result<Option<Vec<String>>> {
     let font = s.font().ok();
     Ok(Some(gq::name_list_characters(names, &data, |n| font.is_some_and(|f| f.glyph(n).is_some()))))
 }
-
-/// The section at the head of the path of a filter the font keeps (`fontFilters/Name`).
-pub const FONT_FILTERS: &str = "fontFilters";
-/// Their name in the font's record.
-const FONT_FILTERS_RECORD: &str = "glyphs.sets";
 
 /// Where a filter is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -320,12 +315,6 @@ impl Shelf {
             Ok(())
         })
     }
-}
-
-/// The filters `font` keeps itself; none when what is there cannot be read.
-pub fn font_filters(font: &Font) -> Vec<Filter> {
-    let stored = record::get(font, FONT_FILTERS_RECORD).and_then(|(_, value)| serde_json::from_value::<Vec<Filter>>(value).ok());
-    stored.filter(|items| gq::validate_filters(items).is_ok()).unwrap_or_default()
 }
 
 /// The filter at `path` as the sidebar and the replies of the filter commands write it: in the settings or in the font.

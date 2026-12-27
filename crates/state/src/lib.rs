@@ -4,12 +4,14 @@
 //! The windows of a font share its [`Desk`]; which tab a window shows is the window's own ([`Front`]).
 #![forbid(unsafe_code)]
 
+mod kept;
 mod tab;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests;
 
-pub use tab::{Camera, Caret, Direction, Line, Mode, Place, Tab, View};
+pub use kept::KeptDesk;
+pub use tab::{Camera, Caret, Direction, Drawing, Line, Mode, Place, Tab, View};
 
 /// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
 pub const MAX_LETTERS: usize = 20_000;
@@ -139,12 +141,16 @@ impl Desk {
         to.checked_sub(1).and_then(|at| self.tabs.get(at)).map_or(Front::Glyphs, |tab| Front::Tab(tab.id))
     }
 
-    /// Shows the master `id` in the line one works in, or in the Glyphs view.
+    /// Shows the master `id` in the line one works in, or in the Glyphs view, and in the open letter the drawing of it.
     pub fn show_master(&mut self, stand: &mut Stand, id: &str) {
         let tab = match stand.front {
             Front::Glyphs => None,
             Front::Tab(tab) => self.tab_mut(tab),
         };
+        let tab = tab.map(|tab| {
+            tab.open_drawing(Drawing::default());
+            tab
+        });
         match tab.and_then(|tab| tab.line_mut(tab.line_now())) {
             Some(line) => line.master = Some(id.to_owned()),
             None => stand.master = Some(id.to_owned()),
@@ -220,6 +226,17 @@ impl Tool {
     }
 }
 
+/// What a click with the Note tool adds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NoteKind {
+    #[default]
+    Text,
+    Arrow,
+    Circle,
+    Plus,
+    Minus,
+}
+
 /// What one window shows of a font: beside its tab, the tool and what is switched on.
 #[derive(Clone, Debug, Default)]
 pub struct Stand {
@@ -238,6 +255,10 @@ pub struct Stand {
     /// The rectangle or ellipse whose size is asked for (23.1.3), and the width and height typed last.
     pub shape: Option<NewShape>,
     pub shape_size: Option<[f64; 2]>,
+    /// What a click with the Note tool adds.
+    pub note: NoteKind,
+    /// A menu row that the open letter carries out when it is drawn next, as it has the tools and the clipboard: `edit.copy`.
+    pub wish: Option<&'static str>,
 }
 
 /// A shape that waits for its size.

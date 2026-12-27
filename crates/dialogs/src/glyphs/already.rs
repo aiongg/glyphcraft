@@ -23,9 +23,10 @@ impl Part for Already {
         ui.add(Label::new(RichText::new(head).color(look.text)).wrap());
         ui.add_space(gap::S);
         let drawn = cx.doc().zip(cx.master());
-        form::listing(ui).show_rows(ui, ROW, question.names.len(), |ui, shown| {
+        let (list, height) = form::listing(ui, ROW, question.names.len());
+        list.show_rows(ui, height, question.names.len(), |ui, shown| {
             for name in question.names.get(shown).unwrap_or_default() {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
                 let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
                 if let Some((doc, master)) = drawn {
                     let code = doc.font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied());
