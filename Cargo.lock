@@ -4320,6 +4320,7 @@ name = "glyphcraft-shell"
 version = "0.1.0-alpha.1"
 dependencies = [
  "craft",
+ "craft-atomic",
  "eframe",
  "egui",
  "glyphcraft-craft-ext",
@@ -4348,6 +4349,7 @@ name = "glyphcraft-state"
 version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-tools",
+ "serde",
  "serde_json",
 ]
 
