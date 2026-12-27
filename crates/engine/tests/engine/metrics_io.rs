@@ -159,7 +159,7 @@ fn kerning_text_export_then_import_restores_the_master_exactly_as_one_undo_step(
     let original = font();
     let mut s = session();
     let dir = temp("restore");
-    let out = run(&mut s, "file.exportMetrics", json!({"format": "metrics", "destination": dir, "fileName": ""}));
+    let out = run(&mut s, "file.exportMetrics", json!({"format": "metrics", "links": true, "destination": dir, "fileName": ""}));
     let path = PathBuf::from(out["path"].as_str().unwrap());
     assert_eq!(path, dir.join("Metrics Test-Regular.tsv"), "the default name is Family-Master");
     assert_eq!((out["master"].clone(), out["direction"].clone(), out["pairs"].clone()), (json!("m01"), json!("ltr"), json!(4)));
@@ -168,7 +168,7 @@ fn kerning_text_export_then_import_restores_the_master_exactly_as_one_undo_step(
     assert!(text.contains("\nmetrics\to\t40\t40\t500\t=n\t\t\n"), "{text}");
     assert!(text.contains("\nmetrics\tn\t50\t50\t600\t\t==H\t\n"), "{text}");
     assert!(text.contains("\nA\tV\t-80.5\n"), "file values keep their fractions: {text}");
-    let returned = run(&mut s, "file.exportMetrics", json!({"format": "metrics"}));
+    let returned = run(&mut s, "file.exportMetrics", json!({"format": "metrics", "links": true}));
     assert_eq!(returned["text"], json!(text), "without a path the text is returned");
 
     s.add_document(disturbed(&original), None).unwrap();
@@ -199,7 +199,7 @@ fn a_key_that_cannot_be_read_is_exported_as_get_metrics_shows_it() {
     .unwrap();
     let shown = run(&mut s, "spacing.getMetrics", json!({"glyph": "n", "layer": "m01"}))["keys"]["left"]["key"].clone();
     assert_eq!(shown, json!("==+"));
-    let text = run(&mut s, "file.exportMetrics", json!({"format": "metrics"}))["text"].as_str().unwrap().to_string();
+    let text = run(&mut s, "file.exportMetrics", json!({"format": "metrics", "links": true}))["text"].as_str().unwrap().to_string();
     let line = text.lines().find(|l| l.starts_with("metrics\tn\t")).unwrap();
     assert!(line.contains("\t==+\t"), "{line}");
 }
@@ -341,7 +341,7 @@ fn each_import_mode_takes_the_metrics_it_names() {
 #[test]
 fn selected_glyphs_limit_metrics_and_groups_and_an_empty_selection_means_all() {
     let original = font();
-    let text = run(&mut session(), "file.exportMetrics", json!({"format": "metrics"}))["text"].as_str().unwrap().to_string();
+    let text = run(&mut session(), "file.exportMetrics", json!({"format": "metrics", "links": true}))["text"].as_str().unwrap().to_string();
     let mut s = Session::new();
     s.add_document(disturbed(&original), None).unwrap();
     let r = run(&mut s, "file.importMetrics", json!({"text": text, "importKerning": false, "importMetrics": "lsbAndWidth", "glyphs": ["o"]}));
@@ -426,7 +426,8 @@ fn oversized_files_and_linked_masters_are_refused() {
     s.add_document(f, None).unwrap();
     let e = refused(&mut s, "file.importMetrics", json!({"text": "A\tV\t-50", "master": "m02"}));
     assert!(e.contains("m01"), "{e}");
-    let linked = run(&mut s, "file.exportMetrics", json!({"format": "metrics", "master": "m02"}))["text"].as_str().unwrap().to_string();
+    let linked =
+        run(&mut s, "file.exportMetrics", json!({"format": "metrics", "links": true, "master": "m02"}))["text"].as_str().unwrap().to_string();
     assert!(linked.contains("master\tBold\n") && linked.contains("\nA\tV\t-80.5\n"), "a linked master exports what it shows: {linked}");
 }
 
@@ -566,7 +567,7 @@ fn export(s: &mut Session, p: Value) -> (Value, String) {
 #[test]
 fn a_master_in_every_direction_with_its_vertical_metrics_is_restored_exactly_as_one_undo_step() {
     let original = vertical_font();
-    let (out, text) = export(&mut session_of(original.clone()), json!({"format": "metrics", "direction": "all"}));
+    let (out, text) = export(&mut session_of(original.clone()), json!({"format": "metrics", "links": true, "direction": "all"}));
     assert_eq!((&out["direction"], &out["directions"]), (&json!("all"), &json!(["ltr", "rtl", "vertical"])));
     assert_eq!((&out["pairs"], &out["verticalGlyphs"]), (&json!(9), &json!(5)), "{text}");
     assert!(text.starts_with("kerning-text\t2\nmaster\tRegular\ngroup\t"), "{text}");
@@ -596,25 +597,25 @@ fn a_master_in_every_direction_with_its_vertical_metrics_is_restored_exactly_as_
 
 #[test]
 fn a_file_of_one_horizontal_direction_stays_version_1_and_unchanged() {
-    let (_, plain) = export(&mut session(), json!({"format": "metrics"}));
-    let (_, all) = export(&mut session(), json!({"format": "metrics", "direction": "all"}));
+    let (_, plain) = export(&mut session(), json!({"format": "metrics", "links": true}));
+    let (_, all) = export(&mut session(), json!({"format": "metrics", "links": true, "direction": "all"}));
     assert_eq!(all, plain, "nothing in the other directions: the same file");
     // Vertical data does not enter a horizontal export, but a vertical one.
     let mut s = session_of(vertical_font());
     for direction in ["ltr", "rtl"] {
-        let (out, text) = export(&mut s, json!({"format": "metrics", "direction": direction}));
+        let (out, text) = export(&mut s, json!({"format": "metrics", "links": true, "direction": direction}));
         assert!(text.starts_with(&format!("kerning-text\t1\nmaster\tRegular\ndirection\t{direction}\n")) && !text.contains("vmetrics"), "{text}");
         assert!(out.get("verticalGlyphs").is_none());
     }
-    let (out, text) = export(&mut s, json!({"format": "metrics", "direction": "vertical"}));
+    let (out, text) = export(&mut s, json!({"format": "metrics", "links": true, "direction": "vertical"}));
     assert!(text.starts_with("kerning-text\t2\n") && text.contains("\nvmetrics\to\t"), "{text}");
     assert_eq!((&out["directions"], &out["pairs"]), (&json!(["vertical"]), &json!(3)));
 
     // A linked master writes what it shows.
     let mut f = vertical_font();
-    let (_, regular) = export(&mut s, json!({"format": "metrics", "direction": "all"}));
+    let (_, regular) = export(&mut s, json!({"format": "metrics", "links": true, "direction": "all"}));
     Arc::make_mut(&mut f.masters)[1].params.0.push(Param::new("Link Metrics With First Master", Plist::Bool(true)));
-    let (_, linked) = export(&mut session_of(f), json!({"format": "metrics", "direction": "all", "master": "m02"}));
+    let (_, linked) = export(&mut session_of(f), json!({"format": "metrics", "links": true, "direction": "all", "master": "m02"}));
     assert_eq!(linked, regular.replace("master\tRegular\n", "master\tBold\n"));
 }
 
@@ -789,4 +790,27 @@ fn afm_from_inter_regular_reads_back_with_afmlib_both_ways() {
         assert_eq!(after.glyph(name).and_then(|g| g.layer(&master)).map(|l| l.width), Some(*w), "{name}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_without_links_removes_only_those_its_values_break_and_names_them() {
+    let mut s = Session::with_document();
+    let bar = json!([{"x": 50.3, "y": 0}, {"x": 450.7, "y": 0}, {"x": 450.7, "y": 700}, {"x": 50.3, "y": 700}]);
+    for name in ["H", "A", "B"] {
+        run(&mut s, "path.addPath", json!({"glyph": name, "nodes": bar}));
+    }
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["H", "A", "B"], "value": 520}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["A", "B"], "value": "=H"}));
+    let left = |s: &Session, name: &str| s.font().unwrap().glyph(name).unwrap().info.metrics_keys.left.clone();
+    assert!(left(&s, "A").is_some());
+    let text = run(&mut s, "file.exportMetrics", json!({"format": "metrics"}))["text"].as_str().unwrap().to_string();
+    assert!(!text.contains("=H"), "{text}");
+    let import =
+        |s: &mut Session, text: &str| run(s, "file.importMetrics", json!({"text": text, "importMetrics": true}))["metrics"]["unlinked"].clone();
+    assert_eq!(import(&mut s, &text), json!([]));
+    assert!(left(&s, "A").is_some() && left(&s, "B").is_some());
+    let changed: Vec<String> =
+        text.lines().map(|l| if l.starts_with("metrics\tA\t") { "metrics\tA\t10\t\t520\t\t\t".to_string() } else { l.to_string() }).collect();
+    assert_eq!(import(&mut s, &(changed.join("\n") + "\n")), json!(["A"]));
+    assert!(left(&s, "A").is_none() && left(&s, "B").is_some());
 }
