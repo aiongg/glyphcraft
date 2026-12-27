@@ -117,12 +117,13 @@ function go() {
   c.node.closest('.area').open = true; c.node.classList.add('at'); c.node.scrollIntoView();
 }
 
-fetch('features.json').then(r => r.json()).then(D => {
+fetch('features.json', { cache: 'no-cache' }).then(r => r.json()).then(D => {
   for (const a of D.areas) for (const g of a.groups) for (const f of g.f) { const c = { f, area: a, group: g, text: text(f, g), inside: inside(f) }; cards.push(c); byId.set(f.id, c); }
   const all = D.areas.filter(a => !a.part).flatMap(a => a.groups.flatMap(g => g.f)), parts = D.areas.filter(a => a.part).flatMap(a => a.groups.flatMap(g => g.f));
   const box = (title, fs, note) => el('div', { className: 'total' }, el('h2', {}, title, ' ', el('small', {}, note)), ...meters(fs));
   const pick = (fs, w) => fs.filter(f => f.when === w);
-  $('#top').append(box('v1', pick(all, 'v1'), `${pick(all, 'v1').length} features`), box('Later', pick(all, 'later'), `${pick(all, 'later').length} features`),
+  if (D.at) $('#top').append(el('p', { className: 'muted' }, 'Last change: ' + new Date(D.at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })));
+  $('#top').append(box('v1', pick(all, 'v1'), `${pick(all, 'v1').length} features`), box('v1, parts of the window', pick(parts, 'v1'), `${pick(parts, 'v1').length} parts`), box('Later', pick(all, 'later'), `${pick(all, 'later').length} features`),
     el('ul', { className: 'key' }, GRADES.map(g => el('li', {}, el('i', { className: g }), { complete: 'complete', mostly: 'mostly: small details missing', partial: 'partial: only part of it works', none: 'none' }[g]))),
     el('p', { className: 'muted' }, el('strong', {}, 'Engine: '), 'the app can do it through commands. ', el('strong', {}, 'Window: '), 'a person can do it with mouse and keys. The window is being built new, so it starts at none. The number beside a bar counts what is complete.'));
   for (const g of GRADES) for (const k of ['engine', 'window']) picks[k].append(el('option', { value: g }, `${k === 'engine' ? 'Engine' : 'Window'}: ${g}`));
