@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Color Palettes",
             [],
             None,
-            "{master?: id} the palettes that apply: the font's `Color Palettes`, or with `master` that master's own when it has one, else the font's. Palettes and colors count from 0 → {master: id|null, source: \"font\"|\"master\"|null (null: no palettes), rows: count of colors in every palette, palettes: [[\"#RRGGBBAA\" per color] per palette]}",
+            "{master?: id} the palettes that apply: the font's `Color Palettes`, or with `master` that master's own when it has one, else the font's. Palettes and colors count from 0 → {master: id|null, source: \"font\"|\"master\"|null (null: no palettes), rows: count of colors in every palette, palettes: [[\"#RRGGBBAA\" per color] per palette], info: [{name: string|null, light, dark} per palette]}",
             has_doc,
             list
         ),
@@ -120,7 +120,14 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
         (_, Some(_)) => Some("font"),
     };
     let colours: Vec<Vec<String>> = palettes.palettes().iter().map(|pal| pal.iter().map(Rgba::hex).collect()).collect();
-    Ok(json!({"master": master, "source": source, "rows": palettes.rows(), "palettes": colours}))
+    let told = stored.map(palette::palette_info).unwrap_or_default();
+    let info: Vec<Value> = (0..colours.len())
+        .map(|at| {
+            let one = told.get(at).cloned().unwrap_or_default();
+            json!({"name": one.name, "light": one.light, "dark": one.dark})
+        })
+        .collect();
+    Ok(json!({"master": master, "source": source, "rows": palettes.rows(), "palettes": colours, "info": info}))
 }
 
 // ── Editing ─────────────────────────────────────────────────────────────────────────────────────

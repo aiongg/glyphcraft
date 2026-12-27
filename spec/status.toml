@@ -193,8 +193,8 @@
 "10.1.11" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.2.2" = { engine = "complete", window = "partial", old_window = "mostly" }
-"10.2.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone" }
-"10.2.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No review marks; some spacing rules only as typed conditions" }
+"10.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone. Window: no copying from another font; filters can't be dragged into folders; Similar Glyphs keeps its filter on the computer, not in the font" }
+"10.2.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No review marks; no rules for pictures, top, bottom, height and vertical origin; no comparison with a list" }
 "10.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
 "10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
@@ -271,7 +271,7 @@
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 
-"16.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Single colors have no names" }
+"16.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Single colors have no names. Window: in the Color panel; a master can't be given palettes of its own, the preview has no switch for them, removing a color in use was not tried" }
 "16.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Components lose their colors in the font" }
 "16.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "An empty normal drawing under a colored letter is not reported" }
 "16.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't name apps without color" }
@@ -311,7 +311,7 @@
 "19.3.3" = { window = "partial", missing = "Tried: Select with nodes, handles, curves, frame, selection box, anchors and guides, each one step of Undo. Not tried: the keys held while dragging, the Pen" }
 "19.3.4" = { window = "partial", missing = "Wheel with Alt and the frame of the Zoom tool are built, not tried; no files dragged in, lines are not moved" }
 
-"20.1.1" = { window = "none" }
+"20.1.1" = { window = "partial", missing = "The palettes work; the part for the selected shape only says to select one, until color layers can be opened" }
 "20.1.2" = { window = "mostly", missing = "Unequal handles can't be set one by one; no mark for the step a curve is on" }
 "20.1.3" = { window = "partial", missing = "Search, the menu of which glyphs and writing with the Text tool are built, not tried" }
 "20.1.4" = { window = "mostly", missing = "Steps of an agent aren't marked; in a letter all steps are listed, those of other letters pale, since there is one Undo for the whole font; taking a step back again was not tried" }
@@ -352,7 +352,7 @@
 "21.2.12" = { window = "none" }
 "21.2.13" = { window = "none" }
 "21.2.14" = { window = "mostly", missing = "Add Form, hinting and review rows are gray" }
-"21.2.15" = { window = "partial", missing = "Copy from Other Font; its dialogs show only names" }
+"21.2.15" = { window = "mostly", missing = "Copy from Other Font" }
 "21.2.16" = { window = "partial", missing = "The menu of a shape has only Hide and Lock; some rows were not tried" }
 "21.2.17" = { window = "mostly", missing = "Rename from the menu and ⌥ for all masters are built, not tried" }
 "21.2.18" = { window = "none" }
@@ -395,8 +395,8 @@
 "23.2.9" = { window = "none" }
 "23.2.10" = { window = "none" }
 "23.2.11" = { window = "none" }
-"23.2.12" = { window = "none" }
-"23.2.13" = { window = "none" }
+"23.2.12" = { window = "complete" }
+"23.2.13" = { window = "mostly", missing = "No rule for To Review and Reviewed: the engine has no such marks (10.2.8)" }
 "23.3.1" = { window = "none" }
 "23.3.2" = { window = "none" }
 "23.3.3" = { window = "none" }

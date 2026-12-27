@@ -34,11 +34,26 @@ pub fn tall_row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut U
 /// seen are drawn. It has `count` rows at least `row` high, for `show_rows`. Those of a list that goes on are a little higher,
 /// so that it ends in the middle of one and one sees that it does.
 pub fn listing(ui: &Ui, row: f32, count: usize) -> (ScrollArea, f32) {
-    // What the content takes while craft measures it decides whether the dialog scrolls.
-    let left = if measure::active(ui.ctx()) { 0.0 } else { ui.clip_rect().bottom() - ui.cursor().top() };
-    let room = left.min(ui.available_height()).max(0.0);
+    listing_above(ui, 0.0, row, count)
+}
+
+/// The same for a list with something `foot` high under it, the distance to it included.
+pub fn listing_above(ui: &Ui, foot: f32, row: f32, count: usize) -> (ScrollArea, f32) {
+    let room = listing_room(ui, foot);
     let list = ScrollArea::vertical().auto_shrink(false).max_height(room);
     (list, cut_in_the_middle(room, row, ui.spacing().item_spacing.y, count))
+}
+
+/// The height of the list with something `foot` high under it.
+pub fn listing_room(ui: &Ui, foot: f32) -> f32 {
+    (room_left(ui) - foot).max(0.0)
+}
+
+/// The height a dialog has left below what stands in it.
+fn room_left(ui: &Ui) -> f32 {
+    // What the content takes while craft measures it decides whether the dialog scrolls.
+    let left = if measure::active(ui.ctx()) { 0.0 } else { ui.clip_rect().bottom() - ui.cursor().top() };
+    left.min(ui.available_height()).max(0.0)
 }
 
 /// The height of a row with which `room` ends in the middle of one, `gap` between them; `row` itself when all of them fit.

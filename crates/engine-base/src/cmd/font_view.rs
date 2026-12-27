@@ -4,10 +4,12 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_glyphquery::{self as gq, Catalog, Env, Filter, FilterFile, Groups, LanguageIndex, Selection};
+use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::*;
 use crate::EngineError;
+use crate::font_record as record;
 use crate::params::Params;
 use crate::prelude::*;
 use crate::settings::Reserved;
@@ -17,6 +19,17 @@ use crate::settings::Reserved;
 /// The Filters section; until the user changes it, the built-in filters.
 pub fn stored_filters(s: &Session) -> Result<Vec<Filter>> {
     Ok(s.settings().reserved::<Vec<Filter>>(Reserved::Filters)?.unwrap_or_else(gq::default_filters))
+}
+
+/// The first part of the path of a filter the font keeps itself (`fontFilters/Name`).
+pub use gq::FONT_FILTERS;
+/// The name of these filters in the font's record.
+pub const FONT_FILTERS_RECORD: &str = "glyphs.sets";
+
+/// The filters `font` keeps itself; none when what is there cannot be read.
+pub fn font_filters(font: &Font) -> Vec<Filter> {
+    let stored = record::get(font, FONT_FILTERS_RECORD).and_then(|(_, value)| serde_json::from_value::<Vec<Filter>>(value).ok());
+    stored.filter(|items| gq::validate_filters(items).is_ok()).unwrap_or_default()
 }
 
 /// Checks the whole tree and stores it; a refused tree changes nothing.
@@ -36,6 +49,8 @@ pub fn visible_scripts(s: &Session) -> Result<Vec<String>> {
 /// language sets and the user's groups.
 pub struct Sources {
     filters: Vec<Filter>,
+    /// The filters the active document's font keeps itself.
+    font_filters: Vec<Filter>,
     scripts: Vec<String>,
     languages: Arc<LanguageIndex>,
     groups: Option<Arc<Groups>>,
@@ -47,6 +62,7 @@ impl Sources {
     pub fn read(s: &mut Session, with_filters: bool) -> Result<Sources> {
         Ok(Sources {
             filters: if with_filters { stored_filters(s)? } else { Vec::new() },
+            font_filters: if with_filters { s.font().map(font_filters).unwrap_or_default() } else { Vec::new() },
             scripts: visible_scripts(s)?,
             languages: s.language_index()?,
             groups: s.user_groups(),
@@ -57,6 +73,7 @@ impl Sources {
     pub fn catalog<'a>(&'a self, env: Env<'a>) -> Result<Catalog<'a>> {
         let catalog = Catalog::new(env)
             .with_filters(&self.filters)
+            .with_font_filters(&self.font_filters)
             .with_filter_files(&self.filter_files)
             .with_visible_scripts(&self.scripts)
             .with_language_index(&self.languages);

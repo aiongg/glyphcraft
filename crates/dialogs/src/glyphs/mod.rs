@@ -3,6 +3,7 @@
 pub mod add;
 pub mod already;
 pub mod delete;
+pub mod filters;
 pub mod languages;
 pub mod missing;
 pub mod rename;
