@@ -101,7 +101,7 @@ struct Of {
 pub struct Kept {
     of: Option<Of>,
     plan: Arc<Plan>,
-    kerning: Option<((u64, u64), KernIndex)>,
+    kerning: Option<KernIndex>,
 }
 
 impl Kept {
@@ -115,10 +115,10 @@ impl Kept {
         if self.of.as_ref().is_some_and(same) {
             return Arc::clone(&self.plan);
         }
-        if self.kerning.as_ref().is_none_or(|(of, _)| *of != font) {
-            self.kerning = Some((font, KernIndex::new(&doc.font)));
+        if self.kerning.as_ref().is_none_or(|index| !index.is_current(&doc.font)) {
+            self.kerning = Some(KernIndex::new(&doc.font));
         }
-        let index = self.kerning.as_ref().map(|(_, index)| index);
+        let index = self.kerning.as_ref();
         self.plan = Arc::new(made(doc, tab.lines(), only, width, index.filter(|_| kerned)));
         self.of = Some(Of { font, tab: tab.id, only, lines: tab.lines().to_vec(), width: width.to_bits(), kerned });
         Arc::clone(&self.plan)
