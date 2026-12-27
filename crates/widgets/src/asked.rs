@@ -20,8 +20,23 @@ struct Slot {
     asked: Option<Key>,
     /// The same is to be asked once more.
     again: bool,
-    answered: Option<(Key, Rc<Value>)>,
+    answered: Option<(Key, Answer)>,
     refused: Option<String>,
+}
+
+/// What a query answered, and what it was asked: an answer can be one frame older than the question.
+#[derive(Clone)]
+pub struct Answer {
+    pub asked: Rc<Value>,
+    pub value: Rc<Value>,
+}
+
+impl std::ops::Deref for Answer {
+    type Target = Value;
+
+    fn deref(&self) -> &Value {
+        &self.value
+    }
 }
 
 /// One query of a part, with its last answer.
@@ -30,8 +45,8 @@ pub struct Asked(Rc<RefCell<Slot>>);
 
 impl Asked {
     /// The answer of `command` for this font. While the font or `params` are newer than it, the last answer of the same font
-    /// is given and the new one asked for, so an answer has to say itself what it is about. `None` until the first is there.
-    pub fn get(&self, ui: &Ui, cx: &Cx<'_>, command: &'static str, params: &Value) -> Option<Rc<Value>> {
+    /// is given and the new one asked for: go by [`Answer::asked`], not by `params`. `None` until the first is there.
+    pub fn get(&self, ui: &Ui, cx: &Cx<'_>, command: &'static str, params: &Value) -> Option<Answer> {
         let doc = cx.doc()?;
         let key = Key { font: doc.id, revision: doc.revision, command, params: params.to_string() };
         let mut slot = self.0.borrow_mut();
@@ -45,7 +60,10 @@ impl Asked {
                 // A second question may have been asked in the same frame.
                 if slot.asked.as_ref() == Some(&key) {
                     match answer {
-                        Ok(value) => (slot.answered, slot.refused) = (Some((key, Rc::new(value))), None),
+                        Ok(value) => {
+                            let answer = Answer { asked: Rc::new(params), value: Rc::new(value) };
+                            (slot.answered, slot.refused) = (Some((key, answer)), None);
+                        }
                         Err(e) => (slot.answered, slot.refused) = (None, Some(e.to_string())),
                     }
                 }
@@ -53,7 +71,7 @@ impl Asked {
             });
             ui.ctx().request_repaint();
         }
-        slot.answered.as_ref().filter(|(key, _)| key.font == doc.id && key.command == command).map(|(_, value)| Rc::clone(value))
+        slot.answered.as_ref().filter(|(key, _)| key.font == doc.id && key.command == command).map(|(_, answer)| answer.clone())
     }
 
     /// Asks again the next time, for an answer that depends on more than the font: on settings, or on work the engine

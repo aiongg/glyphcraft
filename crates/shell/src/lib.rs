@@ -11,11 +11,14 @@
 //! | `native` | the menu bar of a Mac |
 //! | `rows` | the menu rows the shell carries out itself |
 //! | `surfaces` | windows and dialogs |
+//! | `files`, `asking`, `closing` | opening and saving, and what is asked before |
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
 #![forbid(unsafe_code)]
 
 pub mod app;
+mod asking;
 mod bar;
+mod closing;
 mod control;
 mod dock;
 mod files;

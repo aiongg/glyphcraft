@@ -12,6 +12,8 @@ use glyphcraft_textlayout::text::{Item, Text};
 
 /// The canvas beside and above the lines, in points.
 pub const MARGIN: f64 = 40.0;
+/// A line wraps at the edge of the window, but never before it is this many em long: a test word of a large line stays whole.
+const LONG: f64 = 14.0;
 
 /// A letter on the canvas.
 #[derive(Clone, Debug, PartialEq)]
@@ -125,7 +127,7 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, index: 
         let first = doc.font.masters.first().map(|master| master.id.as_str());
         let Some(master) = line.master.as_deref().filter(|id| doc.font.master(id).is_ok()).or(first) else { continue };
         // A line that is seen alone doesn't wrap.
-        let room = only.is_none().then(|| (width - 2.0 * MARGIN).max(line.size) / scale);
+        let room = only.is_none().then(|| (width - 2.0 * MARGIN).max(line.size * LONG) / scale);
         let laid = match laid_out(doc, line, master, room, index) {
             Ok(laid) => laid,
             Err(e) => {

@@ -1,0 +1,178 @@
+//! Nodes and handles of the open letter. While the letter is small on the screen its nodes are dots and only the handles
+//! of a selected node show; larger, every handle does. What is not drawn can't be clicked (`ToolSession::set_little_room`).
+
+use std::collections::BTreeSet;
+
+use egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, vec2};
+use glyphcraft_geom::{NodeType, segments};
+use glyphcraft_kit::Look;
+use glyphcraft_kit::engine::model::{Layer, Path, Shape as Part};
+use glyphcraft_tools::Selection;
+use glyphcraft_tools::apart::hidden_handles;
+
+/// The nodes grow with the letter, from the first size of the em to the second.
+const GROW: (f64, f64) = (120.0, 700.0);
+/// Half the side of a node, small and full-grown; a handle is a little smaller.
+const NODE: (f32, f32) = (1.6, 3.5);
+const HANDLE: f32 = 0.75;
+/// How much a selected node is larger.
+const CHOSEN: f32 = 1.3;
+
+struct Marks<'a> {
+    look: &'a Look,
+    half: f32,
+    small: bool,
+}
+
+/// The nodes and handles of `layer`, back to front. With `focus` only those of the shapes it names. `em` is the em in points
+/// on the screen, `small` says whether handles hide (`Page::little_room`).
+pub(crate) fn shapes(
+    layer: &Layer,
+    selection: &Selection,
+    focus: Option<&[usize]>,
+    (em, small): (f64, bool),
+    look: &Look,
+    at: &dyn Fn(f64, f64) -> Pos2,
+    clip: Rect,
+) -> Vec<Shape> {
+    let grown = ((em - GROW.0) / (GROW.1 - GROW.0)).clamp(0.0, 1.0) as f32;
+    let marks = Marks { look, half: NODE.0 + (NODE.1 - NODE.0) * grown, small };
+    let hidden = if small { hidden_handles(layer, selection) } else { BTreeSet::new() };
+    let (mut lines, mut handles, mut nodes, mut chosen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let clip = clip.expand(16.0);
+    for (number, shape) in layer.shapes.iter().enumerate() {
+        let Part::Path(path) = shape else { continue };
+        if focus.is_some_and(|focus| !focus.contains(&number)) {
+            continue;
+        }
+        let places: Vec<Pos2> = path.nodes.iter().map(|node| at(node.x, node.y)).collect();
+        let hides = |node: usize| hidden.contains(&(number, node));
+        arms(path, &places, look, &hides, clip, &mut lines);
+        let mut on_curve = (0..path.nodes.len()).filter(|node| path.nodes.get(*node).is_some_and(|node| node.on_curve()));
+        let first = on_curve.next();
+        let last = on_curve.next_back().or(first);
+        for (index, (node, place)) in path.nodes.iter().zip(&places).enumerate() {
+            if !clip.contains(*place) || hides(index) {
+                continue;
+            }
+            let full = selection.points.contains(&(number, index));
+            if !node.on_curve() {
+                if full { &mut chosen } else { &mut handles }.push(marks.handle(*place, full));
+                continue;
+            }
+            let ends = !path.closed && (Some(index) == first || Some(index) == last);
+            if let Some(along) = heading(path, &places, index, Some(index) == first).filter(|_| ends) {
+                let across = along.rot90() * marks.half * 2.2;
+                lines.push(Shape::line_segment([*place - across, *place + across], Stroke::new(2.0, look.warn)));
+            }
+            let passed = if node.is_super_smooth() { path.effective_place(index).ok() } else { None };
+            if let Some(passed) = passed {
+                handles.push(Shape::circle_filled(at(passed.x, passed.y), marks.half * HANDLE, look.good));
+            }
+            let begins = if Some(index) == first { heading(path, &places, index, true) } else { None };
+            if full { &mut chosen } else { &mut nodes }.push(marks.node(*place, node.smooth, passed.is_some(), begins, full));
+        }
+        if !small {
+            // A node nobody drew: halfway between two handles of a TrueType curve.
+            let halfway = path.implied_nodes().into_iter().map(|(_, point)| at(point.x, point.y)).filter(|place| clip.contains(*place));
+            handles.extend(halfway.map(|place| Shape::circle_stroke(place, marks.half * HANDLE, Stroke::new(1.0, look.good))));
+        }
+    }
+    lines.extend(handles);
+    lines.extend(nodes);
+    lines.extend(chosen);
+    lines
+}
+
+impl Marks<'_> {
+    /// The fill and the edge: a selected mark is full; the dots of a small letter are full too, in their own colour.
+    fn colours(&self, own: Color32, full: bool) -> (Color32, Stroke) {
+        match (full, self.small) {
+            // The rim of paper sets a selected dot off from the outline and the dots beside it.
+            (true, true) => (self.look.hold, Stroke::new(1.0, self.look.paper)),
+            (true, false) => (self.look.hold, Stroke::new(1.25, self.look.hold)),
+            (false, true) => (own, Stroke::NONE),
+            (false, false) => (self.look.paper, Stroke::new(1.25, own)),
+        }
+    }
+
+    fn half(&self, full: bool) -> f32 {
+        match (full, self.small) {
+            (true, true) => self.half * CHOSEN + 1.5,
+            (true, false) => self.half * CHOSEN,
+            (false, _) => self.half,
+        }
+    }
+
+    fn handle(&self, at: Pos2, full: bool) -> Shape {
+        let (inside, edge) = self.colours(self.look.quiet, full);
+        ring(at, self.half(full) * HANDLE, inside, edge)
+    }
+
+    /// A corner is a square, a smooth node a circle, a super-smooth one a star; the start of a path points where it goes.
+    fn node(&self, at: Pos2, smooth: bool, star: bool, begins: Option<Vec2>, full: bool) -> Shape {
+        let (inside, edge) = self.colours(if smooth { self.look.good } else { self.look.hold }, full);
+        let half = self.half(full);
+        if star {
+            return Shape::convex_polygon(star_at(at, half * 1.7), inside, edge);
+        }
+        match begins {
+            Some(along) => {
+                let (tip, across) = (along * half * 1.9, along.rot90() * half * 1.4);
+                Shape::convex_polygon(vec![at + tip, at - along * half + across, at - along * half - across], inside, edge)
+            }
+            None if smooth => ring(at, half, inside, edge),
+            None => {
+                Shape::Rect(egui::epaint::RectShape::new(Rect::from_center_size(at, Vec2::splat(half * 1.8)), 0.0, inside, edge, StrokeKind::Middle))
+            }
+        }
+    }
+}
+
+fn ring(center: Pos2, radius: f32, fill: Color32, stroke: Stroke) -> Shape {
+    egui::epaint::CircleShape { center, radius, fill, stroke }.into()
+}
+
+/// A square standing on its tip: the mark of a super-smooth node.
+fn star_at(at: Pos2, reach: f32) -> Vec<Pos2> {
+    [vec2(0.0, -reach), vec2(reach, 0.0), vec2(0.0, reach), vec2(-reach, 0.0)].into_iter().map(|by| at + by).collect()
+}
+
+/// The line from each handle to its node; the handles of a TrueType curve are joined in their order.
+fn arms(path: &Path, places: &[Pos2], look: &Look, hides: &dyn Fn(usize) -> bool, clip: Rect, out: &mut Vec<Shape>) {
+    let points = path.node_points();
+    let stroke = Stroke::new(1.0, look.quiet.gamma_multiply(0.7));
+    for segment in segments(&points, path.closed).into_iter().filter(|segment| !segment.handles.is_empty()) {
+        let cubic = segment.handles.len() == 2 && points.get(segment.end).is_some_and(|end| end.kind == NodeType::Curve);
+        let way: Vec<usize> = std::iter::once(segment.start).chain(segment.handles.iter().copied()).chain(std::iter::once(segment.end)).collect();
+        for (step, pair) in way.windows(2).enumerate() {
+            let [from, to] = pair else { continue };
+            if (cubic && step == 1) || hides(*from) || hides(*to) {
+                continue;
+            }
+            if let (Some(from), Some(to)) = (places.get(*from), places.get(*to))
+                && Rect::from_two_pos(*from, *to).expand(1.0).intersects(clip)
+            {
+                out.push(Shape::line_segment([*from, *to], stroke));
+            }
+        }
+    }
+}
+
+/// The direction on the screen in which the path leaves the node `index`, or comes to it from behind.
+fn heading(path: &Path, places: &[Pos2], index: usize, forward: bool) -> Option<Vec2> {
+    let count = places.len();
+    let from = *places.get(index)?;
+    let step = |step: usize| {
+        let other = if forward { index.checked_add(step) } else { index.checked_add(count)?.checked_sub(step) }?;
+        let inside = if forward { other < count } else { other >= count };
+        (path.closed || inside).then(|| other.checked_rem(count)).flatten().and_then(|other| places.get(other)).copied()
+    };
+    (1..count).map_while(step).map(|to| to - from).find(|by| by.length() > 0.01 && by.length().is_finite()).map(|by| by.normalized())
+}
+
+/// The outline through the nodes as they were drawn, where super-smooth nodes make the letter's outline another one.
+pub(crate) fn drawn_way(path: &Path) -> Option<kurbo::BezPath> {
+    let differs = path.nodes.iter().enumerate().any(|(index, node)| node.is_super_smooth() && path.effective_place(index).is_ok());
+    if differs { path.to_drawn_bez().ok() } else { None }
+}

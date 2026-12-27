@@ -111,10 +111,10 @@ impl Table {
         };
         let params = json!({ "query": query(&cx.stand.overview, master), "sort": { "column": column, "ascending": ascending }, "master": master });
         let Some(answer) = self.order.get(ui, cx, "fontView.visibleGlyphs", &params) else { return list };
-        if self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer)) {
+        if self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value)) {
             let listed = answer.get("glyphs").and_then(Value::as_array);
             self.sorted = Arc::new(List::new(listed.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()));
-            self.from = Some(answer);
+            self.from = Some(answer.value);
         }
         self.sorted.clone()
     }

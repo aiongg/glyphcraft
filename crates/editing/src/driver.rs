@@ -167,6 +167,8 @@ pub struct ToolSession {
     event_time: Option<f64>,
     /// The event being handled is a drag that another drag follows at once ([`ToolSettings::drag_follows`]).
     drag_follows: bool,
+    /// The letter is small on the screen: only the handles of selected nodes are drawn, so no other is hit.
+    little_room: bool,
 }
 
 /// The tool and the selection before a request ([`ToolSession::record_changes`]).
@@ -205,7 +207,14 @@ impl ToolSession {
             in_call: false,
             event_time: None,
             drag_follows: false,
+            little_room: false,
         }
+    }
+
+    /// Whether the letter is so small that only the handles of selected nodes are drawn
+    /// ([`glyphcraft_tools::apart`]); the tools leave the others alone then.
+    pub fn set_little_room(&mut self, little: bool) {
+        self.little_room = little;
     }
 
     /// What is asked to be edited.
@@ -555,6 +564,9 @@ impl ToolSession {
         let mut scene = scene(font, data.as_deref(), &self.edit, self.scene_options).ok_or("no glyph is being edited")?;
         self.smart.update(session, &self.edit, &self.kept.selection);
         self.smart.fill(&mut scene);
+        if self.little_room {
+            scene.hidden_handles = glyphcraft_tools::apart::hidden_handles(&scene.layer, &self.kept.selection);
+        }
         scene.ps_hints = marks;
         scene.suggest = suggest(session, font, &self.edit, self.options.suggest);
         if self.toolbox.base_id() == glyphcraft_tools::hoi::ID {
