@@ -125,8 +125,8 @@ const NAMES: usize = 4;
 const SENTENCES: usize = 3;
 
 /// `a, b, c and 5 more`.
-fn some_of(names: &[&str]) -> String {
-    let shown = names.iter().take(NAMES).copied().collect::<Vec<_>>().join(", ");
+pub fn some_of(names: &[impl AsRef<str>]) -> String {
+    let shown = names.iter().take(NAMES).map(AsRef::as_ref).collect::<Vec<_>>().join(", ");
     match names.len().saturating_sub(NAMES) {
         0 => shown,
         more => format!("{shown} and {more} more"),

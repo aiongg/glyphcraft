@@ -1,9 +1,13 @@
 //! 19.2.1 Fields of the letter: name and master, sides and width, the two kerning groups and the character. With several
 //! letters selected, in the text or in the Glyphs view, they are those of all of them.
 
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::rc::Rc;
+
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::message;
 use glyphcraft_kit::{Cx, Part, Tool, Ui, Value, json, plain};
+use glyphcraft_widgets::acting::{self, chosen};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, SEVERAL, SEVERAL_SHORT};
 use glyphcraft_widgets::{Answer, Asked, Entered, Keyed};
@@ -42,11 +46,13 @@ const RIGHT: Metric = ("side-right", "Right", "right", "spacing.setRightSidebear
 #[derive(Default)]
 pub struct Letter {
     asked: Asked,
+    /// The question answered last, and a short text that stands for it.
+    known: Option<(Rc<Value>, String)>,
     more: bool,
 }
 
 /// The letters the bar is about: those selected in the text or in the Glyphs view, else the one in hand.
-fn letters(cx: &Cx<'_>, font: &Font) -> Vec<String> {
+fn letters(cx: &Cx<'_>, font: &Font) -> Rc<Vec<String>> {
     let names: Vec<String> = match cx.tab() {
         Some(tab) if cx.tool() == Tool::Text && tab.text_selection().is_some() => {
             let mut names: Vec<String> = Vec::new();
@@ -58,23 +64,44 @@ fn letters(cx: &Cx<'_>, font: &Font) -> Vec<String> {
             names
         }
         Some(_) => cx.letter().map(str::to_owned).into_iter().collect(),
-        None => cx.stand.picked.iter().cloned().collect(),
+        None => return chosen(cx),
     };
-    names.into_iter().filter(|name| font.glyph(name).is_some()).collect()
+    Rc::new(names.into_iter().filter(|name| font.glyph(name).is_some()).collect())
 }
 
-/// What the engine is asked about these letters in the master in hand.
-fn question(cx: &Cx<'_>) -> Option<Value> {
-    let font = cx.font()?;
-    let names = letters(cx, font);
-    let first = names.first()?;
-    Some(json!({ "glyph": first, "layer": cx.layer()?, "glyphs": names }))
+impl Letter {
+    /// What the engine says about these letters in the master in hand.
+    fn answer(&self, ui: &Ui, cx: &Cx<'_>) -> Option<Answer> {
+        let names = letters(cx, cx.font()?);
+        let (first, layer) = (names.first()?, cx.layer()?);
+        let these = match acting::about(cx).filter(|_| cx.tab().is_none()) {
+            Some((_, _, selected)) => selected.to_string(),
+            None => names.join(" "),
+        };
+        let about = format!("{layer} {these}");
+        self.asked.get_about(ui, cx, "selection.describe", about, || json!({ "glyph": first, "layer": layer, "glyphs": *names }))
+    }
+
+    /// A short text for the letters and the master of an answer: the same for the same ones.
+    fn of(&mut self, answer: Option<&Answer>) -> String {
+        let Some(answer) = answer else { return String::new() };
+        if let Some((asked, of)) = &self.known
+            && Rc::ptr_eq(asked, &answer.asked)
+        {
+            return of.clone();
+        }
+        let mut hash = DefaultHasher::new();
+        answer.asked.to_string().hash(&mut hash);
+        let of = format!("{:x}", hash.finish());
+        self.known = Some((Rc::clone(&answer.asked), of.clone()));
+        of
+    }
 }
 
 impl Part for Letter {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let answer = question(cx).and_then(|question| self.asked.get(ui, cx, "selection.describe", &question));
-        let shown = Shown::of(cx, answer.as_ref());
+        let answer = self.answer(ui, cx);
+        let shown = Shown::of(cx, answer.as_ref(), self.of(answer.as_ref()));
         let fit = Fit { extra: if ui.available_width() < ROOMY { 0.0 } else { EXTRA } };
         grid::show(ui, &[COLUMNS], fit, &mut self.more, |ui, field| match field {
             Name => shown.name(ui, cx),
@@ -91,8 +118,7 @@ impl Part for Letter {
 
 /// What the fields show. What is typed into them is about these letters, also when others were chosen since.
 struct Shown {
-    names: Value,
-    layer: Value,
+    asked: Rc<Value>,
     /// The only letter, or the first.
     one: String,
     several: bool,
@@ -102,20 +128,27 @@ struct Shown {
 }
 
 impl Shown {
-    fn of(cx: &Cx<'_>, answer: Option<&Answer>) -> Shown {
-        let asked = answer.map_or(&Value::Null, |answer| &*answer.asked);
-        let names = asked.get("glyphs").cloned().unwrap_or_default();
-        let several = names.as_array().is_some_and(|names| names.len() > 1);
+    fn of(cx: &Cx<'_>, answer: Option<&Answer>, of: String) -> Shown {
+        let asked = answer.map(|answer| Rc::clone(&answer.asked)).unwrap_or_default();
+        let several = asked.get("glyphs").and_then(Value::as_array).is_some_and(|names| names.len() > 1);
         let one = asked.get("glyph").and_then(Value::as_str).unwrap_or("").to_owned();
         Shown {
             locked: !several && cx.font().and_then(|font| font.glyph(&one)).is_some_and(|glyph| glyph.info.locked),
-            layer: asked.get("layer").cloned().unwrap_or_default(),
             glyph_box: answer.and_then(|answer| answer.get("glyphBox")).cloned().unwrap_or_default(),
-            of: asked.to_string(),
-            names,
+            of,
+            asked,
             several,
             one,
         }
+    }
+
+    /// The names of all of them.
+    fn names(&self) -> Value {
+        self.asked.get("glyphs").cloned().unwrap_or_default()
+    }
+
+    fn layer(&self) -> Value {
+        self.asked.get("layer").cloned().unwrap_or_default()
     }
 
     fn any(&self) -> bool {
@@ -137,9 +170,9 @@ impl Shown {
         let width = ui.available_width();
         match Keyed::of(&self.glyph_box, word).icon(icon).show(ui, name, &self.of, open, width) {
             Some(Entered::Set(value)) => {
-                cx.enter(format!("{name} of {}", self.of), to, json!({ "glyphs": self.names, "layer": self.layer, "value": value }));
+                cx.enter(format!("{name} of {}", self.of), to, json!({ "glyphs": self.names(), "layer": self.layer(), "value": value }));
             }
-            Some(Entered::By(amount)) => step(cx, (word, by), self.names.clone(), self.layer.clone(), amount),
+            Some(Entered::By(amount)) => step(cx, (word, by), self.names(), self.layer(), amount),
             None => {}
         }
         message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());
@@ -155,7 +188,7 @@ impl Shown {
         }
         let width = ui.available_width();
         if let Some(new) = line.show(ui, width).filter(|new| new.trim() != group) {
-            cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": self.names, "group": new.trim() }));
+            cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": self.names(), "group": new.trim() }));
         }
         message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());
     }
@@ -231,12 +264,4 @@ fn left_out(skipped: usize) -> Option<String> {
         1 => Some("1 letter was left out: it is locked, or its components set its spacing".to_owned()),
         many => Some(format!("{many} letters were left out: they are locked, or their components set their spacing")),
     }
-}
-
-/// Changes something of the letters, and says how many letters the engine left as they are.
-pub fn set(cx: &Cx<'_>, command: &'static str, params: Value) {
-    cx.work(move |session, _, _| match session.execute(command, &params) {
-        Ok(reply) => left_out(reply.get("skipped").and_then(Value::as_array).map_or(0, Vec::len)),
-        Err(e) => Some(plain(&e)),
-    });
 }

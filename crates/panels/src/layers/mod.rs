@@ -14,6 +14,7 @@ use glyphcraft_kit::engine::model::{Font, Glyph, Image, Layer};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
 use glyphcraft_kit::state::{Drawing, Front};
 use glyphcraft_kit::{Cx, Part, Ui, Value, gap, icons, json, message, size};
+use glyphcraft_widgets::acting::chosen;
 use glyphcraft_widgets::shape_menu::ShapeMenu;
 
 use editor::Editor;
@@ -157,6 +158,17 @@ impl Layers {
         if let Act::Master(id) = act {
             self.picked = None;
             cx.desk(move |desk, stand| desk.show_letter_master(stand, &id));
+            return;
+        }
+        if let (Act::CopyHere(from) | Act::Calculate(from), Some(to)) = (&act, cx.master())
+            && masters::several_glyphs(cx, here)
+            && cx.font().is_some_and(|font| font.master(from).is_ok())
+        {
+            let glyphs = chosen(cx);
+            match act {
+                Act::CopyHere(_) => cx.run("edit.copyLayerToLayer", json!({"glyphs": *glyphs, "from": from, "to": to, "whole": true})),
+                _ => cx.run("layers.reInterpolate", json!({"glyphs": *glyphs, "layer": from})),
+            }
             return;
         }
         let Some(here) = here else { return };
