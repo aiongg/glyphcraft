@@ -311,7 +311,7 @@
 "19.3.3" = { window = "partial", missing = "Tried: Select with nodes, handles, curves, frame, selection box, anchors and guides, each one step of Undo. Not tried: the keys held while dragging, the Pen" }
 "19.3.4" = { window = "partial", missing = "Wheel with Alt and the frame of the Zoom tool are built, not tried; no files dragged in, lines are not moved" }
 
-"20.1.1" = { window = "partial", missing = "The palettes work; the part for the selected shape only says to select one, until color layers can be opened" }
+"20.1.1" = { window = "partial", missing = "The palettes work. Fill, gradient, stroke color and opacity of the shapes selected in a color drawing are built, not tried" }
 "20.1.2" = { window = "mostly", missing = "Unequal handles can't be set one by one; no mark for the step a curve is on" }
 "20.1.3" = { window = "partial", missing = "Search, the menu of which glyphs and writing with the Text tool are built, not tried" }
 "20.1.4" = { window = "mostly", missing = "Steps of an agent aren't marked; in a letter all steps are listed, those of other letters pale, since there is one Undo for the whole font; taking a step back again was not tried" }
