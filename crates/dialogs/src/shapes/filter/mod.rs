@@ -26,7 +26,7 @@ use glyphcraft_widgets::form;
 use glyphcraft_widgets::grip::Grips;
 
 use super::at_export::{self, Handed};
-use super::{letters, listed};
+use super::{has_letters, letters, listed};
 use kinds::{COMPATIBLE, Field, Kind, Takes, Values, What};
 use steps::Step;
 
@@ -81,7 +81,7 @@ fn open(cx: &Cx<'_>, row: &'static str) {
 
 /// A filter changes the drawing in front, so it can't be used while the background is worked on.
 fn state(cx: &Cx<'_>) -> RowState {
-    if letters(cx).is_empty() || cx.in_background() { RowState::OFF } else { RowState::ON }
+    if !has_letters(cx) || cx.in_background() { RowState::OFF } else { RowState::ON }
 }
 
 /// What the window changes, as it was when it opened.
