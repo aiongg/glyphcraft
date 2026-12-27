@@ -178,7 +178,8 @@ fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
         return;
     }
     // A click elsewhere is a wish of the person, which comes first.
-    if response.has_focus() || ui.input(|input| input.pointer.any_pressed()) {
+    // The text inside the field has the cursor, not the field.
+    if text_focused(ui.ctx(), response.id) || ui.input(|input| input.pointer.any_pressed()) {
         cursor.0.set(true);
     } else {
         let _ = focus::request(ui.ctx(), FocusTarget::Id(response.id));
