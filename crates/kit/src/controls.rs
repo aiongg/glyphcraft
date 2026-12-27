@@ -24,12 +24,12 @@ pub fn fresh(ui: &Ui) -> bool {
     ui.ctx().current_pass_index() == 0
 }
 
-/// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. craft takes the key out
-/// of `ui.input`, so nobody finds it there.
+/// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. A tooltip doesn't count:
+/// one shows over each tool that was just clicked. craft takes the key out of `ui.input`, so nobody finds it there.
 pub fn escape(ui: &Ui) -> bool {
     use craft::ui::runtime::{keys, overlay};
     let ctx = ui.ctx();
-    fresh(ui) && !keys::escape_places(ctx).is_empty() && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
+    fresh(ui) && !keys::escape_places(ctx).is_empty() && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Keys)
 }
 
 /// Whether the keys that are pressed are for what lies in the window: no field takes them and no menu or dialog is
@@ -37,7 +37,7 @@ pub fn escape(ui: &Ui) -> bool {
 pub fn keys_free(ui: &Ui) -> bool {
     use craft::ui::runtime::overlay;
     let ctx = ui.ctx();
-    fresh(ui) && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
+    fresh(ui) && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Keys)
 }
 
 /// A button. `true` when it was pressed.

@@ -24,9 +24,9 @@ use Field::{LeftGroup, Master, Name, Right, RightGroup, Unicode, Width};
 
 const COLUMNS: &Group<Field> = &[
     Column::two(150.0, Name, Master),
-    Column::two(79.0, Field::Left, LeftGroup).grows(),
-    Column::two(79.0, Width, Unicode).grows(),
-    Column::two(79.0, Right, RightGroup).grows(),
+    Column::two(92.0, Field::Left, LeftGroup).grows(),
+    Column::two(92.0, Width, Unicode).grows(),
+    Column::two(92.0, Right, RightGroup).grows(),
 ];
 /// From this width of the bar on the fields for sides have room for a long link.
 const ROOMY: f32 = 1250.0;
@@ -122,10 +122,9 @@ impl Shown {
     }
 
     fn metric(&self, ui: &mut Ui, cx: &Cx<'_>, (icon, name, word, to, by): Metric) {
-        grid::sign(ui, icon, name);
         let open = self.any() && !self.locked && self.glyph_box.get("linked").is_none_or(Value::is_null);
         let width = ui.available_width();
-        match Keyed::of(&self.glyph_box, word).show(ui, name, &self.of, open, width) {
+        match Keyed::of(&self.glyph_box, word).icon(icon).show(ui, name, &self.of, open, width) {
             Some(Entered::Set(value)) => set(cx, to, json!({ "glyphs": self.names, "layer": self.layer, "value": value })),
             Some(Entered::By(amount)) => set(cx, by, json!({ "glyphs": self.names, "layer": self.layer, "amount": amount })),
             None => {}
@@ -133,10 +132,10 @@ impl Shown {
     }
 
     fn group(&self, ui: &mut Ui, cx: &Cx<'_>, name: &str, side: &str, command: &'static str) {
-        grid::sign(ui, if side == "left" { "kern-group-left" } else { "kern-group-right" }, name);
+        let icon = if side == "left" { "kern-group-left" } else { "kern-group-right" };
         let group = self.glyph_box.get("groups").and_then(|groups| groups.get(side)).and_then(Value::as_str).unwrap_or("");
         let mixed = self.glyph_box.get("mixedGroups").and_then(Value::as_array).is_some_and(|sides| sides.iter().any(|name| name == side));
-        let mut line = Line::new(name, Some(group)).enabled(self.any()).of(&self.of).tip(name);
+        let mut line = Line::new(name, Some(group)).icon(icon).enabled(self.any()).of(&self.of).tip(name);
         if mixed {
             line = line.gray(SEVERAL_SHORT);
         }
@@ -147,12 +146,11 @@ impl Shown {
     }
 
     fn unicode(&self, ui: &mut Ui, cx: &Cx<'_>) {
-        grid::letter(ui, "U+", "Unicode");
         let codes = cx.font().and_then(|font| font.glyph(&self.one)).map_or(&[][..], |glyph| glyph.unicodes.as_slice());
         let codes: Vec<String> = codes.iter().map(|code| format!("{code:04X}")).collect();
         let shown = if self.several { String::new() } else { codes.join(" ") };
         let tip = if codes.len() > 1 && !self.several { format!("Unicode: {shown}") } else { "Unicode".to_owned() };
-        let line = Line::new("Unicode", Some(&shown)).enabled(self.any() && !self.several && !self.locked).of(&self.of).tip(&tip);
+        let line = Line::new("Unicode", Some(&shown)).sign("U+").enabled(self.any() && !self.several && !self.locked).of(&self.of).tip(&tip);
         let line = if self.several { line.gray(SEVERAL_SHORT) } else { line };
         let width = ui.available_width();
         if let Some(new) = line.show(ui, width).filter(|new| *new != shown) {

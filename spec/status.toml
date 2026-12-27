@@ -306,8 +306,8 @@
 "19.2.1" = { window = "mostly", missing = "No letters chosen in a line" }
 "19.2.2" = { window = "mostly", missing = "After Undo of Subtract the selection is that of the result" }
 "19.2.3" = { window = "partial", missing = "Guides, hints, notes, serifs and the Note tool; context kerning; the numbers under the letter; components and anchors not tried" }
-"19.3.1" = { window = "partial", missing = "Built, not tried: Home and End, the tension keys. Off a Mac those are the keys of Glyphs" }
-"19.3.2" = { window = "partial", missing = "Esc does not leave the text; moving the drawing and jumping by word are built for the Mac, not tried" }
+"19.3.1" = { window = "partial", missing = "Built, not tried: Home and End, and the tension keys, which only a Mac has" }
+"19.3.2" = { window = "partial", missing = "Moving the drawing and jumping by word are built for the Mac, not tried" }
 "19.3.3" = { window = "partial", missing = "Select: click, drag, double click on an outline or a letter; the rest and the Pen not tried" }
 "19.3.4" = { window = "partial", missing = "Wheel with Alt and the frame of the Zoom tool are built, not tried; no files dragged in, lines are not moved" }
 

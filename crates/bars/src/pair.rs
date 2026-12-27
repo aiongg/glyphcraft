@@ -32,8 +32,8 @@ const COLUMNS: &Group<Field> = &[
     Column::two(122.0, Field::Name(End::Right), Field::Group(End::Right)),
 ];
 /// The name of a letter and the kerning value.
-const NAME: f32 = 96.0;
-const VALUE: f32 = 70.0;
+const NAME: f32 = 93.0;
+const VALUE: f32 = 88.0;
 const LOCK: f32 = 24.0;
 
 const MODES: [(Mode, &str); 4] =
@@ -152,10 +152,8 @@ impl Found {
     }
 
     fn kerning(&self, ui: &mut Ui, cx: &Cx<'_>, mode: Mode) {
-        let own = glyphcraft_kit::size::ICON + 5.0 + VALUE;
-        ui.add_space((ui.available_width() - own) / 2.0);
-        grid::sign(ui, "kerning", "Kerning");
-        let entered = Num::maybe("Kerning", self.value).rest(1).enabled(self.writes.is_some() && mode != Mode::Spacing).of(&self.of);
+        ui.add_space((ui.available_width() - VALUE) / 2.0);
+        let entered = Num::maybe("Kerning", self.value).icon("kerning").rest(1).enabled(self.writes.is_some() && mode != Mode::Spacing).of(&self.of);
         match (entered.entered(ui, VALUE), &self.writes, &self.counts) {
             (Some(Some(value)), Some((left, right)), _) => self.run(cx, "kerning.setPair", (left, right), json!({ "value": value })),
             (Some(None), _, Some((left, right))) => self.run(cx, "kerning.removePair", (left, right), json!({})),
@@ -171,10 +169,10 @@ impl Found {
             End::Left => ("kern-group-right", &self.left, first, first_lock, "Right Group of the Left Letter", "kerning.setRightGroup", "left"),
             End::Right => ("kern-group-left", &self.right, second, second_lock, "Left Group of the Right Letter", "kerning.setLeftGroup", "right"),
         };
-        grid::sign(ui, icon, name);
         let now = group.as_deref().unwrap_or("");
         let width = ui.available_width() - LOCK - 5.0;
-        if let Some(new) = Line::new(name, Some(now)).enabled(letter.is_some()).of(&self.of).tip(name).show(ui, width).filter(|new| new.trim() != now)
+        if let Some(new) =
+            Line::new(name, Some(now)).icon(icon).enabled(letter.is_some()).of(&self.of).tip(name).show(ui, width).filter(|new| new.trim() != now)
         {
             set(cx, command, json!({ "glyphs": [letter], "group": new.trim() }));
         }
