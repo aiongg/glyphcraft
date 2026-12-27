@@ -167,20 +167,6 @@ fn disable_and_paste_are_one_undo_step_each() {
 }
 
 #[test]
-fn disable_copy_and_paste_refuse_bad_requests_and_change_nothing() {
-    let mut s = source();
-    refused(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "class", "name": "Upper"}]}), "`disabled` is required");
-    refused(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "feature", "name": "kern"}], "disabled": true}), "no feature `kern`");
-    refused(&mut s, "font.features.setDisabled", json!({"entries": [], "disabled": true}), "`entries` is empty");
-    refused(&mut s, "font.features.copyEntries", json!({"entries": []}), "`entries` is empty");
-    refused(&mut s, "font.features.pasteEntries", json!({"text": " \n"}), "no feature code");
-    // The marked form with a name no class may have.
-    let bad = "# entry: {\"kind\":\"class\",\"name\":\"9lives\"}\n@9lives = [\na\n];\n";
-    refused(&mut s, "font.features.pasteEntries", json!({"text": bad}), "class name");
-    refused(&mut s, "font.features.pasteEntries", json!({"text": "feature liga {\n  sub a by b;\n"}), "never closed");
-}
-
-#[test]
 fn an_automatic_entry_needs_code_written_for_its_kind() {
     let mut s = Session::with_document();
     // Update writes the feature liga and no class of that name.

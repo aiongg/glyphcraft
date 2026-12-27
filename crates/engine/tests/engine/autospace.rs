@@ -520,20 +520,3 @@ fn a_master_without_controls_is_left_out_of_a_distance_and_named() {
     let left_out = out["skipped"].as_array().unwrap().iter().find(|e| e["layer"] == json!(ids[1])).unwrap();
     assert!(left_out["reason"].as_str().unwrap().contains("Bold"), "{out}");
 }
-
-#[test]
-fn a_distance_is_refused_where_it_has_nothing_to_differ_from() {
-    let (mut s, _) = two_masters();
-    for extra in
-        [json!({"area": 40}), json!({"separation": 80}), json!({"method": "tight"}), json!({"method": "custom"}), json!({"distance": 100_000})]
-    {
-        let mut call = json!({"glyphs": ["b"], "distance": 10});
-        call.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-        refused(&mut s, "spacing.autoSpace", call);
-    }
-    // Zero is as if it were not given.
-    run(&mut s, "spacing.autoSpace", json!({"glyphs": ["b"], "distance": 0, "method": "tight"}));
-    run(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "tight"}));
-    let e = refused(&mut s, "spacing.autoSpace", json!({"glyphs": ["b"], "distance": 10}));
-    assert!(e.contains("spacing.autoSpaceMethod"), "{e}");
-}

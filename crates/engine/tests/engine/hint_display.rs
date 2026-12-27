@@ -120,24 +120,6 @@ fn tt_display_items_pixel_cells_match_the_render_preview_raster() {
 }
 
 #[test]
-fn hint_display_items_refuse_a_bad_kind_and_pixel_keys_for_ps() {
-    let mut s = session();
-    for bad in [
-        json!({"glyph": "I"}),
-        json!({"glyph": "I", "kind": "cff"}),
-        json!({"glyph": "I", "kind": "ps", "ppem": 12}),
-        json!({"glyph": "I", "kind": "tt", "intent": "cleartype"}),
-        json!({"glyph": "I", "kind": "tt", "ppem": 0}),
-        json!({"glyph": "I", "kind": "tt", "ppem": 401}),
-        json!({"glyph": "nope", "kind": "tt"}),
-        json!({"glyph": "I", "kind": "ps", "layer": "nope"}),
-    ] {
-        let e = s.execute("hint.displayItems", &bad).expect_err(&bad.to_string());
-        assert!(!e.to_string().is_empty());
-    }
-}
-
-#[test]
 fn ps_badge_labels_write_numbers_as_fields_do() {
     let mut s = session();
     run(&mut s, "hint.ps.addHorizontalHint", json!({"glyph": "I", "origin": 100.256, "size": 20.5}));

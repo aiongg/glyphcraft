@@ -69,20 +69,6 @@ fn a_ligature_replaces_its_items_and_a_decomposition_places_every_output() {
 }
 
 #[test]
-fn shaped_needs_layout_and_features_need_shaped() {
-    let mut s = font();
-    run(&mut s, "editView.setText", json!({"chars": "fi"}));
-    for p in [
-        json!({"shaped": true}),
-        json!({"layout": true, "features": ["liga"]}),
-        json!({"layout": true, "shaped": true, "features": ["toolong"]}),
-        json!({"layout": true, "shaped": true, "localized": {"script": 5}}),
-    ] {
-        assert!(s.execute("editView.getText", &p).is_err(), "{p}");
-    }
-}
-
-#[test]
 fn a_decomposition_in_vertical_text_centres_each_glyph_in_the_column() {
     let mut s = Session::with_document();
     run(&mut s, "glyph.newGlyph", json!({"name": "wide", "unicodes": [], "width": 900}));

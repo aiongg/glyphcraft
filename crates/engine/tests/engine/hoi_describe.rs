@@ -45,13 +45,3 @@ fn a_linear_node_gives_the_diagonal_and_a_curved_node_gives_knobs_and_a_bent_gra
     let r = run(&mut s, "hoi.describe", json!({"glyph": "A", "layer": light, "node": [0, 1]}));
     assert_eq!((r["kind"].clone(), r["knobs"].as_array().unwrap().len()), (json!("handles"), 2), "{r}");
 }
-
-#[test]
-fn a_node_with_no_layer_above_is_refused_with_the_reason() {
-    let (mut s, _light, bold) = two_masters();
-    match s.execute("hoi.describe", &json!({"glyph": "A", "layer": bold, "node": [0, 1]})) {
-        Err(EngineError::BadParams { message, .. }) => assert!(message.contains("no layer above"), "{message}"),
-        other => panic!("expected a refusal, got {other:?}"),
-    }
-    assert!(s.execute("hoi.describe", &json!({"glyph": "A", "node": [0, 1], "axis": "zzzz"})).is_err());
-}

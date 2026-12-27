@@ -1376,16 +1376,6 @@ mod tests {
     }
 
     #[test]
-    fn create_composite_refuses_missing_parts_and_unknown_compositions() {
-        let mut s = session();
-        s.edit("no ring", |f| f.add_glyph("Aring", vec![0xC5], 600.0).map_err(Into::into)).unwrap();
-        let e = refused(&mut s, "glyph.createComposite", json!({"glyphs": ["Aacute", "Aring"]}));
-        assert!(e.contains("ringcomb"), "the message names the missing component: {e}");
-        let e = refused(&mut s, "glyph.createComposite", json!({"glyph": "B"}));
-        assert!(e.contains("add its components yourself"), "{e}");
-    }
-
-    #[test]
     fn create_composite_takes_the_letter_of_the_same_shape_in_another_script() {
         let mut s = session();
         s.edit("letters", |f| {

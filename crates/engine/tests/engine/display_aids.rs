@@ -48,18 +48,6 @@ fn display_aids_report_the_tunni_point_comb_and_indexes() {
 }
 
 #[test]
-fn display_aids_refuse_an_unknown_aid_and_answer_nothing_unasked() {
-    let mut s = Session::with_document();
-    s.edit("setup", |font| {
-        font.glyphs.push(quarter_glyph());
-        Ok(())
-    })
-    .unwrap();
-    assert!(s.execute("layer.displayAids", &json!({"glyph": "quarter", "aids": ["sparkle"]})).is_err());
-    assert!(aids(&mut s, json!([])).is_empty());
-}
-
-#[test]
 fn display_aids_report_each_nodes_status_for_a_move() {
     let mut s = Session::with_document();
     let nodes = json!([

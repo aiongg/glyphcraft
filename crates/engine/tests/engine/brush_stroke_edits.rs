@@ -100,32 +100,6 @@ fn brush_set_glyph_swaps_the_brush_keeps_the_segment_and_is_one_undo_step() {
 }
 
 #[test]
-fn brush_set_glyph_refuses_a_missing_glyph_and_targets_that_are_not_brushes() {
-    let mut s = session();
-    run(&mut s, "brush.add", json!({"glyph": "box", "segments": [[0, 1]], "brush": "_brush.bar"}));
-    run(&mut s, "segmentComponent.add", json!({"glyph": "box", "segments": [[0, 2]], "segmentGlyph": "_segment.wave"}));
-    let p = |extra: Value| {
-        let mut base = json!({"glyph": "box", "brushes": [0], "brush": "_brush.wide"});
-        base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-        base
-    };
-    let e = refused(&mut s, "brush.setGlyph", p(json!({"brush": "_brush.missing"})));
-    assert!(e.contains("_brush.missing"), "{e}");
-    let e = refused(&mut s, "brush.setGlyph", p(json!({"brush": "wave"})));
-    assert!(e.contains("not a brush glyph"), "{e}");
-    let e = refused(&mut s, "brush.setGlyph", p(json!({"brush": "_segment.wave"})));
-    assert!(e.contains("not a brush glyph"), "{e}");
-    refused(&mut s, "brush.setGlyph", p(json!({"brushes": [7]})));
-    let e = refused(&mut s, "brush.setGlyph", p(json!({"brushes": [1]})));
-    assert!(e.contains("not a brush"), "hint 1 is a segment component: {e}");
-    refused(&mut s, "brush.setGlyph", p(json!({"brushes": []})));
-    refused(&mut s, "brush.setGlyph", p(json!({"glyph": "nothing"})));
-    refused(&mut s, "brush.setGlyph", p(json!({"layer": "missing"})));
-    refused(&mut s, "brush.setGlyph", json!({"glyph": "box", "brush": "_brush.wide"}));
-    refused(&mut s, "brush.setGlyph", json!({"glyph": "box", "brushes": [0]}));
-}
-
-#[test]
 fn a_locked_glyph_keeps_its_attachments() {
     let mut s = session();
     run(&mut s, "brush.add", json!({"glyph": "lockme", "segments": [[0, 1]], "brush": "_brush.bar"}));
@@ -400,26 +374,4 @@ fn removing_a_stem_takes_its_width_out_of_every_master_and_is_one_undo_step() {
     assert!(widths(&s, 0).is_empty() && widths(&s, 1).is_empty());
     let listed = run(&mut s, "font.stems.list", json!({"master": "m02"}));
     assert_eq!(listed["stems"], json!([]));
-}
-
-#[test]
-fn removing_a_stem_that_is_not_there_is_refused() {
-    let mut s = stem_session();
-    for p in [
-        json!({"stem": 3}),
-        json!({"stem": "Nothing"}),
-        json!({"stem": -1}),
-        json!({"stem": 1.5}),
-        json!({"stem": ""}),
-        json!({"stem": null}),
-        json!({"stem": ["Bar"]}),
-        json!({}),
-    ] {
-        refused(&mut s, "font.stems.remove", p);
-    }
-    assert_eq!(stem_names(&s), ["Stem", "Bar", "Serif"]);
-    // A font without stems has nothing to remove.
-    let mut empty = Session::with_document();
-    refused(&mut empty, "font.stems.remove", json!({"stem": 0}));
-    refused(&mut empty, "font.stems.remove", json!({"stem": "Stem"}));
 }

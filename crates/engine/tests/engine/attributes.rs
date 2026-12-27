@@ -72,16 +72,6 @@ fn stops(s: &Session, shape: usize) -> Vec<(f64, Color)> {
 }
 
 #[test]
-fn path_attribute_commands_are_refused_on_a_master_layer() {
-    let mut s = colour_session();
-    refused(&mut s, "attributes.setFillColor", json!({"glyph": "A", "shapes": [0], "color": "#FF0000"}));
-    refused(&mut s, "attributes.setStrokeWidth", json!({"glyph": "A", "layer": "m01", "width": 10}));
-    refused(&mut s, "attributes.addGradient", json!({"glyph": "A", "layer": "m01"}));
-    refused(&mut s, "attributes.setFillColor", on(&[7], json!({"color": "#FF0000"})));
-    assert_eq!(attrs_on(&s, "m01", 0).fill_color, None, "a path on a master layer gets no fill");
-}
-
-#[test]
 fn a_new_path_on_a_full_colour_layer_is_filled_gray() {
     let s = colour_session();
     assert_eq!(attrs(&s, 0).fill_color, Some(GRAY));

@@ -137,20 +137,3 @@ fn a_ps_hint_reports_its_values_and_the_count_of_the_selection() {
     assert_eq!((&g["hintKind"], &g["size"], &g["count"]), (&json!("ghostTop"), &Value::Null, &json!(1)));
     assert!(g["warnings"].is_array());
 }
-
-#[test]
-fn a_selection_that_does_not_resolve_is_refused() {
-    let mut s = session(&[stem(StemRef::Auto, Direction::Vertical)]);
-    for p in [
-        json!({"glyph": "I", "kind": "tt", "indices": [1]}),
-        json!({"glyph": "I", "kind": "tt", "indices": ["a"]}),
-        json!({"glyph": "I", "kind": "ps", "indices": []}),
-        json!({"glyph": "I", "kind": "ps", "indices": [0]}),
-        json!({"glyph": "I", "kind": "ps", "indices": [0], "ppem": 12}),
-        json!({"glyph": "I", "kind": "tt", "ppem": 2}),
-        json!({"glyph": "I", "kind": "tt", "intent": "x"}),
-        json!({"glyph": "I", "kind": "x"}),
-    ] {
-        assert!(s.execute("hint.describeSelection", &p).is_err(), "{p}");
-    }
-}

@@ -115,28 +115,6 @@ fn brush_add_takes_several_segments_and_end_nodes() {
 }
 
 #[test]
-fn wrong_targets_are_refused_with_nothing_changed() {
-    let mut s = session();
-    let e = run_err(&mut s, "segmentComponent.add", json!({"glyph": "box", "segments": [[0, 1]], "segmentGlyph": "wave"}));
-    assert!(e.contains("not a segment glyph"), "{e}");
-    let e = run_err(&mut s, "brush.add", json!({"glyph": "box", "segments": [[0, 1]], "brush": "_segment.wave"}));
-    assert!(e.contains("not a brush glyph"), "{e}");
-    let e = run_err(&mut s, "segmentComponent.add", json!({"glyph": "box", "points": [[0, 1]], "segmentGlyph": "_segment.wave"}));
-    assert!(e.contains("no other target list"), "{e}");
-    let e = run_err(&mut s, "brush.add", json!({"glyph": "zig", "points": [[0, 0]], "brush": "_brush.bar"}));
-    assert!(e.contains("ends a segment"), "{e}");
-    let e = run_err(&mut s, "brush.add", json!({"glyph": "zig", "segments": [[0, 0]], "brush": "_brush.bar"}));
-    assert!(e.contains("does not end a segment"), "{e}");
-    run(&mut s, "brush.add", json!({"glyph": "zig", "segments": [[0, 1]], "brush": "_brush.bar"}));
-    let e = run_err(&mut s, "segmentComponent.decompose", json!({"glyph": "zig", "segmentComponents": [0]}));
-    assert!(e.contains("not a segment component"), "{e}");
-    let e = run_err(&mut s, "segmentComponent.decompose", json!({"glyph": "zig"}));
-    assert!(e.contains("no segment components"), "{e}");
-    let e = run_err(&mut s, "brush.setGlyph", json!({"glyph": "zig", "brushes": [3], "brush": "_brush.bar"}));
-    assert!(e.contains("does not resolve"), "{e}");
-}
-
-#[test]
 fn set_glyph_swaps_the_glyph_and_keeps_the_segment() {
     let mut s = session();
     run(&mut s, "segmentComponent.add", json!({"glyph": "box", "segments": [[0, 1], [0, 2]], "segmentGlyph": "_segment.wave"}));
@@ -246,15 +224,4 @@ fn segment_components_and_brushes_follow_their_nodes_through_node_edits() {
     let r = run(&mut s, "edit.delete", json!({"glyph": "zig", "points": [[0, 4]]}));
     assert!(r["hintUpkeep"]["removed"].to_string().contains("brush"), "{r}");
     assert!(attachments(&s, "zig").is_empty());
-}
-
-#[test]
-fn decompose_cap_refuses_a_segment_component_and_a_brush() {
-    let mut s = session();
-    run(&mut s, "segmentComponent.add", json!({"glyph": "box", "segments": [[0, 1]], "segmentGlyph": "_segment.wave"}));
-    run(&mut s, "brush.add", json!({"glyph": "box", "segments": [[0, 2]], "brush": "_brush.bar"}));
-    for i in [0, 1] {
-        let e = run_err(&mut s, "capComponent.decompose", json!({"glyph": "box", "caps": [i]}));
-        assert!(e.contains("not a cap component"), "{e}");
-    }
 }

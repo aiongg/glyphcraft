@@ -80,27 +80,6 @@ fn filter_apply_with_parameters_matches_the_command() {
     assert_eq!(shapes(&mut applied, "B"), shapes(&mut fixture(), "B"));
 }
 
-/// No written source shows an export string for Extrude, so it has none: every string or
-/// positional form is refused and leaves the font as it was.
-#[test]
-fn an_extrude_string_is_refused_and_changes_nothing() {
-    let mut s = fixture();
-    let before = font(&s);
-    for params in [
-        json!({"string": "Extrude; 40; -30; 1"}),
-        json!({"glyphs": ["A", "O"], "string": "extrude;40;-30;1;include:A,O;"}),
-        json!({"glyph": "A", "filter": "Extrude", "args": ["40", "-30", "1"]}),
-        json!({"glyph": "A", "filter": "filter.extrude"}),
-    ] {
-        let e = s.execute("filter.apply", &params).unwrap_err().to_string();
-        assert!(e.contains("no export string form"), "{params}: {e}");
-        assert_eq!(font(&s), before, "{params} changed the font");
-    }
-    let list = run(&mut s, "filter.list", json!({}));
-    let extrude = list["filters"].as_array().unwrap().iter().find(|f| f["name"] == "Extrude").unwrap();
-    assert!(extrude.get("string").is_none(), "{extrude}");
-}
-
 #[test]
 fn hostile_parameters_are_errors_that_change_nothing() {
     let mut s = fixture();

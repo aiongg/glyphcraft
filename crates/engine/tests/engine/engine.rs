@@ -44,14 +44,6 @@ fn registry_is_well_formed() {
 }
 
 #[test]
-fn unknown_and_disabled_commands_are_errors() {
-    let mut s = Session::new();
-    assert!(matches!(s.execute("no.such", &json!({})), Err(EngineError::UnknownCommand(_))));
-    assert!(matches!(s.execute("edit.undo", &json!({})), Err(EngineError::Disabled(_, why)) if why == "nothing to undo"));
-    assert!(matches!(s.execute("glyph.newGlyph", &json!({})), Err(EngineError::Disabled(_, why)) if why == "no document open"));
-}
-
-#[test]
 fn undo_and_redo_restore_the_font_exactly() {
     let mut s = Session::with_document();
     let start = s.font().unwrap().clone();

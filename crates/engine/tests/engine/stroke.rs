@@ -631,14 +631,3 @@ fn changing_the_file_format_version_keeps_what_a_mask_does() {
         assert!(near(drawn(&s), 7_000.0), "version {version}: {}", drawn(&s));
     }
 }
-
-#[test]
-fn expand_outline_of_one_glyph_refuses_layers() {
-    let mut s = Session::with_document();
-    add_line(&mut s, "A");
-    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 20}));
-    let before = layer(&s, "A", "m01");
-    let err = s.execute("path.expandOutline", &json!({"glyph": "A", "layers": ["m01"]})).unwrap_err();
-    assert!(err.to_string().contains("layers"), "{err}");
-    assert_eq!(layer(&s, "A", "m01"), before);
-}

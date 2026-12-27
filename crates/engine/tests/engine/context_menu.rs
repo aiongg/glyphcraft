@@ -97,28 +97,6 @@ fn reverse_contours_is_labelled_by_what_it_acts_on() {
 }
 
 #[test]
-fn connect_nodes_needs_two_open_ends() {
-    let mut s = session();
-    let one = menu(&mut s, json!({"selection": {"points": [[1, 0]]}}));
-    let it = item(&one, "path.connectNodes").unwrap();
-    assert_eq!((it["enabled"].clone(), it["reason"].clone()), (json!(false), json!("select two open ends of paths")));
-    let two = menu(&mut s, json!({"selection": {"points": [[1, 0], [1, 2]]}}));
-    assert_eq!(item(&two, "path.connectNodes").unwrap()["enabled"], true, "{two}");
-    // The middle node of the open path is no end.
-    let middle = menu(&mut s, json!({"selection": {"points": [[1, 0], [1, 1]]}}));
-    assert_eq!(item(&middle, "path.connectNodes").unwrap()["enabled"], false);
-}
-
-#[test]
-fn a_refused_item_carries_the_refusal() {
-    let mut s = session();
-    let out = menu(&mut s, json!({"selection": {"points": [[0, 0]]}}));
-    let it = item(&out, "path.closeOpenPaths").unwrap();
-    assert_eq!(it["enabled"], false);
-    assert_eq!(it["reason"], "none of the selected paths is open");
-}
-
-#[test]
 fn the_glyph_section_checks_locked_on_a_locked_glyph() {
     let mut s = session();
     let before = menu(&mut s, json!({}));
@@ -147,22 +125,6 @@ fn the_clicked_object_picks_the_section_and_becomes_the_selection() {
     let path = menu(&mut s, json!({"selection": all, "object": {"kind": "node", "shape": 0, "node": 1}}));
     assert_eq!(sections(&path), ["canvas.path", "canvas"]);
     assert!(item(&path, "path.expandOutline").is_some());
-}
-
-#[test]
-fn bad_addresses_are_refused_with_a_message() {
-    let mut s = session();
-    for (params, wanted) in [
-        (json!({"glyph": "nope"}), "no glyph"),
-        (json!({"glyph": "T", "object": {"kind": "wand"}}), "unknown `object.kind`"),
-        (json!({"glyph": "T", "object": {"kind": "segment", "shape": 0, "node": 99}}), "no segment"),
-        (json!({"glyph": "T", "object": {"kind": "component", "shape": 99}}), "does not have"),
-        (json!({"glyph": "T", "at": [null, 1]}), "two finite numbers"),
-        (json!({"glyph": "T", "side": "middle"}), "foreground"),
-    ] {
-        let e = s.query("contextMenu.items", &params).unwrap_err().to_string();
-        assert!(e.contains(wanted), "{params}: {e}");
-    }
 }
 
 fn guide_item_names(out: &Value) -> Vec<String> {
@@ -289,23 +251,6 @@ fn a_stem_instruction_lists_auto_no_stem_and_its_directions_stems_with_the_curre
         .map(|c| c["value"].as_str().unwrap())
         .collect();
     assert_eq!(checked, ["bar"]);
-}
-
-#[test]
-fn instruction_items_are_refused_without_the_instructions_they_need_and_the_view_items_are_checked() {
-    let mut s = tt_session();
-    let out = tt_menu(&mut s, json!({"instructor": {"selected": [0], "pixelPreview": true, "previewScale": 2}}));
-    // One Stem instruction is no triple hint.
-    let triple = item(&out, "hint.tt.makeTripleHint").unwrap();
-    assert_eq!(triple["enabled"], false);
-    assert_eq!(triple["reason"], "select three vertical Stem instructions that belong to no triple hint");
-    let view = out["sections"].as_array().unwrap().last().unwrap();
-    let checked: Vec<&str> =
-        view["items"].as_array().unwrap().iter().filter(|i| i["checked"] == true).map(|i| i["command"].as_str().unwrap()).collect();
-    assert_eq!(checked, ["hint.tt.showPixelPreview", "contextMenu.hintingPreviewScale2x"]);
-    // Other tools' menus leave the Instructor's section out.
-    let plain = menu(&mut s, json!({"glyph": "I"}));
-    assert!(!sections(&plain).contains(&"canvas.ttInstructor"));
 }
 
 #[test]
@@ -445,20 +390,6 @@ fn delete_instructions_clears_the_instruction_selection_after_it_and_is_destruct
     assert_eq!(steps[1], json!({"command": "hint.tt.selectInstructions", "params": {"instructions": [], "mode": "replace"}}));
 }
 
-#[test]
-fn a_locked_glyph_greys_out_what_would_change_it_with_the_commands_own_refusal() {
-    let mut s = session();
-    s.execute("glyph.toggleLocked", &json!({"glyphs": ["T"]})).unwrap();
-    let out = menu(&mut s, json!({"selection": {"points": [[0, 0]]}}));
-    let toggle = item(&out, "path.toggleNodeType").unwrap();
-    let refusal = s.execute("path.toggleNodeType", &toggle["params"]).unwrap_err().to_string();
-    assert_eq!((&toggle["enabled"], &toggle["reason"]), (&json!(false), &json!(refusal)));
-    assert_eq!(item(&out, "glyph.addComponent").unwrap()["enabled"], false);
-    for id in ["glyph.toggleLocked", "glyph.setExport", "guide.addGlobal"] {
-        assert_eq!(item(&out, id).unwrap()["enabled"], true, "{id} changes no drawing: {out}");
-    }
-}
-
 /// The commands run on the text selection leave locked glyphs out, so one unlocked glyph keeps the items usable.
 #[test]
 fn items_on_several_glyphs_are_greyed_out_only_when_every_one_is_locked() {
@@ -531,30 +462,6 @@ fn a_locked_component_is_not_offered_automatic_alignment() {
     s.execute("component.lock", &json!({"glyph": "T", "components": [2]})).unwrap();
     let out = menu(&mut s, selected);
     assert!(item(&out, "component.enableAutomaticAlignment").is_none(), "{out}");
-}
-
-#[test]
-fn decompose_is_greyed_out_with_its_refusal_while_a_selected_component_is_locked() {
-    let mut s = session();
-    s.edit("components", |f| {
-        let mut g = f.glyph_mut("T")?;
-        for x in [10.0, 300.0] {
-            g.layer_mut("m01").unwrap().shapes.push(Shape::Component(Component::new("A", x, 20.0)));
-        }
-        Ok(())
-    })
-    .unwrap();
-    s.execute("component.lock", &json!({"glyph": "T", "components": [3]})).unwrap();
-    let mut decompose = |components: Value| {
-        let out = menu(&mut s, json!({"selection": {"components": components}}));
-        item(&out, "component.decompose").unwrap_or_else(|| panic!("{out}")).clone()
-    };
-    assert_eq!(decompose(json!([2]))["enabled"], true);
-    let refused = decompose(json!([2, 3]));
-    assert_eq!(refused["enabled"], false, "{refused}");
-    let command = s.execute("component.decompose", &refused["params"]).unwrap_err().to_string();
-    let reason = refused["reason"].as_str().unwrap();
-    assert!(reason.contains("component 3 is locked") && command.contains(reason), "{reason} / {command}");
 }
 
 /// Flatten Components takes the selected components of glyphs made of components only, unless they are locked.

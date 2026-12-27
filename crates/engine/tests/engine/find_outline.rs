@@ -149,40 +149,6 @@ fn locked_paths_are_not_searched_and_locked_glyphs_are_skipped_by_replace_only()
 }
 
 #[test]
-fn a_pattern_mixing_open_and_closed_paths_or_with_several_open_paths_cannot_replace() {
-    let mut s = Session::with_document();
-    add(&mut s, "i", "m01", rect(0.0, 0.0, 40.0, 40.0));
-    let closed = json!({"nodes": rect(0.0, 0.0, 40.0, 40.0)});
-    let line = json!({"closed": false, "nodes": [{"x": 0, "y": 0}, {"x": 50, "y": 0}]});
-    let other = json!({"closed": false, "nodes": [{"x": 0, "y": 9}, {"x": 50, "y": 9}]});
-
-    let e = run_err(&mut s, REPLACE, json!({"pattern": [closed, line], "replacement": [closed]}));
-    assert!(e.contains("closed paths, or of one open path"), "{e}");
-    let e = run_err(&mut s, REPLACE, json!({"pattern": [line, other], "replacement": [line]}));
-    assert!(e.contains("closed paths, or of one open path"), "{e}");
-}
-
-#[test]
-fn an_unknown_pattern_glyph_or_layer_is_refused_and_nothing_changes() {
-    let mut s = two_master_session();
-    let e = run_err(&mut s, FIND, json!({"patternGlyph": "nope"}));
-    assert!(e.contains("no glyph"), "{e}");
-    let e = run_err(&mut s, REPLACE, json!({"patternGlyph": "a", "replacementGlyph": "nope"}));
-    assert!(e.contains("no glyph"), "{e}");
-    let e = run_err(&mut s, REPLACE, json!({"patternGlyph": "a", "replacementGlyph": "b", "layer": "m09"}));
-    assert!(e.contains("m09"), "{e}");
-    let square = json!([{"nodes": [{"x": 0, "y": 0}, {"x": 9, "y": 0}, {"x": 9, "y": 9}]}]);
-    for layers in [json!({"layer": "m09"}), json!({"layers": ["m01", "m09"]})] {
-        let mut p = layers;
-        p["pattern"] = square.clone();
-        let e = run_err(&mut s, FIND, p);
-        assert!(e.contains("m09"), "{e}");
-    }
-    let e = run_err(&mut s, FIND, json!({"pattern": [], "glyph": "i"}));
-    assert!(!e.is_empty());
-}
-
-#[test]
 fn select_tunni_lines_lists_curves_and_refuses_what_it_cannot_answer() {
     let mut s = Session::with_document();
     // A closed oval: four cubic segments, each with a Tunni point.

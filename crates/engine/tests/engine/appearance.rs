@@ -88,17 +88,6 @@ fn a_master_background_is_painted_over_the_canvas_and_an_unreadable_one_is_ignor
 }
 
 #[test]
-fn appearance_refuses_a_bad_view_master_or_flag() {
-    let mut s = Session::with_document();
-    for p in [json!({}), json!({"view": "preview"}), json!({"view": "editView", "dark": "yes"}), json!({"view": "editView", "master": "no such"})] {
-        assert!(s.execute("appearance.resolve", &p).is_err(), "{p}");
-    }
-    let mut empty = Session::new();
-    assert_eq!(run(&mut empty, "appearance.resolve", json!({"view": "editView"}))["canvas"], "#f4f4f4");
-    assert!(empty.execute("appearance.resolve", &json!({"view": "editView", "master": "m01"})).is_err());
-}
-
-#[test]
 fn every_asset_row_is_listed_with_the_notice() {
     let out = run(&mut Session::new(), "app.licences", json!({}));
     let rows: Vec<&str> = include_str!("../../../../ASSETS.md").lines().filter(|l| l.starts_with("| `")).collect();

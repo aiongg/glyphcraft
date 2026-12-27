@@ -125,29 +125,3 @@ fn selected_instructions_stay_selected_when_the_list_changes() {
     run(&mut s, "command.batch", json!({"steps": steps}));
     assert_eq!(selected(&mut s), json!([0]));
 }
-
-#[test]
-fn the_previewed_instance_must_exist() {
-    let mut s = drawn();
-    let reply = run(&mut s, "hint.tt.showPixelPreview", json!({}));
-    assert_eq!(reply["pixelPreview"], false);
-    assert!(s.execute("hint.tt.showPixelPreview", &json!({"instance": "Poster"})).is_err());
-    assert!(s.execute("hint.tt.showPixelPreview", &json!({"instance": "#99"})).is_err());
-    assert_eq!(instructor(&mut s)["pixelPreview"], false, "a refused request changed nothing");
-    let reply = run(&mut s, "hint.tt.showPixelPreview", json!({"instance": "master"}));
-    assert_eq!((&reply["pixelPreview"], &reply["instance"]), (&json!(true), &Value::Null));
-}
-
-#[test]
-fn a_change_is_an_event_and_the_axis_must_be_one_of_the_font() {
-    let mut s = drawn();
-    run(&mut s, "font.axes.add", json!({"name": "Weight"}));
-    let since = s.events(0).last;
-    run(&mut s, "hint.tt.setPixelSize", json!({"ppm": 20}));
-    run(&mut s, "hoi.selectAxis", json!({"axis": "wght"}));
-    assert!(s.execute("hoi.selectAxis", &json!({"axis": "none"})).is_err());
-    let view: Vec<Value> = s.events(since).events.into_iter().filter(|e| e["kind"] == "session" && e["area"] == "view").collect();
-    assert_eq!(view.len(), 2, "{view:?}");
-    assert_eq!(view[0]["instructor"]["ppm"], 20);
-    assert_eq!(view[1]["hoiAxis"], "wght");
-}

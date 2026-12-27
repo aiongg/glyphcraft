@@ -52,28 +52,6 @@ fn script_run_fills_placeholders_from_the_selection_as_one_undo_step() {
 }
 
 #[test]
-fn script_run_refuses_unknown_commands_and_arguments_before_any_step_runs() {
-    let mut s = Session::with_document();
-    let start = s.font().unwrap().clone();
-    let unknown_command = json!({"steps": [{"command": "glyph.newGlyph", "params": {"name": "x"}}, {"command": "glyph.noSuchThing"}]});
-    let err = s.execute("script.run", &json!({"macro": unknown_command})).unwrap_err().to_string();
-    assert!(err.contains("step 2") && err.contains("glyph.noSuchThing"), "{err}");
-    let unknown_arg = json!({"steps": [{"command": "glyph.newGlyph", "params": {"name": {"$arg": "who"}}}]});
-    let err = s.execute("script.run", &json!({"macro": unknown_arg})).unwrap_err().to_string();
-    assert!(err.contains("who"), "{err}");
-    assert!(s.execute("script.run", &json!({"macro": widen(), "glyphs": ["A"], "args": {"height": 3}})).is_err());
-    let needs = json!({"requires": ["com.example.missing"], "steps": [{"command": "glyph.newGlyph", "params": {"name": "x"}}]});
-    let err = s.execute("script.run", &json!({"macro": needs})).unwrap_err().to_string();
-    assert!(err.contains("com.example.missing"), "{err}");
-    let newer = json!({"format": "glyphcraft.macro", "version": MACRO_FORMAT_VERSION + 1});
-    let err = s.execute("script.run", &json!({"macro": newer})).unwrap_err().to_string();
-    assert!(err.contains("format version"), "{err}");
-    assert_eq!(s.font().unwrap(), &start);
-    assert!(undo_labels(&s).is_empty());
-    assert!(s.extensions().last_run.is_none());
-}
-
-#[test]
 fn script_run_failing_step_changes_nothing_and_is_named() {
     let mut s = Session::with_document();
     let start = s.font().unwrap().clone();

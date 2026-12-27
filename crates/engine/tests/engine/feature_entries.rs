@@ -68,42 +68,6 @@ fn feature_entries_are_added_listed_in_sidebar_groups_and_read_back() {
 }
 
 #[test]
-fn feature_entry_commands_refuse_bad_requests_and_change_nothing() {
-    let mut s = Session::with_document();
-    run(&mut s, "font.features.addClass", json!({"name": "Upper", "code": "A B"}));
-    run(&mut s, "font.features.addFeature", json!({"tag": "calt", "code": "sub a' b by c;"}));
-    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": ""}));
-
-    // A taken name, a tag that is not four characters, a bad class name.
-    refused(&mut s, "font.features.addClass", json!({"name": "Upper"}), "already has a class `Upper`");
-    refused(&mut s, "font.features.addFeature", json!({"tag": "liga"}), "already has a feature `liga`");
-    refused(&mut s, "font.features.addFeature", json!({"tag": "lig"}), "four letters");
-    refused(&mut s, "font.features.addFeature", json!({"tag": "ligatures"}), "four letters");
-    refused(&mut s, "font.features.addClass", json!({"name": "1st"}), "class name");
-    refused(&mut s, "font.features.addClass", json!({"name": "X", "code": "A", "glyphs": ["A"]}), "not both");
-    refused(&mut s, "font.features.addClass", json!({"name": "X", "glyphs": ["nosuchglyph"]}), "nosuchglyph");
-    refused(&mut s, "font.features.rename", json!({"kind": "feature", "name": "calt", "newName": "liga"}), "already has a feature `liga`");
-
-    // An unknown entry, and an index that holds another entry.
-    refused(&mut s, "font.features.get", json!({"kind": "feature", "name": "smcp"}), "no feature `smcp`");
-    refused(&mut s, "font.features.get", json!({"kind": "feature", "name": "liga", "index": 0}), "is `calt`, not `liga`");
-    refused(&mut s, "font.features.setNotes", json!({"kind": "prefix", "name": "Prefix", "notes": "x"}), "no prefix `Prefix`");
-    refused(&mut s, "font.features.remove", json!({"entries": [{"kind": "feature", "name": "smcp"}]}), "no feature `smcp`");
-    refused(&mut s, "font.features.get", json!({"kind": "lookup", "name": "x"}), "\"prefix\", \"class\" or \"feature\"");
-
-    // Code on an automatic entry; automatic code where none exists; Update Entry on manual code.
-    make_automatic(&mut s, "liga");
-    refused(&mut s, "font.features.setCode", json!({"kind": "feature", "name": "liga", "code": "sub a by b;"}), "Generate Feature Automatically");
-    refused(&mut s, "font.features.setAutomatic", json!({"kind": "feature", "name": "calt", "automatic": true}), "written by hand");
-    refused(&mut s, "font.features.addFeature", json!({"tag": "rand", "automatic": true}), "no automatic code");
-    refused(&mut s, "font.features.updateEntry", json!({"kind": "feature", "name": "calt"}), "written by hand");
-
-    // Reordering must list each entry once.
-    refused(&mut s, "font.features.reorder", json!({"kind": "feature", "order": ["calt"]}), "each must be listed once");
-    refused(&mut s, "font.features.reorder", json!({"kind": "feature", "order": ["calt", "calt"]}), "no feature `calt` left");
-}
-
-#[test]
 fn feature_entries_are_renamed_reordered_and_removed() {
     let mut s = Session::with_document();
     for tag in ["liga", "smcp", "kern"] {

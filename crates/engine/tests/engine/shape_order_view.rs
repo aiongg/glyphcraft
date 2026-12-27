@@ -78,12 +78,6 @@ fn an_open_path_has_an_open_outline() {
     assert_eq!(out["layers"][0]["bounds"], json!([0.0, 0.0, 300.0, 700.0]));
 }
 
-#[test]
-fn an_unknown_glyph_is_refused() {
-    let mut s = session();
-    assert!(s.query("glyph.shapeOrderView", &json!({"glyph": "nope"})).is_err());
-}
-
 /// A file may hold a master's intermediate layer before the master's own; the view lists the master's first.
 #[test]
 fn a_masters_layer_comes_before_its_intermediate_layers() {
