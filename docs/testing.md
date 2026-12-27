@@ -1,11 +1,32 @@
 # Testing
 
-Tests are the gate. This page says what kinds exist, what the oracles are, and how real fonts get
-into tests without getting into the repository.
+What to test, what kinds of tests exist, what the oracles are, and how real fonts get into tests
+without getting into the repository.
 
-## What runs today
+## What to test
 
-`cargo xtask ci` runs all of it. 78 tests at the end of M0.
+Write a test only if a mistake would **go unnoticed in the app** and **cost somebody their work or give
+a wrong font**:
+
+- saving, opening, recovering, Undo
+- the exported font: outlines, kerning, features, names, axes
+- arithmetic that nobody sees by looking, such as interpolation and rounding
+- a panic on a file, on pasted data or on a message from outside
+- a fault that came back a second time
+
+No tests for panels, menus, labels, layout, registration, keys, default values and getters, for what the
+compiler already checks, or for each bad input one by one. Panels and layout are judged in the running app.
+
+- One test per behaviour, through the command, not one per function. Most features need none, few need
+  more than two.
+- A test that fails because the design changed is deleted, not repaired, unless it is of a kind in the list
+  above.
+- While working, run a test by its name, or none. The whole suite runs once before a version, as part of
+  the gate ([`development.md`](development.md) › The gate).
+
+## What there is
+
+`cargo xtask ci` runs all of it except the oracle comparisons.
 
 | Kind | Where | What it proves |
 |---|---|---|

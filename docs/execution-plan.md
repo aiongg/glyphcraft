@@ -5,25 +5,26 @@ stay out of each other's way, and which decisions belong to the owner.
 
 ## 1. The task loop
 
-**Orient → plan → implement with tests → verify → record → commit.** Do not stop to ask unless § 7
-lists the decision as the owner's.
+**Orient → write → try it in the app → record → commit.** Take one entry of the feature list, or a
+few that belong together. Do not stop to ask unless § 7 lists the decision as the owner's.
 
 1. **Orient.** Read `docs/status.md`. Read the feature's entry in `spec/features/*.toml`, its
-   line in `spec/status.toml` and its section in `docs/spec/`. Read the
-   module you will change and its tests.
-2. **Plan.** For anything larger than one command, write the task list first (in
-   `docs/plans/M<n>.md`): the commands, the model changes, the tests, the oracle comparisons, what
-   is out of scope. Settle the open questions that block you (§ 3).
-3. **Implement with tests.** Model first, then the pure function that does the work, then the
-   command that calls it, then the UI that calls the command. § 2 lists the tests a command
-   needs. While working, run `cargo check` or the tests of the crate you changed.
-4. **Verify.** `cargo xtask ci`, once, when the task or batch is done. For UI work, look at the
-   result (a headless frame test now; a screenshot over the control channel from M3). For
-   compiler work, run the oracle comparison.
-5. **Record.** Change the line of the feature in `spec/status.toml`, correct its entry where it turned
-   out wrong, and run `cargo features`. Update `docs/status.md`.
-6. **Commit.** One task per commit, named by its id: `M3.4: knife tool`. The tree is green at
-   the end of every task or batch.
+   line in `spec/status.toml`, the parts of the window it names and its section in `docs/spec/`. Read
+   the module you will change. The design is decided there; where it is silent, do as the reference
+   app does and note it in the entry.
+2. **Write.** Model first, then the pure function that does the work, then the command that calls
+   it, then the UI that calls the command. Run `cargo check -p <crate>` as often as you like. Write a
+   test only where [`testing.md`](testing.md) › What to test asks for one.
+3. **Try it.** Start the app, do what the entry's `how` says, and look at the result on a
+   screenshot. For compiler work, run the oracle comparison on a source that has the feature.
+4. **Record.** Change the line of the feature in `spec/status.toml`, correct its entry where it turned
+   out wrong, and run `cargo features`. Update `docs/status.md` when you stop.
+5. **Commit.** `cargo fmt --all`, one piece of work per commit, named by its number: `5.1.3: position
+   accents`. Merge the newest trunk, check again, push. At least once a day; no branch lives for
+   several days.
+
+A change to files, saving, export or Undo is read by one fresh reviewer before it is merged. Work on
+the window is judged in the running app and has no review.
 
 ## 2. Adding a command: the checklist
 
@@ -34,8 +35,9 @@ lists the decision as the owner's.
       path, shortcut, a params doc that starts with `{…}` and says what is returned after `→`.
 - [ ] Parameters read through `Params`; every count and size capped; targets explicit.
 - [ ] Fonts change only inside `Session::edit`.
-- [ ] Tests: the behaviour; undo restores the font exactly; bad parameters are errors that name
-      the parameter; the command sweep passes without special-casing.
+- [ ] A test through the command if it falls under [`testing.md`](testing.md) › What to test. The command
+      sweep calls every command with bad parameters, so they need no test of their own. It doesn't check
+      Undo.
 - [ ] If the junk-parameter generator has no value that could break your parameter kind, add one
       to `glyphcraft_testkit::junk_values`.
 - [ ] The feature's line in `spec/status.toml` is right, and `cargo features` passes.
@@ -76,8 +78,9 @@ O1), put the agents on the engine track first; it is where correctness can be pr
 
 The layering makes crates independent; the shared files are few. Rules, as in the sibling apps:
 
-- Own `CARGO_TARGET_DIR` per agent (`target/agent-<n>`); delete it when done (they are large).
-- An agent owns named crates or modules for a package and edits nothing else.
+- Own `CARGO_TARGET_DIR` per agent, kept from task to task and deleted when the agent has no more work.
+- An agent owns named crates and edits nothing else. Two agents never work in one crate at a time.
+- A change to a crate that many others use is a commit of its own, pushed at once.
 - New commands go in a **new module** (`cmd/<area>.rs` with `specs()`), not into a shared file.
   The shared files get one-line edits, re-read before editing: `cmd/mod.rs` (the `v.extend` list),
   `xtask/src/layers.rs` (the table), `crates/ui/src/shell/commands.rs` (`MODULES`), root `Cargo.toml`.
@@ -85,7 +88,8 @@ The layering makes crates independent; the shared files are few. Rules, as in th
 - Create or rewrite a `Cargo.toml` atomically (write elsewhere, then move): one broken manifest
   breaks every build in the workspace.
 - If someone else's change breaks the build, wait and retry; do not fix their files.
-- Integration is serial: one agent merges packages, runs `cargo xtask ci`.
+- Every agent merges its own work into trunk, small and often. Nobody waits for a joint build. One agent
+  runs `cargo xtask ci` once before a version.
 
 Packages that split well: one table builder each (M2), one importer each (M1), one tool each (M3),
 one filter each (M3), one check group each (M12), one CLI subcommand each (M12).
@@ -110,8 +114,8 @@ Stop and ask for these; decide everything else and record it.
 
 ## 8. When things go wrong
 
-- **A panic in a test or a sweep.** Fix the code, add the input as a regular test, and note the
-  cause in the commit. If a dependency panicked, guard the input and add the limit to
+- **A panic.** Fix the code and note the cause in the commit. If the input came from a file, pasted data
+  or a message from outside, add it as a test. If a dependency panicked, guard the input and add the limit to
   `docs/architecture.md` › Never crash.
 - **An oracle disagrees.** Find out which is right against the format specification. If we are
   wrong, fix it. If the oracle is wrong or the difference is a legitimate choice, record it in

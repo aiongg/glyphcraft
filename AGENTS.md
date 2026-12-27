@@ -11,12 +11,12 @@ the same commands. The primary reference for the editor is Glyphs 4; for the com
 2. Read the honest assessment in [`ROADMAP.md`](ROADMAP.md). Unless the user gives you a task,
    take the next one from its "What to build next" list.
 3. Before coding a feature, read its entry in `spec/features/*.toml` and its notes in
-   `docs/spec/`, then follow [`docs/execution-plan.md`](docs/execution-plan.md): orient → plan →
-   implement with tests → verify → record → commit.
+   `docs/spec/`, then follow [`docs/execution-plan.md`](docs/execution-plan.md): orient → write →
+   try it in the app → record → commit.
 
 Deeper reading, on demand: [`docs/architecture.md`](docs/architecture.md) (crates, layers, the
 model, commands), [`docs/decisions/`](docs/decisions/) (why things are the way they are),
-[`docs/testing.md`](docs/testing.md) (oracles and corpora), [`docs/development.md`](docs/development.md).
+[`docs/testing.md`](docs/testing.md) (what to test, oracles, corpora), [`docs/development.md`](docs/development.md).
 For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-api.md).
 
 ## Non-negotiables
@@ -43,9 +43,10 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   - A dependency can panic, or allocate without bound, on what you hand it. Validate first (see
     the limits at the top of `crates/model` and `crates/compile`); every entry point also runs
     under `glyphcraft_engine::guard`, which cannot catch an out-of-memory abort.
-  - Every panic fix comes with a test that panicked before it.
+  - A panic on a file, on pasted data or on a message from outside gets a test that panicked before
+    the fix.
 - **Everything is a command.** User-visible behaviour is a command in `crates/engine/src/cmd/`
-  (id, label, menu path, shortcut, params doc, `enabled`, `run`) with behaviour tests. Commands
+  (id, label, menu path, shortcut, params doc, `enabled`, `run`). Commands
   take explicit targets in their parameters; none depends on UI state. A command that fails
   changes nothing. View and window state only: shell commands, each area's `Module` listed in
   `MODULES` of `crates/ui/src/shell/commands.rs`.
@@ -62,10 +63,14 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   the references.
 - **Oracles decide compiler questions.** Where GlyphCraft and a reference compiler disagree on a
   table, the difference is either fixed or written down in `docs/spec/40-compile.md` with the reason.
-- **The gate**: `cargo xtask ci` (fmt, clippy with the no-panic lints, tests, features,
-  assets, brands, layers, wasm), run once when a task or batch is done, or when the brief says.
-  While working, `cargo check` and the tests of the crate you changed are enough. One task per
-  commit, named by its id (`M1.3: …`).
+- **Check small, check often.** While working: `cargo check -p <crate>` for the crate you changed,
+  never the whole workspace. Before a commit: `cargo fmt --all`. One piece of work per commit, named by its
+  number or task id.
+- **Few tests.** Write one only where a mistake would go unnoticed in the app and cost somebody their
+  work or give a wrong font: saving, opening, Undo, export, arithmetic nobody sees. None for panels,
+  menus, labels or layout. The rule in full: [`docs/testing.md`](docs/testing.md) › What to test.
+- **The gate** is `cargo xtask ci` (fmt, clippy with the no-panic lints, tests, features, assets,
+  brands, layers, wasm). One agent runs it once before a version, not after a task.
 
 ## Running and looking at the app
 - `cargo run -p glyphcraft -- --control 7985 [file.glyphcraft]`: the desktop app with the control
@@ -76,10 +81,12 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   Methods: `docs/control-protocol.md`.
 - Headless: `cargo run -p glyphcraft-cli -- run --cmd path.addPath --params '{…}' --export out.ttf`,
   `glyphcraft-cli commands`, `glyphcraft-cli mcp --headless` (`docs/mcp.md`).
-- For UI work, look at the result: `ui.screenshot` on the running app, and a headless test of
-  the panel (`crates/ui/src/testing.rs`, or the craft fixture the panel tests use).
-- Parallel agents: one `CARGO_TARGET_DIR` each, edit only the crates you own, put new commands in
-  a new `cmd/<area>.rs` module, write manifests atomically, delete your target dir when done.
+- For UI work, use the feature in the running app and look at the result (`ui.screenshot`). That
+  is the test.
+- The window is being written new, in small crates. Nothing new goes into `crates/ui`; code that is
+  still good moves out of it.
+- Parallel agents: one `CARGO_TARGET_DIR` each, never two agents in one crate, new commands in
+  a new `cmd/<area>.rs` module, manifests written atomically.
 
 ## Keeping the picture honest
 - `spec/status.toml` is the shared picture: change the line of the feature in the same change that
@@ -87,7 +94,7 @@ For a UI or another host driving the engine: [`docs/engine-api.md`](docs/engine-
   err low. `ROADMAP.md` says what comes next.
 - No time estimates: never estimate agent hours (`docs/execution-plan.md` § 6). Report progress
   by what works and by `spec/status.toml`.
-- `docs/status.md` is the hand-over note: sessions end abruptly, so a green tree plus that file is
+- `docs/status.md` is the hand-over note: sessions end abruptly, so a tree that compiles plus that file is
   how the next agent picks up. Update it before you stop.
 - Everything under "Open questions" in `docs/spec/`, and the `open` pairs of the feature list, has not
   been confirmed. Don't treat it as fact. Check it in the running reference app, on our own fonts or
