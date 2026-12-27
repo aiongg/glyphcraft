@@ -10,6 +10,7 @@ pub mod part;
 pub mod paste;
 pub mod rename;
 pub mod replace;
+pub mod same_change;
 
 use egui::{Align2, FontId, Rect};
 use glyphcraft_kit::engine::model::glyphdata::{NameProblem, validate};
