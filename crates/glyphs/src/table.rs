@@ -11,6 +11,7 @@ use glyphcraft_kit::controls::{pick, words_in};
 use glyphcraft_kit::menu::{context_menu, menu_check};
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::acting::targets;
 
 use crate::Glyphs;
 use crate::shown::{List, query};
@@ -209,7 +210,7 @@ impl Glyphs {
         self.page_rows = ((body.height() / ROW).floor() as usize).max(1);
 
         let mut area = ScrollArea::both().auto_shrink(false);
-        if let Some(place) = self.reveal.take().and_then(|name| list.place(&name)) {
+        if let Some(place) = self.place_to_reveal(cx, list) {
             let top = place as f32 * ROW;
             if top < self.offset {
                 area = area.vertical_scroll_offset(top);
@@ -301,7 +302,7 @@ impl Glyphs {
 
     /// The glyphs an edit in the row of `name` changes: all selected ones when it is one of them.
     fn edited(&self, cx: &Cx<'_>, name: &str) -> Vec<String> {
-        if cx.stand.picked.contains(name) { crate::rows::targets(cx) } else { vec![name.to_owned()] }
+        if cx.stand.picked.contains(name) { targets(cx) } else { vec![name.to_owned()] }
     }
 
     /// The field or the choices in the place of a cell. Return or a choice takes it, Esc leaves the cell as it was.

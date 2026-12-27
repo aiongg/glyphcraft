@@ -221,7 +221,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Lock Path",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index], points?: [[shape, node]] (their paths)} locks the paths and components: the pointer tools leave them alone, and Remove Overlap and the booleans are refused where they would change a locked path; other commands still change them. A component that only another placed by hand keeps from being aligned has its alignment turned off, as component.lock does → {selection}",
+            "{glyph: name, layer?: id, side?, shapes?: [index], points?: [[shape, node]] (their paths)} locks the paths and components: the pointer tools leave them alone, and a command that changes drawings passes over a locked path or is refused, or with `glyphs` skips the glyph, where it would change one. A component that only another placed by hand keeps from being aligned has its alignment turned off, as component.lock does → {selection}",
             has_doc,
             lock_path
         )

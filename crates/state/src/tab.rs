@@ -1,11 +1,12 @@
 //! One tab: its lines, the cursor, the open letter and what of it is seen.
 
 use glyphcraft_tools::Selection;
+use serde::{Deserialize, Serialize};
 
 use crate::{MAX_LETTERS, MAX_LINES, TabId};
 
 /// The size a new line has, in points for one em.
-const LINE_SIZE: f64 = 120.0;
+pub(crate) const LINE_SIZE: f64 = 120.0;
 
 /// One line of a tab.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,7 +40,8 @@ pub struct Caret {
 }
 
 /// What of a tab is seen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum View {
     /// Every line, below each other.
     #[default]
@@ -51,7 +53,8 @@ pub enum View {
 }
 
 /// The writing direction of the whole tab.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Direction {
     #[default]
     Automatic,
@@ -60,7 +63,8 @@ pub enum Direction {
 }
 
 /// What counts between two letters of a tab: the menu beside the kerning value.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Mode {
     /// Kerning and sides can both be changed.
     #[default]
@@ -75,7 +79,7 @@ pub enum Mode {
 
 /// Where the page is looked at: the point of the page at the upper left of the window, and points on the screen for one
 /// point of the page.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Camera {
     pub x: f64,
     pub y: f64,
@@ -89,11 +93,11 @@ pub struct Camera {
 pub struct Tab {
     pub id: TabId,
     /// The name someone gave it.
-    name: Option<String>,
+    pub(crate) name: Option<String>,
     pub(crate) lines: Vec<Line>,
-    caret: Caret,
-    open: Option<Place>,
-    view: View,
+    pub(crate) caret: Caret,
+    pub(crate) open: Option<Place>,
+    pub(crate) view: View,
     /// `None` until the page has shown it: the page then fits what is seen.
     pub camera: Option<Camera>,
     /// Where one came from: Esc and the path go back to the same place and size.
@@ -330,7 +334,7 @@ impl Tab {
     }
 
     /// One letter is always open while there is one: after the text changed, the one at the cursor.
-    fn keep_open(&mut self) {
+    pub(crate) fn keep_open(&mut self) {
         self.open = None;
         self.leave_text();
     }

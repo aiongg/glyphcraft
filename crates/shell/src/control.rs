@@ -183,6 +183,8 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             };
             return Ok(json!({
                 "tab": tab,
+                "tabs": app.desk_now().map_or(0, |desk| desk.tabs().len()),
+                "workspace": app.workspaces.name(&app.window.workspace_id),
                 "view": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| format!("{:?}, {} lines, {}", tab.view(), tab.lines().len(), tab.open_letter().unwrap_or("no letter"))),
                 "tool": format!("{:?}", app.window.stand.tool),
                 "open": app.window.open,
