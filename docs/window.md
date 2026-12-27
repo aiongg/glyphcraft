@@ -113,7 +113,8 @@ The row stands in `spec/features/menus.toml`; its id is made of the menu and the
 RowDef::new("view.zoom-in", |cx| …).when(in_tab).needs("Open a tab first")
 ```
 
-`when` says whether it can be used and whether it is ticked, `needs` what the gray row says under the pointer. A row with …
+`when` says whether it can be used and whether it is ticked, `needs` what the gray row says under the pointer. `names`
+gives what the label names at its end, as in *Rerun: Offset Curve*. A row with …
 opens the window or dialog of the same name by itself, once that is registered; until then it is gray.
 
 A row that is one engine command on what is chosen, the glyphs selected in the Glyphs view or the open letter with its
