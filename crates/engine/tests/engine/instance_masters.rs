@@ -11,7 +11,7 @@ use glyphcraft_engine::interp::designspace::Location;
 use glyphcraft_engine::interp::instance::{InterpOptions, instance_font, master_weights};
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_model::plist::{Number, Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Glyph, Instance, Layer, Master, Param, Path, PerAxis, Shape, SourceFormat, StyleClass};
+use glyphcraft_model::{Axis, Component, Font, Glyph, Instance, Layer, Master, Param, Path, PerAxis, Shape, SourceFormat, StyleClass};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -310,6 +310,37 @@ fn fonts_open_as_masters_through_add_other_font() {
     refused(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 7, "master": "Black"}]}), "no open document");
     refused(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": "Light"}]}), "Light");
     refused(&mut s, "font.master.addFromOtherFont", json!({"sources": []}), "empty");
+}
+
+/// The named glyph comes with what its component needs, drawn in the new master and empty in the old one.
+#[test]
+fn glyphs_of_the_other_font_come_along_when_they_are_named() {
+    let mut s = two_fonts();
+    run(&mut s, "document.activate", json!({"index": 1}));
+    s.edit("an accented letter", |font| {
+        font.glyph_mut("extra")?.layer_mut("m01")?.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
+        let mut accented = Glyph::new("extra.accent");
+        let mut layer = Layer::new("m01", 510.0);
+        layer.shapes.push(Shape::Component(Component::new("extra", 0.0, 0.0)));
+        accented.layers.push(layer);
+        accented.kern_groups.right = Some("extra".into());
+        font.glyphs.push(accented);
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "document.activate", json!({"index": 0}));
+    let source = json!([{"font": 1, "master": "Black"}]);
+    refused(&mut s, "font.master.addFromOtherFont", json!({"sources": source, "addGlyphs": ["nowhere"]}), "nowhere");
+    let out = run(&mut s, "font.master.addFromOtherFont", json!({"sources": source, "addGlyphs": ["extra.accent"]}));
+    let id = out["masters"][0]["id"].as_str().unwrap();
+    let f = font(&s);
+    for name in ["extra", "extra.accent"] {
+        let shapes: Vec<(bool, usize)> = f.glyph(name).unwrap().layers.iter().map(|l| (l.id == id, l.shapes.len())).collect();
+        assert_eq!(shapes, [(false, 0), (true, 1)], "{name}");
+    }
+    assert_eq!(f.glyph("extra.accent").unwrap().kern_groups.right.as_deref(), Some("extra"));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(font(&s).glyph("extra").is_none());
 }
 
 /// [`two_fonts`] with Black at `at` of its own axis, and the points of the axis maps of both, `(user, design)`; none leaves a
