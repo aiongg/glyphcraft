@@ -205,6 +205,8 @@ pub struct Stand {
     pub tool: Tool,
     /// The menu rows with a check mark that are on, by their ids.
     pub on: std::collections::BTreeSet<&'static str>,
+    /// The id of the master the overview shows; the font's first while there is none.
+    pub master: Option<String>,
     /// The glyphs selected in the overview.
     pub picked: std::collections::BTreeSet<String>,
 }

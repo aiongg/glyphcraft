@@ -2,11 +2,12 @@
 //! keyboard and no text is typed.
 
 use craft::ui::contract::{BodyCx, Tracked};
-use craft::ui::rails::{LastUsed, RailTool, SlotId, ToolRail, ToolSlot};
+use craft::ui::primitives::IconSpec;
+use craft::ui::rails::{LastUsed, RailTool, ToolRail, ToolSlot};
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Key, Modifiers, Ui};
 use glyphcraft_state::{Front, Tool};
-use glyphcraft_kit::list;
+use glyphcraft_kit::{icons, list};
 
 use crate::app::App;
 
@@ -21,15 +22,16 @@ pub struct ListedTool {
 }
 
 pub struct Tools {
-    slots: Tracked<Vec<ToolSlot<Tool>>>,
-    last_used: Tracked<LastUsed<Tool>>,
+    /// craft keeps a tool as its place in [`Tool::ALL`].
+    slots: Tracked<Vec<ToolSlot<usize>>>,
+    last_used: Tracked<LastUsed<usize>>,
     listed: Vec<ListedTool>,
 }
 
 impl Tools {
     pub fn new() -> Tools {
         let rows = list::entry(ENTRY).map(|entry| entry.rows.as_slice()).unwrap_or_default();
-        let mut slots: Vec<ToolSlot<Tool>> = Vec::new();
+        let mut slots: Vec<ToolSlot<usize>> = Vec::new();
         let mut listed = Vec::new();
         // What stands under a heading comes later and has no button.
         for row in rows.iter().take_while(|row| row.heading.is_none()) {
@@ -39,12 +41,14 @@ impl Tools {
                 last.group_end = true;
             }
             let Some(label) = row.label.as_deref() else { continue };
-            let Some(tool) = Tool::ALL.into_iter().find(|tool| format!("{tool:?}") == label) else { continue };
+            let Some((at, tool)) = Tool::ALL.into_iter().enumerate().find(|(_, tool)| format!("{tool:?}") == label) else { continue };
             listed.push(ListedTool { tool, label, key: row.key.as_deref() });
             let command = CommandRef::new(format!("tool.{}", label.to_lowercase()));
+            let mut button = RailTool::new(at, command);
+            button.icon = Some(IconSpec::svg(icons::of_tool(tool)));
             match slots.last_mut().filter(|_| row.level > 0) {
-                Some(slot) => slot.tools.push(RailTool::new(tool, command)),
-                None => slots.push(ToolSlot::new(SlotId::new(label.to_lowercase()), vec![RailTool::new(tool, command)])),
+                Some(slot) => slot.tools.push(button),
+                None => slots.push(ToolSlot::new(slots.len() as u32, vec![button])),
             }
         }
         Tools { slots: Tracked::new(slots), last_used: Tracked::new(LastUsed::default()), listed }
@@ -57,13 +61,13 @@ impl Tools {
 
 pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
     let tools = &app.window.tools;
-    let now = app.window.stand.tool;
+    let now = Tool::ALL.iter().position(|tool| *tool == app.window.stand.tool).unwrap_or(0);
     let out = ToolRail::new("Tools", &tools.slots, &now, &tools.last_used).show_column(ui, |_, _| {});
     if let Some(last_used) = out.last_used {
-        app.window.tools.last_used = last_used;
+        app.window.tools.last_used = Tracked::new(last_used);
     }
-    if let Some(tool) = out.select {
-        choose(app, tool);
+    if let Some(tool) = out.select.and_then(|at| Tool::ALL.get(at)) {
+        choose(app, *tool);
     }
     keys(ui, app);
 }

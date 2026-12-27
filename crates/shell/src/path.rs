@@ -29,7 +29,7 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
         cx.change_tab(|tab| tab.go(View::Line));
     }
     let arrow = Rect::from_center_size(pos2(x + 4.0, rect.center().y), vec2(18.0, 20.0));
-    let response = ui.interact(arrow, Id::new("path.lines"), Sense::click());
+    let response = ui.interact(arrow, Id::unique("path.lines"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "List of Lines"));
     icons::paint(ui.painter(), arrow.center(), "chevron-down", 12.0, if response.hovered() { look.text } else { look.quiet });
     let lines: Vec<Entry<usize>> = tab.lines().iter().enumerate().map(|(at, line)| Entry::new(at, of_line(line))).collect();
@@ -63,7 +63,7 @@ fn word(ui: &Ui, rect: Rect, x: &mut f32, words: &str, seen: bool) -> bool {
     }
     let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Truncate), 220.0, egui::TextStyle::Body);
     let own = Rect::from_min_size(pos2(*x, rect.top()), vec2(galley.size().x, rect.height()));
-    let response = ui.interact(own, Id::new(("path", words.to_owned(), *x as i64)), Sense::click());
+    let response = ui.interact(own, Id::unique(("path", words.to_owned(), *x as i64)), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, seen, words));
     ui.painter().galley(pos2(*x, rect.center().y - galley.size().y / 2.0), galley, look.text);
     *x = own.right() + gap::S;

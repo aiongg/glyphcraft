@@ -1,0 +1,147 @@
+//! Windows and dialogs. A window is a window of the system that can stay open beside the work; a dialog asks something and
+//! has its buttons at the foot.
+
+use craft::ui::contract::{BodyCx, ShowContainer as _};
+use craft::ui::dialog::Dialog;
+use craft::ui::sections::{DialogRole, FooterButton};
+use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
+use egui::{Id, ScrollArea, Sense, Ui, vec2};
+use glyphcraft_kit::controls::list_row;
+use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
+use glyphcraft_kit::{Look, controls, gap, size, skeleton as skeletons};
+
+use crate::app::{App, Split};
+
+/// The size a window opens with, and a dialog's room for what it asks.
+const WINDOW: egui::Vec2 = vec2(860.0, 600.0);
+const WINDOW_LEAST: egui::Vec2 = vec2(480.0, 320.0);
+const DIALOG: egui::Vec2 = vec2(440.0, 300.0);
+const PAGES: f32 = 130.0;
+
+/// The rows that open a part with another name than theirs.
+const OPENED: &[(&str, &str)] = &[
+    ("file.what-is-missing", "23.5.5"),
+    ("file.import.metrics", "23.5.11"),
+    ("font.check", "22.2.3"),
+    ("glyph.create-component-from-selection", "23.2.8"),
+    ("help.glyphcraft-help", "22.2.10"),
+    ("glyph.add-glyphs", "23.2.1"),
+];
+/// The menu of the filters: its rows with … open the filter window.
+const FILTERS: (&str, &str) = ("filter.", "23.1.1");
+
+/// The panel, window or dialog a menu row opens: the one with its name. Only a row with … and one of the Window menu does.
+pub fn opened_by(row: &MenuRow) -> Option<&'static Surface> {
+    if let Some((_, id)) = OPENED.iter().find(|(id, _)| *id == row.id) {
+        return list::surface(id);
+    }
+    let name = row.label.trim_end_matches('…');
+    if row.id.starts_with("window.") {
+        return list::surfaces().iter().find(|surface| surface.kind != Kind::Dialog && surface.name == name);
+    }
+    if name == row.label {
+        return None;
+    }
+    if row.id.starts_with(FILTERS.0) {
+        return list::surface(FILTERS.1);
+    }
+    list::surfaces().iter().find(|surface| surface.kind != Kind::Panel && surface.name == name)
+}
+
+/// What a part of the list shows until the app has it: its headings and rows.
+pub fn skeleton(ui: &mut Ui, id: &str) {
+    let entries: Vec<&'static Entry> = match list::surface(id) {
+        Some(surface) => surface.entries.clone(),
+        None => list::entry(id).into_iter().collect(),
+    };
+    let several = entries.len() > 1 && list::surface(id).is_some_and(|surface| surface.kind == Kind::Window);
+    if !several {
+        if let Some(entry) = entries.first() {
+            scrolled(ui, entry);
+        }
+        return;
+    }
+    // A window with pages has them at its left.
+    let key = Id::unique(("page", id));
+    let mut now: usize = ui.data(|data| data.get_temp(key)).unwrap_or(0);
+    ui.horizontal_top(|ui| {
+        let height = ui.available_height();
+        ui.allocate_ui(vec2(PAGES, height), |ui| {
+            ui.set_width(PAGES);
+            ui.vertical(|ui| {
+                for (at, entry) in entries.iter().enumerate() {
+                    let (rect, response) = list_row(ui, at, at == now, size::CONTROL);
+                    controls::words(ui, rect, &entry.name, Look::of(ui).text);
+                    if response.clicked() {
+                        now = at;
+                    }
+                }
+            });
+        });
+        let (line, _) = ui.allocate_exact_size(vec2(1.0, height), Sense::hover());
+        ui.painter().vline(line.center().x, line.y_range(), Look::of(ui).rule());
+        ui.vertical(|ui| {
+            if let Some(entry) = entries.get(now) {
+                scrolled(ui, entry);
+            }
+        });
+    });
+    ui.data_mut(|data| data.insert_temp(key, now));
+}
+
+fn scrolled(ui: &mut Ui, entry: &'static Entry) {
+    ScrollArea::vertical().id_salt(&entry.id).auto_shrink(false).show(ui, |ui| skeletons::show(ui, entry));
+}
+
+/// Shows every window and dialog that is open.
+pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
+    for id in app.window.open.clone() {
+        let Some(surface) = list::surface(id) else { continue };
+        let mut closed = false;
+        app.draw(|part| {
+            closed = match surface.kind {
+                Kind::Window => window(ui, surface, part),
+                Kind::Dialog | Kind::Panel => dialog(ui, surface, part),
+            };
+        });
+        if closed {
+            app.window.close(id);
+        }
+    }
+}
+
+/// `true` when it was closed.
+fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
+    let Split { window, registry, cx } = part;
+    let shown = ViewportWindow::new(surface.name)
+        .kind(ViewportWindowKind::App)
+        .overlay(|overlay| overlay.size(WINDOW).min_size(WINDOW_LEAST))
+        .show(ui, |ui, _| {
+            window.viewports.insert(surface.id, ui.ctx().viewport_id());
+            egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                window.parts.show(ui, surface.id, registry, &cx);
+            });
+        });
+    shown.close_requested.is_some()
+}
+
+fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
+    let Split { window, registry, cx } = part;
+    let buttons = surface.entries.first().map(|entry| list::buttons(entry)).unwrap_or_default();
+    let role = |label: &str, strong: bool| match label {
+        "Cancel" => DialogRole::Cancel,
+        "Don’t Save" | "Skip" | "Not Now" | "No" | "Discard" => DialogRole::Alternate,
+        _ if strong => DialogRole::Accept,
+        _ => DialogRole::Other,
+    };
+    let footer: Vec<FooterButton> = buttons.iter().map(|(label, strong)| FooterButton::new(*label, role(label, *strong))).collect();
+    let shown = Dialog::new(surface.name).viewport().resizable(true).default_body_size(DIALOG).buttons(footer).show(ui, |ui, _| {
+        window.viewports.insert(surface.id, ui.ctx().viewport_id());
+        window.parts.show(ui, surface.id, registry, &cx);
+    });
+    if let Some((label, _)) = shown.picked.and_then(|at| buttons.get(at)) {
+        return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
+    }
+    shown.closed.is_some()
+}

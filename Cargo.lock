@@ -3271,19 +3271,12 @@ dependencies = [
 name = "glyphcraft"
 version = "0.1.0-alpha.1"
 dependencies = [
- "clipboard-win",
- "craft",
  "eframe",
- "glyphcraft-engine",
- "glyphcraft-host",
- "glyphcraft-net",
- "glyphcraft-ui",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "rfd",
- "serde",
- "serde_json",
- "toml",
+ "glyphcraft-bars",
+ "glyphcraft-canvas",
+ "glyphcraft-glyphs",
+ "glyphcraft-kit",
+ "glyphcraft-shell",
  "winresource",
 ]
 
@@ -3309,6 +3302,29 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "glyphcraft-geom",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glyphcraft-bars"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "egui",
+ "glyphcraft-kit",
+ "glyphcraft-spacing",
+]
+
+[[package]]
+name = "glyphcraft-canvas"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "egui",
+ "glyphcraft-editing",
+ "glyphcraft-kit",
+ "glyphcraft-spacing",
+ "glyphcraft-textlayout",
+ "glyphcraft-tools",
+ "kurbo",
+ "log",
 ]
 
 [[package]]
@@ -3607,6 +3623,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyphcraft-glyphs"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "egui",
+ "glyphcraft-kit",
+]
+
+[[package]]
 name = "glyphcraft-hinting"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -3727,6 +3751,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -3765,6 +3790,26 @@ name = "glyphcraft-net"
 version = "0.1.0-alpha.1"
 dependencies = [
  "ureq",
+]
+
+[[package]]
+name = "glyphcraft-old"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "clipboard-win",
+ "craft",
+ "eframe",
+ "glyphcraft-engine",
+ "glyphcraft-host",
+ "glyphcraft-net",
+ "glyphcraft-ui",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "rfd",
+ "serde",
+ "serde_json",
+ "toml",
+ "winresource",
 ]
 
 [[package]]

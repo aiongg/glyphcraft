@@ -69,6 +69,12 @@ pub fn field_row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> R) -> 
     .inner
 }
 
+/// A short name before a field of a bar.
+pub fn caption(ui: &mut Ui, name: &str) {
+    ui.add_space(gap::XS);
+    ui.label(egui::RichText::new(name).font(FontId::proportional(size::SMALL)).color(Look::of(ui).quiet));
+}
+
 /// A row of a list that can be chosen, `rect` for its content. Draw the content over the ground it paints.
 pub fn list_row(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, chosen: bool, height: f32) -> (Rect, Response) {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());

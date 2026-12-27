@@ -1,14 +1,15 @@
 //! What one window remembers, and its frame from top to bottom.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use craft::behavior::dock::{Action, PanelState, Workspace};
+use craft::behavior::dock::{PanelState, Workspace};
 use craft::menu::MenuBar;
 use craft::ui::contract::{BodyCx, Tracked};
 use craft::ui::runtime::env::WindowKey;
 use craft::ui::shell::{AppShell, Slot, SlotSize};
 use egui::Ui;
-use glyphcraft_state::{Stand, Tool};
+use glyphcraft_state::Stand;
 use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Cx, Part, Registry};
 
@@ -21,15 +22,21 @@ use crate::{bar, menus, rows, surfaces, title, tools};
 pub struct Window {
     pub stand: Stand,
     /// Where the panels stand.
-    pub workspace: Workspace<PanelId>,
+    pub workspace: Arc<Workspace<PanelId>>,
+    /// The panel of the icon column that is open.
+    pub flyout: Option<PanelId>,
+    /// The specs of the panels, which the dock reads again when they change.
+    pub specs: Tracked<dock::Specs>,
     /// The name of the workspace, and those a person made.
     pub workspace_name: String,
-    pub own_workspaces: Vec<(String, Workspace<PanelId>)>,
+    pub own_workspaces: Vec<(String, Arc<Workspace<PanelId>>)>,
     /// All panels are hidden (Hide Panels).
     pub bare: bool,
     pub parts: Parts,
     /// The windows and dialogs that are open, the last one opened at the end.
     pub open: Vec<&'static str>,
+    /// The window of the system each open one was last drawn in.
+    pub viewports: HashMap<&'static str, egui::ViewportId>,
     pub tools: tools::Tools,
     pub tabs: Tabs,
     pub menu: Tracked<MenuBar>,
@@ -66,6 +73,11 @@ impl Parts {
         Some(self.made.entry("letter").or_insert_with(make))
     }
 
+    pub fn sidebar(&mut self, registry: &Registry) -> Option<&mut Box<dyn Part>> {
+        let make = registry.sidebar?;
+        Some(self.made.entry("sidebar").or_insert_with(make))
+    }
+
     pub fn bar(&mut self, registry: &Registry, cx: &Cx<'_>) -> Option<&mut Box<dyn Part>> {
         let def = registry.bars.iter().find(|def| (def.applies)(cx))?;
         Some(self.made.entry(def.id).or_insert_with(def.make))
@@ -83,12 +95,15 @@ impl Window {
         stand.on.extend(registry.on_at_start.iter().copied());
         Window {
             stand,
-            workspace: dock::essentials(),
+            workspace: Arc::new(dock::essentials()),
+            flyout: None,
+            specs: Tracked::new(dock::Specs),
             workspace_name: dock::ESSENTIALS.to_owned(),
             own_workspaces: Vec::new(),
             bare: false,
             parts: Parts { made: HashMap::new(), canvas: registry.canvas.map(|make| make()), glyphs: registry.glyphs.map(|make| make()) },
             open: Vec::new(),
+            viewports: HashMap::new(),
             tools: tools::Tools::new(),
             tabs: Tabs::default(),
             menu: Tracked::new(MenuBar::new(Vec::new())),
@@ -101,11 +116,12 @@ impl Window {
         match list::surface(id).map(|surface| surface.kind) {
             Some(Kind::Panel) => {
                 let panel = PanelId(id);
-                let shown = matches!(self.workspace.layout().panel_state(&panel), PanelState::Active | PanelState::Collapsed);
-                let _ = self.workspace.set_visible(panel, !shown, None, false, dock::permissions);
-                if !shown {
-                    let _ = self.workspace.apply(Action::activate(panel), false, dock::permissions);
+                if self.workspace.layout().opens_in_flyout(&panel) {
+                    self.flyout = if self.flyout == Some(panel) { None } else { Some(panel) };
+                    return;
                 }
+                let shown = self.shows(panel);
+                let _ = Arc::make_mut(&mut self.workspace).set_visible(panel, !shown, None, false, dock::permissions);
             }
             Some(Kind::Window | Kind::Dialog) => {
                 self.open.retain(|open| *open != id);
@@ -115,13 +131,22 @@ impl Window {
         }
     }
 
+    /// Whether a panel is open: in front in its place, or as the one the icon column shows.
+    pub fn shows(&self, panel: PanelId) -> bool {
+        let layout = self.workspace.layout();
+        if layout.opens_in_flyout(&panel) { self.flyout == Some(panel) } else { layout.panel_state(&panel) == PanelState::Front }
+    }
+
+    pub fn arrange(&mut self, name: &str, workspace: Arc<Workspace<PanelId>>) {
+        name.clone_into(&mut self.workspace_name);
+        self.workspace = workspace;
+        self.flyout = None;
+        self.bare = false;
+    }
+
     pub fn close(&mut self, id: &str) {
         self.open.retain(|open| *open != id);
         self.parts.forget(id);
-    }
-
-    pub fn choose_tool(&mut self, tool: Tool) {
-        self.stand.tool = tool;
     }
 }
 
