@@ -429,16 +429,16 @@
 "23.5.8" = { window = "mostly", missing = "Tried with one kept version" }
 "23.5.9" = { window = "complete" }
 "23.5.10" = { window = "mostly", missing = "Tried with one file" }
-"23.5.11" = { window = "mostly", missing = "Tried with one file of metrics, not with a text file" }
+"23.5.11" = { window = "complete" }
 "23.5.12" = { window = "mostly", missing = "Names what changed, but shows no comparison" }
 "23.5.13" = { window = "none" }
 "23.6.1" = { window = "mostly", missing = "Larger: a sentence says what changes; there is no picture" }
 "23.6.2" = { window = "complete" }
 "23.7.1" = { window = "mostly", missing = "All copies get one answer" }
-"23.7.2" = { window = "mostly", missing = "Copy Report and Open Issue Page not tried" }
+"23.7.2" = { window = "complete" }
 "23.7.3" = { window = "partial", missing = "Tried only without a newer version" }
-"23.7.4" = { window = "mostly", missing = "Tried only on Linux with X11" }
-"23.7.5" = { window = "mostly", missing = "Tried only on Linux with X11" }
+"23.7.4" = { window = "complete" }
+"23.7.5" = { window = "complete" }
 "23.7.6" = { window = "complete" }
 "23.7.7" = { window = "mostly", missing = "Colors have no name field. Only the Color panel opens it so far" }
 "23.7.8" = { window = "complete" }
