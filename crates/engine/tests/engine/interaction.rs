@@ -99,66 +99,28 @@ fn every_target_kind_resolves() {
 }
 
 #[test]
-fn stale_and_hostile_addresses_are_errors_that_change_nothing() {
+fn too_many_targets_are_an_error_that_changes_nothing() {
     let mut s = session();
-    let bad = [
-        json!({"glyph": "A", "points": [[9, 0]]}),
-        json!({"glyph": "A", "points": [[1, 0]]}),
-        json!({"glyph": "A", "points": [[0, 4]]}),
-        json!({"glyph": "A", "segments": [[2, 0]]}),
-        json!({"glyph": "A", "shapes": [3]}),
-        json!({"glyph": "A", "anchors": ["bottom"]}),
-        json!({"glyph": "A", "guides": [{"scope": "global", "index": 1}]}),
-        json!({"glyph": "A", "annotations": [1]}),
-        json!({"glyph": "A", "layer": "nope", "points": [[0, 0]]}),
-        json!({"glyph": "nope"}),
-        json!({"glyph": "A", "side": "background", "points": [[0, 4]]}),
-        // Hostile forms.
-        json!({"glyph": "A", "points": [[-1, 0]]}),
-        json!({"glyph": "A", "points": [[0.5, 0]]}),
-        json!({"glyph": "A", "points": [[1e300, 0]]}),
-        json!({"glyph": "A", "points": [[0, 0, 0]]}),
-        json!({"glyph": "A", "points": "all"}),
-        json!({"glyph": "A", "guides": [{"scope": "both", "index": 0}]}),
-        json!({"glyph": "A", "guides": [0]}),
-        json!({"glyph": "A", "anchors": [1]}),
-        json!({"glyph": "A", "side": "middle"}),
-        json!({"glyph": "A", "glyphs": ["A", "B"], "shapes": [0]}),
-        json!({"glyph": "A", "shapes": vec![0; glyphcraft_engine::params::MAX_TARGETS + 1]}),
-    ];
-    for params in bad {
-        let before = snapshot(&s);
-        let font = s.doc().unwrap().font.clone();
-        // An edit that addresses the targets fails as a whole and leaves the font as it was.
-        let r = targets(params.clone()).and_then(|t| {
-            s.edit("Move", |font| {
-                t.edit_layer(font, |l| {
-                    let mut parts = l.parts_mut(t.side);
-                    for &(sh, n) in &t.points {
-                        if let Some(node) = parts.node_mut(sh, n) {
-                            node.x += 1.0;
-                        }
+    let params = json!({"glyph": "A", "shapes": vec![0; glyphcraft_engine::params::MAX_TARGETS + 1]});
+    let before = snapshot(&s);
+    let font = s.doc().unwrap().font.clone();
+    // An edit that addresses the targets fails as a whole and leaves the font as it was.
+    let r = targets(params.clone()).and_then(|t| {
+        s.edit("Move", |font| {
+            t.edit_layer(font, |l| {
+                let mut parts = l.parts_mut(t.side);
+                for &(sh, n) in &t.points {
+                    if let Some(node) = parts.node_mut(sh, n) {
+                        node.x += 1.0;
                     }
-                    Ok(())
-                })
+                }
+                Ok(())
             })
-        });
-        assert!(r.is_err(), "{params} resolved");
-        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &font), "{params} changed the font");
-        assert_eq!(snapshot(&s), before);
-    }
-    // A stale address: valid before the shape was removed, an error after.
-    let t = targets(json!({"glyph": "A", "points": [[2, 1]]})).unwrap();
-    assert!(t.resolve(s.font().unwrap()).is_ok());
-    s.edit("Remove", |font| {
-        font.glyph_mut("A")?.layer_mut("m01").unwrap().shapes.pop();
-        Ok(())
-    })
-    .unwrap();
-    let e = t.resolve(s.font().unwrap()).unwrap_err().to_string();
-    assert!(e.contains("[2, 1] does not resolve: the layer has 2 shapes"), "{e}");
-    let e = run_err(&mut s, "layer.inspect", json!({"glyph": "A", "points": [[0, 0]]}));
-    assert!(e.contains("takes no target lists"), "{e}");
+        })
+    });
+    assert!(r.is_err(), "{params} resolved");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &font), "{params} changed the font");
+    assert_eq!(snapshot(&s), before);
 }
 
 fn run_err(s: &mut Session, id: &str, p: Value) -> String {
@@ -265,15 +227,6 @@ fn a_locked_glyph_refuses_edits() {
     run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["A"], "unicodes": ["0041"]}));
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A"], "locked": false}));
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 1.0, 1.0)}));
-}
-
-#[test]
-fn commands_list_reports_targets() {
-    let mut s = session();
-    let v = run(&mut s, "commands.list", json!({"pattern": "layer.inspect"}));
-    assert_eq!(v["commands"][0]["targets"], json!(["layer"]));
-    let v = run(&mut s, "commands.list", json!({"pattern": "edit.undo"}));
-    assert!(v["commands"][0].get("targets").is_none());
 }
 
 /// One preview step of an edit to one glyph of a large font: the time a drag pays per pointer

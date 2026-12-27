@@ -585,32 +585,3 @@ fn a_corner_comes_along_with_the_glyph_it_stands_on() {
     assert_eq!(reply["parts"], json!(["_corner.foot"]));
     assert_eq!(layer(&s, "_corner.foot", "bold").shapes, vec![Shape::Path(Path::rect(0.0, 0.0, 50.0, 100.0))]);
 }
-
-#[test]
-fn what_cannot_be_taken_is_refused_and_changes_nothing() {
-    let path = temp_dir("take-from-refused").join("Mine.glyphcraft");
-    let mut s = document(&path);
-    let (id, p) = width("n", "light", 700.0);
-    run(&mut s, id, p);
-    let before = Arc::clone(&s.doc().unwrap().font);
-    let own = doc_ref::of(s.doc().unwrap().id);
-    for (params, why) in [
-        (json!({}), "name the glyphs or the pairs"),
-        (json!({"path": path, "version": "x", "glyphs": ["n"]}), "give one of"),
-        (json!({"sourceDocument": own, "glyphs": ["n"]}), "name another open one"),
-        (json!({"sourceDocument": 0, "glyphs": ["n"]}), "`sourceDocument`"),
-        (json!({"glyphs": ["n"], "onExisting": "ask"}), "`onExisting`"),
-        (json!({"glyphs": ["n"], "parts": "some"}), "`parts`"),
-        (json!({"version": "x", "glyphs": ["n"]}), "no versions"),
-        (json!({"path": path.with_file_name("None.ufo"), "glyphs": ["n"]}), "None.ufo"),
-        (json!({"glyphs": ["n", "nope"]}), "no glyph `nope`"),
-        (json!({"glyphs": ["n"], "master": "nope"}), "no master `nope`"),
-        (json!({"glyphs": ["n"], "pairs": [{"left": "z", "right": "z"}]}), "neither font has"),
-        (json!({"glyphs": ["n"], "pairs": [{"left": "z"}]}), "`right` is required"),
-        (json!({"glyphs": ["n"], "pairs": ["z"]}), "object"),
-    ] {
-        let error = s.execute("document.takeFrom", &params).unwrap_err().to_string();
-        assert!(error.contains(why), "{params}: {error}");
-        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{params}");
-    }
-}

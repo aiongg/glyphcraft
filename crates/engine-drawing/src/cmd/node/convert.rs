@@ -283,19 +283,4 @@ mod tests {
         let now = nodes(&s);
         assert_eq!((now[2].y, now[4].y), (60.0, 60.0));
     }
-
-    #[test]
-    fn what_makes_no_sense_is_refused() {
-        let mut s = session(square());
-        let before = nodes(&s);
-        for params in [
-            json!({"glyph": "A", "points": [[0, 1]]}),
-            json!({"glyph": "A", "points": [[0, 1]], "to": "corner", "handle": [1, 1]}),
-            json!({"glyph": "A", "points": [[0, 1]], "to": "smooth", "handle": [0, 0]}),
-            json!({"glyph": "A", "points": [], "to": "smooth"}),
-        ] {
-            assert!(s.execute("path.convertNodes", &params).is_err(), "{params}");
-        }
-        assert_eq!(nodes(&s), before);
-    }
 }

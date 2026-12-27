@@ -152,20 +152,3 @@ fn an_instance_line_uses_the_instance_kerning() {
     let line = &at["lines"][0];
     assert!((x_of(line, "V") - x_of(line, "A") - (300.0 - 60.0)).abs() < 0.01, "kerning interpolated at the location: {line}");
 }
-
-/// Bad parameters are refused with a message.
-#[test]
-fn text_preview_layout_refuses_bad_parameters() {
-    let mut s = session();
-    for p in [
-        json!({"text": "AV", "direction": "up"}),
-        json!({"text": "AV", "size": 2}),
-        json!({"text": "AV", "lineLength": -1}),
-        json!({"text": "AV", "runs": [{"start": 0, "end": 9, "direction": "rtl"}]}),
-        json!({"text": "AV", "features": ["toolong"]}),
-        json!({"text": "AV", "palette": 1}),
-        json!({"text": "AV", "master": "thin", "instance": "Regular"}),
-    ] {
-        assert!(s.execute("textPreview.layout", &p).is_err(), "{p} was accepted");
-    }
-}

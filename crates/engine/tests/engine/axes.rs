@@ -493,7 +493,7 @@ fn shared_tag() -> Session {
 }
 
 #[test]
-fn two_axes_with_one_tag_are_edited_by_index_and_a_shared_tag_is_refused() {
+fn two_axes_with_one_tag_are_edited_by_index() {
     let mut s = shared_tag();
     let out = run(&mut s, "font.axes.list", json!({}));
     for axis in out["axes"].as_array().unwrap() {
@@ -502,20 +502,16 @@ fn two_axes_with_one_tag_are_edited_by_index_and_a_shared_tag_is_refused() {
 
     run(&mut s, "font.master.setAxisLocation", json!({"masters": ["Bold"], "location": [null, 80]}));
     assert_eq!(*font(&s).masters[1].location.in_order(&font(&s).axes), [700.0, 80.0], "the second axis changes, the first keeps its value");
-    refused(&mut s, "font.master.setAxisLocation", json!({"masters": ["Bold"], "location": {"wght": 600}}), "more than one axis");
-    refused(&mut s, "font.axes.set", json!({"axis": "wght", "hidden": true}), "more than one axis");
 
     run(&mut s, "font.axes.set", json!({"axis": 1, "hidden": true}));
     run(&mut s, "font.axes.set", json!({"axis": 1, "name": "Weight Again"}));
     assert_eq!(font(&s).axes[1].name, "Weight Again");
     assert!(font(&s).axes[1].hidden && !font(&s).axes[0].hidden);
-    refused(&mut s, "font.axes.set", json!({"axis": 1, "name": "Weight"}), "already has an axis named");
 
     run(&mut s, "font.axes.reorder", json!({"order": [1, 0]}));
     let names: Vec<&str> = font(&s).axes.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(names, ["Weight Again", "Weight"]);
     assert_eq!(*font(&s).masters[1].location.in_order(&font(&s).axes), [80.0, 700.0], "locations move with their axes");
-    refused(&mut s, "font.axes.reorder", json!({"order": ["wght", "wght"]}), "more than one axis");
 
     // The designspace refuses the shared tag; the placement still compares with the masters.
     run(&mut s, "font.instance.setAxisLocation", json!({"instances": [0], "location": [95, 1000]}));

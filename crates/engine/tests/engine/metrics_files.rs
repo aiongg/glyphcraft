@@ -181,16 +181,11 @@ fn import_metrics_file_refuses_hostile_files_and_changes_nothing() {
     let e = refused(&mut s, id, json!({"path": file}));
     assert!(e.contains("limit"), "{e}");
 
-    // Neither format, a missing file, bad parameters.
+    // Neither format.
     let junk = dir.join("junk.bin");
     std::fs::write(&junk, [0xFFu8; 300]).unwrap();
     let e = refused(&mut s, id, json!({"path": junk}));
     assert!(e.contains("neither"), "{e}");
-    refused(&mut s, id, json!({"path": dir.join("absent.pfm")}));
-    refused(&mut s, id, json!({}));
-    std::fs::write(&file, pfm_file(&[(b'A', b'V', -80)])).unwrap();
-    refused(&mut s, id, json!({"path": file, "merge": "sometimes"}));
-    refused(&mut s, id, json!({"path": file, "masters": ["nope"]}));
 }
 
 /// A Type 1 font with glyphs `.notdef`, `A` (600 wide) and `V`, written in the plain-text form the

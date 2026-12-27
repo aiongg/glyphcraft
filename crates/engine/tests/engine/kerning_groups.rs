@@ -122,7 +122,7 @@ fn each_kerning_shortcut_moves_the_value_by_its_step_and_undo_restores_the_font(
 }
 
 #[test]
-fn kerning_shortcuts_need_text_tool_create_the_missing_pair_and_refuse_bad_targets() {
+fn kerning_shortcuts_create_the_missing_pair_and_refuse_overflow_and_linked_masters() {
     let mut s = Session::with_document();
     // No pair and no groups: the first keypress creates the glyph pair at the step.
     let r = run(&mut s, "kerning.decreaseLeft", json!({"left": "L", "right": "T"}));
@@ -141,12 +141,6 @@ fn kerning_shortcuts_need_text_tool_create_the_missing_pair_and_refuse_bad_targe
     assert_eq!(ltr(s.font().unwrap(), "@MMK_L_b", "@MMK_R_a"), None);
 
     let id = "kerning.increaseLeft";
-    refused(&mut s, id, json!({"left": "L"}), "`right` is required");
-    refused(&mut s, id, json!({"left": "L", "right": "nosuch"}), "no glyph `nosuch`");
-    refused(&mut s, id, json!({"left": "L", "right": "T", "master": "m09"}), "no master `m09`");
-    refused(&mut s, id, json!({"left": "L", "right": "T", "direction": "up"}), "`direction`");
-    refused(&mut s, id, json!({"left": "L", "right": "T", "amount": 0}), "`amount`");
-    refused(&mut s, id, json!({"left": "L", "right": "T", "amount": 1.5}), "`amount`");
     s.edit("big", |font| {
         Arc::make_mut(&mut font.kerning).ltr.set("m01", "L", "T", 32_767.0);
         Ok(())

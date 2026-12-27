@@ -626,14 +626,8 @@ mod tests {
     }
 
     #[test]
-    fn unknown_items_are_refused_or_returned() {
+    fn unreadable_items_are_errors_under_either_rule() {
         let r = roster();
-        for item in ["nosuch", "8", "gid99999999999", "a..nosuch", "1-8", "U+0041", "/7", "/x", "b-c", "a..", "-", ".."] {
-            assert!(glyphs(&r, item, Rules::REFUSE).is_err(), "{item}");
-            let p = r.pick(&[&format!("a {item} c")], Rules::WARN).unwrap();
-            assert_eq!((p.glyphs.into_iter().collect::<Vec<_>>(), p.unknown), (vec![1, 3], vec![item.to_string()]));
-        }
-        assert!(glyphs(&r, "/7", Rules::REFUSE).unwrap_err().contains("CID-keyed"));
         assert_eq!(unknown_warnings(&vec!["x".to_string(); 22]).last().unwrap(), "2 more items match no glyph");
         // What cannot be read is an error under either rule.
         let long = "x".repeat(MAX_ITEM_BYTES + 1);

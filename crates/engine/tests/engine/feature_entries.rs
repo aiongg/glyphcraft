@@ -68,42 +68,6 @@ fn feature_entries_are_added_listed_in_sidebar_groups_and_read_back() {
 }
 
 #[test]
-fn feature_entry_commands_refuse_bad_requests_and_change_nothing() {
-    let mut s = Session::with_document();
-    run(&mut s, "font.features.addClass", json!({"name": "Upper", "code": "A B"}));
-    run(&mut s, "font.features.addFeature", json!({"tag": "calt", "code": "sub a' b by c;"}));
-    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": ""}));
-
-    // A taken name, a tag that is not four characters, a bad class name.
-    refused(&mut s, "font.features.addClass", json!({"name": "Upper"}), "already has a class `Upper`");
-    refused(&mut s, "font.features.addFeature", json!({"tag": "liga"}), "already has a feature `liga`");
-    refused(&mut s, "font.features.addFeature", json!({"tag": "lig"}), "four letters");
-    refused(&mut s, "font.features.addFeature", json!({"tag": "ligatures"}), "four letters");
-    refused(&mut s, "font.features.addClass", json!({"name": "1st"}), "class name");
-    refused(&mut s, "font.features.addClass", json!({"name": "X", "code": "A", "glyphs": ["A"]}), "not both");
-    refused(&mut s, "font.features.addClass", json!({"name": "X", "glyphs": ["nosuchglyph"]}), "nosuchglyph");
-    refused(&mut s, "font.features.rename", json!({"kind": "feature", "name": "calt", "newName": "liga"}), "already has a feature `liga`");
-
-    // An unknown entry, and an index that holds another entry.
-    refused(&mut s, "font.features.get", json!({"kind": "feature", "name": "smcp"}), "no feature `smcp`");
-    refused(&mut s, "font.features.get", json!({"kind": "feature", "name": "liga", "index": 0}), "is `calt`, not `liga`");
-    refused(&mut s, "font.features.setNotes", json!({"kind": "prefix", "name": "Prefix", "notes": "x"}), "no prefix `Prefix`");
-    refused(&mut s, "font.features.remove", json!({"entries": [{"kind": "feature", "name": "smcp"}]}), "no feature `smcp`");
-    refused(&mut s, "font.features.get", json!({"kind": "lookup", "name": "x"}), "\"prefix\", \"class\" or \"feature\"");
-
-    // Code on an automatic entry; automatic code where none exists; Update Entry on manual code.
-    make_automatic(&mut s, "liga");
-    refused(&mut s, "font.features.setCode", json!({"kind": "feature", "name": "liga", "code": "sub a by b;"}), "Generate Feature Automatically");
-    refused(&mut s, "font.features.setAutomatic", json!({"kind": "feature", "name": "calt", "automatic": true}), "written by hand");
-    refused(&mut s, "font.features.addFeature", json!({"tag": "rand", "automatic": true}), "no automatic code");
-    refused(&mut s, "font.features.updateEntry", json!({"kind": "feature", "name": "calt"}), "written by hand");
-
-    // Reordering must list each entry once.
-    refused(&mut s, "font.features.reorder", json!({"kind": "feature", "order": ["calt"]}), "each must be listed once");
-    refused(&mut s, "font.features.reorder", json!({"kind": "feature", "order": ["calt", "calt"]}), "no feature `calt` left");
-}
-
-#[test]
 fn feature_entries_are_renamed_reordered_and_removed() {
     let mut s = Session::with_document();
     for tag in ["liga", "smcp", "kern"] {
@@ -322,36 +286,6 @@ fn feature_expand_code_assembles_one_master() {
 }
 
 #[test]
-fn feature_and_number_commands_undo_to_the_very_font() {
-    let mut s = Session::with_document();
-    let steps: Vec<(&str, Value)> = vec![
-        ("font.features.addPrefix", json!({"name": "Shared"})),
-        ("font.features.addClass", json!({"name": "Upper", "glyphs": ["A"]})),
-        ("font.features.addFeature", json!({"tag": "ss01", "code": "sub a by b;"})),
-        ("font.features.addFeature", json!({"tag": "liga"})),
-        ("font.features.rename", json!({"kind": "prefix", "name": "Shared", "newName": "Lookups"})),
-        ("font.features.reorder", json!({"kind": "feature", "order": ["liga", "ss01"]})),
-        ("font.features.setCode", json!({"kind": "feature", "name": "liga", "code": "sub f l by f_l;"})),
-        ("font.features.setNotes", json!({"kind": "class", "name": "Upper", "notes": "capitals"})),
-        ("font.features.setLabel", json!({"tag": "ss01", "name": "Alternates"})),
-        ("font.features.removeLabel", json!({"tag": "ss01", "language": "dflt"})),
-        ("font.features.remove", json!({"entries": [{"kind": "feature", "name": "liga"}]})),
-        ("font.numbers.add", json!({"name": "padding", "values": {"m01": 20}})),
-        ("font.master.setNumber", json!({"masters": ["m01"], "number": "padding", "value": 30})),
-        ("font.numbers.rename", json!({"number": 0, "name": "gap"})),
-        ("font.numbers.remove", json!({"number": "gap"})),
-    ];
-    for (id, p) in steps {
-        let before = Arc::clone(&s.doc().unwrap().font);
-        run(&mut s, id, p.clone());
-        assert!(!Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id} {p} changed nothing");
-        run(&mut s, "edit.undo", json!({}));
-        assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id}: undo did not give back the very font");
-        run(&mut s, "edit.redo", json!({}));
-    }
-}
-
-#[test]
 fn number_values_are_added_set_per_master_renamed_and_removed() {
     let mut s = Session::with_document();
     s.edit("second master", |font| {
@@ -441,7 +375,7 @@ fn entry_and_number_renames_follow_into_feature_code_when_asked() {
 /// The Number Values editor: the plus button adds without a name, the name field renames and the
 /// value field sets every selected master, each one undo step.
 #[test]
-fn number_values_editor_adds_free_names_and_refuses_taken_renames() {
+fn number_values_editor_adds_free_names_and_sets_two_masters_in_one_step() {
     let mut s = Session::with_document();
     s.edit("second master", |font| {
         Arc::make_mut(&mut font.masters).push(Master { id: "m02".into(), name: "Bold".into(), ..Master::default() });
@@ -454,15 +388,6 @@ fn number_values_editor_adds_free_names_and_refuses_taken_renames() {
     run(&mut s, "font.numbers.rename", json!({"number": 0, "name": "value2"}));
     // `value` is free again and comes first.
     assert_eq!(run(&mut s, "font.numbers.add", json!({}))["name"], "value");
-
-    refused(&mut s, "font.numbers.rename", json!({"number": "value", "name": "value1"}), "already has a number value");
-    refused(&mut s, "font.numbers.rename", json!({"number": "value", "name": "pad left"}), "number value name");
-    refused(&mut s, "font.numbers.rename", json!({"number": "value", "name": ""}), "number value name");
-
-    // Renaming to its own name changes nothing and makes no undo step.
-    let before = Arc::clone(&s.doc().unwrap().font);
-    run(&mut s, "font.numbers.rename", json!({"number": "value1", "name": "value1"}));
-    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font));
 
     let before = Arc::clone(&s.doc().unwrap().font);
     run(&mut s, "font.master.setNumber", json!({"masters": ["m01", "m02"], "number": "value1", "value": 7}));

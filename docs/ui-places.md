@@ -457,7 +457,7 @@ the ranking by speakers are the owner's decision; keep them.
 - `places/mod.rs`, `tokens.rs`, `kit/`, `properties/mod.rs`, `shared/` and `frame/` belong to everybody. A small addition (an icon, a method, a
   control) goes there in a commit of its own, without changing what is there. A change to what is there goes through
   the coordinator.
-- `docs/status.md`, `ROADMAP.md`, new engine commands (`cmd/mod.rs`, `command_ids.txt`) and the list of places are
+- `docs/status.md`, `ROADMAP.md`, new engine commands (`cmd/mod.rs`) and the list of places are
   merged by the coordinator.
 
 ## Test it and look at it

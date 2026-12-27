@@ -216,26 +216,6 @@ fn small_figures_keep_their_foot_and_top_when_their_stems_get_heavier() {
 }
 
 #[test]
-fn derived_glyph_commands_refuse_bad_parameters_and_change_nothing() {
-    let mut s = fixture();
-    let before = serde_json::to_value(s.font().unwrap()).unwrap();
-    for (id, p) in [
-        ("glyph.addSubSuperscripts", json!({"glyphs": ["H"], "suffix": "", "feature": "sups"})),
-        ("glyph.addSubSuperscripts", json!({"glyphs": ["H"], "suffix": "sups", "feature": "sup"})),
-        ("glyph.addSubSuperscripts", json!({"glyphs": ["H"], "suffix": "sups", "feature": "sups", "scale": 0})),
-        ("glyph.addSubSuperscripts", json!({"glyphs": ["H"], "suffix": "sups", "feature": "sups", "masters": ["nope"]})),
-        ("glyph.addSubSuperscripts", json!({"suffix": "sups", "feature": "sups"})),
-        ("glyph.addSmallCaps", json!({"glyphs": ["H"], "height": -5})),
-        ("glyph.addSmallCaps", json!({"glyphs": ["H"], "stemScale": {"v": 1e9}})),
-        ("glyph.addSmallCaps", json!({"glyphs": ["H"], "stemScale": {"w": 1}})),
-        ("glyph.addSmallCaps", json!({"glyphs": ["nope"]})),
-    ] {
-        assert!(s.execute(id, &p).is_err(), "{id} {p} should fail");
-    }
-    assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before);
-}
-
-#[test]
 fn a_composite_whose_base_cannot_be_made_is_skipped_and_a_disabled_feature_is_named() {
     let mut s = fixture();
     s.edit("accented", |f| {

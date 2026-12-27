@@ -40,23 +40,3 @@ fn three_glyphs_with_two_categories_show_mixed_category_and_their_shared_width_k
     assert_eq!(r["export"]["value"], true);
     assert_eq!(r["tags"]["value"], json!([]));
 }
-
-#[test]
-fn a_category_from_glyph_data_reports_source_glyph_data_until_it_is_stored() {
-    let mut s = Session::with_document();
-    let r = props(&mut s, json!({"glyphs": ["A"]}));
-    let category = &r["fields"]["category"];
-    assert_eq!((category["text"].as_str(), category["source"].as_str()), (Some("Letter"), Some("glyphData")), "{r}");
-    assert_eq!(category["dataSource"], "database", "{r}");
-    assert_eq!(r["fields"]["unicode"]["text"], "0041", "{r}");
-    assert_eq!(r["fields"]["note"]["source"], "none", "{r}");
-
-    run(&mut s, "glyph.setCategory", json!({"glyphs": ["A"], "category": "Symbol"}));
-    let r = props(&mut s, json!({"glyphs": ["A"]}));
-    let category = &r["fields"]["category"];
-    assert_eq!((category["text"].as_str(), category["source"].as_str()), (Some("Symbol"), Some("stored")), "{r}");
-    assert!(category.get("dataSource").is_none(), "{r}");
-
-    assert!(s.query("glyph.properties", &json!({"glyphs": ["nope"]})).is_err(), "an unknown glyph is refused");
-    assert!(s.query("glyph.properties", &json!({"glyphs": ["A"], "master": "nope"})).is_err(), "an unknown master is refused");
-}

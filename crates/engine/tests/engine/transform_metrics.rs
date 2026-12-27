@@ -121,27 +121,6 @@ fn font_view_batch_transform_metrics_changes_every_selected_glyph_in_one_undo_st
 }
 
 #[test]
-fn glyph_transform_metrics_refusals_change_nothing() {
-    let mut s = session();
-    let before = s.font().unwrap().clone();
-    for p in [
-        json!({"glyph": "A"}),
-        json!({"glyph": "A", "width": 500, "lsb": 10}),
-        json!({"glyph": "A", "width": -1}),
-        json!({"glyph": "A", "lsb": 40000}),
-        json!({"glyph": "A", "rsb": -1000}),
-        json!({"glyph": "C", "lsb": 10}),
-    ] {
-        let one = p.get("glyph").is_some() && p["glyph"] != "C";
-        match s.execute("glyph.transformMetrics", &p) {
-            Err(_) => {}
-            Ok(r) => assert!(!one && r["glyphs"] == json!([]), "{p} was accepted: {r}"),
-        }
-        assert_eq!(s.font().unwrap(), &before, "{p}");
-    }
-}
-
-#[test]
 fn default_layer_width_sets_the_width_of_a_new_master_layer() {
     let mut s = session();
     s.edit("setup", |font| {

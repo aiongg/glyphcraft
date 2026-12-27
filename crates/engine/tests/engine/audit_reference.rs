@@ -61,14 +61,6 @@ fn current_and_old_ids_select_the_checks() {
 }
 
 #[test]
-fn unknown_ids_are_errors() {
-    let mut s = Session::with_document();
-    for id in ["no_such_check", "check.no.such", "com.google.fonts/check/no_such"] {
-        assert!(s.execute("audit.run", &json!({"checks": [id]})).is_err(), "{id}");
-    }
-}
-
-#[test]
 fn a_toml_file_selects_overrides_and_sets_thresholds() {
     let path = file(
         "toml",

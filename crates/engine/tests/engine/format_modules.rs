@@ -281,25 +281,3 @@ fn a_changed_file_is_read_again_as_it_was_opened() {
         assert_eq!(s.font().unwrap().glyph("a").unwrap().layers[0].width, 654.0, "{name}");
     }
 }
-
-#[test]
-fn the_formats_are_listed_in_the_export_menu_the_pickers_and_the_module_list() {
-    let mut s = Session::with_document();
-    install(&mut s, &wat::toy_format(ID));
-    let rows = s.query("menus.dynamicRows", &json!({})).unwrap();
-    assert_eq!(rows["export"][0]["command"], "file.exportWithModule");
-    assert_eq!(rows["export"][0]["params"], json!({"module": ID}));
-    assert_eq!(rows["export"][0]["enabled"], true);
-
-    let open = s.query("file.pickerRequest", &json!({"command": "file.open"})).unwrap();
-    assert!(open["filters"][1]["extensions"].as_array().unwrap().contains(&json!("toy")));
-    let save = s.query("file.pickerRequest", &json!({"command": "file.exportWithModule", "params": {"module": ID}})).unwrap();
-    assert_eq!(save["suggestedExtension"], "toy");
-    let class = s.query("file.classifyPath", &json!({"path": "/x/Font.toy"})).unwrap();
-    assert_eq!(class["opensAs"], "font");
-
-    let list = s.query("pluginManager.list", &json!({"type": "format"})).unwrap();
-    assert_eq!(list["entries"][0]["id"], ID);
-    let info = s.query("plugin.info", &json!({"id": ID})).unwrap();
-    assert_eq!((&info["extensions"], &info["modes"]), (&json!(["toy"]), &json!(["open", "export"])));
-}

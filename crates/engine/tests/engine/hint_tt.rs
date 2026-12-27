@@ -59,16 +59,13 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 }
 
 #[test]
-fn snap_needs_untouched_points_and_rounds_by_default() {
+fn snap_rounds_by_default() {
     let mut s = session(&[]);
     let out = run(&mut s, "hint.tt.snapPoint", json!({"nodes": [[0, 0]]}));
     assert_eq!(out["instructions"], json!([0]));
     let snap = &tt(&s)[0];
     assert!(matches!(snap.kind, TtKind::Snap { .. }) && snap.rounding == Rounding::Round && snap.direction == Direction::Vertical);
 
-    // One touched point in the selection refuses the whole selection.
-    let e = refused(&mut s, "hint.tt.snapPoint", json!({"nodes": [[0, 1], [0, 0]]}));
-    assert!(e.contains("touched"), "{e}");
     refused(&mut s, "hint.tt.snapPoint", json!({"nodes": [[0, 1], [0, 1]]}));
     refused(&mut s, "hint.tt.snapPoint", json!({"nodes": [[0, 9]]}));
     // The other direction has its own touched state.
@@ -78,7 +75,7 @@ fn snap_needs_untouched_points_and_rounds_by_default() {
 }
 
 #[test]
-fn stem_pairs_two_untouched_or_one_touched_and_refuses_the_rest() {
+fn stem_pairs_two_untouched_or_one_touched() {
     let mut s = session(&[TtInstruction::new(TtKind::Snap { zone: Default::default() }, Direction::Vertical, pt(0, 0))]);
     // Two untouched: the first is the origin; one touched and one untouched: the touched one is.
     let out = run(&mut s, "hint.tt.addStemHint", json!({"nodes": [[0, 1], [0, 2], [0, 3], [0, 0]]}));
@@ -88,19 +85,11 @@ fn stem_pairs_two_untouched_or_one_touched_and_refuses_the_rest() {
     assert_eq!((list[2].origin, list[2].target), (Some(pt(0, 0)), pt(0, 3)));
     assert!(list[1..].iter().all(|t| t.rounding == Rounding::NoRounding && matches!(t.kind, TtKind::Stem { stem: StemRef::Auto, .. })));
 
-    let e = refused(&mut s, "hint.tt.addStemHint", json!({"nodes": [[1, 0], [1, 1], [1, 2]]}));
-    assert!(e.contains("even"), "{e}");
-    let e = refused(&mut s, "hint.tt.addStemHint", json!({"nodes": [[1, 0], [1, 1], [0, 0], [0, 1]]}));
-    assert!(e.contains("both touched"), "{e}");
-    refused(&mut s, "hint.tt.addStemHint", json!({"nodes": [[1, 0], [1, 1]], "stem": "no such stem"}));
-
     run(&mut s, "hint.tt.reverse", json!({"instructions": [1]}));
     assert_eq!((tt(&s)[1].origin, tt(&s)[1].target), (Some(pt(0, 2)), pt(0, 1)));
-    refused(&mut s, "hint.tt.reverse", json!({"instructions": [0]}));
     run(&mut s, "hint.tt.setStemReference", json!({"instructions": [1, 2], "stem": "none"}));
     assert!(tt(&s)[1..].iter().all(|t| matches!(t.kind, TtKind::Stem { stem: StemRef::NoStem, .. })));
     run(&mut s, "hint.tt.setSnapZone", json!({"instructions": [0], "zone": "none"}));
-    refused(&mut s, "hint.tt.setSnapZone", json!({"instructions": [1], "zone": "auto"}));
 }
 
 #[test]

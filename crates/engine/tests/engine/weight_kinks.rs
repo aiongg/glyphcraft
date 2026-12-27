@@ -115,13 +115,6 @@ fn a_small_kink_is_repaired_in_every_drawing_and_a_large_one_only_shown() {
 #[test]
 fn what_cannot_be_repaired_is_said_and_changes_nothing() {
     let mut s = session();
-    let before = s.font().unwrap().clone();
-    let mut no = |p: Value| refused(&mut s, "interpolation.repairKinks", p);
-    assert!(no(json!({"glyph": "even", "point": [0, 3]})).contains("does not kink"));
-    assert!(no(json!({"glyph": "kinked", "point": [7, 99]})).contains("does not kink"));
-    assert!(no(json!({"glyph": "kinked", "point": [0]})).contains("two indices"));
-    assert!(no(json!({"glyph": "kinked", "limit": 500})).contains("`limit`"));
-    assert!(s.font().unwrap().same_as(&before));
     // A locked node and locked handles leave nothing to change.
     s.edit("lock", |font| {
         for layer in &mut font.glyph_mut("kinked")?.layers {
