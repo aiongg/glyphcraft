@@ -171,6 +171,7 @@ impl Sidebar {
                     if menu_row(ui, "New Folder", true) {
                         cx.run("fontView.addFilterFolder", json!({ "name": "New Folder", "parent": FONT_FILTERS }));
                     }
+                    other_filters::show(ui, cx, &self.asked);
                 });
             }
             _ => {}
