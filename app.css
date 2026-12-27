@@ -55,3 +55,5 @@ code, kbd { font: .9em ui-monospace, Menlo, Consolas, monospace; background: var
   input { order: 1; flex: 1 0 100%; font-size: 16px; } select { font-size: .875rem; } #engine, #window { order: 2; flex: 1 1 0; }
   .m { grid-template-columns: 4.6em 1fr 5.6em; } .m > :last-child span { display: none; } .area > div { padding: 0 10px 12px; }
 }
+
+.count { margin-top: 12px; } .count .bar { margin: 6px 0 4px; } .count p { margin: 0; } .count p span { white-space: nowrap; }

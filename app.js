@@ -120,12 +120,20 @@ function go() {
 fetch('features.json', { cache: 'no-cache' }).then(r => r.json()).then(D => {
   for (const a of D.areas) for (const g of a.groups) for (const f of g.f) { const c = { f, area: a, group: g, text: text(f, g), inside: inside(f) }; cards.push(c); byId.set(f.id, c); }
   const all = D.areas.filter(a => !a.part).flatMap(a => a.groups.flatMap(g => g.f)), parts = D.areas.filter(a => a.part).flatMap(a => a.groups.flatMap(g => g.f));
-  const box = (title, fs, note) => el('div', { className: 'total' }, el('h2', {}, title, ' ', el('small', {}, note)), ...meters(fs));
+  const WORDS = { complete: 'complete', mostly: 'mostly done', partial: 'partly done', none: 'not started', 'n/a': 'nothing to do' };
+  const count = (what, k, fs) => {
+    const n = g => fs.filter(f => f[k] === g).length, of = Object.keys(WORDS).filter(n);
+    if (!fs.some(f => f[k])) return null;
+    const b = el('div', { className: 'bar', ariaHidden: 'true' }, GRADES.filter(n).map(g => { const i = el('i', { className: g }); i.style.flexGrow = n(g); return i; }));
+    return el('div', { className: 'count' }, el('strong', {}, what), b, el('p', {}, of.map((g, i) => [i ? ' · ' : '', el('span', {}, `${n(g)} ${WORDS[g]}`)]).flat()));
+  };
+  const box = (title, fs, note) => el('div', { className: 'total' }, el('h2', {}, `${fs.length} ${title}`), el('p', { className: 'muted' }, note), count('In the window', 'window', fs), count('In the engine', 'engine', fs));
   const pick = (fs, w) => fs.filter(f => f.when === w);
   if (D.at) $('#top').append(el('p', { className: 'muted' }, 'Last change: ' + new Date(D.at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })));
-  $('#top').append(box('v1', pick(all, 'v1'), `${pick(all, 'v1').length} features`), box('v1, parts of the window', pick(parts, 'v1'), `${pick(parts, 'v1').length} parts`), box('Later', pick(all, 'later'), `${pick(all, 'later').length} features`),
-    el('ul', { className: 'key' }, GRADES.map(g => el('li', {}, el('i', { className: g }), { complete: 'complete', mostly: 'mostly: small details missing', partial: 'partial: only part of it works', none: 'none' }[g]))),
-    el('p', { className: 'muted' }, el('strong', {}, 'Engine: '), 'the app can do it through commands. ', el('strong', {}, 'Window: '), 'a person can do it with mouse and keys. The window is being built new, so it starts at none. The number beside a bar counts what is complete.'));
+  $('#top').append(box('features', pick(all, 'v1'), 'What a person can do with version 1.'), box('parts of the window', pick(parts, 'v1'), 'Panels, menus, dialogs, tools and bars of version 1.'),
+    box('features for later', pick(all, 'later'), 'Not needed for version 1.'),
+    el('p', { className: 'muted' }, el('strong', {}, 'Window: '), 'it works with mouse and keys. ', el('strong', {}, 'Engine: '), 'it works through commands and scripts; the window uses the same commands.'),
+    el('ul', { className: 'key' }, GRADES.map(g => el('li', {}, el('i', { className: g }), WORDS[g]))));
   for (const g of GRADES) for (const k of ['engine', 'window']) picks[k].append(el('option', { value: g }, `${k === 'engine' ? 'Engine' : 'Window'}: ${g}`));
   if (D.private) picks.when.append(el('option', { value: 'no' }, 'Not planned'));
   $('#areas').replaceChildren(el('h1', {}, 'Features'), ...D.areas.filter(a => !a.part).map(area),
