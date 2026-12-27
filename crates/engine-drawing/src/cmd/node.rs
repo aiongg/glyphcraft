@@ -112,7 +112,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delete",
             [],
             Some("Delete"),
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?: [index], hints?: [hint index], image?: bool, matchLayers?: bool} removes what the targets name; `image: true` removes the layer's placed image on that side (a locked image, or none, refuses it). `hints` are positions in the layer's hint list (corner components and other hints of the foreground); with `side: background` they are refused. A deleted node leaves the path closed: the segments it joined become one, refitted to the old curve; a curve segment that loses a handle becomes a line; a path with every point named, or fewer than two nodes left, is removed. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused (`points` and `shapes` only). `everyMaster` of `command.batch` also takes the anchors of these names, and the corner, cap and segment components and brushes on the same nodes → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?: [index], hints?: [hint index], image?: bool, matchLayers?: bool} removes what the targets name; `image: true` removes the layer's placed image on that side (a locked image, or none, refuses it). `hints` are positions in the layer's hint list (corner components and other hints of the foreground); with `side: background` they are refused. A deleted node leaves the path closed: the segments it joined become one, refitted to the old curve; a curve segment that loses a handle becomes a line; a path with every point named, or fewer than two nodes left, is removed. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused. It reaches `points`, `shapes`, and the corner, cap and segment components and brushes of `hints` (a layer without one, with nothing else to delete, is listed in `skipped`). `everyMaster` of `command.batch` also takes the anchors of these names, and the corner, cap and segment components and brushes on the same nodes → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             delete
         )
@@ -716,11 +716,22 @@ fn remove_targets(s: &mut Session, v: &Value, command: &'static str) -> Result<V
     // With `"together"` an anchor goes by its name and a corner, cap, segment component or brush by its place on the
     // path, in every layer that has it.
     let together = is_together(&p);
-    let source = if together { t.resolve(s.font()?)?.layer.info.hints.clone() } else { Vec::new() };
+    let matching = p.get("matchLayers").is_some_and(|asked| *asked != Value::Bool(false));
+    let source = if matching { t.resolve(s.font()?)?.layer.info.hints.clone() } else { Vec::new() };
     let attached = super::attachment_match::attached(&source, &hints);
     let wanted: usize = attached.iter().map(|(_, list)| list.len()).sum();
     let built = !(t.points.is_empty() && t.shapes.is_empty()) || !attached.is_empty() || (together && !t.anchors.is_empty());
-    let plan = if built { Plan::of(s.font()?, &p, &t)? } else { None };
+    let mut plan = if built { Plan::of(s.font()?, &p, &t)? } else { None };
+    // A layer that lacks a component, with nothing else to delete there, is left alone and listed.
+    if !together
+        && t.points.is_empty()
+        && t.shapes.is_empty()
+        && let Some(plan) = &mut plan
+    {
+        plan.leave_out(s.font()?, |layer| {
+            (super::attachment_match::present(&source, &attached, &layer.info.hints).len() < wanted).then(|| "it has no such component there".into())
+        });
+    }
     s.edit(&undo_label(&p, "Delete"), |font| {
         let master = t.resolve(font)?.master.id.clone();
         t.edit_layer(font, |layer| {
