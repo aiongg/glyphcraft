@@ -10,13 +10,16 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use egui::{PointerButton, Response, Ui};
+use glyphcraft_geom::Affine;
 use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::cmd::corner_made::{CornerKind, corner_at};
 use glyphcraft_kit::engine::model::attach::used_glyph;
+use glyphcraft_kit::engine::model::node_width::path_stroke;
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
+use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::list::{self, Node};
-use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row, submenu};
+use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, submenu};
 use glyphcraft_kit::{Cx, Front, Tool, Value, View, json, plain};
 use glyphcraft_tools::Selection;
 
@@ -229,7 +232,7 @@ fn everywhere(font: &Font, right: &Right, line: Line) -> Line {
     let Some(glyph) = font.glyph(&right.glyph).filter(|_| !named.is_empty()) else { return line };
     let Some(own) = glyph.layers.iter().find(|layer| layer.id == right.layer) else { return line };
     let part = |layer: &Layer, at: usize| match layer.shapes.get(at) {
-        Some(Shape::Component(component)) => Some((component.glyph.to_string(), component.attrs.locked)),
+        Some(Shape::Component(component)) => Some((component.glyph.to_string(), component.info.attrs.locked)),
         _ => None,
     };
     let name = |layer: &Layer, at: usize| part(layer, at).map(|part| part.0);
@@ -277,6 +280,10 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         if let Some(item) = every.filter(|_| alt).and_then(|every| right.item(every)) {
             let label = if slug == "add-guide" { "Add Global Guide".to_owned() } else { format!("{} in All Masters", row.label) };
             return line(label, steps(item));
+        }
+        // The engine offers it for a path without a stroke, too, and then refuses it.
+        if slug == "expand-outline" && !has_stroke(font, right) {
+            return None;
         }
         // The engine takes one node for all of its path.
         if slug == "reconnect-nodes" && !two(right) {
@@ -371,6 +378,17 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
     }
 }
 
+/// Whether a selected path has a stroke.
+fn has_stroke(font: &Font, right: &Right) -> bool {
+    let selection = right.items.get("selection");
+    let list = |key: &str| selection.and_then(|selection| selection.get(key)?.as_array()).into_iter().flatten();
+    let shapes = list("shapes").chain(list("points").filter_map(|point| point.get(0)));
+    let layer = font.glyph(&right.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == right.layer));
+    let Some(parts) = layer.map(|layer| layer.parts(right.side)) else { return false };
+    let mut shapes = shapes.filter_map(|at| parts.shapes.get(usize::try_from(at.as_u64()?).ok()?));
+    shapes.any(|shape| matches!(shape, Shape::Path(path) if path_stroke(path).is_some()))
+}
+
 fn is_locked(font: &Font, glyph: &str) -> bool {
     font.glyph(glyph).is_some_and(|glyph| glyph.info.locked)
 }
@@ -438,7 +456,7 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                     menu_row(ui, &format!("No glyph starts with {starts}"), false);
                 }
                 for name in names {
-                    if menu_row(ui, &name, true) {
+                    if menu_drawing(ui, &name, drawing(cx, &name, &right.master)) {
                         let mut params = params.clone();
                         if let Some(map) = params.as_object_mut() {
                             map.insert((*key).to_owned(), json!(name));
@@ -468,6 +486,26 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
         }
     }
     own
+}
+
+/// The paths of a serif, stroke end or brush as lines in a square from 0 to 1.
+fn drawing(cx: &Cx<'_>, name: &str, master: &str) -> Vec<Vec<egui::Pos2>> {
+    let Some(glyph) = cx.font().and_then(|font| font.glyph(name)) else { return Vec::new() };
+    let Some(layer) = glyph.layers.iter().find(|layer| layer.id == master).or_else(|| glyph.layers.first()) else { return Vec::new() };
+    let mut lines = Vec::new();
+    for shape in &layer.shapes {
+        let Shape::Path(path) = shape else { continue };
+        lines.extend(path.to_bez().map(|path| flatten(&path, Affine::FLIP_Y)).unwrap_or_default());
+    }
+    let box_of = lines.iter().flatten().fold(egui::Rect::NOTHING, |found, at| found.union(egui::Rect::from_min_max(*at, *at)));
+    let side = box_of.width().max(box_of.height());
+    if !side.is_finite() || side <= 0.0 {
+        return Vec::new();
+    }
+    for at in lines.iter_mut().flatten() {
+        *at = egui::pos2(0.5, 0.5) + (*at - box_of.center()) / side;
+    }
+    lines
 }
 
 fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
