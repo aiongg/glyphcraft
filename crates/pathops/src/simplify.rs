@@ -27,11 +27,28 @@ const LIFT: f64 = 1e-3;
 /// `contour` with fewer nodes, within about `tolerance` units of it. New points are rounded to multiples of `grid` units
 /// (0: not rounded). A contour with quadratic curves keeps them.
 pub fn simplify(contour: &Contour, tolerance: f64, grid: f64) -> Result<Contour, PathOpError> {
+    simplify_from_angle(contour, tolerance, grid, None)
+}
+
+/// From which angle a corner stays, when the caller says it.
+#[derive(Debug, Clone, Copy)]
+pub struct Corners {
+    /// A node where the outline turns by less than this, up to [`MAX_CORNER_DEGREES`], is passed over.
+    pub degrees: f64,
+    /// A straight piece up to this long is a piece of a curve, and is drawn again with the curves beside it.
+    pub short: f64,
+}
+
+/// The largest angle [`Corners::degrees`] may name.
+pub const MAX_CORNER_DEGREES: f64 = 60.0;
+
+/// [`simplify`] with the angle from which a corner stays. With `corners`, chains of short straight pieces become curves.
+pub fn simplify_from_angle(contour: &Contour, tolerance: f64, grid: f64, corners: Option<Corners>) -> Result<Contour, PathOpError> {
     if !(tolerance > 0.0 && tolerance <= MAX_SIMPLIFY) {
         return Err(PathOpError::Invalid(format!("the tolerance must be more than 0 and at most {MAX_SIMPLIFY}, got {tolerance}")));
     }
     let ring = Ring::from_contour(contour)?;
-    let Some(out) = redraw(&ring, tolerance, grid, &[]) else { return Ok(contour.clone()) };
+    let Some(out) = redraw_from(&ring, tolerance, grid, &[], corners) else { return Ok(contour.clone()) };
     let out = out.to_contour();
     if contours_quadratic(std::slice::from_ref(contour)) == Some(true) {
         let quadratic = make_quadratic(vec![out], QUADRATIC_TOLERANCE, grid)?;
@@ -43,6 +60,10 @@ pub fn simplify(contour: &Contour, tolerance: f64, grid: f64) -> Result<Contour,
 /// `ring` with its runs of curves fitted anew, or `None` when it would lose no node. The nodes marked in `keep` stay too;
 /// a node without an entry there isn't marked.
 pub(crate) fn redraw(ring: &Ring, tolerance: f64, grid: f64, keep: &[bool]) -> Option<Ring> {
+    redraw_from(ring, tolerance, grid, keep, None)
+}
+
+fn redraw_from(ring: &Ring, tolerance: f64, grid: f64, keep: &[bool], corners: Option<Corners>) -> Option<Ring> {
     let first = ring.nodes.first()?;
     let tolerance = tolerance.clamp(*FIT_ACCURACY.start(), *FIT_ACCURACY.end());
     let (mut nodes, mut run) = (vec![first.clone()], Vec::new());
@@ -51,17 +72,17 @@ pub(crate) fn redraw(ring: &Ring, tolerance: f64, grid: f64, keep: &[bool]) -> O
     let order = (1..ring.len()).chain(ring.closed.then_some(0));
     for j in order {
         let Some(node) = ring.nodes.get(j) else { continue };
-        if !ring.seg(j).is_some_and(|s| s.is_curve()) {
-            changed |= draw_again(ring, &mut run, &mut nodes, tolerance, grid);
+        if !in_curve(ring, j, corners) {
+            changed |= draw_again(ring, &mut run, &mut nodes, tolerance, grid, corners);
             nodes.push(node.clone());
             continue;
         }
         run.push(j);
-        if keep.get(j).copied().unwrap_or(false) || stays(ring, j) {
-            changed |= draw_again(ring, &mut run, &mut nodes, tolerance, grid);
+        if keep.get(j).copied().unwrap_or(false) || stays(ring, j, corners) {
+            changed |= draw_again(ring, &mut run, &mut nodes, tolerance, grid, corners);
         }
     }
-    changed |= draw_again(ring, &mut run, &mut nodes, tolerance, grid);
+    changed |= draw_again(ring, &mut run, &mut nodes, tolerance, grid, corners);
     if !changed {
         return None;
     }
@@ -74,18 +95,26 @@ pub(crate) fn redraw(ring: &Ring, tolerance: f64, grid: f64, keep: &[bool]) -> O
     Some(Ring { closed: ring.closed, nodes })
 }
 
+/// Whether the segment that ends at node `j` is drawn again: a curve, or with `corners` a short straight piece.
+fn in_curve(ring: &Ring, j: usize, corners: Option<Corners>) -> bool {
+    ring.seg(j).is_some_and(|s| {
+        s.is_curve() || corners.is_some_and(|c| s.pieces().into_iter().all(|p| matches!(p, Piece::Line(a, b) if a.distance(b) <= c.short)))
+    })
+}
+
 /// Whether node `j`, at the end of a curve, ends a run.
-fn stays(ring: &Ring, j: usize) -> bool {
+fn stays(ring: &Ring, j: usize, corners: Option<Corners>) -> bool {
     let Some(next) = ring.next(j) else { return true };
-    let degrees = if ring.nodes.get(j).is_some_and(|r| r.node.smooth) { MARKED_SMOOTH_DEGREES } else { SMOOTH_MAX_DEGREES };
-    j == 0 || !ring.seg(next).is_some_and(|s| s.is_curve()) || !ring.looks_smooth(j, degrees).unwrap_or(false)
+    let marked = if ring.nodes.get(j).is_some_and(|r| r.node.smooth) { MARKED_SMOOTH_DEGREES } else { SMOOTH_MAX_DEGREES };
+    let degrees = corners.map_or(marked, |c| c.degrees);
+    j == 0 || !in_curve(ring, next, corners) || !ring.looks_smooth(j, degrees).unwrap_or(false)
 }
 
 /// Appends the segments that end at the nodes `run` to `nodes`, drawn with fewer curves where that is possible, and empties
 /// `run`. Whether there are fewer.
-fn draw_again(ring: &Ring, run: &mut Vec<usize>, nodes: &mut Vec<RNode>, tolerance: f64, grid: f64) -> bool {
+fn draw_again(ring: &Ring, run: &mut Vec<usize>, nodes: &mut Vec<RNode>, tolerance: f64, grid: f64, corners: Option<Corners>) -> bool {
     let ends = std::mem::take(run);
-    let fitted = if ends.len() > 1 { fit(ring, &ends, tolerance) } else { Vec::new() };
+    let fitted = if ends.len() > 1 { fit(ring, &ends, tolerance, corners) } else { Vec::new() };
     let Some(end) = ends.last().and_then(|j| ring.nodes.get(*j)).filter(|_| !fitted.is_empty() && fitted.len() < ends.len()) else {
         nodes.extend(ends.iter().filter_map(|j| ring.nodes.get(*j)).cloned());
         return false;
@@ -101,14 +130,15 @@ fn draw_again(ring: &Ring, run: &mut Vec<usize>, nodes: &mut Vec<RNode>, toleran
 }
 
 /// The segments that end at the nodes `ends`, one after the other, as cubic curves within `tolerance` of them.
-fn fit(ring: &Ring, ends: &[usize], tolerance: f64) -> Vec<CubicBez> {
+fn fit(ring: &Ring, ends: &[usize], tolerance: f64, corners: Option<Corners>) -> Vec<CubicBez> {
     let mut path = BezPath::new();
     for piece in ends.iter().filter_map(|j| ring.seg(*j)).flat_map(|s| s.pieces()) {
         if path.is_empty() {
             path.move_to(piece.start());
         }
         match piece {
-            Piece::Line(_, b) => path.line_to(b),
+            // The fit passes a `line_to` through as it is, so a straight piece goes in as the curve it also is.
+            Piece::Line(a, b) => path.curve_to(a.lerp(b, 1.0 / 3.0), a.lerp(b, 2.0 / 3.0), b),
             Piece::Quad(q) => path.quad_to(q.p1, q.p2),
             Piece::Cubic(c) => {
                 let c = with_handles(c);
@@ -116,7 +146,8 @@ fn fit(ring: &Ring, ends: &[usize], tolerance: f64) -> Vec<CubicBez> {
             }
         }
     }
-    let fitted = simplify_bezpath(path, tolerance, &SimplifyOptions::default().angle_thresh(FIT_ANGLE));
+    let angle = corners.map_or(FIT_ANGLE, |c| c.degrees.clamp(0.0, MAX_CORNER_DEGREES).to_radians().tan().max(FIT_ANGLE));
+    let fitted = simplify_bezpath(path, tolerance, &SimplifyOptions::default().angle_thresh(angle));
     if !fitted.is_finite() {
         return Vec::new();
     }
@@ -193,5 +224,23 @@ mod tests {
         assert_eq!((out.closed, points[0]), (true, Point::ZERO));
         let block = contours_from_bez(&BezPath::from_svg("M0,0 L100,0 L100,50 L50,51 L0,50 Z").unwrap()).remove(0);
         assert_eq!(simplify(&block, 50.0, 1.0).unwrap(), block);
+    }
+
+    #[test]
+    fn with_an_angle_a_ring_of_short_straight_pieces_becomes_curves() {
+        let mut ring = BezPath::new();
+        ring.move_to((200.0, 0.0));
+        for i in 1..40 {
+            let a = f64::from(i) * std::f64::consts::TAU / 40.0;
+            ring.line_to((200.0 * a.cos(), 200.0 * a.sin()));
+        }
+        ring.close_path();
+        let ring = contours_from_bez(&ring).remove(0);
+        assert_eq!(simplify(&ring, 2.0, 1.0).unwrap(), ring);
+        let out = simplify_from_angle(&ring, 2.0, 1.0, Some(Corners { degrees: 30.0, short: 50.0 })).unwrap();
+        assert!(on_curve(&out).len() <= 8, "{:?}", on_curve(&out));
+        // Pieces longer than the named length are straight sides and stay.
+        let kept = simplify_from_angle(&ring, 2.0, 1.0, Some(Corners { degrees: 30.0, short: 10.0 })).unwrap();
+        assert_eq!(kept, ring);
     }
 }

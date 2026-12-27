@@ -82,7 +82,7 @@ impl<'a> Page<'a> {
     pub fn worked(&self) -> Option<Worked<'a>> {
         let (doc, tab) = (self.cx.doc()?, self.cx.tab()?);
         let (row, letter) = self.plan.letter(tab.open_place()?)?;
-        let way = way(&doc.font, tab, &letter.glyph, &row.master);
+        let way = way(&doc.font, tab, &letter.glyph, &letter.master);
         let glyph = way.as_ref().and_then(|_| tab.open_letter()).unwrap_or(&letter.glyph).to_owned();
         Some(Worked { row, letter, glyph, way })
     }

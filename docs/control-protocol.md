@@ -217,7 +217,9 @@ authentication. Code: `crates/mcp/src/control.rs`.
 The session uses the app's settings folder, or the one `--settings-dir DIR` names (empty: settings stay in memory):
 its settings, glyph data, groups, snippets, extension modules and macros. A setting a request changes is on disk before
 the reply. The Modules and Macros folders are read again every 5 seconds. With `--recovery` the server copies unsaved
-documents every 30 seconds while they change, and `app.recoverDocuments` lists what an earlier run left (refused while an automation root is set). While
+documents every 30 seconds while they change, and `app.recoverDocuments` lists what an earlier run left (refused while an automation root is set). A save of a UFO, a
+`.glyphspackage` or a designspace first keeps such a copy too, and waits for it: a process that is killed while it saves leaves
+old and new files in the folder. Without `--recovery`, and for the other commands of the command line tool, there is no copy. While
 `sharing.enableExternalPreview` is on, External Preview shows the showing Edit View tab (else the text of tab `1`) to trusted devices
 (`sharing.status`, `sharing.answerDevice`); a server started with an automation root never serves it. These services
 are `crates/host`.

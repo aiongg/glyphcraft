@@ -41,9 +41,11 @@ impl Part for Lines {
                 let first = doc.font.masters.first().map(|master| master.id.as_str());
                 let Some(master) = line.master.as_deref().filter(|id| doc.font.master(id).is_ok()).or(first) else { continue };
                 let letters: Vec<&str> = line.letters.iter().take(MOST_LETTERS).map(String::as_str).collect();
+                let masters: Vec<Option<&String>> = (0..letters.len()).map(|at| line.own.get(&at).filter(|id| doc.font.master(id).is_ok())).collect();
                 let picture = Rect::from_min_size(rect.min, vec2(rect.width(), PICTURE));
                 if !letters.is_empty()
-                    && let Some(answer) = set.get(ui, cx, "preview.line", &json!({"glyphs": letters, "master": master, "target": "master"}))
+                    && let Some(answer) =
+                        set.get(ui, cx, "preview.line", &json!({"glyphs": letters, "master": master, "masters": masters, "target": "master"}))
                 {
                     paint(ui, cx, doc, master, picture, &answer);
                 }
@@ -81,7 +83,7 @@ fn paint(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, answer:
         if left > room.right() {
             continue;
         }
-        cx.letters.paint(&painter, doc, glyph, master, pos2(left, baseline), scale, ink);
+        cx.letters.paint(&painter, doc, glyph, item["source"].as_str().unwrap_or(master), pos2(left, baseline), scale, ink);
     }
 }
 

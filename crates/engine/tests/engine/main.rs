@@ -392,6 +392,7 @@ mod web_page;
 mod weight_kinks;
 mod weight_stems;
 mod whole_file_in_place;
+mod width_points;
 mod woff2;
 mod woff_metadata;
 mod word_lists;

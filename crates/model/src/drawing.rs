@@ -19,7 +19,7 @@
 
 use crate::{
     Anchor, AnchorInfo, Annotation, Background, Component, ComponentInfo, Guide, Hint, Hoi, HoiAxis, HoiCurve, Image, Layer, LayerAttrs, LayerInfo,
-    LayerSide, Node, NodeInfo, Path, PathInfo, RawShape, Shadow, Shape, ShapeAttrs, Transform, node_width,
+    LayerSide, Node, NodeInfo, Path, PathInfo, RawShape, Shadow, Shape, ShapeAttrs, Transform, node_width, width_points,
 };
 
 /// Where a shape, an anchor, a guide, a hint or an annotation is: its side and its index there.
@@ -52,7 +52,8 @@ pub trait Change {
     fn node(&mut self, at: NodeAt, x: &mut f64, y: &mut f64) -> Result<(), Self::Error>;
     /// One axis' interpolation curve of a node ([`HoiCurve::position_mut`], [`HoiCurve::mirror`]).
     fn curve(&mut self, at: NodeAt, curve: &mut HoiCurve) -> Result<(), Self::Error>;
-    /// The `[left, right]` stroke widths of a node that has its own. One past
+    /// The `[left, right]` stroke widths of a node that has its own, and of each width point on the
+    /// segment it ends ([`crate::width_points`]). One past
     /// [`node_width::valid_side`] is not stored.
     fn node_widths(&mut self, at: NodeAt, widths: &mut [f64; 2]) -> Result<(), Self::Error>;
 
@@ -308,6 +309,14 @@ fn change_node<C: Change>(node: &mut Node, at: NodeAt, change: &mut C) -> Result
             // Refuses only what the change should have refused, and then keeps the old widths.
             let _ = node_width::set(node, Some(new));
         }
+    }
+    let old = width_points::get(node);
+    let mut new = old.clone();
+    for point in &mut new {
+        change.node_widths(at, &mut point.sides)?;
+    }
+    if new != old {
+        let _ = width_points::set(node, &new);
     }
     Ok(())
 }

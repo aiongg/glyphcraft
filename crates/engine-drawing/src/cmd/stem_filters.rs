@@ -28,14 +28,15 @@ use glyphcraft_components::align::{self, AlignMode};
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
+use glyphcraft_model::metric;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_OUTLINE_ELEMENTS, Metrics, ModelError, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::stem_filters::{
     self as sf, AdjustStems, ChangeWeight, ChangeXHeight, CondenseExtend, CounterMode, PositionMap, StemRule, WeightMethod,
 };
-use glyphcraft_pathops::{Contour, NodeKind as PKind, contours_from_bez, round_to_grid};
+use glyphcraft_pathops::{self as po, Contour, NodeKind as PKind, contours_from_bez, round_to_grid};
 use serde_json::{Map, json};
 
-use super::common::{each_layer, grid, in_range, master_metrics, scope};
+use super::common::{Outcome, Scope, each_layer, grid, in_range, master_metrics, scope};
 use super::keep_marks::{as_drawn, follow};
 use super::layer_display::resolved;
 use super::*;
@@ -81,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Condense / Extend…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], counters?: {scale?: percent (default 100), add?: units (default 0)}, sidebearings?: {scale?: percent, add?: units}} narrows or widens the outline while the vertical stems keep their widths: the spaces between and beside the stems scale, each counter between two stems also takes `add`, and both sidebearings scale and take their own `add`; the advance width follows. A slanted master is unslanted by its italic angle first and reslanted after. Unlocked anchors and unaligned components move across as the outline does; aligned components are left to realignment. Scales above 0% and at most 1000%. A drawing without an advance width is left as it is and listed in `skipped` → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], counters?: {scale?: percent (default 100), add?: units (default 0)}, sidebearings?: {scale?: percent, add?: units}} narrows or widens the outline while the vertical stems keep their widths: the spaces between and beside the stems scale, each counter between two stems also takes `add`, and both sidebearings scale and take their own `add`; the advance width follows. Straight diagonal strokes keep their thickness too. A slanted master is unslanted by its italic angle first and reslanted after. Unlocked anchors and unaligned components move across as the outline does; aligned components are left to realignment. Scales above 0% and at most 1000%. A drawing without an advance width is left as it is and listed in `skipped` → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             condense_extend
         )
@@ -91,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Change x-Height…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], from?: y (default: the master's x-height), to: y, serifHeight?: units (default 0)} moves the x-height from `from` to `to` by stretching the outline between the baseline and the x-height. Within the serif height of the baseline nothing moves; within it of the x-height the outline shifts rigidly; between the x-height and the master's ascender the outline stretches so the ascender stays. Unlocked anchors and unaligned components move up or down as the outline does → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], from?: y (default: the master's x-height), to: y, serifHeight?: units (default 0)} moves the x-height from `from` to `to` by stretching the outline between the baseline and the x-height. Within the serif height of the baseline nothing moves; within it of the x-height the outline shifts rigidly; between the x-height and the master's ascender the outline stretches so the ascender stays. Unlocked anchors and unaligned components move up or down as the outline does. When every small letter that is drawn on a master is changed, that master's x-height becomes `to` → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             change_x_height
         )
@@ -239,13 +240,14 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
     let before = Arc::clone(&s.doc()?.font);
     let carries = p.command() != "filter.adjustStems";
     let narrows = p.command() == "filter.condenseExtend";
+    let new_x_height = if p.command() == "filter.changeXHeight" { p.opt_f64("to")? } else { None };
     let masters: HashMap<String, String> = font.masters.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
     let mut stems = 0usize;
     let mut limited: Vec<Value> = Vec::new();
     let mut work = MAX_STEM_FILTER_WORK;
     let (mut done, mut current) = (0usize, String::new());
     let out = s.edit(label, |font| {
-        each_layer(font, &scope, p.command(), |name, layer| {
+        let done_layers = each_layer(font, &scope, p.command(), |name, layer| {
             if current != name {
                 if !current.is_empty() {
                     done += 1;
@@ -316,7 +318,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 None => Carried::default(),
             };
             if (composite || change.contours == contours) && change.width_change == 0.0 && carried.is_empty() {
-                return Ok(Some("nothing changed".into()));
+                return Ok(Some(UNCHANGED.into()));
             }
             // Before `write`, which may replace paths and so renumber the shapes.
             place(layer, &carried);
@@ -324,7 +326,11 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
             write(p, (name, &master), layer, (read.as_ref(), &contours, step), &slots, &sources, &change, both)?;
             stems += change.stems;
             Ok(None)
-        })
+        })?;
+        if let Some(to) = new_x_height {
+            move_x_height(font, &scope, &done_layers, to)?;
+        }
+        Ok(done_layers)
     })?;
     let mut v = out.to_json();
     if p.command() == "filter.adjustStems"
@@ -552,13 +558,47 @@ fn adjust(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let base = AdjustStems { vertical, horizontal, ..AdjustStems::default() };
     validate(&p, sf::adjust_stems(&[], &base))?;
-    run_layers(s, &p, "Adjust Stems", |cx, contours, work| {
+    let out = run_layers(s, &p, "Adjust Stems", |cx, contours, work| {
         let m = &cx.metrics;
         let options = AdjustStems { fixed_heights: vec![0.0, m.x_height, m.cap_height, m.ascender, m.descender], grid: cx.grid, ..base.clone() };
         let out = sf::adjust_stems_within(contours, cx.whole.as_deref(), &options, work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
         Ok((out.stems > 0).then(|| Change { stems: out.stems, ..Change::moved(out.contours) }))
-    })
+    })?;
+    super::filter::remember_filter(s, "filter.adjustStems", v);
+    Ok(out)
 }
+
+// ── The x-height line ───────────────────────────────────────────────────────────────────────────
+
+/// Sets the x-height of each master of `scope` in which every drawn small letter of the font was changed: all are among
+/// the glyphs, and none was left out for a reason of its own.
+fn move_x_height(font: &mut Font, scope: &Scope, done: &Outcome, to: f64) -> Result<()> {
+    let small = |c: char| c.is_lowercase() && c.to_uppercase().next() != Some(c);
+    let changed: HashSet<&str> = scope.glyphs.iter().map(String::as_str).collect();
+    let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).filter(|id| scope.layers.contains(id)).collect();
+    for master in masters {
+        let drawn = |g: &Glyph| g.layers.iter().any(|l| l.id == master && l.shapes.iter().any(|s| matches!(s, Shape::Path(_))));
+        let letters: Vec<&str> = font
+            .glyphs
+            .iter()
+            .filter(|g| g.unicodes.first().copied().and_then(char::from_u32).is_some_and(small) && drawn(g))
+            .map(|g| g.name.as_str())
+            .collect();
+        let left_out = done.skipped.iter().any(|entry| {
+            let text = |key: &str| entry.get(key).and_then(Value::as_str);
+            text("glyph").is_some_and(|name| letters.contains(&name))
+                && text("layer").is_none_or(|layer| layer == master)
+                && text("reason") != Some(UNCHANGED)
+        });
+        if !letters.is_empty() && !left_out && letters.iter().all(|name| changed.contains(name)) {
+            font.set_metric_pos(&master, metric::X_HEIGHT, to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Why a letter that needs no change is listed.
+const UNCHANGED: &str = "nothing changed";
 
 // ── filter.changeWeight ─────────────────────────────────────────────────────────────────────────
 
@@ -621,7 +661,7 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
         whole: None,
     };
     validate(&p, sf::change_weight(&[], &options(&first)))?;
-    run_layers(s, &p, "Change Weight", |cx, contours, work| {
+    let out = run_layers(s, &p, "Change Weight", |cx, contours, work| {
         let options = options(cx);
         let out = sf::change_weight_within(contours, cx.whole.as_deref(), &options, work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
         // A letter that is made lighter gets the whole change or none.
@@ -635,7 +675,9 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
             keep_sidebearings(contours, &mut change, cx.grid);
         }
         Ok(Some(change))
-    })
+    })?;
+    super::filter::remember_filter(s, "filter.changeWeight", v);
+    Ok(out)
 }
 
 /// Moves what was made of `before` across, so that it begins where `before` began, and lets the width grow by what the
@@ -652,6 +694,24 @@ fn keep_sidebearings(before: &[Contour], change: &mut Change, grid: f64) {
     }
     change.map = std::mem::take(&mut change.map).shifted(dx);
     change.width_change = round((new_right - new_left) - (right - left));
+}
+
+/// Gives the straight diagonal strokes their old thickness back. The sidebearings stay where the filter put them: the
+/// outline begins where it began, and the width grows by what the outline grows.
+fn keep_diagonal_strokes(before: &[Contour], change: &mut Change, grid: f64) {
+    let across = |contours: &[Contour]| {
+        contours.iter().filter_map(|c| c.to_bez().ok()).map(|path| path.bounding_box()).reduce(|a, b| a.union(b)).map(|b| (b.x0, b.x1))
+    };
+    let Some((left, right)) = across(&change.contours) else { return };
+    po::keep_diagonals(before, &mut change.contours, grid);
+    let Some((new_left, new_right)) = across(&change.contours) else { return };
+    let round = |v: f64| round_to_grid(Point::new(v, 0.0), grid).x;
+    let dx = round(left - new_left);
+    for node in change.contours.iter_mut().flat_map(|c| &mut c.nodes) {
+        node.point.x += dx;
+    }
+    change.map = std::mem::take(&mut change.map).shifted(dx);
+    change.width_change += round((new_right - new_left) - (right - left));
 }
 
 // ── filter.condenseExtend ───────────────────────────────────────────────────────────────────────
@@ -684,11 +744,16 @@ fn condense_extend(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let first = Cx { glyph: "", metrics: Metrics::default(), unicode: None, width: 0.0, grid: 0.0, em: 1000.0, composite: false, whole: None };
     validate(&p, sf::condense_extend(&[], &options(&first)))?;
-    run_layers(s, &p, "Condense / Extend", |cx, contours, work| {
+    let out = run_layers(s, &p, "Condense / Extend", |cx, contours, work| {
         let out =
             sf::condense_extend_within(contours, cx.whole.as_deref(), &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
-        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map, share: out.share }))
-    })
+        let mut change =
+            Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map, share: out.share };
+        keep_diagonal_strokes(contours, &mut change, cx.grid);
+        Ok(Some(change))
+    })?;
+    super::filter::remember_filter(s, "filter.condenseExtend", v);
+    Ok(out)
 }
 
 // ── filter.changeXHeight ────────────────────────────────────────────────────────────────────────
@@ -704,9 +769,11 @@ fn change_x_height(s: &mut Session, v: &Value) -> Result<Value> {
     let metrics = font.masters.first().map(|m| master_metrics(font, m)).unwrap_or_default();
     let first = Cx { glyph: "", metrics, unicode: None, width: 0.0, grid: 0.0, em: 1000.0, composite: false, whole: None };
     validate(&p, sf::change_x_height(&[], &options(&first)))?;
-    run_layers(s, &p, "Change x-Height", |cx, contours, _| {
+    let out = run_layers(s, &p, "Change x-Height", |cx, contours, _| {
         let o = options(cx);
         let out = sf::change_x_height(contours, &o).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
         Ok(Some(Change { map: PositionMap::XHeight(o), ..Change::moved(out) }))
-    })
+    })?;
+    super::filter::remember_filter(s, "filter.changeXHeight", v);
+    Ok(out)
 }

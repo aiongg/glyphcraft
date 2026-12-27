@@ -45,6 +45,7 @@ pub mod feature_state;
 pub mod file_access;
 pub mod filter_steps;
 pub mod finished;
+pub mod folder_save;
 pub mod font_changes;
 pub mod font_record;
 pub mod glyph_data;

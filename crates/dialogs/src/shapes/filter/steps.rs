@@ -58,7 +58,7 @@ fn read(steps: &Value) -> Vec<Step> {
 /// Reads both from the settings, when the app starts.
 pub fn from_settings(session: &Session) {
     let stored = |which| session.settings().reserved::<Value>(which).ok().flatten().unwrap_or_default();
-    LAST.set(read(&stored(Reserved::LastFilter)));
+    LAST.set(read(&stored(Reserved::LastSteps)));
     let all = stored(Reserved::FilterSteps);
     let named = |one: &Value| Some(Named { name: one.get("name")?.as_str()?.to_owned(), steps: read(one.get("steps")?) });
     KEPT.set(all.as_array().into_iter().flatten().filter_map(named).filter(|one| !one.steps.is_empty()).take(MOST_KEPT).collect());
@@ -96,7 +96,7 @@ pub fn keep(cx: &Cx<'_>, name: &str, steps: &[Step]) {
 pub fn ran(session: &mut Session, steps: &[Step]) {
     LAST.set(steps.to_vec());
     // Rerun goes on working until the app ends when the settings can't be written.
-    let _ = session.settings_mut().set_reserved(Reserved::LastFilter, &write(steps));
+    let _ = session.settings_mut().set_reserved(Reserved::LastSteps, &write(steps));
 }
 
 /// The name of steps: that of the filter when it is one.

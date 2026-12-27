@@ -801,7 +801,8 @@ fn locked_components_anchors_and_guides_are_not_transformed() {
     run(&mut s, "transform.mirrorHorizontal", json!({"glyph": "B", "guides": [{"scope": "local", "index": 1}], "origin": [0, 0]}));
     run(&mut s, "transform.mirrorHorizontal", json!({"glyph": "B", "origin": [0, 0]}));
     let l = &s.font().unwrap().glyph("B").unwrap().layers[0];
-    assert_eq!(l.info.guides[1].x, -20.0);
+    // The whole layer takes its guides along: the second is mirrored back, the locked one stays.
+    assert_eq!((l.info.guides[0].x, l.info.guides[1].x), (10.0, 20.0));
     assert_eq!((l.anchors[0].x, l.anchors[1].x), (50.0, -50.0));
     assert_eq!(placement(&s), [1.0, 0.0, 0.0, 1.0, 30.0, 40.0]);
     assert_eq!(nodes(&mut s, "B")[1][1].0, -100.0);

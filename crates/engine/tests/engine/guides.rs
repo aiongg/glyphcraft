@@ -704,3 +704,17 @@ fn a_letters_own_guide_set_to_the_middle_stays_there_when_the_width_changes() {
     run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 800}));
     assert_eq!(guides(&mut s, "A")[0]["x"].as_f64(), Some(400.0));
 }
+
+/// Fill Dimensions reads the thickness of the first stroke a line meets: across the left stem of H, up its crossbar.
+#[test]
+fn dimensions_are_filled_from_the_drawings() {
+    let mut s = Session::with_document();
+    for nodes in [rect(50.0, 0.0, 140.0, 700.0), rect(460.0, 0.0, 550.0, 700.0), rect(140.0, 320.0, 460.0, 390.0)] {
+        run(&mut s, "path.addPath", json!({"glyph": "H", "nodes": nodes}));
+    }
+    run(&mut s, "spacing.setWidth", json!({"glyph": "H", "value": 600}));
+    let out = run(&mut s, "dimensions.fillFromDrawings", json!({}));
+    assert_eq!(out["values"], json!({"HV": 90.0, "HH": 70.0}));
+    assert_eq!(out["missing"], json!(["OV", "OH", "nV", "oV", "oH"]));
+    assert_eq!(run(&mut s, "dimensions.getValues", json!({}))["values"]["HV"], 90.0);
+}

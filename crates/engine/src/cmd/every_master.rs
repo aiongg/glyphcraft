@@ -167,6 +167,7 @@ const REPEATED: &[&str] = &[
     "glyph.swapShapes",
     "path.addExtremes",
     "path.addInflections",
+    "path.addSelectionToBackground",
     "path.collapsePoints",
     "path.convertToCubic",
     "path.detectComponent",
@@ -179,6 +180,7 @@ const REPEATED: &[&str] = &[
     "path.makeInkTrap",
     "path.removeOverlap",
     "path.replaceWithCorner",
+    "path.selectionToBackground",
     "path.setCorner",
     "path.setNodes",
     "path.simplify",
@@ -205,7 +207,7 @@ pub const REPEAT: &str = "filter.repeatLastFilter";
 const AGAIN: &str = "transform.again";
 
 /// The commands that work whatever is drawn.
-const FREE: &[&str] = &["glyph.resetAnchors", "glyph.setAnchors"];
+const FREE: &[&str] = &["glyph.resetAnchors", "glyph.setAnchors", "path.clearBackground", "path.swapWithBackground"];
 
 const CUT: &str = "edit.cut";
 const PASTE: &str = "edit.paste";
