@@ -43,10 +43,12 @@ pub const MAX_CACHED_SEGMENTS: usize = 65_536;
 #[derive(Clone, Copy, Debug)]
 pub struct Measure<'a> {
     pub shaper: &'a PreviewShaper,
-    /// Holds widths shaped with `features` only: a different feature list needs its own cache.
+    /// Holds widths shaped with `features` and `language` only: others need a cache of their own.
     pub cache: &'a WidthCache,
     /// Features switched on or off beyond the script's defaults, as [`crate::shape_line_with`] takes them.
     pub features: &'a [FeatureSetting],
+    /// The language of the text: a BCP 47 tag, or [`crate::opentype_language`]'s.
+    pub language: Option<&'a str>,
 }
 
 /// One character of a shaped segment.
@@ -106,6 +108,7 @@ struct With<'a> {
     live: &'a Live<'a>,
     /// The features beyond the shaper's defaults.
     features: &'a [FeatureSetting],
+    language: Option<&'a str>,
 }
 
 /// Measures `items` in `master`, laid out in `direction`. `levels` holds the bidirectional level
@@ -125,7 +128,7 @@ pub(crate) fn measure(
     let live = Live::new(font, master, m.shaper);
     let mut features = if direction == Direction::Vertical { vertical_features(m.shaper) } else { Vec::new() };
     features.extend_from_slice(m.features);
-    let with = With { shaper: m.shaper, live: &live, features: &features };
+    let with = With { shaper: m.shaper, live: &live, features: &features, language: m.language };
     let paragraph = u8::from(direction == Direction::Rtl);
     let direction_of = |i: usize| match direction {
         Direction::Vertical => ShapeDirection::TopToBottom,
@@ -234,7 +237,7 @@ fn shape_segment(with: &With<'_>, text: &str, direction: ShapeDirection) -> Resu
             text: slice,
             direction,
             script: Some(script.script),
-            language: None,
+            language: with.language,
             features: with.features,
             advances: Some(&live_advance),
             vertical: vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<VerticalMetrics>),

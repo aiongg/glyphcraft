@@ -67,6 +67,10 @@ fn session() -> (Session, [String; 2]) {
                 }
             }
         }
+        // A form without a drawing is not used.
+        for layer in &mut f.glyph_mut("acutecomb.case")?.layers {
+            layer.shapes.push(Shape::Path(Path::rect(-20.0, 540.0, 20.0, 560.0)));
+        }
         set_parts(f, "Eacute", &["E", "acutecomb"]);
         set_parts(f, "cacute", &["c"]);
         set_parts(f, "aacute", &["a", "acutecomb"]);

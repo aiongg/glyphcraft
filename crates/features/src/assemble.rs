@@ -174,9 +174,8 @@ pub fn assemble(font: &Font, entries: &Features, target: &Target, values: &dyn T
                         if diagnostics.len() >= MAX_DIAGNOSTICS {
                             break;
                         }
-                        // A span in text a pass wrote has no place in the stored code.
-                        let place = map.try_source_range(diagnostic.span.clone()).map(|range| EntryRange { entry: entry_ref, range });
-                        diagnostics.push(EntryDiagnostic { place, diagnostic });
+                        let place = EntryRange { entry: entry_ref, range: map.nearest_range(diagnostic.span.clone()) };
+                        diagnostics.push(EntryDiagnostic { place: Some(place), diagnostic });
                     }
                 }
             }
@@ -284,7 +283,9 @@ fn wrap(kind: EntryKind, entry: &Snippet, code: &str, map: &OffsetMap) -> (Strin
         }
     };
     let mut wrapper = OffsetMap::default();
-    wrapper.push(head.len()..head.len().saturating_add(code.len()), 0..code.len());
+    // Blank lines at the end map to nothing, so that what is missing there is told at the last line with code.
+    let end = code.trim_end().len();
+    wrapper.push(head.len()..head.len().saturating_add(end), 0..end);
     let text = format!("{head}{code}{tail}");
     (text, OffsetMap::compose(map, &wrapper))
 }
