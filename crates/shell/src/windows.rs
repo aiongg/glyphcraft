@@ -7,7 +7,6 @@
 
 use craft::ui::contract::Props as _;
 use craft::ui::contract::ShowContainer as _;
-use craft::ui::runtime::focus::focused_rec;
 use craft::ui::runtime::memory::SaveKey;
 use craft::ui::runtime::windows::{WindowAction, WindowHost};
 use craft::ui::shell::DocumentWindow;
@@ -381,7 +380,7 @@ impl App {
         // Only a list keeps the arrow keys for itself; a field does too, but takes its own words from the clipboard.
         let list = ctx.memory(|memory| memory.focused().is_some() && memory.focus_lock_filter().is_some_and(|filter| filter.vertical_arrows));
         self.window.list_has_keys = list && !ctx.text_edit_focused();
-        self.window.field_has_keys = focused_rec(ctx).is_some_and(|at| at.stop.host && at.stop.text);
+        apart::note_field(ui, &mut self.window.fields);
         pressed
     }
 
