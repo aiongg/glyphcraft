@@ -72,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Assign Background…",
             ["Path"],
             None,
-            "{file?: path (a font source) | font?: index|title|path|reference (an open document); default: this font, which keeps a copy of the current outlines, glyphs?: [names] (default: every glyph), master?: id (default: every master), masterMap?: {master id: the source master's id or name}, onUnmatchedMaster?: \"position\" | \"ask\" (default position), scale?: bool (default true)} replace the shapes and anchors of the master layers' backgrounds with the foreground of the glyph of the same name in the source. A master takes the source master `masterMap` gives it, else the one of the same name, else the one at the same position, else the first. Outlines of a source with other units per em are scaled to this font's; `scale: false` copies the numbers as they are. With `ask` nothing changes when a master has no source master of its name and none in `masterMap`: the reply lists those masters. Glyphs the source lacks, and locked glyphs, are skipped and listed → {glyphs: [names], skipped: [{glyph, layer?, reason}], unmatched?: [{master, name, source: the source master's id by position}], scaled?: {from, to}, warnings?: [text]}",
+            "{file?: path (a font source) | font?: index|title|path|reference (an open document); default: this font, which keeps a copy of the current outlines, glyphs?: [names] (default: every glyph), master?: id (default: every master), masterMap?: {master id: the source master's id or name}, onUnmatchedMaster?: \"position\" | \"ask\" (default position), scale?: bool (default true), decompose?: bool (default false)} replace the shapes and anchors of the master layers' backgrounds with the foreground of the glyph of the same name in the source. A master takes the source master `masterMap` gives it, else the one of the same name, else the one at the same position, else the first. Outlines of a source with other units per em are scaled to this font's; `scale: false` copies the numbers as they are. `decompose` turns the components of the source into paths. With `ask` nothing changes when a master has no source master of its name and none in `masterMap`: the reply lists those masters. Glyphs the source lacks, and locked glyphs, are skipped and listed → {glyphs: [names], skipped: [{glyph, layer?, reason}], unmatched?: [{master, name, source: the source master's id by position}], scaled?: {from, to}, warnings?: [text]}",
             has_doc,
             assign_background
         ).files(const { &[FileParam::read("file")] })
@@ -242,6 +242,7 @@ fn assign_background(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(json!({"glyphs": [], "skipped": [], "unmatched": unmatched}));
     }
     let scale = PasteScale::new(&p, Some(source.units_per_em), font)?;
+    let decompose = p.bool_or("decompose", false)?;
     let scope = Scope { glyphs, layers: pairs.iter().map(|(id, _)| id.clone()).collect(), single: false };
     let out = s.edit("Assign Background", |font| {
         let mut out = Outcome::default();
@@ -264,7 +265,17 @@ fn assign_background(s: &mut Session, p: &Value) -> Result<Value> {
                     continue;
                 };
                 let mut copy = Layer::new(from.as_str(), 0.0);
-                copy.shapes.clone_from(&src_layer.shapes);
+                copy.shapes = if decompose {
+                    match crate::export_steps::as_paths(&source, &src_layer.shapes, from) {
+                        Ok(shapes) => shapes,
+                        Err(why) => {
+                            out.skip(name, Some(layer.id.as_str()), why);
+                            continue;
+                        }
+                    }
+                } else {
+                    src_layer.shapes.clone()
+                };
                 copy.anchors.clone_from(&src_layer.anchors);
                 if let Some(scale) = &scale {
                     scale.scaler.layer(&mut copy, &format!("glyph `{name}`")).map_err(|e| paste_scale::refused(&p, &e))?;

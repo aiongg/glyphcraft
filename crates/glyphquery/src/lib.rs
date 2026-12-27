@@ -43,7 +43,7 @@ pub use rules::{GroupKind, Property, Rule, RuleNode, RuleOp, RuleTree, RuleValue
 pub use search::{Matcher, Search, SearchField};
 pub use sidebar::{
     Catalog, DEFAULT_VISIBLE_SCRIPTS, Entry, Expected, FONT_FILTERS, GroupEntry, GroupRule, Groups, LanguageIndex, LanguageSet, Section, Selection,
-    SidebarItem, check_script_id, parse_groups, parse_path,
+    SidebarItem, character_set, check_script_id, parse_groups, parse_path,
 };
 
 /// Longest predicate text accepted, in bytes.
@@ -82,7 +82,7 @@ pub const MAX_ENTRIES: usize = 256;
 pub const MAX_LANGUAGES: usize = 4096;
 /// Most characters one language entry may require.
 pub const MAX_LANGUAGE_CHARACTERS: usize = 65_536;
-/// Most scripts the Languages section may list by choice.
+/// Most scripts, languages and character sets the Languages section may list by choice.
 pub const MAX_VISIBLE_SCRIPTS: usize = 256;
 /// Largest `Groups*.plist` file read, in bytes.
 pub const MAX_GROUPS_BYTES: usize = 4 << 20;

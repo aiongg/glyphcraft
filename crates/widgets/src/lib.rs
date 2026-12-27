@@ -12,7 +12,10 @@
 //! | [`keyed`] | the field for a side or a width: a number, or a link such as `=n` |
 //! | [`choose`] | a menu of choices with pictures or a key, some of them gray |
 //! | [`color_rows`] | the rows of the menu Color Label |
+//! | [`color_paint`] | a color drawing as it looks: fills, gradients and strokes |
+//! | [`color_pick`] | the color picker at a swatch |
 //! | [`composite`] | building letters of their parts |
+//! | [`language_list`] | languages and character sets to tick, with a search |
 //! | [`nine`] | the nine points of a box |
 //! | [`page_tabs`] | the names of the pages at the top of a window |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
@@ -26,6 +29,8 @@ pub mod asked;
 pub mod beside;
 pub mod changed_glyphs;
 pub mod choose;
+pub mod color_paint;
+pub mod color_pick;
 pub mod color_rows;
 pub mod composite;
 pub mod fields;
@@ -34,6 +39,7 @@ pub mod form;
 pub mod glyph_cell;
 pub mod grip;
 pub mod keyed;
+pub mod language_list;
 pub mod nine;
 pub mod page_tabs;
 pub mod shape_menu;
