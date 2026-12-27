@@ -12,6 +12,7 @@
 //! | `app.answer {path, save?}` | answers the next file window with this path, without showing it |
 //! | `app.theme {dark}` | light or dark |
 //! | `app.mac-menus` | the menu bar a Mac would show, as text |
+//! | `app.menu-rows` | every row of the menu bar: `none` when nobody has built it, `gray`, or `on` |
 //! | `app.state` | the tab, the tool, what is open and what the app says |
 
 use std::collections::HashSet;
@@ -147,7 +148,7 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
     let part = || text("part").and_then(|id| list::surface(id).ok_or_else(|| format!("the list has no part {id}")));
     match method {
         "app.open" => app.window.open(part()?.id),
-        "app.close" => app.window.close(part()?.id),
+        "app.close" => app.close_part(part()?.id),
         "app.row" => {
             let row = text("row")?;
             app.act(|app| app.run_row(row));
@@ -172,6 +173,7 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             app.files.answer(text("path")?.into(), saves)?;
         }
         "app.mac-menus" => return Ok(json!(crate::native::as_text(app, &app.ctx))),
+        "app.menu-rows" => return Ok(json!(crate::menus::as_list(app))),
         "app.theme" => {
             let dark = params.get("dark").and_then(Value::as_bool).ok_or("`dark` is missing")?;
             app.root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };

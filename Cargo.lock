@@ -4328,6 +4328,7 @@ dependencies = [
  "glyphcraft-kit",
  "glyphcraft-render",
  "glyphcraft-state",
+ "glyphcraft-tools",
  "kurbo",
  "log",
  "serde",
