@@ -36,8 +36,7 @@ pub fn write_atomic_with(path: &Path, write: impl FnOnce(&mut dyn Write) -> Resu
         return divert(path, write);
     }
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-        // What cannot be read or removed stays.
-        let _ = craft_atomic::sweep_temp_files(dir, LEFT_BEHIND);
+        sweep_left_behind(dir);
     }
     let bytes = crate::rollback::changing(path, true, || stage(path, write))?.map_err(|e| {
         crate::written::touched();
@@ -69,6 +68,13 @@ fn divert(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, FormatE
     let size = write(&mut bytes)?;
     crate::output::plan_write(path, &bytes)?;
     Ok(size)
+}
+
+/// Removes the partial files that writes of a killed process left in the folder `dir` itself more than [`LEFT_BEHIND`] ago:
+/// plain files with a name only such a write gives. What cannot be read or removed stays.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn sweep_left_behind(dir: &Path) {
+    let _ = craft_atomic::sweep_temp_files(dir, LEFT_BEHIND);
 }
 
 /// How long a partial file lies untouched before it counts as left behind: longer than any write goes without a byte, also

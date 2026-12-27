@@ -185,7 +185,7 @@ fn master_name(ui: &Ui, page: &Page<'_>, doc: &DocState, letter: &Letter, bottom
         (false, false) => 1.0,
     };
     let top = (bottom + below).min(page.room.bottom() - HEIGHT);
-    let rect = Rect::from_min_size(pos2(left - (LEAST - width).max(0.0) / 2.0, top), vec2(width.max(LEAST), HEIGHT));
+    let rect = Rect::from_min_size(pos2(left - (LEAST - width).max(0.0) / 2.0, top), vec2(width.max(LEAST), HEIGHT)).shrink2(vec2(3.0, 0.0));
     glyphcraft_kit::controls::words_in(ui, rect, &master.name, FontId::proportional(size::SMALL), page.look.quiet, Align2::CENTER_TOP);
 }
 
