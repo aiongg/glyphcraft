@@ -299,6 +299,7 @@ const GROUPS: &[(&[&str], Reach)] = &[
             "CJK Grid Horizontal",
             "CJK Grid Vertical",
             "CJK Guide",
+            "Square Guide",
             "curveTension",
             "Default Layer Width",
             "descender",

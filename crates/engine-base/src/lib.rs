@@ -78,6 +78,7 @@ pub mod spacing_state;
 pub mod stated_placement;
 pub mod stem_width;
 pub mod step_names;
+pub mod step_scope;
 pub mod tabs;
 pub mod text_session;
 pub mod undo_steps;
@@ -315,6 +316,7 @@ fn push_numbered(
 ) -> Option<String> {
     let approx_bytes = unshared_bytes(&before, &doc.font).saturating_add(glyph_renames::approx_bytes(&renames));
     let includes = include_files::IncludeTexts::default();
+    let (direct, whole, made_in) = doc.scope.take(&before, &doc.font);
     doc.history.undo.push(HistoryEntry {
         step,
         label,
@@ -326,6 +328,10 @@ fn push_numbered(
         includes,
         filters: None,
         approx_bytes,
+        direct,
+        whole,
+        takes_back: None,
+        made_in,
     });
     doc.steps.note(StepChange::Made(step));
     if doc.history.undo.len() > UNDO_LIMIT {
@@ -423,6 +429,15 @@ pub struct HistoryEntry {
     /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]), its renames' and
     /// its texts'.
     pub approx_bytes: usize,
+    /// The glyphs the step changed itself, not by following another ([`step_scope`]).
+    pub direct: Arc<[String]>,
+    /// It changed more than glyphs' own content: a font field, or which glyphs there are.
+    pub whole: bool,
+    /// Set for an entry that takes an older step back.
+    pub takes_back: Option<step_scope::TakeBack>,
+    /// The glyph that was open when the step was made. A font-wide step that changed only what that glyph is open for
+    /// (kerning, global guides) is one of its steps.
+    pub made_in: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -487,6 +502,8 @@ pub struct DocState {
     pub history: History,
     /// What happened to the steps of `history` ([`DocState::step_changes`]).
     pub steps: undo_steps::StepLog,
+    /// What the edits not yet recorded as a step changed.
+    pub(crate) scope: step_scope::StepScope,
     /// Where the document is saved (`None`: never saved).
     pub path: Option<PathBuf>,
     pub title: String,
@@ -742,6 +759,8 @@ pub struct Session {
     quick: Option<bool>,
     /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
+    /// The glyph the person works in ([`Session::work_in`]).
+    working: Option<String>,
     /// The layers whose metrics the running command, or the last preview, read from a file ([`Session::note_metrics`]).
     stated: link_follow::Stated,
     untitled: u32,
@@ -978,6 +997,7 @@ impl Session {
             ids,
             history: History::default(),
             steps: undo_steps::StepLog::default(),
+            scope: step_scope::StepScope::default(),
             path,
             title,
             revision: 0,
@@ -1110,6 +1130,7 @@ impl Session {
             clock::stamp_changed(&mut next, &doc.font, &stamp);
         }
         next.check_changed(&doc.font)?;
+        doc.scope.add(&doc.font, &next, !renames.is_empty(), self.working.as_deref());
         let (before, revision) = (std::mem::replace(&mut doc.font, Arc::new(next)), doc.revision);
         doc.bump_revision();
         if !previewing {
@@ -1145,6 +1166,11 @@ impl Session {
             }
         }
         Ok(out)
+    }
+
+    /// Says which glyph the person works in, for the steps made from now on; a window sets it before each action.
+    pub fn work_in(&mut self, glyph: Option<&str>) {
+        self.working = glyph.map(str::to_string);
     }
 
     /// Begins a step that is taken back as a whole when it fails or does harm, and returns what the steps before it removed or
@@ -1289,7 +1315,11 @@ impl Session {
         let mut renames = GlyphRenames::default();
         let mut includes = include_files::IncludeTexts::default();
         let mut filters: Option<filter_steps::FilterChange> = None;
+        let mut direct = std::collections::BTreeSet::new();
+        let mut whole = false;
         for step in doc.history.undo.iter().skip(keep.saturating_sub(1)) {
+            direct.extend(step.direct.iter().cloned());
+            whole |= step.whole;
             renames.add(&step.renames);
             include_files::keep_first(&mut includes, &step.includes);
             filters = match (filters.take(), step.filters.clone()) {
@@ -1303,6 +1333,8 @@ impl Session {
             step.one_edit = false;
             step.includes = includes;
             step.filters = filters;
+            step.direct = direct.into_iter().collect();
+            step.whole = whole;
             doc.steps.note(StepChange::FoldedInto(step.step));
         }
         Ok(())
@@ -1331,6 +1363,7 @@ impl Session {
                     let Some(doc) = self.docs.get_mut(i) else { continue };
                     Arc::make_mut(&mut doc.since_saved).end_batch(&doc.saved);
                     if out.is_err() || doc.font.same_as(&b.font) && b.includes.is_empty() && b.filters.is_none() {
+                        doc.scope = Default::default();
                         continue;
                     }
                     let (steps, renames) = (doc.last_step_change(), b.renames.pairs());
@@ -1347,6 +1380,9 @@ impl Session {
                         self.note_dropped(dropped);
                     }
                 }
+            }
+            if self.depth == 0 {
+                self.extensions.after_batch(&self.docs);
             }
         }
         out
@@ -1838,7 +1874,8 @@ impl Session {
         if record {
             let window = self.host_steps.is_some();
             let (journal, elsewhere) = (spec.journal, self.elsewhere);
-            let run = extensions::Ran { command: id, params: &named, docs: &self.docs, marked, journal, elsewhere, window };
+            let run =
+                extensions::Ran { command: id, params: &named, docs: &self.docs, marked, journal, elsewhere, window, in_batch: self.batch.is_some() };
             if let Some(left_out) = self.extensions.after_command(run, &result) {
                 self.events.error(&left_out);
             }
@@ -2041,6 +2078,11 @@ impl Session {
         self.quick == Some(true)
     }
 
+    /// Whether what runs is a preview, which changes nothing that a cancel would not take back.
+    pub fn is_previewing(&self) -> bool {
+        self.interaction.is_some()
+    }
+
     /// Whether what runs is a preview, which has to be quick: then a check that takes long is left out, and the commit makes it.
     pub fn leaves_out_checks(&mut self) -> bool {
         if let Some(left) = &mut self.quick {
@@ -2219,6 +2261,7 @@ impl Session {
         doc.ids.go_on_from(it.furthest);
         if Arc::ptr_eq(&doc.font, &it.before) || doc.font.same_as(&it.before) {
             doc.font = it.before;
+            doc.scope = Default::default();
             self.font_changes.note(FontChange::cancelled(doc));
             return Ok(false);
         }
@@ -2265,7 +2308,7 @@ impl Session {
             let named = doc_ref::lasting(&self.docs, command, params);
             let marked = marked.map(|m| doc_ref::lasting(&self.docs, command, &m).into_owned());
             let (elsewhere, window) = (it.elsewhere, self.host_steps.is_some());
-            let run = extensions::Ran { command, params: &named, docs: &self.docs, marked, journal: true, elsewhere, window };
+            let run = extensions::Ran { command, params: &named, docs: &self.docs, marked, journal: true, elsewhere, window, in_batch: false };
             if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
                 self.events.error(&left_out);
             }
@@ -2290,6 +2333,7 @@ impl Session {
         self.events.interaction("cancelled", &it.label, it.doc, serde_json::Map::new());
         if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i)) {
             doc.ids.go_on_from(it.furthest);
+            doc.scope = Default::default();
             if !Arc::ptr_eq(&doc.font, &it.before) {
                 doc.font = it.before;
                 doc.bump_revision();

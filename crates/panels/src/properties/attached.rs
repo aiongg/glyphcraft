@@ -1,4 +1,5 @@
 //! 20.2.5 Serif, stroke end, brush: what sits on the selected nodes, or was picked in Layers. Each value is one step of Undo.
+//! It counts for the master shown, with ⌥ for all of them.
 
 use glyphcraft_kit::controls::{check, icon_button, section, words};
 use glyphcraft_kit::engine::model::Layer;
@@ -6,6 +7,7 @@ use glyphcraft_kit::engine::model::attach::{is_brush, is_cap};
 use glyphcraft_kit::engine::model::corner::is_corner;
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::acting::run_in_masters;
 use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::form::row;
 
@@ -79,12 +81,13 @@ fn named(ui: &mut Ui, label: &str, name: &str) {
 }
 
 fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, name: &str, brush: &Value) {
+    let all = ui.input(|input| input.modifiers.alt);
     let set = |repeat: bool, copies: Option<f64>| {
         let mut params = json!({"glyph": glyph, "layer": layer, "brushes": brush["brushes"], "repeat": repeat});
         if let (Some(params), Some(copies)) = (params.as_object_mut(), copies) {
             params.insert("copies".to_owned(), json!(copies.round().clamp(1.0, MOST_COPIES)));
         }
-        cx.run("brush.setRepeat", params);
+        run_in_masters(cx, all, "brush.setRepeat", params);
     };
     section(ui, "Brush", |ui| {
         ui.spacing_mut().item_spacing.y = gap::S;
@@ -107,13 +110,14 @@ fn brushed(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, name: &str, brush
 }
 
 fn scaled(ui: &mut Ui, cx: &Cx<'_>, glyph: &str, layer: &str, kind: Kind, part: &Value) {
+    let all = ui.input(|input| input.modifiers.alt);
     let set = |command: &'static str, key: &str, value: Value| {
         let mut params = json!({"glyph": glyph, "layer": layer});
         if let Some(params) = params.as_object_mut() {
             params.insert(kind.list.to_owned(), part[kind.list].clone());
             params.insert(key.to_owned(), value);
         }
-        cx.run(command, params);
+        run_in_masters(cx, all, command, params);
     };
     section(ui, kind.heading, |ui| {
         ui.spacing_mut().item_spacing.y = gap::S;

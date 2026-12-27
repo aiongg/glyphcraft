@@ -171,7 +171,8 @@ impl<'a> Cx<'a> {
     pub fn font_redo(&self) -> Option<&'a HistoryEntry> {
         let letter = self.letter_with_steps()?;
         let last = self.doc()?.history.redo.last()?;
-        (last.whole || matches!(&*last.direct, [only] if only == letter)).then_some(last)
+        let elsewhere = last.made_in.as_deref().is_some_and(|made_in| made_in != letter);
+        (!elsewhere && (last.whole || matches!(&*last.direct, [only] if only == letter))).then_some(last)
     }
 
     /// The id of the master in hand: that of the line one works in, or that of the Glyphs view; else the font's first.

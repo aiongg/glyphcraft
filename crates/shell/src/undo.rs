@@ -24,7 +24,7 @@ enum Way {
     Own,
     /// The font's newest step, or the one taken back last: nothing else goes with it.
     Font,
-    /// A later step of the whole font changed the letter. Its name.
+    /// It can't be taken back alone, and other steps came after it. Its name.
     Refused(String),
 }
 
@@ -83,11 +83,12 @@ impl App {
         });
         let own = |step: &Value| Some(Next { step: step.get("step")?.as_u64()?, way: Way::Own });
         let back = answer.get("next").and_then(|next| {
-            let is = |key: &str| next.get(key).and_then(Value::as_bool) == Some(true);
             let mut back = own(next)?;
-            if is("whole") && matches!(about.2, Whose::Letter(_)) {
+            // Only with the changes of other letters.
+            if answer.get("blocked").is_some_and(Value::is_object) {
                 let label = next.get("label").and_then(Value::as_str).unwrap_or_default();
-                back.way = if is("newest") { Way::Font } else { Way::Refused(label.to_owned()) };
+                let newest = next.get("newest").and_then(Value::as_bool) == Some(true);
+                back.way = if newest { Way::Font } else { Way::Refused(label.to_owned()) };
             }
             Some(back)
         });
@@ -104,7 +105,10 @@ impl App {
         let whose = self.window.steps.about.as_ref().map_or(Whose::All, |about| about.2.clone());
         let params = match self.window.steps.of(row).map(|next| &next.way) {
             Some(Way::Refused(label)) => {
-                let words = format!("“{label}” changed this letter since. It is taken back in the Glyphs view.");
+                let words = match whose {
+                    Whose::Letter(_) => format!("“{label}” changed this letter since. It is taken back in the Glyphs view."),
+                    Whose::Info | Whose::All => format!("Other changes came after “{label}”. It is taken back in the Glyphs view."),
+                };
                 self.window.say.clone_from(&words);
                 let then = |cx: &Cx<'_>| cx.desk(|_, stand| stand.front = Front::Glyphs);
                 self.window.help = Some(Help { words, label: "Show Glyphs".to_owned(), then: Box::new(then) });

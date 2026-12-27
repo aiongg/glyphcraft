@@ -55,6 +55,7 @@ use glyphcraft_engine_layers::cmd::dimensions;
 mod drawing_fields_tests;
 use glyphcraft_engine_layers::cmd::drawing_layers;
 mod edit;
+mod edit_letter;
 use glyphcraft_engine_features::cmd::feature_code_edit;
 use glyphcraft_engine_features::cmd::features;
 use glyphcraft_engine_features::cmd::features_changed;
@@ -103,6 +104,7 @@ use glyphcraft_engine_hinting::cmd::hint_import;
 use glyphcraft_engine_hinting::cmd::hint_points;
 use glyphcraft_engine_hinting::cmd::hint_preview;
 use glyphcraft_engine_hinting::cmd::hint_ps;
+use glyphcraft_engine_hinting::cmd::hint_remove;
 use glyphcraft_engine_hinting::cmd::hint_tt;
 use glyphcraft_engine_hinting::cmd::hint_tt_defs;
 use glyphcraft_engine_hinting::cmd::hint_tt_dialogs;
@@ -542,6 +544,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     hint_describe::specs,
     hint_display::specs,
     hint_import::specs,
+    hint_remove::specs,
     hint_preview::specs,
     autohint::specs,
     autohint_tt::specs,

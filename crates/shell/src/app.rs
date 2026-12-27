@@ -328,11 +328,10 @@ impl App {
             return;
         }
         match ask {
-            Ask::Run(command, params) => {
-                if let Err(e) = self.execute(command, &params) {
-                    self.window.say = e;
-                }
-            }
+            Ask::Run(command, params) => match self.execute(command, &params) {
+                Ok(answer) => self.say_after(&answer),
+                Err(e) => self.window.say = e,
+            },
             Ask::Live(live) => {
                 let done = match live {
                     Live::Begin(label) => self.session.begin(&label),
@@ -368,7 +367,13 @@ impl App {
                 self.window.help = Some(Help { words, label, then });
             }
             Ask::Enter(field, command, params) => {
-                self.window.stand.refused = self.execute(command, &params).err().map(|words| Refused { field, words });
+                self.window.stand.refused = match self.execute(command, &params) {
+                    Ok(answer) => {
+                        self.say_after(&answer);
+                        None
+                    }
+                    Err(words) => Some(Refused { field, words }),
+                };
             }
             Ask::WorkThen(work) => {
                 let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
@@ -389,6 +394,14 @@ impl App {
                     self.window.say = e;
                 }
             }
+        }
+    }
+
+    /// Says at the foot of the window what a command left out or did beside what one sees.
+    pub(crate) fn say_after(&mut self, answer: &glyphcraft_kit::Value) {
+        let font = self.session.font().ok();
+        if let Some(words) = glyphcraft_kit::message::after(answer, font) {
+            self.window.say = words;
         }
     }
 
