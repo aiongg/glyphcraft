@@ -1,8 +1,9 @@
 //! 23.2.2 Glyphs already there: one question for all of them.
 
-use egui::{Align2, FontId, Label, RichText, ScrollArea, Sense, vec2};
+use egui::{Align2, FontId, Label, RichText, Sense, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
+use glyphcraft_widgets::form;
 
 use super::{add_glyphs, picture};
 
@@ -22,7 +23,7 @@ impl Part for Already {
         ui.add(Label::new(RichText::new(head).color(look.text)).wrap());
         ui.add_space(gap::S);
         let drawn = cx.doc().zip(cx.master());
-        ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, question.names.len(), |ui, shown| {
+        form::listing(ui).show_rows(ui, ROW, question.names.len(), |ui, shown| {
             for name in question.names.get(shown).unwrap_or_default() {
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
                 let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);

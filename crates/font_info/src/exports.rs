@@ -174,7 +174,7 @@ impl Exports {
                 session.font().map(|font| font.instances.iter().map(|instance| instance.style_id).collect()).unwrap_or_default()
             };
             let before = ids(session);
-            session.execute(command, &params).map_err(|e| e.to_string())?;
+            session.execute(command, &params).map_err(|e| glyphcraft_kit::plain(&e))?;
             *next.borrow_mut() = Some(ids(session).into_iter().filter(|id| !before.contains(id)).collect());
             Ok(())
         });
@@ -304,7 +304,7 @@ impl Exports {
                 }
                 Ok(())
             });
-            step.map_err(|e| e.to_string())
+            step.map_err(|e| glyphcraft_kit::plain(&e))
         });
     }
 }
@@ -387,7 +387,7 @@ pub fn external(font: &Font, axis: usize, instance: &Instance) -> f64 {
 fn set_external(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f64>) {
     let of: Vec<usize> = of.as_array().into_iter().flatten().filter_map(|at| usize::try_from(at.as_u64()?).ok()).collect();
     hand.work(cx, move |session| {
-        let font = session.font().map_err(|e| e.to_string())?;
+        let font = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
         let mut edits: Vec<(usize, Value)> = Vec::new();
         for (at, instance) in of.iter().filter_map(|at| Some((*at, font.instances.get(*at)?))).filter(|(_, instance)| is_static(instance)) {
             if let Some(number) = number {
@@ -405,7 +405,7 @@ fn set_external(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Optio
             }
             Ok(())
         });
-        step.map_err(|e| e.to_string())
+        step.map_err(|e| glyphcraft_kit::plain(&e))
     });
 }
 
