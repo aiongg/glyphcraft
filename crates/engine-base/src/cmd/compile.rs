@@ -1115,6 +1115,10 @@ impl Stage {
             if target.is_dir() {
                 return Err(EngineError::Io(format!("cannot write {}: a folder has that name", target.display())));
             }
+            // Moving a file over it would replace it all the same.
+            if !output::diverted(target) && std::fs::metadata(target).is_ok_and(|m| m.permissions().readonly()) {
+                return Err(EngineError::Io(format!("cannot write {}: the file is write-protected", target.display())));
+            }
             if !output::diverted(target) && !tmp.is_file() {
                 return Err(EngineError::Io(format!("cannot write {}: its temporary file is gone", target.display())));
             }

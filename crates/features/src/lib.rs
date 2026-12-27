@@ -68,6 +68,7 @@ pub mod glyph_refs;
 mod gpos;
 pub mod implicit;
 mod kern;
+mod kern_context;
 pub mod left_out;
 pub mod lower;
 pub mod marks;
@@ -97,6 +98,7 @@ pub use assemble::{Assembly, assemble};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::KernIndex;
 pub use kern::KernScripts;
+pub use kern_context::named as named_contexts;
 pub use properties::{is_right_to_left, is_right_to_left_script};
 use resolve::KernPair;
 pub use source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap, stored_place};
@@ -252,12 +254,13 @@ impl Budget {
     }
 }
 
-/// The `GPOS` table of `req.master`'s kerning.
+/// The `GPOS` table of `req.master`'s kerning, without the contextual kerning: only the feature compiler writes that
+/// ([`kern_lookups`]).
 pub fn kern_feature(req: &KernRequest) -> Result<KernFeature, FeatureError> {
     if req.variable.is_some() {
         return Err(FeatureError::Unsupported("variable kerning goes through the feature compiler, which writes the variation store".into()));
     }
-    let (kerns, warnings) = kern_rules(req)?;
+    let (kerns, _, warnings) = kern_rules(req)?;
     let lookups = kerns.lookups.len();
     let gpos = gpos::build(kerns)?;
     Ok(KernFeature { lookups: if gpos.is_some() { lookups } else { 0 }, gpos, warnings })
@@ -273,11 +276,11 @@ pub fn kern_lookups(req: &KernRequest) -> Result<(glyphcraft_fea::GeneratedLooku
 /// [`kern_lookups`]' result with how the kerning was split.
 pub type KernLookups = (glyphcraft_fea::GeneratedLookups, Vec<String>, Option<KernScripts>);
 
-/// [`kern_lookups`] with how the kerning was split into lookups; `None` without kerning, and with Keep
-/// Kerning in one Lookup, which joins them again.
+/// [`kern_lookups`] with how the kerning was split into lookups; `None` without kerning, with contextual kerning, whose
+/// rules read every pair of their glyphs, and with Keep Kerning in one Lookup, which joins them again.
 pub fn kern_lookups_by_script(req: &KernRequest) -> Result<KernLookups, FeatureError> {
-    let (mut kerns, warnings) = kern_rules(req)?;
-    let scripts = kerns.scripts.take().filter(|_| !req.tags.one_lookup);
+    let (mut kerns, contexts, warnings) = kern_rules(req)?;
+    let scripts = kerns.scripts.take().filter(|_| !req.tags.one_lookup && contexts.is_empty());
     let mut spacing_marks: Vec<GlyphId16> = req
         .glyphs
         .iter()
@@ -287,12 +290,13 @@ pub fn kern_lookups_by_script(req: &KernRequest) -> Result<KernLookups, FeatureE
         .collect();
     spacing_marks.sort_unstable();
     let mut out = glyphcraft_fea::GeneratedLookups { axes: req.variable.map(|v| v.axes().to_vec()).unwrap_or_default(), ..Default::default() };
+    let skipping = |ignore_marks: bool| match (ignore_marks, spacing_marks.is_empty()) {
+        (true, true) => (glyphcraft_fea::LookupFlags::IGNORE_MARKS, None),
+        (true, false) => (0, Some(spacing_marks.clone())),
+        (false, _) => (0, None),
+    };
     for lookup in kerns.lookups {
-        let (flags, filter_set) = match (lookup.ignore_marks, spacing_marks.is_empty()) {
-            (true, true) => (glyphcraft_fea::LookupFlags::IGNORE_MARKS, None),
-            (true, false) => (0, Some(spacing_marks.clone())),
-            (false, _) => (0, None),
-        };
+        let (flags, filter_set) = skipping(lookup.ignore_marks);
         out.lookups.push(glyphcraft_fea::GeneratedLookup {
             class: String::new(),
             flags: glyphcraft_fea::LookupFlags(flags),
@@ -303,6 +307,20 @@ pub fn kern_lookups_by_script(req: &KernRequest) -> Result<KernLookups, FeatureE
     }
     for (key, indices) in kerns.features {
         out.features.insert(glyphcraft_fea::FeatureKey { feature: key.feature, script: key.script, language: key.language }, indices);
+    }
+    if !contexts.is_empty() {
+        let (flags, filter_set) = skipping(req.tags.ignore_marks);
+        for key in kerns.context_keys {
+            let key = glyphcraft_fea::FeatureKey { feature: key.feature, script: key.script, language: key.language };
+            out.features.entry(key).or_default().push(out.lookups.len());
+        }
+        out.lookups.push(glyphcraft_fea::GeneratedLookup {
+            class: String::new(),
+            flags: glyphcraft_fea::LookupFlags(flags),
+            filter_set,
+            rules: glyphcraft_fea::GeneratedRules::Context { rules: contexts },
+            joined: false,
+        });
     }
     if req.tags.one_lookup {
         merge_kern_lookups(&mut out);
@@ -374,9 +392,11 @@ fn merge_kern_lookups(out: &mut glyphcraft_fea::GeneratedLookups) {
 pub(crate) fn kerned_script_tags(req: &KernRequest) -> Result<BTreeSet<Tag>, FeatureError> {
     let mut budget = Budget::new(req.limits.work);
     let mut quiet = Vec::new();
-    let (mut pairs, mut vertical) = (Vec::new(), Vec::new());
+    let (mut pairs, mut vertical, mut contextual) = (Vec::new(), Vec::new(), Vec::new());
     for master in req.font.masters.iter() {
-        let (across, down) = sorted_pairs(&KernRequest { master: &master.id, ..*req }, &mut budget, &mut quiet)?;
+        let request = KernRequest { master: &master.id, ..*req };
+        let (across, down) = sorted_pairs(&request, &mut budget, &mut quiet)?;
+        contextual.extend(kern_context::contexts(&request, &across, &mut budget, &mut quiet)?.pairs);
         pairs.extend(across);
         vertical.extend(down);
     }
@@ -386,17 +406,19 @@ pub(crate) fn kerned_script_tags(req: &KernRequest) -> Result<BTreeSet<Tag>, Fea
         // class pairs of zero.
         list.dedup_by(|next, kept| next.side1 == kept.side1 && next.side2 == kept.side2 && (next.value.is_all_zeros() || !kept.value.is_all_zeros()));
     }
-    let kerns = write_rules(req, &pairs, &vertical, &mut budget, &mut quiet)?;
-    Ok(kerns.features.keys().map(|key| key.script).filter(|script| *script != properties::DFLT_SCRIPT).collect())
+    let kerns = write_rules(req, &pairs, &vertical, &contextual, &mut budget, &mut quiet)?;
+    Ok(kerns.features.keys().chain(&kerns.context_keys).map(|key| key.script).filter(|script| *script != properties::DFLT_SCRIPT).collect())
 }
 
-/// The kern writer's lookups and features, with the warnings.
-fn kern_rules(req: &KernRequest) -> Result<(kern::Kerns, Vec<String>), FeatureError> {
+/// The kern writer's lookups and features and the contextual rules, with the warnings.
+fn kern_rules(req: &KernRequest) -> Result<(kern::Kerns, Vec<glyphcraft_fea::ContextRule>, Vec<String>), FeatureError> {
     let mut budget = Budget::new(req.limits.work);
     let mut warnings = Vec::new();
     let (pairs, vertical) = sorted_pairs(req, &mut budget, &mut warnings)?;
-    let kerns = write_rules(req, &pairs, &vertical, &mut budget, &mut warnings)?;
-    Ok((kerns, warnings))
+    let contexts = kern_context::contexts(req, &pairs, &mut budget, &mut warnings)?;
+    let kerns = write_rules(req, &pairs, &vertical, &contexts.pairs, &mut budget, &mut warnings)?;
+    let rules = if kerns.context_keys.is_empty() { Vec::new() } else { contexts.rules };
+    Ok((kerns, rules, warnings))
 }
 
 /// The horizontal and the vertical rules `req` asks for, each list sorted.
@@ -409,15 +431,17 @@ fn sorted_pairs(req: &KernRequest, budget: &mut Budget, warnings: &mut Vec<Strin
     Ok((pairs, vertical))
 }
 
-/// The lookups and features of `pairs` and `vertical`, sorted rules of `req`'s glyphs.
+/// The lookups and features of `pairs` and `vertical`, sorted rules of `req`'s glyphs, and the features of the
+/// `contextual` pairs.
 fn write_rules(
     req: &KernRequest,
     pairs: &[KernPair],
     vertical: &[KernPair],
+    contextual: &[KernPair],
     budget: &mut Budget,
     warnings: &mut Vec<String>,
 ) -> Result<kern::Kerns, FeatureError> {
-    if pairs.is_empty() && vertical.is_empty() {
+    if pairs.is_empty() && vertical.is_empty() && contextual.is_empty() {
         return Ok(kern::Kerns::default());
     }
     let mut char_map: HashMap<u32, GlyphId16> = HashMap::new();
@@ -436,7 +460,7 @@ fn write_rules(
     let code = kern::KernCode::new(req.language_systems, req.gsub);
     let mut skipped = kern::Skipped::default();
     let axes = req.variable.map(|v| v.axes().to_vec()).unwrap_or_default();
-    let kerns = kern::finalize_kerning(pairs, vertical, &code, &char_map, marks, req.tags, &req.limits, budget, &mut skipped, &axes)?;
+    let kerns = kern::finalize_kerning(pairs, vertical, contextual, &code, &char_map, marks, req.tags, &req.limits, budget, &mut skipped, &axes)?;
     if skipped.ambiguous_direction > 0 {
         warnings.push(format!(
             "{} kerning {rules} mix left-to-right and right-to-left characters",

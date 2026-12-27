@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use egui::{PointerButton, Response, Ui};
 use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::cmd::corner_made::{CornerKind, corner_at};
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
 use glyphcraft_kit::list::{self, Node};
@@ -156,10 +157,9 @@ pub fn tidy(lines: impl Iterator<Item = Option<Line>>) -> Vec<Option<Line>> {
 }
 
 /// The commands behind a row, with the one for every master. The first that applies counts.
-const COMMANDS: [(&str, &[(&str, &str)], Option<&str>); 18] = [
+const COMMANDS: [(&str, &[(&str, &str)], Option<&str>); 17] = [
     ("make-node-first", &[("path.makeNodeFirst", "")], Some("path.makeNodeFirstInAllMasters")),
     ("open-corner", &[("path.openCorner", "")], Some("path.openCornerInAllMasters")),
-    ("sharpen-corner", &[("path.sharpenCorner", "")], None),
     ("connect-nodes", &[("path.connectNodes", "")], Some("path.connectNodesInAllMasters")),
     ("reconnect-nodes", &[("path.reconnectNodes", "")], Some("path.reconnectNodesInAllMasters")),
     ("add-horizontal-hint", &[("hint.ps.addHorizontalHint", "")], None),
@@ -263,6 +263,21 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         "smooth-between-masters" => {
             right.kink.and_then(|node| line(row.label, Some(Act::Run("interpolation.repairKinks", json!({ "glyph": glyph, "point": node })))))
         }
+        "sharpen-corner" => {
+            let ends = open_corners(font, right);
+            let act = |command, more: &[(&str, Value)]| {
+                let mut params = right.of_layer(json!({ "points": ends }));
+                if let Some(map) = params.as_object_mut() {
+                    map.extend(more.iter().map(|(key, value)| ((*key).to_owned(), value.clone())));
+                }
+                Some(Act::Run(command, params))
+            };
+            match alt {
+                _ if ends.is_empty() => None,
+                true => line(format!("{} in All Masters", row.label), act("path.reconnectNodesInAllMasters", &[])),
+                false => line(row.label, act("path.setCorner", &[("kind", json!("sharp"))])),
+            }
+        }
         "add-serif" => parts(right, row.label, SERIF, "_corner.", "corner"),
         "add-stroke-end" => parts(right, row.label, "capComponent.add", "_cap.", "cap"),
         "add-segment" => parts(right, row.label, "segmentComponent.add", "_segment.", "segmentGlyph"),
@@ -328,6 +343,23 @@ pub fn whole(font: &Font, names: &[String], label: &str, slug: &str) -> Option<L
 fn parts(right: &Right, label: &str, command: &'static str, starts: &'static str, key: &'static str) -> Option<Line> {
     let item = right.item(command).filter(|item| item.get("enabled").and_then(Value::as_bool) == Some(true))?;
     line(label, Some(Act::Parts(command, right.of_layer(item.get("params").cloned().unwrap_or_default()), starts, key)))
+}
+
+/// Both ends of each open corner among the selected nodes, as shape and node.
+fn open_corners(font: &Font, right: &Right) -> Vec<[usize; 2]> {
+    let selected = right.items.get("selection").and_then(|selection| selection.get("points")?.as_array()).into_iter().flatten();
+    let layer = font.glyph(&right.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == right.layer));
+    let Some(parts) = layer.map(|layer| layer.parts(right.side)) else { return Vec::new() };
+    let number = |value: Option<&Value>| value.and_then(Value::as_u64).and_then(|number| usize::try_from(number).ok());
+    let mut ends = std::collections::BTreeSet::new();
+    for point in selected {
+        let (Some(shape), Some(node)) = (number(point.get(0)), number(point.get(1))) else { continue };
+        let Some(Shape::Path(path)) = parts.shapes.get(shape) else { continue };
+        if let Some(corner) = corner_at(font, path, node).filter(|corner| corner.kind == CornerKind::Open) {
+            ends.extend([[shape, corner.start], [shape, corner.end]]);
+        }
+    }
+    ends.into_iter().collect()
 }
 
 /// Every glyph that has `name` in it, also inside another component, in the order of the font.

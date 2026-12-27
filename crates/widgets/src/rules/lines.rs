@@ -1,7 +1,7 @@
 //! The rules as the lines of a list, and what a rule can ask for.
 //!
-//! What the engine has no property for but its typed conditions know, such as the width, is kept as a typed condition and
-//! read back from one ([`Reads`]).
+//! What the engine has no property for but its typed conditions know is kept as a typed condition and read back from one
+//! ([`Reads`]).
 
 use glyphcraft_glyphquery::{GroupKind, MAX_GROUP_DEPTH, MAX_RULES, Property, QueryError, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
 
@@ -14,8 +14,8 @@ pub struct About {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Reads {
     Is(Property),
-    /// A number of the typed conditions, by its attribute.
-    Number(&'static str),
+    /// A property by the engine's name for it.
+    Named(&'static str),
     /// Something a glyph has or not: the typed conditions that say yes and no.
     Holds(&'static str, &'static str),
 }
@@ -24,8 +24,8 @@ const fn is(name: &'static str, property: Property) -> About {
     About { name, reads: Reads::Is(property) }
 }
 
-const fn number(name: &'static str, attribute: &'static str) -> About {
-    About { name, reads: Reads::Number(attribute) }
+const fn named(name: &'static str, property: &'static str) -> About {
+    About { name, reads: Reads::Named(property) }
 }
 
 const fn holds(name: &'static str, yes: &'static str, no: &'static str) -> About {
@@ -42,6 +42,8 @@ pub const EVERYTHING: &[About] = &[
     is("Has Unicode", Property::HasUnicode),
     is("Exported", Property::ExportGlyph),
     is("Color Label", Property::ColorLabel),
+    named("To Review", "toReview"),
+    named("Reviewed", "reviewed"),
     is("Differs from Glyph Data", Property::HasCustomGlyphInfo),
     is("Number of Paths", Property::CountOfPaths),
     is("Number of Components", Property::CountOfComponents),
@@ -50,16 +52,19 @@ pub const EVERYTHING: &[About] = &[
     is("Has Anchors", Property::HasAnchors),
     is("Has Corners", Property::HasCorners),
     is("Has Background Picture", Property::HasBackgroundImage),
-    holds("Has Note", "note != nil", "note == nil"),
+    named("Has Note", "hasNote"),
     is("Has Annotations", Property::HasAnnotations),
     is("Has Special Layers", Property::HasSpecialLayers),
     is("Automatic Alignment", Property::IsAutoAligned),
     holds("Automatic Alignment, All Masters", "isAligned == true", "isAligned == false"),
     is("Masters Compatible", Property::MasterCompatible),
     is("Color of This Drawing", Property::LayerColorLabel),
-    number("Left", "layer.LSB"),
-    number("Right", "layer.RSB"),
-    number("Width", "layer.width"),
+    named("Left", "leftSideBearing"),
+    named("Right", "rightSideBearing"),
+    named("Width", "width"),
+    named("Top", "top"),
+    named("Bottom", "bottom"),
+    named("Height", "height"),
     is("Has Links", Property::HasMetricsKeys),
     is("Links Out of Date", Property::MetricsKeysOutOfSync),
     is("Broken Links", Property::MetricsKeysInvalid),
@@ -80,25 +85,8 @@ pub const SCOPE: &[About] = &[
     is("Typed Condition", Property::Custom),
 ];
 
-/// The comparisons of a number.
-pub fn number_ops() -> &'static [RuleOp] {
-    Property::CountOfPaths.ops()
-}
-
 fn condition(text: String) -> Rule {
     Rule { property: Property::Custom, op: RuleOp::Is, value: RuleValue::Text(text) }
-}
-
-/// A rule about a number of the typed conditions.
-pub fn number_rule(attribute: &str, op: RuleOp, number: f64) -> Rule {
-    condition(format!("{attribute} {} {number}", op.as_str()))
-}
-
-/// The comparison and the number of a typed condition about `attribute`.
-pub fn number_in(rule: &Rule, attribute: &str) -> Option<(RuleOp, f64)> {
-    let (op, number) = text_of(rule)?.strip_prefix(attribute)?.strip_prefix(' ')?.split_once(' ')?;
-    let op = number_ops().iter().copied().find(|one| one.as_str() == op)?;
-    Some((op, number.parse::<f64>().ok().filter(|number| number.is_finite())?))
 }
 
 /// The text of a typed condition that is to hold.
@@ -114,7 +102,7 @@ impl Reads {
     fn has(self, rule: &Rule) -> bool {
         match self {
             Reads::Is(property) => rule.property == property,
-            Reads::Number(attribute) => number_in(rule, attribute).is_some(),
+            Reads::Named(name) => rule.property.as_str() == name,
             Reads::Holds(yes, no) => text_of(rule).is_some_and(|text| text == yes || text == no),
         }
     }
@@ -123,7 +111,7 @@ impl Reads {
     pub fn rule(self) -> Rule {
         let property = match self {
             Reads::Is(property) => property,
-            Reads::Number(attribute) => return number_rule(attribute, RuleOp::Gt, 0.0),
+            Reads::Named(name) => Property::parse(name).unwrap_or(Property::Custom),
             Reads::Holds(yes, _) => return condition(yes.to_owned()),
         };
         let first = property.ops().first().copied().unwrap_or(RuleOp::Is);

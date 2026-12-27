@@ -79,6 +79,7 @@ mod alias;
 mod base;
 mod check;
 mod conflicts;
+mod contexts;
 mod cut;
 #[cfg(test)]
 mod cut_tests;
@@ -119,8 +120,8 @@ pub use debug::{DEBG_KEY, LookupDebug, LookupOrigin, SourcePlace};
 pub use diagnostic::{Diagnostic, Severity};
 pub use files::{IncludeCheck, IncludeTexts, VirtualFiles};
 pub use generated::{
-    Anchor, ClassPair, Condition, FeatureKey, FeatureVariation, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphClass, GlyphPair,
-    LookupFlags, Metric, Region, RegionAxis, Value,
+    Anchor, ClassPair, Condition, ContextRule, FeatureKey, FeatureVariation, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphClass,
+    GlyphPair, LookupFlags, Metric, Region, RegionAxis, Value,
 };
 pub use glyphs::{GlyphOrder, LeftOutGlyph};
 pub use left_out::{Cut, LOOKUP_END, LeftOutRule, SourceCode, left_out_rules};

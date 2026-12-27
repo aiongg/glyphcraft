@@ -68,6 +68,7 @@ pub mod preview_shapers;
 pub mod project;
 pub mod proposals;
 pub mod recovery;
+pub mod save_beside;
 pub mod selection_targets;
 pub mod shortcuts;
 pub mod slots;
@@ -720,6 +721,8 @@ pub struct Session {
     depth: u32,
     /// A command that builds characters runs ([`proposals`]).
     proposing: bool,
+    /// The shapes that are not to be seen (`view.setShapeHidden`). A view setting: no file and no export knows of it.
+    pub hidden_shapes: std::collections::HashSet<glyphcraft_model::ShapeId>,
     /// What became of the fonts, for the host ([`font_changes`]).
     pub font_changes: font_changes::Changes,
     /// What the edits of the running command removed or unlinked of the hints and links on nodes that went.

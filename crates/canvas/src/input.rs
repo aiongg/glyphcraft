@@ -192,14 +192,14 @@ fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
         other_glyph(page, on);
     }
     if let (Some(step), Some(tab)) = (tension, cx.tab())
-        && let Some((row, letter)) = tab.open_place().and_then(|place| page.plan.letter(place))
+        && let Some(worked) = page.worked()
         && !tab.selection.points.is_empty()
     {
         let (first, last) = TENSION;
         let tension = first + (last - first) * step as f64 / 7.0;
-        let (layer, side) = page.drawing(row);
+        let (layer, side) = page.drawing(worked.row);
         let points: Vec<[usize; 2]> = tab.selection.points.iter().map(|(shape, node)| [*shape, *node]).collect();
-        cx.run("path.setCurveTension", sided(json!({ "glyph": letter.glyph, "layer": layer, "points": points, "tension": tension.round() }), side));
+        cx.run("path.setCurveTension", sided(json!({ "glyph": worked.glyph, "layer": layer, "points": points, "tension": tension.round() }), side));
     }
 }
 

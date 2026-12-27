@@ -415,6 +415,9 @@ impl Job<'_> {
         if !self.gpos {
             c.gpos = None;
         }
+        if let (Some(gpos), Some(generated)) = (c.gpos.as_mut(), self.generated.filter(|g| crate::contexts::has_claim(g))) {
+            crate::contexts::finish(gpos, generated).map_err(|why| not_written("GPOS", why))?;
+        }
         if let (Some(gpos), true) = (c.gpos.as_mut(), self.generated.is_some_and(crate::provider::has_claim)) {
             crate::provider::drop_claim(gpos);
         }

@@ -1519,12 +1519,12 @@ pub(crate) fn contour_count(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink
         let wanted: Vec<String> = expected.iter().map(u8::to_string).collect();
         let wanted = wanted.join(" or ");
         let hit = if count == 0 {
-            Hit::new("no-contour", format!("`{glyph}` ({}) has no contours; {wanted} are expected.", cp(code)))
+            Hit::new("no-contour", format!("`{glyph}` ({}) has no contours. This character usually has {wanted}.", cp(code)))
         } else {
             Hit::new(
                 "contour-count",
                 format!(
-                    "`{glyph}` ({}) has {count} {contours}; {wanted} are usual. Check the drawing and the code point.",
+                    "`{glyph}` ({}) has {count} {contours}. This character usually has {wanted}. Check the drawing and the code point.",
                     cp(code),
                     contours = glyphcraft_model::noun(count, "contour", "contours")
                 ),

@@ -185,7 +185,7 @@ pub fn shape_line_in(
                 None => (None, x0, baseline),
             };
             let extra: Vec<(Arc<str>, f64, f64)> = at.collect();
-            Placed { glyph, x, y, advance: cell.advance, offset, kern: 0.0, line, extra, cursive: false }
+            Placed { glyph, x, y, advance: cell.advance, offset, kern: 0.0, contextual: false, line, extra, cursive: false }
         })
         .collect();
     Some(ShapedLine { placed, length, error })
@@ -215,7 +215,7 @@ fn place_column(cells: Vec<Cell>, layout: &Layout, first: usize, line: usize, ce
             };
             let extra: Vec<(Arc<str>, f64, f64)> = at.collect();
             along += cell.advance;
-            Placed { glyph, x, y, advance: cell.advance, offset, kern, line, extra, cursive: false }
+            Placed { glyph, x, y, advance: cell.advance, offset, kern, contextual: false, line, extra, cursive: false }
         })
         .collect();
     ShapedLine { placed, length: along, error }

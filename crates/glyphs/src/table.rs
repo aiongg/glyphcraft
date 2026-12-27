@@ -12,9 +12,10 @@ use glyphcraft_kit::menu::{context_menu, menu_check};
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::acting::targets;
+use glyphcraft_widgets::glyph_cell::review_ring;
 
-use crate::Glyphs;
 use crate::shown::{List, query};
+use crate::{Glyphs, review};
 
 const ROW: f32 = 32.0;
 
@@ -224,9 +225,11 @@ impl Glyphs {
             let names: Vec<&str> =
                 list.names.iter().skip(seen.start).take(seen.len()).map(String::as_str).filter(|name| doc.font.glyph(name).is_some()).collect();
             let lines = self.table.lines(ui, cx, &names, master);
+            let marks = self.marks(ui, cx, &names, master);
             for name in list.names.iter().skip(seen.start).take(seen.len()) {
                 let (line, _) = ui.allocate_exact_size(vec2(width.max(ui.available_width()), ROW), Sense::hover());
-                self.line(ui, line, cx, list, name, lines.get(name.as_str()), master);
+                let to_review = marks.get(name.as_str()).is_some_and(review::is_to_review);
+                self.line(ui, line, cx, list, name, lines.get(name.as_str()), to_review, master);
             }
         });
         self.offset = output.state.clamped_offset().y;
@@ -235,7 +238,7 @@ impl Glyphs {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn line(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, list: &List, name: &str, line: Option<&Line>, master: &str) {
+    fn line(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, list: &List, name: &str, line: Option<&Line>, to_review: bool, master: &str) {
         let Some(doc) = cx.doc() else { return };
         let Some(glyph) = doc.font.glyph(name) else { return };
         let look = Look::of(ui);
@@ -261,6 +264,9 @@ impl Glyphs {
             if column.id == "char" {
                 picture = own;
                 cx.letters.paint_in(ui.painter(), doc, name, master, own.shrink(1.0), look.ink);
+                if to_review {
+                    review_ring(ui.painter(), own.right_bottom() + vec2(-6.0, -6.0), &look);
+                }
                 continue;
             }
             if self.table.edit.as_ref().is_some_and(|edit| edit.glyph == name && edit.column == column.id) {
