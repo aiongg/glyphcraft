@@ -19,7 +19,7 @@ use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::{Cx, Value, json};
 use glyphcraft_widgets::acting::path;
-use glyphcraft_widgets::name_field::picture;
+pub use glyphcraft_widgets::name_field::picture;
 
 /// Runs a command that adds glyphs, says what it does with those the font has, and selects what came in.
 fn add_glyphs(cx: &Cx<'_>, command: &'static str, mut params: Value, on_existing: &'static str) {
@@ -61,7 +61,7 @@ fn sidebar_languages(session: &mut Session) -> Result<Vec<Value>, EngineError> {
 }
 
 /// The character a glyph stands for, if it has one.
-fn character(font: &Font, glyph: &str) -> Option<char> {
+pub fn character(font: &Font, glyph: &str) -> Option<char> {
     font.glyph(glyph).and_then(|glyph| glyph.unicodes.first().copied()).and_then(char::from_u32)
 }
 

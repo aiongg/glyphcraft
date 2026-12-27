@@ -972,7 +972,7 @@ fn run_jobs(
                 for t in jobs.iter().filter(|t| !t.has_lists() && t.side == LayerSide::Foreground) {
                     if settings.scale.0 != 100.0 {
                         let width = t.resolve(font)?.layer.width * settings.scale.0 / 100.0;
-                        let mode = tm::Mode::Width { width: Shift { value: width, relative: false }, both: false };
+                        let mode = tm::Mode::Width { width: Shift { value: width, relative: false }, difference: tm::Difference::Right };
                         tm::change_targets(p, font, std::slice::from_ref(t), mode, step)?;
                     }
                     if settings.scale.1 != 100.0 && t.resolve(font)?.layer.info.vert_width.is_some() {
@@ -1635,7 +1635,7 @@ fn align_bottom(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// What Align Selection lines up along.
 #[derive(Clone, Copy, PartialEq)]
-enum AlignAxis {
+pub(super) enum AlignAxis {
     /// The smaller of the selection's width and height.
     Auto,
     /// One x.
@@ -1681,7 +1681,7 @@ pub(super) fn align_selection_as(s: &mut Session, v: &Value, command: &'static s
 
 /// Align Selection on the layer `t` names. Returns the reply.
 fn align_in(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, axis: AlignAxis, origin: Origin) -> Result<Value> {
-    if let Some(out) = super::anchor::align_special(font, data, p, t)? {
+    if let Some(out) = super::anchor::align_special(font, data, p, t, axis)? {
         return Ok(out);
     }
     let step = grid(font);

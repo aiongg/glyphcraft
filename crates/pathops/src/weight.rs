@@ -400,6 +400,22 @@ impl<'r> Weigh<'r> {
         out
     }
 
+    /// The smallest factor that [`Weigh::places`] left on an edge longer than `length`: below 1 where a stroke is too
+    /// thin for the whole change.
+    pub fn least_part(&self, length: f64) -> f64 {
+        let mut least: f64 = 1.0;
+        for (track, edge) in self.tracks.iter().zip(&self.edges) {
+            let (Some(track), Some(edge)) = (track, edge) else { continue };
+            for j in (0..edge.sides.len()).filter(|&j| edge.open.get(j) == Some(&true)) {
+                let (a, b) = track.ends(j);
+                if (b - a).hypot() > length {
+                    least = least.min(edge.least(j));
+                }
+            }
+        }
+        least
+    }
+
     /// Gives the ends that go together the smaller factor of them.
     fn level(&mut self) {
         for _ in 0..4 {
