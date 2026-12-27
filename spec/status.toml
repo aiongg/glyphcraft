@@ -41,7 +41,7 @@
 "1.5.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No speck size setting; photos give very many nodes" }
 "1.5.3" = { engine = "complete", window = "none", old_window = "mostly" }
 
-"2.1.1" = { engine = "mostly", window = "none", old_window = "mostly" }
+"2.1.1" = { engine = "mostly", window = "partial", old_window = "partial" }
 "2.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No message that open paths were left alone" }
 "2.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "The mask menu is built, not tried" }
 "2.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No message when the knife crosses a component. Window: a cut through a ring works; the other cuts not tried" }
@@ -242,7 +242,7 @@
 "13.2.2" = { engine = "mostly", window = "none", old_window = "partial", missing = "No comparison of drawings" }
 "13.3.1" = { engine = "mostly", window = "none", old_window = "partial", missing = "Missing characters are not named" }
 "13.3.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Never tried on a phone" }
-"13.3.3" = { engine = "partial", window = "none", old_window = "partial", missing = "The page links to font files instead of holding the font" }
+"13.3.3" = { engine = "partial", window = "partial", old_window = "partial", missing = "The page links to font files instead of holding the font" }
 
 "14.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "New fonts have no figures or punctuation" }
 "14.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
@@ -251,12 +251,12 @@
 "14.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Very large font: no copy was written, and saving ran out of memory" }
 "14.1.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: tried only on Linux" }
 "14.1.7" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise. Window: tried with one SVG file at a time, without the real file window" }
-"14.1.8" = { engine = "mostly", window = "none", old_window = "mostly" }
-"14.2.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A missing space glyph is not added; Autohint is off at the start" }
-"14.2.2" = { engine = "mostly", window = "none", old_window = "mostly" }
-"14.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No export without the unmatched letter; useless settings not named" }
-"14.2.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "The browser version offers no files instead" }
-"14.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Color glyphs open" }
+"14.1.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Not tried" }
+"14.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A missing space glyph is not added; no button that shows the files" }
+"14.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "One Autohint switch is not offered for the variable font" }
+"14.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Export Without It and Update not tried; useless settings not named" }
+"14.2.4" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Not tried; no question when the family is installed from elsewhere" }
+"14.2.5" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Not tried" }
 "14.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "SemiBold as Bold of Regular gets a family of its own" }
 "14.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "An error in added code doesn't name the setting" }
 "14.2.8" = { engine = "complete", window = "none", old_window = "none" }
@@ -264,7 +264,7 @@
 "14.2.10" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No built-in Japanese, Chinese or Korean lists; a CMap file is needed" }
 "14.2.11" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Bitmaps inside TTF open" }
 
-"15.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Off at the start; unclear warnings about TrueType instructions" }
+"15.1" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Off at the start; unclear warnings about TrueType instructions" }
 "15.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning at more than 12 stems" }
 "15.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning that hints in other masters aren't exported. Window: bands, labels, a click selects one and the bar shows its place and width; writing them, Make Ghost Hint and adding one from the menu are built, not tried" }
 "15.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "PostScript and TrueType hints are removed separately" }
@@ -364,7 +364,7 @@
 "22.1.3" = { window = "mostly", missing = "Color is missing; a font without exports was not tried" }
 "22.1.4" = { window = "mostly", missing = "Languages, the names of character variants and ⌥-click on a name are missing" }
 "22.1.5" = { window = "mostly", missing = "Undo while typing leaves one more step of Undo in the font" }
-"22.2.1" = { window = "none" }
+"22.2.1" = { window = "partial", missing = "No Color or icon-name choices; no button that shows the files; the window waits while writing; Images, Metrics and Install for Testing not tried" }
 "22.2.2" = { window = "none" }
 "22.2.3" = { window = "none" }
 "22.2.4" = { window = "none" }
