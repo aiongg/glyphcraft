@@ -5,15 +5,17 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Align, Layout, ScrollArea, Sense, vec2};
-use glyphcraft_kit::controls::{fresh, icon_button, number, pick, words};
+use glyphcraft_kit::controls::{fresh, icon_button, pick, words};
 use glyphcraft_kit::engine::view_state::TransformSettings;
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
+
+use glyphcraft_widgets::fields::Num;
 
 use crate::target::{Target, with};
 
 /// The column of the names, and a field for a number.
 const NAMES: f32 = 48.0;
-const FIELD: f32 = 56.0;
+const FIELD: f32 = 64.0;
 /// The square of the nine points, and how far the direction buttons move in a new window.
 const NINE: f32 = 36.0;
 const STEP: f64 = 10.0;
@@ -76,7 +78,7 @@ impl Part for Transform {
             });
 
             row(ui, "Right", size::CONTROL, |ui| {
-                self.step[0] = number(ui, "Move Right", Some(self.step[0]), on, FIELD).unwrap_or(self.step[0]);
+                self.step[0] = Num::new("Move Right", self.step[0]).enabled(on).show(ui, FIELD).unwrap_or(self.step[0]);
                 if icon_button(ui, "move-left", "Move Left", on) {
                     move_by(cx, target.as_ref(), -self.step[0], 0.0);
                 }
@@ -85,7 +87,7 @@ impl Part for Transform {
                 }
             });
             row(ui, "Up", size::CONTROL, |ui| {
-                self.step[1] = number(ui, "Move Up", Some(self.step[1]), on, FIELD).unwrap_or(self.step[1]);
+                self.step[1] = Num::new("Move Up", self.step[1]).enabled(on).show(ui, FIELD).unwrap_or(self.step[1]);
                 if icon_button(ui, "move-down", "Move Down", on) {
                     move_by(cx, target.as_ref(), 0.0, -self.step[1]);
                 }
@@ -97,7 +99,7 @@ impl Part for Transform {
             let [mut x, mut y] = settings.scale;
             let locked = settings.scale_locked;
             row(ui, "Scale", size::CONTROL, |ui| {
-                if let Some(value) = number(ui, "Scale Width", Some(x), on, FIELD).filter(|value| *value != 0.0) {
+                if let Some(value) = Num::new("Scale Width", x).unit("%").enabled(on).show(ui, FIELD).filter(|value| *value != 0.0) {
                     x = value;
                     cx.run("transform.setSettings", json!({"scaleX": value}));
                 }
@@ -105,7 +107,11 @@ impl Part for Transform {
                 if icon_button(ui, icon, tip, on) {
                     cx.run("transform.setScaleLock", json!({"locked": !locked}));
                 }
-                if let Some(value) = number(ui, "Scale Height", Some(if locked { x } else { y }), on && !locked, FIELD).filter(|value| *value != 0.0)
+                if let Some(value) = Num::new("Scale Height", if locked { x } else { y })
+                    .unit("%")
+                    .enabled(on && !locked)
+                    .show(ui, FIELD)
+                    .filter(|value| *value != 0.0)
                 {
                     y = value;
                     cx.run("transform.setSettings", json!({"scaleY": value}));
@@ -123,7 +129,7 @@ impl Part for Transform {
 
             row(ui, "Rotate", size::CONTROL, |ui| {
                 let mut angle = settings.rotate_angle;
-                if let Some(value) = number(ui, "Rotate Angle", Some(angle), on, FIELD) {
+                if let Some(value) = Num::new("Rotate Angle", angle).unit("°").enabled(on).show(ui, FIELD) {
                     angle = value;
                     cx.run("transform.setSettings", json!({"rotate": value}));
                 }
@@ -136,7 +142,7 @@ impl Part for Transform {
             });
             row(ui, "Slant", size::CONTROL, |ui| {
                 let mut angle = settings.slant_angle;
-                if let Some(value) = number(ui, "Slant Angle", Some(angle), on, FIELD) {
+                if let Some(value) = Num::new("Slant Angle", angle).unit("°").enabled(on).show(ui, FIELD) {
                     angle = value;
                     cx.run("transform.setSettings", json!({"slant": value}));
                 }
