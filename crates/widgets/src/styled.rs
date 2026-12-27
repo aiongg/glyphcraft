@@ -1,0 +1,247 @@
+//! What a preview shows: letters at the master of their line, at an instance, in every instance, or where axis sliders
+//! stand; with black and white swapped, upside down, or blurred. What is chosen changes the preview alone, never the font.
+
+use std::collections::{BTreeSet, HashMap};
+use std::f32::consts::TAU;
+use std::rc::Rc;
+
+use egui::{Color32, Painter, Pos2, Ui, vec2};
+use glyphcraft_geom::Affine;
+use glyphcraft_kit::controls::{Slide, icon_toggle, pick, slider};
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::letters::{BezPath, fill};
+use glyphcraft_kit::{Cx, Value, json};
+
+use crate::Asked;
+
+/// The most instances shown side by side.
+const MOST: usize = 64;
+/// How far a blurred letter spreads, as a share of the em.
+const BLUR: f32 = 0.022;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shows {
+    #[default]
+    Master,
+    /// By its place in the font.
+    Instance(usize),
+    /// One letter in every instance.
+    All,
+    Sliders,
+}
+
+/// One letter of a line, in font units.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub glyph: String,
+    pub x: f64,
+    pub advance: f64,
+    /// Which of the styles it is drawn in: only *Show All Instances* has more than one.
+    style: usize,
+}
+
+/// The outlines of some letters at one location.
+#[derive(Default)]
+struct Style {
+    asked: Asked,
+    from: Option<Rc<Value>>,
+    paths: HashMap<String, (f64, BezPath)>,
+}
+
+impl Style {
+    /// Asks for the letters at `location`, and reads the answer once.
+    fn read(&mut self, ui: &Ui, cx: &Cx<'_>, names: &BTreeSet<&str>, location: &Value) {
+        let question = json!({ "glyphs": names, "location": location });
+        let Some(answer) = self.asked.get(ui, cx, "font.glyphOutlines", &question) else { return };
+        if self.from.as_ref().is_some_and(|from| Rc::ptr_eq(from, &answer.value)) {
+            return;
+        }
+        let glyphs = answer["glyphs"].as_array().into_iter().flatten();
+        let path = |glyph: &Value| {
+            let outline = BezPath::from_svg(glyph["outline"].as_str()?).ok()?;
+            Some((glyph["name"].as_str()?.to_owned(), (glyph["width"].as_f64()?, outline)))
+        };
+        self.paths = glyphs.filter_map(path).collect();
+        self.from = Some(answer.value);
+    }
+}
+
+#[derive(Default)]
+pub struct Styled {
+    pub shows: Shows,
+    /// Where each slider stands.
+    sliders: Vec<f64>,
+    pub swapped: bool,
+    pub turned: bool,
+    pub blurred: bool,
+    line: Asked,
+    styles: Vec<Style>,
+}
+
+/// The instances a preview offers, by their place in the font.
+fn instances(doc: &DocState) -> impl Iterator<Item = (usize, &glyphcraft_kit::engine::model::Instance)> {
+    doc.font.instances.iter().enumerate().filter(|(_, instance)| instance.visible && instance.kind.as_deref() != Some("variable"))
+}
+
+fn located(doc: &DocState, values: &[f64]) -> Value {
+    let by_tag: HashMap<&str, f64> = doc.font.axes.iter().zip(values).map(|(axis, value)| (axis.tag.as_str(), *value)).collect();
+    json!(by_tag)
+}
+
+impl Styled {
+    /// The list of what can be shown; `all`: also one letter in every instance.
+    pub fn choose(&mut self, ui: &mut Ui, doc: &DocState, all: bool, width: f32) {
+        let mut choices = vec![(Shows::Master, "This Master".to_owned())];
+        choices.extend(instances(doc).map(|(at, instance)| (Shows::Instance(at), instance.name.clone())));
+        if all && choices.len() > 2 {
+            choices.push((Shows::All, "Show All Instances".to_owned()));
+        }
+        if !doc.font.axes.is_empty() {
+            choices.push((Shows::Sliders, "Axis Sliders".to_owned()));
+        }
+        let now = choices.iter().position(|(shows, _)| *shows == self.shows);
+        if now.is_none() {
+            self.shows = Shows::Master;
+        }
+        let names: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
+        if let Some((shows, _)) = pick(ui, "Preview Shows", now.unwrap_or(0), &names, width).and_then(|at| choices.get(at)) {
+            self.shows = *shows;
+        }
+    }
+
+    /// The three ways to look at the letters.
+    pub fn looks(&mut self, ui: &mut Ui) {
+        for (icon, name, on) in [
+            ("swap", "Black and White Swapped", &mut self.swapped),
+            ("upside-down", "Upside Down", &mut self.turned),
+            ("blur", "Blur", &mut self.blurred),
+        ] {
+            if icon_toggle(ui, icon, name, *on) {
+                *on = !*on;
+            }
+        }
+    }
+
+    /// A slider for each axis, from the smallest to the largest value of the masters. They begin where `master` stands.
+    pub fn axes(&mut self, ui: &mut Ui, doc: &DocState, master: &str) {
+        self.fit(doc, master);
+        let places: Vec<Vec<f64>> = doc.font.masters.iter().map(|master| master.location.in_order(&doc.font.axes).into_owned()).collect();
+        for (at, (axis, value)) in doc.font.axes.iter().zip(&mut self.sliders).enumerate() {
+            if axis.hidden {
+                continue;
+            }
+            let values = places.iter().filter_map(|place| place.get(at).copied()).filter(|value| value.is_finite());
+            let (low, high) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| (low.min(value), high.max(value)));
+            if low >= high {
+                continue;
+            }
+            for slide in slider(ui, &axis.name, *value, low..=high, true) {
+                match slide {
+                    // A drag gives whole numbers where the axis is long enough; a typed value stays.
+                    Slide::To(to) => *value = if high - low >= 10.0 { to.round() } else { to }.clamp(low, high),
+                    Slide::Set(to) => *value = to.clamp(low, high),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// Sliders of another font's axes are set anew.
+    fn fit(&mut self, doc: &DocState, master: &str) {
+        if self.sliders.len() != doc.font.axes.len() {
+            self.sliders = doc.font.master(master).ok().map(|master| master.location.in_order(&doc.font.axes).into_owned()).unwrap_or_default();
+            self.sliders.resize(doc.font.axes.len(), 0.0);
+        }
+    }
+
+    /// Whether the letters are those of the master, which the window keeps: their places are the caller's to give.
+    pub fn of_master(&self) -> bool {
+        self.shows == Shows::Master
+    }
+
+    /// The letters with their places between the masters; `current` is the one that *Show All Instances* is about. `None`
+    /// until the engine has answered.
+    pub fn line(&mut self, ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, (letters, right_to_left): (&[&str], bool), current: Option<&str>) -> Option<Vec<Item>> {
+        self.fit(doc, master);
+        let places: Vec<Vec<f64>> = match self.shows {
+            Shows::Master => return None,
+            Shows::Instance(at) => vec![doc.font.instances.get(at)?.location.in_order(&doc.font.axes).into_owned()],
+            Shows::Sliders => vec![self.sliders.clone()],
+            Shows::All => instances(doc).take(MOST).map(|(_, instance)| instance.location.in_order(&doc.font.axes).into_owned()).collect(),
+        };
+        self.styles.resize_with(places.len(), Style::default);
+        let names: BTreeSet<&str> = if self.shows == Shows::All { current.into_iter().collect() } else { letters.iter().copied().collect() };
+        if names.is_empty() {
+            return None;
+        }
+        for (style, place) in self.styles.iter_mut().zip(&places) {
+            style.read(ui, cx, &names, &located(doc, place));
+        }
+        if self.shows == Shows::All {
+            let mut x = 0.0;
+            let mut items = Vec::with_capacity(places.len());
+            for (at, style) in self.styles.iter().enumerate() {
+                let Some((advance, _)) = current.and_then(|current| style.paths.get(current)) else { continue };
+                items.push(Item { glyph: current?.to_owned(), x, advance: *advance, style: at });
+                x += advance;
+            }
+            return Some(items);
+        }
+        // The letters are those the features made; nothing is put in place of them once more.
+        let question = json!({ "glyphs": letters, "target": "location", "location": located(doc, places.first()?), "features": [],
+            "direction": if right_to_left { "rtl" } else { "ltr" } });
+        let answer = self.line.get(ui, cx, "preview.line", &question)?;
+        let item = |item: &Value| Some(Item { glyph: item["glyph"].as_str()?.to_owned(), x: item["x"].as_f64()?, advance: item["advance"].as_f64()?, style: 0 });
+        Some(answer["items"].as_array()?.iter().filter_map(item).collect())
+    }
+
+    /// Whether the engine has answered and the letter has no drawing here: its masters don't match.
+    pub fn fails(&self, glyph: &str) -> bool {
+        !self.of_master() && self.shows != Shows::All && self.styles.first().is_some_and(|style| style.from.is_some() && !style.paths.contains_key(glyph))
+    }
+
+    /// The colors of the ground and of the letters.
+    pub fn colors(&self, paper: Color32, ink: Color32) -> (Color32, Color32) {
+        if self.swapped { (ink, paper) } else { (paper, ink) }
+    }
+
+    /// Paints a letter whose origin is at `at`; `master` for one the window keeps.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(&self, painter: &Painter, cx: &Cx<'_>, doc: &DocState, master: &str, item: &Item, at: Pos2, scale: f32, ink: Color32) {
+        let em = f32::from(doc.font.units_per_em.max(1)) * scale;
+        let own = self.of_master();
+        if own && !self.turned && !self.blurred {
+            cx.letters.paint(painter, doc, &item.glyph, master, at, scale, ink);
+            return;
+        }
+        let kept = own.then(|| cx.letters.outline(doc, &item.glyph, master)).flatten();
+        let between = || self.styles.get(item.style)?.paths.get(&item.glyph).map(|(_, path)| path);
+        let Some(path) = kept.as_deref().or_else(between) else { return };
+        let turned;
+        let path = if self.turned {
+            turned = Affine::scale(-1.0) * path.clone();
+            &turned
+        } else {
+            path
+        };
+        if !self.blurred {
+            fill(painter, path, at, scale, ink);
+            return;
+        }
+        // Faint copies around the place of the letter, so that its edges run out.
+        let (spread, faint) = (em * BLUR, ink.gamma_multiply(0.13));
+        fill(painter, path, at, scale, faint);
+        for step in 0..12 {
+            let angle = TAU * step as f32 / 12.0;
+            let far = if step % 2 == 0 { spread } else { spread / 2.0 };
+            fill(painter, path, at + vec2(angle.cos(), angle.sin()) * far, scale, faint);
+        }
+    }
+}
+
+impl Item {
+    /// A letter of the master, at a place the caller knows.
+    pub fn of_master(glyph: String, x: f64, advance: f64) -> Item {
+        Item { glyph, x, advance, style: 0 }
+    }
+}

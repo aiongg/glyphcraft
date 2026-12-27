@@ -19,6 +19,7 @@
 //! | [`nine`] | the nine points of a box |
 //! | [`page_tabs`] | the names of the pages at the top of a window |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
+//! | [`styled`] | the letters of a preview: at a master, an instance, in every instance or where sliders stand, and how they look |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
 //! | [`changed_glyphs`] | the triangle for glyphs that changed since the features were updated |
 //! | [`beside`] | longer work on a copy of the font, on a thread of its own |
@@ -45,6 +46,7 @@ pub mod nine;
 pub mod page_tabs;
 pub mod shape_menu;
 pub mod side_list;
+pub mod styled;
 
 pub use asked::{Answer, Asked};
 pub use beside::Beside;
