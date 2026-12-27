@@ -27,11 +27,11 @@ pub mod part;
 pub mod skeleton;
 pub mod theme;
 
-pub use cx::{Ask, Cx, plain};
+pub use cx::{Ask, Cx, FilePick, plain};
 pub use egui::Ui;
 pub use glyphcraft_engine as engine;
 pub use glyphcraft_state as state;
 pub use look::{Look, gap, size};
-pub use part::{BarDef, Part, PartDef, Registry, RowDef, RowState};
+pub use part::{BarDef, Part, PartDef, Registry, Room, RowDef, RowState};
 pub use serde_json::{Value, json};
 pub use state::{Caret, Desk, Direction, Front, Overview, Place, Stand, TabId, Tool, View};

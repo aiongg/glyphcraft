@@ -45,6 +45,7 @@ A part reads the font and the window and changes neither. It asks, and the shell
 | change tabs, lines, selection | `cx.change_tab(\|tab\| …)`, `cx.desk(\|desk, stand\| …)` |
 | open a panel, window or dialog; run a menu row | `cx.open("22.1")`, `cx.row("view.zoom-in")` |
 | say something at the foot | `cx.say("…")` |
+| ask for a file, then do something with it | `cx.pick(FilePick { saves, title, kinds, name }, \|session, path\| …)` |
 | more than one command on the session, as the tools need | `cx.work(\|session, desk, stand\| …)` |
 
 State belongs to the tab (`state::Tab`), the window (`state::Stand`) or the part, never to a global. What the font knows is an
@@ -92,6 +93,7 @@ itself. Rows about tabs, workspaces and files are in `crates/shell/src/rows.rs`.
 The same as a panel, with a number of area 22 or 23. A window with pages registers its own content for the whole window. The
 buttons of a dialog come from the list; `Part::press` gets the label of the one pressed and returns `false` to stay open.
 `Part::ready` says whether a button can be pressed; one that can't is gray, and Return does nothing.
+`Part::room` is the room of a dialog: `Room::Wide(440.0)` makes it as high as its content, for a question or a few fields.
 
 ## A tool
 
