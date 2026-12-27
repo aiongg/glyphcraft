@@ -9,28 +9,40 @@
 //! | `open` | painting the open letter |
 //! | `behind` | what lies behind it: ground, heights, zones, guides, background, other drawings |
 //! | `parts` | its outline, components and anchors |
+//! | `cloud` | the accents on a selected anchor |
 //! | `nodes` | its nodes and handles |
 //! | `input` | clicks and keys that move the view or open a letter |
 //! | `hand` | the drawing tools |
 //! | [`edit`] | cut, copy, paste, delete and select all in the open letter |
 //! | `notes` | notes beside the letter, and typing one |
+//! | `matching` | the other masters beside the open letter |
+//! | `faults` | mistakes in the drawing, and masters that don't match |
+//! | `menu` | the menus at a right click |
+//! | `naming` | the field for the name of an anchor |
 //! | `marks` | what a tool asks to draw |
+//! | `pairs` | group members and the measurement line at the text cursor |
 //! | `typing` | the Text tool |
 //! | `foot` | the foot of the tab |
 #![forbid(unsafe_code)]
 
 mod behind;
 mod camera;
+mod cloud;
 pub mod edit;
+mod faults;
 mod foot;
 mod hand;
 mod input;
 mod letters;
 mod marks;
+mod matching;
 mod measure;
+mod menu;
+mod naming;
 mod nodes;
 mod notes;
 mod open;
+mod pairs;
 mod parts;
 pub mod plan;
 mod typing;
@@ -45,7 +57,7 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 11] = [
+pub const ROWS: [RowDef; 15] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.go(View::Letter))).when(in_tab),
@@ -56,6 +68,10 @@ pub const ROWS: [RowDef; 11] = [
     RowDef::new(NOTES, |cx| cx.switch(NOTES, !cx.is_on(NOTES))).when(|cx| ticked(cx, NOTES)),
     RowDef::new(BACKGROUND, |cx| cx.switch(BACKGROUND, !cx.is_on(BACKGROUND))).when(|cx| ticked(cx, BACKGROUND)),
     RowDef::new(DIRECTION, |cx| cx.switch(DIRECTION, !cx.is_on(DIRECTION))).when(|cx| ticked(cx, DIRECTION)),
+    RowDef::new(COMPATIBILITY, |cx| cx.switch(COMPATIBILITY, !cx.is_on(COMPATIBILITY))).when(|cx| ticked(cx, COMPATIBILITY)),
+    RowDef::new(MISTAKES, |cx| cx.switch(MISTAKES, !cx.is_on(MISTAKES))).when(|cx| ticked(cx, MISTAKES)),
+    RowDef::new(MEASUREMENT_LINE, |cx| cx.switch(MEASUREMENT_LINE, !cx.is_on(MEASUREMENT_LINE))).when(|cx| ticked(cx, MEASUREMENT_LINE)),
+    RowDef::new(GROUP_MEMBERS, |cx| cx.switch(GROUP_MEMBERS, !cx.is_on(GROUP_MEMBERS))).when(|cx| ticked(cx, GROUP_MEMBERS)),
     RowDef::new(PREVIEW, |cx| cx.switch(PREVIEW, !cx.is_on(PREVIEW))).when(|cx| ticked(cx, PREVIEW)),
 ];
 pub(crate) const METRICS: &str = "view.show-metrics";
@@ -65,6 +81,10 @@ pub(crate) const GUIDES: &str = "view.show-guides";
 pub(crate) const NOTES: &str = "view.show-notes";
 pub(crate) const BACKGROUND: &str = "view.show-background";
 pub(crate) const DIRECTION: &str = "view.show-path-direction";
+pub(crate) const COMPATIBILITY: &str = "view.show-master-compatibility";
+pub(crate) const MISTAKES: &str = "view.show-mistakes";
+pub(crate) const MEASUREMENT_LINE: &str = "view.show-measurement-line";
+pub(crate) const GROUP_MEMBERS: &str = "view.show-group-members";
 pub(crate) const PREVIEW: &str = "view.show-preview";
 
 fn in_tab(cx: &Cx<'_>) -> RowState {
@@ -81,6 +101,12 @@ struct Canvas {
     hand: hand::Held,
     /// What the line of the Measure tool crosses.
     measured: glyphcraft_widgets::Asked,
+    /// The accents that fit the selected anchors.
+    accents: glyphcraft_widgets::Asked,
+    faults: faults::Faults,
+    level: pairs::Level,
+    /// How the masters of the open letter match.
+    matching: glyphcraft_widgets::Asked,
     /// What each guide that shows distances crosses.
     guides: Vec<glyphcraft_widgets::Asked>,
     /// Where the text cursor stood in the last frame, to follow it when it moves.
@@ -137,10 +163,15 @@ impl Part for Canvas {
         inner.set_clip_rect(room.intersect(ui.clip_rect()));
         let bare = input::space(ui, cx.tool());
         letters::paint(&inner, &page, bare);
+        pairs::members(&inner, &page);
+        self.level.show(&mut inner, &page);
         let mut typing = false;
         if !bare {
+            matching::paint(&inner, &page, &self.matching);
+            cloud::paint(&inner, &page, &self.accents);
             open::paint(&inner, &page, &self.hand.borrow());
-            typing = notes::write(&mut inner, &page, &self.hand);
+            typing = notes::write(&mut inner, &page, &self.hand) | naming::show(&mut inner, &page, &self.hand);
+            self.faults.show(&mut inner, &page, &self.hand);
             measure::guides(&inner, &page, &mut self.guides);
             measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);
         }
@@ -151,6 +182,7 @@ impl Part for Canvas {
             input::take(&inner, &response, &page, &self.hand, typing);
             size_of_shape(cx, &self.hand);
         }
+        menu::show(ui, &response, &page, &self.hand);
         foot::show(ui, Rect::from_min_max(foot.min, all.max), &page);
         let before = tab.camera;
         if before != Some(camera) {
