@@ -239,20 +239,14 @@ impl Sidebar {
             }
         }
         if matches!(item.kind.as_str(), "script" | "language" | "set" | "block" | "list" | "smart" | "folder") {
-            let filter = matches!(item.kind.as_str(), "list" | "smart" | "folder");
-            if filter && is_own_filter(&item.path) {
+            if matches!(item.kind.as_str(), "list" | "smart" | "folder") && is_own_filter(&item.path) {
                 self.filing.row(rect, &response, &item.path, item.kind == "folder");
             }
-            if response.secondary_clicked() {
-                if !chosen {
-                    pick_alone(cx, &item.path);
-                }
-                if filter {
-                    self.filing.look_around(cx);
-                }
+            if response.secondary_clicked() && !chosen {
+                pick_alone(cx, &item.path);
             }
-            let (asked, filing) = (&self.asked, &self.filing);
-            context_menu(ui, &response, "Sidebar of the Glyphs view", |ui| entry_menu(ui, cx, item, asked, filing));
+            let asked = &self.asked;
+            context_menu(ui, &response, "Sidebar of the Glyphs view", |ui| entry_menu(ui, cx, item, asked));
         }
         if open {
             for child in &item.children {
@@ -335,7 +329,7 @@ fn pick_alone(cx: &Cx<'_>, path: &str) {
 }
 
 /// The menu of a row. Its dialogs work on the entry that is selected, which the right click made this one.
-fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked, filing: &Filing) {
+fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
     match item.kind.as_str() {
         "script" | "language" | "set" | "block" => {
             if menu_row(ui, "Missing Glyphs…", item.have.is_some()) {
@@ -356,7 +350,7 @@ fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked, filing: &Fil
                 cx.desk(move |_, stand| stand.overview.entries.retain(|path| *path != gone));
                 asked.forget();
             }
-            filing.others_menu(ui, cx, "Copy from Other Font…");
+            other_filters::show(ui, cx, asked);
         }
     }
 }

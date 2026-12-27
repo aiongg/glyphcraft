@@ -1,16 +1,21 @@
 //! 20.1.5 Kerning: every pair and group of the master in hand, and the pairs that collide. A click on a pair puts its
-//! letters into the line; a right click opens the row's menu (21.2.17).
+//! letters into the line; a right click opens the row's menu (21.2.17). In the mode *Context Kerning* the list shows the
+//! pairs that count only beside certain letters.
 
 mod collisions;
+mod contexts;
 mod groups;
 mod line;
 mod pairs;
 
+use std::collections::HashMap;
+
 use egui::{Rect, pos2, vec2};
 use glyphcraft_kit::controls::segments;
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::engine::model::Glyph;
+use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::menu::{menu_button, menu_row};
+use glyphcraft_kit::state::Mode;
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
 
 /// Glyphs dragged from the panel Glyphs, or out of a group, to be put into a group.
@@ -25,6 +30,7 @@ const VALUE: f32 = 46.0;
 pub struct Kerning {
     page: usize,
     pairs: pairs::Pairs,
+    contexts: contexts::Contexts,
     groups: groups::Groups,
     collisions: collisions::Collisions,
 }
@@ -43,6 +49,7 @@ impl Part for Kerning {
             menu_button(ui, "more", "Kerning Menu", true, |ui| menu(ui, cx));
         });
         match self.page {
+            0 if cx.tab().is_some_and(|tab| tab.mode == Mode::Context) => self.contexts.show(ui, cx),
             0 => self.pairs.show(ui, cx),
             1 => self.groups.show(ui, cx),
             _ => {
@@ -92,6 +99,38 @@ fn facing<'a>(glyph: &'a Glyph, direction: &str, first: bool) -> Option<&'a str>
         (_, false) => &groups.top,
     };
     side.as_deref()
+}
+
+/// The letters the sides of pairs are shown as; for a group its member named like it, else the first.
+struct Faces<'a> {
+    font: &'a Font,
+    groups: [HashMap<&'a str, &'a str>; 2],
+}
+
+impl<'a> Faces<'a> {
+    fn of(font: &'a Font, direction: &str) -> Faces<'a> {
+        let mut groups: [HashMap<&str, &str>; 2] = [HashMap::new(), HashMap::new()];
+        for glyph in font.glyphs.iter() {
+            for (first, shown) in [true, false].into_iter().zip(&mut groups) {
+                let Some(group) = facing(glyph, direction, first) else { continue };
+                if group == glyph.name {
+                    shown.insert(group, &glyph.name);
+                } else {
+                    shown.entry(group).or_insert(&glyph.name);
+                }
+            }
+        }
+        Faces { font, groups }
+    }
+
+    /// The letter of a side as the commands spell it; `None` for a group without a glyph.
+    fn letter(&self, side: &str, first: bool) -> Option<String> {
+        let [firsts, seconds] = &self.groups;
+        match side.strip_prefix('@') {
+            Some(group) => if first { firsts } else { seconds }.get(group).map(|name| (*name).to_owned()),
+            None => self.font.glyph(side).map(|glyph| glyph.name.clone()),
+        }
+    }
 }
 
 /// Two letters as they stand with `value` between them, set in the font itself, as large as fits `room`.
