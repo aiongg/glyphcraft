@@ -576,3 +576,50 @@ fn a_locked_path_stays_under_every_command_that_draws() {
         }
     }
 }
+
+/// Two masters with two alike squares each, the first of them locked in the second master only.
+fn locked_in_the_second_master() -> (Session, String) {
+    let mut s = Session::with_document();
+    let bold = run(&mut s, "font.master.add", json!({"name": "Bold"}))["master"]["id"].as_str().unwrap().to_string();
+    let square = |x: f64| glyphcraft_model::Shape::Path(glyphcraft_model::Path::rect(x, 0.0, x + 100.0, 200.0));
+    s.edit("draw", |font| {
+        for layer in &mut font.glyph_mut("a")?.layers {
+            layer.shapes = vec![square(0.0), square(300.0)];
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "path.lockPath", json!({"glyph": "a", "layer": bold, "shapes": [0]}));
+    (s, bold)
+}
+
+/// A path that is locked in one of the masters a command changes keeps the glyph as it is in all of them, where it would leave them
+/// built differently or moved apart.
+#[test]
+fn masters_stay_alike_where_a_path_is_locked_in_one() {
+    let (mut s, bold) = locked_in_the_second_master();
+    let before = s.font().unwrap().clone();
+    let first = before.masters[0].id.clone();
+    let r = run(&mut s, "filter.roundCorners", json!({"glyphs": ["a"], "layers": [first, bold], "radius": 10}));
+    assert_eq!((&r["glyphs"], &r["skipped"][0]["glyph"]), (&json!([]), &json!("a")), "{r}");
+    assert_eq!(s.font().unwrap(), &before);
+    let whole = json!({"glyph": "a", "shapes": [0], "dx": 10, "dy": 0, "matchLayers": true});
+    let e = s.execute("selection.move", &whole).unwrap_err().to_string();
+    assert!(e.contains("locked") && s.font().unwrap() == &before, "{e}");
+    // The master it is not locked in changes by itself.
+    let r = run(&mut s, "filter.roundCorners", json!({"glyphs": ["a"], "radius": 10}));
+    assert_eq!(r["glyphs"], json!(["a"]), "{r}");
+}
+
+/// So does a command that builds the glyph anew or puts another drawing in its place.
+#[test]
+fn a_locked_path_is_not_replaced() {
+    let (mut s, bold) = locked_in_the_second_master();
+    let before = s.font().unwrap().clone();
+    let first = before.masters[0].id.clone();
+    let r = run(&mut s, "edit.copyLayerToLayer", json!({"glyphs": ["a"], "from": first, "to": bold}));
+    assert_eq!(r["skipped"][0]["glyph"], json!("a"), "{r}");
+    let e = s.execute("glyph.componentFromSelection", &json!({"glyph": "a", "layer": bold, "shapes": [0]})).unwrap_err().to_string();
+    assert!(e.contains("locked"), "{e}");
+    assert_eq!(s.font().unwrap(), &before);
+}

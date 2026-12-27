@@ -20,6 +20,7 @@ use std::sync::Arc;
 use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Node, Path, Renamed, Shape, ShapeId, with_renamed_references};
 use serde_json::{Value, json};
 
+use crate::cmd::node::differs_from;
 use crate::glyph_renames::GlyphRenames;
 
 /// Most glyphs a warning names.
@@ -51,7 +52,7 @@ pub enum PathRule {
 }
 
 /// The commands that change the drawing begin with one of these.
-const DRAWS: [&str; 13] = [
+const DRAWS: [&str; 18] = [
     "path.",
     "transform.",
     "selection.",
@@ -60,7 +61,12 @@ const DRAWS: [&str; 13] = [
     "interpolation.",
     "edit.cut",
     "edit.delete",
+    "edit.copyLayerToLayer",
+    "edit.pasteSpecial",
+    "glyph.",
     "guide.sliceContours",
+    "layers.reInterpolate",
+    "plugin.runFilter",
     "cornerComponent.",
     "capComponent.",
     "segmentComponent.",
@@ -68,9 +74,12 @@ const DRAWS: [&str; 13] = [
 ];
 
 /// What the command `id` with `params` does about locked paths. A command that passes over them by itself changes the rest of the
-/// glyph; the rule is for whatever else would change one. Converting the kind of curves keeps the shape, so it is free to.
+/// glyph; the rule is for whatever else would change one. Converting the kind of curves keeps the shape, so it is free to. So are
+/// the commands that set the space beside a glyph: its whole drawing moves with the side it stands off from, locked or not.
 pub fn path_rule(id: &str, params: &Value) -> PathRule {
-    let free = matches!(id, "path.convertToCubic" | "path.convertToQuadratic") || params.get("ignoreLocks") == Some(&Value::Bool(true));
+    let free = matches!(id, "path.convertToCubic" | "path.convertToQuadratic" | "glyph.transformMetrics")
+        || id.starts_with("glyph.updateMetrics")
+        || params.get("ignoreLocks") == Some(&Value::Bool(true));
     if free || !DRAWS.iter().any(|start| id.starts_with(start)) {
         PathRule::Changes
     } else if params.get("glyph").is_some_and(|glyph| !glyph.is_null()) {
@@ -80,19 +89,69 @@ pub fn path_rule(id: &str, params: &Value) -> PathRule {
     }
 }
 
-/// The glyphs of `next` in which a path that was locked in `before` is gone or drawn differently, on a layer that is still there.
-/// Only glyphs `next` no longer shares with `before` are looked into; none are under [`PathRule::Changes`].
-pub fn changed_paths(next: &Font, before: &Font, rule: PathRule) -> Vec<String> {
+/// The layers of a glyph that one run of a command changes in the same way.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Reach {
+    /// One, or as many as it asks for by itself.
+    #[default]
+    Own,
+    /// These, by their ids.
+    Listed(Vec<String>),
+    Every,
+}
+
+/// The layers that the command `id` with `params` changes alike. The commands that unite areas see to the locks of all of them by
+/// themselves.
+pub fn reach(id: &str, params: &Value) -> Reach {
+    let list = || params.get("layers").and_then(Value::as_array).filter(|list| list.len() > 1);
+    if id.starts_with("path.removeOverlap") || id.starts_with("transform.boolean") {
+        Reach::Own
+    } else if id.ends_with("AllMasters") || params.get("allMasters") == Some(&Value::Bool(true)) {
+        Reach::Every
+    } else {
+        list().map_or(Reach::Own, |list| Reach::Listed(list.iter().filter_map(Value::as_str).map(str::to_string).collect()))
+    }
+}
+
+/// Whether two of the layers that `reach` names were built alike and are not any more, where other paths are locked in the one than
+/// in the other: the command passed over a path in one of them only.
+fn came_apart(was: &Glyph, now: &Glyph, reach: &Reach) -> bool {
+    let reached = |layer: &&Layer| match reach {
+        Reach::Own => false,
+        Reach::Listed(ids) => ids.contains(&layer.id),
+        Reach::Every => layer.is_source_layer(),
+    };
+    let locked = |layer: &Layer| -> Vec<usize> {
+        let on = |shape: &Shape| matches!(shape, Shape::Path(path) if path.info.locked);
+        layer.shapes.iter().enumerate().filter(|(_, shape)| on(shape)).map(|(at, _)| at).collect()
+    };
+    let layers: Vec<(&Layer, Vec<usize>)> = was.layers.iter().filter(reached).map(|layer| (layer, locked(layer))).collect();
+    if layers.iter().all(|(_, places)| places.is_empty()) {
+        return false;
+    }
+    let after = |layer: &Layer| now.layers.iter().find(|now| now.id == layer.id);
+    layers.iter().enumerate().any(|(at, (one, places))| {
+        let alike = differs_from(one, false);
+        let Some(alike_now) = after(one).map(|now| differs_from(now, false)) else { return false };
+        let mut others = layers.iter().skip(at + 1).filter(|(_, other)| other != places);
+        others.any(|(other, _)| alike(other).is_none() && after(other).is_some_and(|now| alike_now(now).is_some()))
+    })
+}
+
+/// The glyphs of `next` in which a path that was locked in `before` is gone or drawn differently, on a layer that is still there, or
+/// kept the layers of `reach` from changing alike. Only glyphs `next` no longer shares with `before` are looked into; none are under [`PathRule::Changes`].
+pub fn changed_paths(next: &Font, before: &Font, rule: PathRule, reach: &Reach) -> Vec<String> {
     let (new, old) = (next.glyphs.as_arcs(), before.glyphs.as_arcs());
     if rule == PathRule::Changes || std::ptr::eq(new, old) {
         return Vec::new();
     }
     let changed = |now: &Glyph| -> Option<bool> {
         let was = before.glyph(&now.name).filter(|was| !std::ptr::eq(&***was, now))?;
-        Some(was.layers.iter().any(|was| {
+        let redrawn = was.layers.iter().any(|was| {
             let now = now.layers.iter().find(|now| now.id == was.id);
             now.is_some_and(|now| [LayerSide::Foreground, LayerSide::Background].into_iter().any(|side| !keeps_locked(was, now, side)))
-        }))
+        });
+        Some(redrawn || came_apart(was, now, reach))
     };
     new.iter().filter(|now| changed(now) == Some(true)).map(|now| now.name.clone()).collect()
 }
