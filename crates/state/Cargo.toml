@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 glyphcraft-tools.workspace = true
+serde_json.workspace = true
