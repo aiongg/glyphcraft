@@ -15,8 +15,11 @@ use glyphcraft_tools::{GuideRef, GuideScope, Selection};
 use crate::open::Open;
 use crate::{BACKGROUND, GUIDES, METRICS};
 
-/// What is known of glyphs by their names, for guides that show in some letters only.
-static DATA: OnceLock<Option<GlyphData>> = OnceLock::new();
+/// What is known of glyphs by their names and characters.
+pub(crate) fn data() -> Option<&'static GlyphData> {
+    static DATA: OnceLock<Option<GlyphData>> = OnceLock::new();
+    DATA.get_or_init(|| GlyphData::new().ok()).as_ref()
+}
 
 /// From this height of the em on the heights say their numbers.
 const ROOMY: f64 = 380.0;
@@ -26,6 +29,15 @@ const DOT: f32 = 3.0;
 /// The highest of the letter's heights.
 pub(crate) fn top(open: &Open<'_>) -> f64 {
     shown_metrics(&open.doc.font, open.master, open.glyph, None).iter().map(|metric| metric.y).fold(0.0, f64::max)
+}
+
+/// The heights and the bands of the letter, for the marks of the nodes that touch them; none while they are hidden.
+pub(crate) fn heights(open: &Open<'_>) -> (Vec<f64>, Vec<(f64, f64)>) {
+    if !open.page.cx.is_on(METRICS) {
+        return Default::default();
+    }
+    let heights = shown_metrics(&open.doc.font, open.master, open.glyph, None).iter().map(|metric| metric.y).collect();
+    (heights, open.doc.font.alignment_zones(open.master).iter().map(|zone| (zone.pos, zone.pos + zone.size)).collect())
 }
 
 /// The pale ground of the box: from 0 to the width, from the lowest height to the highest. It lies under all letters.
@@ -88,7 +100,7 @@ fn guides(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     let painter = painter.with_clip_rect(painter.clip_rect().intersect(room));
     // A guide may be for some letters only.
     let limited = open.master.guides.iter().any(|guide| guide.filter.is_some());
-    let data = if limited { DATA.get_or_init(|| GlyphData::new().ok()).as_ref() } else { None };
+    let data = if limited { data() } else { None };
     let hidden = data.map_or_else(Vec::new, |data| out_of_scope(&open.doc.font, data, open.glyph, open.master));
     let global = open.master.guides.iter().enumerate().filter(|(index, _)| !hidden.contains(index));
     let global = global.map(|(index, guide)| (GuideScope::Global, Holder::Master, look.bad, index, guide));

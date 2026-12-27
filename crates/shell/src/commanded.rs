@@ -66,9 +66,10 @@ impl Chosen {
     fn of(cx: &Cx<'_>) -> Chosen {
         let own = |text: Option<&str>| text.map(str::to_owned);
         let tab = cx.tab();
+        let picked = if tab.is_none() { cx.stand.picked.clone() } else { cx.selected_letters() };
         Chosen {
-            overview: tab.is_none(),
-            picked: if tab.is_none() { cx.stand.picked.clone() } else { BTreeSet::new() },
+            overview: tab.is_none() || !picked.is_empty(),
+            picked,
             letter: own(tab.and_then(|tab| tab.open_letter())),
             master: own(cx.master()),
             layer: own(cx.layer()),
