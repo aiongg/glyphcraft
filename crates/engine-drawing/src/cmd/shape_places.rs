@@ -457,7 +457,7 @@ impl Place {
                             CornerAlignment::Unaligned | CornerAlignment::Unused => CornerAlignment::Both,
                             turned => turned,
                         };
-                        CapHint { scale: u.scale, alignment, fit: u.fit, along: u.along, ..cap }.to_hint()
+                        CapHint { scale: u.scale, alignment, fit: u.fit, place: u.place, ..cap }.to_hint()
                     }
                     None => cap.to_hint(),
                 }
@@ -508,7 +508,8 @@ struct Use {
     scale: Vec2,
     alignment: CornerAlignment,
     fit: bool,
-    along: f64,
+    /// A cap's place along the stem.
+    place: f64,
 }
 
 /// What hangs at a place on one layer.
@@ -1139,12 +1140,12 @@ fn holds_corner(drawing: &Drawing<'_>, contour: usize, node: usize) -> bool {
 
 /// How `hint` uses the shape; `None` for another one, and for a scale that is no size.
 fn use_of(hint: &Hint, wanted: &Wanted<'_>) -> Option<Use> {
-    let (name, scale, alignment, fit, along) = match wanted.kind {
+    let (name, scale, alignment, fit, place) = match wanted.kind {
         Kind::Corner => corner::corner_hint(hint).ok().flatten().map(|c| (c.name, c.scale, c.alignment, false, 0.0))?,
-        Kind::Cap => attach::cap_hint(hint).ok().flatten().map(|c| (c.name, c.scale, c.alignment, c.fit, c.along))?,
+        Kind::Cap => attach::cap_hint(hint).ok().flatten().map(|c| (c.name, c.scale, c.alignment, c.fit, c.place))?,
     };
     let scale = if wanted.kind == Kind::Corner { Vec2::new(scale.x.abs(), scale.y.abs()) } else { scale };
-    (name == wanted.shape && scale.x != 0.0 && scale.y != 0.0).then_some(Use { scale, alignment, fit, along })
+    (name == wanted.shape && scale.x != 0.0 && scale.y != 0.0).then_some(Use { scale, alignment, fit, place })
 }
 
 fn shape_places(s: &mut Session, v: &Value) -> Result<Value> {

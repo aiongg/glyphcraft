@@ -124,6 +124,47 @@ fn scale_applies_in_the_cap_frame_and_fit_replaces_the_horizontal_scale() {
     assert_eq!(&scaled(0.5, 2.0, true)[..4], [(100.0, 40.0), (68.0, -60.0), (180.0, -60.0), (180.0, 40.0)]);
 }
 
+/// The place moves each node of the stem end along its own side; Fit then takes the width there.
+#[test]
+fn a_cap_sits_out_of_the_stem_or_into_it_by_its_place() {
+    let f = cap_font();
+    let top = |glyph: &str, place: f64| fitted(&f, glyph, "m01", &CapHint { place, ..cap("_cap.flag", TOP, true) });
+    assert_eq!(top("l", 50.0), [(100.0, 0.0), (180.0, 0.0), (180.0, 730.0), (212.0, 780.0), (100.0, 780.0), (100.0, 730.0)]);
+    assert_eq!(top("l", -50.0), [(100.0, 0.0), (180.0, 0.0), (180.0, 630.0), (212.0, 680.0), (100.0, 680.0), (100.0, 630.0)]);
+    let bottom = fitted(&f, "l", "m01", &CapHint { place: 50.0, ..cap("_cap.flag", BOTTOM, true) });
+    assert_eq!(bottom, [(100.0, -30.0), (68.0, -80.0), (180.0, -80.0), (180.0, -30.0), (180.0, 700.0), (100.0, 700.0)]);
+    // Below 700 units of side there is nothing to sit on.
+    assert!(fit_error(&f, "l", &CapHint { place: -700.0, ..cap("_cap.flag", TOP, true) }).contains("past the end of a side"));
+    // The sides of `slash` lean apart, so the end is wider further out.
+    let round = |place: f64| fitted(&f, "slash", "m01", &CapHint { place, ..cap("_cap.round", TOP, true) });
+    let (plain, out) = (round(0.0), round(100.0));
+    assert_eq!(plain.len(), out.len(), "the place changes no node count");
+    let width = |nodes: &[(f64, f64)]| (nodes[2].0 - nodes[nodes.len() - 1].0).hypot(nodes[2].1 - nodes[nodes.len() - 1].1);
+    assert!((width(&plain) - 100.0).abs() < 1.5 && width(&out) > width(&plain) + 1.0, "{plain:?} {out:?}");
+}
+
+/// A side that is a curve is followed inward, and goes on straight outward.
+#[test]
+fn a_cap_follows_a_curved_side() {
+    let mut f = cap_font();
+    let n = |x, y, k| Node::new(x, y, k);
+    use NodeKind::{Curve as C, Line as L, OffCurve as O};
+    // The right side runs up from (180, 0) and leaves its end at (280, 400) level, to the right.
+    let bent =
+        Path::new(true, vec![n(100.0, 0.0, L), n(180.0, 0.0, L), n(180.0, 200.0, O), n(200.0, 400.0, O), n(280.0, 400.0, C), n(280.0, 480.0, L)]);
+    put(&mut f, glyph("bow", &[("m01", 300.0, vec![Shape::Path(bent)], vec![])]));
+    // File-order node 3 is model node 4, the end of the curve.
+    let ends = |place: f64| {
+        let layer = f.glyph("bow").unwrap().layer("m01").unwrap();
+        let Shape::Path(path) = &layer.shapes[0] else { panic!() };
+        let end = StemEnd::new(path, (4, path.nodes[4].point()), (5, path.nodes[5].point()), place).unwrap();
+        (end.p1, end.p2)
+    };
+    assert_eq!(ends(20.0).0, Point::new(300.0, 400.0));
+    let (inner, _) = ends(-20.0);
+    assert!((inner - Point::new(280.0, 400.0)).hypot() <= 20.0 && inner.x < 262.0 && inner.y < 400.0, "{inner:?}");
+}
+
 #[test]
 fn the_four_alignments_on_a_slanted_stem() {
     let f = cap_font();
@@ -222,6 +263,11 @@ fn the_hint_stores_alignment_and_fit_in_options() {
     assert_eq!(keys, ["name", "options", "origin", "scale", "type"]);
     assert_eq!(d.get("options").and_then(number), Some(9.0));
     assert_eq!(cap_hint(&hint).unwrap(), Some(c));
+    let mut placed = CapHint { place: -12.5, ..CapHint::new("_cap.flag", 0, 1) }.to_hint();
+    assert_eq!(cap_hint(&placed).unwrap().unwrap().place, -12.5);
+    let Value::Dict(d) = &mut placed.value else { panic!() };
+    set_cap_place(d, 0.0);
+    assert!(d.get("settings").is_none(), "a place of 0 leaves no key");
     let plain = CapHint::new("_cap.flag", 0, 1).to_hint();
     assert!(plain.value.as_dict().unwrap().get("options").is_none(), "left without Fit is written without options");
 }
@@ -351,6 +397,44 @@ fn a_brush_stretches_between_its_anchors_and_keeps_its_head_rigid() {
     assert_eq!(&curved[1][2..5], &[(170.0, 0.0), (200.0, -40.0), (230.0, 0.0)]);
 }
 
+/// Each copy takes an equal part of the segment and starts where the one before it ends, also on halves of a unit.
+#[test]
+fn a_brush_that_repeats_draws_whole_copies_end_to_end() {
+    let mut f = stroke_font();
+    let hint = |name: &str, copies: usize| SegmentHint { copies: Some(copies), ..SegmentHint::new(name, 0, 1) };
+    let four = bent(&f, "stroke", "m01", &hint("_brush.arrow", 4), true).unwrap();
+    assert_eq!(four.len(), 5, "the host path and four copies");
+    assert_eq!(four[4], [(300.0, -10.0), (400.0, -10.0), (400.0, -30.0), (440.0, 0.0), (400.0, 30.0), (400.0, 10.0), (300.0, 10.0)]);
+    for copies in [3, 7, 32] {
+        let paths = bent(&f, "stroke", "m01", &hint("_brush.arrow", copies), true).unwrap();
+        assert_eq!((paths.len(), paths[1][0], paths[copies][1]), (copies + 1, (0.0, -10.0), (400.0, -10.0)));
+        assert!(paths[1..].windows(2).all(|w| w[0][1] == w[1][0]), "{copies}: a gap between two copies: {paths:?}");
+    }
+    // On the arch the copies turn with the segment: the middle of it is level and 75 units up.
+    let bow = SegmentHint { copies: Some(2), ..SegmentHint::new("_brush.arrow", 0, 3) };
+    let curved = bent(&f, "arch", "m01", &bow, true).unwrap();
+    assert_eq!((curved[1][1], curved[2][0]), ((100.0, 65.0), (100.0, 65.0)));
+
+    // The number that comes nearest to the drawn size, and its limit for a tiny brush.
+    let count = |name: &str| {
+        let mut layer = f.glyph("stroke").unwrap().layer("m01").unwrap().clone();
+        layer.info.hints.push(Attachment::Brush(SegmentHint::new(name, 0, 1)).to_hint());
+        whole_copies(&f, &layer, 0, &mut 0).map_err(|e| e.to_string())
+    };
+    assert_eq!(count("_brush.arrow"), Ok(4));
+    assert!(count("_brush.gone").unwrap_err().contains("no such brush glyph"));
+    let dot = lines(true, &[(0.0, 0.0), (0.01, 0.0), (0.01, 1.0)]);
+    put(&mut f, glyph("_brush.dot", &[("m01", 0.01, vec![dot], vec![])]));
+    let mut layer = f.glyph("stroke").unwrap().layer("m01").unwrap().clone();
+    layer.info.hints.push(Attachment::Brush(SegmentHint::new("_brush.dot", 0, 1)).to_hint());
+    assert_eq!(whole_copies(&f, &layer, 0, &mut 0).unwrap(), MAX_BRUSH_COPIES);
+    // A file that says more is refused, not drawn.
+    let mut many = hint("_brush.arrow", 1).to_hint(BRUSH_HINT);
+    let Value::Dict(d) = &mut many.value else { panic!() };
+    put_setting(d, BRUSH_COPIES_KEY, Some(Value::Number(Number::int(1_000_000_000))));
+    assert!(attachment(&many).unwrap_err().contains("whole number from 1 to"));
+}
+
 #[test]
 fn segment_and_brush_hints_store_type_name_and_origin() {
     let hint = Attachment::Segment(SegmentHint::new("_segment.wave", 2, 5)).to_hint();
@@ -361,6 +445,8 @@ fn segment_and_brush_hints_store_type_name_and_origin() {
     let brush = Attachment::Brush(SegmentHint::new("_brush.arrow", 0, 1)).to_hint();
     assert!(is_brush(&brush) && is_attachment(&brush) && !is_segment(&brush));
     assert_eq!(attachment(&brush).unwrap(), Some(Attachment::Brush(SegmentHint::new("_brush.arrow", 0, 1))));
+    let repeats = Attachment::Brush(SegmentHint { copies: Some(12), ..SegmentHint::new("_brush.arrow", 0, 1) });
+    assert_eq!(attachment(&repeats.to_hint()).unwrap(), Some(repeats));
 }
 
 #[test]
@@ -591,18 +677,4 @@ fn a_missing_glyph_on_one_master_takes_its_counterpart_along() {
     assert!(report.failed.is_empty(), "{:?}", report.failed);
     let (nodes, report) = export(&["_cap.none"], &[]);
     assert_eq!((nodes, report.missing, report.failed.len()), (bottom_only, 1, 0));
-}
-
-#[test]
-fn a_cap_sits_along_its_stem_where_it_is_told_to() {
-    let f = cap_font();
-    let at = |along: f64| CapHint { along, ..cap("_cap.flag", TOP, true) };
-    // The stem ends at 700; the cap goes 50 past it, and 100 back into it.
-    assert_eq!(fitted(&f, "l", "m01", &at(50.0)), [(100.0, 0.0), (180.0, 0.0), (180.0, 730.0), (212.0, 780.0), (100.0, 780.0), (100.0, 730.0)]);
-    assert_eq!(fitted(&f, "l", "m01", &at(-100.0)), [(100.0, 0.0), (180.0, 0.0), (180.0, 580.0), (212.0, 630.0), (100.0, 630.0), (100.0, 580.0)]);
-    assert!(fit_error(&f, "l", &at(-700.0)).contains("farther back"));
-    // Stored only when it is not 0, and a value that can't be is read as 0.
-    assert_eq!(cap_hint(&at(-12.5).to_hint()), Ok(Some(at(-12.5))));
-    assert!(at(0.0).to_hint().value.as_dict().unwrap().get(CAP_ALONG).is_none());
-    assert_eq!(cap_hint(&at(1e9).to_hint()).unwrap().unwrap().along, 0.0);
 }

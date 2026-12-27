@@ -427,6 +427,12 @@ impl Tab {
         Some(other.map_or(typed, |(_, _, shown)| shown))
     }
 
+    /// The letters of a line as [`Tab::shown_letter`] gives them.
+    pub fn shown_line(&self, line: usize) -> Vec<String> {
+        let letters = 0..self.lines.get(line).map_or(0, |line| line.letters.len());
+        letters.filter_map(|letter| self.shown_letter(Place { line, letter }).map(str::to_owned)).collect()
+    }
+
     /// The glyph that is edited: the open letter as it is seen, or the component that is open in it.
     pub fn open_letter(&self) -> Option<&str> {
         self.inside().last().map(|inside| inside.glyph.as_str()).or_else(|| self.outer_letter())

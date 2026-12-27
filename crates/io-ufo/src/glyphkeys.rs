@@ -247,12 +247,17 @@ fn point(v: &Value) -> Option<Value> {
 
 /// A hint as glyphsLib's dictionary (`builder/hints.py`): `horizontal`, `options`, `stem`, `type`
 /// and `name` always, the index paths and points it has. A hint read from a UFO is written as it
-/// was read. `None` when it has no such form; the flag is false when the dictionary leaves out
+/// was read, without `settings` it got since. `None` when it has no such form; the flag is false when the dictionary leaves out
 /// part of the hint (`settings`, keys glyphsLib does not know, values it cannot read).
 pub fn hint_to_ufo(h: &Hint) -> Option<(Value, bool)> {
     let d = h.value.as_dict()?;
     if h.family == Family::Ufo {
-        return Some((h.value.without_spellings(), true));
+        if d.get("settings").is_none() {
+            return Some((h.value.without_spellings(), true));
+        }
+        let mut read = d.clone();
+        read.retain(|k, _| k != "settings");
+        return Some((Value::Dict(read).without_spellings(), false));
     }
     if h.family != Family::Glyphs {
         return None;
@@ -1813,5 +1818,10 @@ mod tests {
         let (v, complete) = hint_to_ufo(&with_settings).unwrap();
         assert!(!complete, "settings have no place");
         assert_eq!(v.as_dict().unwrap().get("origin"), Some(&array(vec![string("lsb")])));
+        // A hint read from a UFO that got settings: glyphsLib's form goes without them.
+        let Value::Dict(mut d) = hint_to_ufo(&h).unwrap().0 else { panic!() };
+        d.insert("settings", v3("{zone = 1;}"));
+        let (v, complete) = hint_to_ufo(&Hint::new(Family::Ufo, Value::Dict(d))).unwrap();
+        assert!(!complete && v.as_dict().unwrap().get("settings").is_none());
     }
 }

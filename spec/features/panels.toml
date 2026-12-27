@@ -306,7 +306,7 @@ rows = [
   { label = "Fit", serves = ["5.3.3"], note = "the width follows the stem" },
   { label = "Place along the stem", serves = ["5.3.3"] },
   { heading = "A brush", serves = ["5.3.4"] },
-  { label = "Stretch or repeat", serves = ["5.3.4"] },
+  { label = "Stretch or repeat", serves = ["5.3.4"], note = "with the number of copies when it repeats" },
 ]
 
 [[group.f]]

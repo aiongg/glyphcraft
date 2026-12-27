@@ -98,23 +98,29 @@ fn nodes(p: &Params, step: f64) -> Result<Vec<Node>> {
 
 fn add_path(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("path.addPath", p)?;
-    let glyph = p.str("glyph")?.to_string();
-    let step = super::common::grid(s.font()?);
-    let nodes = nodes(&p, step)?;
+    let nodes = nodes(&p, super::common::grid(s.font()?))?;
     let mut path = Path::new(p.bool_or("closed", true)?, nodes);
     keep_real_marks(&mut path);
     path.to_bez().map_err(|why| p.bad(why))?;
     let curve = curve_param(&p)?;
     let holes = p.bool_or("holes", false)?;
-    let font_quadratic = s.font()?.draws_quadratic();
-    let mut t = Targets::parse(&p)?;
+    let t = Targets::parse(&p)?;
     if t.has_lists() {
         return Err(p.bad("takes no target lists: it adds a path to the layer"));
     }
+    append(s, "Add Path", t, path, curve, holes)
+}
+
+/// Adds `path`, its nodes on the grid, to the layer of `t` as one undo step named `label`, and returns the reply of
+/// `path.addPath`.
+pub(super) fn append(s: &mut Session, label: &str, mut t: Targets, path: Path, curve: Option<bool>, holes: bool) -> Result<Value> {
+    let glyph = t.glyph.clone();
+    let step = super::common::grid(s.font()?);
+    let font_quadratic = s.font()?.draws_quadratic();
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
     let data = s.glyph_data().ok();
-    let (index, count) = s.edit("Add Path", |font| {
+    let (index, count) = s.edit(label, |font| {
         let is_master = font.master(&layer).is_ok();
         let width = super::widths::new_layer_width(font, data.as_deref(), &glyph, &layer);
         let mut g = font.glyph_mut(&glyph)?;

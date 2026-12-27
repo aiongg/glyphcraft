@@ -45,7 +45,7 @@ use crate::options::Options;
 use crate::selection::{KeptSelection, retain_shown, retain_valid, returned_selection, selection_targets};
 use crate::smart::SmartCache;
 use crate::suggest::suggest;
-use crate::target::{EditTarget, SceneOptions, Target, resolve, scene};
+use crate::target::{EditTarget, SceneOptions, Target, resolve, scene, shown_scene};
 
 /// Most pointer events one request may carry.
 pub const MAX_POINTER_EVENTS: usize = 10_000;
@@ -464,9 +464,7 @@ impl ToolSession {
     pub fn set_selection(&mut self, session: &mut Session, mut selection: Selection) -> Report {
         let before = self.seen();
         self.sync(session);
-        if let Ok(font) = session.font()
-            && let Some(mut scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options)
-        {
+        if let Some(mut scene) = shown_scene(session, &self.edit, self.scene_options) {
             let mut focus = None;
             retain_valid(&scene, &mut selection, &mut focus);
             retain_shown(&mut scene, &mut selection, self.edit.focus.as_ref());
@@ -567,6 +565,7 @@ impl ToolSession {
         let font = session.font().map_err(|e| e.to_string())?;
         let data = session.glyph_data().ok();
         let mut scene = scene(font, data.as_deref(), &self.edit, self.scene_options).ok_or("no glyph is being edited")?;
+        scene.hide_shapes(&session.hidden_shapes);
         self.smart.update(session, &self.edit, &self.kept.selection);
         self.smart.fill(&mut scene);
         if self.little_room {
@@ -683,7 +682,8 @@ impl ToolSession {
         let no_glyph = "no glyph is being edited (open a glyph first)";
         let font = session.font().map_err(|e| e.to_string())?;
         let data = session.glyph_data().ok();
-        let scene = scene(font, data.as_deref(), &self.edit, self.scene_options).ok_or(no_glyph)?;
+        let mut scene = scene(font, data.as_deref(), &self.edit, self.scene_options).ok_or(no_glyph)?;
+        scene.hide_shapes(&session.hidden_shapes);
         if id == "edit.recallSelection" {
             let query = commands::recall_query(params, &scene)?;
             drop(scene);
@@ -745,8 +745,7 @@ impl ToolSession {
         let Some(spec) = find_command(id).filter(|spec| empty && !spec.targets.is_empty()) else {
             return if params.is_null() { json!({}) } else { params };
         };
-        let Ok(font) = session.font() else { return json!({}) };
-        let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options) else { return json!({}) };
+        let Some(scene) = shown_scene(session, &self.edit, self.scene_options) else { return json!({}) };
         Value::Object(selection_targets(&scene, &self.kept.selection, spec))
     }
 

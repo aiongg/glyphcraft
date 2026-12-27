@@ -266,6 +266,7 @@ pub struct Num<'a> {
     scrubs: bool,
     live: bool,
     cursor: Option<Cursor>,
+    tip: Option<&'a str>,
 }
 
 impl<'a> Num<'a> {
@@ -299,6 +300,7 @@ impl<'a> Num<'a> {
             scrubs: false,
             live: false,
             cursor: None,
+            tip: None,
         }
     }
 
@@ -356,6 +358,11 @@ impl<'a> Num<'a> {
         Num { enabled, ..self }
     }
 
+    /// What the pointer over the field tells, in place of its name.
+    pub fn tip(self, tip: &'a str) -> Self {
+        Num { tip: Some(tip), ..self }
+    }
+
     /// What was entered; an emptied field gives nothing and shows its number again.
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<f64> {
         self.entered(ui, width).flatten()
@@ -401,6 +408,9 @@ impl<'a> Num<'a> {
             field = field.tooltip(if short == exact { self.name.to_owned() } else { format!("{}: {exact}{unit}", self.name) });
         } else if self.rest.is_some() {
             field = field.tooltip(self.name.to_owned());
+        }
+        if let Some(tip) = self.tip {
+            field = field.tooltip(tip.to_owned());
         }
         if let Some(unit) = self.unit {
             field = field.unit(unit.to_owned());

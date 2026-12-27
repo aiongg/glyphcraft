@@ -36,6 +36,10 @@
 //! ends of its path along x (its drawn width when they lie over each other, its advance width
 //! when that is 0 too).
 //!
+//! A cap can sit further out or in than the two nodes: before it is fitted they move by its place,
+//! in font units, each along its own side of the stem. Out goes straight on in the direction the
+//! side ends with; in follows the side, and is refused past the side's other end.
+//!
 //! ## How segment components and brushes are bent
 //! Both read their glyph in a frame whose x axis runs from the `start` anchor to the `end`
 //! anchor (a segment glyph without them uses its path's end nodes; a brush glyph uses (0, 0) and
@@ -50,7 +54,10 @@
 //! A segment component's open path takes the place of the host segment, its end nodes taking the
 //! host's end nodes' places. A brush's closed path is added to the layer and the host path stays;
 //! the brush outline before `start` and after `end` does not stretch: it moves rigidly with the
-//! host's direction at that end. Fitting order: caps, then segment components, then brushes.
+//! host's direction at that end. A brush that repeats divides the host's length into as many equal
+//! parts as it has copies and draws the closed path along each, so every copy is whole. The number of
+//! copies is stored, not worked out from the host at each fitting: the masters of a glyph have hosts of
+//! different lengths and need as many paths each to interpolate. Fitting order: caps, then segment components, then brushes.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -86,11 +93,12 @@ pub const MAX_CAP_SCALE: f64 = 100.0;
 pub const MAX_ATTACH_WORK: usize = 50_000_000;
 /// The `options` bit that turns Fit on; the low bits hold the alignment.
 pub const CAP_FIT_BIT: i64 = 8;
-/// The key of a cap's hint that holds [`CapHint::along`]. The format has none for it, so it is ours; other apps draw the cap at its
-/// nodes.
-pub const CAP_ALONG: &str = "com.glyphcraft.along";
-/// Farthest a cap may be moved along its stroke, in font units, either way.
-pub const MAX_CAP_ALONG: f64 = 32_768.0;
+/// The key in a cap hint's `settings` of its place along the stem ([`CapHint::place`]).
+pub const CAP_PLACE_KEY: &str = "com.glyphcraft.capPlace";
+/// The key in a brush hint's `settings` of how many copies it repeats ([`SegmentHint::copies`]).
+pub const BRUSH_COPIES_KEY: &str = "com.glyphcraft.brushCopies";
+/// Most copies one brush repeats along its segment.
+pub const MAX_BRUSH_COPIES: usize = 1_000;
 /// Shortest stem end, in font units, a cap can sit on: below it the stem's direction is lost.
 const MIN_STEM: f64 = 1e-6;
 
@@ -109,15 +117,16 @@ pub struct CapHint {
     pub alignment: CornerAlignment,
     /// Sized to the stroke's width (`capComponent.setFit`).
     pub fit: bool,
-    /// How far from its two nodes it sits along the stroke, in font units: past the end, or back into the stroke when negative.
-    pub along: f64,
+    /// How far along the stem it sits from the two nodes, in font units: out of the stem, or into it
+    /// when negative (`capComponent.setPlace`).
+    pub place: f64,
 }
 
 impl CapHint {
     /// A cap of `name` on file-order node `node` of path `shape` and the node after it, unscaled,
     /// aligned left, Fit off.
     pub fn new(name: impl Into<String>, shape: usize, node: usize) -> Self {
-        Self { name: name.into(), shape, node, scale: Vec2::new(1.0, 1.0), alignment: CornerAlignment::Left, fit: false, along: 0.0 }
+        Self { name: name.into(), shape, node, scale: Vec2::new(1.0, 1.0), alignment: CornerAlignment::Left, fit: false, place: 0.0 }
     }
 
     /// The cap `name` as it is hung on a stroke end: as wide as the end and along it, so that both of its ends meet the stroke.
@@ -136,9 +145,6 @@ impl CapHint {
         let float = |v: f64| Number::float(v).map_or_else(|| Value::Number(Number::int(1)), Value::Number);
         let pair = |items: Vec<Value>| Value::Array(Array { items, layout: Layout::Compact, ..Default::default() });
         let mut d = Dict::new();
-        if self.along != 0.0 {
-            d.insert(CAP_ALONG, float(self.along));
-        }
         d.insert("name", Value::String(Str::new(self.name.clone())));
         if self.options() != 0 {
             d.insert("options", Value::Number(Number::int(self.options())));
@@ -147,6 +153,7 @@ impl CapHint {
         if self.scale != Vec2::new(1.0, 1.0) {
             d.insert("scale", pair(vec![float(self.scale.x), float(self.scale.y)]));
         }
+        set_cap_place(&mut d, self.place);
         d.insert("type", Value::String(Str::new(CAP_HINT)));
         Hint::new(Family::Glyphs, Value::Dict(d))
     }
@@ -161,22 +168,29 @@ pub struct SegmentHint {
     /// a closed path the start node is last).
     pub shape: usize,
     pub node: usize,
+    /// How many copies of a brush follow each other along the segment, 1 to [`MAX_BRUSH_COPIES`]
+    /// (`brush.setRepeat`); `None` for a brush stretched along it, and for a segment component.
+    pub copies: Option<usize>,
 }
 
 impl SegmentHint {
     /// A segment component or brush of `name` on the segment ending at file-order node `node` of
-    /// path `shape`.
+    /// path `shape`, stretched along it.
     pub fn new(name: impl Into<String>, shape: usize, node: usize) -> Self {
-        Self { name: name.into(), shape, node }
+        Self { name: name.into(), shape, node, copies: None }
     }
 
-    /// The hint of type `kind` that stores it: `type`, `name` and `origin` only.
+    /// The hint of type `kind` that stores it: `type`, `name` and `origin`, and the copies of a
+    /// brush that repeats.
     fn to_hint(&self, kind: &str) -> Hint {
         let int = |v: usize| Value::Number(Number::int(i64::try_from(v).unwrap_or(i64::MAX)));
         let mut d = Dict::new();
         d.insert("name", Value::String(Str::new(self.name.clone())));
         d.insert("origin", Value::Array(Array { items: vec![int(self.shape), int(self.node)], layout: Layout::Compact, ..Default::default() }));
         d.insert("type", Value::String(Str::new(kind)));
+        if kind == BRUSH_HINT {
+            set_brush_copies(&mut d, self.copies);
+        }
         Hint::new(Family::Glyphs, Value::Dict(d))
     }
 }
@@ -315,7 +329,8 @@ pub fn segment_hint(hint: &Hint) -> Result<Option<SegmentHint>, String> {
     let Some(d) = hint.value.as_dict() else { return Ok(None) };
     let name = d.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| format!("the hint names no {noun} glyph"))?;
     let (shape, node) = origin(d)?;
-    Ok(Some(SegmentHint { name: name.to_string(), shape, node }))
+    let copies = if is_brush(hint) { brush_copies(d)? } else { None };
+    Ok(Some(SegmentHint { name: name.to_string(), shape, node, copies }))
 }
 
 /// The path index and node index of a hint's `origin`.
@@ -348,27 +363,102 @@ pub fn cap_hint(hint: &Hint) -> Result<Option<CapHint>, String> {
     check_scale(scale)?;
     let options = d.get("options").and_then(number).filter(|v| v.is_finite() && v.fract() == 0.0 && v.abs() <= 1024.0).unwrap_or(0.0) as i64;
     let alignment = CornerAlignment::from_option((options & (CAP_FIT_BIT - 1)) as f64);
-    let along = d.get(CAP_ALONG).and_then(number).filter(|v| v.is_finite() && v.abs() <= MAX_CAP_ALONG).unwrap_or(0.0);
-    Ok(Some(CapHint { name: name.to_string(), shape, node, scale, alignment, fit: options & CAP_FIT_BIT != 0, along }))
+    Ok(Some(CapHint { name: name.to_string(), shape, node, scale, alignment, fit: options & CAP_FIT_BIT != 0, place: cap_place(d)? }))
 }
 
-/// Writes [`CapHint::along`] into the dictionary of a cap's hint, at its place in the order of the keys; 0 is written without it.
-pub fn set_along(d: &mut Dict, along: f64) {
-    if let Some(i) = d.entries.iter().position(|(k, _)| k.as_str() == CAP_ALONG) {
-        d.remove_at(i);
+/// The entry `key` of a hint's `settings`, the dictionary every format keeps as it is.
+fn setting<'a>(d: &'a Dict, key: &str) -> Option<&'a Value> {
+    d.get("settings")?.as_dict()?.get(key)
+}
+
+/// Writes the entry `key` of a hint's `settings`, or takes it out; `settings` goes with its last entry.
+fn put_setting(d: &mut Dict, key: &str, value: Option<Value>) {
+    if value.is_none() && setting(d, key).is_none() {
+        return;
     }
-    let whole = along.fract() == 0.0 && along.abs() <= MAX_CAP_ALONG;
-    let Some(value) = (if whole { Some(Number::int(along as i64)) } else { Number::float(along) }).filter(|_| along != 0.0) else { return };
-    let i = d.entries.iter().position(|(k, _)| k.as_str() > CAP_ALONG).unwrap_or(d.entries.len());
-    d.insert_at(i, CAP_ALONG, Value::Number(value));
+    let mut settings = d.get("settings").and_then(Value::as_dict).cloned().unwrap_or_default();
+    settings.retain(|k, _| k != key);
+    if let Some(value) = value {
+        settings.insert(key, value);
+    }
+    let at = d.entries.iter().position(|(k, _)| k.as_str() == "settings");
+    match at {
+        Some(i) if settings.is_empty() => {
+            d.remove_at(i);
+        }
+        Some(_) => d.insert("settings", Value::Dict(settings)),
+        None => {
+            let at = d.entries.iter().position(|(k, _)| k.as_str() > "settings").unwrap_or(d.entries.len());
+            d.insert_at(at, "settings", Value::Dict(settings));
+        }
+    }
 }
 
-/// Changes a cap's [`CapHint::along`] as `f` says, for a change of the font's units. Any other hint stays as it is.
-pub fn map_along<E>(hint: &mut Hint, f: impl FnOnce(f64) -> Result<f64, E>) -> Result<(), E> {
-    let Some(along) = cap_hint(hint).ok().flatten().map(|c| c.along).filter(|v| *v != 0.0) else { return Ok(()) };
-    let along = f(along)?;
-    if let Value::Dict(d) = &mut hint.value {
-        set_along(d, along);
+/// The place along the stem that a cap's hint stores; 0 when it stores none.
+fn cap_place(d: &Dict) -> Result<f64, String> {
+    let Some(v) = setting(d, CAP_PLACE_KEY) else { return Ok(0.0) };
+    number(v).filter(|v| in_range(*v)).ok_or_else(|| "the hint's place along the stem is not a number or lies beyond the coordinate limit".into())
+}
+
+/// Writes a cap's place along the stem into its hint's dictionary; 0 is written without the key.
+pub fn set_cap_place(d: &mut Dict, place: f64) {
+    let whole = place.fract() == 0.0 && in_range(place);
+    let value = if whole { Some(Number::int(place as i64)) } else { Number::float(place) };
+    put_setting(d, CAP_PLACE_KEY, value.filter(|_| place != 0.0).map(Value::Number));
+}
+
+/// How many copies a brush's hint stores; `None` when it does not repeat.
+fn brush_copies(d: &Dict) -> Result<Option<usize>, String> {
+    let Some(v) = setting(d, BRUSH_COPIES_KEY) else { return Ok(None) };
+    let count = number(v).filter(|v| v.fract() == 0.0 && (1.0..=MAX_BRUSH_COPIES as f64).contains(v));
+    count.map(|v| Some(v as usize)).ok_or_else(|| format!("the hint's number of copies is not a whole number from 1 to {MAX_BRUSH_COPIES}"))
+}
+
+/// Writes how many copies a brush repeats into its hint's dictionary; `None`, for a brush that is
+/// stretched, is written without the key.
+pub fn set_brush_copies(d: &mut Dict, copies: Option<usize>) {
+    let value = copies.map(|n| Value::Number(Number::int(i64::try_from(n.clamp(1, MAX_BRUSH_COPIES)).unwrap_or(1))));
+    put_setting(d, BRUSH_COPIES_KEY, value);
+}
+
+/// How many whole copies of the brush at `hint` in `layer`'s hints come nearest to its segment's
+/// length at the size they are drawn: at least one, at most [`MAX_BRUSH_COPIES`]. `work` counts what
+/// that reads, over several calls; past [`MAX_ATTACH_WORK`] it is refused.
+pub fn whole_copies(font: &Font, layer: &Layer, hint: usize, work: &mut usize) -> Result<usize, AttachError> {
+    let stored = layer.info.hints.get(hint);
+    let fail = |message: String| AttachError { glyph: stored.map(hint_name).unwrap_or_default(), message };
+    let brush = match stored.map(attachment) {
+        Some(Ok(Some(Attachment::Brush(b)))) => b,
+        Some(Err(message)) => return Err(fail(message)),
+        _ => return Err(fail(format!("hint {hint} is not a brush"))),
+    };
+    let glyph = font.glyph(&brush.name).ok_or_else(|| fail("there is no such brush glyph".into()))?;
+    let Some(Shape::Path(path)) = layer.shapes.get(brush.shape) else {
+        return Err(fail(format!("shape {} is not a path", brush.shape)));
+    };
+    let len = path.nodes.len();
+    if brush.node >= len {
+        return Err(fail(format!("path {} has {len} nodes; the brush sits on node {}", brush.shape, brush.node)));
+    }
+    charge(work, reading_cost(glyph).saturating_add(len)).map_err(fail)?;
+    let drawn = StrokeGlyph::new(glyph, &layer.master, true).map_err(fail)?;
+    let ids: Vec<Option<usize>> = (0..len).map(Some).collect();
+    let (_, _, host) = host_segment(&path.resolved(), &ids, to_model(path.closed, len, brush.node), "brush").map_err(fail)?;
+    // The cast saturates, and neither length is zero.
+    Ok(((host.length / drawn.length).round() as usize).clamp(1, MAX_BRUSH_COPIES))
+}
+
+/// Maps the place along the stem that `hint` stores, if it is a cap that stores one: a length that
+/// goes with the size of the drawing.
+pub fn map_cap_place<E>(hint: &mut Hint, map: impl FnOnce(f64) -> Result<f64, E>) -> Result<(), E> {
+    if !is_cap(hint) {
+        return Ok(());
+    }
+    let Value::Dict(d) = &mut hint.value else { return Ok(()) };
+    if let Ok(place) = cap_place(d)
+        && place != 0.0
+    {
+        set_cap_place(d, map(place)?);
     }
     Ok(())
 }
@@ -545,10 +635,13 @@ pub fn fitting_cost(font: &Font, layer: &Layer) -> usize {
     let most = MAX_ATTACH_WORK.saturating_add(crate::corner::MAX_CORNER_WORK);
     let nodes = |l: &Layer| l.shapes.iter().fold(0usize, |n, s| n.saturating_add(if let Shape::Path(p) = s { p.nodes.len() } else { 0 }));
     let (mut count, mut read, mut added) = (0usize, 0usize, 0usize);
-    for glyph in layer.info.hints.iter().filter_map(|h| font.glyph(used_glyph(h)?.1)) {
+    for (h, glyph) in layer.info.hints.iter().filter_map(|h| Some((h, font.glyph(used_glyph(h)?.1)?))) {
+        let own = glyph.layer(&layer.master).map_or(0, nodes);
+        // The copies of a brush are paths of their own, which no other fit goes over.
+        let copies = segment_hint(h).ok().flatten().and_then(|b| b.copies).unwrap_or(1);
         count = count.saturating_add(1);
-        read = read.saturating_add(reading_cost(glyph));
-        added = added.saturating_add(glyph.layer(&layer.master).map_or(0, nodes));
+        read = read.saturating_add(reading_cost(glyph)).saturating_add(own.saturating_mul(copies.saturating_sub(1)));
+        added = added.saturating_add(own);
         if read >= most {
             return most;
         }
@@ -645,9 +738,11 @@ fn fit_attachments(
                     let geometry = StrokeGlyph::new(glyph, &layer.master, false)?;
                     fit_segment_into(path, path_ids, &geometry, target, &mut work, note.as_mut())?;
                 }
-                Attachment::Brush(_) => {
+                Attachment::Brush(brush) => {
                     let geometry = StrokeGlyph::new(glyph, &layer.master, true)?;
-                    extra.push(Shape::Path(brush_path(&path.resolved(), path_ids, &geometry, target, &mut work, note.as_mut())?));
+                    let copies = brush.copies.unwrap_or(1);
+                    let drawn = brush_paths(&path.resolved(), path_ids, &geometry, (target, copies), &mut work, note.as_mut())?;
+                    extra.extend(drawn.into_iter().map(Shape::Path));
                 }
             }
             Ok(())
@@ -1109,9 +1204,80 @@ fn own_width(path: &Path, advance: f64) -> f64 {
     ends.or_else(|| path.to_bez().ok().map(|b| b.bounding_box().width()).filter(usable)).unwrap_or(advance)
 }
 
-/// The transform that places the cap on the host nodes `p1`, `p2`; `before` and `after` are the
-/// nearest points of the sides before `p1` and after `p2`.
-fn cap_transform(cap: &CapGlyph, hint: &CapHint, p1: Point, p2: Point, before: Option<Point>, after: Option<Point>) -> Result<Affine, String> {
+/// The two ends of a stem end, and from each the direction of its side into the stem.
+struct StemEnd {
+    p1: Point,
+    p2: Point,
+    before: Option<Vec2>,
+    after: Option<Vec2>,
+}
+
+impl StemEnd {
+    /// The end between the nodes `a` and `b` of `path`, moved along the stem by `place`.
+    fn new(path: &Path, (a, p1): (usize, Point), (b, p2): (usize, Point), place: f64) -> Result<Self, String> {
+        if place == 0.0 {
+            let before = neighbour(&path.nodes, path.closed, a, false, p1).map(|p| p - p1);
+            let after = neighbour(&path.nodes, path.closed, b, true, p2).map(|p| p - p2);
+            return Ok(Self { p1, p2, before, after });
+        }
+        let moved = |node: usize, forward: bool| side(path, node, forward).map(|s| slide(&s, place)).transpose();
+        let (before, after) = (moved(a, false)?, moved(b, true)?);
+        // The other end of an open path has no side: it goes along with the end that has one.
+        let along = |from: Point, own: Option<(Point, Vec2)>, other: Option<(Point, Vec2)>, at: Point| {
+            own.map(|(p, _)| p).or_else(|| other.map(|(p, _)| from + (p - at)))
+        };
+        // A lone segment has no stem: out is on the right of it, as at the end of a stem that runs counter-clockwise.
+        let v = p2 - p1;
+        let out = if v.hypot() > MIN_STEM { Vec2::new(v.y, -v.x) * (place / v.hypot()) } else { Vec2::ZERO };
+        Ok(Self {
+            p1: along(p1, before, after, p2).unwrap_or(p1 + out),
+            p2: along(p2, after, before, p1).unwrap_or(p2 + out),
+            before: before.map(|(_, into)| into),
+            after: after.map(|(_, into)| into),
+        })
+    }
+}
+
+/// The segment of `path` beside the on-curve node `node`, after (`forward`) or before it, measured from that node;
+/// `None` when there is none or it has no length.
+fn side(path: &Path, node: usize, forward: bool) -> Option<HostCurve> {
+    let len = path.nodes.len();
+    let mut points = vec![path.nodes.get(node)?.point()];
+    let mut i = node;
+    for _ in 1..len {
+        i = match (forward, path.closed) {
+            (true, true) => (i + 1) % len,
+            (true, false) => i + 1,
+            (false, true) => (i + len - 1) % len,
+            (false, false) => i.checked_sub(1)?,
+        };
+        let next = path.nodes.get(i)?;
+        points.push(next.point());
+        if next.on_curve() {
+            // The node that ends the segment says what kind it is.
+            let end = path.nodes.get(if forward { i } else { node })?;
+            return HostCurve::new(&points, end.kind == NodeKind::Curve).ok();
+        }
+    }
+    None
+}
+
+/// The point `place` out of the stem from the start of its side `side`, or into it along the side when negative, and the
+/// direction into the stem there.
+fn slide(side: &HostCurve, place: f64) -> Result<(Point, Vec2), String> {
+    if place > 0.0 {
+        let (end, into) = side.at(0.0);
+        return Ok((end - into * place, into));
+    }
+    if -place >= side.length {
+        return Err(format!("its place, {} units into the stem, lies past the end of a side that is {:.0} units long", -place, side.length));
+    }
+    Ok(side.at(-place / side.length))
+}
+
+/// The transform that places the cap on the stem end `end`.
+fn cap_transform(cap: &CapGlyph, hint: &CapHint, end: &StemEnd) -> Result<Affine, String> {
+    let &StemEnd { p1, p2, before, after } = end;
     let stem = p2 - p1;
     let distance = stem.hypot();
     if !distance.is_finite() || distance <= MIN_STEM {
@@ -1138,21 +1304,11 @@ fn cap_transform(cap: &CapGlyph, hint: &CapHint, p1: Point, p2: Point, before: O
     };
     let turn = match hint.alignment {
         CornerAlignment::Both => along,
-        CornerAlignment::Left => before.map_or(along, |b| onto(b - p1)),
-        CornerAlignment::Right => after.map_or(along, |a| onto(a - p2)),
+        CornerAlignment::Left => before.map_or(along, onto),
+        CornerAlignment::Right => after.map_or(along, onto),
         CornerAlignment::Unaligned | CornerAlignment::Unused => 0.0,
     };
-    let past = if hint.along == 0.0 {
-        Vec2::ZERO
-    } else {
-        // The way the stroke runs out at its end: between its two sides, which need not be parallel.
-        let out = |from: Option<Point>, at: Point| from.map_or(Vec2::ZERO, |from| (at - from) / (at - from).hypot().max(MIN_STEM));
-        let way = out(before, p1) + out(after, p2);
-        // A stroke without sides, or with two that point apart, ends across the line of its nodes.
-        let way = if way.hypot() > MIN_STEM { way } else { Vec2::new(turn.sin(), -turn.cos()) };
-        way * (hint.along / way.hypot())
-    };
-    Ok(Affine::translate(p1.to_vec2() + past)
+    Ok(Affine::translate(p1.to_vec2())
         * Affine::rotate(turn)
         * Affine::scale_non_uniform(scale.x, scale.y)
         * Affine::rotate(-cap.angle)
@@ -1192,25 +1348,6 @@ fn neighbour(nodes: &[Node], closed: bool, from: usize, forward: bool, at: Point
         let p = nodes.get(i)?.point();
         if p != at {
             return Some(p);
-        }
-    }
-    None
-}
-
-/// The first on-curve node after (`forward`) or before node `from`.
-fn next_on_curve(nodes: &[Node], closed: bool, from: usize, forward: bool) -> Option<Point> {
-    let len = nodes.len();
-    let mut i = from;
-    for _ in 1..len {
-        i = match (forward, closed) {
-            (true, true) => (i + 1) % len,
-            (true, false) => i + 1,
-            (false, true) => (i + len - 1) % len,
-            (false, false) => i.checked_sub(1)?,
-        };
-        let node = nodes.get(i)?;
-        if node.on_curve() {
-            return Some(node.point());
         }
     }
     None
@@ -1290,17 +1427,7 @@ fn fit_cap_into(
         return Err("a cap sits on two on-curve nodes".into());
     }
     let (p1, p2) = (n1.point(), n2.point());
-    let before = neighbour(&path.nodes, path.closed, a, false, p1);
-    let after = neighbour(&path.nodes, path.closed, b, true, p2);
-    if hint.along < 0.0 {
-        // Past the other end of a side the cap would turn the stroke inside out.
-        let side = |from: usize, forward: bool, at: Point| next_on_curve(&path.nodes, path.closed, from, forward).map(|p| p.distance(at));
-        let short = [side(a, false, p1), side(b, true, p2)].into_iter().flatten().any(|length| -hint.along >= length);
-        if short {
-            return Err("the cap sits farther back than the stroke is long".into());
-        }
-    }
-    let affine = cap_transform(cap, hint, p1, p2, before, after)?;
+    let affine = cap_transform(cap, hint, &StemEnd::new(path, (a, p1), (b, p2), hint.place)?)?;
     let placed: Vec<Node> = cap.path.nodes.iter().map(|n| place(affine, n)).collect();
     let (Some(start), Some(end)) = (placed.first().cloned(), placed.last().cloned()) else { return Err("the cap glyph's path is empty".into()) };
     let middle = placed.get(1..placed.len() - 1).unwrap_or_default();
@@ -1557,29 +1684,53 @@ impl HostCurve {
     }
 }
 
-/// Where the bending puts glyph point `p` on `host`. Outside the start-to-end span a brush's
-/// point moves rigidly with the host's end direction (`rigid`); a segment glyph's keeps scaling.
-fn bend(host: &HostCurve, glyph: &StrokeGlyph, p: Point, rigid: bool) -> Point {
+/// The part of a host segment that a shape is drawn along, as fractions of its length.
+#[derive(Clone, Copy)]
+struct Span {
+    from: f64,
+    to: f64,
+}
+
+impl Span {
+    const WHOLE: Self = Self { from: 0.0, to: 1.0 };
+
+    /// Part `k` of `count` equal ones; each ends on the very number the next one starts with.
+    fn part(k: usize, count: usize) -> Self {
+        let count = count.max(1) as f64;
+        Self { from: k as f64 / count, to: (k as f64 + 1.0) / count }
+    }
+
+    /// The fraction of the host's length at the fraction `f` of the part.
+    fn at(self, f: f64) -> f64 {
+        if f >= 1.0 { self.to } else { self.from + (self.to - self.from) * f }
+    }
+}
+
+/// Where the bending puts glyph point `p` on the part `span` of `host`. Outside the start-to-end span a
+/// brush's point moves rigidly with the host's direction at that end of the part (`rigid`); a segment
+/// glyph's keeps scaling.
+fn bend(host: &HostCurve, glyph: &StrokeGlyph, p: Point, rigid: bool, span: Span) -> Point {
     let (u, d) = glyph.frame(p);
     let left = |t: Vec2| Vec2::new(-t.y, t.x);
-    let scale = host.length / glyph.length;
+    let scale = host.length * (span.to - span.from) / glyph.length;
     if u < 0.0 {
-        let (a, t) = host.at(0.0);
+        let (a, t) = host.at(span.from);
         let along = if rigid { u } else { u * scale };
         return a + t * along + left(t) * d;
     }
     if u > glyph.length {
-        let (b, t) = host.at(1.0);
+        let (b, t) = host.at(span.to);
         let along = if rigid { u - glyph.length } else { (u - glyph.length) * scale };
         return b + t * along + left(t) * d;
     }
-    let (c, t) = host.at(u / glyph.length);
+    let (c, t) = host.at(span.at(u / glyph.length));
     c + left(t) * d
 }
 
-/// The affine that draws `glyph` along the chord of `host`: what [`bend`] does between the anchors on a straight one.
-fn along_chord(host: &HostCurve, glyph: &StrokeGlyph) -> Affine {
-    let (from, to) = (host.at(0.0).0, host.at(1.0).0);
+/// The affine that draws `glyph` along the chord of the part `span` of `host`: what [`bend`] does between the anchors on a
+/// straight one.
+fn along_chord(host: &HostCurve, glyph: &StrokeGlyph, span: Span) -> Affine {
+    let (from, to) = (host.at(span.from).0, host.at(span.to).0);
     let chord = to - from;
     Affine::translate(from.to_vec2())
         * Affine::rotate(chord.atan2())
@@ -1660,10 +1811,10 @@ fn fit_segment_into(
     }
     let mut bent = Vec::with_capacity(added);
     for n in &glyph.path.nodes {
-        bent.push(moved(n, bend(&host, glyph, n.point(), false))?);
+        bent.push(moved(n, bend(&host, glyph, n.point(), false, Span::WHOLE))?);
     }
     if let Some(note) = note {
-        note.note(along_chord(&host, glyph), glyph.path.nodes.iter().zip(&bent));
+        note.note(along_chord(&host, glyph, Span::WHOLE), glyph.path.nodes.iter().zip(&bent));
     }
     let (Some(first), Some(last)) = (bent.first(), bent.last()) else { return Err("the segment glyph's path is empty".into()) };
     let (Some(start_node), Some(end_node)) = (path.nodes.get(a), path.nodes.get(b)) else {
@@ -1696,26 +1847,33 @@ fn fit_segment_into(
 }
 
 /// The brush's closed outline drawn along the segment of `path` that ends at original model node
-/// `end`; the path itself does not change.
-fn brush_path(
+/// `end`, as many times one after the other as `copies` says; the path itself does not change.
+/// `note` gets the place of the first copy.
+fn brush_paths(
     path: &Path,
     ids: &[Option<usize>],
     glyph: &StrokeGlyph,
-    end: usize,
+    (end, copies): (usize, usize),
     work: &mut usize,
     note: Option<&mut Placed>,
-) -> Result<Path, Stop> {
+) -> Result<Vec<Path>, Stop> {
+    let copies = copies.clamp(1, MAX_BRUSH_COPIES);
     let (_, _, host) = host_segment(path, ids, end, "brush")?;
-    charge(work, glyph.path.nodes.len().saturating_mul(ADDED_NODE_COST)).map_err(Stop::Layer)?;
-    let mut out = glyph.path.clone();
-    let mut nodes = Vec::with_capacity(glyph.path.nodes.len());
-    for n in &glyph.path.nodes {
-        nodes.push(moved(n, bend(&host, glyph, n.point(), true))?);
+    let count = glyph.path.nodes.len();
+    charge(work, count.saturating_mul(copies).saturating_mul(ADDED_NODE_COST)).map_err(Stop::Layer)?;
+    let mut out = Vec::with_capacity(copies);
+    for k in 0..copies {
+        let mut nodes = Vec::with_capacity(count);
+        for n in &glyph.path.nodes {
+            nodes.push(moved(n, bend(&host, glyph, n.point(), true, Span::part(k, copies)))?);
+        }
+        let mut copy = glyph.path.clone();
+        copy.nodes = nodes;
+        out.push(copy);
     }
-    if let Some(note) = note {
-        note.note(along_chord(&host, glyph), glyph.path.nodes.iter().zip(&nodes));
+    if let (Some(note), Some(first)) = (note, out.first()) {
+        note.note(along_chord(&host, glyph, Span::part(0, copies)), glyph.path.nodes.iter().zip(&first.nodes));
     }
-    out.nodes = nodes;
     Ok(out)
 }
 

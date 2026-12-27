@@ -6,7 +6,7 @@
 use glyphcraft_engine::Session;
 use glyphcraft_engine::components::auto_layer::set_layer_recipe;
 use glyphcraft_engine::model::glyphdata::GlyphData;
-use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Layer, Shape, Transform};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Layer, Path, Shape, Transform};
 use glyphcraft_model::PerAxis;
 use glyphcraft_testkit::{rect, temp_dir};
 use serde_json::{Value, json};
