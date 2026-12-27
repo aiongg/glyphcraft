@@ -590,6 +590,10 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
             crate::image_carry::settle_on_disk(&mut copy, from.path.as_deref())
         };
         crate::assets::carry_image_paths(&mut copy, ImageBase::of(from), ImageBase::of(into));
+        let (their_upm, upm) = (copy.units_per_em, into.font.units_per_em);
+        if their_upm != upm {
+            copy = glyphcraft_fontinfo::scale::scale_font(&copy, upm).map_err(|e| p.bad(format!("`sources[{n}]`: {e}")))?;
+        }
         let mut other = Arc::new(copy);
         if super::paste_scale::mask_version(&other) != super::paste_scale::mask_version(&into.font) {
             super::paste_scale::keep_masks(Arc::make_mut(&mut other), &into.font);
@@ -619,11 +623,8 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
                 )
             ));
         }
-        if other.units_per_em != font.units_per_em {
-            warnings.push(format!(
-                "master `{}` comes from a font with {} units per em; this font has {}, and nothing was scaled",
-                label, other.units_per_em, font.units_per_em
-            ));
+        if their_upm != upm {
+            warnings.push(format!("master `{label}` comes from a font with {their_upm} units per em and was scaled to the {upm} of this font"));
         }
         let missing = font.glyphs.iter().filter(|g| other.glyph(&g.name).is_none()).count();
         if missing > 0 {
