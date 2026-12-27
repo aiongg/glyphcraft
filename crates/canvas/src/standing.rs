@@ -40,7 +40,7 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
         if at(ui, letter, room, Tone::Warn, &words, Some(&format!("Show {name}"))) {
             cx.desk(move |desk, stand| desk.show_letter_master(stand, &id));
         }
-    } else if !accent(ui, page, &open) && !ui.input(|input| input.pointer.any_down()) {
+    } else if !accent(ui, page, &open) && !ui.input(|input| input.pointer.is_decidedly_dragging()) {
         far_outside(ui, page, &open, letter);
     }
 }
