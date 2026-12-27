@@ -3,7 +3,10 @@
 pub mod add;
 pub mod already;
 
-use glyphcraft_kit::{Cx, Value, json};
+use egui::{Align2, FontId, Rect};
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::letters::Letters;
+use glyphcraft_kit::{Cx, Look, Ui, Value, json};
 
 /// Runs a command that adds glyphs, says what it does with those the font has, and selects what came in.
 fn add_glyphs(cx: &Cx<'_>, command: &'static str, mut params: Value, on_existing: &'static str) {
@@ -26,4 +29,16 @@ fn add_glyphs(cx: &Cx<'_>, command: &'static str, mut params: Value, on_existing
 /// The names under `key` of a command's answer.
 fn names(answer: &Value, key: &str) -> Vec<String> {
     answer.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// The small picture of a glyph in a list: its drawing, or its character in gray while it has none.
+fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str, master: &str, character: Option<char>) {
+    let look = Look::of(ui);
+    let empty = letters.outline(doc, glyph, master).is_none_or(|path| path.elements().is_empty());
+    match character.filter(|_| empty) {
+        Some(character) => {
+            ui.painter().text(place.center(), Align2::CENTER_CENTER, character, FontId::proportional(place.height() * 0.6), look.line);
+        }
+        None => letters.paint_in(ui.painter(), doc, glyph, master, place, look.ink),
+    }
 }
