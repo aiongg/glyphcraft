@@ -124,7 +124,7 @@ impl Part for Layers {
                 && let Some(layer) = here.layer(here.open)
             {
                 let _ = Heading::new("Shapes in the letter")
-                    .count(layer.shapes.len())
+                    .count(layer.shapes.len() + usize::from(layer.info.image.is_some()))
                     .show(ui, |ui| shapes::show(ui, cx, here, &mut self.dragged, &self.menu));
             }
         });
@@ -154,7 +154,7 @@ impl Layers {
             Act::Eye(layer, on) => cx.run("layers.toggleVisibility", json!({"glyphs": [glyph], "layer": layer, "visible": on})),
             Act::CopyHere(from) => cx.run("edit.copyLayerToLayer", json!({"glyphs": [glyph], "from": from, "to": here.master})),
             Act::Calculate(layer) => cx.run("layers.reInterpolate", json!({"glyph": glyph, "layer": layer})),
-            Act::UseAsMaster(layer) => cx.run("layers.useAsMaster", json!({"glyphs": [glyph], "layers": [layer]})),
+            Act::UseAsMaster(layer) => cx.run("layers.useAsMaster", json!({"glyphs": [glyph], "layer": layer})),
             Act::Edit(editor) => self.editor = Some(editor),
             Act::Done(keep) => {
                 if let Some(editor) = self.editor.take()
