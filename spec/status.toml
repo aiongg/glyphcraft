@@ -251,7 +251,7 @@
 "14.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Very large font: no copy was written, and saving ran out of memory" }
 "14.1.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: tried only on Linux" }
 "14.1.7" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise. Window: tried with one SVG file at a time, without the real file window" }
-"14.1.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: an AFM came in; text file, Selected Glyphs and the way out not tried" }
+"14.1.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: import tried with one file of metrics; a text file, Selected Glyphs and the export not tried" }
 "14.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A missing space glyph is not added; no button that shows the files" }
 "14.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "One Autohint switch is not offered for the variable font" }
 "14.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Export Without It and Update not tried; useless settings not named" }
@@ -424,7 +424,7 @@
 "23.5.8" = { window = "mostly", missing = "Tried with one kept version" }
 "23.5.9" = { window = "complete" }
 "23.5.10" = { window = "mostly", missing = "Tried with one file" }
-"23.5.11" = { window = "mostly", missing = "Tried with an AFM only" }
+"23.5.11" = { window = "mostly", missing = "Tried with one file of metrics, not with a text file" }
 "23.5.12" = { window = "mostly", missing = "Names what changed, but shows no comparison" }
 "23.5.13" = { window = "none" }
 "23.6.1" = { window = "none" }
