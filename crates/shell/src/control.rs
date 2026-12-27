@@ -135,11 +135,17 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
     match method {
         "app.open" => app.window.open(part()?.id),
         "app.close" => app.window.close(part()?.id),
-        "app.row" => app.run_row(text("row")?),
+        "app.row" => {
+            let row = text("row")?;
+            app.act(|app| app.run_row(row));
+        }
         "app.run" => {
             let empty = json!({});
             let given = params.get("params").unwrap_or(&empty);
-            return app.execute(text("command")?, given);
+            let command = text("command")?;
+            let mut done = Ok(Value::Null);
+            app.act(|app| done = app.execute(command, given));
+            return done;
         }
         "app.front" => {
             let id = params.get("window").and_then(Value::as_u64).ok_or("`window` is missing")?;
