@@ -1,0 +1,30 @@
+[package]
+name = "glyphcraft-engine-color"
+description = "GlyphCraft engine: commands on color and bitmap glyphs (L5)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-engine-base.workspace = true
+glyphcraft-color.workspace = true
+glyphcraft-compile.workspace = true
+glyphcraft-components.workspace = true
+glyphcraft-decompile.workspace = true
+glyphcraft-format.workspace = true
+glyphcraft-geom.workspace = true
+glyphcraft-imagery.workspace = true
+glyphcraft-interp.workspace = true
+glyphcraft-io-bitmap.workspace = true
+glyphcraft-io-pdf.workspace = true
+glyphcraft-io-ufo.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-render.workspace = true
+glyphcraft-tables.workspace = true
+glyphcraft-tools.workspace = true
+serde_json.workspace = true

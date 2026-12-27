@@ -62,6 +62,19 @@ pub const TABLE: &[(&str, Class)] = &[
     ("tools", Class::Layer(4)),
     ("window", Class::Layer(4)),
     ("engine-core", Class::Layer(5)),
+    ("engine-base", Class::Layer(5)),
+    ("engine-layers", Class::Layer(5)),
+    ("engine-spacing", Class::Layer(5)),
+    ("engine-drawing", Class::Layer(5)),
+    ("engine-color", Class::Layer(5)),
+    ("engine-features", Class::Layer(5)),
+    ("engine-glyphs", Class::Layer(5)),
+    ("engine-export", Class::Layer(5)),
+    ("engine-masters", Class::Layer(5)),
+    ("engine-automation", Class::Layer(5)),
+    ("engine-fonttools", Class::Layer(5)),
+    ("engine-audit", Class::Layer(5)),
+    ("engine-hinting", Class::Layer(5)),
     ("engine", Class::Layer(5)),
     ("editing", Class::Layer(5)),
     ("ui", Class::Layer(6)),
@@ -87,7 +100,8 @@ pub const TABLE: &[(&str, Class)] = &[
 /// and stem filters through `glyphquery`. `tables` uses the glyph encoders of `compile` and the
 /// decoders of `decompile`; `proof` draws through `render` and reads `tables`; `oracle` compares
 /// layout tables through the decompiler of `tables` and runs charstrings through the reader of `decompile`. `engine` builds on the session-free parts in
-/// `engine-core`, and `editing` on `engine`. `window` keeps the selection type of `tools`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
+/// `engine-core`; each command area (`engine-drawing`, `engine-glyphs`…) builds on `engine-base` and on no other area,
+/// `engine` puts them together, and `editing` builds on `engine`. `window` keeps the selection type of `tools`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
 /// takes the preview types and pages from `host`; its tests reach the window with the client of `mcp`.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["components", "spacing"],
@@ -108,7 +122,19 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["decompile", "oracle"],
     &["render", "proof"],
     &["tools", "window"],
-    &["engine-core", "engine", "editing"],
+    &["engine-core", "engine-base", "engine", "editing"],
+    &["engine-core", "engine-base", "engine-layers", "engine"],
+    &["engine-core", "engine-base", "engine-spacing", "engine"],
+    &["engine-core", "engine-base", "engine-drawing", "engine"],
+    &["engine-core", "engine-base", "engine-color", "engine"],
+    &["engine-core", "engine-base", "engine-features", "engine"],
+    &["engine-core", "engine-base", "engine-glyphs", "engine"],
+    &["engine-core", "engine-base", "engine-export", "engine"],
+    &["engine-core", "engine-base", "engine-masters", "engine"],
+    &["engine-core", "engine-base", "engine-automation", "engine"],
+    &["engine-core", "engine-base", "engine-fonttools", "engine"],
+    &["engine-core", "engine-base", "engine-audit", "engine"],
+    &["engine-core", "engine-base", "engine-hinting", "engine"],
     &["craft-ext", "ui"],
     &["host", "ui"],
     &["mcp", "ui"],

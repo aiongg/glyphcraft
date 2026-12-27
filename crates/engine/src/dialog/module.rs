@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use super::fields::Field;
 use super::spec::{DialogSpec, Fields, Made};
-use crate::Session;
+use glyphcraft_engine_base::Session;
 
 /// What a field's key starts with.
 const PREFIX: &str = "params.";

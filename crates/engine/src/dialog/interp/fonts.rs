@@ -5,12 +5,12 @@
 //! | `dialog.interpolateFonts` | `font.interpolateFonts`: two open fonts of one master and the percentage between them |
 //! | `dialog.generateInstances` | `file.generateInstances`: the static instances, whether their documents open, and a folder to save them in |
 
-use crate::Session;
 use serde_json::{Map, Value, json};
 
 use super::super::fields::{Field, Kind, MAX_CHOICES};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::{OpenFonts, no_link};
+use glyphcraft_engine_base::Session;
 
 /// The percentage the command takes, either side of 0.
 const MAX_AMOUNT: f64 = 100_000.0;

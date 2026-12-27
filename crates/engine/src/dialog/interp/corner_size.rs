@@ -5,13 +5,13 @@
 //! the corner fitting reads (`layers.rename`): `Width 150 Height 100`. The fields start from the layer's present name,
 //! 100 % for what it leaves out.
 
-use crate::Session;
 use glyphcraft_model::corner::{MAX_CORNER_SCALE, layer_size};
 use serde_json::{Map, Value, json};
 
 use super::super::fields::Field;
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::no_link;
+use glyphcraft_engine_base::Session;
 
 /// Opened for a corner glyph's layer, never as "the dialog of `layers.rename`".
 pub const CORNER_LAYER_SIZE: DialogSpec = DialogSpec {

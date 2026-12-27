@@ -13,6 +13,8 @@
 //! as a document, a module or a macro installs, an image is placed on a glyph. Open, a drop on the
 //! window and a launch argument all use it.
 
+pub use glyphcraft_engine_base::cmd::file_picker::*;
+
 use std::path::Path;
 
 use glyphcraft_model::SourceFormat;
@@ -106,8 +108,6 @@ pub const OPEN_EXTENSIONS: &[&str] = &[
     "dfont",
 ];
 
-/// The formats the save commands write (the `format` names of `file.saveAs`).
-pub const SAVE_EXTENSIONS: [&str; 6] = ["glyphcraft", "glyphs", "glyphspackage", "ufo", "ufoz", "designspace"];
 /// A new document's format, and the format a document Save cannot write back to is saved in.
 const NATIVE_EXTENSION: &str = "glyphcraft";
 /// A project file's extension.
@@ -132,13 +132,6 @@ pub fn save_extension(source: SourceFormat) -> Option<&'static str> {
         SourceFormat::Ufoz => Some("ufoz"),
         SourceFormat::Binary => None,
     }
-}
-
-/// The save commands' name of the format `name`'s extension names, in any case; `None` for any
-/// other extension.
-pub fn format_of(name: &str) -> Option<&'static str> {
-    let extension = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
-    SAVE_EXTENSIONS.into_iter().find(|e| *e == extension)
 }
 
 /// The name that is meant by `answered`, which a save window with several file types gave. `offered` is the name it opened
