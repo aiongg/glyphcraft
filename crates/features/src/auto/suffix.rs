@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 
 use super::figures::{Style, figure_sets};
+use super::indic::has_half_forms;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
@@ -70,6 +71,8 @@ enum Bases {
     Any,
     /// Hiragana and katakana only (hkna, vkna, pkna).
     Kana,
+    /// All but the scripts whose `.half` is a half form (hwid).
+    NotIndic,
 }
 
 /// What a feature adds to its suffix rules.
@@ -98,7 +101,12 @@ fn suffix_rules<'a>(cx: &'a AutoContext, suffixes: &[&str], bases: Bases) -> Vec
             continue;
         };
         let Some(base_glyph) = cx.glyph(base) else { continue };
-        if matches!(bases, Bases::Kana) && !is_kana(base_glyph) {
+        let taken = match bases {
+            Bases::Any => true,
+            Bases::Kana => is_kana(base_glyph),
+            Bases::NotIndic => !has_half_forms(base_glyph),
+        };
+        if !taken {
             continue;
         }
         rules.push(Rule { source: &base_glyph.name, target: &glyph.name, priority: u16::try_from(priority).unwrap_or(u16::MAX), order: index });
@@ -339,7 +347,7 @@ static FIN3: Suffixes = plain(&["fin3"], &["fin3"]);
 static FWID: Suffixes = Suffixes { extra: Extra::Space("emspace"), ..plain(&["fwid"], &["full", "fullwidth"]) };
 static HKNA: Suffixes = Suffixes { bases: Bases::Kana, ..plain(&["hkna"], &["hori"]) };
 static HOJO: Suffixes = plain(&["hojo"], &["hojo"]);
-static HWID: Suffixes = Suffixes { extra: Extra::Space("enspace"), ..plain(&["hwid"], &["half"]) };
+static HWID: Suffixes = Suffixes { extra: Extra::Space("enspace"), bases: Bases::NotIndic, ..plain(&["hwid"], &["half"]) };
 static ITAL: Suffixes = plain(&["ital"], &["italic"]);
 static PKNA: Suffixes = Suffixes { bases: Bases::Kana, ..plain(&["pkna"], &["proportional"]) };
 static PWID: Suffixes = plain(&["pwid"], &["proportional"]);
