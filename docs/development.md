@@ -3,8 +3,9 @@
 ## Build, test, run
 
 ```sh
-cargo xtask ci                                   # the gate (see below)
-cargo test -p glyphcraft-engine                   # one crate
+cargo check -p glyphcraft-engine                  # while working: the crate you changed, nothing else
+cargo fmt --all                                  # before each commit
+cargo xtask ci                                   # the gate, once before a version (see below)
 cargo test -p glyphcraft-engine --test engine kerning_pairs::   # one module of the crate's integration tests
 cargo nextest run -p glyphcraft-engine kerning_pairs::          # the same with nextest (name filter; -E 'test(/regex/)' for more)
 cargo test --profile measure -p glyphcraft-oracle --features oracle --test kern -- --ignored   # speed measures and oracle runs
@@ -64,6 +65,17 @@ Every build of the window needs a C++ compiler, also one without `CRAFT_FONTS_DI
 compiles HarfBuzz's subsetter from source. Nothing of it is in the program. On Linux that is `g++` or `clang++`; Xcode's
 tools and Visual Studio's have one.
 
+## Fast builds
+
+- Check and build with `-p <crate>`. A command without `-p` takes every crate, and with them `crates/ui`, the largest one.
+- Keep your target directory between tasks. A new one costs minutes before the first check is done, and
+  far more before the first app runs.
+- Clippy, the wasm build and the whole test suite are part of the gate, not of the daily work.
+- Two sizes to hold for a small change in a crate of the window: `cargo check` within 10 seconds, the app
+  rebuilt within 30. A crate that misses them is split.
+- A new crate is cut so that its neighbours don't need it: what two crates share goes into a crate
+  below both.
+
 ## Requirements
 
 Rust 1.95 or newer (edition 2024), as in the sibling apps. `rustup target add
@@ -81,6 +93,10 @@ The first build of the desktop app compiles the windowing and GPU stack and take
 (over ten on a two-core machine). The libraries and the CLI do not depend on that stack.
 
 ## The gate
+
+One agent runs it once before a version, on the merged tree. It is not run after a task, and nobody
+waits for it. A version waits for a failure in files, saving, Undo or export, and for a panic. Other
+failing tests are repaired or deleted by the rule in [`testing.md`](testing.md) › What to test.
 
 `cargo xtask ci` runs, in order, and stops at the first failure:
 
@@ -186,7 +202,7 @@ Without a display (CI, a container), the app runs on a virtual one:
 
 ## Parallel agents
 
-`docs/execution-plan.md` § 5. In short: your own `CARGO_TARGET_DIR`, your own crates, new commands in new modules, atomic manifest writes, clean up your target directory.
+[`execution-plan.md`](execution-plan.md) § 5. In short: your own `CARGO_TARGET_DIR`, one agent per crate, small merges at least once a day, new commands in new modules, atomic manifest writes.
 
 ## Not here yet
 
