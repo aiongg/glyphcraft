@@ -196,8 +196,7 @@ impl App {
         let reply = self.execute(id, run.get("params").unwrap_or(&empty))?;
         // Nodes and shapes have other places after many commands: the reply says where the selected ones are.
         if let Front::Tab(tab) = self.window.stand.front
-            && let Some(selection) =
-                reply.get("selection").filter(|selection| !selection.is_null()).and_then(|selection| Selection::from_reply(selection).ok())
+            && let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok())
             && let Some(tab) = self.desk().tab_mut(tab)
         {
             tab.selection = selection;
