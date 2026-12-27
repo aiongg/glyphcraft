@@ -155,7 +155,7 @@
 "7.2.15" = { engine = "complete", window = "none", old_window = "complete" }
 
 "8.1" = { engine = "mostly", window = "complete", old_window = "mostly" }
-"8.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Color Palettes, TTFStems, TTFZones and Master Color show only their raw value" }
+"8.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Color Palettes, TTFStems, TTFZones and Master Color show only their raw value" }
 "8.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: all styles share one localized name" }
 "8.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "8.5" = { engine = "complete", window = "partial", old_window = "mostly" }
@@ -233,7 +233,7 @@
 "12.2.10" = { engine = "none", window = "none", missing = "Larger: Settings has no fields for the three yet; the window follows them" }
 
 "13.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: no check of the family name online" }
-"13.1.2" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: colored marks beside the spot; the sentence under the pointer and the click not tried; an open end the Pen just made is marked too" }
+"13.1.2" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: colored marks beside the spot; the sentence under the pointer and the click not tried; an open end the Pen just made is marked too" }
 "13.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: the faulty nodes are not selected when the glyph opens" }
 "13.1.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: several rows cannot be ignored at once" }
 "13.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: ignored problems are not in the report" }
