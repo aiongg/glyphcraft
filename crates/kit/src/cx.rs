@@ -46,6 +46,8 @@ pub enum Ask {
     PickFolderThen(String, FilesAsk),
     /// Shows a file in the file manager of the system.
     ShowInFolder(PathBuf),
+    /// A page of the web, for the browser.
+    OpenPage(String),
 }
 
 /// The file window a part asks for ([`Cx::pick`]).
@@ -252,6 +254,11 @@ impl<'a> Cx<'a> {
     /// Shows a file in the file manager of the system.
     pub fn show_in_folder(&self, path: impl Into<PathBuf>) {
         self.ask(Ask::ShowInFolder(path.into()));
+    }
+
+    /// Opens a page of the web in the browser: only for what the person just clicked.
+    pub fn open_page(&self, address: impl Into<String>) {
+        self.ask(Ask::OpenPage(address.into()));
     }
 
     pub fn open(&self, id: &'static str) {

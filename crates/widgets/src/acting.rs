@@ -2,12 +2,9 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_kit::Cx;
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
-
-/// The command of Paste Special. As a question of the window it brings the text of the clipboard to the dialog, as `json`.
-pub const PASTE_SPECIAL: &str = "edit.pasteSpecial";
+use glyphcraft_kit::{Cx, Value};
 
 /// The glyphs a row or menu acts on: the selected ones in the Glyphs view, else the open letter of the tab.
 pub fn targets(cx: &Cx<'_>) -> Vec<String> {
@@ -16,6 +13,13 @@ pub fn targets(cx: &Cx<'_>) -> Vec<String> {
         None => cx.stand.picked.iter().filter(|name| font.glyph(name).is_some()).cloned().collect(),
         Some(tab) => tab.open_letter().filter(|name| font.glyph(name).is_some()).map(str::to_owned).into_iter().collect(),
     }
+}
+
+/// The path of an entry of the sidebar as the query answers it, in the form of
+/// [`glyphcraft_kit::state::Overview::entries`].
+pub fn path(entry: &Value) -> String {
+    let parts = entry.get("path").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    parts.collect::<Vec<_>>().join("/")
 }
 
 /// A glyph that is built with others.

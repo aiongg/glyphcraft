@@ -96,7 +96,8 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-fn is_stroked(path: &Path) -> bool {
+/// Whether the path is drawn as a stroke, which *Expand Outline* turns into shapes.
+pub fn is_stroked(path: &Path) -> bool {
     stroke_style(&path.info.attrs).is_ok_and(|s| s.is_some())
 }
 
