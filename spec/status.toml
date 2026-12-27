@@ -27,7 +27,7 @@
 "1.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: a click, a double click, a drag, the frame and ⌘A work; Lasso and ⇧ not tried" }
 "1.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the keys held while dragging not tried" }
 "1.3.3" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not tried" }
-"1.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A node with an anchor aligns the wrong way" }
+"1.3.4" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not tried" }
 "1.3.5" = { engine = "complete", window = "none", old_window = "partial", missing = "Window: not tried" }
 "1.3.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't work for backgrounds" }
 "1.3.7" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: in the right-click menu, not tried" }
@@ -43,18 +43,18 @@
 
 "2.1.1" = { engine = "mostly", window = "partial", old_window = "partial" }
 "2.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No message that open paths were left alone" }
-"2.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "The mask menu is built, not tried" }
+"2.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "The mask menu is built, not tried; Remove Overlap refuses a mask that cuts a component; a layer with a stroke is measured without its masks" }
 "2.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No message when the knife crosses a component. Window: a cut through a ring works; the other cuts not tried" }
 "2.1.5" = { engine = "complete", window = "partial", old_window = "complete", missing = "Window: the row and the arrowheads are built, not tried" }
 "2.1.6" = { engine = "complete", window = "none", old_window = "complete" }
 "2.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: the box around the selection is drawn; scaling by it works and so do Rotate and Scale; turning by the box not tried" }
 "2.2.2" = { engine = "complete", window = "partial", old_window = "complete" }
 "2.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first. Window: tried on one letter; Take Stems from the Drawing works" }
-"2.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Sidebearings shrink; too-thin parts change partly and the letter is not named. Window: Change Weight works, without the way that shrinks sidebearings; Adjust Stems not tried with stems that match" }
+"2.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Sidebearings shrink; a too-thin part is thinned partly, where the letter should stay as it was. Window: Change Weight works, without the way that shrinks sidebearings; Adjust Stems not tried with stems that match" }
 "2.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Auto Stroke and the ends not tried" }
-"2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x; widths get fractions. Window: all masters not tried" }
-"2.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "x-height in Font Info stays; anchors on capitals can move" }
-"2.4.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Masters can stop matching; no option to prevent it. Window: whole letters, selected corners and all masters work" }
+"2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x. Window: all masters not tried" }
+"2.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "x-height in Font Info stays" }
+"2.4.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No option to choose matching outlines; they are kept in a font of several masters. Window: whole letters, selected corners and all masters work" }
 "2.4.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: tried on one letter" }
 "2.4.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: tried on one letter in one master" }
 "2.4.4" = { engine = "complete", window = "none", old_window = "complete" }
@@ -74,7 +74,7 @@
 "3.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: numbers along the line, also across letters; Show Measurement Line built, not tried; no width between two selected nodes" }
 "3.3.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: numbers of stems and counters show; typing a new thickness is built, not tried" }
 "3.3.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Can't be filled from the drawings" }
-"3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed guide position leaves the letter as it was" }
+"3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed position takes linked nodes along; the rest not tried again" }
 
 "4.1.1" = { engine = "complete", window = "partial", old_window = "mostly" }
 "4.1.2" = { engine = "complete", window = "none", old_window = "mostly" }
