@@ -91,12 +91,14 @@ pub struct Line<'a> {
     cursor: Option<Cursor>,
     of: Option<&'a str>,
     tip: Option<&'a str>,
+    icon: Option<&'a str>,
+    sign: Option<&'a str>,
 }
 
 impl<'a> Line<'a> {
     /// `None` as `value` says that the things it stands for have different ones.
     pub fn new(name: &'a str, value: Option<&'a str>) -> Line<'a> {
-        Line { name, value, gray: None, lines: 1, most: 4096, enabled: true, mono: false, cursor: None, of: None, tip: None }
+        Line { name, value, gray: None, lines: 1, most: 4096, enabled: true, mono: false, cursor: None, of: None, tip: None, icon: None, sign: None }
     }
 
     /// What counts while the field is empty, shown in gray.
@@ -137,6 +139,16 @@ impl<'a> Line<'a> {
         Line { tip: Some(tip), ..self }
     }
 
+    /// An icon of the app inside the field, before the words.
+    pub fn icon(self, icon: &'a str) -> Self {
+        Line { icon: Some(icon), ..self }
+    }
+
+    /// The same with a short word, such as `U+`.
+    pub fn sign(self, sign: &'a str) -> Self {
+        Line { sign: Some(sign), ..self }
+    }
+
     /// The height it takes.
     pub fn height(&self) -> f32 {
         size::CONTROL + LINE * self.lines.saturating_sub(1) as f32
@@ -164,6 +176,12 @@ impl<'a> Line<'a> {
         if let Some(tip) = self.tip {
             field = field.tooltip(tip.to_owned());
         }
+        if let Some(icon) = self.icon {
+            field = field.leading(IconSpec::svg(icons::id(icon)));
+        }
+        if let Some(sign) = self.sign {
+            field = field.prefix(sign.to_owned());
+        }
         let out = room(ui, width, height, |ui| field.show(ui));
         if let Some(cursor) = &self.cursor {
             grant(ui, cursor, &out.response);
@@ -178,7 +196,8 @@ fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
         return;
     }
     // A click elsewhere is a wish of the person, which comes first.
-    if response.has_focus() || ui.input(|input| input.pointer.any_pressed()) {
+    // The text inside the field has the cursor, not the field.
+    if text_focused(ui.ctx(), response.id) || ui.input(|input| input.pointer.any_pressed()) {
         cursor.0.set(true);
     } else {
         let _ = focus::request(ui.ctx(), FocusTarget::Id(response.id));
@@ -189,14 +208,22 @@ fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
 /// A field whose words are read while they are typed, such as what a dialog shows results for. It has the magnifier of a
 /// search, and `gray` stands in it while it is empty. Unlike a search field it leaves Esc to its dialog.
 pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
-    let field = TextField::new(name.to_owned(), Bind::bound(words))
-        .leading(IconSpec::svg(icons::id("search")))
-        .sizing(Sizing::FillWidth)
-        .limit(65_535)
-        .placeholder(gray.to_owned())
-        .id_salt(name.to_owned());
+    let field = live(name, words, gray, 65_535).leading(IconSpec::svg(icons::id("search")));
     let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
     grant(ui, cursor, &out.response);
+}
+
+/// The same without the magnifier and for at most `most` letters. The cursor goes into it if there is a wish for it.
+pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usize, cursor: Option<&Cursor>, width: f32) {
+    let field = live(name, words, gray, most);
+    let out = room(ui, width, size::CONTROL, |ui| field.show(ui));
+    if let Some(cursor) = cursor {
+        grant(ui, cursor, &out.response);
+    }
+}
+
+fn live<'a>(name: &str, words: &'a mut String, gray: &str, most: usize) -> TextField<'a> {
+    TextField::new(name.to_owned(), Bind::bound(words)).sizing(Sizing::FillWidth).limit(most).placeholder(gray.to_owned()).id_salt(name.to_owned())
 }
 
 /// A field for a number.

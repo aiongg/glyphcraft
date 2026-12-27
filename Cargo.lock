@@ -3454,6 +3454,7 @@ name = "glyphcraft-dialogs"
 version = "0.1.0-alpha.1"
 dependencies = [
  "egui",
+ "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-widgets",
 ]
@@ -4319,8 +4320,11 @@ dependencies = [
  "eframe",
  "egui",
  "glyphcraft-craft-ext",
+ "glyphcraft-host",
  "glyphcraft-kit",
+ "glyphcraft-render",
  "glyphcraft-state",
+ "kurbo",
  "log",
  "serde",
  "serde_json",
