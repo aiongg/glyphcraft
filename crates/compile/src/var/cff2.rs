@@ -273,7 +273,16 @@ enum Plan<'c> {
 /// hints that master (manual hints, else the autohinter when Autohint is on, with the zones of
 /// Font DICT `fd` when its sub-font has its own); an intermediate layer takes its own manual
 /// hints, else its master's through node links.
-fn plan<'c>(ctx: &'c HintContext<'_>, layer: Option<&SourceLayer>, fd: u16, name: &str, path: &[PathOp], warnings: &mut Vec<String>) -> Plan<'c> {
+/// `components`: whether a glyph without hints of its own takes those of its components, which all its sources must then have.
+fn plan<'c>(
+    ctx: &'c HintContext<'_>,
+    layer: Option<&SourceLayer>,
+    fd: u16,
+    name: &str,
+    path: &[PathOp],
+    components: bool,
+    warnings: &mut Vec<String>,
+) -> Plan<'c> {
     let Some((layer, master)) = layer.and_then(|l| ctx.masters.get(&l.master).map(|m| (l, m))) else { return Plan::Unhinted };
     if !master.settings.export_ps_hints {
         return Plan::Unhinted;
@@ -283,7 +292,7 @@ fn plan<'c>(ctx: &'c HintContext<'_>, layer: Option<&SourceLayer>, fd: u16, name
     // PostScript Autohint All: an autohinted source loses its hand hints.
     let manual = match &layer.intermediate {
         _ if master.settings.ps_autohint_all && autohinting && dict.is_some() => None,
-        None => crate::cff_hints::manual_hints(ctx.font, &master.settings, name, path, warnings),
+        None => crate::cff_hints::manual_hints(ctx.font, &master.settings, name, path, components, warnings),
         Some(id) => crate::cff_hints::intermediate_manual_hints(ctx.font, &master.settings, name, id, path, warnings),
     };
     if let Some(manual) = manual {
@@ -456,8 +465,12 @@ fn glyph_hints(
     let mut notes = Vec::new();
     let ops = ops.get(..ops.len().saturating_sub(g.samples)).unwrap_or(ops);
     let sampled = sample_weights(g).map_err(|message| CompileError::Glyph { glyph: name.to_string(), message })?;
-    let plans: Vec<Plan> =
-        ops.iter().enumerate().map(|(slot, path)| plan(ctx, g.layers.get(slot).and_then(Option::as_ref), fd, name, path, &mut notes)).collect();
+    let components = (0..ops.len()).all(|slot| matches!(g.layers.get(slot), Some(Some(l)) if l.intermediate.is_none()));
+    let plans: Vec<Plan> = ops
+        .iter()
+        .enumerate()
+        .map(|(slot, path)| plan(ctx, g.layers.get(slot).and_then(Option::as_ref), fd, name, path, components, &mut notes))
+        .collect();
     let dicts: Vec<&FdDict> = plans
         .iter()
         .filter_map(|p| match p {
