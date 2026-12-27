@@ -50,7 +50,7 @@
 "2.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: the box around the selection is drawn; scaling by it works and so do Rotate and Scale; turning by the box not tried" }
 "2.2.2" = { engine = "complete", window = "partial", old_window = "complete" }
 "2.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first. Window: tried on one letter; Take Stems from the Drawing works" }
-"2.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Waits for the engine: the way that keeps the sidebearings, and a letter with too thin a part stays as it was and is named" }
+"2.3.1" = { engine = "complete", window = "partial", old_window = "mostly" }
 "2.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x. Window: Condense / Extend works for several letters in all masters" }
 "2.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "x-height in Font Info stays" }
@@ -79,7 +79,7 @@
 "4.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: renaming by double-click not tried" }
 "4.1.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Undo after it not tried" }
 "4.1.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"4.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "A shape can't be hidden; message about order blames path direction" }
+"4.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "The window can't hide a shape yet; message about order blames path direction" }
 "4.2.1" = { engine = "complete", window = "partial", old_window = "complete", missing = "Window: drawing it is built, not tried; it can't be edited" }
 "4.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: several glyphs and another units per em not tried" }
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -198,8 +198,8 @@
 "10.2.5" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
 "10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
-"10.2.8" = { engine = "mostly", window = "none", old_window = "none", missing = "What the app builds is not marked To Review by itself; no sign on the cell" }
-"10.3.1" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: Paste Special works in one font, into another font not tried. No Keep Existing" }
+"10.2.8" = { engine = "complete", window = "none", old_window = "none", missing = "Window: no rows to set the marks, no sign on the cell" }
+"10.3.1" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: Paste Special works in one font, into another font not tried. No Keep Existing" }
 "10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
@@ -316,7 +316,7 @@
 "20.1.3" = { window = "mostly", missing = "Of the menu of which glyphs only a category was picked" }
 "20.1.4" = { window = "mostly", missing = "Waits for the engine: in a letter all steps are listed, those of other letters pale" }
 "20.1.5" = { window = "mostly", missing = "Waits for the engine: pairs that count only beside a third letter aren't listed" }
-"20.1.6" = { window = "mostly", missing = "Waits for the engine: a shape can't be hidden" }
+"20.1.6" = { window = "mostly", missing = "A shape can't be hidden" }
 "20.1.7" = { window = "complete" }
 "20.1.8" = { window = "complete" }
 "20.1.9" = { window = "complete" }

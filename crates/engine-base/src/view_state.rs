@@ -300,6 +300,7 @@ pub const DEFAULT_INSTRUCTOR_PPM: u16 = 12;
 /// The commands of `cmd/hint_view.rs`. Like the switches, they change view state alone: they run during a drag and
 /// cannot be previewed.
 pub const TOOL_STATE_COMMANDS: &[&str] = &[
+    "view.setShapeHidden",
     "hint.tt.toggleDirection",
     "hint.tt.increasePixelSize",
     "hint.tt.decreasePixelSize",

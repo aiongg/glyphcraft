@@ -803,6 +803,7 @@
 {"run":["view.showHints",{}]}
 {"run":["view.showImage",{}]}
 {"run":["view.showIndexes",{"points":true}]}
+{"run":["view.setShapeHidden",{"glyph":"A","shapes":[0]}],"on":"masters"}
 {"run":["view.showInfo",{}]}
 {"run":["view.showMarkCloud",{}]}
 {"run":["view.showMasterCompatibility",{}]}
