@@ -415,8 +415,8 @@ and category; `eacute.sc` → `eacute.pc` changes nothing else). Since unset pro
 live, "updating" means: drop nothing the user overrode, and let unset properties follow the new
 name. Whether the reference also rewrites stored Unicode values on rename is an open question.
 
-Feature code follows a rename only on request: `updateFeatureCode` on `glyph.rename`,
-`edit.findAndReplace`, `glyph.updateGlyphInfo` and `font.renameGlyphsByNamelist`, off by default.
+Feature code written by hand follows a rename (ours): `updateFeatureCode: false` on `glyph.rename`,
+`edit.findAndReplace`, `glyph.updateGlyphInfo` and `font.renameGlyphsByNamelist` leaves it as it is.
 `docs/spec/12-feature-code.md` § 2 says what is rewritten.
 
 ### 4.3 Naming rules
@@ -651,6 +651,7 @@ Rules and what they inspect:
 | Glyph Name | glyph | text |
 | Count of Paths | first master's layer | number |
 | Count of Components | first master's layer | number |
+| Count of Pictures (ours) | selected master's layer and its background | number |
 | Tags | glyph | text set |
 | Script | glyph | choice |
 | Category & Subcategory | glyph | choice |
@@ -669,6 +670,8 @@ Rules and what they inspect:
 | Has Custom Glyph Info | glyph | bool |
 | Has Annotations | selected master's layer | bool |
 | Is Auto-Aligned | selected master's layer | bool |
+| Is Auto-Aligned in All Masters (ours) | every master layer | bool |
+| Vertical Origin (ours) | selected master's layer; 0 where it stands at the ascender | number |
 | Has Metrics Keys | glyph | bool |
 | Metrics Keys Out of Sync | glyph | bool |
 | Has Kerning Groups | glyph | bool |
