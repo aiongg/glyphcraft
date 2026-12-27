@@ -100,6 +100,9 @@ rows = [
   { label = "Sample Text…", key = "⌥⌘F", serves = ["11.3"] },
   { label = "Add Placeholder", key = "⌥⇧⌘P", serves = ["11.5"] },
   { label = "Show All Masters", serves = ["9.2.1"], note = "the letter once for each master" },
+  { line = true },
+  { label = "Info for Selection…", key = "⌥⌘I", serves = ["10.1.12", "10.1.6", "10.1.9"] },
+  { label = "Kerning Groups…", serves = ["6.2.2"], note = "opens the window" },
 ]
 
 [[group.f]]
