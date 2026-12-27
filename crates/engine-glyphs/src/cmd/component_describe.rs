@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Corner, Cap and Segment Components",
             [],
             None,
-            "{glyph: name, layer?: id, hints?: [hint indices], points?: [[shape, node]]} the corner, cap, segment component and brush parts of the Info box: for each kind, the listed hints of that kind, else those on the listed nodes (a cap on either of its two nodes, a segment component or brush whose segment ends at the node); with neither list, every attachment of the foreground. A field holds the value they all share and is null where they differ → {glyph, layer, corner: null | {glyph, layer, corners: [hint indices], name, scale: [x, y] (percent), mode: \"left\" | \"both\" | \"right\" | \"none\" | null, exists (every glyph exists)}, cap: null | {glyph, layer, caps, name, scale, mode, fit, exists, place (units out of the stem, negative into it)}, segment: null | {glyph, layer, hints, name, exists, brush: false}, brush: null | {glyph, layer, hints, name, exists, brush: true}}",
+            "{glyph: name, layer?: id, hints?: [hint indices], points?: [[shape, node]]} the corner, cap, segment component and brush parts of the Info box: for each kind, the listed hints of that kind, else those on the listed nodes (a cap on either of its two nodes, a segment component or brush whose segment ends at the node); with neither list, every attachment of the foreground. A field holds the value they all share and is null where they differ → {glyph, layer, corner: null | {glyph, layer, corners: [hint indices], name, scale: [x, y] (percent), mode: \"left\" | \"both\" | \"right\" | \"none\" | null, exists (every glyph exists)}, cap: null | {glyph, layer, caps, name, scale, mode, fit, exists, place (units out of the stem, negative into it)}, segment: null | {glyph, layer, hints, name, exists, brush: false}, brush: null | {glyph, layer, hints, name, exists, brush: true, repeat: bool (false: stretched over its segment), copies (null when stretched)}}",
             has_doc,
             describe_attachments
         )
@@ -138,13 +138,22 @@ fn describe_attachments(s: &mut Session, v: &Value) -> Result<Value> {
     if let Some(fields) = cap.as_object_mut() {
         fields.insert("place".into(), json!(place));
     }
+    let brush = describe::segment_box(font, glyph, layer, &hints, points, true);
+    let read = |i: usize| Some(attach::segment_hint(layer.info.hints.get(i)?).ok()??.copies);
+    let copies = brush.as_ref().and_then(|b| shared(&b.hints, read)).flatten();
+    let repeat = brush.as_ref().and_then(|b| shared(&b.hints, |i| Some(read(i)?.is_some())));
+    let mut brush = to_json(&p, brush)?;
+    if let Some(fields) = brush.as_object_mut() {
+        fields.insert("repeat".into(), json!(repeat));
+        fields.insert("copies".into(), json!(copies));
+    }
     Ok(json!({
         "glyph": glyph,
         "layer": layer.id,
         "corner": to_json(&p, describe::corner_box(font, glyph, layer, &hints, points))?,
         "cap": cap,
         "segment": to_json(&p, describe::segment_box(font, glyph, layer, &hints, points, false))?,
-        "brush": to_json(&p, describe::segment_box(font, glyph, layer, &hints, points, true))?,
+        "brush": brush,
     }))
 }
 

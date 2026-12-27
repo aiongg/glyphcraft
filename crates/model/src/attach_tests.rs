@@ -397,6 +397,44 @@ fn a_brush_stretches_between_its_anchors_and_keeps_its_head_rigid() {
     assert_eq!(&curved[1][2..5], &[(170.0, 0.0), (200.0, -40.0), (230.0, 0.0)]);
 }
 
+/// Each copy takes an equal part of the segment and starts where the one before it ends, also on halves of a unit.
+#[test]
+fn a_brush_that_repeats_draws_whole_copies_end_to_end() {
+    let mut f = stroke_font();
+    let hint = |name: &str, copies: usize| SegmentHint { copies: Some(copies), ..SegmentHint::new(name, 0, 1) };
+    let four = bent(&f, "stroke", "m01", &hint("_brush.arrow", 4), true).unwrap();
+    assert_eq!(four.len(), 5, "the host path and four copies");
+    assert_eq!(four[4], [(300.0, -10.0), (400.0, -10.0), (400.0, -30.0), (440.0, 0.0), (400.0, 30.0), (400.0, 10.0), (300.0, 10.0)]);
+    for copies in [3, 7, 32] {
+        let paths = bent(&f, "stroke", "m01", &hint("_brush.arrow", copies), true).unwrap();
+        assert_eq!((paths.len(), paths[1][0], paths[copies][1]), (copies + 1, (0.0, -10.0), (400.0, -10.0)));
+        assert!(paths[1..].windows(2).all(|w| w[0][1] == w[1][0]), "{copies}: a gap between two copies: {paths:?}");
+    }
+    // On the arch the copies turn with the segment: the middle of it is level and 75 units up.
+    let bow = SegmentHint { copies: Some(2), ..SegmentHint::new("_brush.arrow", 0, 3) };
+    let curved = bent(&f, "arch", "m01", &bow, true).unwrap();
+    assert_eq!((curved[1][1], curved[2][0]), ((100.0, 65.0), (100.0, 65.0)));
+
+    // The number that comes nearest to the drawn size, and its limit for a tiny brush.
+    let count = |name: &str| {
+        let mut layer = f.glyph("stroke").unwrap().layer("m01").unwrap().clone();
+        layer.info.hints.push(Attachment::Brush(SegmentHint::new(name, 0, 1)).to_hint());
+        whole_copies(&f, &layer, 0, &mut 0).map_err(|e| e.to_string())
+    };
+    assert_eq!(count("_brush.arrow"), Ok(4));
+    assert!(count("_brush.gone").unwrap_err().contains("no such brush glyph"));
+    let dot = lines(true, &[(0.0, 0.0), (0.01, 0.0), (0.01, 1.0)]);
+    put(&mut f, glyph("_brush.dot", &[("m01", 0.01, vec![dot], vec![])]));
+    let mut layer = f.glyph("stroke").unwrap().layer("m01").unwrap().clone();
+    layer.info.hints.push(Attachment::Brush(SegmentHint::new("_brush.dot", 0, 1)).to_hint());
+    assert_eq!(whole_copies(&f, &layer, 0, &mut 0).unwrap(), MAX_BRUSH_COPIES);
+    // A file that says more is refused, not drawn.
+    let mut many = hint("_brush.arrow", 1).to_hint(BRUSH_HINT);
+    let Value::Dict(d) = &mut many.value else { panic!() };
+    put_setting(d, BRUSH_COPIES_KEY, Some(Value::Number(Number::int(1_000_000_000))));
+    assert!(attachment(&many).unwrap_err().contains("whole number from 1 to"));
+}
+
 #[test]
 fn segment_and_brush_hints_store_type_name_and_origin() {
     let hint = Attachment::Segment(SegmentHint::new("_segment.wave", 2, 5)).to_hint();
@@ -407,6 +445,8 @@ fn segment_and_brush_hints_store_type_name_and_origin() {
     let brush = Attachment::Brush(SegmentHint::new("_brush.arrow", 0, 1)).to_hint();
     assert!(is_brush(&brush) && is_attachment(&brush) && !is_segment(&brush));
     assert_eq!(attachment(&brush).unwrap(), Some(Attachment::Brush(SegmentHint::new("_brush.arrow", 0, 1))));
+    let repeats = Attachment::Brush(SegmentHint { copies: Some(12), ..SegmentHint::new("_brush.arrow", 0, 1) });
+    assert_eq!(attachment(&repeats.to_hint()).unwrap(), Some(repeats));
 }
 
 #[test]

@@ -632,7 +632,7 @@ format. `horizontal` is not written for these hints (W1).
 | `origin` | first of the two nodes, in path order; the second is the next node (W4) | on-curve node ending the host segment (W4, forum 19101) | on-curve node ending the host segment (forum 21893) |
 | `options` | alignment: left 0, right 1, centre 2, none 4; plus 8 for Fit (W2, W3) | not described | not described |
 | `scale` | horizontal and vertical factors, default (1, 1) (W1, W3) | not described | not described |
-| `settings` (ours) | `com.glyphcraft.capPlace`: the place along the stem in units, left out when 0 | – | – |
+| `settings` (ours) | `com.glyphcraft.capPlace`: the place along the stem in units, left out when 0 | – | `com.glyphcraft.brushCopies`: how many copies, left out when it is stretched |
 
 `settings` is a dictionary that TrueType hints have in every version of the format. A UFO keeps it in
 `com.glyphcraft.layer`, since glyphsLib's hint form has no key for it.
@@ -640,7 +640,7 @@ format. `horizontal` is not written for these hints (W1).
 glyphsLib's table of numeric hint types stops at `Cap` = 17; the two later values come from W2.
 No source shows `options` or `scale` on a segment or brush hint; the guesses of
 `segmentComponent.add` and `brush.add` record that GlyphCraft writes only `type`, `name` and
-`origin` for them.
+`origin` for them, and `settings` for a brush that repeats.
 
 ### 8.6 Written sources for § 7 to § 10
 
@@ -705,7 +705,8 @@ Forum threads cited: 7812, 10109, 11603, 15594, 16992, 17009, 18125, 19101, 2011
   Shift-click; Delete; copy and paste onto other segments. Cmd-A pressed repeatedly reaches all
   brushes (forum 21893).
 - `brush.decompose` (Decompose Brush) gives the brushed outline (forum 20115).
-- Info box (`infoBox.brush`): name (`brush.setGlyph`), arrow (`brush.editGlyph`).
+- Info box (`infoBox.brush`): name (`brush.setGlyph`), arrow (`brush.editGlyph`); ours: stretch or
+  repeat (`brush.setRepeat`).
 
 ### 10.1 How GlyphCraft bends segment components and brushes
 
@@ -724,13 +725,20 @@ and brush test fonts (`docs/plans/M13.md` § 8) settles them:
   directions.
 - A brush's closed path is added to the layer beside the host path, which stays. Outline before
   `start` and after `end` moves rigidly with the host's direction at that end.
+- A brush can repeat (ours; `brush.setRepeat`, reported by `corner.describe`): the host's length is
+  divided into as many equal parts as there are copies, and the closed path is drawn along each part
+  in this way, so all copies are whole and meet. Every copy is a path of its own. The number, 1 to
+  1,000, is stored on each layer and does not follow the path: masters whose hosts differ in length
+  need as many paths each to interpolate. Counted by the command, it is the host's length over the
+  distance of the anchors, rounded, on the first master that has a brush there. No source shows a
+  brush that repeats in the reference app.
 - Outline resolution fits caps, then segment components, then brushes, then corners.
 - Limits: a glyph whose start and end lie on one point, a host segment of zero length, a glyph
   path of more than 500,000 nodes and more than 50,000,000 node moves per layer are refused with a
   message; a brush draws the glyph's first closed path and ignores further shapes. The arc length is
   sampled at most 4,096 times per host segment, 64 times per curve piece.
 - Hints store `type`, `name` and `origin` (the on-curve node that ends the host segment, in file
-  order).
+  order), and a brush that repeats its number of copies (§ 8.5).
 
 ## 11. Pixel tool and pixel fonts
 
