@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Color Export",
         [],
         None,
-        "{instance?: index | name (a static instance; `#n` for an unnamed one), master?: id (an export of that master), cbdt?: bool (default false; the export option that also writes CBDT and CBLC)} which color tables an export writes, without exporting. Without `instance` or `master`, every static instance that exports, or the first master of a font without static instances → {exports: [{instance: name | null, master: id | null, tables: [tag], switches: {colorLayersToSvg, colorLayersToColr, colorPaletteForCpal, colorPaletteForSvg, exportColrTable, exportSbixTable, exportSvgTable, sbixToSvg: ppem | null, cbdt}, cpal: {palettes, colors, version: 0 | 1, types: [palette type bits: 1 light, 2 dark], labels: [palette name | null], colorLabels: count of named colors} | null, colr: {version: 0 | 1, glyphs: [{glyph, layers: [layer id]}]} | null, sbix: {strikes: [{ppem, glyphs: [name]}]} | null, cbdt: {strikes: [{ppem, glyphs: [name]}]} | null, svg: {documents: [{glyph, source: 'paint' | 'svgLayer' | 'bitmap', layer?, path?, ppem?}]} | null, problems: [{kind: 'warning' | 'refusal', glyph: name | null, message}], refused: bool}]}",
+        "{instance?: index | name (a static instance; `#n` for an unnamed one), master?: id (an export of that master), cbdt?: bool (default false; the export option that also writes CBDT and CBLC)} which color tables an export writes, without exporting. Without `instance` or `master`, every static instance that exports, or the first master of a font without static instances → {exports: [{instance: name | null, master: id | null, tables: [tag], switches: {colorLayersToSvg, colorLayersToColr, colorPaletteForCpal, colorPaletteForSvg, exportColrTable, exportSbixTable, exportSvgTable, sbixToSvg: ppem | null, cbdt}, cpal: {palettes, colors, version: 0 | 1, types: [palette type bits: 1 light, 2 dark], labels: [palette name | null], colorLabels: count of named colors} | null, colr: {version: 0 | 1, glyphs: [{glyph, layers: [layer id]}]} | null, sbix: {strikes: [{ppem, glyphs: [name]}]} | null, cbdt: {strikes: [{ppem, glyphs: [name]}]} | null, svg: {documents: [{glyph, source: 'paint' | 'svgLayer' | 'bitmap', layer?, path?, ppem?}]} | null, problems: [{kind: 'warning' | 'refusal', glyph: name | null, message}], refused: bool, withoutColor: which common apps show letters of the font without their color, one sentence | null}]}",
         has_doc,
         describe
     )]
@@ -146,6 +146,7 @@ fn report(font: &Font, job: &Job, cbdt: bool) -> Value {
         "svg": plan.svg.as_ref().map(|p| json!({"documents": p.documents.iter().map(document_json).collect::<Vec<_>>()})),
         "problems": plan.problems.iter().map(problem_json).collect::<Vec<_>>(),
         "refused": plan.refused(),
+        "withoutColor": plan.without_color(),
     })
 }
 
