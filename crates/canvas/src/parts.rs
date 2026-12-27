@@ -8,7 +8,7 @@ use glyphcraft_kit::{gap, size};
 use glyphcraft_tools::{Selection, placeholder_box};
 
 use crate::DIRECTION;
-use crate::open::Open;
+use crate::open::{Open, clear};
 
 /// The most components whose state is looked up in every frame.
 const MOST: usize = 60;
@@ -47,9 +47,10 @@ pub(crate) fn outlines(painter: &Painter, open: &Open<'_>, selection: &Selection
         middle_lines(painter, open);
     } else {
         // Each part has the color of how it is placed.
-        if open.layer.shapes.iter().any(|shape| matches!(shape, Part::Path(path) if !path.info.attrs.is_empty())) {
+        let styled = |shape: &Part| matches!(shape, Part::Path(path) if !path.info.attrs.is_empty());
+        if !open.layer.info.hints.is_empty() || open.layer.shapes.iter().any(styled) {
             let mut paths = open.layer.clone().into_owned();
-            paths.shapes.retain(|shape| matches!(shape, Part::Path(_)));
+            paths.shapes.iter_mut().filter(|shape| !matches!(shape, Part::Path(_))).for_each(clear);
             painter.extend(open.lines(&canvas_outline(&open.doc.font, &paths), ink));
             middle_lines(painter, open);
         } else {
