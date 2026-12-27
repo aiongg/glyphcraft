@@ -78,6 +78,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use glyphcraft_color::ColorLayerKind;
 use glyphcraft_compile::export_params::DISABLE_AUTOMATIC;
 use glyphcraft_compile::{CompileError, Compiled, Flavour, Options};
 use glyphcraft_geom::{Affine, Point};
@@ -114,6 +115,8 @@ const MAX_DECOMPOSED_ELEMENTS: usize = 20_000_000;
 /// variable export reach; each takes a pass over the font. Layers past it are exported unfiltered,
 /// with a warning.
 const MAX_SPECIAL_LAYER_PASSES: usize = 64;
+/// Most parts of a glyph's color layers that the filter strings change ([`filter_color_layers`]).
+const MAX_COLOR_PASSES: usize = 256;
 
 /// Most glyphs a warning names.
 const MAX_NAMED_GLYPHS: usize = 20;
@@ -264,10 +267,18 @@ pub fn run_steps(
     if !pre.is_empty() {
         match drawn.take() {
             Some(d) => {
+                let colors = color_shapes(&source, &master, warnings);
                 source = run_filters(source, &master, &pre, None, &mut Vec::new())?;
-                drawn = Some(run_filters(d, &master, &pre, None, warnings)?);
+                source = filter_color_layers(source, &master, colors, &pre, warnings)?;
+                let colors = color_shapes(&d, &master, &mut Vec::new());
+                let filtered = run_filters(d, &master, &pre, None, warnings)?;
+                drawn = Some(filter_color_layers(filtered, &master, colors, &pre, &mut Vec::new())?);
             }
-            None => source = run_filters(source, &master, &pre, None, warnings)?,
+            None => {
+                let colors = color_shapes(&source, &master, warnings);
+                source = run_filters(source, &master, &pre, None, warnings)?;
+                source = filter_color_layers(source, &master, colors, &pre, warnings)?;
+            }
         }
     }
     if let Some(upm) = upm {
@@ -295,7 +306,9 @@ pub fn run_steps(
         }
         let inherited = if disabled { Inherited::new() } else { inherited_anchors(&source, &master, ctx.data, warnings) };
         let decomposed = decompose_master(&source, drawn, &master, &inherited, warnings);
+        let colors = color_shapes(&decomposed, &master, warnings);
         source = run_filters(decomposed, &master, &post, None, warnings)?;
+        source = filter_color_layers(source, &master, colors, &post, warnings)?;
         // Nothing is left to draw in it.
         drawn = None;
     }
@@ -378,6 +391,13 @@ pub fn prepare_variable<'f>(
     let specials: Vec<(String, SpecialLayers)> = if pre.is_empty() && post.is_empty() {
         Vec::new()
     } else {
+        let colored = |g: &&Glyph| font.masters.iter().any(|m| color_layers(g, &m.id).next().is_some());
+        if let Some(first) = font.glyphs.iter().find(colored) {
+            notes.push(format!(
+                "the {FILTER} and {PRE_FILTER} parameters do not change color layers in a variable font: the colored drawing of `{}` and of other glyphs with color layers stays as it is",
+                first.name
+            ));
+        }
         font.masters.iter().map(|m| (m.id.clone(), special_layers(font, &m.id))).collect()
     };
     let steps = VariableSteps {
@@ -1019,6 +1039,126 @@ pub fn unlock(font: &mut Font, master: &str) {
             }
         }
     }
+}
+
+// ── color layers in a static export ──────────────────────────────────────────────────────────────
+
+/// The shapes of one color layer in the parts that are filtered each on its own.
+struct ColorShapes {
+    glyph: String,
+    layer: String,
+    parts: Vec<Vec<Shape>>,
+    /// The anchors the layer has afterwards.
+    anchors: Option<Vec<Anchor>>,
+}
+
+/// The color layers of `g` at `master` that hold outlines, with whether every shape has its own color.
+fn color_layers<'a>(g: &'a Glyph, master: &str) -> impl Iterator<Item = (&'a Layer, bool)> {
+    glyphcraft_color::layers::static_color_layers(g, master).into_iter().filter(|(l, _)| !l.shapes.is_empty()).filter_map(|(l, kind)| match kind {
+        ColorLayerKind::Palette(_) => Some((l, false)),
+        ColorLayerKind::FullColor => Some((l, true)),
+        ColorLayerKind::IColor(_) | ColorLayerKind::Svg => None,
+    })
+}
+
+/// What the filters change in the color layers of `font` at `master`. A layer in one color is one part, its
+/// components decomposed. In a full-color layer the paths that follow each other with the same look are one part, so
+/// that no filter joins shapes of different colors. Left out, with a warning: a full-color layer with components, which
+/// stand for the colored drawings of their glyphs, and a layer whose corners, caps or smart components are not drawn.
+fn color_shapes(font: &Font, master: &str, warnings: &mut Vec<String>) -> Vec<ColorShapes> {
+    let mut out = Vec::new();
+    let mut kept: Vec<&str> = Vec::new();
+    for g in font.glyphs.iter() {
+        for (layer, full) in color_layers(g, master) {
+            let undrawn = layer.info.hints.iter().any(|h| glyphcraft_model::attach::used_glyph(h).is_some())
+                || layer.shapes.iter().any(|s| matches!(s, Shape::Component(c) if !c.info.smart_values.is_empty()));
+            let parts = if undrawn {
+                None
+            } else if full {
+                let alike = |a: &Shape, b: &Shape| matches!((a, b), (Shape::Path(a), Shape::Path(b)) if a.info.attrs == b.info.attrs);
+                let paths = layer.shapes.iter().all(|s| matches!(s, Shape::Path(_)));
+                paths.then(|| layer.shapes.chunk_by(alike).map(<[Shape]>::to_vec).collect())
+            } else {
+                as_paths(font, &layer.shapes, master).ok().map(|shapes| vec![shapes])
+            };
+            let Some(parts) = parts else {
+                kept.push(&g.name);
+                continue;
+            };
+            out.push(ColorShapes { glyph: g.name.clone(), layer: layer.id.clone(), parts, anchors: None });
+        }
+    }
+    if let Some(first) = kept.first() {
+        let more = kept.len().saturating_sub(1);
+        let others = if more == 0 { String::new() } else { format!(" and {more} more") };
+        let note = format!(
+            "the {FILTER} and {PRE_FILTER} parameters did not change the color layer of `{first}`{others}, which has components, corners or caps"
+        );
+        if !warnings.contains(&note) {
+            warnings.push(note);
+        }
+    }
+    out
+}
+
+/// `font` with `steps` run on `colors` ([`color_shapes`]): pass `k` filters the `k`-th part of each glyph in a temporary
+/// master, as [`filter_special_layers`] does.
+fn filter_color_layers(mut font: Font, master: &str, mut colors: Vec<ColorShapes>, steps: &[FilterStep], warnings: &mut Vec<String>) -> Result<Font> {
+    let Some(template) = font.masters.iter().find(|m| m.id == master).cloned() else { return Ok(font) };
+    // The parts of each glyph over all its layers.
+    let mut parts: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
+    for (c, color) in colors.iter().enumerate() {
+        parts.entry(color.glyph.clone()).or_default().extend((0..color.parts.len()).map(|p| (c, p)));
+    }
+    let passes = parts.values().map(Vec::len).max().unwrap_or(0);
+    let mut over: Vec<&str> = parts.iter().filter(|(_, p)| p.len() > MAX_COLOR_PASSES).map(|(name, _)| name.as_str()).collect();
+    if !over.is_empty() {
+        over.sort_unstable();
+        let first = over.first().copied().unwrap_or_default();
+        warnings.push(format!(
+            "`{first}` has more than {MAX_COLOR_PASSES} colored shapes; the {FILTER} parameters changed only the first {MAX_COLOR_PASSES}"
+        ));
+    }
+    let tmp = unused_master_id(&font, master);
+    for k in 0..passes.min(MAX_COLOR_PASSES) {
+        crate::work::check()?;
+        let mut work = font.clone();
+        Arc::make_mut(&mut work.masters).push(Master { id: tmp.clone(), ..template.clone() });
+        let mut placed: Vec<(&str, usize, usize)> = Vec::new();
+        for (name, at) in &parts {
+            let Some(&(c, p)) = at.get(k) else { continue };
+            let Some(color) = colors.get(c) else { continue };
+            let Ok(mut g) = work.glyph_mut(name) else { continue };
+            let Some(mut copy) = g.layers.iter().find(|l| l.id == color.layer).cloned() else { continue };
+            copy.id.clone_from(&tmp);
+            copy.master.clone_from(&tmp);
+            // The filters change master layers.
+            copy.info.attrs = glyphcraft_color::layers::with_kind(&copy.info.attrs, None);
+            copy.shapes = color.parts.get(p).cloned().unwrap_or_default();
+            g.layers.push(copy);
+            placed.push((name, c, p));
+        }
+        // What the filters can't do has been said of the glyphs' normal drawings.
+        let filtered = run_filters(work, &tmp, steps, None, &mut Vec::new())?;
+        for (name, c, p) in placed {
+            let Some(new) = filtered.glyph(name).and_then(|g| g.layer(&tmp)) else { continue };
+            let Some(color) = colors.get_mut(c) else { continue };
+            if let Some(part) = color.parts.get_mut(p) {
+                part.clone_from(&new.shapes);
+            }
+            color.anchors = Some(new.anchors.clone());
+        }
+    }
+    for color in colors {
+        let Ok(mut g) = font.glyph_mut(&color.glyph) else { continue };
+        if let Some(slot) = g.layers.iter_mut().find(|l| l.id == color.layer) {
+            slot.shapes = color.parts.into_iter().flatten().collect();
+            if let Some(anchors) = color.anchors {
+                slot.anchors = anchors;
+            }
+        }
+    }
+    Ok(font)
 }
 
 // ── special layers in a variable export ─────────────────────────────────────────────────────────
