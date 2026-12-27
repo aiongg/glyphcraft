@@ -18,7 +18,7 @@ into tests without getting into the repository.
 | Headless UI | `crates/ui/src/testing.rs`, `crates/ui/src/control/tests.rs`, each panel's Fixture test | frames draw without a window; every menu item is a command; the control protocol drives the app and answers malformed requests |
 | Protocol | `crates/mcp` | MCP negotiation, tools, JSON-RPC errors for malformed input, bad bytes on the wire |
 | Oracle comparison | `crates/oracle` | the normalised comparison on fonts built in code (identical builds, keyed differences, start points, reversed contours, glyph set and order, cmap, the allow-list, broken input; the location set of a variable comparison and its checks at each location); the tool runner with stand-in tools (output, failure, time limit, the options passed on, gftools mode, kept builds reused as `--rebuild` and `--cache` say, `--expect-hash`); the off-by-one budget; the HTML report. Opt-in (`--features oracle`): fontc and fontmake builds of a fixture compare as expected |
-| Repository checks | `xtask` tests | the inventory loads; the layering rules catch each kind of violation; the vendor-names scanner; the asset rules; the corpus pins |
+| Repository checks | `xtask` tests | the check of the feature list names each kind of mistake; the layering rules catch each kind of violation; the vendor-names scanner; the asset rules; the corpus pins |
 
 The desktop app was also run on a virtual display during the skeleton's verification and driven
 over the control channel; that is a manual check, not yet an automated one.
@@ -110,7 +110,7 @@ reference tools' documentation; see `docs/spec/20-cli.md` › Oracles):
    (`docs/spec/40-compile.md` § 4); anything else fails.
 
 `glyphcraft-cli oracle` runs this for one source or for a whole corpus and prints the table of
-results. The corpus-wide run is how the "compile" row of the parity table is scored.
+results. The corpus-wide run shows how close the compiler is to the reference compilers.
 
 ### The oracle harness
 

@@ -2,8 +2,7 @@
 //! the paint graph built from the layers, the instance switches resolved into one export plan,
 //! bitmap strikes, the SVG document writer, and the asset-store trait image bytes come through.
 //! Pure functions over a [`glyphcraft_model::Font`]; no I/O. Plan: `docs/plans/M11.md` § 3 and
-//! § 4. Behaviour notes: `docs/spec/15-color-fonts.md`; rows in
-//! `spec/inventory/15-color-fonts.toml`.
+//! § 4. Behaviour notes: `docs/spec/15-color-fonts.md`.
 //!
 //! | Module | Package | What it gives |
 //! |---|---|---|

@@ -4,7 +4,7 @@
 
 ## Context
 
-"Everything is a command" is the sibling apps' rule. Writing the inventory showed where a font
+"Everything is a command" is the sibling apps' rule. Writing the feature specification showed where a font
 editor strains it: the reference does much through direct manipulation with no menu item (info box
 fields, list cells, context menus, drags); the same operation exists for a selection, a glyph,
 many glyphs, all masters, and a font file on disk; shortcuts mean different things in different
@@ -13,12 +13,9 @@ tools; and undo in the reference is per glyph.
 ## Decision
 
 1. **Explicit targets.** Every engine command can name what it acts on in its parameters. The UI
-   passes its selection; the engine never reads UI state. (Inventory rows already propose these
-   parameters; 176 command rows are our own design, mostly headless forms of pointer-only actions,
-   among 375 rows marked `inferred` in all.)
+   passes its selection; the engine never reads UI state. (Many of these are our own design: headless forms of pointer-only actions.)
 2. **One command per action.** Variants by scope are parameters (`glyphs`, `allMasters`,
-   `document: path`), not separate commands. The inventory still has scope variants as separate
-   rows where the reference has separate menu items or modifier-key alternates; keep the ids the
+   `document: path`), not separate commands. Some scope variants are still listed separately where the reference has separate menu items or modifier-key alternates; keep the ids the
    reference's menus imply as thin aliases of one implementation.
    For M3 (D2): `path.removeOverlap` is the implementation, and `transform.booleanUnion` is the
    same operation restricted to the targeted closed paths; `outlines.removeOverlaps` (M12) will be
@@ -31,13 +28,11 @@ tools; and undo in the reference is per glyph.
    guides included, which differs from the reference on purpose (`undo.perGlyphHistory`). There is
    no per-glyph filter in M3 (D4); one can be layered on later over the same history if users
    miss it.
-5. **Context menus and tool-local keys are still commands.** Two optional inventory fields say
-   where a command is offered (D1, D3; schema in `spec/README.md`):
+5. **Context menus and tool-local keys are still commands.** Two optional fields of a command say where it is offered (D1, D3):
    - `when` names where a shortcut works: `editView`, `textMode`, `fontView`, `dialog`,
-     `tool:<id>` or `panel:<id>`. A row without it has a global shortcut. A shortcut without
+     `tool:<id>` or `panel:<id>`. A command without it has a global shortcut. A shortcut without
      `Cmd` or `Ctrl` (tool letters, `Return`, `Delete`, `Tab`, arrows, and their `Shift` and `Alt`
-     forms) always has a `when`, so it never fires while a text field has focus; `cargo xtask
-     spec` enforces this. Tool letters work in Edit View.
+     forms) always has a `when`, so it never fires while a text field has focus. Tool letters work in Edit View.
    - `context` lists the context menus that show the command: `canvas`, `canvas.node`,
      `canvas.segment`, `canvas.path`, `canvas.guide`, `canvas.anchor`, `canvas.component`,
      `layers.row`, `toolbar`. The shell builds context menus from the registry, as it builds the

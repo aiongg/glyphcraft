@@ -1,0 +1,399 @@
+number = 10
+area = "All glyphs"
+intro = "The Glyphs view: everything the font contains."
+
+[[group]]
+number = "10.1"
+title = "Find and add"
+
+[[group.f]]
+id = "10.1.1"
+name = "Browse glyphs"
+what = "All glyphs as pictures, small or large."
+how = "Glyphs view › slider at the foot"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Double-click or Return opens a glyph in a new tab, which holds only that glyph.",
+  "If a tab already holds only that glyph, the app goes there instead of making a second one. *(ours)*",
+  "Several selected glyphs open together in one new tab, all in one line.",
+  "Cells show the master you see. Empty glyphs show a pale letter, the same on every computer. *(ours)*",
+  "Small cells show only the drawing, larger ones also the name. A second view adds Unicode, script and category.",
+  "Select: click, ⇧ or ⌘ click, or drag across cells. Arrows move; typed letters jump to that name.",
+  "The sidebar narrows the grid by category, language or filter. Lists with a fixed set count *have/of*.",
+  "⌘ click adds sidebar rows: two categories show both; a category and a language show what is in both.",
+  "The foot counts the glyphs selected, shown and in the font.",
+  "The Glyphs view is always the first tab. *View › Glyphs* (⌥⌘1) goes there too.",
+]
+# Left out: type-ahead and arrow rules in full.
+
+[[group.f]]
+id = "10.1.2"
+name = "Find glyph"
+what = "By character, name or description."
+how = ["⌘F, or any field where you choose a glyph", "Type `é`, `eacute` or `e acute`", "Chinese: also the reading, such as `yong`"]
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, you can’t search by reading."
+details = [
+  "One field wherever you name a glyph: search, add, rename, insert. *(ours)*",
+  "Plain words work: `small a`, `ligature fi`, `alternate g`. Also a Unicode number, such as `00E9`. *(ours)*",
+  "Each result: picture, what it is, when the font uses it, and the name. *(ours)*",
+  "Several names at once: `a.sc f_i eacute`, then Return.",
+  "The first row is exactly what you typed. Return takes it for names; for plain words, the best match. *(ours)*",
+  "On the Glyphs view the grid narrows as you type, within what the sidebar shows. ⊗ clears.",
+  "Options: only names, Unicode or glyph notes; match case; regular expression.",
+]
+# Left out: Search hidden behind sidebar selection; separate Glyph Info table of the whole database.
+
+[[group.f]]
+id = "10.1.3"
+name = "Add glyphs"
+what = "One or many."
+how = "⇧⌘G › type characters or names › Return"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Separate items with spaces or new lines: names, characters or codes such as `uni0416`.",
+  "A range: `uni0410:uni044F`. A recipe: `E+acutecomb=Eacute`.",
+  "Name, Unicode and category fill in by themselves. Accented letters arrive built, with any missing parts. *(ours)*",
+  "A Cyrillic or Greek letter that looks like a Latin one arrives built from it.",
+  "Already there: *Keep Existing*, *Replace* with an empty glyph, or *Cancel*. *Keep Existing* is preselected. *(ours)*",
+  "An unknown name is added without Unicode, and the app says so. A name with forbidden characters is refused. *(ours)*",
+  "New glyphs are selected. One Undo removes them all.",
+  "A single blank glyph: ⌥⇧⌘N.",
+]
+# Left out: Comma as separator; custom data rules for categories; adding from a separate database window.
+
+[[group.f]]
+id = "10.1.4"
+name = "Duplicate glyph"
+what = "A copy to try something out."
+how = "Select › *Glyph › Duplicate*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "⌘D. The copy stands beside the original, selected.",
+  "Its name gets a number, such as `a.001`. It has no Unicode.",
+  "All masters come along, with components, anchors and spacing.",
+  "Kerning pairs of the original are not copied.",
+]
+
+[[group.f]]
+id = "10.1.5"
+name = "Add language"
+what = "Show what is missing for a language, and add it."
+how = ["Sidebar › *Languages › +* › tick it", "Right-click the language › select › *Generate*"]
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs has only scripts and a few fixed languages. Taiwanese isn’t there."
+details = [
+  "The list has languages, not only scripts, Taiwanese with o͘ and a̍ among them. *(ours)*",
+  "Each set shows *have/of*, and ✓ when complete.",
+  "Right-click a set: the missing glyphs, all selected. Click to pick some, ⌘A for all.",
+  "Accented letters arrive built, with their anchors and any missing parts. *(ours)*",
+  "Capitals and small letters both count.",
+  "Character sets by region are in the list too, such as Taiwan, Hong Kong, China and Japan, each with its number of characters. Thousands at once work.",
+  "One Undo removes everything added. Existing glyphs stay as they are.",
+]
+open = [
+  ["Do figures and punctuation count for a language?", "no, only letters and marks; figures and punctuation are sets of their own."],
+]
+
+[[group.f]]
+id = "10.1.6"
+name = "Rename glyph"
+what = "Everything that uses it is updated."
+how = "Click the name › type"
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs allows two glyphs with the same name."
+details = [
+  "Components, kerning, groups, sidebearing links and feature code follow the new name. *(ours)*",
+  "A name already taken is refused, with a sentence at the field. *(ours)*",
+  "Allowed: A to Z, digits, `.`, `_` and `-`. First a letter; `_` marks a helper glyph.",
+  "A new base name brings its Unicode and category. A new ending, such as `.sc` to `.pc`, changes neither.",
+  "A typed `uni0041` becomes `A`. To keep your own names: *Use Custom Naming* in Font Info.",
+  "An ending that no feature uses is pointed out, with the likely one. *(ours)*",
+  "*Glyph › Update Glyph Info*: names, Unicode and categories follow the app’s glyph data again.",
+]
+
+[[group.f]]
+id = "10.1.7"
+name = "Rename many"
+what = "Replace part of the name."
+how = "Select › ⇧⌘F"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "*Find* and *Replace*, with *Case Sensitive* on and *Regex* off at the start.",
+  "An empty *Find* adds the text to the end of every name, such as `.ss07`.",
+  "With *Regex*, `\\1` in *Replace* repeats a part that was found.",
+  "If two glyphs would get the same name, nothing is renamed, and the clashes are listed. *(ours)*",
+  "Everything that uses the glyphs follows, as with one rename. One Undo takes it all back.",
+]
+open = [
+  ["Should you see old and new names before renaming?", "yes, as a list in the same window."],
+]
+# Left out: Renaming by name list file.
+
+[[group.f]]
+id = "10.1.8"
+name = "Delete glyph"
+what = "With a warning if others use it."
+how = "Select › ⌘⌫"
+when = "v1"
+ref = "Glyphs"
+fix = "In Glyphs, Undo doesn’t bring it back."
+details = [
+  "If others use it, they are named: *Decompose* keeps their outlines, *Remove* takes the component out too.",
+  "*Cancel* changes nothing at all. *(ours)*",
+  "⌘Z brings the glyph back, with everything that was removed with it. *(ours)*",
+  "Own feature code that names it stays, and the app says where. *(ours)*",
+  "All masters go with it.",
+]
+# Left out: Kerning pairs and linked sidebearings of a deleted glyph: open questions under Spacing and kerning.
+
+[[group.f]]
+id = "10.1.9"
+name = "Set Unicode"
+what = "One or more codes for a glyph."
+how = "Select › *Properties › Unicode*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The code comes from the name by itself. A typed code wins, in this font only.",
+  "A glyph can have several codes, or none if only features reach it.",
+  "*i* beside the field: the character’s Unicode name and category.",
+  "For your own signs, use the private area from `E000`.",
+  "Cells mark glyphs that have a code.",
+]
+open = [
+  ["What if another glyph has the code already?", "it is not taken, and a sentence names that glyph."],
+]
+
+[[group.f]]
+id = "10.1.10"
+name = "Copy glyph names"
+what = "As text, for example for feature code."
+how = "Select › right-click › *Copy Glyph Names*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Forms: spaces, one per line, commas, `/a/b`, a Python list, or Unicode codes.",
+  "`/a/b` pasted into a line types those glyphs.",
+  "Names come in the order of the grid.",
+  "A glyph without a code is noted as such in the Unicode form.",
+]
+# Left out: Production names as a copy form.
+
+[[group.f]]
+id = "10.1.11"
+name = "Exclude from export"
+what = "For drafts and helper shapes."
+how = "Right-click › *Export* off"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The glyph stays in your file but not in the exported font.",
+  "Names starting with `_` are not exported from the start.",
+  "Where it is used as a component, the export holds its outlines instead.",
+  "Its kerning is left out too.",
+  "With a mixed selection, one click exports all.",
+]
+
+[[group]]
+number = "10.2"
+title = "Sort and mark"
+
+[[group.f]]
+id = "10.2.1"
+name = "Color label"
+what = "Mark glyphs, for example “to do”."
+how = "Right-click › choose a color"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Twelve colors; ✕ removes the label.",
+  "With ⌥, the color marks only this master’s drawing. The cell can show both.",
+  "Also in the right-click menu of a letter in a line.",
+  "Never exported.",
+]
+
+[[group.f]]
+id = "10.2.2"
+name = "Tags"
+what = "Your own words, for searching and for features."
+how = "*Properties › Tags*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Comma or Return ends a tag. A tag can hold spaces, not commas.",
+  "Several glyphs: the right-click menu shows ✓ if all have a tag, a dash if some do.",
+  "The sidebar lists all tags. Click one to show its glyphs.",
+  "Smart filters and feature code can use tags.",
+  "Not exported.",
+]
+
+[[group.f]]
+id = "10.2.3"
+name = "List filter"
+what = "A fixed set of glyphs."
+how = "Select › sidebar › *Filters › + › List Filter*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "It starts with the names of the selected glyphs. Edit them as text.",
+  "The grid follows the order of the list.",
+  "Names the font lacks are listed, and you can add them. *(ours)*",
+  "Folders group filters; a folder shows everything inside it.",
+  "Two selected filters show only the glyphs in both.",
+  "Removing a filter or folder keeps the glyphs. ⌘Z brings it back. *(ours)*",
+  "*Similar Glyphs* in *Properties*: glyphs drawn like the one you work in, such as o, c and e. One click makes a list filter of them.",
+]
+open = [
+  ["Are filters saved in the font or in the app?", "in the font, so they travel with it; a row copies them from another font."],
+]
+# Left out: Filters from encoding files; a list of names pasted into a list filter does this.
+
+[[group.f]]
+id = "10.2.4"
+name = "Smart filter"
+what = "A set found by rules, such as “letters without anchors”."
+how = "Sidebar › *Filters › + › Smart Filter*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "**Glyph:** name, tags, script, category, subcategory, case, has Unicode, exported, color label, to review or reviewed, differs from glyph data",
+  "**Count:** paths, components, pictures",
+  "**Has:** components, a certain component, anchors, corners, background picture, note, special layers, automatic alignment (here or all masters)",
+  "**Masters:** compatible, color of this drawing",
+  "**Spacing:** left, right, width, top, bottom, height, vertical origin, links, broken links, kerning groups",
+  "**Hints:** any, PostScript, TrueType",
+  "**Own:** a typed condition, such as `name beginswith \"a\"`",
+  "**Compare:** text is, contains, begins, ends, matches, in a list; numbers equal, more, less; yes or no *(ours)*",
+  "Join rules with *All*, *Any* or *None*, also in groups inside groups.",
+  "The set updates itself. Drawing rules check the master you see.",
+]
+# Left out: Is Hangul Key (one script only); Metrics Keys Out of Sync (links follow by themselves).
+
+[[group.f]]
+id = "10.2.5"
+name = "Table view"
+what = "All glyphs with their numbers. Sort and edit."
+how = "Third button at the foot"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "**Glyph:** position, picture, name, Unicode, name in the exported font, exported",
+  "**Kind:** category, subcategory, script, case, direction",
+  "**Spacing:** left, right, width, left group, right group",
+  "**Vertical:** top, bottom, height, origin, top group, bottom group",
+  "**Yours:** color, tags, note, sort name, components, last changed",
+  "Click a heading to sort, again to reverse. Sorting by position restores the font’s order.",
+  "A second click edits a cell; Tab goes on. Double-click the picture to open the glyph.",
+  "Right-click the headings to choose columns; drag them into any order.",
+  "Automatic values show pale instead of blank. *(ours)*",
+  "Sidebar and search narrow the table too. Numbers are those of the master you see.",
+]
+
+[[group.f]]
+id = "10.2.6"
+name = "Glyph order"
+what = "Set the order in the finished font."
+when = "later"
+ref = "Glyphs"
+details = [
+  "At the start: by script and category.",
+  "Your own order is a list of names. Glyphs not in it come after.",
+  "`.notdef` is always first.",
+  "Alternates can stand right after their letter, such as `a.ss01` after `a`.",
+  "Filters and sorting the table never change the exported order.",
+]
+
+[[group.f]]
+id = "10.2.7"
+name = "Status signs"
+what = "Empty, incompatible, not exported, or something wrong."
+how = "Shown on each cell"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "Pale: empty. Red corner: masters don’t match. Line across: not exported.",
+  "Padlock: locked. Dot: changed since the last save. Note sign: has a note. Ring: to review.",
+  "Triangle: something is wrong, such as a missing component or a broken sidebearing link.",
+  "Point at a sign to read what is wrong. *(ours)*",
+]
+# Left out: Badge for properties that differ from the glyph data; development statuses beside color labels.
+
+[[group.f]]
+id = "10.2.8"
+name = "Mark as reviewed"
+what = "Look through many glyphs, and see which are left."
+how = ["Filters › *To Review* › select all › Return", "⌘Return: *Reviewed*, and on to the next"]
+when = "v1"
+ref = "ours"
+fix = "Glyphs has only color labels, which you set and clear yourself."
+details = [
+  "The app marks glyphs *To Review* when it has placed something as a proposal: built characters, or the same change in other glyphs.",
+  "You can mark any glyph yourself: *Glyph › To Review* and *Glyph › Reviewed*, also for several.",
+  "*Reviewed* counts for the glyph with all its masters. It goes to the next glyph to review in the line, otherwise in the font.",
+  "A small ring on the cell: to review. A reviewed glyph has no sign.",
+  "The filter *To Review* shows how many are left. A smart filter can ask for both marks.",
+  "A reviewed glyph stays reviewed when a component changes, until the app proposes something new.",
+  "Saved in the font, never exported.",
+]
+# Left out: statuses with names of your own
+
+[[group]]
+number = "10.3"
+title = "Between fonts"
+
+[[group.f]]
+id = "10.3.1"
+name = "Copy glyphs"
+what = "Into another font, with their components."
+how = ["Select › ⌘C › other font › ⌘V", "Choose what to take: ⌥⌘V"]
+when = "v1"
+ref = "Glyphs"
+fix = "Glyphs doesn’t copy missing components."
+details = [
+  "Components bring their base glyphs along. *(ours)*",
+  "A name already there: *Add Copy*, *Replace* or *Keep Existing*.",
+  "Base glyphs the font already has stay as they are.",
+  "⌥⌘V: onto glyphs of the same name, or onto the selected ones.",
+  "Take all, or only: this master, background, sidebearings, width, links, kerning groups, glyph properties.",
+  "*As Components* adds them on top instead of replacing.",
+  "A master without a partner in the other font is named, not dropped in silence. *(ours)*",
+  "Kerning pairs: see Copy kerning.",
+]
+open = [
+  ["What if the other font has another number of units per em?", "scale drawings and spacing to fit, and say so."],
+]
+# Left out: Merging whole fonts.
+
+[[group.f]]
+id = "10.3.2"
+name = "Font subset"
+what = "A font with fewer glyphs."
+how = "Font Info › *Exports › Glyphs*"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "You choose the glyphs for one export. Your drawings stay complete.",
+  "Parts that kept letters need are built into them.",
+  "Kerning and features for removed glyphs are left out, and listed. *(ours)*",
+]
+
+[[group.f]]
+id = "10.3.3"
+name = "Own glyph data"
+what = "Names and categories for glyphs the app doesn’t know."
+when = "later"
+ref = "Glyphs"
+details = [
+  "Per name: Unicode, category, script, case, anchors and recipe.",
+  "A data file beside the font is read with it, and wins over the built-in data.",
+  "A faulty file is not used; the app names the line.",
+]
+# Left out: Editor window and comparison for data files.

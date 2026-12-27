@@ -1,7 +1,6 @@
 # Custom parameters
 
-Reference for the 205 custom parameters listed in the reference handbook's appendix. Inventory rows:
-`spec/inventory/18-custom-parameters.toml` (`[[parameter]]`, keyed by `name`). Names are file-format
+Reference for the 205 custom parameters listed in the reference handbook's appendix. Names are file-format
 keys and are spelled exactly as in the reference; GlyphCraft must read and write them unchanged.
 
 ## Conventions
@@ -501,13 +500,13 @@ gives the outlines the Select All Layers tool shows, with each master's Master S
 
 ## Value syntaxes
 
-Syntaxes too long for the inventory summaries.
+Syntaxes too long for a one-line summary.
 
 ### What GlyphCraft checks
 
 - 64 parameters have a value list or a syntax check beyond their kind (`crates/fontinfo/src/syntax.rs`): whole
   numbers in a range, positive numbers, angles, insets, OpenType tags and tag lists, named codes and similar.
-  A value list comes from the row's `values`; a choice matches in any case and is stored as the list spells it.
+  A value list comes from the parameter's entry in the catalogue; a choice matches in any case and is stored as the list spells it.
 - Adding, setting and pasting a parameter run the checks; a refused value changes nothing, and a pasted row with a
   refused value is skipped and reported. Values read from a file are not checked when the file opens.
 - A value that names a master or a palette the font does not have is kept, with a warning.
@@ -717,7 +716,7 @@ Checked by the M7 planning pass with fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3
   and Keep Glyphs, `%d` templates in versionString, and the properties postscriptFullNames,
   styleNames, styleMapFamilyNames, styleMapStyleNames and compatibleFullNames.
 - Where no oracle reads a parameter, GlyphCraft follows the handbook and records each choice of
-  its own as a guess on the row.
+  its own as a guess.
 
 ## Open questions
 
@@ -727,7 +726,7 @@ of other milestones stay open for those milestones.
 Scope
 - Only 24 of the 205 entries state where the parameter may be set. For the rest (`scope = []`) the
   allowed tabs must be taken from the Font Info chapter or observed in the reference app.
-  **Decided (guess on `font.customParameters.add`):** a parameter whose entry names no scope is
+  **Decided (a guess):** a parameter whose entry names no scope is
   allowed in all three tabs; the catalogue (M7.2) records the stated scopes. § 8 check 13.
 - `TTFStems`: recorded as master because the entry speaks of "the main master"; can it also sit on
   the font like `TTFZones`? **Answered:** on a master only (catalogue scope).
@@ -746,10 +745,10 @@ Value types the appendix does not give
   are also accepted. **Answered (GlyphsSDK, glyphsLib):** in format 3 they are `properties` with a
   `values` list of `{language, value}` (OpenType language tags, `dflt` the default); format 2
   stores the singular spelling as a custom parameter, which M1 reads into the same property.
-  Both spellings are accepted; the rows' summaries say so.
+  Both spellings are accepted.
 - `Axis Mappings`, `gasp Table`, `Virtual Master`, `Import Font`, `Import Master`,
   `Fit Curve Panel Settings`, `variablePostscriptFontName`: no type stated; kinds are inferred.
-  **Answered for Import Font and Import Master:** text, a path (guesses on the rows); Fit Curve
+  **Answered for Import Font and Import Master:** text, a path (guesses); Fit Curve
   Panel Settings was settled by M3. The catalogue (`crates/fontinfo/src/catalog_data.rs`) gives each
   of the others a kind.
 - `Color Palettes`, `Hangul Composition Groups`, `Family Alignment Zones`, `Axis Location`,
@@ -772,13 +771,13 @@ Value types the appendix does not give
 Apparent duplicates and conflicting descriptions
 - `Optimize Variable Deltas` and `Variable Font Optimize Deltas` have identical descriptions.
   Aliases, or old and new name? Which one does the reference write? **Decided:** both are read as one
-  switch (guess on the row).
+  switch (a guess).
 - `Variable Font Origin` and `Variation Font Origin`: same question. **Decided:** the second is read as
-  an older name of the first (guess on the row).
+  an older name of the first (a guess).
 - `Variable Font Style Name` and `variableStyleName` carry the description of
   `Variable Font Family Name` (they say "family name"). Presumably style names; how do they relate
   to `Variable SubfamilyName` and `variableStyleNames`, and which name IDs does each set? **Answered
-  (guesses on the rows, M9.6):** they are style names. On a variable font setting or the font they give
+  (guesses, M9.6):** they are style names. On a variable font setting or the font they give
   the variable font's default style, on a static instance its `fvar` name; `variableStyleNames` is a
   localised property of a static instance, whose default-language text is its `fvar` subfamily name.
 - `styleNames` and `styleMapStyleNames` are both said to be name ID 2. Which wins, and does
@@ -800,23 +799,21 @@ Apparent duplicates and conflicting descriptions
   parameter is read by variable builds only.
 
 Behaviour left unclear
-- `Autohint`: PostScript, TrueType, or whichever applies to the output format? **Guess** on the row: whichever applies,
+- `Autohint`: PostScript, TrueType, or whichever applies to the output format? **Guess:** whichever applies,
   for a variable font setting as for an instance.
-- `DisableAllAutomaticBehaviour`: only two of the "most" automatic steps are named. **Guess** on
-  the row: zero-width marks, feature regeneration, anchor propagation and moving `space`.
+- `DisableAllAutomaticBehaviour`: only two of the "most" automatic steps are named. **Guess:** zero-width marks, feature regeneration, anchor propagation and moving `space`.
 - `Export OpenType`: which tables count as "most OpenType tables"? **Decided:** off leaves out GSUB, GPOS
-  and GDEF (guess on the row).
-- `Webfont Only`: which data is removed. **Guess** on the row: glyph names, name IDs 0, 7–9 and
+  and GDEF (a guess).
+- `Webfont Only`: which data is removed. **Guess:** glyph names, name IDs 0, 7–9 and
   11–14; fsType becomes restricted.
 - `Use Line Breaks`: the entry says checked means unescaped line breaks, then says unchecked helps
-  version control; which state is the default and which is meant to help diffs? **Guess** on the
-  row: off is the default and on writes the raw line breaks, which only format version 2 escapes.
+  version control; which state is the default and which is meant to help diffs? **Guess:** off is the default and on writes the raw line breaks, which only format version 2 escapes.
 - `Use Arabic Presentation Form Unicodes`: which glyphs get which code points; does it change
-  `cmap` only? **Guess** on the row: unencoded positional and ligature forms get Unicode's
+  `cmap` only? **Guess:** unencoded positional and ligature forms get Unicode's
   presentation-form code points; cmap only. § 8 check 40.
 - `isFixedPitch`: are widths really forced to the space width at export, and what is the
   `.monospace` number in the master settings? **Decided:** yes, the master's number value of that name,
-  else the width of `space` (guesses on the row).
+  else the width of `space` (guesses).
 - `Preview Descender`: default given as winAscent, which reads as a misprint. GlyphCraft uses
   winDescent (as a distance below the baseline), departing from the handbook's words. **Settled
   by M5.**
@@ -833,21 +830,21 @@ Behaviour left unclear
   against an Autohint parameter that is off; a master's export reports it as not used
   (`filter.customParameter.autohinting`).
 - `Grid Spacing`: behaviour at exactly 1.0 is stated twice with slightly different bounds; treated
-  as "below 1 = hundredths, 1 or more = whole units". **Guess** on the row.
+  as "below 1 = hundredths, 1 or more = whole units". **Guess.**
 - `Scale to UPM`: does it scale kerning, metrics, hint values and guides as well as outlines, and
   how is rounding done? **Guess** (`font.info.scaleToUnitsPerEm`, shared): everything measured in
   units, rounded to the grid. § 8 check 43.
 - `TrueType Keep GlyphOrder` against `glyphOrder` and `DisableAllAutomaticBehaviour`: precedence.
-  **Guess** on the row: it keeps the order `glyphOrder` gives, and DisableAllAutomaticBehaviour
+  **Guess:** it keeps the order `glyphOrder` gives, and DisableAllAutomaticBehaviour
   goes before it.
 - `Keep Glyphs`: "mutually exclusive" with `Remove Glyphs`; what happens when both are present?
   **Guess** on Keep Glyphs: Keep first, then Remove, with a warning. Check 37.
-- `Rename Glyphs` is described as a swap; what if `newname` does not exist? **Guess** on the row:
+- `Rename Glyphs` is described as a swap; what if `newname` does not exist? **Guess:**
   the glyph is renamed, with a warning. Check 38.
 - `Link Metrics With First Master`: is the link live while editing or resolved at export?
   **Settled by M5.**
 - `Import Font` / `Import Master`: path form (relative or absolute) and behaviour when the file is
-  missing. **Guess** on the rows: relative to the host's folder unless absolute; a missing file
+  missing. **Guess:** relative to the host's folder unless absolute; a missing file
   is a warning. Check 50.
 - `Family Alignment Zones`: which table entry it writes (presumably the CFF family blues) is not
   stated; `TTFFamilyZonesThreshold` uses a font-level `TTFZones` instead. **Decided:** CFF `FamilyBlues` and
@@ -858,7 +855,7 @@ Behaviour left unclear
   name (or the one with that id); `Variable Font Origin` takes the id, else the first master of that
   name. `Link Metrics With Master` was settled by M5.
 - `Keep UI-Font Bounding Box`: stated as Oriya only; confirm. The generated `cjct` never stacks
-  conjuncts, so the parameter changes nothing (guess on the row).
+  conjuncts, so the parameter changes nothing (a guess).
 - `ROS`: whether glyph naming or CID assignment requirements apply for the non-Identity
   collections. **Answered (M12.41b):** they need the user's CMap files to encode their glyphs;
   GlyphCraft ships none.
@@ -868,11 +865,9 @@ Behaviour left unclear
 - `Has WWS Names`, `Use Typo Metrics`: are the bits set automatically when the parameter is absent?
   **Answered (oracle, M2):** no; the bits come only from the parameters.
 
-Overlap with other inventory files
-- `spec/inventory/10-interpolation.toml` already holds `[[parameter]]` rows for `Axis Location`,
+Overlap with other chapters
+- `10-interpolation.md` also covers `Axis Location`,
   `Axis Mappings`, `Virtual Master`, `Variable Font Origin`, `Disable Masters`,
   `Enforce Compatibility Check`, `Feature for Feature Variations`, `Style Name as STAT entry` and
-  `Elidable STAT Axis Value Name`. Parameter names must be unique across files, so one copy of each
-  has to go; the interpolation rows give scopes this appendix does not. **Answered:** each name
-  now has one row (checked by the M7 planning pass); the M7.2 catalogue generator fails on a
-  duplicate name.
+  `Elidable STAT Axis Value Name`, with scopes this appendix does not give. Each name is in the
+  catalogue once.

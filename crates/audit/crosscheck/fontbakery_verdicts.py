@@ -8,15 +8,15 @@ For every compiled font under the corpus (TTF, OTF, WOFF, WOFF2), and for fontc'
 real-world corpus sources, the script runs
 
   * FontBakery, through a generated profile holding every FontBakery check that a row of
-    `spec/inventory/21-qa-checks.toml` names in its `ref` ("fontbakery <check id>"), and
+    `crates/audit/src/data/reference_ids.txt` names, and
   * `glyphcraft-cli check --profile strict`, which runs every GlyphCraft check,
 
 and compares the verdicts of each FontBakery check with those of the GlyphCraft check(s) the
-inventory maps it to. A verdict is "flagged" (WARN, FAIL or FATAL upstream; warn or fail here) or
+file maps it to. A verdict is "flagged" (WARN, FAIL or FATAL upstream; warn or fail here) or
 "clean" (PASS, INFO or SKIP upstream; pass, info or skipped here). An ERROR on either side is its
 own verdict. Each disagreement is classified through `KNOWN` below as
 
-  * `purpose`: a difference we chose, written down in docs/spec/21-qa.md or the check's row;
+  * `purpose`: a difference we chose, written down in docs/spec/21-qa.md;
   * `data`: the input, not the check, explains it (a conformance-test font the upstream tool
     cannot load, a check that needs the network, ...);
   * `ours`: anything not in `KNOWN`; each one is a bug to fix or to list with its reason.
@@ -41,12 +41,11 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
 from collections import Counter, defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-INVENTORY = REPO / "spec" / "inventory" / "21-qa-checks.toml"
+REFERENCE_IDS = REPO / "crates" / "audit" / "src" / "data" / "reference_ids.txt"
 FB_DEFAULT = Path.home() / ".local/share/uv/tools/fontbakery/bin/fontbakery"
 FONTTOOLS_PY = Path.home() / ".local/share/uv/tools/afdko/bin/python"
 FONT_SUFFIXES = {".ttf", ".otf", ".woff", ".woff2"}
@@ -359,14 +358,12 @@ def for_upstream(fb_check: str, check: str, res: dict) -> dict:
 
 
 def load_mapping() -> dict[str, list[str]]:
-    """FontBakery check id -> GlyphCraft check ids, from the inventory's `ref` fields."""
-    rows = tomllib.loads(INVENTORY.read_text(encoding="utf-8")).get("check", [])
+    """FontBakery check id -> GlyphCraft check ids. An id ending in `*` stands for a family and is no check of its own."""
     mapping: dict[str, list[str]] = defaultdict(list)
-    for row in rows:
-        for part in str(row.get("ref", "")).split(";"):
-            m = re.match(r"\s*fontbakery\s+([A-Za-z0-9_/]+)\s*$", part.split("(")[0])
-            if m and row["id"] not in mapping[m.group(1)]:
-                mapping[m.group(1)].append(row["id"])
+    for line in REFERENCE_IDS.read_text(encoding="utf-8").splitlines():
+        reference, _, check = line.partition("\t")
+        if check and not reference.endswith("*"):
+            mapping[reference].append(check)
     return dict(mapping)
 
 
@@ -745,7 +742,7 @@ def write_report(out, version, n_fonts, compared, missing_upstream, mapping, per
         "# FontBakery verdicts against the GlyphCraft audit",
         "",
         f"FontBakery {version}; {n_fonts} fonts; {len(compared)} FontBakery checks compared "
-        f"(mapped from the inventory; {len(missing_upstream)} mapped ids are not FontBakery checks: "
+        f"(mapped by reference_ids.txt; {len(missing_upstream)} mapped ids are not FontBakery checks: "
         f"{', '.join(missing_upstream)}).",
         "",
         "Mapped checks not run:",

@@ -1,12 +1,12 @@
 # Edit View: drawing, editing paths, strokes, compositing, anchors, guides
 
-Behaviour notes for `spec/inventory/03a-edit-view-drawing.toml`.
+Behaviour notes on drawing and editing in Edit View.
 Source: Glyphs 4 Handbook, chapters "Glyphs", "Create" and "Edit View" up to and including
 "Guides" (web pages, 2026-10-07; the PDF edition of 18 August 2026 where it says more). Info Box,
 glyph display, background, text entry, measuring, annotating, images and previewing are in the
 sibling notes for the second half of the chapter.
 
-Notation: ids in `code` are rows of the inventory. Shortcuts use Mac notation (`Alt` = Option).
+Notation: ids in `code` are command, tool, panel or behaviour ids. Shortcuts use Mac notation (`Alt` = Option).
 "Inferred" means the command is our own headless form of something the reference only offers as a
 pointer gesture or a palette field.
 
@@ -276,7 +276,7 @@ follow the handbook.
   asks for `dialog.primitiveMeasurements` with the click's position.
 - **Shared buttons.** The letter returns to the group's tool used last (the first one before any
   was used); `Shift` with the letter steps to the next one. The tool table's shortcut letters
-  define the groups, so a new tool only needs its row.
+  define the groups, so a new tool only needs its entry in that table.
 
 ## 6. Selecting
 
@@ -361,7 +361,7 @@ node, segment or path (rows `path.reconnectNodes`, `path.openCorner`, `path.shar
   object's path has every on-curve node selected), then the glyph's (`canvas`). On empty canvas
   the object section follows the selection: a whole path, else nodes, guides, anchors,
   components. A command listed for both sections shows in the first.
-- Items keep the order of their inventory rows. They are greyed out as menu items are (below).
+- Items keep a fixed order. They are greyed out as menu items are (below).
 - An item runs with targets from the selection, plus what the click adds: the clicked segment
   (`segments`, and `near` for `path.insertNode`), the clicked node for `path.makeNodeFirst`, the
   clicked guide for `guide.toggleMeasurement`, and the click position (a clicked node's position)
@@ -1048,9 +1048,7 @@ over many glyphs are one undo step each.
 
 ## Open questions
 
-Settle by observing the reference app, on our own fonts or in a tutorial video. An answer marked
-"for M3" is our decision: the row it changes is marked `inferred` when it is built, until an
-observation confirms it. Questions 25, 26 (M6) and 30 (M4) stay open; they block nothing in M3.
+Settle by observing the reference app, on our own fonts or in a tutorial video. An answer marked "for M3" is our decision, unconfirmed until an observation settles it. Questions 25, 26 (M6) and 30 (M4) stay open; they block nothing in M3.
 Question 31 stays open and blocks only `path.sharpenCorner`.
 
 1. **Option-drag conflict**: `Alt` while moving nodes is documented both as "move only the
@@ -1184,8 +1182,7 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     would confirm or correct this.
 22. **Pen points**: units and zero direction of the angle; interpolation law behind the
     progression values; default progression.
-    **Deferred** to the interaction-fidelity pass: the pen-point rows carry the reason in `notes`. The
-    owner keeps them deferred (2026-12-22).
+    **Deferred** to the interaction-fidelity pass. The owner keeps them deferred (2026-12-22).
 23. **Mask**: interaction with components and with stroked paths; export behaviour.
     **Answered for M3 (our decision, 2026-10-09):** a mask subtracts from every shape below it,
     components included (decomposed for the operation); stroked shapes are expanded first; export
@@ -1230,5 +1227,4 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
 32. **Select All Layers**: what does it select across the layers, does a drag move every layer by the
     same distance or in proportion, can a node of a master other than the current one be clicked, and
     what happens to a layer drawn differently? The appendix gives only the name, `Shift+V` and the
-    colours. **Built on guesses (§ 6, M3.28)**, listed in the row `selectAllLayers` with the checks to
-    make in the reference app.
+    colours. **Built on guesses (§ 6, M3.28)**, still to be checked in the reference app.

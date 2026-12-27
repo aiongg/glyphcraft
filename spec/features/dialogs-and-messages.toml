@@ -1,0 +1,893 @@
+number = 23
+area = "Dialogs and messages"
+intro = "**Dialog:** asks a question or for values. Esc is always *Cancel* unless it says something else. **Message:** one sentence that asks nothing."
+
+[[group]]
+number = "23.1"
+title = "Drawing and filters"
+
+[[group.f]]
+id = "23.1.1"
+name = "Filter window"
+what = "One window for all filters. The letters follow while you type."
+how = "Any row in *Filter*, or *Trace…* on a picture."
+when = "v1"
+ref = "Glyphs"
+serves = ["2.5.1", "2.5.3"]
+buttons = "*Use at Export…*, *Cancel*, **Change Bold** (it names the master; with ⌥ *Change All Masters*)"
+rows = [
+  { label = "Change Weight", serves = ["2.3.1"], note = "by how much; *Keep Width*, *Keep Counters*" },
+  { label = "Adjust Stems", serves = ["2.3.1"], note = "from, to, new width" },
+  { label = "Condense / Extend", serves = ["2.3.3"], note = "insides and sidebearings in percent" },
+  { label = "Change x-Height", serves = ["2.3.4"], note = "new height", when = "later" },
+  { label = "Slanter", serves = ["2.2.3", "9.2.8"], note = "angle; *Correct Curves and Stems*; *Take Stems from the Drawing* if they are missing" },
+  { label = "Offset Curve", serves = ["2.3.2"], note = "horizontal and vertical with a lock; *Make Stroke*, *Position*, *Auto Stroke*, ends, *Keep Compatible*" },
+  { label = "Round Corners", serves = ["2.4.1"], note = "radius; *Visual Corrections*, *Compatible Outlines*" },
+  { label = "Rounded Font", serves = ["2.4.2"], note = "no settings; without a stem, a way to Font Info" },
+  { label = "Ink Traps", serves = ["2.4.4"], note = "notch width for each master", when = "later" },
+  { label = "Simplify", serves = ["1.2.8"], note = "how close, and from which angle a corner stays" },
+  { label = "Extrude", serves = ["2.4.3"], note = "length, angle; *Don’t Subtract*" },
+  { label = "Hatch", serves = ["2.4.3"], note = "spacing, angle, thickness, starting point; *Open Lines*" },
+  { label = "Roughen", serves = ["2.4.3"], note = "length of the pieces, limits sideways and up and down" },
+  { label = "Trace", serves = ["1.5.2"], note = "how dark counts as ink, smallest speck, how closely" },
+  { heading = "Several steps", serves = ["2.5.1"] },
+  { label = "**+**", serves = ["2.5.1"], note = "adds a filter or a *Path* command; drag to reorder" },
+  { label = "Save Steps…", serves = ["2.5.1"], note = "under a name" },
+  { label = "Saved steps", serves = ["2.5.1"], note = "a menu; choose one to use it" },
+]
+
+[[group.f]]
+id = "23.1.2"
+name = "Use at Export"
+what = "Which instances get the filter. Your drawings stay."
+how = "*Use at Export…* in the filter window."
+when = "v1"
+ref = "Glyphs"
+serves = ["2.5.3"]
+buttons = "*Cancel*, **Add Filter**"
+rows = [
+  { label = "Exports", serves = ["2.5.3"], note = "to tick; the one that fits the master you see is ticked" },
+]
+
+[[group.f]]
+id = "23.1.3"
+name = "Size of the shape"
+what = "An exact rectangle or ellipse."
+how = "Rectangle or Ellipse › click."
+when = "v1"
+ref = "Glyphs"
+serves = ["1.1.2"]
+buttons = "*Cancel*, **Draw**"
+rows = [
+  { label = "Width", serves = ["1.1.2"], note = "the last one used" },
+  { label = "Height", serves = ["1.1.2"] },
+]
+
+[[group.f]]
+id = "23.1.4"
+name = "Reorder Shapes"
+what = "The same order of shapes in every master."
+how = "*Glyph › Reorder Shapes…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["9.2.4"]
+buttons = "*Cancel*, **Done**"
+rows = [
+  { label = "Shapes", serves = ["9.2.4"], note = "a column for each master; drag up or down" },
+]
+
+[[group.f]]
+id = "23.1.5"
+name = "Assign Background"
+what = "The drawing of another font or master behind yours."
+how = "*Path › Assign Background…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["4.2.2"]
+buttons = "*Cancel*, **Assign**"
+rows = [
+  { label = "Font and master", serves = ["4.2.2"], note = "open fonts, this one too" },
+  { label = "Decompose Components", serves = ["4.2.2"] },
+]
+
+[[group.f]]
+id = "23.1.6"
+name = "Guide Scope"
+what = "Which letters show the guide."
+how = "Right-click a global guide › *Guide Scope…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["3.1.3", "3.2.3"]
+buttons = "*Cancel*, **Done**"
+rows = [
+  { label = "Rules", serves = ["3.1.3", "3.2.3"], note = "by category, script, case or name; the same field for extra metric lines" },
+]
+
+[[group]]
+number = "23.2"
+title = "Glyphs"
+
+[[group.f]]
+id = "23.2.1"
+name = "Add Glyphs"
+what = "One or many."
+how = "⇧⌘G"
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.3", "5.1.1", "5.1.2"]
+buttons = "*Cancel*, **Add**"
+rows = [
+  { label = "Name field", serves = ["10.1.3", "5.1.2", "5.1.5", "7.1.1"], note = "characters, names, codes, ranges, recipes such as `e+acutecomb=eacute`" },
+  { label = "What will be added", serves = ["10.1.3", "7.1.1", "5.1.2"], note = "a list with pictures; unknown parts and names without a use are pointed out" },
+]
+
+[[group.f]]
+id = "23.2.2"
+name = "Glyphs already there"
+what = "One question for all of them. The names are listed."
+how = "Adding or pasting glyphs whose names the font has, or a recipe for one."
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.3", "5.1.2", "10.3.1"]
+buttons = "*Cancel*, *Replace*, *Keep Existing*; when pasting also *Add Copy*"
+details = [
+  "**Return:** Keep Existing; when pasting, Add Copy.",
+]
+
+[[group.f]]
+id = "23.2.3"
+name = "Add Languages"
+what = "Which languages stand in the sidebar."
+how = "Glyphs › sidebar › *Languages › +*"
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.5"]
+buttons = "*Cancel*, **Done**"
+rows = [
+  { label = "Search", serves = ["10.1.5"] },
+  { label = "Languages and scripts", serves = ["10.1.5"], note = "to tick" },
+  { label = "Character sets by region", serves = ["10.1.5"], note = "in the same list, each with its number of characters" },
+]
+
+[[group.f]]
+id = "23.2.4"
+name = "Missing Glyphs"
+what = "What the font lacks for this language, with pictures."
+how = "Glyphs › sidebar › right-click a language › *Missing Glyphs…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.5", "5.1.1"]
+buttons = "*Cancel*, **Generate**"
+rows = [
+  { label = "Glyphs", serves = ["10.1.5"], note = "all selected at the start; click to pick some, ⌘A for all; an accent stands above a dotted circle" },
+]
+
+[[group.f]]
+id = "23.2.5"
+name = "Rename Glyphs"
+what = "Replace a part of many names."
+how = "⇧⌘F"
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.7"]
+buttons = "*Cancel*, **Rename**"
+rows = [
+  { label = "Find", serves = ["10.1.7"], note = "empty: adds to the end" },
+  { label = "Replace", serves = ["10.1.7"] },
+  { label = "Case Sensitive", serves = ["10.1.7"], note = "on" },
+  { label = "Regex", serves = ["10.1.7"], note = "off" },
+  { label = "Old and new names", serves = ["10.1.7"], note = "clashes are marked; *Rename* is gray until there are none" },
+]
+
+[[group.f]]
+id = "23.2.6"
+name = "Delete a glyph in use"
+what = "The glyphs that use it are named."
+how = "⌘⌫ on a glyph that others use."
+when = "v1"
+ref = "Glyphs"
+serves = ["10.1.8", "5.2.1"]
+buttons = "*Cancel*, *Remove*, **Decompose**"
+
+[[group.f]]
+id = "23.2.7"
+name = "Same Change in Other Glyphs"
+what = "Which other glyphs get the same change. They are then marked *To Review*."
+how = "Right-click a component, or its button in Properties, after you have changed the component."
+when = "v1"
+ref = "ours"
+serves = ["5.2.10", "5.5.1", "10.2.8"]
+buttons = "*Cancel*, **Change** (with ⌥ *Change All Masters*)"
+rows = [
+  { label = "Glyphs", serves = ["5.2.10", "10.2.8"], note = "all with the component in the same place, as they will look; those marked *Reviewed* are not checked" },
+]
+
+[[group.f]]
+id = "23.2.8"
+name = "Component name"
+what = "The name of the new glyph."
+how = "*Create Component from Selection…*, or *Make Serif from Selection…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["5.2.2", "5.3.1"]
+buttons = "*Cancel*, **Create**"
+rows = [
+  { label = "Name", serves = ["5.2.2", "5.3.1"], note = "suggested, such as `_part.b` or `_corner.serif`" },
+]
+
+[[group.f]]
+id = "23.2.9"
+name = "Anchor name"
+what = "One of the names that do something, or your own."
+how = "*Add Anchor…*, or double-click an anchor."
+when = "v1"
+ref = "Glyphs"
+serves = ["5.1.3", "5.4.1", "7.2.10"]
+buttons = "none; Return takes the name"
+details = [
+  "**Return:** takes the name.",
+]
+rows = [
+  { label = "Name", serves = ["5.1.3", "5.4.1", "7.2.10"], note = "the usual ones first: `top`, `bottom`, `entry`, `exit`, `caret_1`, each with one sentence" },
+]
+
+[[group.f]]
+id = "23.2.10"
+name = "Replace your drawing"
+what = "Several letters: one question for all."
+how = "*Create Composite* on a letter you have drawn yourself."
+when = "v1"
+ref = "Glyphs"
+serves = ["5.1.1", "5.5.1"]
+buttons = "*Cancel*, *Replace*, **Keep Drawings**"
+
+[[group.f]]
+id = "23.2.11"
+name = "Paste Special"
+what = "Choose what to take from the copied glyphs."
+how = "⌥⌘V"
+when = "v1"
+ref = "Glyphs"
+serves = ["10.3.1", "6.1.3", "6.2.8", "5.2.1"]
+buttons = "*Cancel*, **Paste**"
+rows = [
+  { label = "Onto", serves = ["10.3.1"], note = "*Glyphs of the Same Name* or *Selected Glyphs*" },
+  { label = "What", serves = ["10.3.1", "6.1.3"], note = "*Everything*, *This Master*, *Background*, *Left*, *Right*, *Width*, *Links*, *Glyph Properties*" },
+  { label = "Kerning Groups", serves = ["6.2.8", "10.3.1"] },
+  { label = "As Components", serves = ["5.2.1", "10.3.1"], note = "on top of what is there" },
+]
+
+[[group.f]]
+id = "23.2.12"
+name = "List Filter"
+what = "A fixed set, in your order."
+how = "Glyphs › sidebar › *Filters › + › List Filter*"
+when = "v1"
+ref = "Glyphs"
+serves = ["10.2.3"]
+buttons = "*Cancel*, **Done**"
+rows = [
+  { label = "Name", serves = ["10.2.3"] },
+  { label = "Glyph names", serves = ["10.2.3"], note = "as text; names the font lacks are listed, with *Add*" },
+]
+
+[[group.f]]
+id = "23.2.13"
+name = "Smart Filter"
+what = "A set found by rules."
+how = "Glyphs › sidebar › *Filters › + › Smart Filter*"
+when = "v1"
+ref = "Glyphs"
+serves = ["10.2.4"]
+buttons = "*Cancel*, **Done**"
+rows = [
+  { label = "Name", serves = ["10.2.4"] },
+  { label = "Rules", serves = ["10.2.4", "10.2.8"], note = "joined with *All*, *Any* or *None*, also in groups; one of them asks for *To Review* or *Reviewed*" },
+  { label = "Number of glyphs", serves = ["10.2.4"], note = "follows while you choose" },
+]
+
+[[group]]
+number = "23.3"
+title = "Text, spacing, kerning"
+
+[[group.f]]
+id = "23.3.1"
+name = "Sample Text"
+what = "A list beside the line. The line follows as you go through it."
+how = "⌥⌘F, or *Edit › Sample Text…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["11.3"]
+buttons = "*Cancel*, **Use**"
+rows = [
+  { label = "Lists", serves = ["11.3"], note = "those of the app and your own" },
+  { label = "Texts", serves = ["11.3"], note = "↓ for the next one" },
+  { label = "Edit Lists…", serves = ["11.3"], note = "opens Settings" },
+]
+
+[[group.f]]
+id = "23.3.2"
+name = "Transform Metrics"
+what = "New widths for all selected letters, with a preview."
+how = "*Glyph › Transform Metrics…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["6.1.3", "6.1.5"]
+buttons = "*Cancel*, **Change**"
+rows = [
+  { label = "Width", serves = ["6.1.3"], note = "a value, or plus and minus" },
+  { label = "The difference goes", serves = ["6.1.3", "6.1.5"], note = "*On Both Sides*, *Left* or *Right*" },
+]
+
+[[group.f]]
+id = "23.3.3"
+name = "Auto Space"
+what = "A first proposal for the spacing, with a preview in the line."
+how = "*Glyph › Auto Space…*"
+when = "v1"
+ref = "ours"
+serves = ["6.1.4"]
+buttons = "*Cancel*, **Space**"
+rows = [
+  { label = "Letters to follow", serves = ["6.1.4"], note = "n, o and v; H, O and V" },
+  { label = "Masters", serves = ["6.1.4"], note = "*This Master* or *All*" },
+  { label = "Method", serves = ["6.1.4"], note = "by the letters above, or the same percentage on both sides" },
+]
+
+[[group.f]]
+id = "23.3.4"
+name = "Suggest Groups"
+what = "A list to look through before it counts."
+how = "Kerning › *Suggest Groups…*"
+when = "v1"
+ref = "ours"
+serves = ["6.2.3"]
+buttons = "*Cancel*, **Make Groups**"
+rows = [
+  { label = "Groups", serves = ["6.2.3"], note = "to tick; those by a similar side stand by themselves" },
+]
+
+[[group.f]]
+id = "23.3.5"
+name = "Auto Kern"
+what = "First the settings, then a list of pairs to tick."
+how = "Kerning › *Auto Kern…*"
+when = "v1"
+ref = "ours"
+serves = ["6.2.7"]
+buttons = "*Cancel*, **Kern**"
+rows = [
+  { label = "Pairs", serves = ["6.2.7"], note = "*Selected Pairs*, *Selected Letters* or *My Text*" },
+  { label = "Method", serves = ["6.2.7"], note = "as wide as n and n, or the same smallest gap" },
+  { label = "Round to", serves = ["6.2.7"], note = "5" },
+  { label = "Leave out values under", serves = ["6.2.7"] },
+  { label = "Result", serves = ["6.2.7"], note = "the pairs, to tick" },
+]
+
+[[group.f]]
+id = "23.3.6"
+name = "Clean Up Kerning"
+what = "How many pairs go, and why."
+how = "Kerning › *Clean Up…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["6.2.9"]
+buttons = "*Cancel*, **Clean Up**"
+rows = [
+  { label = "Pairs of deleted glyphs", serves = ["6.2.9"], note = "number" },
+  { label = "Pairs a group covers", serves = ["6.2.9"], note = "number" },
+  { label = "Very small values", serves = ["6.2.9"], note = "off; up to which value" },
+]
+
+[[group.f]]
+id = "23.3.7"
+name = "Merge groups"
+what = "Whether the two become one."
+how = "A kerning group gets the name of another one."
+when = "v1"
+ref = "Glyphs"
+serves = ["6.2.2"]
+buttons = "**Cancel**, *Merge*"
+
+[[group.f]]
+id = "23.3.8"
+name = "Pairs already there"
+what = "One question for all of them."
+how = "⌘V in Kerning, when some of the pairs exist."
+when = "v1"
+ref = "Glyphs"
+serves = ["6.2.8"]
+buttons = "*Cancel*, *Replace*, **Keep Existing**"
+
+[[group.f]]
+id = "23.3.9"
+name = "Use Another Form Here"
+what = "A rule for a letter beside another one, without writing code."
+how = "Right-click with the cursor between two letters."
+when = "v1"
+ref = "ours"
+serves = ["7.1.5"]
+buttons = "*Cancel*, **Use Form**"
+rows = [
+  { label = "Forms", serves = ["7.1.5"], note = "of the letter at the left and at the right, with pictures; *Add Form…* if there is none" },
+  { label = "Where", serves = ["7.1.5"], note = "*Only Beside This Letter*, *Beside Any of These Letters*, *Every Letter That Has Such a Form*" },
+]
+
+[[group]]
+number = "23.4"
+title = "Font Info"
+
+[[group.f]]
+id = "23.4.1"
+name = "Axis Mappings"
+what = "Pairs of numbers: yours, and what users see."
+how = "Font Info › *Font › Axis Mappings…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["9.1.6"]
+buttons = "*Cancel*, **Done**"
+rows = [
+  { label = "Axis", serves = ["9.1.6"] },
+  { label = "Graph", serves = ["9.1.6"], note = "click the line to add a point, drag to move it" },
+  { label = "Pairs", serves = ["9.1.6"] },
+]
+
+[[group.f]]
+id = "23.4.2"
+name = "Add Instances"
+what = "Evenly spaced instances."
+how = "Font Info › *Exports › + › Add Instances…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["9.1.4"]
+buttons = "*Cancel*, **Add**"
+rows = [
+  { label = "Number for each axis", serves = ["9.1.4"] },
+  { label = "Even Stems", serves = ["9.1.4"], note = "the stem of n grows by the same number of units from style to style" },
+  { label = "Names", serves = ["9.1.4"], note = "the instances as they will be" },
+]
+
+[[group.f]]
+id = "23.4.3"
+name = "Glyphs of the other font"
+what = "Which of them to add."
+how = "After *Add Other Font*, when that font has more glyphs."
+when = "v1"
+ref = "Glyphs"
+serves = ["9.1.3"]
+buttons = "*Skip*, **Add**"
+rows = [
+  { label = "Glyphs", serves = ["9.1.3"], note = "to tick" },
+]
+
+[[group.f]]
+id = "23.4.4"
+name = "Scale units per em"
+what = "Scales all drawings, widths, guides and kerning."
+how = "Font Info › *Font › Units per Em › Scale…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["8.4"]
+buttons = "*Cancel*, **Scale**"
+rows = [
+  { label = "New number", serves = ["8.4"], note = "above 3000 with a warning" },
+]
+
+[[group.f]]
+id = "23.4.5"
+name = "Sync Vertical Metrics"
+what = "Old and new values beside each other."
+how = "Font Info › *Masters › Sync Vertical Metrics…*"
+when = "v1"
+ref = "ours"
+serves = ["8.6"]
+buttons = "*Cancel*, **Sync**"
+rows = [
+  { label = "Values", serves = ["8.6"], note = "old, new, and those of single exports that go" },
+  { label = "Use Typo Metrics", serves = ["8.6"], note = "on" },
+]
+
+[[group.f]]
+id = "23.4.6"
+name = "Settings already there"
+what = "One question for all of them."
+how = "⌘V in Font Info, when a class or feature of this name exists. Also after *Import…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["8.7", "7.2.7"]
+buttons = "*Cancel*, **Keep Both**, *Replace*"
+
+[[group.f]]
+id = "23.4.7"
+name = "Replace your code"
+what = "Your code would go. ⌘Z brings it back."
+how = "A feature with your own code is switched back to the app’s."
+when = "v1"
+ref = "Glyphs"
+serves = ["7.2.5"]
+buttons = "**Cancel**, *Replace*"
+
+[[group.f]]
+id = "23.4.8"
+name = "Kerning in the imported code"
+what = "Pairs for the panel Kerning, or code."
+how = "After importing a file with a `kern` feature."
+when = "v1"
+ref = "Glyphs"
+serves = ["7.2.7"]
+buttons = "*Keep as Code*, **Take into Kerning**"
+
+[[group]]
+number = "23.5"
+title = "Files"
+
+[[group.f]]
+id = "23.5.1"
+name = "New from Languages"
+what = "A new font with the letters of several languages."
+how = "*File › New from Languages…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.1"]
+buttons = "*Cancel*, **Create**"
+rows = [
+  { label = "Search", serves = ["14.1.1"] },
+  { label = "Languages", serves = ["14.1.1"], note = "to tick; the last choice is ticked again" },
+  { label = "Character sets by region", serves = ["14.1.1"], note = "in the same list" },
+  { label = "Number of glyphs", serves = ["14.1.1"] },
+]
+
+[[group.f]]
+id = "23.5.2"
+name = "Generate Instances"
+what = "Which instances open as fonts of their own."
+how = "*Font › Generate Instances…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["9.1.5"]
+buttons = "*Cancel*, **Open**"
+rows = [
+  { label = "Instances", serves = ["9.1.5"], note = "the active ones are ticked" },
+  { label = "Letters that will be empty", serves = ["9.1.5"] },
+]
+
+[[group.f]]
+id = "23.5.3"
+name = "File windows of the system"
+what = "Not drawn by us."
+how = "Open, Save As, Save Report, Add Image, Import, choosing a folder. In the browser: its own."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.2", "14.1.3", "1.5.3", "14.2.1", "13.1.5"]
+rows = [
+  { label = "Font format", serves = ["14.1.3"], note = "when saving a font: GlyphCraft, Glyphs, Glyphs package, UFO, Designspace" },
+  { label = "Report format", serves = ["13.1.5"], note = "when saving a report: *Web Page*, *Text*, *Markdown*, *JSON*; for masters that don’t match also *PDF*" },
+]
+
+[[group.f]]
+id = "23.5.4"
+name = "Which font to open"
+what = "The fonts in the file."
+how = "Opening a collection."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.2"]
+buttons = "*Cancel*, **Open**"
+rows = [
+  { label = "Fonts", serves = ["14.1.2"], note = "to tick" },
+]
+
+[[group.f]]
+id = "23.5.5"
+name = "What is missing"
+what = "What didn’t come in, with the letters concerned."
+how = "After opening a finished font or a file of another app. Again with *File › What Is Missing…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.2"]
+buttons = "*Use the Usual Names* (only for a finished font), **OK**"
+rows = [
+  { label = "Missing", serves = ["14.1.2"], note = "a list" },
+]
+
+[[group.f]]
+id = "23.5.6"
+name = "What would be lost"
+what = "Nothing is written until you agree."
+how = "Before saving in another format, when something new would be lost."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.3"]
+buttons = "*Cancel*, **Save in Our Format**, *Save Anyway*"
+rows = [
+  { label = "Lost", serves = ["14.1.3"], note = "a list, with *Draw as Shapes* for smart parts in a UFO" },
+]
+
+[[group.f]]
+id = "23.5.7"
+name = "Unsaved changes"
+what = "One question for each font."
+how = "Closing the last window, or quitting."
+when = "v1"
+ref = "DesignCraft"
+serves = ["14.1.3", "12.1.4"]
+buttons = "*Don’t Save*, *Cancel*, **Save**"
+
+[[group.f]]
+id = "23.5.8"
+name = "Browse Versions"
+what = "Earlier states of the file, newest first."
+how = "*File › Browse Versions…*"
+when = "v1"
+ref = "ours"
+serves = ["14.1.4"]
+buttons = "*Cancel*, **Go Back to This Version**"
+rows = [
+  { label = "Versions", serves = ["14.1.4"], note = "date and time" },
+  { label = "Glyphs", serves = ["14.1.4"], note = "how they looked" },
+]
+
+[[group.f]]
+id = "23.5.9"
+name = "Revert"
+what = "Back to the last save."
+how = "*File › Revert*"
+when = "v1"
+ref = "ours"
+serves = ["14.1.4"]
+buttons = "*Cancel*, **Revert**"
+
+[[group.f]]
+id = "23.5.10"
+name = "Files without a glyph"
+what = "One question for all of them."
+how = "After *File › Import › Outlines…*, when file names have no glyph."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.7"]
+buttons = "*Skip*, **Add Glyphs**"
+
+[[group.f]]
+id = "23.5.11"
+name = "Import Metrics"
+what = "What to take from the file."
+how = "*File › Import › Metrics…*, after choosing the file."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.8"]
+buttons = "*Cancel*, **Import**"
+rows = [
+  { label = "What", serves = ["14.1.8"], note = "*Spacing*, *Kerning*, *Groups*" },
+  { label = "Spacing from", serves = ["14.1.8"], note = "*Left and Width*, *Right and Width*, *Both Sides*, *Width, Centered*" },
+  { label = "Selected Glyphs", serves = ["14.1.8"], note = "only these" },
+]
+
+[[group.f]]
+id = "23.5.12"
+name = "File changed outside"
+what = "With unsaved changes, it says that reloading loses them."
+how = "As soon as it happens, or when you come back to the window."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.6"]
+buttons = "*Take Both* (when other letters changed), *Reload*, **Keep Mine**"
+
+[[group.f]]
+id = "23.5.13"
+name = "Test font already installed"
+what = "The other one stays as it is."
+how = "*Install for Testing*, when the family is installed from somewhere else."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.2.4"]
+buttons = "**Cancel**, *Install Anyway*"
+
+[[group]]
+number = "23.6"
+title = "Checks"
+
+[[group.f]]
+id = "23.6.1"
+name = "Repair"
+what = "What changes, as a picture and a sentence."
+how = "*Repair* or *Repair All* in Checks."
+when = "v1"
+ref = "ours"
+serves = ["13.1.3"]
+buttons = "*Cancel*, **Repair**"
+
+[[group.f]]
+id = "23.6.2"
+name = "Ignore"
+what = "A reason, if you like."
+how = "Checks › right-click › *Ignore*"
+when = "v1"
+ref = "ours"
+serves = ["13.1.4"]
+buttons = "*Cancel*, **Ignore**"
+rows = [
+  { label = "Reason", serves = ["13.1.4"] },
+]
+
+[[group]]
+number = "23.7"
+title = "The app"
+
+[[group.f]]
+id = "23.7.1"
+name = "Recover work"
+what = "Each unsaved copy with its time."
+how = "At the next start after a crash or a power cut. Esc asks again next time."
+when = "v1"
+ref = "Glyphs"
+serves = ["14.1.5"]
+buttons = "*Discard*, **Recover**"
+
+[[group.f]]
+id = "23.7.2"
+name = "Report crash"
+what = "Sent only if you agree."
+how = "At the next start after a crash, after *Recover work*."
+when = "v1"
+ref = "Glyphs"
+serves = ["12.2.7"]
+buttons = "*No*, *Send Report*"
+details = [
+  "**Return:** nothing.",
+]
+rows = [
+  { label = "Report", serves = ["12.2.7"], note = "to read before you send it" },
+  { label = "Name and email", serves = ["12.2.7"], note = "optional" },
+]
+
+[[group.f]]
+id = "23.7.3"
+name = "New version"
+what = "What is new, before anything is installed."
+how = "The app found one, or *Check for Updates…*"
+when = "v1"
+ref = "Glyphs"
+serves = ["12.2.6"]
+buttons = "*Not Now*, **Install**"
+
+[[group.f]]
+id = "23.7.4"
+name = "New Workspace"
+what = "The arrangement under a name."
+how = "*Window › Workspace › New Workspace…*"
+when = "v1"
+ref = "DesignCraft"
+serves = ["12.1.2"]
+buttons = "*Cancel*, **Save**"
+rows = [
+  { label = "Name", serves = ["12.1.2"] },
+]
+
+[[group.f]]
+id = "23.7.5"
+name = "Delete Workspace"
+what = "The question names the workspace. The three from the app can’t be deleted."
+how = "*Window › Workspace › Delete Workspace ›* one of your own."
+when = "v1"
+ref = "DesignCraft"
+serves = ["12.1.2"]
+buttons = "*Cancel*, **Delete**"
+
+[[group.f]]
+id = "23.7.6"
+name = "Shortcut in use"
+what = "The other command is named."
+how = "Settings › *Shortcuts*, when another command has the keys."
+when = "v1"
+ref = "DesignCraft"
+serves = ["12.2.1"]
+buttons = "**Cancel**, *Take Over*"
+
+[[group.f]]
+id = "23.7.7"
+name = "Choose a color"
+what = "One color, with opacity for palettes."
+how = "Double-click a swatch, or click a color in Settings."
+when = "v1"
+ref = "Glyphs"
+serves = ["16.1.1", "16.1.2", "12.2.4"]
+buttons = "none; it counts at once"
+details = [
+  "**Return:** closes it.",
+]
+rows = [
+  { label = "Color", serves = ["16.1.1", "12.2.4"], note = "field, slider, numbers" },
+  { label = "Name", serves = ["16.1.1"], note = "in a palette" },
+]
+
+[[group]]
+number = "23.8"
+title = "Messages"
+
+[[group.f]]
+id = "23.8.1"
+name = "At the letter"
+what = "One sentence at the letter or the spot, with a button if the app can help."
+when = "v1"
+ref = "ours"
+fix = "Glyphs says nothing about most mistakes."
+serves = ["9.2.3", "13.1.2"]
+details = [
+  "It goes away when the problem is solved.",
+]
+rows = [
+  { label = "Masters don’t match", serves = ["9.2.3", "1.2.3", "1.2.7", "1.2.8", "2.1.1", "5.2.8", "4.1.4"], note = "*Extra Light has 2 shapes, Regular 1*" },
+  { label = "You are in a version", serves = ["4.1.1"] },
+  { label = "The letter is locked", serves = ["1.3.8"], note = "*Unlock*" },
+  { label = "An accent held by its anchor", serves = ["5.1.4"], note = "*Free It*" },
+  { label = "Missing anchor", serves = ["5.1.6"], note = "names the letter and the anchor" },
+  { label = "Form for this place is missing", serves = ["5.5.1"], note = "the component had to shrink a lot" },
+  { label = "Serif that can’t fit", serves = ["5.3.1"] },
+  { label = "Master that lacks the node", serves = ["5.3.2", "1.4.2"] },
+  { label = "Shape pasted far outside", serves = ["1.1.5"], note = "*Move into the Letter*" },
+  { label = "No glyph `pixel` yet", serves = ["1.1.7"], when = "later" },
+  { label = "Two ranges overlap", serves = ["9.2.6"] },
+  { label = "Hint that won’t be exported", serves = ["15.3"] },
+  { label = "Nothing to cut", serves = ["2.1.2", "2.1.4"], note = "open path, component, locked shape, or no overlap" },
+]
+
+[[group.f]]
+id = "23.8.2"
+name = "At a field"
+what = "One sentence under the field. The old value stays."
+when = "v1"
+ref = "ours"
+serves = ["6.1.2", "10.1.6", "9.1.2"]
+rows = [
+  { label = "Unknown name in a link, or a circle", serves = ["6.1.2"] },
+  { label = "Name already taken, or forbidden characters", serves = ["10.1.6", "5.2.2", "10.1.3"] },
+  { label = "Ending that no feature uses", serves = ["10.1.6", "7.1.1"], note = "with the likely one" },
+  { label = "Code already taken", serves = ["10.1.9"], note = "names the other glyph" },
+  { label = "Unknown language code", serves = ["7.1.4"] },
+  { label = "Two masters at the same place", serves = ["9.1.2"] },
+  { label = "Place of another drawing, or outside the masters", serves = ["9.2.5", "9.1.4"] },
+  { label = "Axis name or tag already taken", serves = ["9.1.1"] },
+  { label = "Two instances with the same name", serves = ["9.1.4"] },
+  { label = "Family name too long or with signs outside A to Z", serves = ["8.1"] },
+  { label = "Overshoot zones that overlap", serves = ["3.2.2"] },
+]
+
+[[group.f]]
+id = "23.8.3"
+name = "After a step"
+what = "What happened, and what was left out."
+how = "At the foot of the window, for a few seconds. Never in the way of the next click."
+when = "v1"
+ref = "Glyphs"
+serves = ["2.5.1", "14.2.1"]
+rows = [
+  { label = "Files written", serves = ["14.2.1"], note = "how many, with *Show in Folder*" },
+  { label = "Letters left as they were", serves = ["2.5.1", "2.3.1", "9.2.7", "6.1.3"], note = "names them" },
+  { label = "Files without a glyph", serves = ["1.5.3"] },
+  { label = "Glyphs the other font lacks", serves = ["4.2.2", "6.2.8", "14.1.8"] },
+  { label = "Letter without known parts", serves = ["5.1.1", "5.5.1"] },
+  { label = "Left out when pasting", serves = ["1.1.5", "8.7", "10.3.1"], note = "text, pictures, effects; masters without a partner" },
+  { label = "Scaled to this font", serves = ["9.1.3", "10.3.1"] },
+  { label = "Not used anywhere", serves = ["5.2.7"] },
+  { label = "A component can’t contain itself", serves = ["5.2.1"] },
+  { label = "Feature code that names a deleted glyph", serves = ["10.1.8"], note = "*Show*" },
+  { label = "Axis removed", serves = ["9.1.1", "5.2.5"], note = "names the letters" },
+  { label = "Color in use", serves = ["16.1.1"], note = "names the letters" },
+  { label = "Test fonts installed or removed", serves = ["14.2.4"] },
+  { label = "Can’t work in a browser", serves = ["14.2.4", "12.2.9"], note = "with what to do instead" },
+  { label = "Old steps dropped", serves = ["12.1.7"] },
+]
+
+[[group.f]]
+id = "23.8.4"
+name = "In a window"
+what = "Stays until it is solved."
+when = "v1"
+ref = "ours"
+serves = ["14.2.3", "7.2.1"]
+rows = [
+  { label = "Problems before export", serves = ["14.2.3", "14.2.6"], note = "above the button" },
+  { label = "Features older than the glyphs", serves = ["7.2.1"], note = "*Update*" },
+  { label = "Error in the code", serves = ["7.2.4"], note = "under the word, with *Fix*" },
+  { label = "No problems", serves = ["13.1.1"], note = "with the number of checks" },
+]

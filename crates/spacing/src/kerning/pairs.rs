@@ -1,9 +1,9 @@
 //! The Kerning window's pair list: a master's stored pairs filtered with the window's search
 //! options and sorted by a column, and the pair edits of the window (paste and delete).
 //!
-//! Behaviour notes: `docs/spec/08-spacing-kerning.md` § 3.8; rows `kerning.listPairs`,
+//! Behaviour notes: `docs/spec/08-spacing-kerning.md` § 3.8. Covers `kerning.listPairs`,
 //! `kerning.filterPairs`, `kerning.sortPairs`, `kerning.windowSearchOptions`,
-//! `kerning.pastePairs` and `kerning.deletePairs` in `spec/inventory/08-spacing-kerning.toml`.
+//! `kerning.pastePairs` and `kerning.deletePairs`.
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};

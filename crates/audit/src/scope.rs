@@ -1,10 +1,10 @@
 //! What a check reads and when it can run: scope, group and preconditions
-//! (`docs/spec/21-qa.md` § 1; rows `audit.preconditions`, `audit.severityOverrides`).
+//! (`docs/spec/21-qa.md` § 1; `audit.preconditions`, `audit.severityOverrides`).
 
 use serde::Serialize;
 
-/// What a check's runner reads. The inventory's `scope` column has three values; the first three
-/// scopes here are all `source` there ([`CheckScope::row_scope`]).
+/// What a check's runner reads. There are three broad scopes, `source`, `binary` and
+/// `family`; the first three scopes here are all `source` ([`CheckScope::row_scope`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CheckScope {
@@ -21,7 +21,7 @@ pub enum CheckScope {
 }
 
 impl CheckScope {
-    /// The value of the inventory's `scope` column: `source`, `binary` or `family`.
+    /// The broad scope: `source`, `binary` or `family`.
     pub fn row_scope(self) -> &'static str {
         match self {
             CheckScope::Layer | CheckScope::Glyph | CheckScope::Source => "source",

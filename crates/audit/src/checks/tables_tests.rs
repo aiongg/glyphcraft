@@ -929,7 +929,7 @@ fn points_outside_the_stored_box_are_reported() {
 }
 
 #[test]
-fn every_entry_matches_its_inventory_row_and_profile() {
+fn every_entry_matches_its_profile() {
     let ids: Vec<&str> = crate::CHECKS.iter().filter(|c| ours(c.id)).map(|c| c.id).collect();
     assert_eq!(ids.len(), 26);
     let count = |p| select(Some(p), &["check.tables.*"], &[]).len();

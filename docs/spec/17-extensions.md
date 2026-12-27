@@ -1,11 +1,10 @@
 # Extensions: behaviour notes
 
 Source: Glyphs 4 Handbook, chapter "Extensions" (Macro Panel shortcut from "Settings › Addons").
-Inventory: `spec/inventory/17-extensions.toml`.
+
 
 Each section first records what the reference offers, then our proposed equivalent. The proposals
-are design, not reference facts; that is why every inventory row of this chapter has
-`status = "inferred"`.
+are design, not reference facts.
 
 Our model in one paragraph: every action is a command in one registry, reachable from the UI, the
 CLI, the JSON control channel and the MCP server. Code that must run inside the app is a sandboxed

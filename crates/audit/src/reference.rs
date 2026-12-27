@@ -1,8 +1,8 @@
 //! The reference checker's check ids, so selections and configuration files written for it work
 //! here (`docs/spec/21-qa.md` § 3).
 //!
-//! `data/reference_ids.txt` lists `reference id<TAB>check id`, taken from the `ref` fields of the
-//! check rows in `spec/inventory/21-qa-checks.toml`; a reference id ending in `*` stands for every
+//! `data/reference_ids.txt` lists `reference id<TAB>check id` and is the source of the mapping from
+//! reference check ids to ours; a reference id ending in `*` stands for every
 //! id that starts with what comes before it. `data/reference_old_ids.txt` lists
 //! `old id<TAB>reference id` for the ids used up to the reference checker 0.12, taken from
 //! FontBakery's `Lib/fontbakery/legacy_checkids.py` (https://github.com/fonttools/fontbakery,

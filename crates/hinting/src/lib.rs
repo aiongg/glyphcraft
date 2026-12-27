@@ -4,8 +4,7 @@
 //! execution model, the compiler from instructions to bytecode with our own `fpgm`, `prep` and
 //! `cvt `, and the TrueType autohinter. Pure functions over a [`glyphcraft_model::Font`]; no I/O.
 //! Plan: `docs/plans/M10.md` § 3 and § 4. Behaviour notes: `docs/spec/13-postscript-hinting.md`
-//! and `docs/spec/14-truetype-hinting.md`; rows in `spec/inventory/13-postscript-hinting.toml`
-//! and `14-truetype-hinting.toml`.
+//! and `docs/spec/14-truetype-hinting.md`.
 //!
 //! | Module | Package | What it gives |
 //! |---|---|---|

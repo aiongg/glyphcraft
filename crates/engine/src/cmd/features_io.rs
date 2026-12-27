@@ -1,8 +1,7 @@
 //! Feature files: File › Import › Features… reads a `.fea` file into the font's prefixes, classes
 //! and features, and `file.exportFeatures` writes a master's assembled feature code (the `fea`
-//! format) or its kerning as `kern` and `vkrn` features (the `fea-kern` format). Rows: `file.importFeatures`,
-//! `dialog.importFeatures`, `file.exportFeatures` (`spec/inventory/07-import-export.toml`), the
-//! `fea` and `fea-kern` formats (`spec/inventory/30-formats.toml`).
+//! format) or its kerning as `kern` and `vkrn` features (the `fea-kern` format). Commands: `file.importFeatures`,
+//! `dialog.importFeatures`, `file.exportFeatures`. Formats: `fea` and `fea-kern`.
 //!
 //! Importing:
 //! 1. The file is read (at most [`MAX_TEXT_BYTES`], UTF-8) and every `include(…)` is replaced by

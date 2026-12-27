@@ -10,8 +10,8 @@
 //!   glyph (`canvas`). With no object, the section follows the selection ([`kinds`]).
 //! - An object that is not selected becomes the selection first, as a click makes it; the reply's `selection` is the one
 //!   the items were judged on. Entries of the given selection that the layer does not have are dropped.
-//! - Items are the commands whose inventory row names the section in `context`, in the order of their rows
-//!   ([`ORDER`]), plus the items of [`OBJECT_ITEMS`], [`GLYPH_ITEMS`] and [`SHELL_ITEMS`]. A command listed for several
+//! - Items are the commands whose `CommandSpec::context` names the section, in the order of [`ORDER`],
+//!   plus the items of [`OBJECT_ITEMS`], [`GLYPH_ITEMS`] and [`SHELL_ITEMS`]. A command listed for several
 //!   sections appears in the first only.
 //! - Rules that hide, relabel or check an item are in `context_menu_rules`. A locked glyph, a locked guide and a
 //!   background whose objects the command cannot take grey an item out ([`Menu::targets_ready`]).
@@ -144,7 +144,7 @@ const ALTERNATES: &[&str] = &[
     "path.insertNodeInAllMasters",
 ];
 
-/// The order of context menu items: the order of their inventory rows. A command missing here comes after these, in
+/// The order of context menu items. A command missing here comes after these, in
 /// registry order.
 const ORDER: &[&str] = &[
     "hint.tt.snapPoint",

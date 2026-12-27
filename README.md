@@ -111,9 +111,9 @@ if you can share it, the font.
 
 - **Everything is a command.** One registry of commands with ids, parameter descriptions and JSON
   results. The menus, the CLI, the control channel and the MCP server all run the same ones.
-- **Spec first.** [`spec/inventory/`](spec/) lists every command, tool, panel, setting, quality check,
-  file format and font table we mean to support, and [`docs/spec/`](docs/spec/README.md) describes
-  their behaviour. A command has a row there before it has code.
+- **List first.** [`spec/features/`](spec/README.md) lists every feature we mean to support and every
+  part of the window, [`spec/status.toml`](spec/status.toml) says what is built, and
+  [`docs/spec/`](docs/spec/README.md) describes the behaviour in detail.
 - **Never crash.** Lints ban panics in our code outside tests, a command that fails changes nothing,
   and every engine command is tested with hostile parameters.
 - **Checked against reference compilers.** `glyphcraft-cli oracle` compares compiled fonts, table by

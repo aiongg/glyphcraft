@@ -2,8 +2,7 @@
 //! (`docs/spec/12-feature-code.md` § 14).
 //!
 //! Commands: `font.features.addRule`, `setRule`, `moveRule`, `removeRules`,
-//! `holdException`. Rows:
-//! `spec/inventory/23-feature-rules.toml`. The text is written by `glyphcraft_features::rules::edit`.
+//! `holdException`. The text is written by `glyphcraft_features::rules::edit`.
 //!
 //! Each command writes the new code into a copy of the entries and compiles it ([`accept`]) before
 //! the font changes, one undo step. Before that [`settle`] writes what the exceptions of the entry need to

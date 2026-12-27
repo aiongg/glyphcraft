@@ -1,5 +1,4 @@
-//! The form of a mark for capitals, `acutecomb.case` (row `glyph.addFormForCapitals` in
-//! `spec/inventory/19-places-marks.toml`).
+//! The form of a mark for capitals, `acutecomb.case` (`glyph.addFormForCapitals`).
 //!
 //! A mark that is typed after a capital, and a capital that is built anew, take that form by its name. A capital that was
 //! built before refers to the plain mark, so adding the form hands it over in the same undo step. The form begins as a

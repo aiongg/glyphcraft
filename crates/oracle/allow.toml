@@ -169,7 +169,7 @@ table = "glyf"
 key = "glyf au_left_anchoronpath outline"
 keys = ["glyf au_left_anchoronpath bounds"]
 sources = ["/CornerComponents.glyphs"]
-reason = "Decided difference: GlyphCraft applies the corner glyph's left anchor, which both reference compilers ignore; for this glyph the reference app's stored output (`au_left_anchoronpath.expectation`) keeps the corner's start node unmoved, which GlyphCraft does not reproduce either (`corner.entryAnchor` in spec/inventory/09-reusing-shapes.toml)."
+reason = "Decided difference: GlyphCraft applies the corner glyph's left anchor, which both reference compilers ignore; for this glyph the reference app's stored output (`au_left_anchoronpath.expectation`) keeps the corner's start node unmoved, which GlyphCraft does not reproduce either (`corner.entryAnchor` in docs/spec/09-reusing-shapes.md)."
 
 [[allow]]
 table = "hmtx"

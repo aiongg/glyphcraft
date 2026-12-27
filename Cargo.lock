@@ -3545,6 +3545,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyphcraft-features-check"
+version = "0.0.0"
+dependencies = [
+ "toml",
+]
+
+[[package]]
 name = "glyphcraft-fontinfo"
 version = "0.1.0-alpha.1"
 dependencies = [
@@ -9060,6 +9067,7 @@ dependencies = [
  "craft",
  "glyphcraft-audit",
  "glyphcraft-engine",
+ "glyphcraft-features-check",
  "glyphcraft-geom",
  "glyphcraft-glyphdata",
  "glyphcraft-io-glyphs",

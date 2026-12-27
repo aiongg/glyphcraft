@@ -404,28 +404,7 @@ fn profiles_select_their_checks() {
 }
 
 #[test]
-fn registry_matches_the_inventory() {
-    let text = include_str!("../../../spec/inventory/21-qa-checks.toml");
-    let mut rows = Vec::new();
-    for block in text.split("[[") {
-        let get = |key: &str| {
-            let prefix = format!("{key} = \"");
-            block.lines().find_map(|l| l.strip_prefix(prefix.as_str()).and_then(|r| r.strip_suffix('"')).map(str::to_string))
-        };
-        if let (Some(id), Some(severity), Some(milestone)) = (get("id"), get("severity"), get("milestone"))
-            && id.starts_with("check.outlines.")
-            && milestone == "M3"
-        {
-            rows.push((id, severity));
-        }
-    }
-    assert_eq!(rows.len(), CHECKS.iter().filter(m3).count());
-    let mut ids = HashSet::new();
-    for (id, severity) in rows {
-        let spec = find(&id).unwrap_or_else(|| panic!("{id} is not in the registry"));
-        assert_eq!(spec.severity.as_str(), severity, "{id}");
-        assert!(ids.insert(id));
-    }
+fn every_threshold_holds_its_default() {
     for spec in CHECKS {
         for t in spec.thresholds {
             assert!(t.min <= t.default && t.default <= t.max, "{} {}", spec.id, t.name);
@@ -693,26 +672,4 @@ fn binary_and_family_checks_run_through_their_runners() {
     assert_eq!(r.findings[0].severity, Severity::Info);
 
     assert!(services.compatibility(&Font::new("Test")).is_err(), "no services: every one is unavailable");
-}
-
-/// Open decision D9: every registry entry has an inventory row with the same severity and scope.
-#[test]
-fn registry_matches_the_inventory_rows() {
-    let text = include_str!("../../../spec/inventory/21-qa-checks.toml");
-    let mut rows = std::collections::HashMap::new();
-    for block in text.split("[[") {
-        let get = |key: &str| {
-            let prefix = format!("{key} = \"");
-            block.lines().find_map(|l| l.strip_prefix(prefix.as_str()).and_then(|r| r.strip_suffix('"')).map(str::to_string))
-        };
-        if let (Some(id), Some(severity), Some(scope)) = (get("id"), get("severity"), get("scope")) {
-            rows.insert(id, (severity, scope));
-        }
-    }
-    for spec in CHECKS {
-        let (severity, scope) = rows.get(spec.id).unwrap_or_else(|| panic!("{} has no [[check]] row", spec.id));
-        assert_eq!(spec.severity.as_str(), severity, "{}", spec.id);
-        assert_eq!(spec.scope.row_scope(), scope, "{}", spec.id);
-        assert!(spec.id.starts_with(&format!("check.{}.", spec.group.as_str())), "{} is filed under {:?}", spec.id, spec.group);
-    }
 }

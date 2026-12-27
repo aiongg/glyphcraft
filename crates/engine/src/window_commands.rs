@@ -11,7 +11,7 @@
 //! over (`Session::set_window_commands`), `commands.search` and `settings.listShortcuts`.
 //!
 //! The commands of one toolkit's docking (`window.togglePanel`, `window.resetLayout`) are not in the table. The window
-//! in `crates/ui` keeps tables of its own until it is replaced; `cargo xtask parity` fails when the two disagree.
+//! in `crates/ui` keeps tables of its own until it is replaced; `cargo xtask panels` fails when the two disagree.
 
 use serde_json::{Map, Value, json};
 

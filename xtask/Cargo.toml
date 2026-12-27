@@ -22,6 +22,7 @@ syn = { version = "2", features = ["full", "visit"] }
 craft.workspace = true
 glyphcraft-audit.workspace = true
 glyphcraft-engine.workspace = true
+glyphcraft-features-check = { path = "features" }
 glyphcraft-geom.workspace = true
 glyphcraft-glyphdata = { workspace = true, features = ["build"] }
 glyphcraft-oracle.workspace = true

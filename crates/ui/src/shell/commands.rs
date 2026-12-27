@@ -240,8 +240,8 @@ pub fn is_scoped(id: &str) -> bool {
     SCOPED_KEYS.iter().any(|(scoped, _)| *scoped == id)
 }
 
-/// Keys the window takes for a command in one place only. A shell command's own `shortcut` is bound everywhere, so these stay out of it; the inventory
-/// check reads them through [`shown_shortcut`].
+/// Keys the window takes for a command in one place only. A shell command's own `shortcut` is bound everywhere, so these stay out of it;
+/// [`shown_shortcut`] includes them.
 ///
 /// - Escape: text mode and edit mode in the edit view (`canvas::text::input`).
 /// - Comma, period and X: the TrueType Instructor's keys, run through the tool (`glyphcraft_tools::tt_instructor`).

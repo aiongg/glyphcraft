@@ -1,6 +1,6 @@
 //! The spec API: what a package writes to get a dialog.
 //!
-//! A dialog is a [`DialogSpec`]: its row id in `spec/inventory`, its title, the command OK runs and where its fields
+//! A dialog is a [`DialogSpec`]: its id, its title, the command OK runs and where its fields
 //! come from ([`Fields`]). A package lists its specs in a `pub const SPECS: &[DialogSpec]` and adds one line to
 //! [`super::SPECS`]. The framework does the rest: `dialog.open`, the menu item of the command, the live preview, OK and
 //! Cancel, the window's dialog and the control channel's `ui.dialog.*`.
@@ -13,7 +13,7 @@ use super::fields::Field;
 /// One dialog: the command it runs and where its fields come from.
 #[derive(Clone, Copy, Debug)]
 pub struct DialogSpec {
-    /// The dialog's row in `spec/inventory` (`dialog.filterRoundCorners`); also its id for `dialog.open {dialog}`.
+    /// The dialog's id (`dialog.filterRoundCorners`), as `dialog.open {dialog}` takes it.
     pub id: &'static str,
     /// The window title, also the label of the undo step OK makes.
     pub title: &'static str,

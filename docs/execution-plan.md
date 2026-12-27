@@ -8,8 +8,8 @@ stay out of each other's way, and which decisions belong to the owner.
 **Orient → plan → implement with tests → verify → record → commit.** Do not stop to ask unless § 7
 lists the decision as the owner's.
 
-1. **Orient.** Read `docs/status.md` and the ROADMAP row. Read the feature's inventory rows
-   (`grep -n 'id = "path.' spec/inventory/*.toml`) and its section in `docs/spec/`. Read the
+1. **Orient.** Read `docs/status.md`. Read the feature's entry in `spec/features/*.toml`, its
+   line in `spec/status.toml` and its section in `docs/spec/`. Read the
    module you will change and its tests.
 2. **Plan.** For anything larger than one command, write the task list first (in
    `docs/plans/M<n>.md`): the commands, the model changes, the tests, the oracle comparisons, what
@@ -20,19 +20,17 @@ lists the decision as the owner's.
 4. **Verify.** `cargo xtask ci`, once, when the task or batch is done. For UI work, look at the
    result (a headless frame test now; a screenshot over the control channel from M3). For
    compiler work, run the oracle comparison.
-5. **Record.** Fix inventory rows that turned out wrong. Run `cargo xtask parity`. Update
-   `ROADMAP.md` (milestone row, parity-table row, "Shipped so far") and `docs/status.md`.
+5. **Record.** Change the line of the feature in `spec/status.toml`, correct its entry where it turned
+   out wrong, and run `cargo features`. Update `docs/status.md`.
 6. **Commit.** One task per commit, named by its id: `M3.4: knife tool`. The tree is green at
    the end of every task or batch.
 
 ## 2. Adding a command: the checklist
 
-- [ ] Its row exists in `spec/inventory/*.toml` (add it if it is our own design, `status = "inferred"`).
-- [ ] Every choice of ours where no source says what the reference does is a sentence in the
-      row's `guesses`; a live `inferred` or `memory` command needs at least one, unless it has no
-      counterpart in the reference app (`own = true`).
+- [ ] It belongs to a feature of `spec/features/*.toml`. A choice of ours where no source says what the
+      reference does is recorded in that entry's `details` or `open`.
 - [ ] The work is a function in the right lower-layer crate.
-- [ ] `cmd!(…)` in `crates/engine/src/cmd/<area>.rs`: the id from the inventory, label, menu
+- [ ] `cmd!(…)` in `crates/engine/src/cmd/<area>.rs`: the id, label, menu
       path, shortcut, a params doc that starts with `{…}` and says what is returned after `→`.
 - [ ] Parameters read through `Params`; every count and size capped; targets explicit.
 - [ ] Fonts change only inside `Session::edit`.
@@ -40,23 +38,21 @@ lists the decision as the owner's.
       the parameter; the command sweep passes without special-casing.
 - [ ] If the junk-parameter generator has no value that could break your parameter kind, add one
       to `glyphcraft_testkit::junk_values`.
-- [ ] `cargo xtask parity`, `cargo xtask guesses` and `cargo xtask observe` (commit the regenerated
-      `docs/parity.md`, `docs/guesses.md` and `docs/observe.md`).
+- [ ] The feature's line in `spec/status.toml` is right, and `cargo features` passes.
 
 ## 3. Planning a milestone
 
 Before a milestone's first task, one planning pass turns its notes into a task list. This is where
-depth is added, just in time: the inventory is complete in breadth, and each milestone's rows are
-made exact when they are about to be built.
+depth is added, just in time: the entries of the feature list are made exact when they are about to
+be built.
 
-1. List the milestone's rows (`docs/parity.md` › By milestone gives the counts).
+1. List its features (`spec/features/*.toml`) and what is missing of each (`spec/status.toml`).
 2. Go through the open questions of its notes. For each: answer it by observation if the owner
-   has the reference app or a tutorial video shows it (set `status = "observed"`), by an oracle if it is about output, or by a
-   decision of ours recorded in the note and in the row's `guesses`. A question that cannot be answered and blocks nothing
+   has the reference app or a tutorial video shows it, by an oracle if it is about output, or by a
+   decision of ours recorded in the note and in the entry's `open`. A question that cannot be answered and blocks nothing
    stays open.
-3. Verify every `memory` row or drop it.
-4. Group rows into packages that touch disjoint crates and files (§ 5), ordered by dependency.
-5. Write the plan to `docs/plans/M<n>.md` with measurable done-criteria per package, and review it against
+3. Group features into packages that touch disjoint crates and files (§ 5), ordered by dependency.
+4. Write the plan to `docs/plans/M<n>.md` with measurable done-criteria per package, and review it against
    the notes for missing depth before coding. (The sibling apps found that this review is where
    most of the missing work is discovered.)
 
@@ -85,12 +81,11 @@ The layering makes crates independent; the shared files are few. Rules, as in th
 - New commands go in a **new module** (`cmd/<area>.rs` with `specs()`), not into a shared file.
   The shared files get one-line edits, re-read before editing: `cmd/mod.rs` (the `v.extend` list),
   `xtask/src/layers.rs` (the table), `crates/ui/src/shell/commands.rs` (`MODULES`), root `Cargo.toml`.
-- Each agent edits its own inventory files (one per chapter), never another's.
+- In `spec/status.toml` an agent changes only the lines of its own features.
 - Create or rewrite a `Cargo.toml` atomically (write elsewhere, then move): one broken manifest
   breaks every build in the workspace.
 - If someone else's change breaks the build, wait and retry; do not fix their files.
-- Integration is serial: one agent merges packages, runs `cargo xtask ci`, regenerates
-  `docs/parity.md`.
+- Integration is serial: one agent merges packages, runs `cargo xtask ci`.
 
 Packages that split well: one table builder each (M2), one importer each (M1), one tool each (M3),
 one filter each (M3), one check group each (M12), one CLI subcommand each (M12).
@@ -100,7 +95,7 @@ one filter each (M3), one check group each (M12), one CLI subcommand each (M12).
 Do not estimate agent hours, for packages, milestones or the whole project: such estimates have
 been far off every time. A plan states scope, order, dependencies and how "done" is measured
 (a test, an oracle comparison, a round-trip count). Progress is reported by those measures and by
-the parity table.
+`spec/status.toml`.
 
 ## 7. Decisions that are the owner's
 

@@ -3,7 +3,7 @@
 //! and recent documents live).
 //!
 //! Two kinds of id:
-//! - **Live settings** ([`SETTINGS`]): ids of `[[setting]]` rows that GlyphCraft implements, each
+//! - **Live settings** ([`SETTINGS`]): ids of the settings GlyphCraft implements, each
 //!   with a kind that `settings.set` checks and a default that `settings.get` returns while
 //!   nothing is stored.
 //! - **Reserved ids** ([`Reserved`]): structured data that belongs to other commands (filters,
@@ -148,7 +148,7 @@ pub const GUIDE_OPACITY_KINDS: [(&str, &str); 5] = [
 /// separated by commas.
 pub const POWER_GUIDE_KINDS: &str = "guides.powerGuideKinds";
 
-/// A live setting: an id from a `[[setting]]` row of `spec/inventory`, its kind and default.
+/// A live setting: its id, kind and default.
 #[derive(Clone, Copy, Debug)]
 pub struct SettingDef {
     pub id: &'static str,
@@ -156,8 +156,8 @@ pub struct SettingDef {
     pub default: DefaultValue,
 }
 
-/// The settings GlyphCraft implements. Add a row here when its `[[setting]]` row's behaviour
-/// lands; the test `live_settings_have_rows` checks that the row exists.
+/// The settings GlyphCraft implements. Add an entry here when the setting's behaviour
+/// lands.
 pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "addons.alternatePluginRepos", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "addons.useSystemConsoleForScriptOutput", kind: Kind::Bool, default: DefaultValue::Bool(false) },
@@ -1310,19 +1310,6 @@ mod tests {
             assert!(!s.label.is_empty() && !s.help.is_empty() && !s.group.is_empty(), "{}", s.id);
             assert!(SECTIONS.iter().any(|x| x.id == s.section && x.unbuilt.is_none()), "{} is in no built section", s.id);
             assert_eq!(SCREEN.iter().filter(|o| o.section == s.section && o.label == s.label).count(), 1, "{}", s.label);
-        }
-    }
-
-    #[test]
-    fn live_settings_have_rows() {
-        let spec = [
-            include_str!("../../../spec/inventory/16-settings.toml"),
-            include_str!("../../../spec/inventory/03a-edit-view-drawing.toml"),
-            include_str!("../../../spec/inventory/90-secondary.toml"),
-        ]
-        .concat();
-        for def in SETTINGS {
-            assert!(spec.contains(&format!("[[setting]]\nid = \"{}\"", def.id)), "{} has no [[setting]] row", def.id);
         }
     }
 }

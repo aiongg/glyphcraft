@@ -1,7 +1,7 @@
 //! Disabling, copying and pasting feature entries (Font Info › Features sidebar, M8.29).
 //!
 //! Commands: `font.features.setDisabled`, `font.features.copyEntries`,
-//! `font.features.pasteEntries`. Rows: `spec/inventory/06-font-info.toml`.
+//! `font.features.pasteEntries`.
 //!
 //! The engine never touches the system clipboard: Copy returns text and Paste takes it, as
 //! `edit.copy` and `edit.paste` do. The text is feature code with one marker line before each

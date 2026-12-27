@@ -57,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Bitmap Tools",
             [],
             None,
-            "{} the Bitmap Glyph Editor's tools; `tool` is the word for one, `id` its inventory row → {tools: [{tool, id, label}]}",
+            "{} the Bitmap Glyph Editor's tools; `tool` is the word for one, `id` its id in the tool list → {tools: [{tool, id, label}]}",
             always,
             tool_list
         ),

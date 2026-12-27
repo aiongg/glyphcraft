@@ -10,8 +10,6 @@
 //! `tnum_glyphs_equal_widths`, `notofonts/hmtx/encoded_latin_digits` and
 //! `notofonts/hmtx/comma_period`; and the single-face tests 17, 22, 23 and 26 of comparefamily in
 //! AFDKO 5.0.1 (https://github.com/adobe-type-tools/afdko, Apache License 2.0, Copyright Adobe).
-//! Each check's row in `spec/inventory/21-qa-checks.toml` names its sources and where this port
-//! departs from them.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 

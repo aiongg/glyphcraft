@@ -42,7 +42,7 @@ const fn recompile_cff(description: &'static str) -> Option<FixSpec> {
     Some(FixSpec { id: "recompileCff", command: Some("tables.recompileCff"), safe: true, description })
 }
 
-/// The table checks, in the order of the inventory, then the outline bounds check.
+/// The table checks, in a fixed order, then the outline bounds check.
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.tables.requiredTables",

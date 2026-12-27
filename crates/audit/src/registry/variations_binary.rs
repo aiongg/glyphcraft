@@ -1,6 +1,6 @@
-//! Registry entries of the binary-scope `check.variations.*` checks (M12.54), in the order of the
-//! inventory. Each follows the FontBakery check its row names; the runners are in
-//! `checks/variations_binary.rs`.
+//! Registry entries of the binary-scope `check.variations.*` checks (M12.54), in a fixed
+//! order. Each follows the FontBakery check `data/reference_ids.txt` lists for it; the
+//! runners are in `checks/variations_binary.rs`.
 
 use crate::CheckGroup::Variations;
 use crate::CheckScope::Binary;

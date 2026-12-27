@@ -1,5 +1,5 @@
 //! Filter dialogs. Every filter with parameters gets a dialog from its `filter.list` schema without a line here; a
-//! spec here names a filter dialog's row in `spec/inventory` (and its id for `dialog.open`).
+//! spec here gives a filter dialog a named id, the one `dialog.open` takes.
 //!
 //! Glyph as Image (`dialog.glyphAsImage`, `filter.glyphAsImage`) is a command rather than a `filter.list` filter: its
 //! fields are written here. It writes files, so nothing runs until Export; an empty folder asks the chooser first.

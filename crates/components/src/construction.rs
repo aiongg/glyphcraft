@@ -1,6 +1,5 @@
 //! Construction rules (M13.17): a text file that says how glyphs are built from other glyphs.
-//! Rows: `font.buildFromConstructions`, `constructions.ruleGrammar`
-//! (`spec/inventory/90-secondary.toml`).
+//! Covers `font.buildFromConstructions` and `constructions.ruleGrammar`.
 //!
 //! Ported from Glyph Construction (https://github.com/typemytype/GlyphConstruction),
 //! `Lib/glyphConstruction.py` at commit 4ca9583e5ab34f90037fa118074661cb9b970ee4, MIT License,

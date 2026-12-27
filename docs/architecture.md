@@ -55,10 +55,10 @@ Nothing below L6 may depend on a UI toolkit. Everything from L0 to L6 builds for
 | L2 | `components` | M6 (created by M6.1) | the reverse component index and dependency order, anchor propagation (M6.1), automatic alignment and derived metrics (M6.2), composition from the glyph database and recipes and the default-anchor table (M6.3), decomposition helpers. Pure functions on `model`, `geom` and `glyphdata`. Smart and corner components are drawn by `model`'s outline resolution (M6.4); caps, segments and brushes wait for M13 |
 | L2 | `color` | M11 (created by M11.1) | colour fonts as pure functions on `model`, `geom` and `imagery`: `Color Palettes` as typed data, colour layer kinds and their paint order, the paint graph Edit View, Font View, Text Preview and the SVG and COLR writers all read, the instance switches resolved into one export plan, bitmap strikes, SVG documents, and the `AssetStore` trait image bytes come through (the engine's file store, `MemoryAssets` for tests and the web build) |
 | L2 | `features` | partly built (M5.17: pair kerning); the mark writer M6.17; the rest M8 | the generated pair kerning as `GPOS`, ported from fontc's kern writer: pairs resolved per master in lookup order, split into lookups by script and direction, `kern` and `dist`; a reader of the pair kerning of compiled fonts for tests and the oracle. Depends on `model` and `spacing` (a same-layer chain in `xtask/src/layers.rs`). In M6.17: the mark writer (mark, mkmk, abvm, blwm, curs) and the `GDEF` classes and carets, ported from fontc. Later (M8): feature-code preprocessing (tokens), automatic features, compiling (on fea-rs). M9.11: the reference's variable feature syntax lowered to condition sets, variation blocks and variable values, with the region overlay of `interp` (a same-layer chain too) |
-| L2 | `fontinfo` | M7 (created by M7.1) | the custom-parameter catalogue generated from the inventory (`cargo xtask paramcatalog`) and the value checks (M7.2), the General field lists, master and instance addressing and the row clipboard (M7.3), scaling a font to a new units-per-em (M7.4), the glyph-set parameter grammar (M7.9) and text tokens (M7.13). Pure functions on `model`, `plist` and `geom`; the compiler's export parameters, the engine's commands and export steps, and the Font Info window use it |
+| L2 | `fontinfo` | M7 (created by M7.1) | the custom-parameter catalogue (`catalog_data.rs`) and the value checks (M7.2), the General field lists, master and instance addressing and the row clipboard (M7.3), scaling a font to a new units-per-em (M7.4), the glyph-set parameter grammar (M7.9) and text tokens (M7.13). Pure functions on `model`, `plist` and `geom`; the compiler's export parameters, the engine's commands and export steps, and the Font Info window use it |
 | L2 | `hinting` | M10 (skeleton M10.1) | typed PostScript hints and TrueType instructions over the stored layer hints, node references and their upkeep after edits, hint settings per master and instance, the font-hint checks, the TrueType execution model, the compiler from instructions to glyph programs with our own `fpgm`, `prep` and `cvt `, and the TrueType autohinter. Depends on `model`, `geom`, `autohint`, `ttasm` and `glyphquery` (a same-layer chain in `xtask/src/layers.rs`) |
 | L2 | `glyphquery` | today (M4.5) | which glyphs Font View shows: the search matcher, smart-filter rule trees compiled to the glyph predicate language (the Custom rule, global-guide filters and, in M8, the feature-code glyph tokens), list filters and folders, sidebar entries (categories, scripts and languages, `Groups*.plist` entries) and how a selection of them combines, and the glyphs an entry expects that the font lacks. Rule trees, predicates and patterns are read within depth, length and regex size limits |
-| L2 | `audit` | today (M3.17: 34 outline checks); the rest M12 | the checks of `spec/inventory/21-qa-checks.toml`: a registry with ids, severities, profiles, thresholds and fixes, and pure check functions from one layer to findings. The `audit.*` commands run them |
+| L2 | `audit` | today (M3.17: 34 outline checks); the rest M12 | the checks of `docs/spec/21-qa.md`: a registry with ids, severities, profiles, thresholds and fixes, and pure check functions from one layer to findings. The `audit.*` commands run them |
 | L2 | `plugins` | interface fixed (M13.1); the host M13.2 | sandboxed WebAssembly modules of five kinds (filter, reporter, check, script, format) on `wasmi`: the manifest and parameter schema (the sibling apps' format), loading and one call under fuel, memory, time and call-depth limits, the layer JSON modules read and the checked filter output, reporter drawings and their cache, check findings, the rounds of a script run and its capped steps, the two calls of a format module, the session's registry of installed modules, and the `Filter` export parameter string. Depends on `model` and `geom`; builds for wasm32. The engine keeps the registry, the macros (`macros.rs`), the command log (`log.rs`) and extension indexes (`extension_index.rs`) in `extensions.rs` |
 | L3 | `format` | today | the native `.glyphcraft` format, atomic writes |
 | L3 | `compile` | today (M2.1: staged pipeline) | model → OpenType binary |
@@ -192,8 +192,7 @@ Rules for writing one ([decision 0004](decisions/0004-commands.md)):
   node and shape references). The UI passes its selection; nothing in the engine reads UI state.
 - **One command per action, not per place.** The same command serves the open document and, with
   a `document` path, a file on disk; the CLI's whole-font tools and the editor's menu items are the
-  same commands with different targets. (The inventory still holds some pairs that must be
-  merged: [`spec/00-open-decisions.md`](spec/00-open-decisions.md), D2.)
+  same commands with different targets. (Some pairs still have to be merged: [`spec/00-open-decisions.md`](spec/00-open-decisions.md), D2.)
 - **Dialogs are parameter editors.** A menu item with "…" opens a dialog that fills the command's
   parameters and previews by running it inside an interaction that is rolled back on Cancel.
 - **Shell commands** (`MODULES` in `crates/ui/src/shell/commands.rs`, one list per module)
@@ -218,7 +217,7 @@ A pointer tool turns events into commands and overlays; it never edits the docum
 (one undo step) or `cancel`. The control channel injects the same pointer and key events
 (`ui.pointer`, `ui.key`), so an agent can drive the Draw tool exactly as a hand does, and every
 tool gesture also has a headless command (`path.addPath`, `selection.move`…) with explicit
-coordinates. The gestures are specified in `[[tool]]` rows.
+coordinates. The gestures are specified in the behaviour notes (`docs/spec/`).
 
 **Today:** `crates/tools` has the Select, Lasso Select, Hand and Zoom tools as state machines,
 the toolbox (active tool, temporary tools on Space and Cmd+Space, key routing), hit testing,
@@ -314,7 +313,7 @@ source model
   geometry is read; styling, text, images and effects are left out and reported. A first pass
   checks the file against size, nesting and expansion limits and rewrites it as geometry only,
   so usvg never loads files or decodes images.
-- Everything else (`spec/inventory/30-formats.toml`, 49 rows) is import or export around these.
+- Everything else (`docs/spec/30-source-formats.md`) is import or export around these.
 
 Saving in a foreign format reports what that format cannot hold as structured warnings in the
 command's result, so an agent can read them.
@@ -323,7 +322,7 @@ command's result, so an agent can read them.
 
 | Surface | Transport | Where | Today |
 |---|---|---|---|
-| CLI | process, JSON on stdout | `apps/glyphcraft-cli` | `commands`, `run`, `control`, `mcp`, and the font tools (`convert`, `info`, `compile`, `check`, `dump`, `tables`, `subset`, `woff`, `collection`, `autohint`, `features`, `variations` and more, one module each in `apps/glyphcraft-cli/src/sub/`). Rows: `spec/inventory/20-cli.toml`; options: [`cli-options.md`](cli-options.md) |
+| CLI | process, JSON on stdout | `apps/glyphcraft-cli` | `commands`, `run`, `control`, `mcp`, and the font tools (`convert`, `info`, `compile`, `check`, `dump`, `tables`, `subset`, `woff`, `collection`, `autohint`, `features`, `variations` and more, one module each in `apps/glyphcraft-cli/src/sub/`). Options: [`cli-options.md`](cli-options.md) |
 | Control channel | JSON lines, loopback TCP | `crates/ui/src/control/` (window), `crates/mcp/src/control.rs` (`glyphcraft-cli control`, no window) | `engine.*`, `document.inspect`, `events.*`, `control.*`; with the window the `ui.*` methods (inspect, menus, pointer, keys, text, dialogs, elements, screenshots, renders), without one the `edit.*` tool methods ([`control-protocol.md`](control-protocol.md)) |
 | MCP | stdio or HTTP JSON-RPC | `crates/mcp` | headless or attached to the app: the tools `list_commands`, `run_command`, `inspect_document`, `list_events`, four task tools, the window tools when attached, and renders; resources with subscriptions, prompts, completion, logging, progress and cancellation, permissions and automation roots ([`mcp.md`](mcp.md)) |
 
@@ -384,7 +383,7 @@ modules belong to the session, not to documents.
 
 ## Performance targets
 
-To be turned into a measured budget suite (`glyphcraft-cli bench`, in the inventory at M12; bring
+To be turned into a measured budget suite (`glyphcraft-cli bench`, planned for M12; bring
 it forward when M3 starts). Until measured, these are aims, not facts.
 
 | Operation | Target |

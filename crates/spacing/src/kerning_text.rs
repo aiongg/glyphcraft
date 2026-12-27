@@ -1,6 +1,6 @@
 //! The kerning-text format: one master's kerning (and optionally its groups and metrics) as
 //! tab-separated lines. The Kerning window copies pairs in it, and the metrics export writes it.
-//! Row `kerning-text` in `spec/inventory/30-formats.toml`.
+//! Format id: `kerning-text`.
 //!
 //! Every line is a list of fields separated by tabs. The number of fields and the first field
 //! decide what a line is:

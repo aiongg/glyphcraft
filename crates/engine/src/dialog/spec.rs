@@ -1,6 +1,6 @@
 //! The spec API: what a package writes to get a dialog.
 //!
-//! A dialog is a [`DialogSpec`]: its row id in `spec/inventory`, its title, the command OK runs and where its fields
+//! A dialog is a [`DialogSpec`]: its id, its title, the command OK runs and where its fields
 //! come from ([`Fields`]). A package lists its specs in a `pub const SPECS: &[DialogSpec]` and adds one line to
 //! [`super::SPECS`]. The `dialog.*` commands then answer for it.
 
@@ -12,7 +12,7 @@ use crate::Session;
 /// One dialog: the command it runs and where its fields come from.
 #[derive(Clone, Copy, Debug)]
 pub struct DialogSpec {
-    /// The dialog's row in `spec/inventory` (`dialog.filterRoundCorners`); also its id for `dialog.describe {dialog}`.
+    /// The dialog's id (`dialog.filterRoundCorners`), as taken by `dialog.describe {dialog}`.
     pub id: &'static str,
     /// The window title, also the label of the undo step OK makes.
     pub title: &'static str,

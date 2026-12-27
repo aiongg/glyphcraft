@@ -1,7 +1,7 @@
 //! Select Component Instance (M6.24): point a component at another master or layer of its base
 //! glyph, or at a location on the font's axes.
 //!
-//! Row: `spec/inventory/90-secondary.toml` (`component.setInstanceLocation`). The pin is the
+//! Command: `component.setInstanceLocation`. The pin is the
 //! component's `master_id` (a master's id, or the id of another layer of the base glyph); the
 //! location is kept in its user data (`com.glyphcraft.componentLocation`) in design coordinates.
 //! `glyphcraft_model::pinned` draws both.

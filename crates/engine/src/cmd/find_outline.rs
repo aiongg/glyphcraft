@@ -1,5 +1,5 @@
-//! Find and Replace Outline, on `glyphcraft_pathops::matcher` (M13.15). Rows:
-//! `path.findOutlinePattern`, `path.replaceOutlinePattern` (`spec/inventory/90-secondary.toml`).
+//! Find and Replace Outline, on `glyphcraft_pathops::matcher` (M13.15). Commands:
+//! `path.findOutlinePattern`, `path.replaceOutlinePattern`.
 //!
 //! The pattern is a list of paths, given as nodes or as the paths of a glyph's layer with the same
 //! id as the layer searched, so each master can have its own pattern. It is matched point for

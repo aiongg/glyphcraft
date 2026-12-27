@@ -10,8 +10,8 @@
 //! - The menu has a section for the object, then a section for the glyph (`canvas`). The object section is
 //!   `canvas.node`, `canvas.segment`, `canvas.anchor`, `canvas.component` or `canvas.guide` for the clicked object,
 //!   and `canvas.path` when that object's path is wholly selected. On empty canvas it follows the selection.
-//! - Items are the commands whose inventory row names the section in `context`, in the order of their rows
-//!   ([`ORDER`]), greyed out as menu bar items are ([`item_state::supplies`]). The selection also hides items that do
+//! - Items are the commands whose `CommandSpec::context` names the section, in the order of [`ORDER`],
+//!   greyed out as menu bar items are ([`item_state::supplies`]). The selection also hides items that do
 //!   not apply (Unlock Path on an unlocked path) and checks checkable ones ([`item_state`]).
 //! - A click on the edited side's shown image, where no other object lies, opens the image section (`canvas.image`)
 //!   and the glyph section: Unlock Image on a locked image, Set Crop to Layer Bounds and Reset Crop on an unlocked one,
@@ -243,7 +243,7 @@ const ALTERNATES: &[&str] = &[
 pub const DESTRUCTIVE: &[&str] =
     &["guide.remove", "anchor.remove", "hint.ps.deleteHints", "hint.ps.clearGlyphHints", "hint.tt.deleteInstructions", "hint.tt.removeHints"];
 
-/// The order of context menu items: the order of their inventory rows. A command missing here comes after these, in
+/// The order of context menu items. A command missing here comes after these, in
 /// registry order.
 const ORDER: &[&str] = &[
     "hint.tt.snapPoint",

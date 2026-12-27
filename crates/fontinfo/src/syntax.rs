@@ -8,8 +8,8 @@
 //! [`warnings`] needs the font, so the commands run it on a value they store: the value is kept
 //! and the warning returned. Values read from files are not checked when the file opens.
 //!
-//! Rows: `font.customParameters.add`, `.set`, `.describe` and the `[[parameter]]` rows of
-//! `spec/inventory/18-custom-parameters.toml` that name a value list or a syntax (M7.21).
+//! Covers `font.customParameters.add`, `.set`, `.describe` and the parameters that have a value
+//! list or a syntax (M7.21).
 
 use std::collections::HashSet;
 

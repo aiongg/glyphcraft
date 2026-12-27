@@ -1,6 +1,5 @@
 //! The command registry. Ids follow the reference app's menu structure (`file.*`, `edit.*`,
-//! `glyph.*`, `path.*`…) and are listed with their planned parameters in `spec/inventory/*.toml`;
-//! `cargo xtask parity` reports which inventory rows have a command here.
+//! `glyph.*`, `path.*`…).
 //!
 //! To add a command: put it in the module for its menu (or a new module with a `specs()` function,
 //! added to [`COMMAND_TABLES`]), with id, label, menu path, shortcut, a parameter description
@@ -419,10 +418,9 @@ pub struct CommandSpec {
     /// takes none. The shell greys out the menu item when the selection has none of them.
     pub targets: &'static [TargetKind],
     /// Where the shortcut works (`editView`, `textMode`, `fontView`, `dialog`, `tool:<id>`,
-    /// `panel:<id>`); `None` is everywhere. Matches the inventory row's `when`.
+    /// `panel:<id>`); `None` is everywhere.
     pub when: Option<&'static str>,
-    /// The context menus that show the command (`canvas`, `canvas.node`…). Matches the
-    /// inventory row's `context`.
+    /// The context menus that show the command (`canvas`, `canvas.node`…).
     pub context: &'static [&'static str],
     /// The parameters that name files or folders. Every parameter the command reads a path
     /// from is listed: surfaces that restrict file access check only these.
