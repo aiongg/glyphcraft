@@ -109,9 +109,10 @@ fn keeps_locked(was: &Layer, now: &Layer, side: LayerSide) -> bool {
     locked.all(|was| there.get(&was.id).is_some_and(|there| there.iter().any(|now| drawn_alike(was, now))))
 }
 
+/// The names of the nodes count too, and the curves they move on between masters.
 fn drawn_alike(a: &Path, b: &Path) -> bool {
-    let node = |a: &Node, b: &Node| a.x == b.x && a.y == b.y && a.kind == b.kind && a.smooth == b.smooth;
-    a.closed == b.closed && a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(a, b)| node(a, b))
+    let drawn = |n: &Node| (n.x, n.y, n.kind, n.smooth, n.tangent);
+    a.closed == b.closed && a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(a, b)| drawn(a) == drawn(b) && a.info == b.info)
 }
 
 /// The `reply` of a command over several glyphs that left the glyphs `held` alone for a locked path: they are taken out of

@@ -537,6 +537,12 @@ fn a_locked_path_stays_under_every_command_that_draws() {
             let nodes = json!([{"x": x, "y": y}, {"x": x + 101, "y": y + 5}, {"x": x + 90, "y": y + 203}, {"x": x + 7, "y": y + 190}]);
             s.execute("path.addPath", &json!({"glyph": "a", "nodes": nodes, "closed": true})).unwrap();
         }
+        s.edit("Name", |font| {
+            let glyphcraft_model::Shape::Path(path) = &mut font.glyph_mut("a")?.layers[0].shapes[0] else { panic!("no path") };
+            path.nodes[2].info.name = Some("top".into());
+            Ok(())
+        })
+        .unwrap();
         s.execute("path.lockPath", &json!({"glyph": "a", "shapes": [0]})).unwrap();
         s
     };
@@ -551,6 +557,7 @@ fn a_locked_path_stays_under_every_command_that_draws() {
         ("transform.mirrorVertical", json!({"shapes": [0]}), false),
         ("filter.roundCorners", json!({"radius": 20}), true),
         ("path.reverseContours", json!({"shapes": [0]}), false),
+        ("path.reconnectNodes", json!({"points": [[0, 1], [0, 2]]}), false),
         ("edit.delete", json!({"shapes": [0]}), false),
     ];
     for (id, params, changes) in steps {
