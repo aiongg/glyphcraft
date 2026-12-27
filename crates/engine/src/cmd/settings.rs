@@ -254,8 +254,8 @@ mod tests {
         let out = s.execute("settings.resetColors", &json!({})).unwrap();
         assert_eq!(out["reset"].as_array().unwrap().len(), 24, "twelve items, light and dark");
         assert_eq!(s.settings().get("appearance.color.cornerNodes.dark").unwrap(), standard);
-        assert_eq!(s.settings().get("appearance.color.cornerNodes.light").unwrap(), json!("#2d6cdf"));
-        assert_eq!(s.settings().get("appearance.color.canvas.dark").unwrap(), json!("#1e1e1e"));
+        assert_eq!(s.settings().get("appearance.color.cornerNodes.light").unwrap(), json!("#1a5fd6"));
+        assert_eq!(s.settings().get("appearance.color.canvas.dark").unwrap(), json!("#17191b"));
         assert_eq!(s.settings().get("appearance.handleSize").unwrap(), json!("large"), "the handle size is no color");
     }
 

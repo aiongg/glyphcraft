@@ -163,30 +163,30 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "addons.useSystemConsoleForScriptOutput", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.alwaysLightModeEditView", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "appearance.alwaysLightModeFontView", kind: Kind::Bool, default: DefaultValue::Bool(false) },
-    SettingDef { id: "appearance.color.alignmentZones.dark", kind: Kind::Color, default: DefaultValue::Text("#9ab8dc38") },
-    SettingDef { id: "appearance.color.alignmentZones.light", kind: Kind::Color, default: DefaultValue::Text("#9ab8dc38") },
-    SettingDef { id: "appearance.color.backgroundStroke.dark", kind: Kind::Color, default: DefaultValue::Text("#e0404090") },
-    SettingDef { id: "appearance.color.backgroundStroke.light", kind: Kind::Color, default: DefaultValue::Text("#e0404090") },
-    SettingDef { id: "appearance.color.canvas.dark", kind: Kind::Color, default: DefaultValue::Text("#1e1e1e") },
-    SettingDef { id: "appearance.color.canvas.light", kind: Kind::Color, default: DefaultValue::Text("#f4f4f4") },
-    SettingDef { id: "appearance.color.cornerNodes.dark", kind: Kind::Color, default: DefaultValue::Text("#2d6cdf") },
-    SettingDef { id: "appearance.color.cornerNodes.light", kind: Kind::Color, default: DefaultValue::Text("#2d6cdf") },
-    SettingDef { id: "appearance.color.foregroundStroke.dark", kind: Kind::Color, default: DefaultValue::Text("#e6e6e6") },
-    SettingDef { id: "appearance.color.foregroundStroke.light", kind: Kind::Color, default: DefaultValue::Text("#202020") },
+    SettingDef { id: "appearance.color.alignmentZones.dark", kind: Kind::Color, default: DefaultValue::Text("#6ea3ff12") },
+    SettingDef { id: "appearance.color.alignmentZones.light", kind: Kind::Color, default: DefaultValue::Text("#1a5fd612") },
+    SettingDef { id: "appearance.color.backgroundStroke.dark", kind: Kind::Color, default: DefaultValue::Text("#e5685c99") },
+    SettingDef { id: "appearance.color.backgroundStroke.light", kind: Kind::Color, default: DefaultValue::Text("#d4483b99") },
+    SettingDef { id: "appearance.color.canvas.dark", kind: Kind::Color, default: DefaultValue::Text("#17191b") },
+    SettingDef { id: "appearance.color.canvas.light", kind: Kind::Color, default: DefaultValue::Text("#ffffff") },
+    SettingDef { id: "appearance.color.cornerNodes.dark", kind: Kind::Color, default: DefaultValue::Text("#6ea3ff") },
+    SettingDef { id: "appearance.color.cornerNodes.light", kind: Kind::Color, default: DefaultValue::Text("#1a5fd6") },
+    SettingDef { id: "appearance.color.foregroundStroke.dark", kind: Kind::Color, default: DefaultValue::Text("#e4e6e9") },
+    SettingDef { id: "appearance.color.foregroundStroke.light", kind: Kind::Color, default: DefaultValue::Text("#15171a") },
     SettingDef { id: "appearance.color.kerningGlyphText.dark", kind: Kind::Color, default: DefaultValue::Text("#e0b445") },
     SettingDef { id: "appearance.color.kerningGlyphText.light", kind: Kind::Color, default: DefaultValue::Text("#8f6500") },
     SettingDef { id: "appearance.color.kerningGroupText.dark", kind: Kind::Color, default: DefaultValue::Text("#6ea8ff") },
     SettingDef { id: "appearance.color.kerningGroupText.light", kind: Kind::Color, default: DefaultValue::Text("#1c5fd0") },
-    SettingDef { id: "appearance.color.kerningNegative.dark", kind: Kind::Color, default: DefaultValue::Text("#8cc8f590") },
-    SettingDef { id: "appearance.color.kerningNegative.light", kind: Kind::Color, default: DefaultValue::Text("#8cc8f590") },
-    SettingDef { id: "appearance.color.kerningPositive.dark", kind: Kind::Color, default: DefaultValue::Text("#f5dc46a0") },
-    SettingDef { id: "appearance.color.kerningPositive.light", kind: Kind::Color, default: DefaultValue::Text("#f5dc46a0") },
-    SettingDef { id: "appearance.color.metricLines.dark", kind: Kind::Color, default: DefaultValue::Text("#41464b") },
-    SettingDef { id: "appearance.color.metricLines.light", kind: Kind::Color, default: DefaultValue::Text("#cfd3d7") },
-    SettingDef { id: "appearance.color.otherLayersStroke.dark", kind: Kind::Color, default: DefaultValue::Text("#2d8cebb0") },
-    SettingDef { id: "appearance.color.otherLayersStroke.light", kind: Kind::Color, default: DefaultValue::Text("#2d8cebb0") },
-    SettingDef { id: "appearance.color.smoothNodes.dark", kind: Kind::Color, default: DefaultValue::Text("#2fa84f") },
-    SettingDef { id: "appearance.color.smoothNodes.light", kind: Kind::Color, default: DefaultValue::Text("#2fa84f") },
+    SettingDef { id: "appearance.color.kerningNegative.dark", kind: Kind::Color, default: DefaultValue::Text("#2c4a7c") },
+    SettingDef { id: "appearance.color.kerningNegative.light", kind: Kind::Color, default: DefaultValue::Text("#bcd3f8") },
+    SettingDef { id: "appearance.color.kerningPositive.dark", kind: Kind::Color, default: DefaultValue::Text("#6b5420") },
+    SettingDef { id: "appearance.color.kerningPositive.light", kind: Kind::Color, default: DefaultValue::Text("#f6d88c") },
+    SettingDef { id: "appearance.color.metricLines.dark", kind: Kind::Color, default: DefaultValue::Text("#6ea3ff2e") },
+    SettingDef { id: "appearance.color.metricLines.light", kind: Kind::Color, default: DefaultValue::Text("#1a5fd62e") },
+    SettingDef { id: "appearance.color.otherLayersStroke.dark", kind: Kind::Color, default: DefaultValue::Text("#6d747c") },
+    SettingDef { id: "appearance.color.otherLayersStroke.light", kind: Kind::Color, default: DefaultValue::Text("#9aa1a9") },
+    SettingDef { id: "appearance.color.smoothNodes.dark", kind: Kind::Color, default: DefaultValue::Text("#6ea3ff") },
+    SettingDef { id: "appearance.color.smoothNodes.light", kind: Kind::Color, default: DefaultValue::Text("#1a5fd6") },
     SettingDef { id: "appearance.displayMarkCloud", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "appearance.displayUnicodeValue", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.featureCodes", kind: Kind::Bool, default: DefaultValue::Bool(false) },
@@ -209,13 +209,16 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.guideOpacity.metricLines", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Number(100.0) },
     SettingDef { id: "appearance.guideOpacity.zones", kind: Kind::Number { min: 0.0, max: 100.0 }, default: DefaultValue::Setting(GUIDE_OPACITY) },
     SettingDef { id: "appearance.handleSize", kind: Kind::Choice(&["small", "regular", "large"]), default: DefaultValue::Text("regular") },
+    SettingDef { id: "appearance.highContrast", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.labelName.blue", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.labelName.green", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.labelName.orange", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.labelName.purple", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.labelName.red", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.lessMotion", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.mode", kind: Kind::Choice(&["system", "light", "dark"]), default: DefaultValue::Text("system") },
     SettingDef { id: "appearance.newWindow", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef { id: "appearance.textSize", kind: Kind::Choice(&["normal", "large", "larger"]), default: DefaultValue::Text("normal") },
     SettingDef { id: "appearance.textViewWidth", kind: Kind::Number { min: 1.0, max: 100_000.0 }, default: DefaultValue::Number(10_000.0) },
     SettingDef { id: "editing.leverRatio", kind: Kind::Number { min: 1.0, max: 100.0 }, default: DefaultValue::Number(6.0) },
     SettingDef { id: "editing.powerNudge", kind: Kind::Bool, default: DefaultValue::Bool(false) },
@@ -347,6 +350,15 @@ pub const SCREEN: &[ScreenDef] = &[
     screen("user.crashReportEmail", "Email", "The address sent with a crash report.", "Crash Reports", "userSettings")
         .inert("GlyphCraft sends no crash reports."),
     screen("appearance.mode", "Mode", "Light, dark, or as the computer is set.", "Window", "appearance"),
+    screen(
+        "appearance.highContrast",
+        "High Contrast",
+        "Darker words and lines; without it the window does as the computer is set.",
+        "Window",
+        "appearance",
+    ),
+    screen("appearance.textSize", "Text Size", "The size of the window's words and controls.", "Window", "appearance"),
+    screen("appearance.lessMotion", "Less Motion", "No animations; without it the window does as the computer is set.", "Window", "appearance"),
     screen(
         "appearance.newWindow",
         "New Window Design",
@@ -1154,7 +1166,7 @@ mod tests {
     #[test]
     fn colour_and_handle_size_settings_check_their_values() {
         let mut s = UserSettings::new();
-        assert_eq!(s.get("appearance.color.cornerNodes.light").unwrap(), json!("#2d6cdf"));
+        assert_eq!(s.get("appearance.color.cornerNodes.light").unwrap(), json!("#1a5fd6"));
         s.set("appearance.color.cornerNodes.light", json!("#FF000080")).unwrap();
         assert_eq!(s.get("appearance.color.cornerNodes.light").unwrap(), json!("#FF000080"));
         for bad in [json!("red"), json!("#12345"), json!("#gg0000"), json!(3)] {
@@ -1169,12 +1181,12 @@ mod tests {
     #[test]
     fn kerning_colours_and_guide_opacity_have_defaults_and_separate_light_and_dark_values() {
         let mut s = UserSettings::new();
-        assert_eq!(s.get("appearance.color.kerningNegative.light").unwrap(), json!("#8cc8f590"));
+        assert_eq!(s.get("appearance.color.kerningNegative.light").unwrap(), json!("#bcd3f8"));
         assert_eq!(s.get("appearance.color.kerningPositive.dark").unwrap(), json!("#f5dc46a0"));
         assert_eq!(s.get("appearance.guideOpacity").unwrap(), json!(100.0));
         s.set("appearance.color.kerningNegative.dark", json!("#102030")).unwrap();
         assert_eq!(s.get("appearance.color.kerningNegative.dark").unwrap(), json!("#102030"));
-        assert_eq!(s.get("appearance.color.kerningNegative.light").unwrap(), json!("#8cc8f590"), "the light value stays");
+        assert_eq!(s.get("appearance.color.kerningNegative.light").unwrap(), json!("#bcd3f8"), "the light value stays");
         let before = s.clone();
         for bad in [json!("#1020"), json!("#10203g"), json!(" #102030"), json!("#102030ff00")] {
             let e = s.set("appearance.color.kerningPositive.light", bad).unwrap_err().to_string();
