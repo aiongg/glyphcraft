@@ -108,7 +108,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Languages List",
             [],
             None,
-            "{show?: [id], hide?: [id]} choose what the Languages section lists: scripts (ids such as latin), and single languages and character sets of glyphData.glyphSets, each after its script (latin/de, latin/latin-core). A script with some of these lists only them, else all its languages; it is listed with them. An id in both is listed, and scripts the font has glyphs for are listed anyway. Kept in the user settings → {scripts: [ids]}",
+            "{show?: [id], hide?: [id]} choose what the Languages section lists: scripts (ids such as latin), and single languages and character sets of glyphData.glyphSets, each after its script (latin/de, latin/latin-core). With a font open, the languages and sets are kept in the font, as one step of Undo, and the scripts in the user settings. A script with some of these lists only them, else all its languages; it is listed with them. An id in both is listed, and scripts the font has glyphs for are listed anyway → {scripts: [ids]}",
             always,
             set_visible_scripts
         ),
@@ -449,7 +449,7 @@ fn generate_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
             super::glyph_set::fresh_glyph(font, &data, &e.name, &codes)
         })
         .collect();
-    super::glyph_set::store_new(s, "Generate Missing Glyphs", &data, glyphs)
+    super::glyph_set::store_new(s, "Generate Missing Glyphs", &data, glyphs, true)
 }
 
 // ── The Filters section ─────────────────────────────────────────────────────────────────────────
@@ -577,9 +577,25 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
     let show = show.unwrap_or_default().into_iter().map(checked).collect::<Result<Vec<String>>>()?;
     // A script that is only to be hidden needs no checking: the dialog sends all it offers, whatever data names them.
     let hide: Vec<String> = hide.unwrap_or_default().into_iter().map(str::to_string).collect();
-    let mut scripts = visible_scripts(s)?;
+    let mut scripts = set_scripts(s)?;
     scripts.retain(|id| !hide.contains(id) || show.contains(id));
+    // With a font open, a language or a set belongs to the font.
+    let mut kept = s.font().map(font_languages).ok();
+    if let Some(kept) = &mut kept {
+        kept.retain(|id| !hide.contains(id) || show.contains(id));
+    }
     for id in show {
+        if let Some(kept) = &mut kept
+            && id.contains('/')
+        {
+            if !kept.contains(&id) && !scripts.contains(&id) {
+                if kept.len() >= gq::MAX_VISIBLE_SCRIPTS {
+                    return Err(p.bad(format!("a font keeps at most {} languages and character sets", gq::MAX_VISIBLE_SCRIPTS)));
+                }
+                kept.push(id);
+            }
+            continue;
+        }
         if !scripts.contains(&id) {
             if scripts.len() >= gq::MAX_VISIBLE_SCRIPTS {
                 return Err(p.bad(format!("the Languages section lists at most {} entries by choice", gq::MAX_VISIBLE_SCRIPTS)));
@@ -587,8 +603,27 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
             scripts.push(id);
         }
     }
+    // The font first: it is what can refuse.
+    if let Some(kept) = kept
+        && kept != font_languages(s.font()?)
+    {
+        keep_languages(s, &p, &kept)?;
+    }
     s.settings_mut().set_reserved(Reserved::VisibleScripts, &scripts)?;
-    Ok(json!({ "scripts": scripts }))
+    Ok(json!({ "scripts": visible_scripts(s)? }))
+}
+
+fn keep_languages(s: &mut Session, p: &Params, ids: &[String]) -> Result<()> {
+    let label = registry::find(p.command()).map_or("Edit Languages List", |c| c.label);
+    s.edit(label, |font| {
+        let data = &mut Arc::make_mut(&mut font.info).user_data;
+        if ids.is_empty() {
+            record::remove(data, LANGUAGES_RECORD);
+            return Ok(());
+        }
+        record::put(data, record::Kind::Made, LANGUAGES_RECORD, &json!(ids)).map_err(|e| p.bad(e))?;
+        Ok(())
+    })
 }
 
 // ── List View cells (H11.fv.2) ──────────────────────────────────────────────────────────────────

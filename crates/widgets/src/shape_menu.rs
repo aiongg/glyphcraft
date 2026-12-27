@@ -251,6 +251,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         }
         // Two nodes hold a segment; a single one is nothing to copy.
         "cut" | "copy" if right.number == "21.2.1" && !two(right) => None,
+        // The clipboard holds no note.
+        "cut" | "copy" if right.number == "21.2.9" => None,
         "cut" => line(row.label, wish("edit.cut")),
         "copy" => line(row.label, wish("edit.copy")),
         "paste" => line(row.label, wish("edit.paste")),
