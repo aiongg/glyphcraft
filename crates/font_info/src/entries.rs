@@ -1,0 +1,82 @@
+//! What the search behind the **+** offers: the names a font can have, then the rare entries of the engine's catalog.
+
+use glyphcraft_kit::Value;
+use glyphcraft_widgets::finder::Choice;
+
+/// The name rows of the page Font, in their order. A row is there as soon as the font has it.
+pub const NAMES: &[&str] = &[
+    "designers",
+    "designerURL",
+    "manufacturers",
+    "manufacturerURL",
+    "copyrights",
+    "licenses",
+    "licenseURL",
+    "trademarks",
+    "descriptions",
+    "sampleTexts",
+    "vendorID",
+];
+
+/// Where the other languages of the family name are.
+pub const FAMILY_NAMES: &str = "familyNames";
+
+/// What a name is for, by its key.
+const WHAT: &[(&str, &str)] = &[
+    ("designers", "Who drew the letters."),
+    ("designerURL", "The web address of the designer. It starts with https://."),
+    ("manufacturers", "Who makes and sells the font."),
+    ("manufacturerURL", "The web address of the manufacturer. It starts with https://."),
+    ("copyrights", "The copyright line, such as “Copyright 2026 Your Name”."),
+    ("versionString", "The version as a text of your own. %d.%03d stands for the version number."),
+    ("vendorID", "Four characters that stand for the manufacturer in the font file."),
+    ("uniqueID", "A text no other font has. Without it, one is made from the version and the name."),
+    ("licenses", "What a buyer may do with the font."),
+    ("licenseURL", "Where the whole license can be read. It starts with https://."),
+    ("trademarks", "The trademark line, such as “… is a trademark of …”."),
+    ("descriptions", "A few sentences on the font. Some apps show them in their font list."),
+    ("sampleTexts", "The words an app shows as a preview of the font."),
+    ("postscriptFontName", "The name printers and PDF files use: letters, figures and one hyphen, no spaces."),
+    ("postscriptFullNames", "The whole name with its style, as some apps show it."),
+    ("compatibleFullNames", "A whole name for old Mac apps, when theirs has to be another."),
+    ("WWSFamilyName", "The family name for apps that only know weight, width and slope."),
+    ("WWSSubfamilyName", "The style name for apps that only know weight, width and slope."),
+    ("variationsPostScriptNamePrefix", "What the names of a variable font’s instances begin with in PDF files."),
+    ("styleNames", "The style name in several languages."),
+    ("styleMapFamilyNames", "The family name for apps that only know Regular, Bold, Italic and Bold Italic."),
+    ("styleMapStyleNames", "The style name for apps that only know Regular, Bold, Italic and Bold Italic."),
+    ("preferredFamilyNames", "The family name for apps that show all styles in one family."),
+    ("preferredSubfamilyNames", "The style name for apps that show all styles in one family."),
+    ("variableStyleNames", "The style name of this instance inside the variable font."),
+    ("familyNames", "The family name of this style, when it differs from the font’s."),
+];
+
+/// The names that aren’t there yet, those of the page first.
+pub fn fields(offered: Option<&Value>) -> Vec<Choice> {
+    let list = offered.and_then(|all| all.get("fields")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut choices: Vec<(usize, Choice)> = Vec::new();
+    for field in list {
+        let text = |key: &str| field.get(key).and_then(Value::as_str).unwrap_or_default();
+        let key = text("key");
+        if field.get("present").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        let what = WHAT.iter().find(|(known, _)| *known == key).map_or("", |(_, what)| what);
+        let at = NAMES.iter().position(|name| *name == key).unwrap_or(NAMES.len());
+        choices.push((at, Choice { key: format!("field:{key}"), name: text("label").to_owned(), also: key.to_owned(), what: what.to_owned() }));
+    }
+    choices.sort_by_key(|(at, _)| *at);
+    choices.into_iter().map(|(_, choice)| choice).collect()
+}
+
+/// The entries of the catalog that aren’t names.
+pub fn entries(described: Option<&Value>) -> Vec<Choice> {
+    let list = described.and_then(|all| all.get("parameters")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let is_name = |entry: &&Value| entry.get("property").and_then(Value::as_bool).unwrap_or(false);
+    let choice = |entry: &Value| {
+        let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let also: Vec<&str> = entry.get("aliases").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+        Choice { key: format!("entry:{}", text("name")), name: text("name"), also: also.join(" "), what: text("summary") }
+    };
+    list.iter().filter(|entry| !is_name(entry)).map(choice).collect()
+}

@@ -1,0 +1,167 @@
+//! The control channel (`--control <port>`): JSON lines on this computer, for screenshots, clicks and keys from outside
+//! (`docs/window.md`). A client signs in with the token the app was started with.
+//!
+//! | Method | Does |
+//! |---|---|
+//! | `ui.click`, `ui.drag`, `ui.key`, `ui.type`, `ui.find` … | craft's own |
+//! | `ui.screenshot {path, window?}` | a picture of the window, or of the part `window` that is open |
+//! | `app.open {part}`, `app.close {part}` | opens or closes a panel, window or dialog by its number |
+//! | `app.row {row}` | runs a menu row |
+//! | `app.run {command, params}` | runs an engine command |
+//! | `app.answer {path, save?}` | answers the next file window with this path, without showing it |
+//! | `app.theme {dark}` | light or dark |
+//! | `app.state` | the tab, the tool, what is open and what the app says |
+
+use craft::automation::access::access_method;
+use craft::automation::control::{ControlChannel, Reply};
+use craft::automation::screenshot::{Finished, ScreenshotParams, settle_ms};
+use craft::automation::server::{Listening, listen};
+use craft::automation::synthetic::input_method;
+use craft::theme::ModeChoice;
+use craft::ui::runtime::motion;
+use craft::ui::runtime::windows::WindowHost;
+use egui::{Context, ViewportId};
+use glyphcraft_kit::{Front, Value, json, list};
+
+use crate::app::App;
+
+pub struct Control {
+    channel: ControlChannel,
+    /// Dropping it closes the port.
+    _listening: Listening,
+    shots: u64,
+}
+
+/// Where a request's answer comes from.
+enum Answer {
+    Now(Result<Value, String>),
+    AfterInput,
+    Shot(ScreenshotParams, ViewportId),
+}
+
+impl Control {
+    pub fn listen(port: u16, token: String, ctx: &Context) -> Option<Control> {
+        match listen(port, token, WindowHost::of(ctx)) {
+            Ok((requests, listening)) => Some(Control { channel: ControlChannel::new(requests), _listening: listening, shots: 0 }),
+            Err(e) => {
+                log::error!("the control channel on port {port}: {e}");
+                None
+            }
+        }
+    }
+
+    /// Answers what came in since the last frame.
+    pub fn answer(&mut self, app: &mut App, ctx: &Context) {
+        let host = WindowHost::of(ctx);
+        self.channel.captures.note_windows(&host, None);
+        let finished = self.channel.captures.drain(motion::now(), None);
+        self.finish(finished);
+        while let Some(request) = self.channel.next_request() {
+            let (reply, settle) = match answer(app, &host, &request.method, &request.params) {
+                Answer::Now(result) => (Reply::from_result(result), 0.0),
+                Answer::AfterInput => (Reply::AfterInput, 0.0),
+                Answer::Shot(params, window) => {
+                    self.shots = self.shots.wrapping_add(1);
+                    (Reply::screenshot(self.shots, params, window), settle_ms(ctx.global_style().animation_time))
+                }
+            };
+            self.channel.settle(request, reply, None, settle);
+        }
+        if self.channel.waiting() > 0 {
+            ctx.request_repaint();
+        }
+    }
+
+    pub fn after_ui(&mut self, ctx: &Context) {
+        let host = WindowHost::of(ctx);
+        self.channel.captures.note_pass();
+        let finished = self.channel.captures.issue(&host, motion::now(), None);
+        self.finish(finished);
+        self.channel.poll_input(&host);
+        self.channel.poll_access_trees(ctx);
+    }
+
+    fn finish(&mut self, finished: Vec<Finished>) {
+        let mut write = |path: &str, bytes: &[u8]| std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"));
+        self.channel.finish_captures(finished, &mut write);
+    }
+}
+
+/// The window a request means: the part named by `window`, else the main one. Takes the name out of the parameters.
+fn window_of(app: &App, params: &mut Value) -> Result<ViewportId, String> {
+    let Some(name) = params.as_object_mut().and_then(|params| params.remove("window")) else { return Ok(ViewportId::ROOT) };
+    let id = name.as_str().ok_or("`window` must be the number of a part")?;
+    if !app.window.open.contains(&id) {
+        return Err(format!("{id} is not open"));
+    }
+    app.window.viewports.get(id).copied().ok_or_else(|| format!("{id} is not drawn yet"))
+}
+
+fn answer(app: &mut App, host: &WindowHost, method: &str, params: &Value) -> Answer {
+    let mut params = params.clone();
+    if method.starts_with("ui.") {
+        let window = match window_of(app, &mut params) {
+            Ok(window) => window,
+            Err(e) => return Answer::Now(Err(e)),
+        };
+        if method == "ui.screenshot" {
+            return match ScreenshotParams::from_params(&params) {
+                Ok(params) => Answer::Shot(params, window),
+                Err(e) => Answer::Now(Err(e)),
+            };
+        }
+        if let Some(found) = access_method(method, &params, host, window) {
+            return Answer::Now(found);
+        }
+        return match input_method(method, &params, host, window, &|_, _| None) {
+            Some(Ok(())) => Answer::AfterInput,
+            Some(Err(e)) => Answer::Now(Err(e)),
+            None => Answer::Now(Err(format!("no method {method}"))),
+        };
+    }
+    Answer::Now(own(app, method, &params))
+}
+
+fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
+    let text = |name: &str| params.get(name).and_then(Value::as_str).ok_or_else(|| format!("`{name}` is missing"));
+    let part = || text("part").and_then(|id| list::surface(id).ok_or_else(|| format!("the list has no part {id}")));
+    match method {
+        "app.open" => app.window.open(part()?.id),
+        "app.close" => app.window.close(part()?.id),
+        "app.row" => app.run_row(text("row")?),
+        "app.run" => {
+            let empty = json!({});
+            let given = params.get("params").unwrap_or(&empty);
+            return app.session.execute(text("command")?, given).map_err(|e| e.to_string());
+        }
+        "app.answer" => {
+            let saves = params.get("save").and_then(Value::as_bool).unwrap_or(false);
+            app.files.answer(text("path")?.into(), saves)?;
+        }
+        "app.theme" => {
+            let dark = params.get("dark").and_then(Value::as_bool).ok_or("`dark` is missing")?;
+            app.root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
+        }
+        "app.state" => {
+            let tab = match app.window.stand.front {
+                Front::Glyphs => Value::Null,
+                Front::Tab(id) => json!(id.number()),
+            };
+            return Ok(json!({
+                "tab": tab,
+                "view": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| format!("{:?}, {} lines, {}", tab.view(), tab.lines().len(), tab.open_letter().unwrap_or("no letter"))),
+                "tool": format!("{:?}", app.window.stand.tool),
+                "open": app.window.open,
+                "asks": app.asked_about(),
+                "question": app.asking.is_some(),
+                "say": app.window.say,
+                "file": app.session.active().and_then(|doc| doc.path.clone()),
+                "modified": app.session.active().is_some_and(glyphcraft_kit::engine::DocState::modified),
+                "undo": app.session.active().map_or(0, |doc| doc.history.undo.len()),
+                "fonts": app.session.documents().len(),
+            }));
+        }
+        _ => return Err(format!("no method {method}")),
+    }
+    Ok(Value::Null)
+}

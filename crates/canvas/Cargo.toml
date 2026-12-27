@@ -1,0 +1,22 @@
+[package]
+name = "glyphcraft-canvas"
+description = "The lines of a tab and the open letter: where they stand, painting, camera and input (L6)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-kit.workspace = true
+egui.workspace = true
+glyphcraft-textlayout.workspace = true
+glyphcraft-spacing.workspace = true
+glyphcraft-editing.workspace = true
+glyphcraft-tools.workspace = true
+glyphcraft-geom.workspace = true
+kurbo.workspace = true
+log.workspace = true

@@ -1,0 +1,321 @@
+//! One tab: its lines, the cursor, the open letter and what of it is seen.
+
+use glyphcraft_tools::Selection;
+
+use crate::{MAX_LETTERS, MAX_LINES, TabId};
+
+/// The size a new line has, in points for one em.
+const LINE_SIZE: f64 = 120.0;
+
+/// One line of a tab.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    /// Glyph names.
+    pub letters: Vec<String>,
+    /// The id of the master it shows; `None` for the font's first.
+    pub master: Option<String>,
+    /// Points for one em while all lines are seen.
+    pub size: f64,
+}
+
+impl Line {
+    pub fn new(letters: Vec<String>) -> Line {
+        Line { letters, master: None, size: LINE_SIZE }
+    }
+}
+
+/// A letter: its line and its place in that line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Place {
+    pub line: usize,
+    pub letter: usize,
+}
+
+/// The text cursor: before the letter `at` of `line`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Caret {
+    pub line: usize,
+    pub at: usize,
+}
+
+/// What of a tab is seen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum View {
+    /// Every line, below each other.
+    #[default]
+    AllLines,
+    /// The line of the open letter alone.
+    Line,
+    /// The open letter, large, with its neighbours.
+    Letter,
+}
+
+/// The writing direction of the whole tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Direction {
+    #[default]
+    Automatic,
+    LeftToRight,
+    RightToLeft,
+}
+
+/// Where the page is looked at: the point of the page at the upper left of the window, and points on the screen for one
+/// point of the page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+    /// The width and height of the room it was made for, in points.
+    pub room: [f64; 2],
+}
+
+/// A tab with lines.
+#[derive(Clone, Debug)]
+pub struct Tab {
+    pub id: TabId,
+    /// The name someone gave it.
+    name: Option<String>,
+    pub(crate) lines: Vec<Line>,
+    caret: Caret,
+    open: Option<Place>,
+    view: View,
+    /// `None` until the page has shown it: the page then fits what is seen.
+    pub camera: Option<Camera>,
+    /// Where one came from: Esc and the path go back to the same place and size.
+    back: Vec<(View, Option<Camera>)>,
+    pub direction: Direction,
+    /// What is selected in the open letter.
+    pub selection: Selection,
+}
+
+impl Tab {
+    pub(crate) fn new(id: TabId, mut letters: Vec<String>) -> Tab {
+        letters.truncate(MAX_LETTERS);
+        let open = (!letters.is_empty()).then(Place::default);
+        Tab {
+            id,
+            name: None,
+            lines: vec![Line::new(letters)],
+            caret: Caret::default(),
+            open,
+            view: View::AllLines,
+            camera: None,
+            back: Vec::new(),
+            direction: Direction::default(),
+            selection: Selection::new(),
+        }
+    }
+
+    pub fn lines(&self) -> &[Line] {
+        &self.lines
+    }
+
+    pub fn line_mut(&mut self, line: usize) -> Option<&mut Line> {
+        self.lines.get_mut(line)
+    }
+
+    /// The name someone gave the tab; `None` while it shows its first line.
+    pub fn own_name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Names the tab. A name of nothing but spaces takes the name away.
+    pub fn rename(&mut self, name: &str) {
+        let name = name.trim();
+        self.name = (!name.is_empty()).then(|| name.to_owned());
+    }
+
+    /// What the tab is called: its own name, else its first line that has letters, each written by `show`. `None` for an
+    /// empty tab, which is called "New Tab" in the language of the window.
+    pub fn title(&self, show: impl Fn(&str) -> String) -> Option<String> {
+        /// A tab shows far fewer; the rest would only be cut.
+        const ENOUGH: usize = 60;
+        if let Some(name) = &self.name {
+            return Some(name.clone());
+        }
+        let first = self.lines.iter().find(|line| !line.letters.is_empty())?;
+        Some(first.letters.iter().take(ENOUGH).map(|letter| show(letter)).collect())
+    }
+
+    /// Whether the tab holds this one letter and nothing else.
+    pub fn holds_only(&self, letter: &str) -> bool {
+        matches!(self.lines.as_slice(), [line] if matches!(line.letters.as_slice(), [one] if one == letter))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lines.iter().all(|line| line.letters.is_empty())
+    }
+
+    pub fn letter(&self, place: Place) -> Option<&str> {
+        self.lines.get(place.line)?.letters.get(place.letter).map(String::as_str)
+    }
+
+    /// The letter that shows its outline and that the tools draw in.
+    pub fn open_place(&self) -> Option<Place> {
+        self.open
+    }
+
+    pub fn open_letter(&self) -> Option<&str> {
+        self.letter(self.open?)
+    }
+
+    /// The line one works in: the open letter's, else the cursor's.
+    pub fn line_now(&self) -> usize {
+        self.open.map_or(self.caret.line, |place| place.line)
+    }
+
+    /// Opens another letter, wherever the tab is looked at from.
+    pub fn open_at(&mut self, place: Place) {
+        if self.letter(place).is_some() && self.open != Some(place) {
+            self.open = Some(place);
+            self.selection = Selection::new();
+        }
+    }
+
+    pub fn caret(&self) -> Caret {
+        self.caret
+    }
+
+    pub fn set_caret(&mut self, caret: Caret) {
+        let line = caret.line.min(self.lines.len().saturating_sub(1));
+        let at = caret.at.min(self.length(line));
+        self.caret = Caret { line, at };
+    }
+
+    /// The cursor goes `by` letters on, over the ends of lines too.
+    pub fn step_caret(&mut self, by: isize) {
+        let Caret { mut line, mut at } = self.caret;
+        for _ in 0..by.unsigned_abs() {
+            if by > 0 {
+                if at < self.length(line) {
+                    at = at.saturating_add(1);
+                } else if line.saturating_add(1) < self.lines.len() {
+                    (line, at) = (line.saturating_add(1), 0);
+                }
+            } else if at > 0 {
+                at = at.saturating_sub(1);
+            } else if line > 0 {
+                line = line.saturating_sub(1);
+                at = self.length(line);
+            }
+        }
+        self.caret = Caret { line, at };
+    }
+
+    /// Puts letters in at the cursor.
+    pub fn insert(&mut self, letters: impl IntoIterator<Item = String>) {
+        for letter in letters {
+            let Caret { line, at } = self.caret;
+            let Some(row) = self.lines.get_mut(line).filter(|row| row.letters.len() < MAX_LETTERS) else { return };
+            let at = at.min(row.letters.len());
+            row.letters.insert(at, letter);
+            self.caret.at = at.saturating_add(1);
+        }
+        self.keep_open();
+    }
+
+    /// Breaks the line at the cursor. The new line has the weight and size of the old one.
+    pub fn new_line(&mut self) {
+        if self.lines.len() >= MAX_LINES {
+            return;
+        }
+        let Caret { line, at } = self.caret;
+        let Some(row) = self.lines.get_mut(line) else { return };
+        let rest = row.letters.split_off(at.min(row.letters.len()));
+        let new = Line { letters: rest, ..row.clone() };
+        self.lines.insert(line.saturating_add(1), new);
+        self.caret = Caret { line: line.saturating_add(1), at: 0 };
+        self.keep_open();
+    }
+
+    /// Takes out the letter before the cursor, or joins the line to the one before.
+    pub fn delete_back(&mut self) {
+        let Caret { line, at } = self.caret;
+        if at > 0 {
+            if let Some(row) = self.lines.get_mut(line).filter(|row| at <= row.letters.len()) {
+                row.letters.remove(at.saturating_sub(1));
+                self.caret.at = at.saturating_sub(1);
+            }
+        } else if line > 0 && line < self.lines.len() {
+            let row = self.lines.remove(line);
+            self.caret = Caret { line: line.saturating_sub(1), at: self.length(line.saturating_sub(1)) };
+            if let Some(before) = self.lines.get_mut(line.saturating_sub(1)) {
+                before.letters.extend(row.letters);
+            }
+        }
+        self.keep_open();
+    }
+
+    /// From the Text tool to a drawing tool: the letter after the cursor opens; at the end of a line the one before; in an
+    /// empty line, the nearest letter of the tab.
+    pub fn leave_text(&mut self) {
+        let Caret { line, at } = self.caret;
+        let last = self.length(line).checked_sub(1);
+        let place = match last {
+            Some(last) => Some(Place { line, letter: at.min(last) }),
+            None => self.nearest(line),
+        };
+        match place {
+            Some(place) => self.open_at(place),
+            None => self.open = None,
+        }
+    }
+
+    /// From a drawing tool to the Text tool: the cursor stands before the open letter.
+    pub fn enter_text(&mut self) {
+        if let Some(place) = self.open {
+            self.set_caret(Caret { line: place.line, at: place.letter });
+        }
+    }
+
+    pub fn view(&self) -> View {
+        self.view
+    }
+
+    /// Goes nearer to a line or a letter, and keeps the way back; all lines are where the way began.
+    pub fn go(&mut self, view: View) {
+        if view == self.view {
+            return;
+        }
+        if let Some(at) = self.back.iter().position(|(earlier, _)| *earlier == view) {
+            let camera = self.back.get(at).and_then(|(_, camera)| *camera);
+            self.back.truncate(at);
+            (self.view, self.camera) = (view, camera);
+            return;
+        }
+        if view == View::AllLines {
+            self.back.clear();
+        } else {
+            self.back.push((self.view, self.camera));
+        }
+        (self.view, self.camera) = (view, None);
+    }
+
+    /// Esc: one step back on the way. `false` when all lines are seen already.
+    pub fn go_back(&mut self) -> bool {
+        let before = self.back.last().map(|(view, _)| *view);
+        match before {
+            Some(view) => self.go(view),
+            None if self.view != View::AllLines => self.go(View::AllLines),
+            None => return false,
+        }
+        true
+    }
+
+    fn length(&self, line: usize) -> usize {
+        self.lines.get(line).map_or(0, |line| line.letters.len())
+    }
+
+    /// The letter nearest to an empty line: the end of a line before it, else the start of one after it.
+    fn nearest(&self, line: usize) -> Option<Place> {
+        let before = (0..line).rev().find(|at| self.length(*at) > 0).map(|at| Place { line: at, letter: self.length(at).saturating_sub(1) });
+        before.or_else(|| (line..self.lines.len()).find(|at| self.length(*at) > 0).map(|at| Place { line: at, letter: 0 }))
+    }
+
+    /// One letter is always open while there is one: after the text changed, the one at the cursor.
+    fn keep_open(&mut self) {
+        self.open = None;
+        self.leave_text();
+    }
+}

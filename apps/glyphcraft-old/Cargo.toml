@@ -1,0 +1,43 @@
+[package]
+name = "glyphcraft-old"
+description = "The GlyphCraft window before `apps/glyphcraft`; it is deleted when that one has everything"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-ui.workspace = true
+glyphcraft-engine.workspace = true
+glyphcraft-host.workspace = true
+craft = { workspace = true, features = ["settings", "platform"] }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+glyphcraft-net.workspace = true
+# `clipboard` is a feature of its own: without it a copy stays inside the app, and Paste, which reads the system's
+# clipboard, finds nothing.
+eframe = { workspace = true, features = ["wayland", "clipboard"] }
+
+# The print service: native only, as `glyphcraft-ui` uses it.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+craft = { workspace = true, features = ["print"] }
+
+# The pasteboard's PDF for a paste on the canvas, in the versions the clipboard crate of eframe already pulls in.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSString"] }
+
+# The clipboard's PDF for a paste on the canvas, in the version the clipboard crate of eframe already pulls in.
+[target.'cfg(windows)'.dependencies]
+clipboard-win = { version = "5.4", features = ["std"] }
+# The message box of a start that fails, in the version craft-dialogs already pulls in.
+rfd = { version = "0.17.2", default-features = false }
+
+[build-dependencies]
+# Icon and VERSIONINFO for glyphcraft.exe; build.rs uses it only when targeting Windows.
+winresource = "0.1"

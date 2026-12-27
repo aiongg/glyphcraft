@@ -1,0 +1,196 @@
+//! The menu bar and the context menus, made from the list. A row nobody has built is there and gray.
+
+use craft::keymap::Chord;
+use craft::menu::{Item, ItemRole, Menu, MenuBar, MenuRole, Node, Platforms};
+use craft::platform::open::Intake;
+use craft::ui::contract::Tracked;
+use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_kit::list::{self, Kind};
+use glyphcraft_kit::{Cx, RowState};
+use std::path::PathBuf;
+
+use crate::app::App;
+use crate::dock::PanelId;
+use crate::rows::QUIT;
+use crate::{rows, surfaces};
+
+const NOT_BUILT: &str = "Not built yet";
+/// The menu named after the app, which only a Mac has.
+const APP_MENU: &str = "GlyphCraft";
+const SETTINGS: &str = "glyphcraft.settings";
+const ABOUT: &str = "glyphcraft.about-glyphcraft";
+const UPDATES: &str = "glyphcraft.check-for-updates";
+
+/// A key as the list writes it: `⇧⌘Z`.
+pub fn chord(key: &str) -> Option<Chord> {
+    Chord::parse(key).inspect_err(|e| log::debug!("the key {key}: {e:?}")).ok()
+}
+
+/// The files the system asks to open, or that were dropped.
+pub fn files_of(intake: &Intake) -> Vec<PathBuf> {
+    match intake {
+        Intake::Open(paths) => paths.clone(),
+        Intake::Dropped { files } => files.iter().filter_map(|file| file.path.clone()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Makes the menus again and keeps them when something in them changed.
+pub fn refresh(app: &mut App) {
+    let bar = app.read(|cx| bar(app, cx));
+    if *app.window.menu != bar {
+        app.window.menu = Tracked::new(bar);
+    }
+}
+
+fn bar(app: &App, cx: &Cx<'_>) -> MenuBar {
+    let mac = cfg!(target_os = "macos");
+    let mut menus: Vec<Menu> = Vec::new();
+    for menu in list::menus() {
+        if menu.name == APP_MENU && !mac {
+            continue;
+        }
+        let mut nodes = nodes(app, cx, &menu.rows);
+        // Off the Mac the rows of the app's own menu stand where they do in other programs.
+        if !mac {
+            match menu.name {
+                "File" => nodes.extend([Node::Separator, moved(app, cx, QUIT)]),
+                "Edit" => nodes.extend([Node::Separator, moved(app, cx, SETTINGS)]),
+                "Help" => nodes.extend([Node::Separator, moved(app, cx, UPDATES), moved(app, cx, ABOUT)]),
+                _ => {}
+            }
+        }
+        menus.push(Menu::new(menu.name, tidy(nodes)));
+    }
+    if cfg!(debug_assertions) {
+        menus.push(parts(app));
+    }
+    let mut bar = MenuBar::new(menus);
+    for (title, role) in
+        [("File", MenuRole::File), ("Edit", MenuRole::Edit), ("View", MenuRole::View), ("Window", MenuRole::Window), ("Help", MenuRole::Help)]
+    {
+        bar.tag_menu(title, role);
+    }
+    for (id, role) in [(ABOUT, ItemRole::About), (SETTINGS, ItemRole::Settings), (QUIT, ItemRole::Quit)] {
+        bar.tag_item(&CommandRef::new(id), role);
+    }
+    bar
+}
+
+fn moved(app: &App, cx: &Cx<'_>, id: &str) -> Node {
+    list::rows().get(id).map_or(Node::Separator, |row| item(app, cx, row))
+}
+
+/// Whether a row can be used and is ticked: what the app registered, else the shell's own rows, else the part it opens.
+fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
+    if let Some(def) = app.registry.rows.iter().find(|def| def.row == row.id) {
+        return Some((def.state)(cx));
+    }
+    if let Some(def) = rows::find(row.id) {
+        return Some((def.state)(app));
+    }
+    let surface = surfaces::opened_by(row)?;
+    let checked = (surface.kind == Kind::Panel).then(|| app.window.shows(PanelId(surface.id)));
+    Some(RowState { enabled: true, checked })
+}
+
+fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node]) -> Vec<Node> {
+    let mut nodes = Vec::new();
+    for node in rows {
+        let row = match node {
+            list::Node::Line => {
+                nodes.push(Node::Separator);
+                continue;
+            }
+            list::Node::Row(row) => row,
+        };
+        // craft's Mac menus have the rows of the system themselves.
+        if row.system && row.id != QUIT && row.id.starts_with("glyphcraft.") || row.system && row.id.starts_with("window.") {
+            continue;
+        }
+        if row.rows.is_empty() {
+            nodes.push(item(app, cx, row));
+        } else {
+            nodes.push(Node::submenu(row.label, tidy(self::nodes(app, cx, &row.rows))).open_with_disabled_children(true));
+        }
+    }
+    nodes
+}
+
+fn item(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Node {
+    // `Rerun: *last filter*` names what stands there once there is something.
+    let label = row.label.split(": *").next().unwrap_or(row.label);
+    let state = state(app, cx, row);
+    let mut item = Item::new(CommandRef::new(row.id), label).enabled(state.is_some_and(|state| state.enabled));
+    if let Some(checked) = state.and_then(|state| state.checked) {
+        item = item.check(checked);
+    }
+    if state.is_none() {
+        item = item.disabled_reason(NOT_BUILT);
+    }
+    Node::Item(item.platforms(Platforms::ALL))
+}
+
+/// No line at the start, at the end or after another line.
+fn tidy(nodes: Vec<Node>) -> Vec<Node> {
+    let mut tidied: Vec<Node> = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        if !matches!(node, Node::Separator) || tidied.last().is_some_and(|last| !matches!(last, Node::Separator)) {
+            tidied.push(node);
+        }
+    }
+    if matches!(tidied.last(), Some(Node::Separator)) {
+        tidied.pop();
+    }
+    tidied
+}
+
+/// Every panel, window and dialog of the list, for the time while the app is made: many dialogs open only from a step of
+/// the work that isn't built.
+fn parts(app: &App) -> Menu {
+    let mut groups: Vec<(&str, Vec<Node>)> = Vec::new();
+    for surface in list::surfaces() {
+        let group = match surface.kind {
+            Kind::Panel => "Panels",
+            Kind::Window => "Windows",
+            Kind::Dialog => surface.entries.first().map_or("", |entry| entry.group.as_str()),
+        };
+        let built = app.registry.parts.iter().any(|def| def.id == surface.id);
+        let item = Item::new(CommandRef::new(format!("{}{}", rows::OPEN_PART, surface.id)), format!("{}  {}", surface.id, surface.name)).check(built);
+        match groups.last_mut().filter(|(name, _)| *name == group) {
+            Some((_, items)) => items.push(Node::Item(item)),
+            None => groups.push((group, vec![Node::Item(item)])),
+        }
+    }
+    Menu::new("Parts", groups.into_iter().map(|(name, items)| Node::submenu(name, items)).collect())
+}
+
+/// The rows inside the row `id` of the menu bar.
+pub fn nodes_of(id: &str, menu: &MenuBar) -> Vec<Node> {
+    fn find<'a>(label: &str, nodes: &'a [Node]) -> Option<&'a [Node]> {
+        nodes.iter().find_map(|node| match node {
+            Node::Submenu { label: own, children, .. } if own == label => Some(children.as_slice()),
+            Node::Submenu { children, .. } => find(label, children),
+            _ => None,
+        })
+    }
+    let Some(row) = list::rows().get(id) else { return Vec::new() };
+    menu.menus.iter().find_map(|menu| find(row.label, &menu.children)).map(<[Node]>::to_vec).unwrap_or_default()
+}
+
+/// A context menu by its name in the list. Its rows run what the row of the same name in the menu bar runs.
+pub fn context(name: &str) -> Vec<Node> {
+    let Some(entry) = list::entries().iter().find(|entry| entry.id.starts_with("21.2.") && entry.name == name) else { return Vec::new() };
+    list::context_menu(&entry.id).map_or_else(Vec::new, |menu| plain(&menu.rows))
+}
+
+fn plain(rows: &[list::Node]) -> Vec<Node> {
+    let node = |node: &list::Node| match node {
+        list::Node::Line => Node::Separator,
+        list::Node::Row(row) if row.rows.is_empty() => {
+            Node::Item(Item::new(CommandRef::new(row.id), row.label).enabled(rows::find(row.id).is_some()).disabled_reason(NOT_BUILT))
+        }
+        list::Node::Row(row) => Node::submenu(row.label, plain(&row.rows)).open_with_disabled_children(true),
+    };
+    tidy(rows.iter().map(node).collect())
+}

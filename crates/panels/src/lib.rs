@@ -1,0 +1,11 @@
+//! The panels, area 20 of the list: a file or a folder for each, named after it, with its number in the first line. A panel
+//! knows no other panel and nothing of the window; what two of them need lies in the kit. How to add one: `docs/window.md`.
+#![forbid(unsafe_code)]
+
+mod layers;
+mod properties;
+
+use glyphcraft_kit::PartDef;
+
+/// Every panel, by its number. One that is missing here shows the names of its rows.
+pub const PARTS: &[PartDef] = &[PartDef::new("20.1.6", || Box::new(layers::Layers)), PartDef::new("20.2", || Box::new(properties::Properties))];
