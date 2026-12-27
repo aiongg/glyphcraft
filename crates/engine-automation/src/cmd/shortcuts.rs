@@ -539,6 +539,15 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
         if let Some(found) = found {
             map.insert("system".into(), json!(found.reason));
         }
+        if !set {
+            let by: Vec<&str> = holders.iter().map(|h| h.label.as_str()).collect();
+            let why = match found.filter(|f| f.blocked) {
+                Some(found) => found.reason.to_string(),
+                None if holders.iter().any(|h| h.fixed) => format!("{} always has this shortcut", by.join(", ")),
+                None => format!("{} has it already; `replace` takes it from there", by.join(", ")),
+            };
+            map.insert("message".into(), json!(format!("the shortcut was not set: {why}")));
+        }
     }
     Ok(out)
 }
