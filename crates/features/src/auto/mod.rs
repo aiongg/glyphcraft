@@ -626,6 +626,18 @@ pub fn refresh(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, Fea
     regenerate(entries, cx, false)
 }
 
+/// The automatic classes of `entries` that the staying code names: what is written by hand, and what is `generated` now.
+fn classes_named(entries: &Features, generated: &[AutoEntry]) -> Vec<String> {
+    let kinds = [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature];
+    let by_hand = kinds.into_iter().flat_map(|kind| list(entries, kind).iter().map(move |s| (kind, s)));
+    let by_hand = by_hand.filter(|(kind, s)| !s.disabled && (!s.automatic || !is_generated(*kind, &s.name))).map(|(_, s)| s.code.as_str());
+    let staying: Vec<&str> = by_hand.chain(generated.iter().map(|entry| entry.code.as_str())).collect();
+    let of_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '-');
+    let names = |code: &str, name: &str| code.split('@').skip(1).any(|rest| rest.strip_prefix(name).is_some_and(|after| !after.starts_with(of_name)));
+    let classes = entries.classes.iter().filter(|class| class.automatic && !class.disabled);
+    classes.filter(|class| staying.iter().any(|code| names(code, &class.name))).map(|class| class.name.clone()).collect()
+}
+
 fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateReport, FeatureError> {
     let mut generated = Vec::new();
     for generator in generators() {
@@ -640,12 +652,16 @@ fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateR
         let more = if others == 0 { String::new() } else { format!(" (the same for other glyphs: {others})") };
         report.not_generated.push((name.clone(), format!("its name cannot be written in feature code, so no generated rule uses the glyph{more}")));
     }
+    // A class that code names stays in an export that has none of its glyphs: the rules that need them are then left out with
+    // them, while code that names a class the font lacks does not compile.
+    let named: Vec<String> = if add { Vec::new() } else { classes_named(entries, &generated) };
     let mut merged = entries.clone();
     for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
         list_mut(&mut merged, kind).retain(|s| {
             let stays = !s.automatic
                 || !is_generated(kind, &s.name)
                 || DERIVED.contains(&s.name.as_str())
+                || (kind == EntryKind::Class && named.contains(&s.name))
                 || generated.iter().any(|e| e.kind == kind && e.name == s.name);
             if !stays && !report.removed.iter().any(|(k, n)| *k == kind && *n == s.name) {
                 report.removed.push((kind, s.name.clone()));

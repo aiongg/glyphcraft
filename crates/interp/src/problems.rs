@@ -352,8 +352,8 @@ fn set_of(font: &Font, ds: &Designspace, layer: &Layer) -> Option<Vec<(u64, u64)
 }
 
 /// A layer as a message names it.
-fn layer_name(layer: &Layer) -> &str {
-    layer.info.name.as_deref().unwrap_or(&layer.id)
+fn layer_name(font: &Font, layer: &Layer) -> String {
+    layer.info.name.clone().filter(|name| !name.is_empty()).unwrap_or_else(|| crate::labels::layer_title(font, layer))
 }
 
 /// An intermediate layer with the box of its alternate set, when it is in one, and its location.
@@ -379,7 +379,7 @@ fn intermediate_layers(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<P
             (v < a.internal.minimum && !same(v, a.internal.minimum)) || (v > a.internal.maximum && !same(v, a.internal.maximum))
         });
         if let Some((axis, v)) = beyond {
-            let message = format!("The layer {} of {} sits at {} on {}, outside the axis.", layer_name(layer), g.name, number(*v), axis.name);
+            let message = format!("The layer {} of {} sits at {} on {}, outside the axis.", layer_name(font, layer), g.name, number(*v), axis.name);
             out.push(Problem::new(INTERMEDIATE_OUTSIDE, message).axis(axis.font_axis).layers(&g.name, vec![layer.id.clone()]));
         }
         let set = if alternate { set_of(font, ds, layer) } else { None };
@@ -388,9 +388,9 @@ fn intermediate_layers(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<P
         }
         let master_there = masters.iter().find(|m| same_place(&m.location.0, &location.0));
         let earlier = placed.iter().find(|(s, l, _)| *s == set && same_place(&l.0, &location.0));
-        let other = master_there.map(|m| (m.label.as_str(), m.id.as_str())).or_else(|| earlier.map(|(_, _, l)| (layer_name(l), l.id.as_str())));
+        let other = master_there.map(|m| (m.label.clone(), m.id.as_str())).or_else(|| earlier.map(|(_, _, l)| (layer_name(font, l), l.id.as_str())));
         if let Some((name, id)) = other {
-            let message = format!("The layer {} of {} sits where {name} does.", layer_name(layer), g.name);
+            let message = format!("The layer {} of {} sits where {name} does.", layer_name(font, layer), g.name);
             out.push(Problem::new(INTERMEDIATE_SHARES_LOCATION, message).layers(&g.name, vec![id.to_string(), layer.id.clone()]));
         }
         placed.push((set, location, layer));

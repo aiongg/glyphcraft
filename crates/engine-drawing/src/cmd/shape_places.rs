@@ -36,7 +36,7 @@ use glyphcraft_pathops::stem_ends::{EndCorner, EndOptions, Fill, NoEnd, Seat, be
 use glyphcraft_pathops::{Contour, PathOpError};
 use serde_json::{Value, json};
 
-use super::corner::{CORNER_PREFIX, file_index};
+use super::corner::{CORNER_PREFIX, Size, alignment, file_index, size_of};
 use super::detect::contour;
 use super::drawn_shape::Run;
 use super::every_master::blends_with;
@@ -490,11 +490,6 @@ pub(super) fn taking_part<'g>(font: &Font, glyph: &'g Glyph, own: &'g Layer) -> 
     (take, skipped)
 }
 
-/// The alignment of a shape at a corner whose level edge begins there (`leaves`) or ends there: it turns with that edge.
-pub(super) fn alignment(leaves: bool) -> CornerAlignment {
-    if leaves { CornerAlignment::Left } else { CornerAlignment::Right }
-}
-
 /// Whether a corner shape is mirrored at such a corner. One drawn for the right foot (`for_right`) stands only where it need
 /// not be: the fitting, like that of the reference compilers, takes the start of a corner's path for its end on the stem, and
 /// would cut the stem at the wrong place.
@@ -504,33 +499,6 @@ pub(super) fn mirrored(for_right: bool, leaves: bool) -> std::result::Result<boo
         (true, false) => Ok(false),
         (false, leaves) => Ok(!leaves),
     }
-}
-
-/// Whether the corner glyph `name` is drawn for the right foot of a stem: its path begins on the level edge and ends on the
-/// stem. Where its ends stand equally high, the model's own rule for a path that faces right decides.
-pub(super) fn drawn_for_right(font: &Font, name: &str, master: &str) -> bool {
-    size_of(font, name, master).is_some_and(|s| s.for_right)
-}
-
-/// How a corner glyph is drawn in one master, about its origin.
-#[derive(Clone, Copy)]
-struct Size {
-    /// How far it reaches along the stem and along the level edge.
-    side: f64,
-    edge: f64,
-    for_right: bool,
-}
-
-fn size_of(font: &Font, name: &str, master: &str) -> Option<Size> {
-    let layer = font.glyph(name)?.layer(master)?;
-    let path = layer.shapes.iter().find_map(|s| if let Shape::Path(p) = s { Some(p) } else { None })?;
-    let origin = layer.anchors.iter().find(|a| a.name == "origin").map_or(Point::ZERO, |a| Point::new(a.x, a.y));
-    let (first, second, last) = (path.nodes.first()?, path.nodes.get(1)?, path.nodes.last()?);
-    let (start, end) = (first.point() - origin, last.point() - origin);
-    let (high, low) = (start.y.abs(), end.y.abs());
-    let for_right = if high == low { second.x > first.x } else { high < low };
-    let (stem, level) = if for_right { (end, start) } else { (start, end) };
-    Some(Size { side: stem.y.abs(), edge: level.x.abs(), for_right })
 }
 
 /// How the source glyph uses the shape in one master.

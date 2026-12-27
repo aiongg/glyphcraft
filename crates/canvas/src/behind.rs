@@ -21,6 +21,11 @@ pub(crate) fn data() -> Option<&'static GlyphData> {
     DATA.get_or_init(|| GlyphData::new().ok()).as_ref()
 }
 
+/// The character a glyph of this name stands for.
+pub(crate) fn character(name: &str) -> Option<char> {
+    data()?.record(name).and_then(|record| record.unicode).and_then(char::from_u32)
+}
+
 /// From this height of the em on the heights say their numbers.
 const ROOMY: f64 = 380.0;
 /// The narrowest box, on the screen, that has room for those numbers.

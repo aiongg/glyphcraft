@@ -655,7 +655,7 @@ fn keeping_tangents<T>(
 /// unrounded. It reads the outline, and a super-smooth node goes as far from where it is drawn as its place in the outline goes.
 fn cursivy_places(p: &Params, parts: LayerParts, sel: &Selection, m: Affine, options: po::CursivyOptions) -> Result<Vec<(usize, usize, Point)>> {
     let moves = |s: usize, n: usize| sel.shapes.contains(&s) || sel.points.contains(&(s, n));
-    let (mut contours, mut shapes) = (Vec::new(), Vec::new());
+    let (mut contours, mut upright, mut shapes) = (Vec::new(), Vec::new(), Vec::new());
     for (i, shape) in parts.shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
         let read = path.settled();
@@ -676,14 +676,32 @@ fn cursivy_places(p: &Params, parts: LayerParts, sel: &Selection, m: Affine, opt
             })
             .collect();
         let contour = po::Contour::new(path.closed, nodes);
+        let mut unmoved = contour.clone();
+        for (node, n) in unmoved.nodes.iter_mut().zip(&read.nodes) {
+            node.point = n.point();
+        }
         // A path that makes no outline is slanted only.
         if contour.to_bez().is_ok() {
             contours.push(contour);
+            upright.push(unmoved);
             shapes.push(i);
         }
     }
     let shape = |c: usize| shapes.get(c).copied();
     let places = po::cursivy(&contours, |c, n| shape(c).is_some_and(|s| moves(s, n)), options).map_err(|e| p.bad(e.to_string()))?;
+    // Cursivy corrects the curves; the straight diagonals are corrected on the outline it leaves.
+    let mut corrected = contours.clone();
+    for (c, n, at) in places {
+        if let Some(node) = corrected.get_mut(c).and_then(|c| c.nodes.get_mut(n)) {
+            node.point = at;
+        }
+    }
+    po::keep_diagonals(&upright, &mut corrected, 0.0);
+    let places = contours.iter().zip(&corrected).enumerate().flat_map(|(c, (sheared, now))| {
+        let changed = sheared.nodes.iter().zip(&now.nodes).enumerate();
+        changed.filter(|(_, (a, b))| a.point != b.point).map(move |(n, (_, b))| (c, n, b.point))
+    });
+    let places: Vec<_> = places.filter(|(c, n, _)| shape(*c).is_some_and(|s| moves(s, *n))).collect();
     let off = |s: usize, n: usize| {
         let path = parts.path(s).filter(|path| path.nodes.get(n).is_some_and(Node::is_super_smooth))?;
         let (drawn, place) = (path.nodes.get(n)?.point(), path.effective_place(n).ok()?);

@@ -59,6 +59,27 @@ fn woff_and_woff2_read_as_the_font_they_wrap() {
 }
 
 #[test]
+fn cff_outlines_keep_the_fractions_of_their_charstrings() {
+    use glyphcraft_compile::{CffOptions, Flavour, compile};
+    for units_per_em in [1000, 2048] {
+        let mut f = sample();
+        f.units_per_em = units_per_em;
+        f.glyph_mut("A").unwrap().layers[0].shapes = vec![Shape::Path(Path::rect(60.25, -12.5, 507.5, 744.8))];
+        // Tolerance 0: the compiler rounds no coordinate.
+        let options = Options { cff: CffOptions { round_tolerance: Some(0.0), ..Default::default() }, ..Options::default() };
+        let bytes = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options).unwrap().bytes;
+        let back = decompile(&bytes, None).unwrap().font;
+        let Shape::Path(p) = &back.glyph("A").unwrap().layers[0].shapes[0] else { panic!("a path") };
+        assert_eq!(p.nodes.len(), 4, "{:?}", p.nodes);
+        for corner in [(60.25, -12.5), (507.5, -12.5), (507.5, 744.8), (60.25, 744.8)] {
+            // A charstring number has 16 binary places.
+            let found = p.nodes.iter().any(|n| (n.x - corner.0).abs() < 1e-4 && (n.y - corner.1).abs() < 1e-4);
+            assert!(found, "{units_per_em}: {corner:?} in {:?}", p.nodes);
+        }
+    }
+}
+
+#[test]
 fn quadratic_contours_stay_quadratic() {
     // A cubic oval compiles to quadratic curves; reading them back must not turn them cubic.
     let mut f = sample();

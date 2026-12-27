@@ -8,7 +8,7 @@ use glyphcraft_kit::controls::{check, words_in};
 use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::model::{Font, MAX_NAME_LEN};
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, json, size};
-use glyphcraft_widgets::acting::targets;
+use glyphcraft_widgets::acting::{left_behind, targets};
 use glyphcraft_widgets::fields::{self, Cursor};
 use glyphcraft_widgets::form;
 
@@ -229,7 +229,10 @@ impl Part for Rename {
         let glyphs: Vec<&str> = self.preview.rows.iter().map(|row| row.old.as_str()).collect();
         let Wish { find, replace, case, regex } = &self.wish;
         let params = json!({ "glyphs": glyphs, "find": find, "replace": replace, "matchCase": case, "regex": regex, "updateFeatureCode": true });
-        cx.work(move |session, _, _| session.execute("edit.findAndReplace", &params).err().map(|e| plain(&e)));
+        cx.work(move |session, _, _| match session.execute("edit.findAndReplace", &params) {
+            Ok(answer) => left_behind(&answer),
+            Err(e) => Some(plain(&e)),
+        });
         true
     }
 }

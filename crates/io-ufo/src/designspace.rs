@@ -664,6 +664,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     }
     warnings.extend(crate::shapedata::read(&mut font));
     crate::glyphkeys::read(&mut font, &default_id);
+    glyphcraft_model::mark_widths::MarkWidths::keep_stated(&mut font);
     warnings.extend(crate::shapedata::read_images(&mut font));
     crate::libkeys::read(&mut font, true, &default_id);
     warnings.extend(crate::uvs::read(&mut font, &default_id));

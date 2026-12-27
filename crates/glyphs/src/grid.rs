@@ -8,7 +8,7 @@ use glyphcraft_kit::menu::context_menu;
 use glyphcraft_kit::{Cx, Ui, Value, gap, json};
 use glyphcraft_widgets::{GlyphCell, Signs};
 
-use crate::shown::List;
+use crate::shown::{List, capital};
 use crate::{Glyphs, Show};
 
 /// From this side on a cell has its name.
@@ -86,7 +86,7 @@ impl Glyphs {
         let row = |row: &Value| {
             let cells: Vec<&str> = row.get("cells")?.as_array()?.iter().map(|cell| cell.as_str().unwrap_or("")).collect();
             let [unicode, script, category] = cells.as_slice() else { return None };
-            let kind = [*script, *category].iter().filter(|word| !word.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+            let kind = [&*capital(script), *category].into_iter().filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" · ");
             Some((row.get("glyph")?.as_str()?.to_owned(), vec![(*unicode).to_owned(), kind]))
         };
         rows.into_iter().flatten().filter_map(row).collect()

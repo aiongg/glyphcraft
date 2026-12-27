@@ -36,9 +36,9 @@ base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+skrifa.workspace = true
 
 [dev-dependencies]
 glyphcraft-engine.workspace = true
 # Flate for PDF streams (MIT OR Zlib OR Apache-2.0); pure Rust, builds for wasm32.
 miniz_oxide = "0.8"
-skrifa.workspace = true
