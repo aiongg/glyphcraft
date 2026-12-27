@@ -70,8 +70,8 @@ fn stroke(ui: &mut Ui, paths: &[&Path], set: &dyn Fn(&'static str, Value)) {
     });
     // The share of the stroke to the right of the line, from −100 (all left of it) to 100.
     let position = shared(paths.iter().map(|path| path.info.attrs.stroke_pos.as_ref().and_then(Dimension::number).unwrap_or(0.0) * 100.0));
-    row(ui, "Position %", |ui| {
-        if let Some(new) = Num::shared("Position", position).decimals(0).show(ui, short(ui)) {
+    row(ui, "Position", |ui| {
+        if let Some(new) = Num::shared("Position", position).decimals(0).unit("%").show(ui, short(ui)) {
             set("path.setStroke", json!({"position": new.clamp(-100.0, 100.0)}));
         }
     });

@@ -1,12 +1,14 @@
 //! Drawing letters: the filled shape of a glyph in a master, as large as asked. A shape is filled once for each size and
-//! kept until the font changes.
+//! kept until the glyph changes, or one it is made of.
 
 use std::cell::{RefCell, RefMut};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use egui::{Color32, Mesh, Painter, Pos2, Rect, pos2, vec2};
 use glyphcraft_engine::DocState;
+use glyphcraft_engine::cmd::layer_display::canvas_outline;
+use glyphcraft_engine::model::{Font, Layer, Shape};
 pub use kurbo::BezPath;
 use kurbo::{Affine, PathEl, Shape as _};
 
@@ -18,6 +20,10 @@ const MAX_POINTS: usize = 200_000;
 const MAX_KEPT: usize = 4_000;
 /// The largest side a filled shape is kept for, in points; larger ones are cut to the window and filled each time.
 const MAX_KEPT_SIDE: f64 = 400.0;
+/// With more changed glyphs than this everything is made again.
+const MAX_CHANGED: usize = 64;
+/// How deep components are followed. Deeper ones count as changed.
+const MAX_DEEP: usize = 16;
 
 type Key = (String, String, u32, u32);
 
@@ -30,10 +36,68 @@ pub struct Letters {
 
 #[derive(Default)]
 struct Kept {
-    /// The revision of the font the shapes belong to.
+    /// The font the shapes belong to, and its revision.
     revision: u64,
+    font: Option<Arc<Font>>,
     paths: HashMap<(String, String), Option<Arc<BezPath>>>,
     meshes: HashMap<Key, Option<Arc<Mesh>>>,
+}
+
+impl Kept {
+    /// Drops the shapes that this revision of the font may have changed. A drag of a node changes one glyph many times a
+    /// second, while hundreds of others are seen.
+    fn follow(&mut self, doc: &DocState) {
+        let changed = self.font.as_ref().and_then(|before| changed(before, &doc.font));
+        self.revision = doc.revision;
+        self.font = Some(Arc::clone(&doc.font));
+        let Some(changed) = changed else {
+            self.paths.clear();
+            self.meshes.clear();
+            return;
+        };
+        if changed.is_empty() {
+            return;
+        }
+        let mut known = HashMap::new();
+        self.paths.retain(|(glyph, _), _| !touched(&doc.font, &changed, &mut known, glyph, 0));
+        self.meshes.retain(|(glyph, ..), _| !touched(&doc.font, &changed, &mut known, glyph, 0));
+    }
+}
+
+/// The names of the glyphs that differ between two states of a font. `None` when there are many, or when something changed
+/// that any outline may depend on.
+fn changed(before: &Font, now: &Font) -> Option<HashSet<String>> {
+    let same = before.units_per_em == now.units_per_em
+        && Arc::ptr_eq(&before.masters, &now.masters)
+        && Arc::ptr_eq(&before.info, &now.info)
+        && before.axes == now.axes
+        && before.glyphs.len() == now.glyphs.len();
+    let mut changed = HashSet::new();
+    for (before, now) in before.glyphs.iter().zip(now.glyphs.iter()).filter(|(before, now)| same && !Arc::ptr_eq(before, now)) {
+        // Corners, caps and brushes, which hints name, begin with an underscore.
+        if before.name != now.name || now.name.starts_with('_') || changed.len() >= MAX_CHANGED {
+            return None;
+        }
+        changed.insert(now.name.to_string());
+    }
+    same.then_some(changed)
+}
+
+/// Whether a glyph changed, or one of its components did.
+fn touched(font: &Font, changed: &HashSet<String>, known: &mut HashMap<String, bool>, glyph: &str, deep: usize) -> bool {
+    if changed.contains(glyph) || deep > MAX_DEEP {
+        return true;
+    }
+    if let Some(known) = known.get(glyph) {
+        return *known;
+    }
+    // Until it is known, for a glyph that contains itself.
+    known.insert(glyph.to_owned(), false);
+    let shapes = font.glyph(glyph).into_iter().flat_map(|glyph| &glyph.layers).flat_map(|layer| layer.shapes.iter());
+    let found = shapes.filter_map(|shape| if let Shape::Component(part) = shape { Some(part.glyph.as_str()) } else { None });
+    let found = found.collect::<HashSet<_>>().into_iter().any(|part| touched(font, changed, known, part, deep.saturating_add(1)));
+    known.insert(glyph.to_owned(), found);
+    found
 }
 
 impl Letters {
@@ -41,7 +105,7 @@ impl Letters {
         RefMut::map(self.kept.borrow_mut(), |fonts| {
             let kept = fonts.entry(doc.id).or_default();
             if kept.revision != doc.revision {
-                *kept = Kept { revision: doc.revision, ..Kept::default() };
+                kept.follow(doc);
             }
             kept
         })
@@ -52,11 +116,38 @@ impl Letters {
         self.kept.borrow_mut().remove(&font);
     }
 
-    /// The outline of a glyph with its components, in font units. `None` for a glyph the master lacks.
-    pub fn outline(&self, doc: &DocState, glyph: &str, master: &str) -> Option<Arc<BezPath>> {
+    /// The outline of a glyph with its components, in font units: in a master, or that of another of its layers by its id.
+    /// `None` for a glyph the font lacks.
+    pub fn outline(&self, doc: &DocState, glyph: &str, layer: &str) -> Option<Arc<BezPath>> {
         let mut kept = self.fresh(doc);
-        let key = (glyph.to_owned(), master.to_owned());
-        kept.paths.entry(key).or_insert_with(|| doc.font.outline(glyph, master).ok().map(Arc::new)).clone()
+        let key = (glyph.to_owned(), layer.to_owned());
+        let made = || {
+            let own = doc.font.glyph(glyph)?;
+            let found = own.layers.iter().find(|other| other.id == layer);
+            let path = match found {
+                Some(found) if is_styled(doc, found) => Ok(canvas_outline(&doc.font, found)),
+                Some(found) => doc.font.layer_outline_of(own, found),
+                None => doc.font.outline_of(own, layer),
+            };
+            path.ok().map(Arc::new)
+        };
+        kept.paths.entry(key).or_insert_with(made).clone()
+    }
+
+    /// The outline of what lies in the background of a layer.
+    pub fn background(&self, doc: &DocState, glyph: &str, layer: &str) -> Option<Arc<BezPath>> {
+        let own = doc.font.glyph(glyph)?;
+        let front = own.layers.iter().find(|other| other.id == layer)?;
+        let behind = front.info.background.as_ref().filter(|behind| !behind.shapes.is_empty())?;
+        let mut kept = self.fresh(doc);
+        // No id of a layer holds a line break.
+        let key = (glyph.to_owned(), format!("{layer}\n"));
+        let made = || {
+            let mut alone = Layer::new(front.master.clone(), front.width);
+            alone.shapes = behind.shapes.clone();
+            doc.font.layer_outline_of(own, &alone).ok().map(Arc::new)
+        };
+        kept.paths.entry(key).or_insert_with(made).clone()
     }
 
     /// Fills a glyph with its origin at `at` and `scale` points for one font unit.
@@ -101,6 +192,13 @@ impl Letters {
         let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
         self.paint(&painter.with_clip_rect(painter.clip_rect().intersect(rect)), doc, glyph, master, at, scale, colour);
     }
+}
+
+/// Whether a path of the layer, or of a component in it, has a stroke or cuts others away.
+pub fn is_styled(doc: &DocState, layer: &Layer) -> bool {
+    let own = |layer: &Layer| layer.shapes.iter().any(|shape| matches!(shape, Shape::Path(path) if !path.info.attrs.is_empty()));
+    let base = |name: &str| doc.font.glyph(name).and_then(|glyph| glyph.layer(&layer.master)).is_some_and(own);
+    own(layer) || layer.shapes.iter().any(|shape| matches!(shape, Shape::Component(part) if !part.info.attrs.is_empty() || base(&part.glyph)))
 }
 
 /// Fills an outline that is no glyph of a master, such as one calculated for an instance: its origin at `at`, `scale` points

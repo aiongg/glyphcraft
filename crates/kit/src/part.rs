@@ -11,6 +11,11 @@ pub trait Part {
     /// Draws the part into `ui` and asks `cx` for what the person did.
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>);
 
+    /// How much room a dialog takes when it opens.
+    fn room(&self) -> Room {
+        Room::Size([440.0, 300.0])
+    }
+
     /// Whether a button at the foot of a dialog can be pressed; otherwise it is gray, and Return does nothing.
     fn ready(&self, _button: &str, _cx: &Cx<'_>) -> bool {
         true
@@ -20,6 +25,15 @@ pub trait Part {
     fn press(&mut self, _button: &str, _cx: &Cx<'_>) -> bool {
         true
     }
+}
+
+/// The room of a dialog, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Room {
+    /// This width and height; it can be made larger.
+    Size([f32; 2]),
+    /// This width, and as high as what it shows: for a question or a few fields.
+    Wide(f32),
 }
 
 /// How a part is made, by its number in the feature list (`20.1.6`).

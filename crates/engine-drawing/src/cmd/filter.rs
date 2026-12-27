@@ -242,7 +242,7 @@ fn master_data(font: &Font) -> HashMap<String, MasterData> {
 /// original stays at hand (`background.usedByFilters`).
 const BACK_UP_FIRST: [&str; 1] = ["filter.hatchOutline"];
 
-/// Runs `f` on the paths of `layer`, locked ones included. `selected`: the node selection of a single-layer
+/// Runs `f` on the paths of `layer`, but for locked ones. `selected`: the node selection of a single-layer
 /// run. `only`: the paths it changes, instead of all.
 fn filter_layer(
     p: &Params,
@@ -298,11 +298,14 @@ fn path_at(shapes: &[Shape], at: usize) -> Option<&Path> {
 }
 
 /// The paths among `shapes` as contours, the shape index of each, and the (shape, node)
-/// address of every node; a node's tag is its index in that list. `only` names the paths to take, instead of all.
+/// address of every node; a node's tag is its index in that list. `only` names the paths to take, instead of all that are not locked.
 fn layer_contours(shapes: &[Shape], only: Option<&HashSet<usize>>) -> (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>) {
     let (mut contours, mut slots, mut sources) = (Vec::new(), Vec::new(), Vec::new());
     for (si, shape) in shapes.iter().enumerate().filter(|(si, _)| only.is_none_or(|only| only.contains(si))) {
         let Shape::Path(path) = shape else { continue };
+        if only.is_none() && path.info.locked {
+            continue;
+        }
         let nodes = path
             .nodes
             .iter()
@@ -341,20 +344,10 @@ fn selection(layer: &Layer, t: &Targets, slots: &[usize]) -> Vec<(usize, usize)>
     nodes.into_iter().filter_map(|(s, n)| slots.iter().position(|x| *x == s).map(|c| (c, n))).filter(|a| seen.insert(*a)).collect()
 }
 
-/// Whether a path a filter made is locked: as the path its first surviving node came from
-/// (`source`, a shape index) was; without a surviving node, when every filtered path (`slots`) was.
-pub(super) fn stays_locked(shapes: &[Shape], slots: &[usize], source: Option<usize>) -> bool {
-    let locked = |s: usize| matches!(shapes.get(s), Some(Shape::Path(p)) if p.info.locked);
-    match source {
-        Some(s) => locked(s),
-        None => !slots.is_empty() && slots.iter().all(|&s| locked(s)),
-    }
-}
-
 /// Replaces the filtered paths of `layer` with `out`, made from `read`, the shapes in the form the filter read, on the grid of `step`. With as many results as inputs, each takes
 /// its input's place; otherwise all of them take the place of the first input. A path keeps the
 /// attributes and identifier of the input its first surviving node came from (the first such
-/// result only) and its lock ([`stays_locked`]), and a surviving node keeps its name and user
+/// result only), and a surviving node keeps its name and user
 /// data. A path that comes back as it was read is the drawn one, super-smooth nodes included.
 fn write_back(
     p: &Params,
@@ -375,9 +368,6 @@ fn write_back(
         if let Some(src) = first.filter(|s| claimed.insert(*s)).and_then(old) {
             path.info = src.info.clone();
             path.extra = src.extra.clone();
-        }
-        if stays_locked(&layer.shapes, slots, first) {
-            path.info.locked = true;
         }
         for n in &c.nodes {
             let (x, y) = (n.point.x, n.point.y);

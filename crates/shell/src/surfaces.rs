@@ -12,14 +12,13 @@ use craft::ui::shell::{ViewportWindow, ViewportWindowKind};
 use egui::{Id, Key, Modifiers, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::list_row;
 use glyphcraft_kit::list::{self, Entry, Kind, MenuRow, Surface};
-use glyphcraft_kit::{Cx, Look, controls, gap, size, skeleton as skeletons};
+use glyphcraft_kit::{Cx, Look, Room, controls, gap, size, skeleton as skeletons};
 
 use crate::app::{App, Split};
 
-/// The size a window opens with, and a dialog's room for what it asks.
+/// The size a window opens with.
 const WINDOW: egui::Vec2 = vec2(860.0, 600.0);
 const WINDOW_LEAST: egui::Vec2 = vec2(480.0, 320.0);
-const DIALOG: egui::Vec2 = vec2(440.0, 300.0);
 const PAGES: f32 = 130.0;
 
 /// The rows that open a part with another name than theirs.
@@ -185,18 +184,20 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
         buttons.iter().map(|(label, strong, ready)| FooterButton::new((*label).to_owned(), role(label, *strong)).enabled(*ready)).collect();
     // Without a state of its own the dialog would remember that it was closed, and not open a second time.
     let mut open = true;
-    let shown = Dialog::new(surface.name)
-        .opened(Bind::bound(&mut open))
-        .viewport()
-        .resizable(true)
-        .default_body_size(DIALOG)
-        .buttons(footer)
-        .close_on_enter(buttons.iter().any(|(_, strong, ready)| *strong && *ready))
-        .show(ui, |ui, body| {
-            window.viewports.insert(surface.id, ui.ctx().viewport_id());
-            undo(body, &cx);
-            window.parts.show(ui, surface.id, registry, &cx);
-        });
+    let room = window.parts.of(surface.id, registry).map_or(Room::Size([440.0, 300.0]), |part| part.room());
+    let shown = Dialog::new(surface.name).opened(Bind::bound(&mut open)).viewport();
+    let shown = match room {
+        Room::Size(size) => shown.resizable(true).default_body_size(size.into()),
+        Room::Wide(_) => shown.resizable(false),
+    };
+    let shown = shown.buttons(footer).close_on_enter(buttons.iter().any(|(_, strong, ready)| *strong && *ready)).show(ui, |ui, body| {
+        window.viewports.insert(surface.id, ui.ctx().viewport_id());
+        undo(body, &cx);
+        if let Room::Wide(width) = room {
+            ui.set_width(width);
+        }
+        window.parts.show(ui, surface.id, registry, &cx);
+    });
     if let Some((label, ..)) = shown.picked.and_then(|at| buttons.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));
     }

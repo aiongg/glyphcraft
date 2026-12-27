@@ -64,7 +64,7 @@ impl Asked {
                             let answer = Answer { asked: Rc::new(params), value: Rc::new(value) };
                             (slot.answered, slot.refused) = (Some((key, answer)), None);
                         }
-                        Err(e) => (slot.answered, slot.refused) = (None, Some(e.to_string())),
+                        Err(e) => (slot.answered, slot.refused) = (None, Some(glyphcraft_kit::plain(&e))),
                     }
                 }
                 None

@@ -328,6 +328,11 @@ impl ToolSession {
         }
     }
 
+    /// Between gestures something of the tool stands on the canvas that Escape ends: a path that was begun, a measured line.
+    pub fn open(&self) -> bool {
+        self.toolbox.open()
+    }
+
     /// The tools' state now. The status message and the dialog the request asked for go into this report and are
     /// cleared.
     pub fn report(&mut self, session: &mut Session, errors: Vec<String>) -> Report {

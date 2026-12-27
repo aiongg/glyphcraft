@@ -80,6 +80,15 @@ pub fn zoomed(camera: Camera, by: f64, (x, y): (f64, f64)) -> Camera {
     Camera { x: x - (x - camera.x) * kept, y: y - (y - camera.y) * kept, scale, room: camera.room }
 }
 
+/// The camera that shows what is inside `frame`, a rectangle on the screen, as large as fits.
+pub fn framed(page: &Page<'_>, frame: Rect) -> Option<Camera> {
+    let (width, height) = (f64::from(page.room.width()), f64::from(page.room.height()));
+    let by = (width / f64::from(frame.width().max(1.0))).min(height / f64::from(frame.height().max(1.0)));
+    let (x, y) = page.canvas(frame.center());
+    let scale = (page.camera.scale * by).clamp(LEAST, MOST);
+    (scale.is_finite() && scale > 0.0).then(|| Camera { x: x - width / scale / 2.0, y: y - height / scale / 2.0, scale, ..page.camera })
+}
+
 /// The camera after the room changed its size: what stood in the middle stays there; all lines keep their upper left.
 pub fn moved_in(camera: Camera, view: View, room: Rect) -> Camera {
     let (wide, high) = (f64::from(room.width()), f64::from(room.height()));

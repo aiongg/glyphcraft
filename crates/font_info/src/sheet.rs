@@ -27,34 +27,66 @@ const ENTRY: f32 = 210.0;
 
 /// Changes the font for the window, and keeps what the engine refused: the foot of the window says it.
 #[derive(Clone, Default)]
-pub struct Hand(Rc<RefCell<String>>);
+pub struct Hand(Rc<RefCell<Said>>);
+
+/// What stands at the foot of the window.
+#[derive(Clone, Default)]
+pub struct Said {
+    pub words: String,
+    /// It was done, and this is what else came of it.
+    pub done: bool,
+}
 
 impl Hand {
     pub fn run(&self, cx: &Cx<'_>, command: &'static str, params: Value) {
-        self.work(cx, move |session| session.execute(command, &params).map(|_| ()).map_err(|e| e.to_string()));
+        self.work(cx, move |session| session.execute(command, &params).map(|_| ()).map_err(|e| glyphcraft_kit::plain(&e)));
     }
 
     /// More than one command. Put them into `session.one_step`, so that one Undo takes them back.
     pub fn work(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<(), String> + 'static) {
         let said = Rc::clone(&self.0);
         cx.work(move |session, _, _| {
-            *said.borrow_mut() = work(session).err().unwrap_or_default();
+            *said.borrow_mut() = Said { words: work(session).err().unwrap_or_default(), done: false };
+            None
+        });
+    }
+
+    /// Runs a command that can change more than was asked for, and says what its answer has under `warnings`.
+    pub fn run_and_tell(&self, cx: &Cx<'_>, command: &'static str, params: Value) {
+        self.work_and_tell(cx, move |session| {
+            session.execute(command, &params).map(|answer| warnings(&answer)).map_err(|e| glyphcraft_kit::plain(&e))
+        });
+    }
+
+    /// As [`Hand::work`], for work that gives what else came of it.
+    pub fn work_and_tell(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<String, String> + 'static) {
+        let said = Rc::clone(&self.0);
+        cx.work(move |session, _, _| {
+            *said.borrow_mut() = match work(session) {
+                Ok(words) => Said { words, done: true },
+                Err(words) => Said { words, done: false },
+            };
             None
         });
     }
 
     /// Says why something that was entered can't be used.
     pub fn say(&self, words: &str) {
-        words.clone_into(&mut self.0.borrow_mut());
+        *self.0.borrow_mut() = Said { words: words.to_owned(), done: false };
     }
 
-    pub fn said(&self) -> String {
+    pub fn said(&self) -> Said {
         self.0.borrow().clone()
     }
 
     pub fn clear(&self) {
-        self.0.borrow_mut().clear();
+        *self.0.borrow_mut() = Said::default();
     }
+}
+
+/// What an answer has under `warnings`, a line for each.
+pub fn warnings(answer: &Value) -> String {
+    answer.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")
 }
 
 /// One row of the engine's answer.

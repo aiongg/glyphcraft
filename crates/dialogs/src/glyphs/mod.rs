@@ -2,6 +2,8 @@
 
 pub mod add;
 pub mod already;
+pub mod delete;
+pub mod rename;
 
 use egui::{Align2, FontId, Rect};
 use glyphcraft_kit::engine::DocState;
