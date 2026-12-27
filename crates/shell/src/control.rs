@@ -12,8 +12,9 @@
 //! | `app.answer {path, save?}` | answers the next file window with this path, without showing it |
 //! | `app.theme {dark}` | light or dark |
 //! | `app.mac-menus` | the menu bar a Mac would show, as text |
-//! | `app.menu-rows` | every row of the menu bar: `none` when nobody has built it, `gray`, or `on` |
+//! | `app.menu-rows` | every row of the menu bar: `none` when nobody has built it, `gray` with its reason, or `on` |
 //! | `app.drawing` | the open letter: width, nodes, components, anchors, guides and what is selected, for scripts that try the tools |
+//! | `app.times` | how long each part of the window took since the last call: `[name, times it ran, ms in the middle run, ms in the longest]` |
 //! | `app.state` | the tab, the tool, what is open and what the app says |
 
 use std::collections::HashSet;
@@ -172,7 +173,9 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
         }
         "app.answer" => {
             let saves = params.get("save").and_then(Value::as_bool).unwrap_or(false);
-            app.files.answer(text("path")?.into(), saves)?;
+            let several = params.get("paths").and_then(Value::as_array);
+            let several = several.map(|paths| paths.iter().filter_map(Value::as_str).map(Into::into).collect());
+            app.files.answer(several.map_or_else(|| text("path").map(|path| vec![path.into()]), Ok)?, saves)?;
         }
         "app.mac-menus" => return Ok(json!(crate::native::as_text(app, &app.ctx))),
         "app.menu-rows" => return Ok(json!(crate::menus::as_list(app))),
@@ -181,6 +184,14 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             app.root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
         }
         "app.drawing" => return app.read(|cx| drawing(cx)).ok_or_else(|| "no letter is open".to_owned()),
+        "app.times" => {
+            let ms = |took: std::time::Duration| (took.as_secs_f64() * 1e5).round() / 100.0;
+            let row = |(name, runs): (&str, Vec<std::time::Duration>)| {
+                let at = |place: usize| runs.get(place).copied().map_or(0.0, ms);
+                json!([name, runs.len(), at(runs.len() / 2), at(runs.len().saturating_sub(1))])
+            };
+            return Ok(glyphcraft_kit::times::take().into_iter().map(row).collect());
+        }
         "app.state" => {
             let tab = match app.window.stand.front {
                 Front::Glyphs => Value::Null,
@@ -191,6 +202,7 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
                 "tabs": app.desk_now().map_or(0, |desk| desk.tabs().len()),
                 "workspace": app.workspaces.name(&app.window.workspace_id),
                 "view": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)).map(|tab| format!("{:?}, {} lines, {}", tab.view(), tab.lines().len(), tab.open_letter().unwrap_or("no letter"))),
+                "camera": app.desk_now().and_then(|desk| desk.front(app.window.stand.front)?.camera).map(|camera| [camera.x, camera.y, camera.scale]),
                 "tool": format!("{:?}", app.window.stand.tool),
                 "open": app.window.open,
                 "asks": app.asked_about(),

@@ -1,4 +1,5 @@
-//! 23.2.1 Add Glyphs: one field, and a list of what it will add.
+//! 23.2.1 Add Glyphs: one field, and a list of what it will add. Plain words such as `small a` stand for the glyph they
+//! describe best; other glyphs that fit are offered under the list.
 //!
 //! The list is what the command itself answers on a copy of the font, so it can't differ from what happens.
 
@@ -15,7 +16,7 @@ use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::state::Question;
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
 use glyphcraft_widgets::fields::{self, Cursor};
-use glyphcraft_widgets::form;
+use glyphcraft_widgets::{NameField, form};
 
 use super::{add_glyphs, names, picture};
 
@@ -27,6 +28,8 @@ const ROW: f32 = 30.0;
 pub struct Add {
     text: String,
     cursor: Cursor,
+    /// The glyphs whose names or descriptions fit the text.
+    found: NameField,
     /// The font and the text a preview was last asked for.
     asked: Option<Key>,
     preview: Rc<RefCell<Preview>>,
@@ -84,7 +87,12 @@ impl Preview {
 impl Add {
     /// What the list is to show now. Spaces alone change nothing, and a large range takes a moment.
     fn key(&self, cx: &Cx<'_>) -> Option<Key> {
-        cx.doc().map(|doc| (doc.id, doc.revision, self.text.split_whitespace().collect::<Vec<_>>().join(" ")))
+        cx.doc().map(|doc| (doc.id, doc.revision, self.meant()))
+    }
+
+    /// The text as the command gets it.
+    fn meant(&self) -> String {
+        self.found.described().map_or_else(|| self.text.split_whitespace().collect::<Vec<_>>().join(" "), str::to_owned)
     }
 
     /// Has the preview worked out again when the font or the text is another.
@@ -102,6 +110,52 @@ impl Add {
             None
         });
         ui.ctx().request_repaint();
+    }
+
+    /// What will be added, and under it what else fits. Gives the text of the field after a click on one of those.
+    fn list(&self, ui: &mut Ui, cx: &Cx<'_>) -> Option<String> {
+        let (look, preview) = (Look::of(ui), self.preview.borrow());
+        if let Some(problem) = &preview.problem {
+            form::warn(ui, problem);
+            return self.found.suggest(ui, cx);
+        }
+        if self.text.trim().is_empty() {
+            ui.add_space(gap::S);
+            ui.add(
+                egui::Label::new(egui::RichText::new("names, characters, uni0E01, A:Z, e+acutecomb=eacute").size(size::SMALL).color(look.quiet))
+                    .wrap(),
+            );
+            return None;
+        }
+        ui.add_space(gap::S);
+        let mut count = format!("{} new", preview.new);
+        if !preview.there.is_empty() {
+            count.push_str(&format!(", {} in the font", preview.there.len()));
+        }
+        ui.label(egui::RichText::new(count).size(size::SMALL).color(look.quiet));
+        let drawn = preview.copy.as_ref().and_then(|copy| copy.active()).zip(cx.master());
+        let (list, height) = form::listing_above(ui, self.found.suggestions_height(), ROW, preview.rows.len());
+        list.show_rows(ui, height, preview.rows.len(), |ui, shown| {
+            for row in preview.rows.get(shown).unwrap_or_default() {
+                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+                let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
+                if let Some((doc, master)) = drawn {
+                    picture(ui, place, &preview.letters, doc, &row.name, master, row.character);
+                }
+                let (name, rest) = rest.split_left_right_at_x(rest.left() + (rest.width() * 0.34).max(90.0));
+                // A sentence about a name without a code takes the column of the code too.
+                let (code, note) = rest.split_left_right_at_x(rest.left() + if row.code.is_empty() { 0.0 } else { 48.0 });
+                let small = FontId::proportional(size::SMALL);
+                words_in(ui, name.shrink2(vec2(gap::S, 0.0)), &row.name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+                words_in(ui, code, &row.code, small.clone(), look.quiet, Align2::LEFT_CENTER);
+                let color = if row.wrong { look.warn } else { look.quiet };
+                words_in(ui, note, &row.note, small, color, Align2::LEFT_CENTER);
+                if row.wrong {
+                    response.on_hover_text(&row.note);
+                }
+            }
+        });
+        self.found.suggest(ui, cx)
     }
 }
 
@@ -160,50 +214,12 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
 
 impl Part for Add {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let look = Look::of(ui);
         fields::finding(ui, "Name field", &mut self.text, "Find glyph", &self.cursor, ui.available_width());
+        self.found.follow(ui, cx, &self.text);
         self.look(ui, cx);
-        let preview = self.preview.borrow();
-        if let Some(problem) = &preview.problem {
-            form::warn(ui, problem);
-            return;
+        if let Some(text) = self.list(ui, cx) {
+            self.text = text;
         }
-        if self.text.trim().is_empty() {
-            ui.add_space(gap::S);
-            ui.add(
-                egui::Label::new(egui::RichText::new("names, characters, uni0E01, A:Z, e+acutecomb=eacute").size(size::SMALL).color(look.quiet))
-                    .wrap(),
-            );
-            return;
-        }
-        ui.add_space(gap::S);
-        let mut count = format!("{} new", preview.new);
-        if !preview.there.is_empty() {
-            count.push_str(&format!(", {} in the font", preview.there.len()));
-        }
-        ui.label(egui::RichText::new(count).size(size::SMALL).color(look.quiet));
-        let drawn = preview.copy.as_ref().and_then(|copy| copy.active()).zip(cx.master());
-        let (list, height) = form::listing(ui, ROW, preview.rows.len());
-        list.show_rows(ui, height, preview.rows.len(), |ui, shown| {
-            for row in preview.rows.get(shown).unwrap_or_default() {
-                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
-                if let Some((doc, master)) = drawn {
-                    picture(ui, place, &preview.letters, doc, &row.name, master, row.character);
-                }
-                let (name, rest) = rest.split_left_right_at_x(rest.left() + (rest.width() * 0.34).max(90.0));
-                // A sentence about a name without a code takes the column of the code too.
-                let (code, note) = rest.split_left_right_at_x(rest.left() + if row.code.is_empty() { 0.0 } else { 48.0 });
-                let small = FontId::proportional(size::SMALL);
-                words_in(ui, name.shrink2(vec2(gap::S, 0.0)), &row.name, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-                words_in(ui, code, &row.code, small.clone(), look.quiet, Align2::LEFT_CENTER);
-                let color = if row.wrong { look.warn } else { look.quiet };
-                words_in(ui, note, &row.note, small, color, Align2::LEFT_CENTER);
-                if row.wrong {
-                    response.on_hover_text(&row.note);
-                }
-            }
-        });
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
@@ -215,7 +231,7 @@ impl Part for Add {
             // Nothing to add: the field says why, or the list does.
             return false;
         }
-        let params = json!({ "text": self.text });
+        let params = json!({ "text": self.meant() });
         if preview.there.is_empty() {
             add_glyphs(cx, COMMAND, params, "keep");
         } else {
