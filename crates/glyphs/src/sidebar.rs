@@ -186,15 +186,16 @@ impl Sidebar {
         if !item.children.is_empty() {
             chevron(ui, fold.center(), open, look.quiet);
         }
-        match item.have {
+        let cut = match item.have {
             Some((have, all)) if have >= all && all > 0 => {
                 let sign = Rect::from_min_max(pos2(rect.right() - size::ICON, rect.top()), rect.max);
                 icons::paint(ui.painter(), sign.center(), "check", size::ICON, look.quiet);
-                words(ui, Rect::from_min_max(pos2(left + 14.0, rect.top()), pos2(sign.left() - gap::XS, rect.bottom())), &item.label, look.text);
+                name_in(ui, Rect::from_min_max(pos2(left + 14.0, rect.top()), pos2(sign.left() - gap::XS, rect.bottom())), &item.label)
             }
             Some((have, all)) => name_and_count(ui, rect, left + 14.0, &item.label, &format!("{have}/{all}")),
             None => name_and_count(ui, rect, left + 14.0, &item.label, &item.count.to_string()),
-        }
+        };
+        let response = if cut { response.on_hover_text(&item.label) } else { response };
 
         if response.clicked() {
             let on_fold = !item.children.is_empty() && response.interact_pointer_pos().is_some_and(|at| fold.contains(at));
@@ -240,7 +241,8 @@ impl Sidebar {
         for (tag, count) in self.tags.counts.iter().map(|(tag, count)| (tag, *count)).chain(gone) {
             let chosen = cx.stand.overview.tags.contains(tag);
             let (rect, response) = list_row(ui, ("tag", tag), chosen, size::CONTROL);
-            name_and_count(ui, rect, rect.left() + 14.0, tag, &count.to_string());
+            let cut = name_and_count(ui, rect, rect.left() + 14.0, tag, &count.to_string());
+            let response = if cut { response.on_hover_text(tag) } else { response };
             if response.clicked() {
                 let add = ui.input(|input| input.modifiers.command);
                 let tag = tag.clone();
@@ -353,12 +355,19 @@ fn search_row(ui: &mut Ui, cx: &Cx<'_>) {
     });
 }
 
-/// The name of a row and its count at the right, which takes the room it needs.
-fn name_and_count(ui: &Ui, rect: Rect, left: f32, name: &str, count: &str) {
+/// The name of a row in `rect`; `true` when it is cut there.
+fn name_in(ui: &Ui, rect: Rect, name: &str) -> bool {
+    let color = Look::of(ui).text;
+    words(ui, rect, name, color);
+    ui.painter().layout_no_wrap(name.to_owned(), egui::FontId::proportional(size::WORDS), color).size().x > rect.width()
+}
+
+/// The name of a row and its count at the right, which takes the room it needs; `true` when the name is cut.
+fn name_and_count(ui: &Ui, rect: Rect, left: f32, name: &str, count: &str) -> bool {
     let look = Look::of(ui);
     let font = egui::FontId::proportional(size::SMALL);
     let wide = ui.painter().layout_no_wrap(count.to_owned(), font.clone(), look.quiet).size().x;
     words_in(ui, rect, count, font, look.quiet, Align2::RIGHT_CENTER);
     let name_at = Rect::from_min_max(pos2(left, rect.top()), pos2(rect.right() - wide - gap::XS, rect.bottom()));
-    words(ui, name_at, name, look.text);
+    name_in(ui, name_at, name)
 }
