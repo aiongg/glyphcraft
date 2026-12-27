@@ -192,6 +192,7 @@ mod ttx {
     #[cfg(not(target_arch = "wasm32"))]
     mod tests {
         use super::*;
+        use glyphcraft_engine::Session;
 
         /// A font with `maxp`, `cvt ` and an unknown table, written to a temporary folder.
         fn font_file(dir: &Path) -> PathBuf {
@@ -515,7 +516,7 @@ mod views {
     mod tests {
         use std::path::PathBuf;
 
-        use crate::Session;
+        use glyphcraft_engine::Session;
         use serde_json::json;
 
         /// A TrueType font with one empty glyph and a `name` table, written to `dir`.
@@ -729,7 +730,7 @@ mod extras {
 
         use serde_json::json;
 
-        use crate::Session;
+        use glyphcraft_engine::Session;
 
         fn be(values: &[u16]) -> Vec<u8> {
             values.iter().flat_map(|v| v.to_be_bytes()).collect()
