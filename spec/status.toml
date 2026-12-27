@@ -249,7 +249,7 @@
 "14.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "14.1.4" = { engine = "mostly", window = "partial", old_window = "partial", missing = "No versions are kept until you switch it on; the window has only Revert" }
 "14.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Very large font: no copy was written, and saving ran out of memory" }
-"14.1.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A moved or deleted file is made again at the old place without asking" }
+"14.1.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Save says that the file is gone instead of asking where to" }
 "14.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise" }
 "14.1.8" = { engine = "mostly", window = "none", old_window = "mostly" }
 "14.2.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A missing space glyph is not added; Autohint is off at the start" }

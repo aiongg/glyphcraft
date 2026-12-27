@@ -818,7 +818,7 @@ fn replacing_a_changed_file_leaves_a_ufo_that_is_not_the_documents() {
     std::fs::remove_file(&ds).unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
     std::fs::File::options().write(true).open(&regular).unwrap().set_modified(later).unwrap();
-    refused_for(&mut s, &dir, "file.save", json!({}), &dir.join("TestSans-Regular.ufo"));
+    refused_for(&mut s, &dir, "file.save", json!({ "path": ds }), &dir.join("TestSans-Regular.ufo"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
