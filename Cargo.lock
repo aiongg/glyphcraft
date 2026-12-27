@@ -3460,6 +3460,7 @@ dependencies = [
  "glyphcraft-kit",
  "glyphcraft-tools",
  "glyphcraft-widgets",
+ "serde_json",
 ]
 
 [[package]]
@@ -4455,7 +4456,9 @@ dependencies = [
  "egui",
  "glyphcraft-craft-ext",
  "glyphcraft-engine-core",
+ "glyphcraft-geom",
  "glyphcraft-kit",
+ "glyphcraft-render",
  "glyphcraft-tools",
 ]
 
