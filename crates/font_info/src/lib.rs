@@ -27,6 +27,7 @@ mod scale;
 mod sheet;
 mod sync_metrics;
 mod take_in;
+mod values;
 
 use egui::{Align2, FontId, ScrollArea, Sense, vec2};
 use glyphcraft_kit::{Cx, Look, Part, PartDef, Ui, gap, list, size};
