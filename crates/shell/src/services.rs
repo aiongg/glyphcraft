@@ -174,6 +174,7 @@ impl App {
 
     /// Takes the file as it is now, in place of the font or beside its own changes. Undo brings back what was there.
     fn take_changed(&mut self, font: u64, alone: bool) -> Result<(), String> {
+        self.session.work_in(None);
         if alone && self.doc_of(font).is_some_and(|doc| doc.font_modified()) {
             self.execute_on(Some(font), "file.revertToSaved", &json!({}))?;
         }
@@ -209,12 +210,14 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     if app.asks() {
         return;
     }
+    // They keep every window from clicks and keys, so they stand in the one that opened last, which is in front: Recover opens one.
+    let newest = app.windows.order.last() == Some(&app.window.id);
     if !app.services.recover.is_empty() {
-        if app.windows.order.first() == Some(&app.window.id) {
+        if newest {
             recover(ui, app);
         }
     } else if app.services.crashed {
-        if app.windows.order.first() == Some(&app.window.id) {
+        if newest {
             crate::crash::show(ui, app);
         }
     } else if app.services.changed.as_ref().is_some_and(|changed| app.window_of(changed.font) == Some(app.window.id)) {

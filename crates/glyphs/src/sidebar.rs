@@ -7,7 +7,6 @@ use std::rc::Rc;
 use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, keys_free, list_row, search, words, words_in};
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, filter_named};
-use glyphcraft_kit::engine::model::Review;
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
@@ -47,12 +46,11 @@ fn item(value: &Value) -> Option<Item> {
     })
 }
 
-/// The tags of the font and how many glyphs have each, and how many glyphs are to review.
+/// The tags of the font and how many glyphs have each.
 #[derive(Default)]
 struct Tags {
     of: Option<(u64, u64)>,
     counts: BTreeMap<String, usize>,
-    to_review: usize,
 }
 
 impl Tags {
@@ -71,7 +69,6 @@ impl Tags {
                 }
             }
         }
-        self.to_review = doc.font.glyphs.iter().filter(|glyph| glyph.info.review() == Some(Review::ToReview)).count();
     }
 }
 

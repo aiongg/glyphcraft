@@ -51,6 +51,7 @@ mod surfaces;
 mod tabs;
 mod title;
 mod tools;
+mod undo;
 mod watch;
 mod window;
 mod windows;

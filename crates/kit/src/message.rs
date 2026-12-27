@@ -69,9 +69,9 @@ pub fn at(ui: &mut Ui, spot: Rect, within: Rect, tone: Tone, words: &str, help: 
     let top = if below + own.y <= within.bottom() { below } else { spot.top() - gap::S - own.y };
     let left = (spot.center().x - own.x / 2.0).min(within.right() - own.x).max(within.left());
     let card = Rect::from_min_size(pos2(left, top.max(within.top())), own);
-    // A click on the card isn't one on the letter behind it.
+    // A press on the card isn't one on the letter behind it; without the drag the page would take it as the start of one.
     let id = ui.scope_id().with(("message", words));
-    ui.interact(card, id, Sense::click()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    ui.interact(card, id, Sense::click_and_drag()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
     ui.painter().rect(card, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     let inner = card.shrink(gap::S);
     icons::paint(ui.painter(), inner.min + egui::Vec2::splat(size::ICON / 2.0), tone.icon(), size::ICON, tone.color(&look));
@@ -108,7 +108,8 @@ pub fn refused_at(ui: &Ui, cx: &Cx<'_>, field: &str, place: Rect) {
     let Some(refused) = cx.stand.refused.as_ref().filter(|refused| refused.field == field) else { return };
     let look = Look::of(ui);
     let id = egui::Id::unique("refused").with(field);
-    egui::Area::new(id).order(egui::Order::Foreground).interactable(false).fixed_pos(place.left_bottom() + vec2(0.0, gap::XS)).show(ui.ctx(), |ui| {
+    // Over the tip of the field, which comes at the same place.
+    egui::Area::new(id).order(egui::Order::Debug).interactable(false).fixed_pos(place.left_bottom() + vec2(0.0, gap::XS)).show(ui.ctx(), |ui| {
         let words = words_of(ui, &crate::cx::quoted(&refused.words), CARD);
         let beside = size::ICON + gap::S;
         let (card, response) = ui.allocate_exact_size(words.size() + vec2(beside, 0.0) + egui::Vec2::splat(2.0 * gap::S), Sense::hover());

@@ -277,7 +277,10 @@ horizontal lines are laid out as Text Preview lays them out (UAX #9, with the ta
 base):
 
 - each run is shaped, kerned and joined by its cursive anchors in its own direction; no kerning
-  applies where two runs meet;
+  applies where two runs meet. The join is that of the exported font: `entry` on `exit`, in both
+  directions, by suffix (`exit.1` with `entry.1`), with the anchors that components pass on, across
+  marks, and with the kerning of the two glyphs on top. Left to right the first glyph of a chain
+  stands on the baseline, right to left the last one (`crates/textlayout/src/cursive.rs`);
 - a glyph entered by name, or shown by a placeholder, counts as its code point, else by its stored
   direction, else as the glyph its name comes from (`alef-ar` for `alef-ar.fina`);
 - the cursor stands on the leading edge of the glyph after it, the right edge in a right-to-left

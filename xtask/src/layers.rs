@@ -107,7 +107,7 @@ pub const TABLE: &[(&str, Class)] = &[
 /// `textlayout` and `features` read kerning through `spacing`; `fontinfo` measures the
 /// sidebearings of text tokens through it; `audit` runs the metrics-key
 /// scan of `spacing` and asks `interp` which masters the variable fonts start from; `textlayout` shapes through
-/// `shaping`; `features` evaluates glyph predicates through `glyphquery` and overlays condition
+/// `shaping` and joins letters by the anchors `components` passes on; `features` evaluates glyph predicates through `glyphquery` and overlays condition
 /// regions through `interp`; `compile` reads an instance's `public.fontInfo` through `io-ufo`; `hinting` reads TT zone
 /// and stem filters through `glyphquery`. `tables` uses the glyph encoders of `compile` and the
 /// decoders of `decompile`; `proof` draws through `render` and reads `tables`; `oracle` compares
@@ -119,6 +119,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["components", "spacing"],
     &["pathops", "spacing"],
     &["components", "glyphquery"],
+    &["components", "textlayout"],
     &["spacing", "textlayout"],
     &["spacing", "features"],
     &["spacing", "fontinfo"],

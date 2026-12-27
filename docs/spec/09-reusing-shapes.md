@@ -157,7 +157,8 @@ the real switch; the name only sets its default.
   component; between, the pen interpolates. Turning and mirroring change no thickness. The canvas, static
   and variable exports, Decompose and Flatten agree. An export writes a component whose strokes are not
   simply scaled as paths. Decomposed, a stroke stays a stroke where a width and a height can say how thick
-  it is, else it becomes its outline. The value is kept in the component's user data
+  it is, else it becomes its outline. The layers of a glyph that are decomposed in one step and are built alike all get
+  outlines then, with the same nodes, so that they still interpolate; `warnings` name a layer that is left behind. The value is kept in the component's user data
   (`com.glyphcraft.scaleStrokes`), so every source format saves it.
 - Move by mouse or arrow keys (`component.move`): 1 unit, Shift 10, Cmd 100
   (`components.arrowKeyIncrements`).
@@ -201,6 +202,19 @@ Click the glyph name in the component Info box and choose another glyph
   (`glyph.showGlyphsUsingAsComponent`); headless query `glyph.listComposites`, which with
   `attachments` also lists the glyphs that use the glyph as a corner, cap, segment component or
   brush.
+
+### 3.4a The same change in other glyphs (ours)
+
+`component.sameChange` does to a component in other glyphs what was done to it in one, such as an
+accent that sat too high: the difference in position, size, slant, angle and axis values.
+`component.sameChangeGlyphs` lists the glyphs that have the component in the same place.
+
+- The font keeps no time at which a glyph was opened. *Before* goes back through Undo: to where the
+  component came into the glyph, or to the last step that changed it in another glyph as well.
+  `undoSteps` says it exactly.
+- Without `glyphs`, the glyphs marked Reviewed stay as they are; the changed ones are marked To Review.
+- What can't be changed is named in `skipped`. A command that fails changes nothing, and one undo step
+  takes all back.
 
 ### 3.5 Locking (`component.lock`, `component.unlock`)
 

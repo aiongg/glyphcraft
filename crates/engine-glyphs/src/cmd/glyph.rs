@@ -2,7 +2,7 @@
 
 pub use glyphcraft_engine_base::cmd::glyph::*;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::AnchorCache;
@@ -18,6 +18,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Anchor, Features, Font, GlyphReference, Hint, Layer, LayerSide, MAX_OUTLINE_ELEMENTS, MetricsKeys, Shape};
 use serde_json::{Value, json};
 
+use super::decompose::{CallBudget, outline_strokes};
 use super::*;
 use crate::params::{Params, TargetKind, kind};
 
@@ -249,9 +250,8 @@ impl<'a> Side<'a> {
         self.layer = next;
     }
 
-    /// The side's shapes and hints without the components and attachments of `doomed` glyphs: turned
-    /// into outlines first with `decompose`, else dropped. The other hints keep their nodes. `None`
-    /// when the side uses no such glyph.
+    /// The side without the components and attachments of `doomed` glyphs: turned into outlines first
+    /// with `decompose`, else dropped. `None` when the side uses no such glyph.
     fn without_doomed(
         mut self,
         font: &Font,
@@ -260,40 +260,91 @@ impl<'a> Side<'a> {
         every: bool,
         budget: &mut usize,
         report: &mut RemapReport,
-    ) -> Result<Option<SideParts>> {
+    ) -> Result<Option<Cut<'a>>> {
         let is_doomed = |s: &Shape| matches!(s, Shape::Component(c) if doomed.contains(c.glyph.as_str()));
         let attached = self.layer.info.hints.iter().any(|h| attaches_doomed(h, doomed));
         if !attached && !self.layer.shapes.iter().any(is_doomed) {
             return Ok(None);
         }
-        let nodes = |shapes: &[Shape]| shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).sum::<usize>();
         let had = nodes(&self.layer.shapes);
         let (glyph, place) = (self.glyph, self.place.clone());
-        let refuse = |message: String| crate::EngineError::BadParams {
-            command: "glyph.removeGlyph".into(),
-            message: format!("glyph `{glyph}` layer `{place}` cannot be decomposed: {message}"),
-        };
+        let refuse = |message: String| refused(glyph, &place, &message);
         if attached && decompose {
             self.fit(font, doomed, report).map_err(refuse)?;
         } else if attached {
             self.layer.info.hints.retain(|h| !attaches_doomed(h, doomed));
         }
         let shapes = if decompose {
-            super::decompose::decompose_where(font, &self.layer, &self.layer.shapes, |g| every || doomed.contains(g)).map_err(refuse)?
+            super::decompose::decompose_with_pens(font, &self.layer, &self.layer.shapes, |g| every || doomed.contains(g)).map_err(refuse)?
         } else {
             self.layer.shapes.iter().filter(|shape| !is_doomed(shape)).cloned().collect()
         };
-        // One budget for every layer the removal rewrites.
-        let added = nodes(&shapes).saturating_sub(had);
-        *budget = budget.checked_sub(added).ok_or_else(|| refuse(format!("decomposing would add more than {MAX_OUTLINE_ELEMENTS} nodes")))?;
-        let before = self.named(&self.layer, &self.layer.info.hints);
+        let mut cut = Cut { side: self, shapes, counted: had };
+        cut.count(budget)?;
+        Ok(Some(cut))
+    }
+}
+
+/// How many nodes the paths of `shapes` have.
+fn nodes(shapes: &[Shape]) -> usize {
+    shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).sum()
+}
+
+fn refused(glyph: &str, place: &str, message: &str) -> crate::EngineError {
+    crate::EngineError::BadParams {
+        command: "glyph.removeGlyph".into(),
+        message: format!("glyph `{glyph}` layer `{place}` cannot be decomposed: {message}"),
+    }
+}
+
+/// A side with the shapes that take the place of its own.
+struct Cut<'a> {
+    side: Side<'a>,
+    shapes: Vec<Shape>,
+    /// The nodes the side had, and those taken from the budget.
+    counted: usize,
+}
+
+impl Cut<'_> {
+    /// Takes the nodes that came to the side from `budget`, the one budget of every layer the removal rewrites.
+    fn count(&mut self, budget: &mut usize) -> Result<()> {
+        let now = nodes(&self.shapes);
+        let refuse = || refused(self.side.glyph, &self.side.place, &format!("decomposing would add more than {MAX_OUTLINE_ELEMENTS} nodes"));
+        *budget = budget.checked_sub(now.saturating_sub(self.counted)).ok_or_else(refuse)?;
+        self.counted = self.counted.max(now);
+        Ok(())
+    }
+
+    /// The new shapes and hints of the side. The hints that are left keep their nodes.
+    fn finish(mut self, budget: &mut usize, report: &mut RemapReport) -> Result<SideParts> {
+        self.count(budget)?;
+        let before = self.side.named(&self.side.layer, &self.side.layer.info.hints);
         let mut out = before.clone();
-        out.shapes = shapes;
-        if let Some(moved) = remap_layer(&before, &out, glyph, RemapMode::Edit, report) {
+        out.shapes = self.shapes;
+        if let Some(moved) = remap_layer(&before, &out, self.side.glyph, RemapMode::Edit, report) {
             out = moved;
         }
-        Ok(Some((out.shapes, out.info.hints.clone())))
+        Ok((out.shapes, out.info.hints.clone()))
     }
+}
+
+/// Puts the strokes in `cuts`, each with the side it is of, as outlines where they need it, on the same side of all the layers of a
+/// glyph at once, so that these stay alike.
+fn outline_cuts<'c, 'a: 'c>(cuts: impl IntoIterator<Item = (LayerSide, &'c mut Cut<'a>)>, warnings: &mut Vec<String>) -> Result<()> {
+    let mut sets: BTreeMap<(&str, bool), Vec<(&str, &mut Vec<Shape>)>> = BTreeMap::new();
+    for (side, cut) in cuts {
+        sets.entry((cut.side.glyph, side == LayerSide::Background)).or_default().push((&cut.side.place, &mut cut.shapes));
+    }
+    let mut call = CallBudget::new();
+    for ((glyph, _), mut layers) in sets {
+        let mut notes = Vec::new();
+        let done = outline_strokes(&mut layers, &mut call, &mut notes);
+        for (outlined, (place, _)) in done.into_iter().zip(&layers) {
+            outlined.map_err(|why| refused(glyph, place, &why))?;
+        }
+        warnings.extend(notes.into_iter().map(|note| format!("glyph `{glyph}`: {note}")));
+    }
+    Ok(())
 }
 
 /// Up to five names, then how many more.
@@ -550,7 +601,9 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let mut reports: Vec<[RemapReport; 2]> = Vec::new();
     let mut done = Renumbered::default();
     let mut budget = MAX_OUTLINE_ELEMENTS;
+    let mut notes = Vec::new();
     if let Some(decompose) = decompose {
+        let mut cuts = Vec::new();
         let mut seen: HashSet<(&str, &str)> = HashSet::new();
         let layers =
             uses.iter().map(|u| (u.glyph.as_str(), u.layer.as_str())).chain(attachments.iter().map(|u| (u.glyph.as_str(), u.layer.as_str())));
@@ -559,16 +612,25 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                 continue;
             }
             let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == id)) else { continue };
-            let mut rewrite = |side: LayerSide, report: &mut RemapReport| -> Result<Option<SideParts>> {
+            let mut cut = |side: LayerSide, report: &mut RemapReport| -> Result<Option<Cut>> {
                 let Some(own) = Side::new(glyph, layer, side) else { return Ok(None) };
-                let parts = own.without_doomed(font, &doomed, decompose, false, &mut budget, report)?;
-                if parts.is_some() {
+                let cut = own.without_doomed(font, &doomed, decompose, false, &mut budget, report)?;
+                if cut.is_some() {
                     done.insert(glyph, id, side);
                 }
-                Ok(parts)
+                Ok(cut)
             };
             let (mut front, mut back) = (RemapReport::default(), RemapReport::default());
-            let (fg, bg) = (rewrite(LayerSide::Foreground, &mut front)?, rewrite(LayerSide::Background, &mut back)?);
+            let (fg, bg) = (cut(LayerSide::Foreground, &mut front)?, cut(LayerSide::Background, &mut back)?);
+            cuts.push((glyph, id, fg, bg, [front, back]));
+        }
+        let sides = cuts.iter_mut().flat_map(|(_, _, fg, bg, _)| {
+            fg.as_mut().map(|cut| (LayerSide::Foreground, cut)).into_iter().chain(bg.as_mut().map(|cut| (LayerSide::Background, cut)))
+        });
+        outline_cuts(sides, &mut notes)?;
+        for (glyph, id, fg, bg, [mut front, mut back]) in cuts {
+            let fg = fg.map(|cut| cut.finish(&mut budget, &mut front)).transpose()?;
+            let bg = bg.map(|cut| cut.finish(&mut budget, &mut back)).transpose()?;
             reports.push([front, back]);
             rewrites.push((glyph.to_string(), id.to_string(), fg, bg));
         }
@@ -576,14 +638,21 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let (anchors, moved, mut warnings) =
         if decompose == Some(true) { anchors_to_keep(font, &data, &rewrites, &names, &doomed)? } else { Default::default() };
+    warnings.extend(notes);
     let at: HashMap<(String, String), usize> = rewrites.iter().enumerate().map(|(i, r)| ((r.0.clone(), r.1.clone()), i)).collect();
+    let mut whole: Vec<(usize, Option<Cut>, RemapReport)> = Vec::new();
     for place in &moved {
         let (glyph, id) = place;
         let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else { continue };
         let Some(own) = Side::new(glyph, layer, LayerSide::Foreground) else { continue };
         let mut report = RemapReport::default();
-        let parts = own.without_doomed(font, &doomed, true, true, &mut budget, &mut report)?;
-        if let Some((rewrite, [front, _])) = at.get(place).and_then(|&i| rewrites.get_mut(i).zip(reports.get_mut(i))) {
+        let cut = own.without_doomed(font, &doomed, true, true, &mut budget, &mut report)?;
+        whole.extend(at.get(place).map(|&i| (i, cut, report)));
+    }
+    outline_cuts(whole.iter_mut().filter_map(|(_, cut, _)| Some((LayerSide::Foreground, cut.as_mut()?))), &mut warnings)?;
+    for (i, cut, mut report) in whole {
+        let parts = cut.map(|cut| cut.finish(&mut budget, &mut report)).transpose()?;
+        if let Some((rewrite, [front, _])) = rewrites.get_mut(i).zip(reports.get_mut(i)) {
             rewrite.2 = parts;
             *front = report;
         }

@@ -3,7 +3,8 @@
 //!
 //! The page has no script. Its controls are form fields that CSS reads (`:has()`, `:checked`): a choice sets custom
 //! properties on `body`, and everything set in the font (class `f`) takes its face, its place on the axes and its features
-//! from them.
+//! from them. A font whose characters are mostly of private use, an icon font, also gets the list of their names and codes,
+//! and the CSS a class for each.
 //!
 //! Names come from the fonts and are not trusted. No name stands in the style sheet: each file is a face `f0`, `f1` … there,
 //! so that two styles of one weight stay apart too, and a link holds nothing but unreserved characters and percent signs.
@@ -173,6 +174,9 @@ pub struct WebFont {
     features: BTreeMap<String, Option<String>>,
     /// The characters it maps, in order.
     characters: Vec<char>,
+    /// Those of private use with their glyphs' names, at most [`MAX_CHARACTERS`]: icons, which have a code
+    /// but no meaning of their own. Empty where they are less than half of the characters, as in a font for text.
+    icons: Vec<(char, String)>,
 }
 
 impl WebFont {
@@ -247,6 +251,14 @@ impl WebFont {
                 })
             })
             .collect();
+        let characters: Vec<char> = face.mappings.iter().filter(|(_, gid)| *gid != 0).filter_map(|(code, _)| char::from_u32(*code)).collect();
+        let icons: Vec<(char, String)> = face
+            .mappings
+            .iter()
+            .filter(|(code, gid)| *gid != 0 && is_private(*code))
+            .filter_map(|(code, gid)| Some((char::from_u32(*code)?, short(face.names.get(*gid as usize)?))))
+            .take(MAX_CHARACTERS)
+            .collect();
         Ok(WebFont {
             href: link.iter().map(|part| encoded(part)).collect::<Vec<_>>().join("/"),
             data: None,
@@ -263,7 +275,8 @@ impl WebFont {
             ranges: ["wght", "wdth", "slnt"].map(range),
             instances,
             features: features(&font),
-            characters: face.mappings.iter().filter(|(_, gid)| *gid != 0).filter_map(|(code, _)| char::from_u32(*code)).collect(),
+            icons: if icons.len() * 2 >= characters.len() { icons } else { Vec::new() },
+            characters,
         })
     }
 
@@ -297,6 +310,16 @@ impl WebFont {
     fn settings(&self, at: impl Iterator<Item = String>) -> String {
         variation(self.axes.iter().map(|axis| axis.tag.as_str()).zip(at))
     }
+}
+
+/// Whether `code` is of private use.
+fn is_private(code: u32) -> bool {
+    matches!(code, 0xE000..=0xF8FF | 0xF_0000..=0xF_FFFD | 0x10_0000..=0x10_FFFD)
+}
+
+/// `name` as the end of a class name of CSS: letters, digits and hyphens.
+fn class_part(name: &str) -> String {
+    name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
 
 /// Whether a character is a mark on the one before it. Without the data none is.
@@ -609,9 +632,17 @@ impl WebPage {
         push(&mut page, format_args!("<h2>{}</h2>\n<div class=\"f chars\" lang=\"\">", escape(&words.characters)));
         let is_mark = marks();
         let holds_marks = main.characters.binary_search(&'\u{A0}').is_ok();
-        for c in main.visible().take(MAX_CHARACTERS) {
+        // The icons stand below with their names.
+        for c in main.visible().filter(|c| main.icons.is_empty() || !is_private(u32::from(*c))).take(MAX_CHARACTERS) {
             let before = if holds_marks && is_mark(c) { "&nbsp;" } else { "" };
             push(&mut page, format_args!("<span>{before}{}</span>", escape(&c.to_string())));
+        }
+        if !main.icons.is_empty() {
+            page.push_str("</div>\n<div class=\"icons\">");
+            for (c, name) in &main.icons {
+                let code = u32::from(*c);
+                push(&mut page, format_args!("<span><b class=\"f\">&#x{code:X};</b><bdi>{}</bdi><small>U+{code:04X}</small></span>", escape(name)));
+            }
         }
         push(&mut page, format_args!("</div>\n<h2>CSS</h2>\n<pre dir=\"ltr\">{}</pre>\n</main>\n</body>\n</html>\n", escape(&self.code())));
         page
@@ -733,7 +764,23 @@ impl WebPage {
             );
         }
         let family = all.get(self.main).map_or("", |(family, _)| family.as_str());
-        push(&mut out, format_args!("\nbody {{\n  font-family: {}, sans-serif;\n}}", css_string(family)));
+        let icons = self.fonts.get(self.main).map_or(&[][..], |font| &font.icons);
+        if icons.is_empty() {
+            push(&mut out, format_args!("\nbody {{\n  font-family: {}, sans-serif;\n}}", css_string(family)));
+            return out;
+        }
+        // An icon is a class, so that a page needs no code: <span class="icon icon-NAME"></span>.
+        push(&mut out, format_args!("\n.icon::before {{\n  font-family: {};\n}}", css_string(family)));
+        let mut taken = BTreeSet::new();
+        for (c, name) in icons {
+            let code = u32::from(*c);
+            let mut class = class_part(name);
+            if !taken.insert(class.clone()) {
+                class = format!("{class}-{code:x}");
+                taken.insert(class.clone());
+            }
+            push(&mut out, format_args!("\n.icon-{class}::before {{ content: \"\\{code:x}\"; }}"));
+        }
         out
     }
 }
@@ -773,6 +820,9 @@ form button{margin-top:8px;padding:5px 10px;border:1px solid var(--line);border-
 small{font-size:13px;color:var(--quiet);overflow-wrap:anywhere}
 .chars{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));font-size:30px;line-height:56px;text-align:center}
 .chars span{border:1px solid var(--line);margin:0 -1px -1px 0}
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:18px 12px;margin-top:24px;text-align:center}
+.icons b{display:block;font-size:44px;line-height:1.3}
+.icons bdi,.icons small{display:block;overflow-wrap:anywhere}
 pre{overflow:auto;padding:16px;border:1px solid var(--line);border-radius:8px;font:13px/1.5 ui-monospace,monospace;user-select:all;-webkit-user-select:all}
 @media (max-width:600px){.row{grid-template-columns:minmax(0,1fr)}.row p{font-size:28px}nav,main{padding-inline:16px}details{position:static}details div{top:100%;inset-inline:16px;width:auto}}
 ";

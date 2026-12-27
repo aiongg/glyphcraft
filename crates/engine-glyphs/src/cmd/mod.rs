@@ -45,6 +45,7 @@ pub mod preview_line;
 pub mod related;
 pub mod replace_part;
 pub mod reporter_draw;
+pub mod same_change;
 pub mod selection_describe;
 pub mod selection_edits;
 pub mod smart;

@@ -316,7 +316,7 @@ rows = [
   { heading = "Keys with the cursor in a line" },
   { label = "Right side", key = "⌘←, ⌘→", at = "line", serves = ["6.1.1"], note = "with ⇧ 10" },
   { label = "Left side", key = "⌥⌘←, ⌥⌘→", at = "line", serves = ["6.1.1"], note = "with ⇧ 10" },
-  { label = "Move the drawing", key = "⌃⌘←, ⌃⌘→", at = "line", serves = ["6.1.1"], note = "with ⇧ 10" },
+  { label = "Move the drawing", key = "⌃⌘←, ⌃⌘→", at = "line", serves = ["6.1.1"], note = "with ⇧ 10; only on a Mac" },
   { label = "Kerning", key = "⌃⌥←, ⌃⌥→", at = "line", serves = ["6.2.1"], note = "with ⇧ 10; on Windows and Linux Alt← and Alt→" },
   { label = "Jump by word", key = "⌥←, ⌥→", at = "line", serves = ["11.1"], note = "only on a Mac" },
   { label = "New Line", key = "Return", at = "line", serves = ["11.1"] },

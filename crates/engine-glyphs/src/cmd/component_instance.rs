@@ -37,7 +37,7 @@ fn component_at(layer: &Layer, i: usize) -> Option<&Component> {
 }
 
 /// The shape index `component` names, or the layer's only component.
-fn component_index(p: &Params, layer: &Layer) -> Result<usize> {
+pub(crate) fn component_index(p: &Params, layer: &Layer) -> Result<usize> {
     if let Some(v) = p.get("component") {
         let i = v
             .as_u64()

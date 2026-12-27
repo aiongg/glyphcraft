@@ -16,7 +16,7 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
     summary: "Work on the tables of a compiled font",
     usage: USAGE,
     options: OPTIONS,
-    actions: &["list", "extract", "add", "delete", "edit", "copy", "checksum", "import", "reorder", "show"],
+    actions: &["list", "extract", "add", "delete", "edit", "copy", "checksum", "import", "repair", "reorder", "show"],
     run: tables,
 };
 
@@ -40,6 +40,11 @@ const USAGE: &str = "\
       With --fix, write the font again with correct values.
   glyphcraft-cli tables import FONT DUMP.ttx... [--no-recalc-bounds] [-o OUT | --in-place]
       Compile the tables of TTX dumps into the font, replacing tables with the same tag.
+  glyphcraft-cli tables repair FONT bounds|names|characters|kern [-o OUT | --in-place]
+      Make one part of the font again from its other data. bounds: the bounding boxes, and the
+      widths and character ranges stored in hhea and OS/2. names: trim the names and remove
+      empty, repeated and old Mac entries. characters: the character map, from all it holds.
+      kern: the old kern table, from the kern feature.
   glyphcraft-cli tables reorder FONT [--order recommended|TAG,...] [-o OUT | --in-place]
       Write the tables in the recommended order, or the tags given first.
   glyphcraft-cli tables show FONT [TAG...] [--path PATH] [--depth N] [--offsets] [--format json|text]
@@ -111,7 +116,7 @@ fn tables(args: &[String]) -> Outcome {
     let specs = match verb.as_str() {
         "list" => LIST,
         "extract" => EXTRACT_OPTIONS,
-        "add" | "delete" => WRITE,
+        "add" | "delete" | "repair" => WRITE,
         "edit" => EDIT,
         "copy" => COPY,
         "checksum" => CHECKSUM,
@@ -133,6 +138,7 @@ fn tables(args: &[String]) -> Outcome {
         "copy" => copy(&parsed),
         "checksum" => checksum(&parsed),
         "import" => import(&parsed),
+        "repair" => repair(&parsed),
         "reorder" => reorder(&parsed),
         _ => show(&parsed),
     }
@@ -421,6 +427,22 @@ fn checksum(parsed: &Parsed) -> Outcome {
         return Err(Failure::Found(format!("wrong checksums in {}", wrong.join(", "))));
     }
     Ok(())
+}
+
+fn repair(parsed: &Parsed) -> Outcome {
+    const WHAT: &str = "bounds, names, characters or kern";
+    let [font, what] = parsed.positional.as_slice() else { return Err(usage(format!("tables repair needs FONT and one of {WHAT}"))) };
+    let id = match what.as_str() {
+        "bounds" => "tables.recalculate",
+        "names" => "tables.cleanNameRecords",
+        "characters" => "tables.rebuildCmap",
+        "kern" => "tables.regenerateKern",
+        other => return Err(usage(format!("tables repair: `{other}` is not {WHAT}"))),
+    };
+    let mut params = write_params(parsed);
+    params.insert("font".into(), json!(font));
+    check_stdin(parsed, std::slice::from_ref(font), has_output(parsed))?;
+    print(font, &run(id, params)?)
 }
 
 fn reorder(parsed: &Parsed) -> Outcome {

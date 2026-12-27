@@ -21,6 +21,7 @@ use crate::commanded::Offers;
 use crate::dock::{self, PanelId};
 use crate::faults::Held;
 use crate::tabs::Tabs;
+use crate::undo::Steps;
 use crate::workspaces::{self, Workspaces};
 use crate::{asking, bar, closing, menus, rows, saving, services, start, surfaces, title, tools};
 
@@ -68,6 +69,8 @@ pub struct Window {
     pub grown: HashMap<&'static str, (f32, Arc<egui::Style>)>,
     /// The one of them that is in front of this window: Close closes it.
     pub part_in_front: Option<&'static str>,
+    /// The one of them that is being drawn: what it asks for is carried out right after.
+    pub at_work: Option<&'static str>,
     /// A list in a panel has the keys, such as the pairs of Kerning: Cut, Copy and Paste are for it.
     pub list_has_keys: bool,
     /// The windows of the system in which a field has the keys that isn't craft's ([`crate::apart::plain_field`]).
@@ -78,6 +81,8 @@ pub struct Window {
     pub tabs: Tabs,
     pub menu: Tracked<MenuBar>,
     pub offers: Offers,
+    /// What Undo and Redo come to.
+    pub steps: Steps,
     /// What the foot of the window says.
     pub say: String,
     /// The button beside it.
@@ -192,6 +197,7 @@ impl Window {
             viewports: HashMap::new(),
             grown: HashMap::new(),
             part_in_front: None,
+            at_work: None,
             list_has_keys: false,
             fields: Vec::new(),
             places: Vec::new(),
@@ -199,6 +205,7 @@ impl Window {
             tabs: Tabs::default(),
             menu: Tracked::new(MenuBar::new(Vec::new())),
             offers: Offers::default(),
+            steps: Steps::default(),
             say: String::new(),
             help: None,
             clips: Clips::new(),

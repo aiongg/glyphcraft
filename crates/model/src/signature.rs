@@ -28,8 +28,12 @@ impl Sig {
 
 /// The shapes of `parts`, in the order of their list.
 pub fn signature(parts: LayerParts) -> Vec<Sig> {
-    parts
-        .shapes
+    signature_of(parts.shapes)
+}
+
+/// What each of `shapes` is.
+pub fn signature_of(shapes: &[Shape]) -> Vec<Sig> {
+    shapes
         .iter()
         .map(|s| match s {
             Shape::Path(p) => Sig::Path(p.closed, p.nodes.iter().map(|n| n.kind).collect()),
