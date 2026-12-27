@@ -13,13 +13,16 @@
 //!   is straight over the whole band has the even white `S`; a round or diagonal one has less, the
 //!   less the fewer rows come close.
 //! - A side takes the control side nearest to it by the mean depths of the bottom, middle and top
-//!   thirds, as shares of the clipping depth (Euclidean distance; a control side of the same
-//!   facing wins when both are about as near, [`FACING_BIAS`]). A control's own sides are their own
-//!   control. Its white is that control's white plus its even white less the control's, so the
-//!   controls keep their spacing exactly.
-//! - Ink that reaches past the extreme (an ascender's arm, a descender's tail, ink above or below
-//!   the band) is kept off the advance edge: the white at the glyph's bounds is at least
-//!   [`FLOOR_SHARE`] of `S`, or what the tightest control has there when that is less.
+//!   thirds, clipped to [`MATCH_DEPTH`] times the clipping depth and as shares of that (Euclidean
+//!   distance). The deeper look tells a stem behind its serif from a diagonal that goes on inward.
+//!   Each control counts upside down too, so an A finds the V and a u the n; when several are about
+//!   as near, one the right way up ([`TURNED_BIAS`]) and of the same facing ([`FACING_BIAS`]) wins.
+//!   A control's own sides are their own control. The white is that control's white plus the side's
+//!   even white less the control's, so the controls keep their spacing exactly.
+//! - Ink that reaches past the extreme (a serif at the ascender, a spur, ink above or below the
+//!   band) is kept off the advance edge: the white at the glyph's bounds is at least
+//!   [`FLOOR_SHARE`] of `S`, or what the tightest control has there when that is less. The caller
+//!   exempts an arm or a tail that is drawn to hang over the next letter, as those of f and J.
 //!
 //! The straight white `S` is the mean white of the two sides of the first control glyph: n or H
 //! when the font has it, else the next.
@@ -28,7 +31,7 @@
 //! SideShape::new(profile: &SideProfile, depth: f64) -> Option<SideShape>
 //! ClassModel::new(controls: Vec<Control>) -> Option<ClassModel>
 //! ClassModel::straight(&self) -> f64
-//! ClassModel::predict(&self, glyph: &str, side: Side, shape: &SideShape, overhang: f64) -> Option<Prediction>
+//! ClassModel::predict(&self, glyph: &str, side: Side, shape: &SideShape, overhang: Option<f64>) -> Option<Prediction>
 //! ```
 
 use crate::profile::{self, MIN_ROW_GAP, Side, SideProfile};
@@ -41,6 +44,11 @@ pub const FLOOR_SHARE: f64 = 0.2;
 /// What a control side of the opposite facing adds to its squared distance: a tie-break between
 /// shapes that are about the same.
 pub const FACING_BIAS: f64 = 0.001;
+/// What a control turned upside down adds to its squared distance, a tie-break too.
+pub const TURNED_BIAS: f64 = 0.003;
+/// How far inward shapes are compared, in clipping depths. On the letters of eleven fonts 1.7 to 2.7 did about
+/// equally well, and 1 took the serifs of A, K, R and X for the stems of H.
+pub const MATCH_DEPTH: f64 = 2.0;
 /// Bisection steps that solve for the even white, and the width in units they stop at.
 const SOLVE_STEPS: usize = 64;
 const SOLVE_WIDTH: f64 = 1e-4;
@@ -50,7 +58,7 @@ const SOLVE_WIDTH: f64 = 1e-4;
 pub struct SideShape {
     /// Per row, the depth inward from the extreme, clipped.
     rows: Vec<f64>,
-    /// The mean depths of the bottom, middle and top thirds, as shares of the clipping depth.
+    /// The mean depths of the bottom, middle and top thirds, as shares of the depth shapes are compared to.
     zones: [f64; 3],
 }
 
@@ -61,14 +69,18 @@ impl SideShape {
         let depth = if depth.is_finite() { depth.max(0.0) } else { 0.0 };
         let extreme = profile.extreme()?;
         let clipped = profile::clip_depth(profile, depth);
-        let share = |d: f64| if depth > 0.0 { d / depth } else { 0.0 };
-        let zones = profile::zone_depths(&clipped)?.map(|d| share(d.unwrap_or(depth)));
+        let compared = MATCH_DEPTH * depth;
+        let share = |d: f64| if compared > 0.0 { d / compared } else { 0.0 };
+        let zones = profile::zone_depths(&profile::clip_depth(profile, compared))?.map(|d| share(d.unwrap_or(compared)));
         let rows = clipped.samples.iter().map(|x| x.map_or(depth, |x| (x - extreme).abs())).collect();
         Some(SideShape { rows, zones })
     }
 
+    /// The squared distance to `other`, or to `other` upside down when that is nearer.
     fn distance(&self, other: &SideShape) -> f64 {
-        self.zones.iter().zip(&other.zones).map(|(a, b)| (a - b).powi(2)).sum()
+        let from = |[bottom, middle, top]: [f64; 3]| self.zones.iter().zip([bottom, middle, top]).map(|(a, b)| (a - b).powi(2)).sum::<f64>();
+        let [bottom, middle, top] = other.zones;
+        from(other.zones).min(from([top, middle, bottom]) + TURNED_BIAS)
     }
 
     /// The white outside the extreme that puts the side evenly beside a straight neighbour whose
@@ -154,8 +166,9 @@ impl ClassModel {
         self.straight
     }
 
-    /// The white of `side` of `glyph`, whose bounds reach `overhang` past the band's extreme.
-    pub fn predict(&self, glyph: &str, side: Side, shape: &SideShape, overhang: f64) -> Option<Prediction<'_>> {
+    /// The white of `side` of `glyph`. `overhang` is how far the glyph's bounds reach past the band's extreme, where that part
+    /// is to stay inside the advance; `None` for an arm or a tail that hangs over the next letter.
+    pub fn predict(&self, glyph: &str, side: Side, shape: &SideShape, overhang: Option<f64>) -> Option<Prediction<'_>> {
         let own = self.controls.iter().find(|(c, _)| c.glyph == glyph && c.side == side);
         let (control, control_even) = match own {
             Some(found) => found,
@@ -166,7 +179,7 @@ impl ClassModel {
             }
         };
         let white = control.white + shape.even_white(self.straight.max(MIN_ROW_GAP)) - control_even;
-        let white = white.max(overhang + self.floor);
+        let white = overhang.map_or(white, |overhang| white.max(overhang + self.floor));
         white.is_finite().then_some(Prediction { white, control })
     }
 }
@@ -218,19 +231,47 @@ mod tests {
         assert_eq!(m.straight(), 60.0);
         // The controls keep their white exactly, whatever the solved corrections.
         let (l, _) = shapes(&round(200.0));
-        assert_eq!(m.predict("o", Side::Left, &l, 0.0).unwrap().white, 40.0);
+        assert_eq!(m.predict("o", Side::Left, &l, Some(0.0)).unwrap().white, 40.0);
         // Another straight side is the n's; a round one that curves in slower wants a little more
         // room than the o.
         let (s, _) = shapes(&stem());
-        let p = m.predict("l", Side::Right, &s, 0.0).unwrap();
+        let p = m.predict("l", Side::Right, &s, Some(0.0)).unwrap();
         assert_eq!((p.control.glyph.as_str(), p.control.side, p.white), ("n", Side::Right, 60.0));
         let (c, _) = shapes(&round(150.0));
-        let p = m.predict("c", Side::Left, &c, 0.0).unwrap();
+        let p = m.predict("c", Side::Left, &c, Some(0.0)).unwrap();
         assert_eq!((p.control.glyph.as_str(), p.control.side), ("o", Side::Left));
         assert!(p.white > 40.0 && p.white < 50.0, "{}", p.white);
         // Ink past the extreme stays inside the advance: a fifth of the straight white at least.
-        let p = m.predict("f", Side::Right, &s, 100.0).unwrap();
+        let p = m.predict("f", Side::Right, &s, Some(100.0)).unwrap();
         assert!((p.white - 112.0).abs() < 1e-9, "{}", p.white);
+        // An arm that hangs over the next letter leaves the white as the rest of the side has it.
+        assert_eq!(m.predict("f", Side::Right, &s, None).unwrap().white, 60.0);
+    }
+
+    #[test]
+    fn a_shape_finds_its_control_upside_down_too() {
+        // Feet as long as the clipping depth and serifs the same: H, and V with its serifs at the top only.
+        let legs = |bottom: f64, top: f64, serif_top: bool, serif_bottom: bool| {
+            let mut p = BezPath::new();
+            p.move_to((bottom + 80.0, 0.0));
+            for at in [(bottom + 80.0, 0.0), (top + 80.0, 500.0), (600.0, 500.0), (600.0, 0.0)] {
+                p.line_to(at);
+            }
+            p.close_path();
+            for (there, x, y) in [(serif_bottom, bottom, 0.0), (serif_top, top, 480.0)] {
+                if there {
+                    p.extend(glyphcraft_geom::Rect::new(x, y, 600.0, y + 20.0).to_path(0.1));
+                }
+            }
+            p
+        };
+        let left = |path: &BezPath| shapes(path).0;
+        let control =
+            |glyph: &str, path: &BezPath, white: f64| Control { glyph: glyph.into(), side: Side::Left, shape: left(path), white, overhang: 0.0 };
+        let m = ClassModel::new(vec![control("H", &legs(0.0, 0.0, true, true), 40.0), control("V", &legs(250.0, 0.0, true, false), -10.0)]).unwrap();
+        let p = m.predict("A", Side::Left, &left(&legs(0.0, 250.0, false, true)), Some(0.0)).unwrap();
+        assert_eq!(p.control.glyph, "V");
+        assert!((p.white + 10.0).abs() < 1.0, "{}", p.white);
     }
 
     #[test]
@@ -249,7 +290,7 @@ mod tests {
         // A font spaced at or below zero still keeps its controls.
         for white in [0.0, -40.0] {
             let m = ClassModel::new(vec![control(white)]).unwrap();
-            assert_eq!(m.predict("n", Side::Left, &shape, 0.0).unwrap().white, white);
+            assert_eq!(m.predict("n", Side::Left, &shape, Some(0.0)).unwrap().white, white);
         }
     }
 }

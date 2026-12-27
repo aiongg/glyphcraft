@@ -1,18 +1,17 @@
 //! The stored pairs of the master in hand. Only the rows in view are drawn, and the list is made anew only when the
 //! engine gave another answer.
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use egui::{Align2, Event, FontId, Id, Key, Rect, ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{ask_paste, fresh, icon_button, list_row, pick, rename_field, search, words, words_in};
-use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
-use glyphcraft_kit::state::Front;
+use glyphcraft_kit::state::{Front, KernPairs};
 use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, plain, size};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::trimmed;
+use glyphcraft_widgets::kern_pairs::{self, pairs_of};
 
 use super::line::InLine;
 use super::{Columns, ROW, facing, picture};
@@ -48,14 +47,6 @@ struct Editing {
     /// 0 the left group's name, 1 the right one's, 2 the value.
     column: usize,
     text: String,
-}
-
-/// Pasted pairs that are waiting, because the master has some of them with other values.
-struct Conflict {
-    font: u64,
-    master: String,
-    text: String,
-    count: u64,
 }
 
 /// What a person did to a row.
@@ -94,7 +85,6 @@ pub struct Pairs {
     /// The list gets the keys back.
     refocus: bool,
     line: InLine,
-    conflict: Rc<RefCell<Option<Conflict>>>,
 }
 
 impl Pairs {
@@ -145,8 +135,21 @@ impl Pairs {
             ui.memory_mut(|memory| memory.request_focus(keys));
         }
         self.keys(ui, cx, keys);
+        self.tell(ui, cx);
         ui.add_space(gap::S);
         self.foot(ui, cx);
+    }
+
+    /// The dialogs about kerning act on the chosen pairs.
+    fn tell(&self, ui: &Ui, cx: &Cx<'_>) {
+        kern_pairs::mark_seen(ui.ctx());
+        let Some(doc) = cx.doc() else { return };
+        let sides =
+            if self.chosen.is_empty() { Vec::new() } else { self.rows.iter().map(Pair::sides).filter(|sides| self.chosen.contains(sides)).collect() };
+        let now = KernPairs { font: doc.id, direction: self.direction(cx), sides };
+        if cx.stand.pairs != now {
+            cx.desk(move |_, stand| stand.pairs = now);
+        }
     }
 
     /// The search and the menus above the list.
@@ -285,9 +288,8 @@ impl Pairs {
         let editing = self.editing.as_mut().filter(|editing| editing.row == sides);
         let edited = editing.as_ref().map(|editing| editing.column);
         for (column, (side, cell)) in [(&pair.left, columns.left), (&pair.right, columns.right)].into_iter().enumerate() {
-            let colour = if side.starts_with('@') { look.hold } else { look.text };
             if edited != Some(column) {
-                words(ui, cell, side, colour);
+                kern_pairs::side(ui, cell, side);
             }
         }
         if edited != Some(2) {
@@ -440,8 +442,7 @@ impl Pairs {
             if from == to || to.is_empty() {
                 return;
             }
-            let column = if editing.column == 0 { "left" } else { "right" };
-            cx.run("kerning.renameGroup", json!({"side": column, "from": from, "to": to, "scope": "font", "direction": direction}));
+            kern_pairs::rename_group(cx, direction, editing.column == 0, from, to);
             self.chosen.clear();
         }
     }
@@ -501,10 +502,8 @@ impl Pairs {
                 Event::Key { key: Key::Backspace | Key::Delete, pressed: true, modifiers, .. } => self.delete(cx, modifiers.alt),
                 Event::Copy => self.copy(ui, cx),
                 Event::Paste(text) => {
-                    if let Some((doc, master)) = cx.doc().zip(cx.master()) {
-                        let waiting = Conflict { font: doc.id, master: master.to_owned(), text, count: 0 };
-                        let cell = Rc::clone(&self.conflict);
-                        cx.work(move |session, _, _| paste(session, &cell, waiting, "ask"));
+                    if let Some(master) = cx.master() {
+                        kern_pairs::paste(cx, master, text);
                     }
                 }
                 _ => {}
@@ -512,29 +511,8 @@ impl Pairs {
         }
     }
 
-    /// The count and the buttons under the list, or the question about pasted pairs.
+    /// The count and the buttons under the list.
     fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let here = cx.doc().zip(cx.master()).map(|(doc, master)| (doc.id, master));
-        let asked = {
-            let waiting = self.conflict.borrow();
-            waiting.as_ref().filter(|waiting| here == Some((waiting.font, waiting.master.as_str()))).map(|waiting| waiting.count)
-        };
-        if let Some(count) = asked {
-            let text = format!("{} here with other values", pairs_of(count));
-            ui.label(egui::RichText::new(text).color(Look::of(ui).warn));
-            ui.horizontal_wrapped(|ui| {
-                for (label, answer) in [("Replace", Some("overwrite")), ("Keep Existing", Some("keepExisting")), ("Cancel", None)] {
-                    if glyphcraft_kit::controls::button(ui, label)
-                        && let Some(waiting) = self.conflict.borrow_mut().take()
-                        && let Some(answer) = answer
-                    {
-                        let cell = Rc::clone(&self.conflict);
-                        cx.work(move |session, _, _| paste(session, &cell, waiting, answer));
-                    }
-                }
-            });
-            return;
-        }
         ui.horizontal(|ui| {
             let room = (ui.available_width() - 2.0 * (size::CONTROL + gap::XS)).max(0.0);
             let (rect, _) = ui.allocate_exact_size(vec2(room, size::CONTROL), Sense::hover());
@@ -560,30 +538,6 @@ impl Pairs {
             }
         });
     }
-}
-
-/// Adds the pairs of the clipboard. With `ask` nothing changes where the master has one of them with another value: the
-/// text waits then for an answer.
-fn paste(session: &mut Session, waiting: &Rc<RefCell<Option<Conflict>>>, mut pasted: Conflict, conflicts: &str) -> Option<String> {
-    let params = json!({"text": pasted.text, "master": pasted.master, "onConflict": conflicts});
-    let reply = match session.execute("kerning.pastePairs", &params) {
-        Ok(reply) => reply,
-        Err(e) => return Some(plain(&e)),
-    };
-    let count = |key: &str| reply[key].as_u64().unwrap_or(0);
-    if conflicts == "ask" && count("conflictCount") > 0 {
-        pasted.count = count("conflictCount");
-        *waiting.borrow_mut() = Some(pasted);
-        return None;
-    }
-    let mut said = format!("Pasted {}", pairs_of(count("added").saturating_add(count("overwritten"))));
-    for (key, what) in [("unknownGlyphs", "Glyphs"), ("unknownGroups", "Groups")] {
-        let names: Vec<&str> = reply[key].as_array().into_iter().flatten().filter_map(Value::as_str).take(8).collect();
-        if !names.is_empty() {
-            said.push_str(&format!(". {what} this font lacks: {}", names.join(", ")));
-        }
-    }
-    Some(said)
 }
 
 /// Opens a tab with every pair of glyphs the row stands for.
@@ -614,10 +568,6 @@ fn all_glyphs(cx: &Cx<'_>, pair: &Pair, direction: &str) {
         stand.front = Front::Tab(id);
         None
     });
-}
-
-fn pairs_of(count: u64) -> String {
-    if count == 1 { "1 pair".to_owned() } else { format!("{count} pairs") }
 }
 
 /// The directions the font has pairs in, as places of [`DIRECTIONS`]; the first of them for a font without any.

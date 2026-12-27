@@ -37,7 +37,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         id: "check.components.nested",
         label: "Nested components",
         description: "A component points at a glyph that is itself made of components.",
-        severity: Fail,
+        severity: Warn,
         profile: Universal,
         fix: fix("flattenComponents", "component.flatten", "Replace the component by components of the innermost glyphs, transforms combined."),
         codes: &["nested"],
@@ -47,12 +47,11 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.components.transformed",
         label: "Transformed components",
-        description: "A component is mirrored (failure) or scaled, rotated or slanted (warning; it matters for hinted TrueType fonts).",
-        severity: Fail,
+        description: "A component is mirrored, scaled, rotated or slanted; it matters for hinted TrueType fonts.",
+        severity: Warn,
         profile: Universal,
         fix: DECOMPOSE,
         codes: &["mirrored", "scaled-or-rotated"],
-        code_severities: &[("scaled-or-rotated", Warn)],
         run: Runner::Layer(c::transformed),
         ..LAYER
     },

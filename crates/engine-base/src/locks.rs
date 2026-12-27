@@ -7,6 +7,7 @@
 //! renames, which is the same drawing; it is another one when they stay behind or when a glyph takes over a name they use.
 //! Only an edit made as [`Lock::MayOpen`] takes a lock off: Lock Glyph itself, and going back to a whole earlier font.
 //! Undo and redo put fonts back without an edit. What is taken from a file keeps the document's locks ([`keep`]).
+//! Its components may move as far as the glyphs they show move the other way ([`held_in_place`]): it looks the same.
 //!
 //! A locked path stays as it is drawn under every command that changes drawings ([`path_rule`]); whatever a command forgets is
 //! refused or skipped here too. Commands for the whole font, such as scaling it, change it like everything else.
@@ -17,7 +18,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Node, Path, Renamed, Shape, ShapeId, with_renamed_references};
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Node, Path, Renamed, Shape, ShapeId, Transform, with_renamed_references};
 use serde_json::{Value, json};
 
 use crate::cmd::node::differs_from;
@@ -25,6 +27,8 @@ use crate::glyph_renames::GlyphRenames;
 
 /// Most glyphs a warning names.
 const MAX_NAMED: usize = 8;
+/// How far apart two places are that are the same one, in units.
+const SAME: f64 = 1e-4;
 /// Stands for a glyph that is gone and whose name another one took. No glyph can have this name.
 const GONE: &str = "\0";
 
@@ -241,9 +245,45 @@ pub fn broken(next: &Font, before: &Font, renames: &[Renamed], lock: Lock) -> Op
         let was = was.glyph(&g.name).filter(|was| was.info.locked)?;
         let followed = with_renamed_references(was, &names);
         let drawn = followed.as_ref().unwrap_or(was);
-        let redrawn = drawn.layers != g.layers || drawn.info.metrics_keys != g.info.metrics_keys;
+        let redrawn = drawn.info.metrics_keys != g.info.metrics_keys || (drawn.layers != g.layers && !held_in_place(before, was, next, g));
         (redrawn || (lock == Lock::Stays && !g.info.locked)).then(|| was.name.clone())
     })
+}
+
+/// Whether `now`, a glyph of `next`, differs from `was`, the same one in `before`, only in where its components stand, and
+/// every layer still has the outline it had: `keepComposites` moves a component back by as much as the glyph it shows moved.
+fn held_in_place(before: &Font, was: &Glyph, next: &Font, now: &Glyph) -> bool {
+    let at_origin = |layer: &Layer| {
+        let mut layer = layer.clone();
+        for shape in &mut layer.shapes {
+            if let Shape::Component(part) = shape {
+                match &mut part.transform {
+                    Transform::Matrix([.., x, y]) => (*x, *y) = (0.0, 0.0),
+                    Transform::Decomposed { pos, .. } => *pos = (0.0, 0.0),
+                }
+            }
+        }
+        layer
+    };
+    was.layers.len() == now.layers.len()
+        && was.layers.iter().zip(&now.layers).all(|(old, new)| {
+            old == new
+                || (at_origin(old) == at_origin(new)
+                    && before.layer_outline_of(was, old).ok().zip(next.layer_outline_of(now, new).ok()).is_some_and(|(a, b)| same_outline(&a, &b)))
+        })
+}
+
+/// Whether two outlines have the same segments, but for what rounding does to a sum.
+fn same_outline(a: &BezPath, b: &BezPath) -> bool {
+    let near = |p: Point, q: Point| (p.x - q.x).abs() <= SAME && (p.y - q.y).abs() <= SAME;
+    a.elements().len() == b.elements().len()
+        && a.elements().iter().zip(b.elements()).all(|pair| match pair {
+            (PathEl::MoveTo(p), PathEl::MoveTo(q)) | (PathEl::LineTo(p), PathEl::LineTo(q)) => near(*p, *q),
+            (PathEl::QuadTo(p, r), PathEl::QuadTo(q, s)) => near(*p, *q) && near(*r, *s),
+            (PathEl::CurveTo(p, r, t), PathEl::CurveTo(q, s, u)) => near(*p, *q) && near(*r, *s) && near(*t, *u),
+            (PathEl::ClosePath, PathEl::ClosePath) => true,
+            _ => false,
+        })
 }
 
 /// Locks the glyphs of `next` again that are locked in `before` and whose lock a file took off, and returns the warning

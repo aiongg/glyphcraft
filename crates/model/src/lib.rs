@@ -57,6 +57,7 @@ pub mod ranges;
 mod rare;
 mod rename;
 mod resolve;
+pub mod review;
 mod shape_info;
 pub mod shown_metrics;
 pub mod signature;
@@ -109,6 +110,7 @@ pub use resolve::{
     DONT_USE_PRODUCTION_NAMES, Metrics, ORIGIN_ANCHOR, OWN_LAYER, Resolved, ResolvedAxis, ResolvedComponent, ResolvedGlyph, StyleLinking, Target,
     blue_values, is_ufo_family, location_class, replaces_as_written, strip_instance_info, user_class,
 };
+pub use review::Review;
 pub use shape_info::{
     Alignment, AnchorInfo, AnchorInfoBox, ComponentInfo, ComponentInfoBox, Dimension, NodeInfo, NodeInfoBox, Orientation, PathInfo, PathInfoBox,
     ShapeAttrs, SmartValue,

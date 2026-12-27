@@ -1028,8 +1028,23 @@ fn listed(mut items: Vec<String>) -> String {
 /// `edit.paste` with copied glyphs: each becomes a new glyph. A name the font has already is
 /// given the first free counter suffix, and the renamed glyph drops its code points.
 pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Value> {
+    let keep = match p.opt_str("onExisting")?.unwrap_or("copy") {
+        "copy" => false,
+        "keep" => true,
+        other => return Err(p.bad(format!("`onExisting` must be \"copy\" or \"keep\", got \"{other}\""))),
+    };
     let mut clip = decode(p, text)?;
     let font = s.font()?;
+    let mut kept: Vec<String> = Vec::new();
+    if keep {
+        clip.glyphs.retain(|c| {
+            let here = font.glyph(&c.glyph.name).is_some();
+            if here {
+                kept.push(c.glyph.name.clone());
+            }
+            !here
+        });
+    }
     keep_clip_masks(&mut clip, font);
     join_axes(&mut clip, font);
     let scale = scale_clip(p, &mut clip, font)?;
@@ -1043,6 +1058,9 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
     let mut out = add_pasted_glyphs(s, glyphs, parts, &map, "glyphs", unpaired)?;
     if let Some(scale) = scale {
         scale.report(&mut out);
+    }
+    if keep && let Some(map) = out.as_object_mut() {
+        map.insert("kept".into(), json!(kept));
     }
     Ok(out)
 }
