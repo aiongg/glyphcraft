@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save",
             ["File"],
             Some("Cmd+S"),
-            "{path?: string, force?: bool|\"path\"|\"changed\", document?: number, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string, dropNewer?: bool, includedFiles?: \"write\"|\"leave\", replaceIncluded?: [string]} write the document to its file in the format it was opened or last saved in (or to `path`, choosing the format from its extension). smartComponents and dropNewer as in file.saveAs; layer (UFO, UFOZ and designspace): writes the master layers' outlines, anchors, widths and hints into the UFO layer of that name and nothing else; the document keeps its other changes and stays unsaved while it has any (`unsaved` in the reply). a document read from a newer format version is view-only, so it needs a path. strict: true refuses, writing nothing, when the format cannot hold part of the document (file.lossReport lists it); in the window, a person's Save asks first when the report has something the file did not already leave out, unless strict is given. document: the session id of the document meant, which the app passes when it asks to overwrite; refused when another document is active, and left out of the command log. Refuses when the file changed on disk since it was read (for a designspace: the document or any of its UFOs), unless force is true or \"changed\". With another path than the document's own it is a file.saveAs there. A designspace save writes no UFO but the document's own: where the name a new master's UFO would get, or that of one that shared a UFO and came to differ, is taken, it gets a new one in the same folder, made from the file's name and the master's (Copy-Bold.ufo, Copy-Bold-2.ufo), whatever force says, and ufosMade names it. force: \"changed\" or true replaces the document's own file and UFOs when they changed on disk; includedFiles: \"write\" writes the changed texts of included feature files too, as font.features.writeIncluded does; when one of them or the font is refused, nothing is written. Without it they stay unsaved. The reply names those that are (includedFilesUnsaved), and warnings says why one could not be written. replaceIncluded names those to write although they changed on disk since they were read here. A path in another folder takes the feature files the font includes along, each to the place it has beside the font and with its changes, whatever includedFiles says; the old files stay as they are. includedFilesBrought names those that are there then, includedFilesLeft those that are not, with why: a file outside the font's folder, one that cannot be read or written, or one whose place a different file has, which replaceIncluded names to replace it. The font is saved all the same. force: \"path\" is as in file.saveAs. Single files (a UFOZ among them) are written atomically; a package or UFO folder rewrites only changed files; a designspace writes its UFOs, then the document → {path, format, version?, bytes, filesWritten, filesRemoved, losses, ufosMade?: [string] (the UFO folders of a designspace that are new, relative to it), includedFilesWritten?, includedFilesUnsaved?, includedFilesBrought?, includedFilesLeft?: [{include, why}], stillTyped?: [name] (text that is typed in the window and not in the font, so not in the file), warnings?}",
+            "{path?: string, force?: bool|\"path\"|\"changed\", document?: number, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string, dropNewer?: bool, includedFiles?: \"write\"|\"leave\", replaceIncluded?: [string]} write the document to its file in the format it was opened or last saved in (or to `path`, choosing the format from its extension: that of a format file.saveAs writes, or none for .glyphcraft's; another one is refused, and a finished font is made by file.exportStatic). Without `path` it refuses when the document's file was moved or deleted, unless force is true or \"changed\". smartComponents and dropNewer as in file.saveAs; layer (UFO, UFOZ and designspace): writes the master layers' outlines, anchors, widths and hints into the UFO layer of that name and nothing else; the document keeps its other changes and stays unsaved while it has any (`unsaved` in the reply). a document read from a newer format version is view-only, so it needs a path. strict: true refuses, writing nothing, when the format cannot hold part of the document (file.lossReport lists it); in the window, a person's Save asks first when the report has something the file did not already leave out, unless strict is given. document: the session id of the document meant, which the app passes when it asks to overwrite; refused when another document is active, and left out of the command log. Refuses when the file changed on disk since it was read (for a designspace: the document or any of its UFOs), unless force is true or \"changed\". With another path than the document's own it is a file.saveAs there. A designspace save writes no UFO but the document's own: where the name a new master's UFO would get, or that of one that shared a UFO and came to differ, is taken, it gets a new one in the same folder, made from the file's name and the master's (Copy-Bold.ufo, Copy-Bold-2.ufo), whatever force says, and ufosMade names it. force: \"changed\" or true replaces the document's own file and UFOs when they changed on disk; includedFiles: \"write\" writes the changed texts of included feature files too, as font.features.writeIncluded does; when one of them or the font is refused, nothing is written. Without it they stay unsaved. The reply names those that are (includedFilesUnsaved), and warnings says why one could not be written. replaceIncluded names those to write although they changed on disk since they were read here. A path in another folder takes the feature files the font includes along, each to the place it has beside the font and with its changes, whatever includedFiles says; the old files stay as they are. includedFilesBrought names those that are there then, includedFilesLeft those that are not, with why: a file outside the font's folder, one that cannot be read or written, or one whose place a different file has, which replaceIncluded names to replace it. The font is saved all the same. force: \"path\" is as in file.saveAs. Single files (a UFOZ among them) are written atomically; a package or UFO folder rewrites only changed files; a designspace writes its UFOs, then the document → {path, format, version?, bytes, filesWritten, filesRemoved, losses, ufosMade?: [string] (the UFO folders of a designspace that are new, relative to it), includedFilesWritten?, includedFilesUnsaved?, includedFilesBrought?, includedFilesLeft?: [{include, why}], stillTyped?: [name] (text that is typed in the window and not in the font, so not in the file), warnings?}",
             has_doc,
             save
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -1029,9 +1029,15 @@ fn save_font(s: &mut Session, p: &Value) -> Result<Value> {
     of_active(s, &p)?;
     let (path, format) = match p.opt_str("path")? {
         Some(path) => {
-            let path = std::path::PathBuf::from(path);
-            let format = SaveFormat::of_path(&path).unwrap_or(SaveFormat::Native);
-            (own_spelling(s, path), format)
+            let path = own_spelling(s, std::path::PathBuf::from(path));
+            let format = named_format(s.doc()?, &path).ok_or_else(|| {
+                let ending = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+                let instead = if is_finished_font(&ending) { "; a finished font is made by exporting, not by saving" } else { "" };
+                p.bad(format!(
+                    "a document is not saved as .{ending}{instead}: give a path ending in .glyphcraft, .glyphs, .glyphspackage, .ufo, .ufoz or .designspace"
+                ))
+            })?;
+            (path, format)
         }
         None => {
             let doc = s.doc()?;
@@ -1040,10 +1046,30 @@ fn save_font(s: &mut Session, p: &Value) -> Result<Value> {
                 Some(newer) => p.bad(format!("{}; use Save As", crate::io::newer_than_this(newer.version))),
                 None => EngineError::Unsupported("saving in the format this document was opened from; use Save As".into()),
             })?;
+            if doc.file_is_gone() && matches!(Force::of(&p)?, Force::No | Force::Path) {
+                return Err(p.bad(format!(
+                    "{} is not there any more: it was moved or deleted. Give a `path` to save to, or pass force: true to write it there again",
+                    path.display()
+                )));
+            }
             (path, format)
         }
     };
     write_document(s, &p, path, format, None, None)
+}
+
+/// The format `file.save` writes `doc` in at `path`: that of the document in its own file, else the one the name ends in, and
+/// ours for a name without an ending. `None` for an ending of something else.
+pub(super) fn named_format(doc: &crate::DocState, path: &std::path::Path) -> Option<crate::io::SaveFormat> {
+    use crate::io::SaveFormat;
+    let own = || SaveFormat::of_source(doc.file_format()).filter(|_| doc.path.as_deref() == Some(path));
+    let plain = || path.extension().is_none().then_some(SaveFormat::Native);
+    SaveFormat::of_path(path).or_else(own).or_else(plain)
+}
+
+/// Whether `ending` is that of a font that export makes.
+fn is_finished_font(ending: &str) -> bool {
+    ["ttf", "otf", "woff", "woff2", "ttc", "otc"].iter().any(|e| e.eq_ignore_ascii_case(ending))
 }
 
 fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
