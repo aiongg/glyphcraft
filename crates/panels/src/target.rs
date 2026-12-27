@@ -37,6 +37,8 @@ impl<'a> Target<'a> {
             return (!glyphs.is_empty()).then_some(Target::Glyphs { glyphs, master });
         };
         let glyph = font.glyph(tab.open_letter()?)?;
+        // In a letter the drawing that is open counts, which need not be the master's.
+        let master = cx.layer()?;
         let layer = glyph.layers.iter().find(|layer| layer.id == master)?;
         let selection = &tab.selection;
         let chosen = !(selection.points.is_empty()

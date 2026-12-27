@@ -18,12 +18,13 @@ pub(super) fn show(ui: &mut Ui, cx: &Cx<'_>, here: Option<&Here<'_>>, panel: &mu
     let several = font.masters.len() > 1;
     for master in font.masters.iter() {
         let own = here.and_then(|here| here.layer(&master.id));
-        let chosen = panel.picked.is_none() && cx.master() == Some(&master.id);
+        let chosen =
+            cx.master() == Some(&master.id) && here.is_none_or(|here| here.open == here.master) && !matches!(panel.picked, Some(Target::Axis(_)));
         let (rect, response) = list_row(ui, &master.id, chosen, picture::ROW);
         let look = Look::of(ui);
         if let Some(layer) = own {
-            if cx.master() == Some(&master.id) {
-                // The master in hand is the letter itself.
+            if here.is_some_and(|here| here.open == master.id) {
+                // The drawing one works in is the letter itself.
                 let at = pos2(rect.left() + size::ICON / 2.0, rect.center().y);
                 icons::paint(ui.painter(), at, "eye", size::ICON, look.text);
             } else {
@@ -85,20 +86,25 @@ fn name_of(row: &LayerRow) -> String {
         return label.clone();
     }
     match &row.color {
-        Some(ColorEntry::Palette { label, .. } | ColorEntry::Full { label } | ColorEntry::IColor { label, .. } | ColorEntry::Svg { label }) => {
-            format!("Color: {label}")
-        }
+        Some(ColorEntry::Svg { .. }) => "SVG".to_owned(),
+        Some(ColorEntry::Palette { label, .. } | ColorEntry::Full { label } | ColorEntry::IColor { label, .. }) => label.clone(),
         None => row.name.clone(),
     }
 }
 
 fn drawing(ui: &mut Ui, here: &Here<'_>, row: &LayerRow, panel: &mut Layers, acts: &mut Vec<Act>) {
     let target = Target::Layer(row.id.clone());
-    let chosen = panel.picked.as_ref() == Some(&target);
+    // Where a tab shows the letter the open drawing is marked, else the row that was clicked.
+    let chosen = here.open == row.id || (here.open == here.master && panel.picked.as_ref() == Some(&target));
     let (rect, response) = list_row(ui, &row.id, chosen, picture::ROW);
     let look = Look::of(ui);
     let inside = rect.with_min_x(rect.left() + INDENT);
-    eye(ui, inside, &row.id, row.visible, acts);
+    if here.open == row.id {
+        let at = pos2(inside.left() + size::ICON / 2.0, inside.center().y);
+        icons::paint(ui.painter(), at, "eye", size::ICON, look.text);
+    } else {
+        eye(ui, inside, &row.id, row.visible, acts);
+    }
     let mut text = inside.with_min_x(inside.left() + size::ICON + gap::S);
     if let Some(layer) = here.layer(&row.id) {
         let square = picture::frame(ui, text);
@@ -118,7 +124,7 @@ fn drawing(ui: &mut Ui, here: &Here<'_>, row: &LayerRow, panel: &mut Layers, act
         words(ui, text, &name_of(row), look.text);
     }
     if response.clicked() {
-        acts.push(Act::Pick(target.clone()));
+        acts.push(Act::Open(row.id.clone(), row.master.clone()));
     }
     // A version has a name to change, the others their numbers.
     let version = row.is_backup() && row.color.is_none();
