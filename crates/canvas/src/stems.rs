@@ -107,6 +107,7 @@ impl Stems {
             number(ui, page, rect, &words, color, response.hovered());
             if response.clicked() {
                 self.typed = Some(Typed { of: of.clone(), stem: index, was: words.clone(), text: words.clone(), begins: true, marked: false });
+                place = Some((rect, index));
                 ui.ctx().request_repaint();
             }
             if let Some(near) = stem.get("nearest").and_then(Value::as_f64) {

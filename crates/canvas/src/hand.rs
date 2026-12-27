@@ -12,6 +12,7 @@ use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Layer, LayerSide};
+use glyphcraft_kit::state::Tab;
 use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value, json, plain};
 use glyphcraft_tools::annotate::{handle, hits};
 use glyphcraft_tools::hit::{Hit, hit_test};
@@ -21,7 +22,7 @@ use crate::edit::Letter;
 use crate::menu::Clicked;
 use crate::naming::Naming;
 use crate::notes::{Writing, enter};
-use crate::{BACKGROUND, GUIDES, HINTS, NOTES, Page};
+use crate::{BACKGROUND, GUIDES, HINTS, IMAGE, NOTES, Page};
 
 /// The tool for notes that adds none: Select has it while the pointer is on a note.
 const NOTE_SELECT: &str = "annotationSelect";
@@ -54,6 +55,8 @@ pub(crate) struct Hand {
     pub naming: Option<Naming>,
     /// The next paste is *Paste After*.
     after: bool,
+    /// The glyph whose picture is selected.
+    image: Option<String>,
     /// What Copy and Cut put on the clipboard.
     copied: Option<String>,
 }
@@ -260,6 +263,7 @@ impl Hand {
             ("background", stand.on.contains(BACKGROUND)),
             ("boundingBox", true),
             ("hints", stand.on.contains(HINTS)),
+            ("showImage", stand.on.contains(IMAGE)),
         ] {
             session.set_view_switch(key, on);
         }
@@ -367,7 +371,13 @@ impl Hand {
         let report = self.tools.report(session, Vec::new());
         (self.overlays, self.focus, self.busy) = (report.overlays, report.focus, report.busy || self.tools.open());
         tab.selection = report.selection;
+        self.image = report.image_selected.then_some(glyph);
         said
+    }
+
+    /// Whether the picture behind the open letter is selected.
+    pub fn image_selected(&self, tab: &Tab) -> bool {
+        self.image.is_some() && self.image.as_deref() == tab.open_letter() && tab.selection.is_empty()
     }
 }
 
