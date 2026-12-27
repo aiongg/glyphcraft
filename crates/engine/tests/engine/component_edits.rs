@@ -357,3 +357,45 @@ fn a_form_for_capitals_is_a_copy_that_the_capitals_built_with_the_mark_take_in_e
     run_err(&mut s, "glyph.addFormForCapitals", json!({"glyphs": ["acutecomb.case"]}));
     run_err(&mut s, "glyph.addFormForCapitals", json!({"glyphs": ["A"]}));
 }
+
+/// A second Same Change adds only what was done since the first, whichever glyphs and masters that one reached.
+#[test]
+fn the_same_change_reaches_every_glyph_and_master_once() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({}));
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    run(&mut s, "glyph.newGlyph", json!({"name": "acutecomb"}));
+    for (glyph, (y0, y1)) in [("a", (0, 500)), ("e", (0, 500)), ("o", (0, 500)), ("acutecomb", (550, 700))] {
+        let nodes = json!([{"x": 100, "y": y0}, {"x": 400, "y": y0}, {"x": 400, "y": y1}, {"x": 100, "y": y1}]);
+        for id in &ids {
+            run(&mut s, "path.addPath", json!({"glyph": glyph, "layer": id, "nodes": nodes}));
+        }
+    }
+    for base in ["a", "e", "o"] {
+        let glyph = format!("{base}acute");
+        run(&mut s, "glyph.newGlyph", json!({"name": glyph}));
+        run(&mut s, "glyph.addComponentAllMasters", json!({"glyph": glyph, "component": base}));
+        run(&mut s, "glyph.addComponentAllMasters", json!({"glyph": glyph, "component": "acutecomb"}));
+    }
+    let lower = |s: &mut Session, dy: i32| run(s, "component.move", json!({"glyph": "aacute", "components": [1], "dy": dy}));
+    let same = |s: &mut Session, more: Value| {
+        let mut params = json!({"glyph": "aacute", "component": 1});
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        run(s, "component.sameChange", params)
+    };
+    let heights = |s: &mut Session, glyph: &str| -> Vec<Value> {
+        let of = |id: &String| run(s, "component.describe", json!({"glyph": glyph, "layer": id, "shapes": [1]}))["component"]["y"].clone();
+        ids.iter().map(of).collect()
+    };
+    lower(&mut s, -30);
+    same(&mut s, json!({"glyphs": ["eacute"]}));
+    lower(&mut s, -5);
+    assert_eq!(same(&mut s, json!({}))["glyphs"], json!(["eacute", "oacute"]));
+    assert_eq!((heights(&mut s, "eacute"), heights(&mut s, "oacute")), (vec![json!(-35.0), json!(0.0)], vec![json!(-35.0), json!(0.0)]));
+    assert_eq!(same(&mut s, json!({}))["glyphs"], json!([]), "both have it");
+    same(&mut s, json!({"allMasters": true}));
+    for glyph in ["aacute", "eacute", "oacute"] {
+        assert_eq!(heights(&mut s, glyph), [json!(-35.0), json!(-35.0)], "{glyph}");
+    }
+}
