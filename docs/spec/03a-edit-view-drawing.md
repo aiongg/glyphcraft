@@ -924,7 +924,7 @@ Purpose and naming conventions: `anchors.purpose`.
 | `_name` on a mark, `name` on a base | `mark` feature | `anchors.markToBase` |
 | same, with `idotless` / `jdotless` present | also `ccmp` | `anchors.ccmpAlongsideMark` |
 | `_name` and `name` on one mark | `mkmk` feature | `anchors.markToMark` |
-| `exit`, `entry` | cursive attachment; live preview in right-to-left mode | `anchors.cursiveAttachment` |
+| `exit`, `entry` | cursive attachment; live preview in the text, in both directions | `anchors.cursiveAttachment` |
 | `caret_<suffix>` on the baseline of a ligature | GDEF `LigatureCaretByPos` | `anchors.ligatureCarets` |
 | `origin` | component origin for alignment | `anchors.originAnchor` |
 | `*name[.suffix]` | contextual replacement of `name` | `anchors.contextual` |
