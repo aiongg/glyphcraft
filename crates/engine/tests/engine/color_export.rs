@@ -182,9 +182,7 @@ fn color_describe_export_covers_the_instances_an_export_builds() {
 fn a_filter_parameter_reaches_the_color_layers_of_the_exported_font() {
     use skrifa::raw::TableProvider;
     let mut s = color_font();
-    s.edit("filter", |font| {
-        let instance = &mut Arc::make_mut(&mut font.instances)[0];
-        instance.params.set("Filter", PlistValue::String("Transformations;OffsetX:200;".into()));
+    s.edit("full", |font| {
         let master = font.masters[0].id.clone();
         let mut heart = font.glyph_mut("heart")?;
         heart.layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 400.0, 400.0)));
@@ -201,19 +199,38 @@ fn a_filter_parameter_reaches_the_color_layers_of_the_exported_font() {
         Ok(())
     })
     .unwrap();
-    let out = run(&mut s, "file.exportStatic", json!({"instances": ["Regular"], "format": "ttf"}));
-    let data = out["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap();
-    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).unwrap();
-    let font = skrifa::raw::FontRef::new(&bytes).unwrap();
-    let (loca, glyf) = (font.loca(None).unwrap(), font.glyf().unwrap());
-    let mut lefts = Vec::new();
-    for gid in 0..font.maxp().unwrap().num_glyphs() {
-        let name = font.post().unwrap().glyph_name(gid.into()).unwrap_or_default().to_string();
-        if name.starts_with("heart") || name.starts_with("full") {
-            lefts.push((name, loca.get_glyf(u32::from(gid).into(), &glyf).unwrap().map(|g| g.x_min())));
+    // The left edges of full.color0, full.color1, heart, heart.color0 and heart.color1. A target for the left side counts for
+    // the colored drawing as a whole.
+    for (filter, wanted) in [
+        ("Transformations;OffsetX:200;", [200, 300, 200, 200, 200]),
+        ("Transformations;LSB:50;", [50, 150, 50, 50, 50]),
+        ("OffsetCurve;20;20;0;0.5;", [-20, 80, -20, -20, -20]),
+    ] {
+        s.edit("filter", |font| {
+            Arc::make_mut(&mut font.instances)[0].params.set("Filter", PlistValue::String(filter.into()));
+            Ok(())
+        })
+        .unwrap();
+        let out = run(&mut s, "file.exportStatic", json!({"instances": ["Regular"], "format": "ttf"}));
+        let data = out["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap();
+        let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).unwrap();
+        let font = skrifa::raw::FontRef::new(&bytes).unwrap();
+        let (loca, glyf, post) = (font.loca(None).unwrap(), font.glyf().unwrap(), font.post().unwrap());
+        let mut drawn = Vec::new();
+        for gid in 0..font.maxp().unwrap().num_glyphs() {
+            let name = post.glyph_name(gid.into()).unwrap_or_default().to_string();
+            if (name.starts_with("heart") || name.starts_with("full"))
+                && let Some(g) = loca.get_glyf(u32::from(gid).into(), &glyf).unwrap()
+            {
+                drawn.push((name, g.x_min()));
+            }
         }
+        drawn.sort();
+        let names = ["full.color0", "full.color1", "heart", "heart.color0", "heart.color1"].map(String::from);
+        assert_eq!(drawn, names.into_iter().zip(wanted).collect::<Vec<_>>(), "{filter} {out}");
+        // The blue shape is still blue, not in the color of the text.
+        let layers = font.colr().unwrap().layer_records().unwrap().unwrap();
+        let blue = layers.iter().find(|l| post.glyph_name(l.glyph_id()) == Some("full.color1")).unwrap();
+        assert_ne!(blue.palette_index(), 0xFFFF, "{filter}");
     }
-    lefts.sort();
-    let drawn: Vec<_> = lefts.iter().filter_map(|(name, x)| Some((name.as_str(), (*x)?))).collect();
-    assert_eq!(drawn, [("full.color0", 200), ("full.color1", 300), ("heart", 200), ("heart.color0", 200), ("heart.color1", 200)], "{out}");
 }

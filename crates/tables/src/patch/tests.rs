@@ -246,6 +246,20 @@ fn clean_name_records_trims_drops_and_agrees() {
     assert_eq!(names(&keep_mac.font).first(), Some(&(1, 1, "Mac Family".into())));
 }
 
+/// `fvar` and features point to names by number, also to one only a Mac record has.
+#[test]
+fn a_name_that_only_a_macintosh_record_has_stays() {
+    let font = name_font(vec![
+        (1, 0, 0, 1, "Family"),
+        (1, 0, 0, 300, "Display"),
+        (1, 0, 0, 301, "Text"),
+        (3, 1, 0x409, 1, "Family"),
+        (3, 1, 0x409, 301, " "),
+    ]);
+    let r = clean_name_records(&font, &NameOptions::default()).unwrap();
+    assert_eq!(names(&r.font), [(1, 300, "Display".into()), (1, 301, "Text".into()), (3, 1, "Family".into())]);
+}
+
 #[test]
 fn a_font_with_only_macintosh_names_keeps_them() {
     let font = name_font(vec![(1, 0, 0, 1, " Mac Family"), (1, 0, 0, 6, "MacFamily")]);
