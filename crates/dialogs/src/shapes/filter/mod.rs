@@ -50,7 +50,7 @@ const NEEDS: &str = "Open a letter or select glyphs first";
 
 macro_rules! rows {
     ($($row:literal),*) => {
-        [RowDef::new("filter.rerun", steps::rerun).when(steps::can_rerun).needs("Use a filter on a letter first"),
+        [RowDef::new("filter.rerun-last-filter", steps::rerun).when(steps::can_rerun).needs("Use a filter on a letter first"),
         $(RowDef::new($row, |cx| open(cx, $row)).when(state).needs(NEEDS)),*]
     };
 }
