@@ -23,6 +23,8 @@ pub struct KeptDesk {
     front: Option<usize>,
     /// The master of the Glyphs view.
     master: Option<String>,
+    /// The masters drawn behind the open letter.
+    compared: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -90,12 +92,12 @@ impl KeptDesk {
             Front::Glyphs => None,
             Front::Tab(id) => desk.place_of(id),
         };
-        KeptDesk { tabs: tabs.collect(), front, master: stand.master.clone() }
+        KeptDesk { tabs: tabs.collect(), front, master: stand.master.clone(), compared: desk.compared.clone() }
     }
 
     /// The desk again, and in `stand` what the window shows of it.
     pub fn again(self, stand: &mut Stand) -> Desk {
-        let mut desk = Desk::default();
+        let mut desk = Desk { compared: self.compared, ..Desk::default() };
         for tab in self.tabs.into_iter().take(MAX_TABS) {
             desk.next = desk.next.saturating_add(1);
             desk.tabs.push(tab.again(TabId(desk.next)));

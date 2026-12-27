@@ -16,7 +16,7 @@ pub use glyphcraft_engine_base::cmd::corner::*;
 
 use std::collections::HashSet;
 
-use glyphcraft_geom::{Point, Segment, Vec2};
+use glyphcraft_geom::{Point, Vec2};
 use glyphcraft_model::attach;
 use glyphcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget, MAX_CORNER_SCALE};
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value as Plist};
@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 
 use super::attachment_match::{Attached, edit_matched};
 use super::node::{Plan, with_matched};
-use super::shape_places::{alignment, drawn_for_right, mirrored};
+use super::shape_places::mirrored;
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
 
@@ -174,16 +174,6 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(with_matched(out, plan))
 }
 
-/// Refuses a change that makes a corner too large for its place, `before` and `after` as [`corner::overreaching`] gives them.
-fn refuse_overreach(p: &Params, before: &[(usize, usize)], after: &[(usize, usize)]) -> Result<()> {
-    match after.iter().find(|node| !before.contains(node)) {
-        Some((shape, node)) => Err(p.bad(format!(
-            "the corner is too large for the stem at node [{shape}, {node}]: it would reach past the end of a side and spoil the outline, so the corner stays as it is"
-        ))),
-        None => Ok(()),
-    }
-}
-
 /// Whether a corner that is added is mirrored: the `mirrored` parameter.
 #[derive(Clone, Copy, PartialEq)]
 enum Turn {
@@ -235,24 +225,6 @@ impl Turn {
         };
         points.iter().zip(leaves).map(turned).collect()
     }
-}
-
-/// Whether the level one of the two strokes at `node` begins there: the one nearer to level, where that is plain. `None` for two
-/// steep strokes and for two that run much the same way.
-pub(super) fn level_edge_leaves(segments: &[Segment], node: usize) -> Option<bool> {
-    /// How far along a stroke its direction is read.
-    const NEAR: f64 = 0.01;
-    /// The level one is at most this many degrees from level, and the other one at least [`APART`] more.
-    const LEVEL: f64 = 45.0;
-    const APART: f64 = 20.0;
-    let level = |s: Option<&Segment>, end: f64, near: f64| {
-        let s = s?;
-        let d = s.eval(near)? - s.eval(end)?;
-        (d.hypot() > 0.0).then(|| d.y.abs().atan2(d.x.abs()).to_degrees())
-    };
-    let arrives = level(segments.iter().find(|s| s.end == node), 1.0, 1.0 - NEAR)?;
-    let leaves = level(segments.iter().find(|s| s.start == node), 0.0, NEAR)?;
-    (arrives.min(leaves) <= LEVEL && (arrives - leaves).abs() >= APART).then_some(leaves < arrives)
 }
 
 /// Attaches the corner `name` to the nodes `points`, each as `turns` says, and to the crossings `extra` of `l`. Returns the
@@ -371,15 +343,6 @@ pub fn turns_over(layer: &Layer, params: &serde_json::Map<String, Value>) -> boo
 /// Mirrors the listed corners of `l` in place, left to right (`horizontal`) or top to bottom.
 pub(super) fn flip_corners(p: &Params, l: &mut Layer, corners: &[usize], horizontal: bool) -> Result<()> {
     change_corners(p, l, corners, |c, d| rescale(p, c, d, None, None, Some(horizontal)))
-}
-
-/// The alignment of a corner or cap whose sides trade places.
-pub(super) fn swapped(alignment: CornerAlignment) -> CornerAlignment {
-    match alignment {
-        CornerAlignment::Left => CornerAlignment::Right,
-        CornerAlignment::Right => CornerAlignment::Left,
-        other => other,
-    }
 }
 
 /// Makes the dictionary `d` of the corner `c` its mirror image's, on a path that is mirrored and

@@ -6,7 +6,8 @@
 //! as thick, with `L = |(n.x, n.y − t·n.x)|`. The correction moves each curve along its normal by
 //! half the difference to the thickness wanted, so the two sides of a round stroke, which each
 //! take half of it, get back the thickness they had upright. Straight segments stay on the plain
-//! shear, which keeps the horizontal width of a vertical stem.
+//! shear, which keeps the horizontal width of a vertical stem; straight diagonals are corrected afterwards
+//! ([`crate::keep_diagonals`]).
 
 use glyphcraft_geom::{Point, Vec2};
 

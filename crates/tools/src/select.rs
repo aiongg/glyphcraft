@@ -21,7 +21,7 @@
 //! | `Alt`+drag a curve segment, selected alone | `path.reshapeSegment`: the handle lengths change, the nodes stay |
 //! | an open end dropped on another open end | the move and `path.connectNodes` as one step |
 //! | `Alt`+click a line segment | `path.convertSegmentToCurve`; with `Shift` one handle is horizontal and the other vertical (`orthogonal`) |
-//! | double-click a node | a corner between straight segments gets both handles (`path.convertNodes`), any other node `path.toggleNodeType` (`Alt`: `path.toggleNodeTypeKeepingOutline`) |
+//! | double-click a node | a corner between straight segments stays, any other node `path.toggleNodeType` (`Alt`: `path.toggleNodeTypeKeepingOutline`) |
 //! | `Shift`+double-click an on-curve node | `path.toggleSuperSmooth` |
 //! | double-click a segment | select its whole path |
 //! | double-click a component, a locked one too | `component.editBaseGlyph`: its base glyph is edited, an accent or a part with no place in text where it stands, any other in the text |
@@ -47,7 +47,7 @@ use crate::guide_drag::GuideDrag;
 use crate::hint_drag::HintDrag;
 use crate::hit::{Hit, HitResult, hit_test_with_corners, pick_test};
 use crate::magnetic::Magnetic;
-use crate::node_facts::{change_type, locked_handle, on_lock, owner};
+use crate::node_facts::{between_lines, change_type, locked_handle, on_lock, owner};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_badge};
 use crate::scene::Scene;
 use crate::selection::{Item, Selection, in_region, path_points};
@@ -716,6 +716,8 @@ impl SelectTool {
                 } else if ev.mods.alt {
                     params.insert("points".into(), json!([[shape, node]]));
                     ("path.toggleNodeTypeKeepingOutline", Value::Object(params))
+                } else if cx.scene.path(shape).is_some_and(|path| between_lines(path, node)) {
+                    return out;
                 } else {
                     change_type(cx.scene, &[(shape, node)], params)
                 };

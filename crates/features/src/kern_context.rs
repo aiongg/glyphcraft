@@ -22,7 +22,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use glyphcraft_fea::{ContextRule, Metric, Value};
+use glyphcraft_fea::{ContextRule, Metric, Region, Value};
 use glyphcraft_model::{KernContext, KernPattern, noun, side_group};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, context_step};
 use read_fonts::collections::IntSet;
@@ -352,7 +352,7 @@ fn difference(req: &KernRequest, given: &[Option<f64>], ordinary: &Metric) -> Re
     let less = |a: i16, b: i16| i16_of(f64::from(a) - f64::from(b));
     let mut out = Metric { default: less(wanted.default, ordinary.default), deltas: wanted.deltas };
     for (region, delta) in &ordinary.deltas {
-        match out.deltas.iter_mut().find(|(r, _)| r == region) {
+        match out.deltas.iter_mut().find(|(r, _)| same_region(r, region)) {
             Some((_, d)) => *d = less(*d, *delta),
             None => out.deltas.push((region.clone(), less(0, *delta))),
         }
@@ -360,6 +360,13 @@ fn difference(req: &KernRequest, given: &[Option<f64>], ordinary: &Metric) -> Re
     out.deltas.retain(|(_, d)| *d != 0);
     let nothing = out.default == 0 && out.deltas.is_empty();
     Ok((!nothing).then(|| Value { x_advance: Some(out), ..Value::default() }))
+}
+
+/// Whether the font holds `a` and `b` as one region: the regions of compiled values are rounded to its steps of 1/16384.
+fn same_region(a: &Region, b: &Region) -> bool {
+    let same = |a: f64, b: f64| (a - b).abs() < 1.0 / 16384.0;
+    a.0.len() == b.0.len()
+        && a.0.iter().zip(&b.0).all(|(a, b)| a.axis == b.axis && same(a.start, b.start) && same(a.peak, b.peak) && same(a.end, b.end))
 }
 
 /// `v` rounded half up, within what the font can hold.

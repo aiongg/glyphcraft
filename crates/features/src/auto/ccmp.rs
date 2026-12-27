@@ -174,7 +174,7 @@ fn mark_ligature_parts<'a>(cx: &AutoContext, name: &'a str) -> Option<Vec<&'a st
     parts.iter().all(|p| !p.is_empty() && is_mark(cx, p)).then_some(parts)
 }
 
-fn is_top_mark(glyph: &AutoGlyph) -> bool {
+pub(super) fn is_top_mark(glyph: &AutoGlyph) -> bool {
     let ccc = CodePointMapData::<CanonicalCombiningClass>::new();
     glyph.codepoints.first().is_some_and(|&cp| ccc.get32(cp) == CanonicalCombiningClass::Above)
 }

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use egui::{Align, Layout, ScrollArea, Ui, vec2};
-use glyphcraft_kit::controls::{button, button_if, segments, text};
+use glyphcraft_kit::controls::{button, button_if, search, segments};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, FilePick, Look, Part, Room, Value, gap, json, plain, size};
 
@@ -112,9 +112,7 @@ impl Part for Extensions {
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         ui.horizontal(|ui| {
-            if let Some(search) = text(ui, "Search", &self.search, true, 200.0) {
-                self.search = search;
-            }
+            search(ui, "Search", &mut self.search, false, 200.0);
             let names: Vec<&str> = STATES.iter().map(|state| state.0).collect();
             if let Some(at) = segments(ui, "Show", self.state, &names, 320.0) {
                 self.state = at;
@@ -130,6 +128,9 @@ impl Part for Extensions {
             });
         }
         ui.add_space(gap::M);
+        let words = "Extensions add filters, checks, drawing views, file formats and macros.";
+        ui.label(egui::RichText::new(words).size(size::WORDS).color(Look::of(ui).quiet));
+        ui.add_space(gap::S);
         let (told, said) = {
             let view = self.view.borrow();
             (view.told.clone(), view.words.clone())

@@ -44,7 +44,7 @@ pub const KEYMAP: &[KeyBinding] = &[
         keys: "Left, Right, Up, Down",
         when: "editView",
         command: "selection.move",
-        note: "the font's increments: plain, Shift, Cmd; Alt moves only the selected points, Ctrl+Alt nudges; a component that automatic alignment sets beside others is taken out of it first, in the same step",
+        note: "the font's increments: plain, Shift, Cmd; Alt moves only the selected points, Ctrl+Alt nudges nodes, and with a handle of a smooth node moves the opposite one to match; a component that automatic alignment sets beside others is taken out of it first, in the same step",
     },
     KeyBinding {
         keys: "Up, Down",
@@ -172,7 +172,9 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent, every: bool) -> Option<Act
                     return Some(Action::Run { invocation });
                 }
             }
-            let mode = if m.alt && m.ctrl {
+            let mode = if m.alt && m.ctrl && sel.is_handles_only(scene) {
+                MoveMode::Mirror
+            } else if m.alt && m.ctrl {
                 MoveMode::Nudge
             } else if m.alt {
                 MoveMode::PointsOnly

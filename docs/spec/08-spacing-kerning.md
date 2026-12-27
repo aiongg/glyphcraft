@@ -138,7 +138,8 @@ is only how the Info box shows and takes a local key.
   **GlyphCraft differs:** links follow by themselves (6.1.2 in `spec/features/spacing-and-kerning.toml`,
   `crates/engine-base/src/link_follow.rs`). When a command ends, a metric takes its key's value again if the command
   changed that value, stored another key, or redrew a layer whose metric was in line with its key. A key a file brought
-  out of sync, and a metric a spacing shortcut moved past its key, stay as they are until then.
+  out of sync, and a metric a spacing shortcut moved past its key, stay as they are until then. Metrics imported from a
+  file (`file.importMetrics`) are the file's, also where a key says otherwise; the letters linked to them follow.
 - Edit View: an out-of-sync key is shown in red with an update button; the button fixes that
   one metric (`metricsKey.outOfSyncInEditView`, `spacing.updateMetricsKey`).
 - Font View: a warning triangle in the cell's top-right corner; a smart filter can list such
