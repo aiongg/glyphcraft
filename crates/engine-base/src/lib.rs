@@ -117,7 +117,7 @@ use serde_json::{Value, json};
 
 use font_changes::{ChangeKind, FontChange};
 use glyph_renames::{GlyphRenames, SinceSaved};
-use locks::Lock;
+use locks::{Lock, PathRule};
 use undo_steps::StepChange;
 
 /// The extension traits through which the command areas reach their state on a [`Session`] or a
@@ -706,6 +706,9 @@ pub struct Session {
     /// What names nodes from outside their layer follows them once from there ([`Session::with_hold`]), since a layer that is
     /// put back can't bring back the link that a guide lost to it.
     hold: Option<(u64, Arc<Font>)>,
+    /// What the running command may do to locked paths ([`locks::path_rule`]), and the glyphs it had to leave alone for one.
+    path_rule: PathRule,
+    held_glyphs: Vec<String>,
     /// The reply of the last commit's command ([`Session::committed`]).
     committed: Option<Value>,
     /// Checks that take long are left out ([`Session::leave_out_checks`]), and whether one was.
@@ -1037,6 +1040,17 @@ impl Session {
         let mut told = Told::default();
         let out = f(&mut next, &mut told)?;
         let Told { renames, mut done, mut upkeep, stands, lock } = told;
+        for name in locks::changed_paths(&next, &doc.font, self.path_rule) {
+            if self.path_rule == PathRule::Refuse {
+                return Err(EngineError::Interaction(format!("glyph `{name}`: {}", locks::LOCKED_PATH)));
+            }
+            let Some(old) = doc.font.glyph(&name) else { continue };
+            next.glyph_mut(&name)?.layers = old.layers.clone();
+            old.layers.iter().for_each(|layer| done.put_back(&name, &layer.id));
+            if !self.held_glyphs.contains(&name) {
+                self.held_glyphs.push(name);
+            }
+        }
         cmd::color_layers_follow_master(&mut next, &doc.font);
         glyphcraft_interp::reach::go_on_to_masters(&mut next, &doc.font);
         glyphcraft_model::axes::widen_stated_ranges(&mut next, &doc.font);
@@ -1652,6 +1666,18 @@ impl Session {
         self.run_command(id, params, false, |_| Ok(()))
     }
 
+    /// Runs `spec` with locked paths kept as [`locks::path_rule`] says. A step of a batch goes by its own rule, one that another
+    /// command runs by that of the command.
+    fn run_spec(&mut self, spec: &CommandSpec, params: &Value) -> Result<Value> {
+        let own = self.depth <= 1 || self.batch.is_some();
+        let rule = if own { locks::path_rule(spec.id, params) } else { self.path_rule };
+        let outer = (std::mem::replace(&mut self.path_rule, rule), std::mem::take(&mut self.held_glyphs));
+        let out = cmd::off_grid::run(spec.id, params, || (spec.run)(self, params));
+        self.path_rule = outer.0;
+        let held = std::mem::replace(&mut self.held_glyphs, outer.1);
+        out.map(|reply| locks::list_held(reply, &held))
+    }
+
     /// [`Session::execute`] without the interaction rule. `record`: journal the command when it
     /// succeeds. `accept` judges the outcome before it is kept; its error rolls the command back.
     fn run_command(&mut self, id: &str, params: &Value, record: bool, accept: impl Fn(&Session) -> Result<()>) -> Result<Value> {
@@ -1676,7 +1702,7 @@ impl Session {
             let _modules = extensions::ModuleScope::enter(&self.extensions);
             self.depth += 1;
             let files = glyphcraft_format::written::mark();
-            let r = cmd::off_grid::run(spec.id, params, || (spec.run)(self, params));
+            let r = self.run_spec(spec, params);
             self.depth -= 1;
             // The next step may read what this one wrote.
             if glyphcraft_format::written::mark() != files {
@@ -1710,10 +1736,12 @@ impl Session {
         let (outcome, written) = glyphcraft_format::written::collect(|| {
             guard::catch_panic_in(id, || {
                 cmd::host_steps::look_ahead(self, id, params)?;
-                cmd::off_grid::run(spec.id, params, || (spec.run)(self, params))
+                self.run_spec(spec, params)
             })
         });
         self.depth = 0;
+        self.path_rule = PathRule::default();
+        self.held_glyphs.clear();
         if glyphcraft_format::written::mark() != files {
             self.wrote_files();
         }

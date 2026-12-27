@@ -3330,6 +3330,7 @@ dependencies = [
  "glyphcraft-spacing",
  "glyphcraft-textlayout",
  "glyphcraft-tools",
+ "glyphcraft-widgets",
  "kurbo",
  "log",
 ]
@@ -3456,6 +3457,7 @@ dependencies = [
  "egui",
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
+ "glyphcraft-tools",
  "glyphcraft-widgets",
 ]
 

@@ -240,6 +240,7 @@ pub struct Num<'a> {
     of: Option<&'a str>,
     before: Option<GlyphLabel>,
     scrubs: bool,
+    cursor: Option<Cursor>,
 }
 
 impl<'a> Num<'a> {
@@ -271,6 +272,7 @@ impl<'a> Num<'a> {
             of: None,
             before: None,
             scrubs: false,
+            cursor: None,
         }
     }
 
@@ -297,6 +299,11 @@ impl<'a> Num<'a> {
     /// The most decimals it shows while it isn't edited. The exact number stands in its tooltip.
     pub fn rest(self, decimals: usize) -> Self {
         Num { rest: Some(decimals), ..self }
+    }
+
+    /// Puts the cursor into it, once.
+    pub fn cursor(self, cursor: Option<Cursor>) -> Self {
+        Num { cursor, ..self }
     }
 
     /// What stands behind the number: `°`, `%`.
@@ -378,6 +385,9 @@ impl<'a> Num<'a> {
         }
         let out = field.show(ui);
         rest.keep(ui, &out.edit.response);
+        if let Some(cursor) = &self.cursor {
+            grant(ui, cursor, &out.edit.response);
+        }
         out.edit.events.committed().copied()
     }
 }
