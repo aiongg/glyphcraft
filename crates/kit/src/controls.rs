@@ -90,6 +90,24 @@ pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {
     Checkbox::new(Bind::given(on)).label(label.to_owned()).id_salt(label.to_owned()).show(ui).events.committed().copied()
 }
 
+/// A field that stands in the place of a name while it is changed, with the focus in it. `Some(true)` once what was typed
+/// is entered (Return, or a click elsewhere), `Some(false)` when Esc gave it up.
+pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> {
+    let escape = !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() || ui.input(|input| input.key_pressed(egui::Key::Escape));
+    let field = egui::TextEdit::singleline(name).id(ui.scope_id().with("rename")).font(FontId::proportional(size::WORDS));
+    let field = ui.put(rect, field);
+    if escape {
+        return Some(false);
+    }
+    if field.lost_focus() {
+        return Some(true);
+    }
+    if !field.has_focus() {
+        field.request_focus();
+    }
+    None
+}
+
 /// A menu of choices; gives the place of the one picked.
 pub fn pick(ui: &mut Ui, name: &str, now: usize, choices: &[String], width: f32) -> Option<usize> {
     let entries: Vec<Entry<usize>> = choices.iter().enumerate().map(|(at, label)| Entry::new(at, label.clone())).collect();

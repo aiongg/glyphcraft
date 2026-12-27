@@ -8,4 +8,5 @@ mod properties;
 use glyphcraft_kit::PartDef;
 
 /// Every panel, by its number. One that is missing here shows the names of its rows.
-pub const PARTS: &[PartDef] = &[PartDef::new("20.1.6", || Box::new(layers::Layers)), PartDef::new("20.2", || Box::new(properties::Properties))];
+pub const PARTS: &[PartDef] =
+    &[PartDef::new("20.1.6", || Box::new(layers::Layers::default())), PartDef::new("20.2", || Box::new(properties::Properties))];
