@@ -307,7 +307,7 @@ details = [
   "It replaces the shapes and components of the master you see. ⌘Z brings the old drawing back.",
   "With several letters selected, each takes its own drawing.",
   "A letter without a drawing in that master is left as it is and named.",
-  "Also: replace a drawing with the shape calculated from the other masters.",
+  "Also: replace a drawing with the shape calculated from the other masters, or only its width. For a drawing between masters: 9.2.5.",
 ]
 open = [
   ["Do width and anchors come along?", "yes, the whole drawing with width and anchors."],
