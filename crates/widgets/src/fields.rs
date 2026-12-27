@@ -6,10 +6,11 @@ use std::rc::Rc;
 use craft::behavior::Mixed;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, Sizing};
 use craft::ui::pickers::ComboBox;
+use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
 use egui::{Align, Layout, Ui, vec2};
-use glyphcraft_kit::size;
+use glyphcraft_kit::{icons, size};
 
 /// What stands in a field whose masters or exports have different values.
 pub const SEVERAL: &str = "Multiple Values";
@@ -147,9 +148,10 @@ fn grant(ui: &Ui, cursor: &Cursor, response: &egui::Response) {
 }
 
 /// A field whose words are read while they are typed, such as what a dialog shows results for. It has the magnifier of a
-/// search, and `gray` stands in it while it is empty.
+/// search, and `gray` stands in it while it is empty. Unlike a search field it leaves Esc to its dialog.
 pub fn finding(ui: &mut Ui, name: &str, words: &mut String, gray: &str, cursor: &Cursor, width: f32) {
-    let field = TextField::search(name.to_owned(), Bind::bound(words))
+    let field = TextField::new(name.to_owned(), Bind::bound(words))
+        .leading(IconSpec::svg(icons::id("search")))
         .sizing(Sizing::FillWidth)
         .limit(65_535)
         .placeholder(gray.to_owned())
