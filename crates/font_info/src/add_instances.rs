@@ -78,7 +78,7 @@ impl Part for AddInstances {
                 }
                 Ok(())
             });
-            step.err().map(|e| e.to_string())
+            step.err().map(|e| glyphcraft_kit::plain(&e))
         });
         true
     }

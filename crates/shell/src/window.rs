@@ -16,7 +16,7 @@ use glyphcraft_state::{Camera, Stand, TabId};
 use crate::app::App;
 use crate::dock::{self, PanelId};
 use crate::tabs::Tabs;
-use crate::{asking, bar, closing, menus, rows, start, surfaces, title, tools};
+use crate::{asking, bar, closing, menus, rows, services, start, surfaces, title, tools};
 
 /// The place and zoom of each tab, as one window has them.
 pub type Cameras = Vec<(TabId, Option<Camera>)>;
@@ -224,6 +224,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             surfaces::show(ui, cx, app);
             asking::show(ui, app);
             closing::show(ui, app);
+            services::show(ui, app);
         })
         .show(ui, app);
 }

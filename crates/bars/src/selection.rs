@@ -207,9 +207,10 @@ impl Shown<'_> {
         self.open && self.shown.get("kind").and_then(Value::as_str) == Some("box")
     }
 
-    fn number(&self, ui: &mut Ui, name: &str, value: Option<f64>, unit: &str, enabled: bool) -> Option<f64> {
+    /// A field for one of its numbers.
+    fn number(&self, ui: &mut Ui, field: Num<'_>, unit: &str, enabled: bool) -> Option<f64> {
         let width = ui.available_width();
-        let field = Num::maybe(name, value).rest(1).enabled(enabled).of(&self.of);
+        let field = field.rest(1).enabled(enabled).of(&self.of);
         if unit.is_empty() { field.show(ui, width) } else { field.unit(unit).show(ui, width) }
     }
 
@@ -243,19 +244,17 @@ impl Shown<'_> {
     }
 
     fn place(&self, ui: &mut Ui, name: &str, key: &str) {
-        grid::letter(ui, name, name);
         let now = self.read(key);
-        if let Some(new) = self.number(ui, name, now, "", self.open && now.is_some()) {
+        if let Some(new) = self.number(ui, Num::maybe(name, now).sign(name), "", self.open && now.is_some()) {
             self.change("selection.setPosition", json!({ key: new }));
         }
     }
 
     /// The size, that of a component in percent of its glyph.
     fn size(&self, ui: &mut Ui, short: &str, name: &str, key: &str, scale: &str, lock: bool) {
-        grid::letter(ui, short, name);
         if let Kind::Components(shapes) = &self.kind {
             let now = self.component.get(scale).and_then(Value::as_f64);
-            if let Some(new) = self.number(ui, name, now, "%", self.editable()).filter(|new| *new != 0.0) {
+            if let Some(new) = self.number(ui, Num::maybe(name, now).sign(short), "%", self.editable()).filter(|new| *new != 0.0) {
                 let mut more = json!({ "components": shapes, scale: new });
                 let other = if scale == "scaleX" { "scaleY" } else { "scaleX" };
                 if let (true, Some(now), Some(also)) = (lock, now.filter(|now| *now != 0.0), self.component.get(other).and_then(Value::as_f64))
@@ -269,7 +268,7 @@ impl Shown<'_> {
         }
         let now = self.read(key).filter(|_| self.boxed());
         // What is flat can't be scaled in that direction.
-        if let Some(new) = self.number(ui, name, now, "", now.is_some_and(|now| now > 0.0)) {
+        if let Some(new) = self.number(ui, Num::maybe(name, now).sign(short), "", now.is_some_and(|now| now > 0.0)) {
             self.change("selection.setBoxSize", json!({ key: new, "lock": lock }));
         }
     }
@@ -280,16 +279,15 @@ impl Shown<'_> {
 
     /// Turns or slants the selection by what is typed. A component keeps its angle, so it shows that.
     fn turn(&self, ui: &mut Ui, icon: &str, name: &str, key: &str, command: &'static str) {
-        grid::sign(ui, icon, name);
         if let Kind::Components(shapes) = &self.kind {
             let now = self.component.get(key).and_then(Value::as_f64);
-            if let Some(new) = self.number(ui, name, now, "°", self.editable()) {
+            if let Some(new) = self.number(ui, Num::maybe(name, now).icon(icon), "°", self.editable()) {
                 self.own("component.setTransform", json!({ "components": shapes, key: new }));
             }
             return;
         }
         let boxed = self.boxed();
-        if let Some(angle) = self.number(ui, name, boxed.then_some(0.0), "°", boxed).filter(|angle| *angle != 0.0) {
+        if let Some(angle) = self.number(ui, Num::maybe(name, boxed.then_some(0.0)).icon(icon), "°", boxed).filter(|angle| *angle != 0.0) {
             self.change(command, json!({ "angle": angle, "origin": self.origin }));
         }
     }
@@ -324,9 +322,8 @@ impl Shown<'_> {
             Kind::Anchor(anchor) => ("anchor", "Anchor", Some(anchor.as_str()), true),
             Kind::Shapes => return,
         };
-        grid::sign(ui, icon, name);
         let width = ui.available_width();
-        let line = Line::new(name, now).enabled(self.open && enabled).of(&self.of).tip(name);
+        let line = Line::new(name, now).icon(icon).enabled(self.open && enabled).of(&self.of).tip(name);
         let Some(new) = line.show(ui, width).map(|new| new.trim().to_owned()).filter(|new| !new.is_empty() && now != Some(new.as_str())) else {
             return;
         };

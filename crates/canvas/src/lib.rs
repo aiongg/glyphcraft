@@ -7,6 +7,8 @@
 //! | `camera` | what is seen: fitting a view, moving, zooming |
 //! | `letters` | painting the lines |
 //! | `open` | painting the open letter |
+//! | `behind` | what lies behind it: ground, heights, zones, guides, background, other drawings |
+//! | `parts` | its outline, components and anchors |
 //! | `nodes` | its nodes and handles |
 //! | `input` | clicks and keys that move the view or open a letter |
 //! | `hand` | the drawing tools |
@@ -15,14 +17,17 @@
 //! | `foot` | the foot of the tab |
 #![forbid(unsafe_code)]
 
+mod behind;
 mod camera;
 mod foot;
 mod hand;
 mod input;
 mod letters;
 mod marks;
+mod measure;
 mod nodes;
 mod open;
+mod parts;
 pub mod plan;
 mod typing;
 
@@ -36,15 +41,24 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 6] = [
+pub const ROWS: [RowDef; 10] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.go(View::Letter))).when(in_tab),
     RowDef::new("view.actual-size", |cx| cx.change_tab(camera::actual_size)).when(in_tab),
     RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
+    RowDef::new(NUMBERS, |cx| cx.switch(NUMBERS, !cx.is_on(NUMBERS))).when(|cx| ticked(cx, NUMBERS)),
+    RowDef::new(GUIDES, |cx| cx.switch(GUIDES, !cx.is_on(GUIDES))).when(|cx| ticked(cx, GUIDES)),
+    RowDef::new(BACKGROUND, |cx| cx.switch(BACKGROUND, !cx.is_on(BACKGROUND))).when(|cx| ticked(cx, BACKGROUND)),
+    RowDef::new(DIRECTION, |cx| cx.switch(DIRECTION, !cx.is_on(DIRECTION))).when(|cx| ticked(cx, DIRECTION)),
     RowDef::new(PREVIEW, |cx| cx.switch(PREVIEW, !cx.is_on(PREVIEW))).when(|cx| ticked(cx, PREVIEW)),
 ];
 pub(crate) const METRICS: &str = "view.show-metrics";
+/// Left side, width and right side under every letter.
+pub(crate) const NUMBERS: &str = "view.show-spacing-numbers";
+pub(crate) const GUIDES: &str = "view.show-guides";
+pub(crate) const BACKGROUND: &str = "view.show-background";
+pub(crate) const DIRECTION: &str = "view.show-path-direction";
 pub(crate) const PREVIEW: &str = "view.show-preview";
 
 fn in_tab(cx: &Cx<'_>) -> RowState {
@@ -59,6 +73,8 @@ fn ticked(cx: &Cx<'_>, row: &str) -> RowState {
 struct Canvas {
     plan: plan::Kept,
     hand: hand::Held,
+    /// What the line of the Measure tool crosses.
+    measured: glyphcraft_widgets::Asked,
     /// Where the text cursor stood in the last frame, to follow it when it moves.
     caret: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Caret)>,
     /// The lines of the last frame.
@@ -74,6 +90,19 @@ pub(crate) struct Page<'a> {
     pub camera: glyphcraft_kit::state::Camera,
     pub room: Rect,
     pub look: Look,
+}
+
+/// Opens the dialog for the size of a shape after a click with Rectangle or Ellipse.
+fn size_of_shape(cx: &Cx<'_>, hand: &hand::Held) {
+    let Some(mut asked) = hand.borrow_mut().asks.take() else { return };
+    let command = match asked.get("command").and_then(|command| command.as_str()) {
+        Some("path.addEllipse") => "path.addEllipse",
+        Some("path.addRectangle") => "path.addRectangle",
+        _ => return,
+    };
+    let params = asked.get_mut("params").map(std::mem::take).unwrap_or_default();
+    cx.desk(move |_, stand| stand.shape = Some(glyphcraft_kit::state::NewShape { command, params }));
+    cx.open("23.1.3");
 }
 
 impl Part for Canvas {
@@ -102,9 +131,14 @@ impl Part for Canvas {
         letters::paint(&inner, &page, bare);
         if !bare {
             open::paint(&inner, &page, &self.hand.borrow());
+            measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);
+        }
+        if let Some(frame) = input::zoom_frame(ui, &page).filter(|_| response.dragged()) {
+            inner.painter().rect(frame, 0.0, page.look.hold.gamma_multiply(0.08), egui::Stroke::new(1.0, page.look.hold), egui::StrokeKind::Middle);
         }
         if self.taken.replace(ui.ctx().cumulative_pass_nr()) != Some(ui.ctx().cumulative_pass_nr()) {
             input::take(&inner, &response, &page, &self.hand);
+            size_of_shape(cx, &self.hand);
         }
         foot::show(ui, Rect::from_min_max(foot.min, all.max), &page);
         let before = tab.camera;

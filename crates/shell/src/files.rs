@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 
 use craft::dialogs::service::{FilePanels, FileService};
 use craft::host::{Files as _, PickId, PickRequest, Picked, Wake};
+use glyphcraft_kit::cx::PickAsk;
 use glyphcraft_kit::engine::io::SaveFormat;
-use glyphcraft_kit::json;
+use glyphcraft_kit::{FilePick, json};
 
 use crate::app::App;
 
@@ -22,11 +23,19 @@ pub struct Whose {
     pub font: Option<u64>,
 }
 
+/// What a file window is open for.
+enum For {
+    /// A font to open, or a place for the one that is saved.
+    Font,
+    /// A part of the window, which said what to do with the file.
+    Part(PickAsk),
+}
+
 pub struct Files {
     service: FileService,
     pub panels: FilePanels,
     /// The file window that is open.
-    asked: Option<(PickId, Whose)>,
+    asked: Option<(PickId, Whose, For)>,
 }
 
 impl Files {
@@ -47,9 +56,9 @@ impl Files {
         self.asked.is_some()
     }
 
-    fn ask(&mut self, whose: Whose, request: PickRequest) {
+    fn ask(&mut self, whose: Whose, request: PickRequest, what: For) {
         if self.asked.is_none() {
-            self.asked = Some((self.service.pick(request), whose));
+            self.asked = Some((self.service.pick(request), whose, what));
         }
     }
 }
@@ -61,7 +70,7 @@ impl App {
     }
 
     pub(crate) fn ask_open(&mut self) {
-        self.files.ask(self.whose(), PickRequest::open("document").title("Open").filter("Fonts", FONTS));
+        self.files.ask(self.whose(), PickRequest::open("document").title("Open").filter("Fonts", FONTS), For::Font);
     }
 
     /// Saves to the font's own file; one without a file, or read from a compiled font, asks for a place.
@@ -81,14 +90,50 @@ impl App {
         let request = PickRequest::save("document").title("Save As");
         let request = SaveFormat::offered(own).into_iter().fold(request, |request, format| request.filter(format.label(), &[format.name()]));
         let request = request.file_name(format!("{}.{}", doc.file_name(), own.name())).suggested_extension(own.name());
-        self.files.ask(whose, request);
+        self.files.ask(whose, request, For::Font);
+    }
+
+    /// Shows the file window a part of the window in hand asked for.
+    pub(crate) fn pick_for_part(&mut self, pick: FilePick, then: PickAsk) {
+        let request = if pick.saves { PickRequest::save("part") } else { PickRequest::open("part") }.title(pick.title);
+        let request = match pick.kinds.first().and_then(|(_, endings)| endings.first()) {
+            Some(ending) if pick.saves => request.suggested_extension(*ending),
+            _ => request,
+        };
+        let request = pick.kinds.iter().fold(request, |request, (name, endings)| request.filter(name.clone(), endings));
+        let request = match pick.name {
+            Some(name) => request.file_name(name),
+            None => request,
+        };
+        self.files.ask(self.whose(), request, For::Part(then));
+    }
+
+    fn picked_for_part(&mut self, whose: Whose, picked: Picked, then: PickAsk) {
+        let path = match picked {
+            Picked::Paths(paths) => paths.into_iter().next(),
+            Picked::Saved { path, .. } => Some(path),
+            Picked::Failed(e) | Picked::Unavailable(e) => return self.say(whose.window, e),
+            _ => None,
+        };
+        let Some(path) = path else { return };
+        if whose.font.is_some_and(|font| !self.in_front(font)) {
+            return self.say(whose.window, "The file was not used: another font is being changed, or this one was closed.".to_owned());
+        }
+        if let Some(words) = then(&mut self.session, &path) {
+            self.say(whose.window, words);
+        }
+        self.note_opened(whose.font);
+        self.ctx.request_repaint();
     }
 
     /// Takes the answer of a file window, once it has come.
     pub(crate) fn take_picked(&mut self) {
-        let Some((id, whose)) = self.files.asked else { return };
+        let Some((id, whose, _)) = &self.files.asked else { return };
+        let (id, whose) = (*id, *whose);
         let Some(picked) = self.files.service.take_answer(id) else { return };
-        self.files.asked = None;
+        if let Some((_, _, For::Part(then))) = self.files.asked.take() {
+            return self.act(|app| app.picked_for_part(whose, picked, then));
+        }
         match picked {
             Picked::Paths(paths) => {
                 if let Some(path) = paths.first() {

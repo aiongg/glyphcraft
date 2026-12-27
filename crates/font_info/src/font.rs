@@ -265,6 +265,6 @@ fn add_axis(cx: &Cx<'_>, hand: &Hand, axis: Option<Usual>) {
             }
             Ok(done)
         });
-        step.map(|_| ()).map_err(|e| e.to_string())
+        step.map(|_| ()).map_err(|e| glyphcraft_kit::plain(&e))
     });
 }

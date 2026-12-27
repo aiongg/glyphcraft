@@ -185,7 +185,8 @@ fn whole(ui: &mut Ui, text: Option<&str>) -> Option<String> {
 /// Moves a filter to stand before another one. The places are counted among the filters, and the command counts all entries.
 fn move_filter(cx: &Cx<'_>, hand: &Hand, target: glyphcraft_kit::Value, from: usize, to: usize) {
     hand.work(cx, move |session| {
-        let all = session.query("font.customParameters.list", &json!({"scope": "instance", "target": target})).map_err(|e| e.to_string())?;
+        let all =
+            session.query("font.customParameters.list", &json!({"scope": "instance", "target": target})).map_err(|e| glyphcraft_kit::plain(&e))?;
         let entries = all.get("parameters").and_then(glyphcraft_kit::Value::as_array).map(Vec::as_slice).unwrap_or_default();
         let is_filter = |entry: &&glyphcraft_kit::Value| {
             entry.get("name").and_then(glyphcraft_kit::Value::as_str).is_some_and(|name| [FILTER, PRE_FILTER].contains(&name))
@@ -197,6 +198,6 @@ fn move_filter(cx: &Cx<'_>, hand: &Hand, target: glyphcraft_kit::Value, from: us
         };
         let place = if place > row && !last { place.saturating_sub(1) } else { place };
         let moved = json!({"scope": "instance", "target": target, "row": row, "toIndex": place});
-        session.execute("font.customParameters.move", &moved).map(|_| ()).map_err(|e| e.to_string())
+        session.execute("font.customParameters.move", &moved).map(|_| ()).map_err(|e| glyphcraft_kit::plain(&e))
     });
 }

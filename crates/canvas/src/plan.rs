@@ -24,6 +24,8 @@ pub struct Letter {
     pub x: f64,
     pub baseline: f64,
     pub advance: f64,
+    /// What kerning put between the letter before and this one.
+    pub kern: f64,
 }
 
 /// One row on the canvas: a line of the tab, or a piece of one that wraps.
@@ -99,7 +101,7 @@ struct Of {
 pub struct Kept {
     of: Option<Of>,
     plan: Arc<Plan>,
-    kerning: Option<((u64, u64), KernIndex)>,
+    kerning: Option<KernIndex>,
 }
 
 impl Kept {
@@ -113,10 +115,10 @@ impl Kept {
         if self.of.as_ref().is_some_and(same) {
             return Arc::clone(&self.plan);
         }
-        if self.kerning.as_ref().is_none_or(|(of, _)| *of != font) {
-            self.kerning = Some((font, KernIndex::new(&doc.font)));
+        if self.kerning.as_ref().is_none_or(|index| !index.is_current(&doc.font)) {
+            self.kerning = Some(KernIndex::new(&doc.font));
         }
-        let index = self.kerning.as_ref().map(|(_, index)| index);
+        let index = self.kerning.as_ref();
         self.plan = Arc::new(made(doc, tab.lines(), only, width, index.filter(|_| kerned)));
         self.of = Some(Of { font, tab: tab.id, only, lines: tab.lines().to_vec(), width: width.to_bits(), kerned });
         Arc::clone(&self.plan)
@@ -150,6 +152,7 @@ fn made(doc: &DocState, lines: &[Line], only: Option<usize>, width: f64, index: 
                     x: MARGIN + placed.x * scale,
                     baseline,
                     advance: placed.advance * scale,
+                    kern: placed.kern * scale,
                 })
             });
             let letters = letters.collect();
