@@ -62,8 +62,8 @@ fn selected(cx: &Cx<'_>) -> Option<Value> {
         return None;
     }
     let tab = cx.tab()?;
-    let (glyph, master) = (tab.open_letter()?, cx.master()?);
-    (!tab.selection.points.is_empty()).then(|| json!({"glyph": glyph, "layer": master, "points": tab.selection.points}))
+    let (glyph, layer) = (tab.open_letter()?, cx.layer()?);
+    (!tab.selection.points.is_empty()).then(|| json!({"glyph": glyph, "layer": layer, "points": tab.selection.points}))
 }
 
 /// The two percentages of each curve of the answer.
