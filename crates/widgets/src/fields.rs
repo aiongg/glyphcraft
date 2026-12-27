@@ -2,6 +2,7 @@
 
 use craft::behavior::Mixed;
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
 use egui::{Align, Layout, Ui, vec2};
 use glyphcraft_kit::size;
@@ -30,12 +31,13 @@ pub struct Line<'a> {
     most: usize,
     enabled: bool,
     mono: bool,
+    focus: bool,
 }
 
 impl<'a> Line<'a> {
     /// `None` as `value` says that the things it stands for have different ones.
     pub fn new(name: &'a str, value: Option<&'a str>) -> Line<'a> {
-        Line { name, value, gray: None, lines: 1, most: 4096, enabled: true, mono: false }
+        Line { name, value, gray: None, lines: 1, most: 4096, enabled: true, mono: false, focus: false }
     }
 
     /// What counts while the field is empty, shown in gray.
@@ -61,6 +63,11 @@ impl<'a> Line<'a> {
         Line { mono: true, ..self }
     }
 
+    /// Puts the cursor into it, once.
+    pub fn focus(self, focus: bool) -> Self {
+        Line { focus, ..self }
+    }
+
     /// The height it takes.
     pub fn height(&self) -> f32 {
         size::CONTROL + LINE * self.lines.saturating_sub(1) as f32
@@ -82,7 +89,11 @@ impl<'a> Line<'a> {
         if self.mono {
             field = field.mono();
         }
-        room(ui, width, height, |ui| field.show(ui)).events.committed().cloned()
+        let out = room(ui, width, height, |ui| field.show(ui));
+        if self.focus {
+            let _ = focus::request(ui.ctx(), FocusTarget::Id(out.response.id));
+        }
+        out.events.committed().cloned()
     }
 }
 

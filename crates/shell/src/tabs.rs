@@ -106,8 +106,14 @@ fn glyphs(ui: &Ui, rect: Rect, chosen: bool, cx: &Cx<'_>) {
     let response = ui.interact(rect, Id::unique("tab.glyphs"), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, "Glyphs"));
     ground(ui, rect, chosen, response.hovered());
-    icons::paint(ui.painter(), pos2(rect.left() + gap::M + 5.0, rect.center().y), "view-grid", 14.0, if chosen { look.text } else { look.quiet });
-    let words = rect.with_min_x(rect.left() + gap::XL + 5.0);
+    icons::paint(
+        ui.painter(),
+        pos2(rect.left() + gap::M + size::ICON / 2.0, rect.center().y),
+        "view-grid",
+        size::ICON,
+        if chosen { look.text } else { look.quiet },
+    );
+    let words = rect.with_min_x(rect.left() + gap::M + size::ICON + gap::S);
     words_in(ui, words, "Glyphs", FontId::proportional(size::WORDS), if chosen { look.text } else { look.quiet }, Align2::LEFT_CENTER);
     if response.clicked() {
         cx.desk(|_, stand| stand.front = Front::Glyphs);
@@ -126,7 +132,7 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &C
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, chosen, &title));
     let hovered = ui.rect_contains_pointer(rect);
     ground(ui, rect, chosen, hovered);
-    let close = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(18.0, 18.0));
+    let close = Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(20.0, 20.0));
     let words = rect.with_min_x(rect.left() + gap::M).with_max_x(if hovered { close.left() } else { rect.right() - gap::S });
     words_in(ui, words, &title, FontId::proportional(size::WORDS), if chosen { look.text } else { look.quiet }, Align2::LEFT_CENTER);
     if hovered && square(ui, close, "close", "Close Tab") {
@@ -184,7 +190,7 @@ fn square(ui: &Ui, rect: Rect, icon: &str, name: &str) -> bool {
         let side = rect.width().min(rect.height()).min(22.0);
         ui.painter().rect_filled(Rect::from_center_size(rect.center(), vec2(side, side)), size::RADIUS, look.hover);
     }
-    icons::paint(ui.painter(), rect.center(), icon, 12.0, look.quiet);
+    icons::paint(ui.painter(), rect.center(), icon, size::ICON, look.quiet);
     response.on_hover_text(name).clicked()
 }
 

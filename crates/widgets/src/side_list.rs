@@ -1,8 +1,8 @@
 //! A list at the left of a page: a row for each thing, with a small letter in it, rows that are dragged to another place, and
-//! **+** and **−** at the foot.
+//! **+** and **−** at the foot, which belong to the page.
 
 use egui::{Align2, FontId, Modifiers, Rect, ScrollArea, Sense, Ui, pos2, vec2};
-use glyphcraft_kit::controls::{icon_button, list_row, words_in};
+use glyphcraft_kit::controls::{list_row, words_in};
 use glyphcraft_kit::{Look, gap, size};
 
 const ROW: f32 = 30.0;
@@ -16,8 +16,6 @@ pub enum Did {
     Chose(Vec<usize>),
     /// The row goes to stand before the row that has the second place now.
     Moved(usize, usize),
-    Add,
-    Remove,
 }
 
 /// One row.
@@ -27,11 +25,13 @@ pub struct Item<'a> {
     pub off: bool,
 }
 
-/// Shows the list in the room there is. `thumb` draws the small letter of a row; without one there is no room for it.
-pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], can_remove: bool, thumb: Option<&dyn Fn(&Ui, usize, Rect)>) -> Option<Did> {
+/// Draws the small letter of a row.
+pub type Thumb<'a> = &'a dyn Fn(&Ui, usize, Rect);
+
+/// Shows the list in the room there is, with the buttons of `foot` under it. Without `thumb` there is no room for a small letter.
+pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], thumb: Option<Thumb<'_>>, foot: impl FnOnce(&mut Ui)) -> Option<Did> {
     let mut did = None;
-    let foot = size::CONTROL + gap::S;
-    let height = (ui.available_height() - foot).max(ROW);
+    let height = (ui.available_height() - size::CONTROL - gap::S).max(ROW);
     ScrollArea::vertical().id_salt(id).auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let look = Look::of(ui);
@@ -76,14 +76,7 @@ pub fn show(ui: &mut Ui, id: &str, items: &[Item<'_>], chosen: &[usize], can_rem
         let _ = ui.allocate_response(ui.available_size().max(vec2(0.0, 0.0)), Sense::click());
     });
     ui.add_space(gap::XS);
-    ui.horizontal(|ui| {
-        if icon_button(ui, "plus", "Add", true) {
-            did = Some(Did::Add);
-        }
-        if icon_button(ui, "minus", "Delete", can_remove) {
-            did = Some(Did::Remove);
-        }
-    });
+    ui.horizontal(foot);
     did
 }
 
