@@ -4,12 +4,14 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use craft::behavior::Mixed;
-use craft::ui::contract::{Bind, Entry, Props as _, Show as _, Sizing};
+use craft::ui::contract::{Bind, Entry, FieldLayout, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
+use craft::ui::form::Field;
 use craft::ui::pickers::ComboBox;
+use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
 use egui::{Align, Layout, Ui, vec2};
-use glyphcraft_kit::size;
+use glyphcraft_kit::{icons, size};
 
 /// What stands in a field whose masters or exports have different values.
 pub const SEVERAL: &str = "Multiple Values";
@@ -168,6 +170,8 @@ pub struct Num<'a> {
     digits: usize,
     decimals: Option<usize>,
     of: Option<&'a str>,
+    before: Option<GlyphLabel>,
+    scrubs: bool,
 }
 
 impl<'a> Num<'a> {
@@ -186,12 +190,22 @@ impl<'a> Num<'a> {
     }
 
     fn with(name: &'a str, value: Mixed<Option<f64>>) -> Num<'a> {
-        Num { name, value, enabled: true, auto: false, follows: false, digits: 0, decimals: None, of: None }
+        Num { name, value, enabled: true, auto: false, follows: false, digits: 0, decimals: None, of: None, before: None, scrubs: false }
     }
 
     /// `None` leaves the field empty.
     pub fn maybe(name: &'a str, value: Option<f64>) -> Num<'a> {
         Num::with(name, Mixed::Same(value))
+    }
+
+    /// An icon of the app inside the field, before the number. A drag on it changes the number.
+    pub fn icon(self, icon: &str) -> Self {
+        Num { before: Some(GlyphLabel::icon(IconSpec::svg(icons::id(icon)))), scrubs: true, ..self }
+    }
+
+    /// The same with a short word, such as `X`.
+    pub fn sign(self, sign: &str) -> Self {
+        Num { before: Some(GlyphLabel::text(sign.to_owned())), scrubs: true, ..self }
     }
 
     /// The most decimals it shows; it keeps the number whole.
@@ -224,9 +238,24 @@ impl<'a> Num<'a> {
     }
 
     /// What was entered; `Some(None)` when the field was emptied.
-    pub fn entered(self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
+    pub fn entered(mut self, ui: &mut Ui, width: f32) -> Option<Option<f64>> {
+        let Some(before) = self.before.take() else {
+            return room(ui, width, size::CONTROL, |ui| self.field(ui));
+        };
+        let side = SideLabel::new().kind(LabelKind::Glyph(before)).layout(FieldLayout::Inside).scrub(true);
+        room(ui, width, size::CONTROL, |ui| {
+            // craft may run the body more than once; only one run reads the input.
+            let mut entered = None;
+            let _ = Field::new(self.name.to_owned()).side(side).id_salt(self.name.to_owned()).enabled(self.enabled).show(ui, |ui, _| {
+                entered = self.field(ui).or(entered);
+            });
+            entered
+        })
+    }
+
+    fn field(&self, ui: &mut Ui) -> Option<Option<f64>> {
         let digits = self.digits;
-        let mut field = NumberField::new(self.name.to_owned(), Bind::given(self.value))
+        let mut field = NumberField::new(self.name.to_owned(), Bind::given(self.value.clone()))
             .enabled(self.enabled)
             .automatic(self.auto)
             .derived(self.follows)
@@ -238,10 +267,13 @@ impl<'a> Num<'a> {
         if let Some(of) = self.of {
             field = field.edit_target(of);
         }
+        if self.scrubs {
+            field = field.scrub_by_label();
+        }
         if digits > 0 {
             field = field.format(move |value| format!("{value:0digits$}"));
         }
-        room(ui, width, size::CONTROL, |ui| field.show(ui)).edit.events.committed().copied()
+        field.show(ui).edit.events.committed().copied()
     }
 }
 

@@ -99,6 +99,10 @@ fn scrolled(ui: &mut Ui, entry: &'static Entry) {
 
 /// Shows every window and dialog that is open.
 pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
+    // An open dialog would keep the app from ending.
+    if app.gone {
+        return;
+    }
     for id in app.window.open.clone() {
         let Some(surface) = list::surface(id) else { continue };
         let mut closed = false;
