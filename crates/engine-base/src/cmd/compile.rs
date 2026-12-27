@@ -666,6 +666,13 @@ pub fn build(
     build_with(font, source, data, jobs, req, sink, report, None, None)
 }
 
+/// What a check says when a font gets the file name of one before it, whose file the export would
+/// replace. `named`: the names so far; some file systems ignore case.
+pub fn same_file_name(named: &mut std::collections::HashSet<String>, name: String) -> Option<String> {
+    (!named.insert(name.to_lowercase()))
+        .then(|| format!("two fonts get the file name {name}: the export keeps the later one (give instances a fileName parameter to keep both)"))
+}
+
 /// A step that rewrites each compiled font of a job and format before it is written.
 pub type Rewrite<'a> = &'a dyn Fn(&Job, Flavour, Vec<u8>) -> Result<Vec<u8>>;
 
@@ -683,6 +690,7 @@ pub fn build_with(
     rewrite: Option<Rewrite<'_>>,
     mut found: Option<&mut super::export_check::Problems>,
 ) -> Result<()> {
+    let mut named = std::collections::HashSet::new();
     let path = source.path;
     font.check()?;
     let linked = crate::export_steps::linked(font, path, &data, &mut report.warnings)?;
@@ -753,6 +761,8 @@ pub fn build_with(
             continue;
         }
         if let Some(found) = found.as_deref_mut() {
+            let files = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| (f, c)));
+            report.warnings.extend(files.filter_map(|(f, c)| same_file_name(&mut named, names(f, c))));
             let mut written = flavours.len();
             for &flavour in &flavours {
                 work::check()?;
@@ -814,7 +824,7 @@ pub fn build_with(
                     Ok(made) => made,
                     // Every format has the same code, so no file of this font is made yet.
                     Err(e @ EngineError::Compile(glyphcraft_compile::CompileError::Features(_))) if files.is_empty() => {
-                        report.skipped.push(skip_failed(job, &e.to_string()));
+                        report.skipped.push(skip_failed(job, &super::export_check::told(whole, job, &e)));
                         code_error.get_or_insert(e);
                         continue 'jobs;
                     }
@@ -1114,6 +1124,10 @@ impl Stage {
         for (tmp, target) in &self.staged {
             if target.is_dir() {
                 return Err(EngineError::Io(format!("cannot write {}: a folder has that name", target.display())));
+            }
+            // Moving a file over it would replace it all the same.
+            if !output::diverted(target) && std::fs::metadata(target).is_ok_and(|m| m.permissions().readonly()) {
+                return Err(EngineError::Io(format!("cannot write {}: the file is write-protected", target.display())));
             }
             if !output::diverted(target) && !tmp.is_file() {
                 return Err(EngineError::Io(format!("cannot write {}: its temporary file is gone", target.display())));

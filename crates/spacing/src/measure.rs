@@ -13,6 +13,7 @@
 
 use glyphcraft_geom::{Affine, BezPath, Line, ParamCurve, Point, Rect, Shape as _};
 use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_model::stroke_scale::path_pen;
 use glyphcraft_model::{
     Dimension, Family, Font, Glyph, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, Shape, ShapeAttrs, metric, shown_metrics,
 };
@@ -74,6 +75,7 @@ pub fn stroke_style(attrs: &ShapeAttrs) -> Result<Option<StrokeStyle>, String> {
         cap_end: cap(attrs.line_cap_end),
         cap_axis: cap_axis(attrs),
         fill: attrs.fill,
+        pen: path_pen(attrs),
     }))
 }
 

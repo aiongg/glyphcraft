@@ -74,8 +74,12 @@ fn with_parts(font: &mut Font) {
         ("nested", vec![component("part")], Vec::new()),
         ("composed", vec![component("part"), component("nested")], Vec::new()),
         ("_corner.one", vec![Shape::Path(lines(false, &[(0.0, 20.0), (-20.0, 20.0), (-20.0, 0.0), (10.0, 0.0)]))], Vec::new()),
+        ("_corner.two", vec![Shape::Path(lines(false, &[(0.0, 10.0), (-10.0, 10.0), (-10.0, 0.0), (5.0, 0.0)]))], Vec::new()),
         ("_cap.one", vec![Shape::Path(lines(false, &[(0.0, 0.0), (50.0, -30.0), (100.0, 0.0)]))], Vec::new()),
+        ("_cap.two", vec![Shape::Path(lines(false, &[(0.0, 0.0), (50.0, -10.0), (100.0, 0.0)]))], Vec::new()),
         ("_segment.one", vec![Shape::Path(lines(false, &[(0.0, 0.0), (50.0, 15.0), (100.0, 0.0)]))], ends.clone()),
+        ("_segment.two", vec![Shape::Path(lines(false, &[(0.0, 0.0), (50.0, 5.0), (100.0, 0.0)]))], ends.clone()),
+        ("_brush.two", vec![Shape::Path(lines(true, &[(0.0, -8.0), (100.0, -8.0), (100.0, 8.0), (0.0, 8.0)]))], ends.clone()),
         ("_brush.one", vec![Shape::Path(lines(true, &[(0.0, -5.0), (100.0, -5.0), (100.0, 5.0), (0.0, 5.0)]))], ends),
     ];
     for (name, shapes, anchors) in parts {

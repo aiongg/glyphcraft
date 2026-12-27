@@ -20,8 +20,10 @@ use std::collections::HashMap;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::attach::fitted_glyph;
 use glyphcraft_model::link::{metrics_layer, metrics_source, stated_vertical};
+use glyphcraft_model::pinned::component_paths;
 use glyphcraft_model::plist::{Number, Value as Plist};
 use glyphcraft_model::smart::{MAX_SMART_DRAWS_PER_LAYER, component_shapes};
+use glyphcraft_model::stroke_scale::is_restroked;
 use glyphcraft_model::{
     Component, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, ModelError, Resolved, Shape, Target,
     ufo_instance,
@@ -46,6 +48,12 @@ pub fn has_strokes_or_masks(shapes: &[Shape], glyphs_version: u32) -> bool {
         Shape::Component(c) => mask_mode(&c.info.attrs, glyphs_version).is_some(),
         Shape::Image(_) | Shape::Raw(_) => false,
     })
+}
+
+/// Whether a layer with `shapes` is one composite, made here: with strokes or masks of its own, or with a component whose
+/// strokes are not scaled with it.
+pub fn is_composite(font: &Font, shapes: &[Shape]) -> bool {
+    has_strokes_or_masks(shapes, format_version(font)) || shapes.iter().any(|s| matches!(s, Shape::Component(c) if is_restroked(font, c)))
 }
 
 /// The final outline of `layer`'s foreground: its shapes in order, each stroked path expanded to
@@ -174,14 +182,13 @@ pub fn trimmed_outline(font: &Font, glyph: &str, layer: &Layer, trim: &mut Trim<
     composer.layer(glyph, layer, layer.parts(LayerSide::Foreground).shapes, 0)
 }
 
-/// [`Font::resolve`] with each layer that has a stroke or a mask drawn as [`layer_outline`]: such
+/// [`Font::resolve`] with each layer that has a stroke or a mask ([`is_composite`]) drawn as [`layer_outline`]: such
 /// a glyph becomes contours only. A layer whose composite cannot be made keeps its shapes as they
 /// are, with a note naming the glyph.
 pub fn resolve(font: &Font, target: &Target) -> Result<Resolved, ModelError> {
-    let version = format_version(font);
     let mut notes = Vec::new();
     let mut resolved = font.resolve_drawn(target, &mut |glyph: &Glyph, layer: &Layer| {
-        if !has_strokes_or_masks(&layer.shapes, version) {
+        if !is_composite(font, &layer.shapes) {
             return None;
         }
         match layer_outline(font, layer) {
@@ -357,6 +364,9 @@ impl Composer<'_, '_, '_> {
                 _ => drawn,
             }));
         }
+        if let Some(drawn) = self.restroked(c, depth)? {
+            return Ok(Some(drawn));
+        }
         if c.location().is_none() && c.pinned_layer(base).is_none() {
             return Ok(None);
         }
@@ -364,6 +374,20 @@ impl Composer<'_, '_, '_> {
         // As below: a mirrored component keeps the direction of its contours.
         let turned = (c.affine().determinant() < 0.0) != c.is_reversed();
         Ok(Some(contours(&if turned { drawn.reverse_subpaths() } else { drawn })))
+    }
+
+    /// The drawing of `c`, placed, when its strokes are not scaled with it: its paths are placed first and stroked then.
+    fn restroked(&mut self, c: &Component, depth: usize) -> Result<Option<Vec<BezPath>>, String> {
+        let font = self.font;
+        if !is_restroked(font, c) {
+            return Ok(None);
+        }
+        let paths: Vec<Shape> = component_paths(font, c, self.master)?.into_iter().map(Shape::Path).collect();
+        let drawn = self.shapes(&paths, depth + 1, None)?;
+        Ok(Some(match (self.trim.as_mut(), font.glyph(&c.glyph).and_then(|base| base.layer(self.master))) {
+            (Some(trim), Some(layer)) => trim(&c.glyph, layer, None, drawn),
+            _ => drawn,
+        }))
     }
 
     fn component(&mut self, c: &Component, depth: usize) -> Result<Vec<BezPath>, String> {
@@ -383,6 +407,9 @@ impl Composer<'_, '_, '_> {
             }
         }
         if let Some(drawn) = self.by_settings(c, depth)? {
+            return Ok(drawn);
+        }
+        if let Some(drawn) = self.restroked(c, depth)? {
             return Ok(drawn);
         }
         let base = match self.memo.get(&c.glyph) {

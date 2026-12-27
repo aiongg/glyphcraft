@@ -426,14 +426,14 @@ pub fn follow(before: &Font, font: &mut Font) -> Vec<String> {
             write(&new, &mut entry.properties, &mut entry.params, &mut entry.user_data);
         }
     }
-    let stay = stay.message("these names are not made from the old family name and stay as they are");
+    let stay = stay.message("These names are not made from the old family name and stay as they are");
     let short = short_message(short);
     stay.into_iter().chain(short).collect()
 }
 
 /// What to tell the user about the PostScript names `short` whose family had to be shortened.
 pub(crate) fn short_message(short: Listed) -> Option<String> {
-    short.message(&format!("a PostScript name has at most {MAX_POSTSCRIPT_NAME} characters, so the family is shortened in these"))
+    short.message(&format!("A PostScript name has at most {MAX_POSTSCRIPT_NAME} characters, so the family is shortened in these"))
 }
 
 /// What Font Info says under the family name when the font or a master keeps names for all languages that do not go with it.
@@ -458,7 +458,7 @@ pub(crate) fn apart(font: &Font) -> Option<String> {
     for m in font.masters.iter() {
         judge((&m.properties, &m.params, &m.user_data), &format!("the master `{}`", m.name));
     }
-    listed.message("these names are not made from the family name, and exported fonts can show them")
+    listed.message("These names are not made from the family name, and exported fonts can show them")
 }
 
 #[cfg(test)]

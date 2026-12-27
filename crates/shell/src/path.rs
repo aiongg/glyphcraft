@@ -5,7 +5,7 @@ use craft::ui::menu::Menu;
 use egui::{FontId, Id, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::engine::cmd::layers_rows::rows;
 use glyphcraft_kit::{Cx, Look, gap, icons, size};
-use glyphcraft_state::{Drawing, Place, View};
+use glyphcraft_state::{Drawing, Place, Tab, View};
 
 use crate::tabs::written;
 
@@ -42,17 +42,39 @@ pub fn show(ui: &mut Ui, rect: Rect, cx: &Cx<'_>) {
         });
     }
     x = arrow.right() + gap::XS;
-    if let Some(letter) = tab.open_letter() {
+    if let Some(letter) = tab.outer_letter() {
         chevron(ui, rect, &mut x);
         let drawing = drawing(cx);
-        if word(ui, rect, &mut x, written(cx.font(), letter).trim(), view == View::Letter && drawing.is_none()) {
-            let back = drawing.is_some() && view == View::Letter;
-            cx.change_tab(move |tab| if back { tab.open_drawing(Drawing::default()) } else { tab.go(View::Letter) });
+        let inside = tab.inside();
+        if word(ui, rect, &mut x, written(cx.font(), letter).trim(), view == View::Letter && drawing.is_none() && inside.is_empty()) {
+            cx.change_tab(move |tab| back(tab, 0));
+        }
+        for (at, part) in inside.iter().enumerate() {
+            chevron(ui, rect, &mut x);
+            let last = at + 1 == inside.len();
+            let uses = tab.shown.uses.as_ref().filter(|(name, _)| last && *name == part.glyph);
+            let words = match uses {
+                Some((name, 1)) => format!("{name}, in 1 glyph"),
+                Some((name, many)) => format!("{name}, in {many} glyphs"),
+                None => part.glyph.clone(),
+            };
+            if word(ui, rect, &mut x, &words, last && drawing.is_none()) {
+                cx.change_tab(move |tab| back(tab, at + 1));
+            }
         }
         if let Some(name) = drawing {
             chevron(ui, rect, &mut x);
             word(ui, rect, &mut x, &name, true);
         }
+    }
+}
+
+/// To the letter, or to the component `steps` deep in it: first out of what is open in that, then to the front of its drawing.
+fn back(tab: &mut Tab, steps: usize) {
+    if tab.view() != View::Letter {
+        tab.go(View::Letter);
+    } else if !tab.go_outside(steps) {
+        tab.open_drawing(Drawing::default());
     }
 }
 

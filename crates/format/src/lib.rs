@@ -20,6 +20,8 @@
 
 pub mod access;
 mod atomic;
+#[cfg(not(target_arch = "wasm32"))]
+mod batch;
 mod glyph_parts;
 mod gzip;
 mod layout;
@@ -41,9 +43,11 @@ use serde::de::{Error as _, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
+pub use atomic::{is_partial_name, write_atomic, write_atomic_with};
 #[cfg(not(target_arch = "wasm32"))]
-pub use atomic::stage;
-pub use atomic::{write_atomic, write_atomic_with};
+pub use atomic::{stage, sweep_left_behind};
+#[cfg(not(target_arch = "wasm32"))]
+pub use batch::{Batch, flush_folders};
 pub use glyph_parts::least_size;
 
 /// The version this build writes. Older versions are upgraded on load, one step at a time.

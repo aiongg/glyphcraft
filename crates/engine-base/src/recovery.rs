@@ -19,6 +19,9 @@
 //! inject theirs. After a run that ended without closing its documents, [`Session::recovery_start`] lists the copies it
 //! left, and `app.recoverDocuments` (`cmd/recovery.rs`) reports and answers for them.
 //!
+//! A save of a font that is a folder of files asks for a copy too, and waits for it ([`Session::recovery_before_save`]): a
+//! process that is killed during the save leaves a mix of old and new files ([`crate::folder_save`]).
+//!
 //! [`Copies`] is the host over a folder (native builds); the folder is [`folder`].
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,6 +117,14 @@ pub struct Snapshot {
     pub content: Content,
 }
 
+/// Another file than the document's own that a save writes ([`Session::recovery_before_save`]).
+pub struct SaveTo {
+    pub path: PathBuf,
+    pub format: SourceFormat,
+    /// The font as the document has it after the save: its images are named from `path`.
+    pub font: Arc<Font>,
+}
+
 /// A copy an earlier run left.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Leftover {
@@ -148,7 +159,7 @@ pub struct Problem {
     pub lasting: Vec<u64>,
 }
 
-/// Where the copies are kept. Every call returns at once but [`finish`](Self::finish); the writing may happen on
+/// Where the copies are kept. Every call returns at once but [`write_now`](Self::write_now) and [`finish`](Self::finish); the writing may happen on
 /// another thread, in the order of the calls.
 pub trait RecoveryHost: Send {
     /// The copies of runs that are gone, newest first.
@@ -157,6 +168,12 @@ pub trait RecoveryHost: Send {
     fn offered(&mut self, key: &str);
     /// Writes a copy of a document, in place of its last one.
     fn write(&mut self, snapshot: Snapshot);
+    /// [`write`](Self::write), which waits until the copy is whole on the disk; else why it is not. A copy of the same state
+    /// that is there already will do.
+    fn write_now(&mut self, snapshot: Snapshot) -> Result<(), String> {
+        self.write(snapshot);
+        Ok(())
+    }
     /// Removes a document's copy: it was saved or closed.
     fn discard(&mut self, document: u64);
     /// The document was recovered from the leftover `key`: its copies replace that one, unless another run took it
@@ -258,10 +275,55 @@ impl Session {
         }
     }
 
+    /// Every document and project with unsaved changes, as a copy of it would hold it now.
+    fn unsaved(&self) -> Vec<Snapshot> {
+        let documents = self.docs.iter().filter(|d| d.font_modified()).map(|d| Snapshot {
+            document: d.id,
+            title: d.title.clone(),
+            original: d.path.clone(),
+            format: Some(d.file_format()),
+            through: d.ext::<OpenedThrough>().cloned(),
+            revision: d.revision,
+            content: Content::Font(Arc::clone(&d.font)),
+        });
+        let projects = self.projects.docs.iter().filter(|d| d.modified()).map(|d| Snapshot {
+            document: PROJECT_BASE + d.id,
+            title: d.title.clone(),
+            original: d.path.clone(),
+            format: None,
+            through: None,
+            revision: d.revision,
+            content: Content::Project(Arc::clone(&d.data)),
+        });
+        documents.chain(projects).take(MAX_DOCUMENTS).collect()
+    }
+
+    /// The app is about to end by a fault of its own: asks for a copy of all unsaved work that has none as it is now, and
+    /// waits until they are written, `most` at the longest. `true` when nothing is left to write.
+    pub fn recovery_now(&mut self, most: Duration) -> bool {
+        let changed = self.unsaved();
+        let state = &mut self.recovery;
+        let Some(host) = state.host.as_mut() else { return changed.is_empty() };
+        for snapshot in changed {
+            if state.copied.get(&snapshot.document).is_none_or(|copied| copied.failures > 0 || copied.revision != snapshot.revision) {
+                host.write(snapshot);
+            }
+        }
+        let start = std::time::Instant::now();
+        while host.busy() {
+            if start.elapsed() >= most {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
     /// Hands the host what changed. `now` is in seconds on a steady clock; `focus_lost` asks for a
     /// copy of every changed document sooner: at once for the first, and else [`PAUSE_UNFOCUSED`] times as long after the
     /// last one as that took. One whose copy failed keeps its wait.
     pub fn recovery_tick(&mut self, now: f64, focus_lost: bool) -> Tick {
+        let changed = if self.recovery.host.is_some() { self.unsaved() } else { Vec::new() };
         let state = &mut self.recovery;
         let Some(host) = state.host.as_mut() else { return Tick::default() };
         let documents = &self.docs;
@@ -305,20 +367,8 @@ impl Session {
         state.hurried.retain(|id| unsaved(*id));
 
         let mut next: Option<Duration> = None;
-        let changed = documents
-            .iter()
-            .filter(|d| d.font_modified())
-            .map(|d| {
-                let read_as = (Some(d.file_format()), d.ext::<OpenedThrough>());
-                (d.id, &d.title, &d.path, read_as, d.revision, Content::Font(Arc::clone(&d.font)))
-            })
-            .chain(
-                projects
-                    .iter()
-                    .filter(|d| d.modified())
-                    .map(|d| (PROJECT_BASE + d.id, &d.title, &d.path, (None, None), d.revision, Content::Project(Arc::clone(&d.data)))),
-            );
-        for (id, title, path, (format, through), revision, content) in changed.take(MAX_DOCUMENTS) {
+        for snapshot in changed {
+            let (id, revision) = (snapshot.document, snapshot.revision);
             let last = state.copied.get(&id).copied();
             if focus_lost {
                 state.hurried.insert(id);
@@ -345,7 +395,7 @@ impl Session {
             }
             asked = true;
             state.hurried.remove(&id);
-            host.write(Snapshot { document: id, title: title.clone(), original: path.clone(), format, through: through.cloned(), revision, content });
+            host.write(snapshot);
             let (took, failures) = last.map_or((0.0, 0), |c| (c.took, c.failures));
             state.copied.insert(id, Copied { revision, at: now, took, failures });
             state.changed.remove(&id);
@@ -355,6 +405,61 @@ impl Session {
             next = Some(next.map_or(WATCH, |n| n.min(WATCH)));
         }
         Tick { next, failure, works_again: failed_before && !failing(&state.copied), trouble }
+    }
+
+    /// Before a save changes the files of the active document's font, which is a folder: has the host keep a whole copy of
+    /// the document, saved or not, that names the file whose files change: `to` when that is another than the document's
+    /// own. Once the document is saved, the next [`Session::recovery_tick`] takes the copy away; when the save fails, call
+    /// [`Session::recovery_save_failed`]. Without a copy the save goes on all the same, since a full disk must not keep
+    /// anybody from saving: the answer is why there is none. A session that keeps no copies answers nothing.
+    pub fn recovery_before_save(&mut self, to: Option<SaveTo>) -> Option<String> {
+        let doc = self.active()?;
+        let (id, revision) = (doc.id, doc.revision);
+        let snapshot = match to {
+            Some(SaveTo { path, format, font }) => Snapshot {
+                document: id,
+                title: path.file_stem().map_or_else(|| doc.title.clone(), |n| n.to_string_lossy().into_owned()),
+                original: Some(path),
+                format: Some(format),
+                through: None,
+                revision,
+                content: Content::Font(font),
+            },
+            None => Snapshot {
+                document: id,
+                title: doc.title.clone(),
+                original: doc.path.clone(),
+                format: Some(doc.file_format()),
+                through: doc.ext::<OpenedThrough>().cloned(),
+                revision,
+                content: Content::Font(Arc::clone(&doc.font)),
+            },
+        };
+        let state = &mut self.recovery;
+        let host = state.host.as_mut()?;
+        match host.write_now(snapshot) {
+            Ok(()) => {
+                let (at, took) = state.copied.get(&id).map_or((f64::NEG_INFINITY, 0.0), |c| (c.at, c.took));
+                state.copied.insert(id, Copied { revision, at, took, failures: 0 });
+                state.changed.remove(&id);
+                state.hurried.remove(&id);
+                None
+            }
+            Err(why) => {
+                // One that came too late is taken away with the others.
+                state.copied.entry(id).or_insert(Copied { revision: NONE, at: f64::NEG_INFINITY, took: 0.0, failures: 0 });
+                Some(why)
+            }
+        }
+    }
+
+    /// The save of [`Session::recovery_before_save`] failed: the document stays with its own file, so the copy, which may
+    /// name another, is written again at the next [`Session::recovery_tick`].
+    pub fn recovery_save_failed(&mut self) {
+        let Some(id) = self.active().map(|doc| doc.id) else { return };
+        if let Some(copied) = self.recovery.copied.get_mut(&id) {
+            (copied.revision, copied.at) = (NONE, f64::NEG_INFINITY);
+        }
     }
 
     /// The run ends and every document was saved or left unsaved on purpose: no copy of this run stays.

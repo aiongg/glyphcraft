@@ -242,7 +242,7 @@ fn corner_component_set_alignment_writes_the_stored_options() {
     assert!(e.contains("`mode`"), "{e}");
 }
 
-/// A copied corner pastes onto every selected node with its scale and alignment; several copied
+/// A copied corner pastes onto every selected node with its size, mirrored where the level edge lies on its other side; several copied
 /// corners paste onto as many nodes; any other selection is refused and changes nothing.
 #[test]
 fn corner_copy_paste_onto_nodes() {
@@ -258,9 +258,10 @@ fn corner_copy_paste_onto_nodes() {
     assert_eq!((r["pasted"].clone(), r["flavour"].clone(), r["corners"].clone()), (json!(2), json!("corners"), json!([1, 2])));
     let c = corners(&s, "I");
     assert_eq!(c.len(), 3);
-    for (k, node) in [(1, 0), (2, 1)] {
+    // It sat on a left foot. Node 1 is the right foot, node 2 the right head, which is a left foot turned by half a turn.
+    for (k, node, x, alignment) in [(1, 0, 1.0, CornerAlignment::Left), (2, 1, -1.0, CornerAlignment::Right)] {
         assert_eq!(c[k].target, CornerTarget::Node { shape: 0, node });
-        assert_eq!((c[k].name.as_str(), c[k].scale, c[k].alignment), ("_corner.one", Vec2::new(-1.0, 1.0), CornerAlignment::Right));
+        assert_eq!((c[k].name.as_str(), c[k].scale, c[k].alignment), ("_corner.one", Vec2::new(x, 1.0), alignment));
     }
 
     // Into another glyph through `text`, two corners onto two nodes in order.
@@ -421,4 +422,42 @@ fn a_corner_that_reaches_past_a_side_is_refused() {
     run(&mut s, "cornerComponent.setScale", json!({"glyph": "I", "corners": [0], "scaleX": 1100}));
     let e = run_err(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 1]], "corner": "_corner.one"}));
     assert!(e.contains("too large"), "{e}");
+}
+
+/// A pasted corner goes onto the same nodes of every master when the batch asks for it, one undo step, and a master that is built
+/// differently is named and stays as it is.
+#[test]
+fn a_pasted_corner_reaches_every_master_that_has_the_nodes() {
+    let mut s = session();
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    run(&mut s, "font.master.add", json!({"name": "Black"}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 0]], "corner": "_corner.one", "mirrored": "auto"}));
+    let shapes: Vec<Shape> = s.font().unwrap().glyph("I").unwrap().layer("m01").unwrap().shapes.to_vec();
+    s.edit("Test", |font| {
+        let mut glyph = font.glyph_mut("I")?;
+        for id in &ids[1..] {
+            let layer = glyph.layers.iter_mut().find(|l| l.id == *id).unwrap();
+            layer.shapes = shapes.clone();
+            layer.info.hints.clear();
+        }
+        glyph.layers.iter_mut().find(|l| l.id == ids[2]).unwrap().shapes.truncate(1);
+        Ok(())
+    })
+    .unwrap();
+    let text = run(&mut s, "edit.copy", json!({"glyph": "I", "corners": [0]}))["json"].as_str().unwrap().to_string();
+    let steps = undo_steps(&s);
+    let step = json!({"command": "edit.paste", "params": {"glyph": "I", "layer": "m01", "json": text, "points": [[0, 1]]}});
+    let r = run(&mut s, "command.batch", json!({"label": "Paste", "steps": [step], "everyMaster": true}));
+    assert_eq!(undo_steps(&s), steps + 1, "{r}");
+    let on = |s: &Session, id: &str| -> Vec<CornerHint> {
+        let layer = s.font().unwrap().glyph("I").unwrap().layer(id).unwrap();
+        layer.info.hints.iter().map(|h| corner_hint(h).unwrap().unwrap()).collect()
+    };
+    // Node 1 is the right foot, the file's node 0.
+    let mirrored = CornerHint { scale: Vec2::new(-1.0, 1.0), alignment: CornerAlignment::Right, ..CornerHint::new("_corner.one", 0, 0) };
+    assert_eq!(on(&s, "m01")[1], mirrored);
+    assert_eq!(on(&s, &ids[1]), [mirrored]);
+    assert!(on(&s, &ids[2]).is_empty());
+    assert_eq!(r["skipped"][0]["layer"], json!(ids[2]), "{r}");
 }

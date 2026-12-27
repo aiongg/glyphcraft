@@ -1,6 +1,6 @@
 //! One tab: its lines, the cursor, the open letter and what of it is seen.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_tools::Selection;
 use serde::{Deserialize, Serialize};
@@ -22,29 +22,53 @@ pub struct Line {
     pub size: f64,
     /// The places of *Add Placeholder*: their letter is always the one that is edited.
     pub placeholders: BTreeSet<usize>,
+    /// The letters that are shown in another master than the line: their places, each with the id of the master.
+    pub own: BTreeMap<usize, String>,
 }
 
 impl Line {
     pub fn new(letters: Vec<String>) -> Line {
-        Line { letters, master: None, size: LINE_SIZE, placeholders: BTreeSet::new() }
+        Line { letters, master: None, size: LINE_SIZE, placeholders: BTreeSet::new(), own: BTreeMap::new() }
+    }
+
+    /// The id of the master the letter at `at` is shown in; `None` for the font's first.
+    pub fn master_of(&self, at: usize) -> Option<&str> {
+        self.own.get(&at).or(self.master.as_ref()).map(String::as_str)
+    }
+
+    /// The letters around `at` that are the same as it, where they are shown in several masters, as *Show All Masters* puts
+    /// them side by side.
+    fn side_by_side(&self, at: usize) -> Option<std::ops::Range<usize>> {
+        let run = self.same_beside(at)?;
+        let mut others = run.clone().map(|place| self.master_of(place));
+        let first = others.next()?;
+        others.any(|other| other != first).then_some(run)
+    }
+
+    fn same_beside(&self, at: usize) -> Option<std::ops::Range<usize>> {
+        let letter = self.letters.get(at)?;
+        let before = self.letters.iter().take(at).rev().take_while(|other| *other == letter).count();
+        let after = self.letters.iter().skip(at).take_while(|other| *other == letter).count();
+        Some(at.saturating_sub(before)..at.saturating_add(after))
     }
 
     /// Puts a letter in at `at`, or at the end.
     pub fn insert(&mut self, at: usize, letter: String) {
         let at = at.min(self.letters.len());
         self.letters.insert(at, letter);
-        self.move_placeholders(|place| Some(if place >= at { place.saturating_add(1) } else { place }));
+        self.renumber(|place| Some(if place >= at { place.saturating_add(1) } else { place }));
     }
 
     pub fn remove(&mut self, at: usize) {
         if at < self.letters.len() {
             self.letters.remove(at);
-            self.move_placeholders(|place| (place != at).then(|| if place > at { place.saturating_sub(1) } else { place }));
+            self.renumber(|place| (place != at).then(|| if place > at { place.saturating_sub(1) } else { place }));
         }
     }
 
-    fn move_placeholders(&mut self, to: impl Fn(usize) -> Option<usize>) {
-        self.placeholders = std::mem::take(&mut self.placeholders).into_iter().filter_map(to).collect();
+    fn renumber(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        self.placeholders = std::mem::take(&mut self.placeholders).into_iter().filter_map(&to).collect();
+        self.own = std::mem::take(&mut self.own).into_iter().filter_map(|(place, master)| Some((to(place)?, master))).collect();
     }
 }
 
@@ -145,6 +169,8 @@ pub struct Shown {
     pub letters: Vec<(Place, String, String)>,
     /// The letters at the cursor are read from right to left.
     pub right_to_left: bool,
+    /// The component that is open, and how many glyphs use it.
+    pub uses: Option<(String, usize)>,
 }
 
 /// Where the page is looked at: the point of the page at the upper left of the window, and points on the screen for one
@@ -165,6 +191,16 @@ pub struct Drawing {
     pub layer: Option<String>,
     /// The background of that drawing rather than its front.
     pub background: bool,
+}
+
+/// A component that is opened in its letter: one works on its glyph, and the rest of the letter stays around it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inside {
+    /// Its number among the shapes of the drawing around it.
+    pub shape: usize,
+    pub glyph: String,
+    /// The drawing around it, as [`Tab::drawing`] gave it.
+    pub around: Option<Drawing>,
 }
 
 /// A letter whose glyph was added with it, and the letter that stood there, if it took the place of one.
@@ -202,6 +238,8 @@ pub struct Tab {
     pub selection: Selection,
     /// The drawing chosen, and the letter it was chosen in.
     drawing: Option<(String, Drawing)>,
+    /// The components opened in the open letter, each in the one before, and that letter.
+    inside: Option<(String, Vec<Inside>)>,
     past: Past,
     /// The newest step of the font, by its number.
     pub(crate) font_step: u64,
@@ -230,6 +268,7 @@ impl Tab {
             came: Vec::new(),
             selection: Selection::new(),
             drawing: None,
+            inside: None,
             past: Past::default(),
             font_step: 0,
             changing: false,
@@ -307,6 +346,72 @@ impl Tab {
     pub fn rename(&mut self, name: &str) {
         let name = name.trim();
         self.name = (!name.is_empty()).then(|| name.to_owned());
+    }
+
+    /// The master `id` for the letters that are selected in the text while one types, else for the whole line. Where the open
+    /// letter stands side by side in several masters, the one in `id` opens instead.
+    pub(crate) fn show_master(&mut self, id: &str, typing: bool) {
+        self.past.rest();
+        if typing && self.selected_in(id) {
+            return;
+        }
+        self.open_drawing(Drawing::default());
+        let beside = self.open.filter(|_| !typing).and_then(|open| {
+            let line = self.lines.get(open.line)?;
+            Some((open, line.side_by_side(open.letter)?.find(|at| line.master_of(*at) == Some(id))))
+        });
+        match beside {
+            Some((open, Some(letter))) => self.open_at(Place { letter, ..open }),
+            Some((open, None)) => self.set_own(open, id),
+            None => self.set_line_master(id),
+        }
+    }
+
+    /// The master `id` for the letters that are selected in the text while one types, else for the open letter alone. A letter
+    /// without others in its line takes the line with it: what is typed next then fits it.
+    pub(crate) fn show_letter_master(&mut self, id: &str, typing: bool) {
+        self.past.rest();
+        if typing && self.selected_in(id) {
+            return;
+        }
+        self.open_drawing(Drawing::default());
+        match self.open.filter(|open| self.length(open.line) > 1) {
+            Some(open) => self.set_own(open, id),
+            None => self.set_line_master(id),
+        }
+    }
+
+    /// Writes the font's first master into the lines that show it without naming it.
+    pub(crate) fn name_first(&mut self, first: &str) {
+        for line in &mut self.lines {
+            line.master.get_or_insert_with(|| first.to_owned());
+        }
+    }
+
+    /// The whole line in one master.
+    pub fn set_line_master(&mut self, id: &str) {
+        let line = self.line_now();
+        if let Some(line) = self.lines.get_mut(line) {
+            line.master = Some(id.to_owned());
+            line.own.clear();
+        }
+    }
+
+    fn selected_in(&mut self, id: &str) -> bool {
+        let selected = self.selected_letters().concat();
+        for place in &selected {
+            self.set_own(*place, id);
+        }
+        !selected.is_empty()
+    }
+
+    fn set_own(&mut self, place: Place, id: &str) {
+        let Some(line) = self.lines.get_mut(place.line).filter(|line| place.letter < line.letters.len()) else { return };
+        if line.master.as_deref() == Some(id) {
+            line.own.remove(&place.letter);
+        } else {
+            line.own.insert(place.letter, id.to_owned());
+        }
     }
 
     /// What the tab is called: its own name, else its first line that has letters, each written by `show`. `None` for an
@@ -412,9 +517,47 @@ impl Tab {
         Some(other.map_or(typed, |(_, _, shown)| shown))
     }
 
-    /// The open letter as it is seen, which is the one that is edited.
+    /// The letters of a line as [`Tab::shown_letter`] gives them.
+    pub fn shown_line(&self, line: usize) -> Vec<String> {
+        let letters = 0..self.lines.get(line).map_or(0, |line| line.letters.len());
+        letters.filter_map(|letter| self.shown_letter(Place { line, letter }).map(str::to_owned)).collect()
+    }
+
+    /// The glyph that is edited: the open letter as it is seen, or the component that is open in it.
     pub fn open_letter(&self) -> Option<&str> {
+        self.inside().last().map(|inside| inside.glyph.as_str()).or_else(|| self.outer_letter())
+    }
+
+    /// The open letter as it is seen, also while a component is open in it.
+    pub fn outer_letter(&self) -> Option<&str> {
         self.shown_letter(self.open?)
+    }
+
+    /// The components opened in the open letter, each in the one before.
+    pub fn inside(&self) -> &[Inside] {
+        self.inside.as_ref().filter(|(letter, _)| self.outer_letter() == Some(letter)).map_or(&[], |(_, inside)| inside)
+    }
+
+    /// Opens the component `shape`, whose glyph is `glyph`, of the drawing one works on.
+    pub fn go_inside(&mut self, shape: usize, glyph: String) {
+        let Some(letter) = self.outer_letter().map(str::to_owned) else { return };
+        let mut inside = self.inside().to_vec();
+        inside.push(Inside { shape, glyph, around: self.drawing().cloned() });
+        self.inside = Some((letter, inside));
+        self.drawing = None;
+        self.selection = Selection::new();
+    }
+
+    /// Goes back until `steps` components are open; the one that was left is selected. `false` when no more were open.
+    pub fn go_outside(&mut self, steps: usize) -> bool {
+        let Some(left) = self.inside().get(steps).cloned() else { return false };
+        if let Some((_, inside)) = &mut self.inside {
+            inside.truncate(steps);
+        }
+        self.open_drawing(left.around.unwrap_or_default());
+        self.selection = Selection::new();
+        self.selection.shapes.insert(left.shape);
+        true
     }
 
     /// The line one works in: the open letter's, else the cursor's.
@@ -428,6 +571,7 @@ impl Tab {
             self.open = Some(place);
             self.selection = Selection::new();
             self.drawing = None;
+            self.inside = None;
         }
     }
 
@@ -454,6 +598,9 @@ impl Tab {
 
     /// Puts the cursor somewhere; nothing is selected in the text then.
     pub fn set_caret(&mut self, caret: Caret) {
+        if !self.changing {
+            self.past.rest();
+        }
         self.caret = self.within(caret);
         self.from = None;
     }
@@ -624,6 +771,27 @@ impl Tab {
         self.camera = None;
     }
 
+    /// Puts other lines in the place of `count` lines from `first` on. They get the master and the size of the first of those,
+    /// and the cursor stands behind them.
+    pub fn replace_lines(&mut self, first: usize, count: usize, mut new: Vec<Line>) {
+        let Some(own) = self.lines.get(first).cloned() else { return };
+        let end = first.saturating_add(count.max(1)).min(self.lines.len());
+        if new.is_empty() {
+            new.push(Line::new(Vec::new()));
+        }
+        new.truncate(MAX_LINES.saturating_sub(self.lines.len().saturating_sub(end.saturating_sub(first))));
+        for line in &mut new {
+            line.master.clone_from(&own.master);
+            line.size = own.size;
+            line.letters.truncate(MAX_LETTERS);
+        }
+        let last = first.saturating_add(new.len()).saturating_sub(1);
+        self.lines.splice(first..end, new);
+        self.came.clear();
+        self.set_caret(Caret { line: last, at: usize::MAX });
+        self.keep_open();
+    }
+
     /// Breaks the line at the cursor. The new line has the weight and size of the old one.
     pub fn new_line(&mut self) {
         self.as_one(Tab::break_line);
@@ -641,6 +809,7 @@ impl Tab {
         let new = Line {
             letters: rest,
             placeholders: row.placeholders.split_off(&at).into_iter().map(|place| place.saturating_sub(at)).collect(),
+            own: row.own.split_off(&at).into_iter().map(|(place, master)| (place.saturating_sub(at), master)).collect(),
             ..row.clone()
         };
         self.lines.insert(line.saturating_add(1), new);
@@ -648,25 +817,46 @@ impl Tab {
         self.keep_open();
     }
 
-    /// Shows the letter in hand, the open one or the one at the cursor, once for each of `masters`: those its line doesn't show
-    /// get a line of their own below it.
-    pub fn show_masters(&mut self, masters: impl Iterator<Item = String>) {
-        self.as_one(|tab| tab.lines_of_masters(masters));
+    /// Shows the letter in hand, the open one or the one at the cursor, side by side in each of `masters`, in their order. Those
+    /// it already stands in beside itself stay.
+    pub fn show_masters(&mut self, masters: &[String]) {
+        self.as_one(|tab| tab.beside_in(masters));
     }
 
-    fn lines_of_masters(&mut self, masters: impl Iterator<Item = String>) {
+    fn beside_in(&mut self, masters: &[String]) {
         let line = self.line_now();
-        let letter = self.open.and_then(|open| self.letter(open)).or_else(|| {
-            let row = self.lines.get(line)?;
-            row.letters.get(self.caret.at).or_else(|| row.letters.last()).map(String::as_str)
-        });
-        let (Some(letter), Some(row)) = (letter.map(str::to_owned), self.lines.get(line).cloned()) else { return };
-        let room = MAX_LINES.saturating_sub(self.lines.len());
-        let own = masters.enumerate().filter(|(at, id)| row.master.as_ref().map_or(*at > 0, |shown| shown != id));
-        let new: Vec<Line> = own.map(|(_, id)| Line { master: Some(id), size: row.size, ..Line::new(vec![letter.clone()]) }).take(room).collect();
-        let at = line.saturating_add(1).min(self.lines.len());
-        self.lines.splice(at..at, new);
-        self.keep_open();
+        let caret = self.caret.at;
+        let open = self.open.map(|open| open.letter);
+        let Some(row) = self.lines.get_mut(line) else { return };
+        let Some(mut at) = open.or_else(|| row.letters.len().checked_sub(1).map(|last| caret.min(last))) else { return };
+        let Some(letter) = row.letters.get(at).cloned() else { return };
+        let (stood, length) = (at, row.letters.len());
+        // Without a master of its own a line shows the first.
+        let number = |row: &Line, place: usize| {
+            let id = row.master_of(place);
+            id.and_then(|id| masters.iter().position(|master| master == id)).unwrap_or(0)
+        };
+        for (new, id) in masters.iter().enumerate() {
+            let Some(run) = row.same_beside(at) else { break };
+            if row.letters.len() >= MAX_LETTERS || run.clone().any(|place| number(row, place) == new) {
+                continue;
+            }
+            let place = run.clone().find(|place| number(row, *place) > new).unwrap_or(run.end);
+            let first = row.master.is_none() && new == 0;
+            row.insert(place, letter.clone());
+            if row.master.as_ref() != Some(id) && !first {
+                row.own.insert(place, id.clone());
+            }
+            if place <= at {
+                at = at.saturating_add(1);
+            }
+        }
+        let by = if caret > stood { row.letters.len().saturating_sub(length) } else { at.saturating_sub(stood) };
+        self.set_caret(Caret { line, at: caret.saturating_add(by) });
+        if open.is_some() {
+            // The same letter stays open, at its new place.
+            self.open = Some(Place { line, letter: at });
+        }
     }
 
     /// Takes out what is selected, else the letter before the cursor, or joins the line to the one before.
@@ -693,6 +883,7 @@ impl Tab {
                 let length = before.letters.len();
                 before.letters.extend(row.letters);
                 before.placeholders.extend(row.placeholders.into_iter().map(|place| place.saturating_add(length)));
+                before.own.extend(row.own.into_iter().map(|(place, master)| (place.saturating_add(length), master)));
             }
         }
     }
@@ -714,6 +905,7 @@ impl Tab {
 
     /// From a drawing tool to the Text tool: the cursor stands before the open letter.
     pub fn enter_text(&mut self) {
+        self.go_outside(0);
         if let Some(place) = self.open {
             self.set_caret(Caret { line: place.line, at: place.letter });
         }
@@ -728,6 +920,7 @@ impl Tab {
         if view == self.view {
             return;
         }
+        self.go_outside(0);
         if let Some(at) = self.back.iter().position(|(earlier, _)| *earlier == view) {
             let camera = self.back.get(at).and_then(|(_, camera)| *camera);
             self.back.truncate(at);
@@ -742,8 +935,11 @@ impl Tab {
         (self.view, self.camera) = (view, None);
     }
 
-    /// Esc: one step back on the way. `false` when all lines are seen already.
+    /// Esc: one step back on the way, out of a component first. `false` when all lines are seen already.
     pub fn go_back(&mut self) -> bool {
+        if self.go_outside(self.inside().len().saturating_sub(1)) {
+            return true;
+        }
         let before = self.back.last().map(|(view, _)| *view);
         match before {
             Some(view) => self.go(view),

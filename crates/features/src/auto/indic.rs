@@ -4,7 +4,8 @@
 //! `Keep UI-Font Bounding Box` parameter.
 //!
 //! The rules come from the glyph names alone, in the naming of the glyph database: a script
-//! suffix (`ka-deva`), half forms without the inherent `a` (`k-deva`), conjuncts joining their
+//! suffix (`ka-deva`), half forms without the inherent `a` (`k-deva`, also `ka-deva.half` and
+//! `kHalf-deva`), conjuncts joining their
 //! parts with underscores (`k_ya-deva`), nukta forms ending in `Nukta` (`kaNukta-deva`) and below
 //! forms suffixed `.below`. Each rule is one ligature line, written in glyph order:
 //!
@@ -15,7 +16,7 @@
 //! | rphf | `reph-S` with `ra-S` and the halant | `sub ra-S halant-S by reph-S;` |
 //! | rkrf | `X_ra-S` or `Xa_rakar-S`, Devanagari, Gujarati and Malayalam | `sub Xa-S halant-S ra-S by X_ra-S;` |
 //! | blwf | `X-S.below`; `rakar-S` | `sub halant-S X-S by X-S.below;`, `sub halant-S ra-S by rakar-S;` |
-//! | half | `X-S` where `Xa-S` exists | `sub Xa-S halant-S by X-S;` |
+//! | half | `X-S`, `Xa-S.half` or `XHalf-S` where `Xa-S` exists | `sub Xa-S halant-S by X-S;` |
 //! | cjct | other conjuncts `X_Ya-S` | `sub X-S Ya-S by X_Ya-S;` (half forms, else consonant and halant); `sub Xa-S B by X_Ya-S;` where blwf turns halant and `Ya-S` into `B` before cjct applies |
 //!
 //! A shaper applies akhn before rkrf, half and cjct, so where the font has an akhand the longer
@@ -117,15 +118,62 @@ fn clusters(cx: &AutoContext, parts: &[&str], script: &Script) -> Vec<Cluster> {
                 AKHANDS.iter().find(|(h, c)| part.strip_suffix('a').unwrap_or(part) == *h && (next == *c || Some(next) == c.strip_suffix('a')))
             && let Some(full) = named(cx, &format!("{h}_{c}"), script)
         {
-            let half = c.strip_suffix('a').and_then(|c| named(cx, &format!("{h}_{c}"), script));
+            let half = half_form(cx, &format!("{h}_{c}"), script);
             out.push(Cluster { full: Some(full), half });
             rest = beyond;
             continue;
         }
-        let stem = part.strip_suffix('a').unwrap_or(part);
-        out.push(Cluster { full: consonant(cx, part, script), half: named(cx, stem, script) });
+        let full = consonant(cx, part, script);
+        let half = full.as_deref().and_then(parse).and_then(|n| half_form(cx, n.stem, script));
+        let half = half.or_else(|| named(cx, part.strip_suffix('a').unwrap_or(part), script));
+        out.push(Cluster { full, half });
     }
     out
+}
+
+/// The endings before the script that mark a half form, on the consonant with or without its `a`.
+const HALF_ENDINGS: [&str; 2] = ["Half", "Halfform"];
+
+/// The half form of the consonant or conjunct `full` (`ka`): the font's first of `k-S`, `ka-S.half`, `kHalf-S`,
+/// `kaHalf-S` and the same with `Halfform`.
+fn half_form(cx: &AutoContext, full: &str, script: &Script) -> Option<String> {
+    let (base, ending) = full.strip_suffix("Nukta").map_or((full, ""), |base| (base, "Nukta"));
+    let short = base.strip_suffix('a').filter(|b| !b.ends_with('a')).map(|b| format!("{b}{ending}"));
+    if let Some(name) = short.as_deref().and_then(|s| named(cx, s, script)) {
+        return Some(name);
+    }
+    let suffixed = format!("{full}-{}.half", script.suffix);
+    if cx.has(&suffixed) {
+        return Some(suffixed);
+    }
+    let stems = [short.as_deref(), Some(full)];
+    HALF_ENDINGS.iter().find_map(|ending| stems.iter().flatten().find_map(|stem| named(cx, &format!("{stem}{ending}"), script)))
+}
+
+/// The consonant or conjunct the name `n` is a half form of, when the font has it.
+pub(super) fn full_form(cx: &AutoContext, n: &Name<'_>) -> Option<String> {
+    let has = |stem: &str| named(cx, stem, n.script).is_some();
+    if n.suffix == ".half" {
+        return has(n.stem).then(|| n.stem.to_owned());
+    }
+    if !n.suffix.is_empty() || n.stem.ends_with('a') && !n.stem.ends_with("Nukta") {
+        return None;
+    }
+    let marked = HALF_ENDINGS.iter().find_map(|ending| n.stem.strip_suffix(ending));
+    let stem = marked.unwrap_or(n.stem);
+    let whole = marked.filter(|s| has(s)).map(str::to_owned);
+    whole
+        .or_else(|| Some(format!("{stem}a")).filter(|s| has(s)))
+        .or_else(|| stem.strip_suffix("Nukta").filter(|b| !b.ends_with('a')).map(|b| format!("{b}aNukta")).filter(|s| has(s)))
+}
+
+/// Whether `glyph` belongs to a script with half forms, by its name or its script: its `.half` is no half width.
+pub(super) fn has_half_forms(glyph: &AutoGlyph) -> bool {
+    let of_script = |script: &str| match script {
+        "devanagari" | "bengali" => true,
+        other => SCRIPTS.iter().any(|s| s.suffix == other),
+    };
+    parse(&glyph.name).is_some() || glyph.script.as_deref().is_some_and(of_script)
 }
 
 pub(super) fn halant(cx: &AutoContext, script: &Script) -> Option<&'static str> {
@@ -274,10 +322,15 @@ pub(super) fn is_pre_base(glyph: &AutoGlyph) -> bool {
 }
 
 fn half(cx: &AutoContext, glyph: &AutoGlyph, n: &Name<'_>) -> Option<String> {
-    if !n.suffix.is_empty() || n.stem.ends_with('a') || glyph.category.as_deref() == Some("Mark") {
+    if glyph.category.as_deref() == Some("Mark") {
         return None;
     }
-    let full = named(cx, &format!("{}a", n.stem), n.script)?;
+    let stem = full_form(cx, n)?;
+    // Of several half forms of one consonant the first kind is used, the one the conjuncts name.
+    if half_form(cx, &stem, n.script).as_ref() != Some(&glyph.name) {
+        return None;
+    }
+    let full = named(cx, &stem, n.script)?;
     let halant = halant(cx, n.script)?;
     Some(format!("sub {full} {halant} by {};\n", glyph.name))
 }
@@ -394,6 +447,25 @@ mod tests {
         ];
         for (generator, code_expected) in expected {
             assert_eq!(code(generator, &cx).as_deref(), Some(code_expected), "{:?}", generator.names());
+        }
+    }
+
+    /// Half forms named `.half` or `Half` are half forms, in the conjuncts too, and no half widths.
+    #[test]
+    fn half_forms_by_every_name() {
+        for (half, halfs, conjunct) in [
+            ("ka-deva.half", vec!["ka-deva.half"], "ka-deva.half"),
+            ("kHalf-deva", vec!["kHalf-deva"], "kHalf-deva"),
+            ("kaHalfform-deva", vec!["kaHalfform-deva"], "kaHalfform-deva"),
+            ("k-deva", vec!["ka-deva.half", "k-deva"], "k-deva"),
+        ] {
+            let mut names = vec!["ka-deva", "ya-deva", "halant-deva", "k_ya-deva"];
+            names.extend(halfs);
+            let cx = AutoContext::new(names.iter().map(|n| glyph(n, "Letter")).collect(), Arc::default()).unwrap();
+            assert_eq!(code(&HALF, &cx), Some(format!("sub ka-deva halant-deva by {half};\n")));
+            assert_eq!(code(&CJCT, &cx), Some(format!("sub {conjunct} ya-deva by k_ya-deva;\n")));
+            let update = super::super::update(&glyphcraft_model::Features::default(), &cx).unwrap();
+            assert!(!update.features.features.iter().any(|f| f.name == "hwid"));
         }
     }
 

@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Search Feature Tags",
             [],
             None,
-            "{query?: string (matched against the tag and the name, ignoring case; default: every feature)} the registered feature tags, as the Add Feature picker lists them: the one named in full first, then those that begin with the query → {features: [{tag, name, url: the specification's section, inFont: bool, canGenerate: bool (Update could write its code for this font, and a rule of it leads to another drawing, or for a feature about spacing to another width)}]}",
+            "{query?: string (matched against the tag and the name, ignoring case; default: every feature)} the registered feature tags, as the Add Feature picker lists them: the one named in full first, then those that begin with the query → {features: [{tag, name, url: the specification's section, inFont: bool, canGenerate: bool (Update could write its code for this font, and a rule of it leads to another drawing, or for a feature about spacing to another width)}], classes: [{name, inFont: bool, glyphs: the number of glyphs it would hold}], the ready-made classes that font.features.addClass adds with `automatic` and Update keeps up to date, whatever the query}",
             has_doc,
             list_available
         ),
@@ -82,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Class",
             [],
             None,
-            "{name?: string (letters, digits, `_`, `.`, `-`, at most 63, not starting with a digit or `-`; a leading @ is dropped; default: the first free of `NewClass`, `NewClass1`, `NewClass2`…), code?: string, glyphs?: [glyph names] (written as the class body, one space apart; not with `code`), automatic?: bool (default: false; true asks Update's generators for the code, as for the All class)} add a class at the end of the Classes group. A name another class has is refused → {kind: \"class\", name, index}",
+            "{name?: string (letters, digits, `_`, `.`, `-`, at most 63, not starting with a digit or `-`; a leading @ is dropped; default: the first free of `NewClass`, `NewClass1`, `NewClass2`…), code?: string, glyphs?: [glyph names] (written as the class body, one space apart; not with `code`), automatic?: bool (default: false; true asks Update's generators for the code of a ready-made class, those that font.features.listAvailable lists)} add a class at the end of the Classes group. A name another class has is refused → {kind: \"class\", name, index}",
             has_doc,
             add_class
         ),
@@ -154,7 +154,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Update",
             [],
             None,
-            "{add?: bool (default true: add the entries the glyph names now call for)} regenerate every automatic prefix, class and feature, add those entries and remove automatic entries the glyph names no longer call for, in one undo step; manual entries stay as they are, and optional entries (the classes, cpsp) are only refreshed when present → {added: [{kind, name}], updated: [{kind, name}], removed: [{kind, name}], notGenerated: [{name, reason}]}",
+            "{add?: bool (default true: add the entries the glyph names now call for)} regenerate every automatic prefix, class and feature, add those entries and remove automatic entries the glyph names no longer call for, in one undo step; manual entries stay as they are, and optional entries (the classes, cpsp) are only refreshed when present → {added: [{kind, name}], updated: [{kind, name}], removed: [{kind, name}], notGenerated: [{name, reason}], misplaced: [{name, before, message}] (features for small or petite capitals that stand after ligatures of the same letters, so that these never become small capitals: `name` belongs before `before`, which font.features.reorder does), names: [{glyph, kind: \"language\" | \"order\", message, likely: name | null}] (glyph names with a language code there is none of, or with endings in the wrong order, as glyph.nameAdvice gives them)}",
             has_doc,
             update
         ),
@@ -411,9 +411,20 @@ fn list_available(s: &mut Session, raw: &Value) -> Result<Value> {
     let query = p.opt_str("query")?.unwrap_or("");
     let cx = auto_context(s, &p)?;
     // A generator that fails on this font cannot write its features here.
-    let written: Vec<AutoEntry> =
-        auto::generators().iter().filter_map(|g| g.generate(&cx).ok()).flatten().filter(|e| e.kind == EntryKind::Feature).collect();
+    let generators = auto::generators();
+    let (written, ready_made): (Vec<AutoEntry>, Vec<AutoEntry>) =
+        generators.iter().filter_map(|g| g.generate(&cx).ok()).flatten().partition(|e| e.kind == EntryKind::Feature);
     let f = &s.font()?.features;
+    let classes: Vec<Value> = generators
+        .iter()
+        .filter(|g| g.kind() == EntryKind::Class)
+        .flat_map(|g| g.names())
+        .map(|name| {
+            // One glyph stands on a line.
+            let glyphs = ready_made.iter().find(|e| e.kind == EntryKind::Class && e.name == *name).map_or(0, |e| e.code.lines().count());
+            json!({ "name": name, "inFont": f.classes.iter().any(|e| e.name == *name), "glyphs": glyphs })
+        })
+        .collect();
     let mut can: HashSet<&str> = written.iter().filter(|e| e.name != ALTERNATES && cx.changes_anything(e)).map(|e| e.name.as_str()).collect();
     // Access All Alternates has one line per other feature, and does nothing where none of them does.
     let lists = |tag: &str| can.contains(tag) || f.features.iter().any(|e| e.name == tag);
@@ -431,7 +442,7 @@ fn list_available(s: &mut Session, raw: &Value) -> Result<Value> {
             })
         })
         .collect();
-    Ok(json!({ "features": features }))
+    Ok(json!({ "features": features, "classes": classes }))
 }
 
 // ── Adding, removing, renaming, reordering ──────────────────────────────────────────────────────
@@ -746,6 +757,8 @@ fn update(s: &mut Session, raw: &Value) -> Result<Value> {
         "updated": pairs_json(&report.updated),
         "removed": pairs_json(&report.removed),
         "notGenerated": not_generated,
+        "misplaced": report.misplaced.iter().map(|m| json!({"name": m.name, "before": m.before, "message": m.message})).collect::<Vec<_>>(),
+        "names": super::name_endings::misnamed(&cx),
     }))
 }
 

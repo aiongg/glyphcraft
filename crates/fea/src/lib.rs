@@ -79,6 +79,7 @@ mod alias;
 mod base;
 mod check;
 mod conflicts;
+mod contexts;
 mod cut;
 #[cfg(test)]
 mod cut_tests;
@@ -119,8 +120,8 @@ pub use debug::{DEBG_KEY, LookupDebug, LookupOrigin, SourcePlace};
 pub use diagnostic::{Diagnostic, Severity};
 pub use files::{IncludeCheck, IncludeTexts, VirtualFiles};
 pub use generated::{
-    Anchor, ClassPair, Condition, FeatureKey, FeatureVariation, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphClass, GlyphPair,
-    LookupFlags, Metric, Region, RegionAxis, Value,
+    Anchor, ClassPair, Condition, ContextRule, FeatureKey, FeatureVariation, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphClass,
+    GlyphPair, LookupFlags, Metric, Region, RegionAxis, Value,
 };
 pub use glyphs::{GlyphOrder, LeftOutGlyph};
 pub use left_out::{Cut, LOOKUP_END, LeftOutRule, SourceCode, left_out_rules};
@@ -243,6 +244,15 @@ pub fn unreachable_rules(req: &CompileRequest) -> Vec<Diagnostic> {
     match run::run(req, run::Mode::Unreachable) {
         Ok(run::Output::Compiled(compiled)) => compiled.warnings,
         _ => Vec::new(),
+    }
+}
+
+/// What of the request's files is not the feature language: the errors of the parse alone. What the code names and
+/// nothing defines, a glyph, a class or a lookup, is none of them.
+pub fn unreadable(req: &CompileRequest) -> Vec<Diagnostic> {
+    match run::run(req, run::Mode::Parse) {
+        Ok(_) => Vec::new(),
+        Err(diagnostics) => diagnostics,
     }
 }
 

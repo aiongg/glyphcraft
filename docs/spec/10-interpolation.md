@@ -209,8 +209,9 @@ begins elsewhere, and say so.
 - Smart Filter "Incompatible masters", present by default
   (`compatibility.smartFilterIncompatibleMasters`).
 - Scope (`compatibility.checkScope`): only pairs of masters that some instance interpolates
-  between are tested. In a font without any instance or variable font setting all masters are tested, as the
-  variable export takes them all (our choice). `Enforce Compatibility Check` checked tests all masters; added and
+  between are tested. All masters are tested in a font without any instance or variable font setting, and in a
+  designspace without variable font settings, as the variable export takes them all (our choice).
+  `Enforce Compatibility Check` checked tests all masters; added and
   unchecked hides the indicators (colour fonts).
 - Export of interpolated instances and of variable fonts fails while incompatible glyphs remain
   (`compatibility.exportBlocked`). `strict: false` on a static export skips those instances
@@ -806,7 +807,8 @@ the check in the reference app that would settle it.
    **Guess:** missing glyphs get empty layers; coordinates matched by axis tag.
 7. Value given to existing masters, instances and special layers when an axis is added; what
    happens to them when an axis is removed or reordered.
-   **Guess:** 0 on a new axis (intermediate layers inherit); removal drops the coordinate;
+   **Ours:** the usual number of the axis (400 on Weight, 100 on Width, 12 on Optical Size), 0 on
+   any other (intermediate layers inherit); removal drops the coordinate;
    reordering permutes every list, `Local Interpolation` values included.
 8. Contents of the predefined axis list.
    **Ours:** the registered OpenType axes (ital, opsz, slnt, wdth, wght) plus the axes the

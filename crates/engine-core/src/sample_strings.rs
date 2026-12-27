@@ -45,6 +45,17 @@ pub fn default_groups() -> Vec<Group> {
         ),
         group("Figures", &["0123456789", "H0H1H2H3H4H5H6H7H8H9H", "n0n1n2n3n4n5n6n7n8n9n"]),
         group(
+            "Punctuation",
+            &[
+                "n.n,n:n;n!n?n",
+                "H.H,H:H;H!H?H",
+                "(n) [n] {n} (H) [H] {H}",
+                "“n” ‘n’ „n“ «n» ‹n› \"n\" 'n'",
+                "n-n n–n n—n H-H H–H H—H",
+                "¿n? ¡n! n… n’n n*n n&n",
+            ],
+        ),
+        group(
             "Latin",
             &[
                 "Hamburgefonstiv\\nHAMBURGEFONSTIV",

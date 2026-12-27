@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// A command side: a glyph of the font or `@group`. A group must be the group of some glyph on
 /// the side that faces the pair at `position`.
-fn side(p: &Params, font: &Font, key: &str, direction: Direction, position: Position) -> Result<Side> {
+pub(super) fn side(p: &Params, font: &Font, key: &str, direction: Direction, position: Position) -> Result<Side> {
     let text = p.str(key)?;
     let side = Side::parse(text).map_err(|e| p.bad(format!("`{key}`: {e}")))?;
     match &side {
@@ -98,7 +98,7 @@ fn glyph<'p>(p: &Params<'p>, font: &Font, key: &str) -> Result<&'p str> {
 }
 
 /// A typed kerning value: rounded half up to a whole unit, within [`MAX_KERN_VALUE`].
-fn typed_value(p: &Params, key: &str) -> Result<Option<f64>> {
+pub(super) fn typed_value(p: &Params, key: &str) -> Result<Option<f64>> {
     let Some(v) = p.opt_f64(key)? else { return Ok(None) };
     let v = round_half_up(v);
     if v.abs() > MAX_KERN_VALUE {

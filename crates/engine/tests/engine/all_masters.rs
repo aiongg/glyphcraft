@@ -13,7 +13,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 #[test]
 fn masters_come_first_then_intermediate_and_alternate_layers() {
     let mut s = Session::with_document();
-    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     run(&mut s, "font.master.add", json!({}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [30]}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": [120]}));

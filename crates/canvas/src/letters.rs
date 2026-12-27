@@ -57,7 +57,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
                 continue;
             }
             for (glyph, x) in &letter.more {
-                page.cx.letters.paint(painter, doc, glyph, &row.master, page.screen(*x, letter.baseline), scale, page.look.ink);
+                page.cx.letters.paint(painter, doc, glyph, &letter.master, page.screen(*x, letter.baseline), scale, page.look.ink);
             }
             if Some(letter.at) == open {
                 continue;
@@ -67,9 +67,10 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
                 missing(ui, page, room, (&letter.glyph, at.y, scale * f32::from(doc.font.units_per_em)));
                 continue;
             };
-            let colored = glyph.layer(&row.master).is_some_and(|layer| color_paint::paint(painter, page.cx, glyph, layer, at, scale, page.look.ink));
-            if !colored && !pale(ui, page, doc, (glyph, &row.master), at, scale) {
-                page.cx.letters.paint(painter, doc, &letter.glyph, &row.master, at, scale, page.look.ink);
+            let colored =
+                glyph.layer(&letter.master).is_some_and(|layer| color_paint::paint(painter, page.cx, glyph, layer, at, scale, page.look.ink));
+            if !colored && !pale(ui, page, doc, (glyph, &letter.master), at, scale) {
+                page.cx.letters.paint(painter, doc, &letter.glyph, &letter.master, at, scale, page.look.ink);
             }
         }
         for at in tab.lines().get(row.line).into_iter().flat_map(|line| &line.placeholders) {
@@ -86,6 +87,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
         }
         if page.cx.is_on(NUMBERS) {
             numbers(ui, page, doc, row, bottom);
+        }
+        if !alone {
+            master_names(ui, page, doc, row, bottom);
         }
         if here {
             painter.rect_filled(Rect::from_min_max(pos2(page.room.left(), top), pos2(page.room.left() + EDGE, bottom)), 0.0, page.look.hold);
@@ -134,10 +138,16 @@ fn in_window_font(ui: &Ui, page: &Page<'_>, characters: &str, at: egui::Pos2, (e
         return false;
     }
     let points = em.min(LARGEST);
+    let mut em = em;
     let galley = ui.painter().layout_no_wrap(characters.to_owned(), FontId::proportional(points), page.look.pale);
     let ascent = galley.rows.first().and_then(|row| row.glyphs.first()).map_or(points * 0.8, |glyph| glyph.pos.y);
     let mut letter = egui::Shape::galley(egui::Pos2::ZERO - vec2(0.0, ascent), galley, page.look.pale);
-    let beside = (width - letter.visual_bounding_rect().width() * em / points) / 2.0;
+    let drawn = letter.visual_bounding_rect().width() * em / points;
+    // A wide character is made smaller, so that it doesn't reach over its neighbours. An accent has no width of its own.
+    if width > 0.0 && drawn > width {
+        em *= width / drawn;
+    }
+    let beside = (width - drawn.min(if width > 0.0 { width } else { drawn })) / 2.0;
     letter.transform(egui::emath::TSTransform::new(at.to_vec2() + vec2(if beside.is_finite() { beside } else { 0.0 }, 0.0), em / points));
     ui.painter().add(letter);
     true
@@ -161,6 +171,62 @@ fn kerning(ui: &Ui, page: &Page<'_>, row: &Row, (top, bottom): (f32, f32)) {
     }
 }
 
+/// The names of the masters under the letters that are shown in another one than their line. A name that has no room is cut;
+/// that of the open letter and the one under the pointer stand whole, and the names they reach over are left out.
+fn master_names(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) {
+    const HEIGHT: f32 = 16.0;
+    /// The room for the name of a narrow letter that has no named one beside it.
+    const LEAST: f32 = 40.0;
+    /// The least space between two names.
+    const APART: f32 = 8.0;
+    // Below the numbers, or the value of the kerning; a letter that is larger than the page has it at the foot.
+    let typing = page.cx.tool() == Tool::Text;
+    let below = match (page.cx.is_on(NUMBERS), typing) {
+        (true, _) => 27.0,
+        (false, true) => 14.0,
+        (false, false) => 1.0,
+    };
+    let top = (bottom + below).min(page.room.bottom() - HEIGHT);
+    let named = |letter: &&Letter| letter.part_of.is_none() && letter.master != row.master;
+    let mut cells: Vec<(Rect, &Letter)> = Vec::new();
+    for letter in row.letters.iter().filter(named) {
+        let (left, width) = (page.screen(letter.left(), 0.0).x, (letter.advance * page.camera.scale) as f32);
+        cells.push((Rect::from_min_size(pos2(left, top), vec2(width.max(0.0), HEIGHT)), letter));
+    }
+    cells.sort_by(|(a, _), (b, _)| a.left().total_cmp(&b.left()));
+    let pointer = ui.input(|input| input.pointer.latest_pos()).filter(|at| page.room.contains(*at));
+    let row_top = page.screen(0.0, row.top).y;
+    let pointed = |cell: &Rect| pointer.is_some_and(|at| cell.x_range().contains(at.x) && (row_top..=top + HEIGHT).contains(&at.y));
+    let open = page.cx.tab().and_then(|tab| tab.open_place()).filter(|_| !typing);
+    let small = || FontId::proportional(size::SMALL);
+    // The one under the pointer goes before the open one where both don't fit.
+    let mut whole: Vec<Rect> = Vec::new();
+    let first = cells.iter().filter(|(cell, _)| pointed(cell)).take(1);
+    for (cell, letter) in first.chain(cells.iter().filter(|(_, letter)| Some(letter.at) == open)) {
+        let Ok(master) = doc.font.master(&letter.master) else { continue };
+        let galley = ui.painter().layout_no_wrap(master.name.clone(), small(), page.look.quiet);
+        let at = Align2::CENTER_TOP.align_size_within_rect(galley.size(), *cell);
+        if whole.iter().any(|other| other.expand2(vec2(APART, 0.0)).intersects(at)) {
+            continue;
+        }
+        whole.push(at);
+        ui.painter().galley(at.min, galley, page.look.quiet);
+    }
+    for (index, (cell, letter)) in cells.iter().enumerate() {
+        let Ok(master) = doc.font.master(&letter.master) else { continue };
+        let beside = |at: Option<usize>| at.and_then(|at| cells.get(at)).map(|(cell, _)| *cell);
+        let spare = (LEAST - cell.width()).max(0.0) / 2.0;
+        let left = beside(index.checked_sub(1)).map_or(cell.left() - spare, |other| (cell.left() - spare).max(other.right()).min(cell.left()));
+        let right = beside(index.checked_add(1)).map_or(cell.right() + spare, |other| (cell.right() + spare).min(other.left()).max(cell.right()));
+        let room = Rect::from_x_y_ranges(left..=right, cell.y_range()).shrink2(vec2(APART / 2.0, 0.0));
+        // Less than this holds no letter beside the sign that says the name is cut.
+        if room.width() < 12.0 || whole.iter().any(|other| other.expand2(vec2(APART, 0.0)).intersects(room)) {
+            continue;
+        }
+        glyphcraft_kit::controls::words_in(ui, room, &master.name, small(), page.look.quiet, Align2::CENTER_TOP);
+    }
+}
+
 /// Left side, width and right side under each letter that has room for them.
 fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) {
     let small = FontId::proportional(size::SMALL);
@@ -174,7 +240,7 @@ fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) {
             continue;
         }
         let width = letter.advance / row.scale;
-        let bounds = page.cx.letters.outline(doc, &letter.glyph, &row.master).filter(|path| !path.elements().is_empty());
+        let bounds = page.cx.letters.outline(doc, &letter.glyph, &letter.master).filter(|path| !path.elements().is_empty());
         let bounds = bounds.map(|path| kurbo::Shape::bounding_box(&*path));
         let words =
             |number: f64, at: Align2, x: f32, y: f32, color| ui.painter().text(pos2(x, y), at, format!("{}", number.round()), small.clone(), color);

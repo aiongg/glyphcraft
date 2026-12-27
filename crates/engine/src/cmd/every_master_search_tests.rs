@@ -94,13 +94,16 @@ fn steps(rng: &mut Rng, id: &str, hand: &Layer) -> Option<Vec<(String, Value)>> 
         "anchor.add" => json!({"name": "new", "x": 100, "y": 200}),
         "anchor.remove" => json!({"anchors": [rng.pick(&hand.anchors)?.name]}),
         "anchor.rename" => json!({"anchor": rng.pick(&hand.anchors)?.name, "name": "new"}),
+        "brush.setGlyph" => return with(rng, "brush.add", hand, (id, json!({"brushes": [hand.info.hints.len()], "brush": "_brush.two"}))),
         "brush.add" => json!({"segments": [node(0)?], "brush": "_brush.one"}),
         "brush.decompose" => return with(rng, "brush.add", hand, (id, json!({}))),
+        "capComponent.setGlyph" => return with(rng, "capComponent.add", hand, (id, json!({"caps": [hand.info.hints.len()], "cap": "_cap.two"}))),
         "capComponent.add" => json!({"points": [node(0)?, node(1)?], "cap": "_cap.one"}),
         "capComponent.decompose" => return with(rng, "capComponent.add", hand, (id, json!({}))),
         "component.decompose" | "component.flatten" if rng.one_in(3) => json!({"components": [rng.pick(&components)?]}),
         "component.decompose" | "component.flatten" | "glyph.decomposeGlyph" => rng.pick(&components).map(|_| json!({}))?,
         "component.setBaseGlyph" => json!({"component": rng.pick(&components)?, "base": rng.pick(&["part", "nested"])?}),
+        "cornerComponent.setGlyph" => return with(rng, "cornerComponent.add", hand, (id, json!({"corners": [0], "corner": "_corner.two"}))),
         "cornerComponent.add" => json!({"points": [node(0)?], "corner": "_corner.one"}),
         "cornerComponent.decompose" => return with(rng, "cornerComponent.add", hand, (id, json!({}))),
         "edit.delete" => match rng.below(4) {
@@ -161,6 +164,14 @@ fn steps(rng: &mut Rng, id: &str, hand: &Layer) -> Option<Vec<(String, Value)>> 
         }
         "path.simplify" => json!({"smoothing": 30}),
         "path.transformations" => json!({"scale": {"x": -100, "y": 100}}),
+        "segmentComponent.setGlyph" => {
+            return with(
+                rng,
+                "segmentComponent.add",
+                hand,
+                (id, json!({"segmentComponents": [hand.info.hints.len()], "segmentGlyph": "_segment.two"})),
+            );
+        }
         "segmentComponent.add" => json!({"segments": [node(0)?], "segmentGlyph": "_segment.one"}),
         "segmentComponent.decompose" => return with(rng, "segmentComponent.add", hand, (id, json!({}))),
         "transform.each" => json!({"scaleX": -100, "scaleY": 100}),

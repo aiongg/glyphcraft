@@ -1,14 +1,14 @@
 //! What a tool sees of the document: one layer and what is drawn around it.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_components::align::{AlignMode, Standing, aligned_components_with, standing};
 use glyphcraft_components::default_anchors::EMPTY_MARK;
 use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, glyph_slant, shown_metrics};
-use glyphcraft_model::{Anchor, Annotation, Component, Font, Glyph, Guide, Layer, LayerSide, Node, Path, Shape, metric};
+use glyphcraft_model::{Anchor, Annotation, Component, Font, Glyph, Guide, Layer, LayerSide, Node, Path, Shape, ShapeId, metric};
 
 use crate::geometry::{bounds, usable, winding};
 use crate::selection::{GuideRef, GuideScope, Item};
@@ -75,6 +75,8 @@ pub struct Scene<'a> {
     pub locked: bool,
     /// Path focus: when set, only these shapes can be hit and selected.
     pub focus: Option<Vec<usize>>,
+    /// The shapes, by index, that are hidden from sight ([`Scene::hide_shapes`]): not hit, selected or snapped to.
+    pub hidden_shapes: BTreeSet<usize>,
     /// The background and the guides are showing (`view.showBackground`, `view.showGuides`);
     /// a dragged point snaps only to what is showing.
     pub background_shown: bool,
@@ -139,6 +141,7 @@ impl<'a> Scene<'a> {
             placed: false,
             locked: false,
             focus: None,
+            hidden_shapes: BTreeSet::new(),
             background_shown: true,
             guides_shown: true,
             nodes_shown: true,
@@ -437,9 +440,16 @@ impl<'a> Scene<'a> {
         Point::new(glyphcraft_model::guide_follow::placed_x(g, scope.into(), self.layer.width), g.y)
     }
 
-    /// Whether the shape at `shape` can be hit and selected (path focus).
+    /// Hides the shapes whose ids are in `hidden`.
+    pub fn hide_shapes(&mut self, hidden: &HashSet<ShapeId>) {
+        if !hidden.is_empty() {
+            self.hidden_shapes = self.layer.shapes.iter().enumerate().filter(|(_, shape)| hidden.contains(&shape.id())).map(|(i, _)| i).collect();
+        }
+    }
+
+    /// Whether the shape at `shape` can be hit and selected: it is not hidden, and in the path focus.
     pub fn shape_editable(&self, shape: usize) -> bool {
-        self.focus.as_ref().is_none_or(|f| f.contains(&shape))
+        !self.hidden_shapes.contains(&shape) && self.focus.as_ref().is_none_or(|f| f.contains(&shape))
     }
 
     /// Whether a lock of its own holds the shape at `shape`: a locked path or component.

@@ -28,6 +28,27 @@ pub struct SortKey {
     suffix: String,
 }
 
+impl SortKey {
+    /// Whether the glyph has a suffix and is kept next to its base glyph (*Keep Alternates Next to Base Glyph*).
+    pub fn is_kept_alternate(&self) -> bool {
+        self.group == 0 && !self.suffix.is_empty()
+    }
+
+    pub fn is_base(&self) -> bool {
+        self.suffix.is_empty()
+    }
+
+    /// The script and the base name, which a base glyph and its alternates share.
+    pub fn family(&self) -> (&str, &str) {
+        (&self.script, &self.base)
+    }
+
+    /// Whether the glyph is of the family of `other` and comes before it there, or in the same place.
+    pub fn leads(&self, other: &SortKey) -> bool {
+        self.family() == other.family() && self.suffix <= other.suffix
+    }
+}
+
 fn script_rank(script: Option<&str>) -> u8 {
     match script {
         Some("latin") => 0,

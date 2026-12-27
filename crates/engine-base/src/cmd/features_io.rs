@@ -193,6 +193,28 @@ pub struct Inliner {
     pub statements: usize,
     /// The names of the files read, in the order first read.
     pub files: Vec<String>,
+    /// Which line of which file each stretch of the text written begins at, for a caller that asks for it.
+    pub stretches: Option<Vec<Stretch>>,
+    /// What the file being written is called; empty: the one the others are included from.
+    current: String,
+}
+
+/// A stretch of text that comes from one file.
+pub struct Stretch {
+    /// Where it begins in the text written.
+    pub start: usize,
+    /// What the file is called ([`Inliner::files`]); empty: the one the others are included from.
+    pub file: String,
+    /// The line of the file it begins on.
+    pub line: usize,
+}
+
+/// The file and the line of the place `offset` in `text`, which `stretches` describe.
+pub fn place_in_files<'s>(stretches: &'s [Stretch], text: &str, offset: usize) -> (&'s str, usize) {
+    let behind = stretches.partition_point(|stretch| stretch.start <= offset);
+    let Some(stretch) = behind.checked_sub(1).and_then(|at| stretches.get(at)) else { return ("", line_of(text, offset)) };
+    let before = text.as_bytes().get(stretch.start..offset).unwrap_or_default();
+    (&stretch.file, stretch.line.saturating_add(before.iter().filter(|&&b| b == b'\n').count()))
 }
 
 impl Inliner {
@@ -204,7 +226,17 @@ impl Inliner {
     /// For a file in the folder `root`, canonical, which includes only files in there.
     pub fn beside(root: PathBuf) -> Self {
         let (cache, names) = (HashMap::new(), HashMap::new());
-        Self { root, inside: true, texts: Default::default(), cache, names, statements: 0, files: Vec::new() }
+        Self {
+            root,
+            inside: true,
+            texts: Default::default(),
+            cache,
+            names,
+            statements: 0,
+            files: Vec::new(),
+            stretches: None,
+            current: String::new(),
+        }
     }
 
     pub fn find_root(&mut self, dir: Option<&std::path::Path>) -> std::result::Result<(), String> {
@@ -280,7 +312,7 @@ impl Inliner {
 
     pub fn inline(&mut self, text: &str, dir: &std::path::Path, depth: usize, out: &mut String) -> std::result::Result<(), String> {
         let mut lex = Lexer::new(text);
-        let mut copied = 0;
+        let (mut copied, mut at_line) = (0, 1_usize);
         while let Some((tok, start, end)) = lex.next()? {
             if tok != Tok::Word || text.get(start..end) != Some("include") {
                 continue;
@@ -301,13 +333,26 @@ impl Inliner {
                 return Err(format!("the file follows more than {MAX_INCLUDE_STATEMENTS} include statements"));
             }
             let (path, body) = self.read(raw, dir, line)?;
+            self.stretch(out.len(), at_line);
             Self::push(out, text.get(copied..start).unwrap_or_default())?;
             let sub_dir = path.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| self.root.clone());
+            let file = self.shown(&path);
+            let includer = std::mem::replace(&mut self.current, file);
             self.inline(&body, &sub_dir, depth + 1, out).map_err(|e| format!("in `{}`: {e}", clip(raw)))?;
+            self.current = includer;
             Self::push(out, "\n")?;
+            let read = text.as_bytes().get(copied..stmt_end).unwrap_or_default();
+            at_line = at_line.saturating_add(read.iter().filter(|&&b| b == b'\n').count());
             copied = stmt_end;
         }
+        self.stretch(out.len(), at_line);
         Self::push(out, text.get(copied..).unwrap_or_default())
+    }
+
+    fn stretch(&mut self, start: usize, line: usize) {
+        if let Some(stretches) = &mut self.stretches {
+            stretches.push(Stretch { start, file: self.current.clone(), line });
+        }
     }
 
     /// The file, of those read, whose own text has a block of the feature `tag`.

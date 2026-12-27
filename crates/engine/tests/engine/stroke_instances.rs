@@ -17,7 +17,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 /// Masters at 100 and 300 with a line in `A` stroked 20 and 80 wide, and an instance `Mid` at 200.
 fn session() -> Session {
     let mut s = Session::with_document();
-    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     run(&mut s, "font.master.add", json!({}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [100]}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": [300]}));

@@ -10,20 +10,17 @@ pub use glyphcraft_engine_base::cmd::glyph_set::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_components::default_anchors::font_anchors;
-use glyphcraft_components::own_names::OwnNames;
 use glyphcraft_components::recipe::{self, Recipe};
 use glyphcraft_components::{compose, first_places};
 use glyphcraft_features::auto;
 use glyphcraft_fontinfo::ScaleError;
-use glyphcraft_geom::segment::round_to_grid;
 use glyphcraft_geom::variation::MAX_AXES;
 use glyphcraft_geom::{Rect, Shape as _};
 use glyphcraft_hinting::hints_on;
 use glyphcraft_interp::places::Places;
 use glyphcraft_io_svg::clipboard::{Fragment, FragmentHinting, check};
 use glyphcraft_model::attach::used_glyph;
-use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData, items, validate};
+use glyphcraft_model::glyphdata::{GlyphData, items, validate};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{
     Axis, Component, Font, Glyph, GlyphTable, Layer, LayerAttrs, LayerSide, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS,
@@ -33,10 +30,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::clipboard_masters::{CopiedFrom, Most};
-use super::common::{grid, locked_entry, skip_locked};
+use super::common::{locked_entry, skip_locked};
 use super::glyph_alternate::{Letter, write_feature, written};
 use super::kerning_group_edits::{Along, keep_all_own_values};
 use super::merged_layers::{set_aside, set_aside_crowded};
+use super::new_parts::{add_missing_parts, ready_marks};
 use super::paste_scale::{self, PasteScale};
 use super::widths::new_layer_width;
 use super::*;
@@ -65,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Glyphs…",
             ["Glyph"],
             Some("Cmd+Shift+G"),
-            "{text: string, onExisting?: \"ask\" | \"replace\" | \"keep\" | \"cancel\" (default keep), keepNames?: bool (default false), joins?: bool (default false), ligatures?: bool (default false)} adds a glyph for every item of the text, items separated by spaces, tabs or line breaks: a glyph name (a legacy or production name becomes the nice name, unless the font uses custom naming or `keepNames` is true: then a name, uniXXXX among them, stays as typed and still gets its code point), a single character, uniXXXX or uXXXXX, or a range first:last of two such items (code points Unicode does not assign are left out; at most 65,536 code points per range), or a recipe: component=glyph, base+mark=glyph or base+base=glyph builds the glyph after `=` from the components named before it, marks aligned to their base by anchors (at most 4,096 bytes and 64 components; the components may be glyphs the same text adds). New glyphs get the code points the glyph data gives their names and their place in the default sort order; a new glyph the glyph data describes as a composite is built from its components when the font has all of them, and stays empty otherwise. Names already in the font: keep leaves them; replace makes each a fresh empty glyph in its place, in the kerning groups it was in or in none (a recipe's glyph is rebuilt from the recipe) and skips locked glyphs; ask and cancel change nothing when there are any. Invalid names and recipes that cannot be built are listed in `skipped`. A glyph built from components for the first time joins the kerning groups of its parts, but not on a side where an accent reaches past its letter, and also gets bitmaps referring to its parts' in every strike that has them all, as glyph.createComposite gives them. With `joins`, the features init, medi, med2, fina, fin2 and fin3 lead to the added joined forms of the font's letters (`beh-ar.init`), in the same undo step: a feature the font lacks or generates is generated, one written by hand gets a rule where it does not change the letter yet; a feature that refuses is named in `warnings`. With `ligatures`, the same holds for the added glyphs whose names join letters of the font (`t_t.liga`), in the feature the name says, and for an added slashed zero (`zero.zero`, `zero.slash`), in the feature zero; `offByDefault` names those of the ligatures that programs show only when somebody turns their feature on. Text at most 512 KB, 65,535 items → {added: [names], replaced: [names], existing: [names], skipped: [{item, glyph? (a locked one), reason}], composed: [names built from components], notComposed: [{glyph, reason}], offByDefault?: [names] (with ligatures), warnings?: [string]}",
+            "{text: string, onExisting?: \"ask\" | \"replace\" | \"keep\" | \"cancel\" (default keep), keepNames?: bool (default false), joins?: bool (default false), ligatures?: bool (default false)} adds a glyph for every item of the text, items separated by spaces, tabs or line breaks: a glyph name (a legacy or production name becomes the nice name, unless the font uses custom naming or `keepNames` is true: then a name, uniXXXX among them, stays as typed and still gets its code point), a single character, uniXXXX or uXXXXX, or a range first:last of two such items (code points Unicode does not assign are left out; at most 65,536 code points per range), or a recipe: component=glyph, base+mark=glyph or base+base=glyph builds the glyph after `=` from the components named before it, marks aligned to their base by anchors (at most 4,096 bytes and 64 components; the components may be glyphs the same text adds). New glyphs get the code points the glyph data gives their names and their place in the default sort order; a new glyph the glyph data describes as a composite is built from its components, and one drawn like a letter of another script (Cyrillic А, Greek Α) from that letter. What the font lacks for an accented letter, such as the accent or the dotless i, is added too and named in `parts`; another glyph with a component the font lacks, or an accented letter with one the glyph data does not know, stays empty and is listed in `notComposed`. A new combining mark gets its default anchors in every master, as glyph.setAnchors gives them, and the width 0 where most marks of the font have it. Names already in the font: keep leaves them; replace makes each a fresh empty glyph in its place, in the kerning groups it was in or in none (a recipe's glyph is rebuilt from the recipe) and skips locked glyphs; ask and cancel change nothing when there are any. Invalid names and recipes that cannot be built are listed in `skipped`. A glyph built from components for the first time joins the kerning groups of its parts, but not on a side where an accent reaches past its letter, and also gets bitmaps referring to its parts' in every strike that has them all, as glyph.createComposite gives them. With `joins`, the features init, medi, med2, fina, fin2 and fin3 lead to the added joined forms of the font's letters (`beh-ar.init`), in the same undo step: a feature the font lacks or generates is generated, one written by hand gets a rule where it does not change the letter yet; a feature that refuses is named in `warnings`. With `ligatures`, the same holds for the added glyphs whose names join letters of the font (`t_t.liga`), in the feature the name says, and for an added slashed zero (`zero.zero`, `zero.slash`), in the feature zero; `offByDefault` names those of the ligatures that programs show only when somebody turns their feature on. Text at most 512 KB, 65,535 items → {added: [names], replaced: [names], existing: [names], skipped: [{item, glyph? (a locked one), reason}], composed: [names built from components], notComposed: [{glyph, reason}], parts: [names added for them], offByDefault?: [names] (with ligatures), warnings?: [string]}",
             has_doc,
             add_glyphs
         ),
@@ -85,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add to Font",
             [],
             None,
-            "{names: [names]} adds a glyph for each glyph-data name that the font does not have yet, with the code point the glyph data gives it, at its place in the default sort order; a composite is built from its components when the font has all of them and joins their kerning groups, as in Add Glyphs. Names already in the font are listed in `existing` and left as they are → {added: [names], existing: [names], composed: [names], notComposed: [{glyph, reason}], warnings?: [string]}",
+            "{names: [names]} adds a glyph for each glyph-data name that the font does not have yet, with the code point the glyph data gives it, at its place in the default sort order; composites are built, the parts the font lacks added and marks given their anchors as glyph.addGlyphs does. Names already in the font are listed in `existing` and left as they are → {added: [names], existing: [names], composed: [names], notComposed: [{glyph, reason}], parts: [names], warnings?: [string]}",
             has_doc,
             add_to_font
         ),
@@ -170,7 +168,9 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let mut existing_names: Vec<String> = existing.iter().map(|w| w.name.clone()).collect();
     existing_names.extend(recipes.iter().filter(|(_, r)| font.glyph(&r.target).is_some()).map(|(_, r)| r.target.clone()));
     if !existing_names.is_empty() && matches!(on_existing, "ask" | "cancel") {
-        return Ok(json!({"added": [], "replaced": [], "existing": existing_names, "skipped": skipped, "composed": [], "notComposed": []}));
+        return Ok(
+            json!({"added": [], "replaced": [], "existing": existing_names, "skipped": skipped, "composed": [], "notComposed": [], "parts": []}),
+        );
     }
     let replace = on_existing == "replace";
     let mut replace_plain = if replace { existing } else { Vec::new() };
@@ -238,7 +238,9 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         next.glyphs = GlyphTable::from_glyphs(kept);
     }
     let mut added: Vec<String> = new.iter().map(|w| w.name.clone()).collect();
-    let (auto, not_composed) = auto_compose(&mut next, &data, &added);
+    let emptied = replace_plain.iter().map(|w| w.name.clone());
+    ready_marks(&mut next, &data, &added.iter().cloned().chain(emptied).collect::<Vec<_>>())?;
+    let Built { composed: auto, not_composed, parts } = auto_compose(&mut next, &data, &added)?;
     composed.extend(auto);
     added.extend(added_by_recipe);
     let mut replaced: Vec<String> = replace_plain.iter().map(|w| w.name.clone()).collect();
@@ -271,6 +273,7 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         "skipped": skipped,
         "composed": composed,
         "notComposed": not_composed,
+        "parts": parts,
     });
     if let (true, Some(out)) = (ligatures, out.as_object_mut()) {
         out.insert("offByDefault".into(), json!(hidden));
@@ -363,14 +366,25 @@ fn build_recipe(next: &mut Font, font: &Font, data: &GlyphData, r: &Recipe, read
     Ok(())
 }
 
+/// What [`auto_compose`] made.
+pub(super) struct Built {
+    composed: Vec<String>,
+    /// The glyphs left empty that the glyph data decomposes, each with the reason.
+    not_composed: Vec<Value>,
+    /// The glyphs added because others are built of them.
+    parts: Vec<String>,
+}
+
 /// Fills each of the new, empty glyphs `names` in `font` with the components the glyph data
-/// names for it (`components.autoComposeOnAddGlyph`). A glyph whose parts the font lacks stays
-/// empty. Returns the glyphs filled, and those the glyph data decomposes that could not be
-/// built, with the reason.
-fn auto_compose(font: &mut Font, data: &GlyphData, names: &[String]) -> (Vec<String>, Vec<Value>) {
+/// names for it (`components.autoComposeOnAddGlyph`), or with the drawn letter of the same shape in another script. Parts of
+/// accented letters that the font lacks are added; another glyph that lacks one stays empty.
+pub(super) fn auto_compose(font: &mut Font, data: &GlyphData, names: &[String]) -> Result<Built> {
+    let parts = add_missing_parts(font, data, names)?;
     let (mut composed, mut not_composed) = (Vec::new(), Vec::new());
-    for name in names {
-        let built = match compose::components_for(font, data, name) {
+    for name in parts.iter().chain(names) {
+        let known =
+            compose::components_for(font, data, name).map(|parts| parts.or_else(|| compose::twin_of(font, data, name).map(|twin| vec![twin])));
+        let built = match known {
             Ok(None) => continue,
             Ok(Some(parts)) => first_places::ready_parts(font, data, name, &parts).and_then(|_| compose::composite_glyph(font, data, name, &parts)),
             Err(e) => Err(e),
@@ -385,7 +399,7 @@ fn auto_compose(font: &mut Font, data: &GlyphData, names: &[String]) -> (Vec<Str
             Err(reason) => not_composed.push(json!({"glyph": name, "reason": reason})),
         }
     }
-    (composed, not_composed)
+    Ok(Built { composed, not_composed, parts })
 }
 
 // ── Duplicate Glyph ─────────────────────────────────────────────────────────────────────────────
@@ -462,7 +476,7 @@ fn add_to_font(s: &mut Session, v: &Value) -> Result<Value> {
         let code_points: Vec<u32> = data.lookup(name, &[]).unicode.map(|u| u.value).into_iter().collect();
         glyphs.push(fresh_glyph(font, &data, name, &code_points));
     }
-    let mut out = store_new(s, "Add to Font", &data, glyphs, false)?;
+    let mut out = store_new(s, "Add to Font", &data, glyphs)?;
     if let Some(o) = out.as_object_mut() {
         o.insert("existing".into(), json!(existing));
     }
@@ -470,61 +484,24 @@ fn add_to_font(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// Stores the new, empty `glyphs` at their places in the default sort order, as one undo step called `label`. Each that the
-/// glyph data describes as a composite is built from its components when the font has them all, and joins their kerning
-/// groups. The result says which: `added`, `composed`, `notComposed` and perhaps `warnings`.
-///
-/// `anchor_marks`: a new combining mark left without a drawing gets the anchors it attaches by.
-pub(super) fn store_new(s: &mut Session, label: &str, data: &GlyphData, glyphs: Vec<Glyph>, anchor_marks: bool) -> Result<Value> {
+/// glyph data describes as a composite is built from its components, those of an accented letter added where the font lacks them, and joins
+/// their kerning groups. A new combining mark gets the anchors it attaches by. The result says which: `added`, `composed`,
+/// `notComposed`, `parts` and perhaps `warnings`.
+pub(super) fn store_new(s: &mut Session, label: &str, data: &GlyphData, glyphs: Vec<Glyph>) -> Result<Value> {
     let added: Vec<String> = glyphs.iter().map(|g| g.name.clone()).collect();
     let mut next = Font::clone(s.font()?);
     insert_by_sort_key(&mut next, data, glyphs)?;
-    let (composed, not_composed) = auto_compose(&mut next, data, &added);
+    ready_marks(&mut next, data, &added)?;
+    let Built { composed, not_composed, parts } = auto_compose(&mut next, data, &added)?;
     join(&mut next, data, &composed)?;
-    if anchor_marks {
-        add_mark_anchors(&mut next, data, &added, &composed)?;
-    }
     let warnings = super::bitmap_region::reference_composites(&mut next, &composed);
     s.edit(label, |f| {
         *f = next;
         Ok(())
     })?;
-    let mut out = json!({"added": added, "composed": composed, "notComposed": not_composed});
+    let mut out = json!({"added": added, "composed": composed, "notComposed": not_composed, "parts": parts});
     warn(&mut out, warnings);
     Ok(out)
-}
-
-/// Gives each combining mark of `added` that was not composed the default anchors on its master layers.
-fn add_mark_anchors(font: &mut Font, data: &GlyphData, added: &[String], composed: &[String]) -> Result<()> {
-    let composed: HashSet<&String> = composed.iter().collect();
-    let marks: Vec<&String> = added
-        .iter()
-        .filter(|name| !composed.contains(name))
-        .filter(|name| {
-            font.glyph(name)
-                .is_some_and(|g| g.unicodes.first().is_some_and(|c| matches!(data.general_category(*c), GeneralCategory::Mn | GeneralCategory::Me)))
-        })
-        .collect();
-    if marks.is_empty() {
-        return Ok(());
-    }
-    let own = OwnNames::of(font, data);
-    let step = grid(font);
-    for name in marks {
-        let layers: Vec<String> =
-            font.glyph(name).map(|g| g.layers.iter().filter(|l| l.is_master_layer()).map(|l| l.id.clone()).collect()).unwrap_or_default();
-        for id in layers {
-            // A glyph the defaults cannot be placed on stays without them.
-            let Ok(mut new) = font_anchors(font, data, &own, name, &id) else { continue };
-            for anchor in &mut new {
-                (anchor.x, anchor.y) = (round_to_grid(anchor.x, step), round_to_grid(anchor.y, step));
-            }
-            let mut g = font.glyph_mut(name)?;
-            if let Some(l) = g.layers.iter_mut().find(|l| l.id == id) {
-                l.anchors.extend(new);
-            }
-        }
-    }
-    Ok(())
 }
 
 // ── Whole glyphs on the clipboard ───────────────────────────────────────────────────────────────
@@ -903,9 +880,11 @@ fn join_axes(clip: &mut GlyphClip, font: &Font) {
 fn scale_clip(p: &Params, clip: &mut GlyphClip, font: &Font) -> Result<Option<PasteScale>> {
     let Some(scale) = PasteScale::new(p, clip.units_per_em, font)? else { return Ok(None) };
     let refused = |e: ScaleError| paste_scale::refused(p, &e);
+    let copied: HashSet<String> = clip.all_mut().map(|c| c.glyph.name.to_string()).collect();
     for c in clip.all_mut() {
         crate::work::check()?;
         scale.scaler.glyph(&mut c.glyph).map_err(refused)?;
+        scale.scaler.links(&mut c.glyph, &|name| copied.contains(name) || font.glyph(name).is_some()).map_err(refused)?;
         let what = format!("a side bearing of glyph `{}`", c.glyph.name);
         for m in &mut c.metrics {
             for v in [&mut m.lsb, &mut m.rsb].into_iter().flatten() {

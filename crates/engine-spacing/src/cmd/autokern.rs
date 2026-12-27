@@ -20,7 +20,7 @@
 //! # Build Kerning Groups
 //! How far the sides of two glyphs differ is measured in `autokern/shapes.rs`. In glyph order each
 //! glyph joins the group whose members all lie within `maxDifference` (the closest such group), else
-//! starts one; only glyphs of the same kind are compared. A glyph that is a copy of another one among them
+//! starts one; only glyphs of the same kind are compared. A glyph that is built from another one with nothing but marks added
 //! (`autokern/copies.rs`), or another one with a stroke through it that hardly reaches out on that side
 //! (`autokern/strokes.rs`), is not compared and joins the group of that one.
 
@@ -35,7 +35,7 @@ pub use self::auto::auto_kern;
 pub use self::auto::default_round;
 pub use self::copies::copy_of;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Line, ParamCurve, ParamCurveExtrema, PathSeg, Point, Rect, Shape as _};
@@ -83,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Auto Kern",
             ["Font", "Kerning"],
             None,
-            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of a first glyph from glyphsLeft and a second from glyphsRight; give pairs, both lists, or both), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), separation?: target gap in units (default: from the gap of n n for lowercase and H H for capitals and figures), minKern?: values smaller than this in size are dropped (default 0), onlyCloser?: bool, drop values that would loosen a pair (default false), touching?: bool, measure gaps at the outlines' closest approach instead of optically (default false), whole?: bool, go the whole way to the target, closer or further; with touching all pairs get the same smallest gap (default false), keepExisting?: bool, leave pairs that have a value already, of their own or through their groups (default true), round?: units the values are rounded to (default 5; less below 1000 units per em), step?: units between the heights measured (default 1/200 of the em), depth?: the most white one height counts, in units, depthShare?: the same as a share of each master's x-height (give one of the two, default 1), skip?: [{left, right, master: id}] (pairs that stay as they are; so does the stored pair they come to), apply?: bool, store the values (default true; false only proposes)} propose and store kerning for each pair from the white between its two glyphs, from the baseline to the cap height, where close heights count more than open ones. Without whole the value goes about half of the way from the pair's gap to its target (30% with touching), half of that when it loosens. It stops where the two glyphs come closer than most letters stand. A punctuation mark or symbol is compared with the white it has itself beside a straight stem. A new value replaces the pair's value where that is stored; a pair without a value gets it for the groups of its two glyphs, measured on the member named like the group, else its first member, on the first that takes kerning when that one is a mark that takes none, and on two glyphs asked for by name when the members of the two groups would join. A value of 0, below minKern, or positive with onlyCloser stores nothing, and removes the stored pair when keepExisting is false; an exception is set to 0 instead, so that its groups' value does not come back. Non-spacing and enclosing marks, letters that join and masters that take their kerning from another are skipped → {pairs: [{left, right (the stored pair), for: [[left, right]] (the pairs asked for that it answers), master, value, gap, target, previous (the value the pair has now), result: \"set\" | \"kept\" | \"dropped\" | \"removed\" | \"skipped\"}], targets: {master id: {lowercase, capitals}}, skipped: [{left?, right?, master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
+            "{pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of a first glyph from glyphsLeft and a second from glyphsRight; give pairs, both lists, or both), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), separation?: target gap in units (default: from the gap of n n for lowercase and H H for capitals and figures), minKern?: values smaller than this in size are dropped (default 0), onlyCloser?: bool, drop values that would loosen a pair (default false), touching?: bool, measure gaps at the outlines' closest approach instead of optically (default false), whole?: bool, go the whole way to the target, closer or further; with touching all pairs get the same smallest gap (default false), keepExisting?: bool, leave pairs that have a value already, of their own or through their groups (default true), round?: units the values are rounded to (default 5; less below 1000 units per em), step?: units between the heights measured (default 1/200 of the em), depth?: the most white one height counts, in units, depthShare?: the same as a share of each master's x-height (give one of the two, default 1), skip?: [{left, right, master: id}] (pairs that stay as they are; so does the stored pair they come to), apply?: bool, store the values (default true; false only proposes)} propose and store kerning for each pair from the white between its two glyphs, from the baseline to the cap height, where close heights count more than open ones. Without whole the value goes about half of the way from the pair's gap to its target (30% with touching) and stops where the two glyphs come closer than most letters stand. It moves two glyphs apart only where their ink would touch, a quarter of the way and no further than to be clear of each other; with separation or touching it does so with any pair (15% of the way with touching), and with whole the whole way. A punctuation mark or symbol is compared with the white it has itself beside a straight stem. A new value replaces the pair's value where that is stored; a pair without a value gets it for the groups of its two glyphs, measured on the member named like the group, else its first member, on the first that takes kerning when that one is a mark that takes none, and on two glyphs asked for by name when the members of the two groups would join. A value of 0, below minKern, or positive with onlyCloser stores nothing, and removes the stored pair when keepExisting is false; an exception is set to 0 instead, so that its groups' value does not come back. Non-spacing and enclosing marks, letters that join and masters that take their kerning from another are skipped → {pairs: [{left, right (the stored pair), for: [[left, right]] (the pairs asked for that it answers), master, value, gap, target, previous (the value the pair has now), result: \"set\" | \"kept\" | \"dropped\" | \"removed\" | \"skipped\"}], targets: {master id: {lowercase, capitals}}, skipped: [{left?, right?, master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
             has_doc,
             auto_kern
         ),
@@ -101,7 +101,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Build Kerning Groups…",
             ["Font", "Kerning"],
             None,
-            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), toExisting?: bool (default false; true: a glyph without a group can join one that others keep, as with new ones, and a letter built from another one, by its components or in Unicode, goes with that one where their sides differ by at most maxDifference), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). Glyphs of a script without these heights, and all glyphs of a master that has none, are compared over their whole height, each script for itself. In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. A glyph that in every master is only another of the glyphs as a component, neither scaled, turned nor raised, joins the group of that one instead. So does, on each side for itself, a Latin, Greek, Cyrillic, Armenian or Coptic letter that by its ink is in every master another of the glyphs with one straight stroke through it (ø, đ, Ł), where the stroke reaches out over that one by at most maxDifference; with more than 3000 such letters none is looked for. Apart from copies, lowercase and capitals with figures are never mixed, nor sides where an Arabic form joins the next letter with free ones. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Where the depth is too small to tell sides apart by maxDifference, no group is made. Locked glyphs are skipped → {groups: {left?: [{name, glyphs, exists?: true (glyphs are those that join it), from?: {glyph: the one it is built from}}] (the last two with toExisting), right?: the same}, glyphs: [names changed], skipped: [{glyph, side?, reason}]}",
+            "{maxDifference?: units (default 1.5% of the em), glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master; the largest difference counts), side?: \"left\" | \"right\" | \"both\" (default both), replaceExisting?: bool (default false: glyphs that have a group on a side keep it), toExisting?: bool (default false; true: a glyph without a group can join one that others keep, as with new ones, and a letter built from another one, by its components or in Unicode, goes with that one where their sides differ by at most maxDifference), step?: units between profile samples (default 5), depth?: units each profile is clipped to, depthShare?: the same as a share of each master's x-height (give one of the two, default 0.4), apply?: bool (default false: only propose)} group glyphs whose side profiles match: per row, each profile's depth inward from its extreme (clipped); two glyphs differ by the root mean square of the depth differences over the band (rows inside the x-height or cap height where only one has ink count as the full depth). Glyphs of a script without these heights, and all glyphs of a master that has none, are compared over their whole height, each script for itself. In glyph order each glyph joins the closest group whose members all differ from it by at most maxDifference, else starts one. A glyph that in every master is built from a letter, neither scaled, turned nor raised, with nothing but marks added joins the group of that letter instead, on each side where the marks reach out over it by at most maxDifference; of glyphs built from a letter that is not among them, the later ones join the first. Where that letter has a group already, the glyph joins that one. So does, on each side for itself, a Latin, Greek, Cyrillic, Armenian or Coptic letter that by its ink is in every master another of the glyphs with one straight stroke through it (ø, đ, Ł), where the stroke reaches out over that one by at most maxDifference; with more than 3000 such letters none is looked for. Scripts are never mixed, nor lowercase with capitals, nor letters with figures. A side where an Arabic form joins the next letter gets no group. Groups of two or more glyphs are named after their first member (with `.2`, `.3`… when that name is taken); a glyph left alone keeps what it has. Where the depth is too small to tell sides apart by maxDifference, no group is made. Locked glyphs are skipped → {groups: {left?: [{name, glyphs, exists?: true (a group that is there already; glyphs are those that join it), from?: {glyph: the one it is built from} (with toExisting)}], right?: [the same]}, glyphs: [names changed], skipped: [{glyph, side?, reason}], updated?, stillUsed? (feature code that names a group that went, as for kerning.renameGroup)}",
             has_doc,
             build_groups
         )
@@ -679,6 +679,9 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
     for side in &sides {
         let mut comparisons = 0usize;
         let mut candidates: Vec<Candidate> = Vec::new();
+        let mut built = copies::Built { font, data: &data, side: *side, most: max_difference, kinds: HashMap::new() };
+        // The letters that join the group their letter has already.
+        let mut joining: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         // The groups that glyphs keep, by the place of the glyph, when others can join them.
         let mut held: HashMap<usize, String> = HashMap::new();
         crate::work::plan(usable.len());
@@ -687,14 +690,25 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
             crate::work::advance(1, "glyph profiles");
             if !replace && let Some(existing) = font.glyph(name).and_then(|g| side.of(&g.kern_groups)) {
                 skipped.push(json!({"glyph": name, "side": side.name(), "reason": format!("it keeps its {} group `{existing}`", side.name())}));
-                if !join {
+                if !join || kind.is_joined(*side) {
                     continue;
                 }
                 held.insert(candidates.len(), existing.to_string());
             }
+            if kind.is_joined(*side) {
+                skipped.push(json!({"glyph": name, "side": side.name(), "reason": "it joins the next letter on this side, which needs no kerning"}));
+                continue;
+            }
+            if !replace
+                && !join
+                && let Some(group) = built.group_of_letter(name, kind)
+            {
+                joining.entry(group).or_default().push(name.as_str());
+                continue;
+            }
             candidates.push(Candidate::of(&shapes, name, kind, *side));
         }
-        let copied = copies::originals(font, &candidates, *side);
+        let copied = built.originals(&candidates);
         let struck = strokes::places(&bases, &candidates, *side, max_difference);
         let mut steps: Vec<Option<usize>> = copied.into_iter().zip(struck).map(|(copy, letter)| copy.or(letter)).collect();
         if join {
@@ -812,10 +826,15 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
             }
             list.push(told);
         }
+        for (group, names) in joining {
+            assign.extend(names.iter().map(|g| (g.to_string(), *side, group.to_string())));
+            list.push(json!({"name": group, "glyphs": names, "exists": true}));
+        }
         groups_json.insert(side.name().to_string(), Value::Array(list));
     }
     let mut changed: Vec<String> = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
+    let mut uses = Map::new();
     if apply && !assign.is_empty() {
         s.edit("Build Kerning Groups", |font| {
             let before = font.clone();
@@ -830,10 +849,18 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
             // With `replaceExisting` a new group can have the name of an old one, and with it the pairs that name it.
-            sides.iter().try_for_each(|side| keep_own_values(p.command(), font, &before, *side, &Along::Nothing))
+            sides.iter().try_for_each(|side| {
+                keep_own_values(p.command(), font, &before, *side, &Along::Nothing)?;
+                rename_code::tell(&mut uses, &rename_code::kerning_groups(p.command(), font, &before, *side, None)?);
+                Ok(())
+            })
         })?;
     }
-    Ok(json!({"groups": groups_json, "glyphs": changed, "skipped": skipped}))
+    let mut out = uses;
+    out.insert("groups".into(), json!(groups_json));
+    out.insert("glyphs".into(), json!(changed));
+    out.insert("skipped".into(), json!(skipped));
+    Ok(Value::Object(out))
 }
 
 // ── Remove Pairs ───────────────────────────────────────────────────────────────────────────────

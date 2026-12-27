@@ -25,11 +25,12 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>) {
         }
     });
     let names: Vec<&str> = font.masters.iter().map(|master| master.name.as_str()).collect();
-    let now = cx.master().and_then(|id| font.masters.iter().position(|master| master.id == id));
+    let own = line.master.as_ref().and_then(|id| font.masters.iter().position(|master| master.id == *id));
+    let now = own.or((!font.masters.is_empty()).then_some(0));
     row(ui, "Master", |ui| {
         if let Some(master) = choice(ui, "Line Master", now, &names).and_then(|at| font.masters.get(at)) {
             let id = master.id.clone();
-            cx.desk(move |desk, stand| desk.show_master(stand, &id));
+            cx.change_tab(move |tab| tab.set_line_master(&id));
         }
     });
 }

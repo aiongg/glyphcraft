@@ -20,6 +20,7 @@ use glyphcraft_kit::{Cx, Look, Room, controls, gap, size, skeleton as skeletons}
 
 use crate::apart;
 use crate::app::{App, Split};
+use crate::closing::Then;
 
 /// The size a window opens with.
 const WINDOW: egui::Vec2 = vec2(860.0, 600.0);
@@ -29,6 +30,7 @@ const PAGES: f32 = 130.0;
 /// The rows that open a part with another name than theirs.
 const OPENED: &[(&str, &str)] = &[
     ("file.what-is-missing", "23.5.5"),
+    ("file.new-export-project", "22.2.13"),
     ("file.import.metrics", "23.5.11"),
     ("font.check", "22.2.3"),
     ("glyph.create-component-from-selection", "23.2.8"),
@@ -113,7 +115,8 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
         app.draw(|part| {
             closed = match surface.kind {
                 Kind::Window => window(ui, surface, part),
-                Kind::Dialog | Kind::Panel => dialog(ui, surface, part),
+                // By its number: craft counts dialogs, and one that follows another would get the window and the size of that one.
+                Kind::Dialog | Kind::Panel => ui.push_id(surface.id, |ui| dialog(ui, surface, part)).inner,
             };
         });
         if closed {
@@ -133,14 +136,38 @@ impl App {
         self.window.close(id);
     }
 
-    /// Closes the dialogs of the window in hand while one of them shows a change, before its font goes.
-    pub(crate) fn take_back(&mut self) {
-        if self.session.interaction().is_some() {
-            let dialog = |id: &&'static str| list::surface(id).is_some_and(|surface| surface.kind == Kind::Dialog);
-            for id in self.window.open.clone().into_iter().filter(dialog) {
-                self.close_part(id);
+    /// Takes back a change that is shown but not confirmed in a font that `then` closes or reverts: its dialog closes, a
+    /// drag ends. A save can't end before that.
+    pub(crate) fn take_back(&mut self, then: Then) {
+        let here = self.window.id;
+        let windows: Vec<u64> = match then {
+            Then::Quit => self.windows.order.clone(),
+            Then::Close(id) => vec![id],
+            Then::Revert(font) => self.all().filter(|window| window.font == Some(font)).map(|window| window.id).collect(),
+        };
+        for id in windows {
+            if self.changing().is_some() && self.turn_to(id) && self.changing() == self.window.font {
+                let dialog = |id: &&'static str| list::surface(id).is_some_and(|surface| surface.kind == Kind::Dialog);
+                for part in self.window.open.clone().into_iter().filter(dialog) {
+                    self.close_part(part);
+                }
             }
         }
+        self.turn_to(here);
+        let Some(font) = self.changing() else { return };
+        let goes = match then {
+            Then::Quit => true,
+            Then::Close(id) => self.window_mut(id).is_some_and(|window| window.font == Some(font)) && !self.shown_beside(font, id),
+            Then::Revert(reverted) => reverted == font,
+        };
+        if goes && let Err(e) = self.session.cancel() {
+            log::warn!("a change that was not confirmed: {e}");
+        }
+    }
+
+    /// The font in which a change is shown that is not confirmed yet.
+    pub(crate) fn changing(&self) -> Option<u64> {
+        self.session.active().filter(|_| !self.session.can_end_save()).map(|doc| doc.id)
     }
 }
 
@@ -151,11 +178,12 @@ pub fn pressed(ui: &Ui) -> bool {
 
 /// Undo and Redo of the font, where craft gives a window the keys: after a text field that has a step of its own.
 /// While a change is being shown (`live`) the keys do nothing: Cancel takes it back.
-fn undo(body: &mut BodyCx<'_>, cx: &Cx<'_>, live: bool) {
+fn undo(ui: &Ui, body: &mut BodyCx<'_>, cx: &Cx<'_>, live: bool) {
     let steps = |list: fn(&glyphcraft_kit::engine::DocState) -> bool| cx.doc().is_some_and(list);
     let (back, forth) = (steps(|doc| !doc.history.undo.is_empty()), steps(|doc| !doc.history.redo.is_empty()));
     while let Some(step) = body.take_step(back, forth) {
-        if live {
+        // A plain field has taken its own step back already.
+        if live || apart::plain_field(ui.ctx()) {
             continue;
         }
         cx.row(if step == Step::Undo { "edit.undo" } else { "edit.redo" });
@@ -189,13 +217,14 @@ fn window(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             // The scope makes the window one that can take Undo.
             let _ = Stack::new().fill().command_scope(CommandScope::APP).show(ui, |ui, body| {
                 apart::hand_over(ui, &mut window.clips);
-                undo(body, &cx, false);
+                undo(ui, body, &cx, false);
                 undo_unfocused(ui, &cx);
                 egui::Frame::new().fill(Look::of(ui).pane).inner_margin(gap::M).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
                     window.parts.show(ui, surface.id, registry, &cx);
                 });
                 apart::keep(ui, &mut window.clips);
+                apart::note_field(ui, &mut window.fields);
             });
         },
     );
@@ -265,7 +294,7 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             window.part_in_front = Some(surface.id);
         }
         apart::hand_over(ui, &mut window.clips);
-        undo(body, &cx, live);
+        undo(ui, body, &cx, live);
         // The window opens as large as what this measures; from then on what stands in it fills the window.
         let measuring = measure::active(ui.ctx());
         // craft gives the body a height without an end; the window shows what lies in the clip.
@@ -286,6 +315,7 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
             }
         }
         apart::keep(ui, &mut window.clips);
+        apart::note_field(ui, &mut window.fields);
     });
     if let Some((label, ..)) = shown.picked.and_then(|at| buttons.get(at)) {
         return window.parts.of(surface.id, registry).is_none_or(|part| part.press(label, &cx));

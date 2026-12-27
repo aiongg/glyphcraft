@@ -18,7 +18,8 @@
 //! - Nothing is given where that would move a part of another letter which a person or the font placed.
 //! - [`drawn_now`] and [`follow_drawings`] run after a command. A part of a built letter that had no drawing gets its
 //!   default anchors with the first closed outline or component. While it has these and no others, they follow each shape
-//!   that is added, so the second dot of a dieresis moves them to the middle of both.
+//!   that is added, so the second dot of a dieresis moves them to the middle of both. So do those a new mark has from the
+//!   start, whether or not a letter is built with it.
 //! - Both act on master layers only. A layer whose drawing cannot be read, such as one with a part the font lacks, is left
 //!   as it is: no command and no letter fails for want of an anchor.
 
@@ -31,8 +32,10 @@ use glyphcraft_glyphdata::{Category, GlyphData};
 use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Layer, Shape};
 
 use crate::compose::{category_of, is_mark};
-use crate::default_anchors::{PLACED, default_anchor_names, default_anchors, usual_place};
+use crate::default_anchors::{PLACED, default_anchor_names, default_anchors, font_anchors, usual_place};
+use crate::forms;
 use crate::metrics::changed_glyphs;
+use crate::own_names::OwnNames;
 use crate::propagate::{effective_anchors_with, upright_anchors};
 use crate::{AnchorCache, ComponentIndex, ComponentsError, MAX_LAYER_COMPONENTS, align};
 
@@ -689,22 +692,21 @@ pub fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[S
 /// A master layer that got a shape: the glyph and the id of the layer.
 pub type Drawn = (String, String);
 
-/// The master layers of `new` that hold more whole shapes than in `old`, and whose anchors are the same as there. This is
-/// quick and gives nothing for most commands; [`follow_drawings`] looks closer.
+/// The master layers of `new` that hold more whole shapes than in `old`: those whose anchors are the same as there, and those
+/// of a glyph with a suffix, which may be a form of a mark ([`crate::forms`]). This is quick and gives nothing for most
+/// commands; [`follow_drawings`] looks closer.
 pub fn drawn_now(old: &Font, new: &Font) -> Vec<Drawn> {
     if std::ptr::eq(old.glyphs.as_arcs(), new.glyphs.as_arcs()) || !Arc::ptr_eq(&old.masters, &new.masters) {
         return Vec::new();
     }
     let mut out = Vec::new();
     for name in changed_glyphs(old, new) {
-        let (Some(was), Some(now)) = (old.glyph(&name), new.glyph(&name)) else { continue };
-        if now.info.locked {
-            continue;
-        }
+        let Some(now) = new.glyph(&name) else { continue };
+        let form = name.contains('.');
         for layer in now.layers.iter().filter(|l| l.is_master_layer()) {
-            let Some(before) = was.layer(&layer.id) else { continue };
-            let first = whole_shapes(before) == 0;
-            if whole_shapes(layer) > whole_shapes(before) && before.anchors == layer.anchors && (first || !layer.anchors.is_empty()) {
+            let before = old.glyph(&name).and_then(|was| was.layer(&layer.id));
+            let shapes = |l: &Layer| if form { l.shapes.len() } else { whole_shapes(l) };
+            if (form && shapes(layer) > before.map_or(0, shapes)) || before.is_some_and(|before| begins(now, before, layer)) {
                 out.push((name.clone(), layer.id.clone()));
             }
         }
@@ -712,13 +714,27 @@ pub fn drawn_now(old: &Font, new: &Font) -> Vec<Drawn> {
     out
 }
 
-/// `new` with the default anchors on those of `drawn` ([`drawn_now`]) that are parts of a built letter and had either no
-/// drawing and no anchors, or just the default ones of the drawing they had in `old`. `None` when nothing changes.
+/// Whether `layer` of `glyph` may need the default anchors for what was drawn on it since `before`.
+fn begins(glyph: &Glyph, before: &Layer, layer: &Layer) -> bool {
+    let first = whole_shapes(before) == 0;
+    !glyph.info.locked && whole_shapes(layer) > whole_shapes(before) && before.anchors == layer.anchors && (first || !layer.anchors.is_empty())
+}
+
+/// `new` with the default anchors on those of `drawn` ([`drawn_now`]) that had just the default ones of the drawing they had
+/// in `old`, or that are parts of a built letter and had no drawing and no anchors; and with the forms of marks that were
+/// drawn first on the letters they are for ([`crate::forms`]). `None` when nothing changes.
 pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]) -> Option<Font> {
     let used = parts_of_built(new, &drawn.iter().map(|(glyph, _)| glyph.as_str()).collect());
+    let mut own: Option<OwnNames> = None;
     let mut next: Option<Font> = None;
-    for (name, id) in drawn.iter().filter(|(glyph, _)| used.contains(glyph.as_str())) {
-        let Some(layer) = new.glyph(name).and_then(|g| g.layer(id)) else { continue };
+    for (name, id) in drawn {
+        let Some(glyph) = new.glyph(name) else { continue };
+        let (Some(before), Some(layer)) = (old.glyph(name).and_then(|g| g.layer(id)), glyph.layer(id)) else { continue };
+        let part = used.contains(name.as_str());
+        if !begins(glyph, before, layer) || !(part || (!layer.anchors.is_empty() && is_mark(new, data, name))) {
+            continue;
+        }
+        let mut by = OwnNames::default();
         if layer.anchors.is_empty() {
             let usual = default_anchor_names(new, data, name);
             let mark = usual.iter().any(|n| target(n).is_some());
@@ -727,32 +743,63 @@ pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]
             if has {
                 continue;
             }
-        } else if !given_empty(old, data, name, id) && !fresh(old, data, name, id).is_some_and(|usual| same_places(&layer.anchors, &usual)) {
-            continue;
+        } else {
+            let given = |by: &OwnNames| {
+                given_by(old, data, by, name, id)
+                    || fresh(old, data, by, name, id).is_some_and(|usual| same_places(&layer.anchors, &usual, off_by(old)))
+            };
+            if !given(&by) {
+                by = own.get_or_insert_with(|| OwnNames::of(old, data)).clone();
+                if by.is_plain() || !given(&by) {
+                    continue;
+                }
+            }
         }
-        let Some(anchors) = fresh(new, data, name, id).filter(|a| !a.is_empty() && !same_places(&layer.anchors, a)) else { continue };
+        let Some(anchors) = fresh(new, data, &by, name, id).filter(|a| !a.is_empty() && !same_places(&layer.anchors, a, 1.0)) else { continue };
         if let Ok(mut glyph) = next.get_or_insert_with(|| new.clone()).glyph_mut(name)
             && let Some(l) = glyph.layer_mut(id)
         {
             l.anchors = anchors;
         }
     }
+    let forms = forms::first_drawn(old, new, data, drawn.iter().map(|(glyph, _)| glyph.as_str()));
+    if !forms.is_empty() {
+        let mut taken = next.clone().unwrap_or_else(|| new.clone());
+        forms::take(&mut taken, data, &forms);
+        next = Some(taken);
+    }
     next
 }
 
-/// Whether a layer has nothing whole drawn and just the anchors [`ready_parts`] gave it while it was empty: the names and
-/// the heights are the same, and none is moved sideways from the others. Its width may have changed since, which moves the
-/// places of all of them alike, and an outline may be begun.
+/// Whether a layer has nothing whole drawn and just the anchors it got while it was empty, by the default names
+/// ([`ready_parts`]) or by those the font uses ([`crate::default_anchors::font_anchors`]): the names and the heights are the
+/// same, and none is moved sideways from the others. Its width may have changed since, which moves the places of all of them
+/// alike, and an outline may be begun.
 pub fn given_empty(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> bool {
+    given_by(font, data, &OwnNames::default(), glyph, layer) || {
+        let own = OwnNames::of(font, data);
+        !own.is_plain() && given_by(font, data, &own, glyph, layer)
+    }
+}
+
+/// How far an anchor that a command gave may stand from its default place: it is rounded to the grid of the font.
+fn off_by(font: &Font) -> f64 {
+    let s = &font.info.settings;
+    glyphcraft_geom::grid_step(s.grid_length.unwrap_or(1.0), s.grid_sub_division.unwrap_or(1.0)).max(1.0)
+}
+
+/// [`given_empty`] by the names `own`.
+fn given_by(font: &Font, data: &GlyphData, own: &OwnNames, glyph: &str, layer: &str) -> bool {
     let Some(now) = font.glyph(glyph).and_then(|g| g.layer(layer)).filter(|l| whole_shapes(l) == 0) else { return false };
     let Some(bare) = bared(font, glyph, layer, true) else { return false };
-    let usual = default_anchors(&bare, data, glyph, layer).unwrap_or_default();
+    let usual = font_anchors(&bare, data, own, glyph, layer).unwrap_or_default();
+    let step = off_by(font);
     let at: HashMap<&str, (f64, f64)> = usual.iter().map(|a| (a.name.as_str(), (a.x, a.y))).collect();
     let mut aside: Option<f64> = None;
     let in_place = |a: &Anchor| {
         let Some((x, y)) = at.get(a.name.as_str()) else { return false };
         let off = a.x - x;
-        (y - a.y).abs() < 1.0 && (off - *aside.get_or_insert(off)).abs() < 1.0
+        (y - a.y).abs() < step && (off - *aside.get_or_insert(off)).abs() < step
     };
     now.anchors.len() == usual.len() && now.anchors.iter().all(in_place)
 }
@@ -770,14 +817,14 @@ fn bared(font: &Font, glyph: &str, layer: &str, empty: bool) -> Option<Font> {
 }
 
 /// The default anchors of a layer as if it had none; `None` where its drawing cannot be read.
-fn fresh(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Option<Vec<Anchor>> {
-    default_anchors(&bared(font, glyph, layer, false)?, data, glyph, layer).ok()
+fn fresh(font: &Font, data: &GlyphData, own: &OwnNames, glyph: &str, layer: &str) -> Option<Vec<Anchor>> {
+    font_anchors(&bared(font, glyph, layer, false)?, data, own, glyph, layer).ok()
 }
 
-/// The same names at the same places, in whatever order.
-fn same_places(a: &[Anchor], b: &[Anchor]) -> bool {
+/// The same names at the same places, less than `step` apart, in whatever order.
+fn same_places(a: &[Anchor], b: &[Anchor], step: f64) -> bool {
     let at: HashMap<&str, (f64, f64)> = a.iter().map(|a| (a.name.as_str(), (a.x, a.y))).collect();
-    let same = |b: &Anchor| at.get(b.name.as_str()).is_some_and(|(x, y)| (x - b.x).abs() < 1.0 && (y - b.y).abs() < 1.0);
+    let same = |b: &Anchor| at.get(b.name.as_str()).is_some_and(|(x, y)| (x - b.x).abs() < step && (y - b.y).abs() < step);
     a.len() == b.len() && b.iter().all(same)
 }
 

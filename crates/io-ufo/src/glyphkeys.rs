@@ -19,7 +19,7 @@
 //! | PostScript hints an autohinter made | `com.adobe.type.autohint.v2` or `public.postscript.hints`, see [`crate::pskeys`]; the stems then stay out of `com.schriftgestaltung.hints` unless the file had stems there |
 //! | annotations | `com.schriftgestaltung.annotations` |
 //! | the image's crop, lock and opacity | `com.schriftgestaltung.backgroundImage.crop`, `…locked`, `…alpha` |
-//! | the width of a non-spacing mark | the GLIF width 0 and `…Glyphs.originalWidth`; in a font read from a UFO, only where the glyph's lib had that key |
+//! | the width of a non-spacing mark | the GLIF width 0 and `…Glyphs.originalWidth`; which files get it: [`glyphcraft_model::mark_widths`] |
 //! | colour palette layers | the master layer's `com.github.googlei18n.ufo2ft.colorLayerMapping`: `[UFO layer, palette index]` |
 //! | a background's width (the background's user data, from a `.glyphs` file) | the background GLIF's width |
 //! | layer ids and order | `layerinfo.plist` lib `com.schriftgestaltung.layerId`, `…layerOrderInGlyph.<glyph>` |
@@ -37,6 +37,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_hinting::ps::is_ps;
+use glyphcraft_model::mark_widths::{MarkWidths, is_recorded, may_be_nonspacing};
 use glyphcraft_model::{
     Annotation, Family, Font, Glyph, Hint, Layer, MAX_ANNOTATIONS, MAX_COORDINATE, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, Master, PaletteEntry,
     PartProperty, UserData,
@@ -51,7 +52,7 @@ const SUB_CATEGORY: &str = "com.schriftgestaltung.Glyphs.subCategory";
 const SCRIPT: &str = "com.schriftgestaltung.Glyphs.script";
 pub(crate) const EXPORT: &str = "com.schriftgestaltung.Glyphs.Export";
 const LAST_CHANGE: &str = "com.schriftgestaltung.Glyphs.lastChange";
-pub(crate) const ORIGINAL_WIDTH: &str = "com.schriftgestaltung.Glyphs.originalWidth";
+pub(crate) use glyphcraft_model::mark_widths::ORIGINAL_WIDTH;
 const GLYPH_METRICS: [&str; 3] = [
     "com.schriftgestaltung.Glyphs.glyph.leftMetricsKey",
     "com.schriftgestaltung.Glyphs.glyph.rightMetricsKey",
@@ -246,12 +247,17 @@ fn point(v: &Value) -> Option<Value> {
 
 /// A hint as glyphsLib's dictionary (`builder/hints.py`): `horizontal`, `options`, `stem`, `type`
 /// and `name` always, the index paths and points it has. A hint read from a UFO is written as it
-/// was read. `None` when it has no such form; the flag is false when the dictionary leaves out
+/// was read, without `settings` it got since. `None` when it has no such form; the flag is false when the dictionary leaves out
 /// part of the hint (`settings`, keys glyphsLib does not know, values it cannot read).
 pub fn hint_to_ufo(h: &Hint) -> Option<(Value, bool)> {
     let d = h.value.as_dict()?;
     if h.family == Family::Ufo {
-        return Some((h.value.without_spellings(), true));
+        if d.get("settings").is_none() {
+            return Some((h.value.without_spellings(), true));
+        }
+        let mut read = d.clone();
+        read.retain(|k, _| k != "settings");
+        return Some((Value::Dict(read).without_spellings(), false));
     }
     if h.family != Family::Glyphs {
         return None;
@@ -394,24 +400,6 @@ fn color_mapping(font: &Font, glyph: &Glyph, layer: &Layer, names: Option<&Layer
     (!items.is_empty()).then(|| array(items))
 }
 
-/// Whether the font was read from UFOs, whose glyphs state their advances themselves.
-fn from_ufo(font: &Font) -> bool {
-    font.masters.iter().any(|m| m.extra.get(Family::Ufo, "metainfo.plist").is_some())
-}
-
-/// Whether the glyph says it is a non-spacing mark, whose width glyphsLib writes as 0 with the
-/// width in `originalWidth`.
-fn is_nonspacing_mark(g: &Glyph) -> bool {
-    g.info.category.as_deref() == Some("Mark") && g.info.sub_category.as_deref() == Some("Nonspacing")
-}
-
-/// Whether a width read as 0 with an `originalWidth` is that width: the glyph's classification,
-/// where it states one, is a non-spacing mark's (glyphsLib also asks its glyph data, which the
-/// model does not have yet).
-fn may_be_nonspacing_mark(i: &glyphcraft_model::GlyphInfo) -> bool {
-    i.category.as_deref().is_none_or(|c| c == "Mark") && i.sub_category.as_deref().is_none_or(|c| c == "Nonspacing")
-}
-
 // ── writing ────────────────────────────────────────────────────────────────────────────────────
 
 /// What writing one GLIF file needs.
@@ -430,6 +418,8 @@ pub(crate) struct Glif<'a> {
     /// The UFO layers the layers go to, where the writer has placed them; else each goes to the
     /// one its name gives.
     pub names: Option<&'a LayerNames<'a>>,
+    /// The advances of the font's marks; `None` where only what was read counts.
+    pub marks: Option<&'a MarkWidths>,
 }
 
 /// The lib entries glyphsLib's keys give one GLIF, and how its outline is written.
@@ -528,10 +518,7 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
         if !li.annotations.is_empty() {
             w.put(ANNOTATIONS, array(li.annotations.iter().map(annotation_to_ufo).collect()));
         }
-        if l.width > 0.0
-            && !c.user(ORIGINAL_WIDTH)
-            && (c.had(ORIGINAL_WIDTH) && may_be_nonspacing_mark(&g.info) || c.new && is_nonspacing_mark(g) && !from_ufo(c.font))
-        {
+        if c.marks.map_or_else(|| is_recorded(g, l), |marks| marks.is_zero(g, l)) {
             w.zero_width = true;
             w.put(ORIGINAL_WIDTH, number(l.width));
         }
@@ -973,8 +960,17 @@ pub(crate) fn conflict_losses(font: &Font, default_id: &str) -> Vec<String> {
         if !l.info.user_data.0.entries.iter().any(|(k, _)| typable(k.as_str())) {
             continue;
         }
-        let c =
-            Glif { font, glyph: g, layer: l, background: false, primary: is_primary(l, default_id), new: false, format: glif_format(l), names: None };
+        let c = Glif {
+            font,
+            glyph: g,
+            layer: l,
+            background: false,
+            primary: is_primary(l, default_id),
+            new: false,
+            format: glif_format(l),
+            names: None,
+            marks: None,
+        };
         let record = l.extra.get(Family::Ufo, READ_AS).and_then(Value::as_dict);
         found.count(&entries(&c).map, c.kept(), &l.info.user_data, record);
     }
@@ -1036,10 +1032,21 @@ fn type_glyph(font: &Font, g: &Glyph, default_id: &str) -> Option<Glyph> {
                     new: false,
                     format,
                     names: None,
+                    marks: None,
                 });
                 let bw = l.info.background.as_ref().map(|b| {
                     let stand_in = crate::ufo::background_layer(b, &l.master, l.width);
-                    entries(&Glif { font, glyph: &t, layer: &stand_in, background: true, primary: false, new: false, format, names: None })
+                    entries(&Glif {
+                        font,
+                        glyph: &t,
+                        layer: &stand_in,
+                        background: true,
+                        primary: false,
+                        new: false,
+                        format,
+                        names: None,
+                        marks: None,
+                    })
                 });
                 (w, bw)
             })
@@ -1170,7 +1177,7 @@ fn apply(g: &mut Glyph, default_id: &str, excluded: &HashSet<At>) -> Vec<At> {
                 crate::ttkeys::INSTRUCTIONS => {
                     crate::ttkeys::glyph_to_model(v).ok().map(|a| glyphcraft_hinting::imported::set_imported_program(l, a))
                 }
-                ORIGINAL_WIDTH => coordinate(v).filter(|w| *w > 0.0 && l.width == 0.0 && may_be_nonspacing_mark(&g.info)).map(|w| l.width = w),
+                ORIGINAL_WIDTH => coordinate(v).filter(|w| *w > 0.0 && l.width == 0.0 && may_be_nonspacing(&g.info)).map(|w| l.width = w),
                 COLOR_LAYER_MAPPING if l.is_master_layer() => palette_entries(v).map(|list| {
                     for (name, p) in list {
                         palettes.push((l.master.clone(), name, p));
@@ -1811,5 +1818,10 @@ mod tests {
         let (v, complete) = hint_to_ufo(&with_settings).unwrap();
         assert!(!complete, "settings have no place");
         assert_eq!(v.as_dict().unwrap().get("origin"), Some(&array(vec![string("lsb")])));
+        // A hint read from a UFO that got settings: glyphsLib's form goes without them.
+        let Value::Dict(mut d) = hint_to_ufo(&h).unwrap().0 else { panic!() };
+        d.insert("settings", v3("{zone = 1;}"));
+        let (v, complete) = hint_to_ufo(&Hint::new(Family::Ufo, Value::Dict(d))).unwrap();
+        assert!(!complete && v.as_dict().unwrap().get("settings").is_none());
     }
 }

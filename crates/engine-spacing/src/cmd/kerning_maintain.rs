@@ -4,9 +4,11 @@
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::{
     self, CompressReport, Direction, GroupSide, KeptWhy, MaintainError, NamedPair, Obsolete, Pair, Position, RenameScope, Side, Tidy, Why,
+    group_exists,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
+use super::kerning_group_edits::{Values, join};
 use super::shared::{MAX_KERN_VALUE, direction, master};
 use super::*;
 use crate::EngineError;
@@ -37,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Kerning Group",
             [],
             None,
-            "{side: \"left\" | \"right\" (the column of the pair list), from: group name, to: group name, scope: \"pair\" | \"font\", pair?: {left, right} (required for scope pair; sides as `A` or `@group`), master?: id (scope pair; default: the first master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr)} rename a kerning group of the glyph side that faces the pair in that column. Scope font renames the group on every glyph and in every pair of every master and direction; the new name may not be a group of that side already. Scope pair points only that pair's side at the new name; the glyphs keep their group. Groups of the other side never change → {side, from, to, scope, glyphs: [names], pairs: [{direction, master, left, right}]}",
+            "{side: \"left\" | \"right\" (the column of the pair list), from: group name, to: group name, scope: \"pair\" | \"font\", pair?: {left, right} (required for scope pair; sides as `A` or `@group`), master?: id (scope pair; default: the first master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr), merge?: bool (default false; scope font)} rename a kerning group of the glyph side that faces the pair in that column. Scope font renames the group on every glyph and in every pair of every master and direction; feature code written by hand that names the group as `@MMK_L_A` or `@MMK_R_A` follows. A new name that a group of that side has already is refused, or with `merge` makes one group of the two, as kerning.joinGroups does: the values of the group that has the name count, and the other glyphs keep theirs as exceptions. Scope pair points only that pair's side at the new name; the glyphs keep their group. Groups of the other side never change → {side, from, to, scope, glyphs: [names], pairs: [{direction, master, left, right}] (none after a merge), merged?: true, differences?, exceptions? (as kerning.joinGroups gives them), updated?: [{name: \"@MMK_L_A\", place}] (feature code that follows), stillUsed?: [{name, place}] (instance parameters that still have the old name)}",
             has_doc,
             rename_group
         ),
@@ -212,24 +214,46 @@ fn rename_group(s: &mut Session, v: &Value) -> Result<Value> {
         }
         other => return Err(p.bad(format!("`scope` must be \"pair\" or \"font\", got \"{other}\""))),
     };
-    let report = s.edit("Rename Kerning Group", |font| {
+    let merge = p.bool_or("merge", false)?;
+    if merge && scope_name != "font" {
+        return Err(p.bad("`merge` is for scope \"font\""));
+    }
+    let (from, to) = (from.strip_prefix('@').unwrap_or(from), to.strip_prefix('@').unwrap_or(to));
+    let side = kerning::facing(direction, position);
+    let mut out = Map::new();
+    out.insert("side".into(), json!(if position == Position::First { "left" } else { "right" }));
+    out.insert("from".into(), json!(from));
+    out.insert("to".into(), json!(to));
+    out.insert("scope".into(), json!(scope_name));
+    if merge && from != to && group_exists(s.font()?, side, from) && group_exists(s.font()?, side, to) {
+        let joined = s.edit("Rename Kerning Group", |font| join(&p, font, side, to, from, &Values::of_the_one_that_stays()))?;
+        out.insert("pairs".into(), json!([]));
+        out.insert("merged".into(), json!(true));
+        for key in ["glyphs", "differences", "exceptions", "updated", "stillUsed"] {
+            if let Some(value) = joined.get(key) {
+                out.insert(key.into(), value.clone());
+            }
+        }
+        return Ok(Value::Object(out));
+    }
+    let (report, uses) = s.edit("Rename Kerning Group", |font| {
+        let before = font.clone();
         if matches!(scope, RenameScope::Font) {
-            let (from, to) = (from.strip_prefix('@').unwrap_or(from), to.strip_prefix('@').unwrap_or(to));
-            match kerning::facing(direction, position) {
+            match side {
                 GroupSide::Right => glyphcraft_io_ufo::ufo::rename_kept_group(font, true, from, to),
                 GroupSide::Left => glyphcraft_io_ufo::ufo::rename_kept_group(font, false, from, to),
                 GroupSide::Top | GroupSide::Bottom => {}
             }
         }
-        kerning::rename_group(font, direction, position, from, to, &scope).map_err(|e| maintain_error(&p, e))
+        let report = kerning::rename_group(font, direction, position, from, to, &scope).map_err(|e| maintain_error(&p, e))?;
+        let uses = match scope {
+            RenameScope::Font => rename_code::kerning_groups(p.command(), font, &before, side, Some((from, to)))?,
+            RenameScope::Pair { .. } => Default::default(),
+        };
+        Ok((report, uses))
     })?;
-    let pairs: Vec<Value> = report.pairs.iter().map(named_json).collect();
-    Ok(json!({
-        "side": if position == Position::First { "left" } else { "right" },
-        "from": from.strip_prefix('@').unwrap_or(from),
-        "to": to.strip_prefix('@').unwrap_or(to),
-        "scope": scope_name,
-        "glyphs": report.glyphs,
-        "pairs": pairs,
-    }))
+    out.insert("glyphs".into(), json!(report.glyphs));
+    out.insert("pairs".into(), report.pairs.iter().map(named_json).collect());
+    rename_code::tell(&mut out, &uses);
+    Ok(Value::Object(out))
 }

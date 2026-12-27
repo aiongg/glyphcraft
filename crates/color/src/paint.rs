@@ -18,9 +18,10 @@
 //!   The fill [`ShapeRef`] of a stroked path is the path's own outline, not its stroke.
 //! - A master layer marked as full colour (fontc's test sources keep their paints there) paints
 //!   like a full-colour layer, below the master's colour layers.
-//! - A component of a glyph with full-colour layers, on a full-colour layer and without paint
-//!   attributes of its own, is a [`Paint::ColrGlyph`] of that glyph moved by the component's
-//!   transform, as glyphsLib writes it (`builder/color_layers.py`, Apache-2.0; see `NOTICE`).
+//! - A component of a glyph with palette or full-colour layers, on a full-colour layer and
+//!   without paint attributes of its own, is a [`Paint::ColrGlyph`] of that glyph moved by the
+//!   component's transform, as glyphsLib writes it for full-colour layers
+//!   (`builder/color_layers.py`, Apache-2.0; see `NOTICE`).
 //!   It is never merged with its neighbours, has no layer glyph, and takes a number among the
 //!   layer glyphs ([`numbered_shape_refs`]). A reference that would lead back to its own glyph,
 //!   or nest more than [`crate::MAX_PAINT_DEPTH`] deep, is drawn as an outline with a warning.
@@ -54,7 +55,7 @@ pub enum Paint {
         paint: Box<Paint>,
     },
     /// The paint graph of colour glyph `glyph`, moved by `transform`: a component of a glyph
-    /// with full-colour layers, on a full-colour layer (`color.export.colrGlyphComponent`). It
+    /// with palette or full-colour layers, on a full-colour layer (`color.export.colrGlyphComponent`). It
     /// has no layer glyph. `shape` is that component; code that draws one glyph's layers
     /// without following other glyphs fills it with [`outline_fill`].
     ColrGlyph {
@@ -339,16 +340,20 @@ enum Run {
 }
 
 /// Whether component `c` on a full-colour layer of `master` is one glyphsLib writes as a
-/// `PaintColrGlyph`: it has neither a fill colour nor a gradient of its own, and its glyph has a
-/// full-colour layer in `master` (an intermediate layer does not count). The component's
-/// transform moves the referenced paint.
+/// `PaintColrGlyph`, or one of a glyph with palette layers: it has neither a fill colour nor a
+/// gradient of its own, and its glyph has a vector colour layer in `master` (an intermediate
+/// layer does not count). The component's transform moves the referenced paint.
 pub fn colr_glyph_target(font: &Font, c: &Component, master: &str) -> bool {
     let a = &c.info.attrs;
-    a.fill_color.is_none() && a.gradient.is_none() && font.glyph(&c.glyph).is_some_and(|g| has_full_color(g, master))
+    a.fill_color.is_none() && a.gradient.is_none() && font.glyph(&c.glyph).is_some_and(|g| has_vector_color(g, master))
 }
 
-fn has_full_color(g: &Glyph, master: &str) -> bool {
-    g.layers.iter().any(|l| l.master == master && l.info.attrs.coordinates.is_empty() && export_kind(l) == Some(ColorLayerKind::FullColor))
+fn has_vector_color(g: &Glyph, master: &str) -> bool {
+    g.layers.iter().any(|l| {
+        l.master == master
+            && l.info.attrs.coordinates.is_empty()
+            && matches!(export_kind(l), Some(ColorLayerKind::FullColor | ColorLayerKind::Palette(_)))
+    })
 }
 
 /// The graph of the components that [`colr_glyph_target`] allows in one master, from each
@@ -821,7 +826,8 @@ pub fn same_structure(a: &Paint, b: &Paint) -> bool {
 }
 
 /// The numbers of `paint` a variable font can vary, in tree order: the alpha of each palette
-/// reference, gradient geometry, and each stop's offset and alpha. Nothing below
+/// reference, gradient geometry, the transform of a radial gradient and of a glyph painted by
+/// reference, and each stop's offset and alpha. Nothing below
 /// [`crate::MAX_PAINT_DEPTH`] is read.
 pub fn numbers(paint: &Paint) -> Vec<f64> {
     fn alpha(c: &ColorRef, out: &mut Vec<f64>) {
@@ -843,16 +849,15 @@ pub fn numbers(paint: &Paint) -> Vec<f64> {
         match paint {
             Paint::Layers(list) => list.iter().for_each(|p| go(p, depth + 1, out)),
             Paint::Glyph { paint, .. } => go(paint, depth + 1, out),
-            // The default master's transform is written; it does not vary.
-            Paint::ColrGlyph { .. } => {}
+            Paint::ColrGlyph { transform, .. } => out.extend(transform.as_coeffs()),
             Paint::Solid(c) => alpha(c, out),
             Paint::Linear { p0, p1, p2, line: l } => {
                 out.extend([p0.x, p0.y, p1.x, p1.y, p2.x, p2.y]);
                 line(l, out);
             }
-            // The default master's transform is written; it does not vary.
-            Paint::Radial { c0, r0, c1, r1, line: l, .. } => {
+            Paint::Radial { c0, r0, c1, r1, transform, line: l } => {
                 out.extend([c0.x, c0.y, *r0, c1.x, c1.y, *r1]);
+                out.extend(transform.unwrap_or_default().as_coeffs());
                 line(l, out);
             }
             Paint::Sweep { center, start, end, line: l } => {

@@ -387,7 +387,28 @@ fn sample_doc() -> ReportDoc {
             field: None,
             fonts: Vec::new(),
             stale: false,
+            ignored: String::new(),
         }],
+        ignored: Vec::new(),
+        incomplete: false,
+    }
+}
+
+/// Ignored results are not among the others: they come at the end, with the reason.
+#[test]
+fn a_report_lists_ignored_problems_with_their_reason_and_says_that_it_is_incomplete() {
+    let mut doc = sample_doc();
+    let ignored =
+        ResultRow { glyph: "B".into(), message: "Path 2 is open".into(), ignored: "drawn so, since 2026-12-01".into(), ..doc.results[0].clone() };
+    doc.ignored.push(ignored);
+    doc.incomplete = true;
+    for format in [ExportFormat::Text, ExportFormat::Markdown, ExportFormat::Html] {
+        let text = render(&doc, format).replace('\\', "");
+        let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{format:?}: {what} is missing in {text}"));
+        assert!(at("incomplete") < at("Path 1 is open"));
+        assert!(at("Path 1 is open") < at("Ignored problems") && at("Ignored problems") < at("Path 2 is open"));
+        assert!(at("Path 2 is open") < at("drawn so, since 2026-12-01"));
+        at("no instructions");
     }
 }
 

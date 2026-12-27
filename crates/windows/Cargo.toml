@@ -11,8 +11,12 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+glyphcraft-engine-core.workspace = true
+glyphcraft-geom.workspace = true
 glyphcraft-io-pdf.workspace = true
 glyphcraft-kit.workspace = true
+glyphcraft-model.workspace = true
+glyphcraft-textlayout.workspace = true
 glyphcraft-widgets.workspace = true
 base64.workspace = true
 craft = { workspace = true, features = ["ui"] }

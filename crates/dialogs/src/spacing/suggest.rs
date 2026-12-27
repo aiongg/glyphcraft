@@ -7,8 +7,9 @@ use std::rc::Rc;
 use egui::{Align2, FontId, Rect, Sense, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words, words_in};
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, gap, icons, json, plain, size};
-use glyphcraft_spacing::kerning::GroupSide;
+use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
 use glyphcraft_widgets::{Beside, form};
 
 use super::pairs::{TICK, tick};
@@ -143,12 +144,29 @@ fn rows(clusters: &[Cluster], taken: &[HashSet<String>; 2]) -> Vec<Row> {
     rows
 }
 
+/// The names a new group can't have: those of groups with letters, and those pairs still name.
+fn taken(font: &Font, side: GroupSide) -> HashSet<String> {
+    let mut taken: HashSet<String> = font.glyphs.iter().filter_map(|glyph| side.of(&glyph.kern_groups).map(str::to_owned)).collect();
+    for direction in Direction::ALL {
+        let faces = |position| facing(direction, position) == side;
+        for pairs in direction.table(&font.kerning).0.iter().flat_map(|master| &master.firsts) {
+            let first = faces(Position::First).then_some(&pairs.first);
+            let seconds = pairs.seconds.iter().filter(|_| faces(Position::Second)).map(|(second, _)| second);
+            taken.extend(first.into_iter().chain(seconds).filter_map(|name| match Side::from_stored(name) {
+                Side::Group(group) => Some(group),
+                Side::Glyph(_) => None,
+            }));
+        }
+    }
+    taken
+}
+
 fn found(session: &mut Session) -> Result<Found, String> {
     let reply = session.execute("kerning.buildGroups", &json!({ "toExisting": true })).map_err(|e| plain(&e))?;
     let font = session.font().map_err(|e| plain(&e))?;
     let groups = SIDES.iter().enumerate().flat_map(|(at, (side, ..))| clusters(at, &reply["groups"][side.name()]));
     let clusters: Vec<Cluster> = groups.collect();
-    let taken = SIDES.map(|(side, ..)| font.glyphs.iter().filter_map(|glyph| side.of(&glyph.kern_groups).map(str::to_owned)).collect());
+    let taken = SIDES.map(|(side, ..)| taken(font, side));
     let mut reasons: BTreeMap<&str, usize> = BTreeMap::new();
     // One that keeps its group on a side is named with that side.
     for skipped in reply["skipped"].as_array().into_iter().flatten().filter(|skipped| skipped.get("side").is_none()) {

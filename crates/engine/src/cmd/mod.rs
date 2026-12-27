@@ -129,6 +129,7 @@ pub use glyphcraft_engine_masters::cmd::instance_names;
 use glyphcraft_engine_masters::cmd::instance_preview;
 use glyphcraft_engine_masters::cmd::instances;
 use glyphcraft_engine_masters::cmd::interpolation;
+use glyphcraft_engine_spacing::cmd::contextual_kerning;
 use glyphcraft_engine_spacing::cmd::kerning;
 use glyphcraft_engine_spacing::cmd::kerning_batch_plan;
 use glyphcraft_engine_spacing::cmd::kerning_context;
@@ -141,7 +142,9 @@ mod licences;
 pub use glyphcraft_engine_features::cmd::ligature;
 mod loss_report;
 pub use glyphcraft_engine_audit::cmd::match_masters;
+use glyphcraft_engine_features::cmd::language_forms;
 use glyphcraft_engine_features::cmd::mark_places;
+use glyphcraft_engine_features::cmd::name_endings;
 use glyphcraft_engine_layers::cmd::measure;
 use glyphcraft_engine_layers::cmd::measure_line;
 pub use glyphcraft_engine_masters::cmd::master_values;
@@ -285,6 +288,7 @@ use glyphcraft_engine_glyphs::cmd::glyph_artwork;
 use glyphcraft_engine_glyphs::cmd::glyph_outlines;
 pub use glyphcraft_engine_glyphs::cmd::make_component;
 use glyphcraft_engine_glyphs::cmd::overlay;
+use glyphcraft_engine_glyphs::cmd::part_list;
 pub use glyphcraft_engine_glyphs::cmd::related;
 use glyphcraft_engine_glyphs::cmd::reporter_draw;
 use glyphcraft_engine_hinting::cmd::hint_view;
@@ -311,6 +315,7 @@ pub mod test_install;
 use glyphcraft_engine_automation::cmd::url;
 use glyphcraft_engine_drawing::cmd::thickness;
 use glyphcraft_engine_drawing::cmd::view_switches;
+use glyphcraft_engine_drawing::cmd::width_points;
 use glyphcraft_engine_glyphs::cmd::view_export;
 pub use glyphcraft_engine_hinting::cmd::tt_assembly;
 use glyphcraft_engine_hinting::cmd::tt_debug;
@@ -394,6 +399,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     selection_edits::specs,
     transform_metrics::specs,
     kerning::specs,
+    contextual_kerning::specs,
     kerning_context::specs,
     kerning_groups::specs,
     kerning_maintain::specs,
@@ -498,6 +504,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_rules::specs,
     features_rules_edit::specs,
     features_dots::specs,
+    name_endings::specs,
+    language_forms::specs,
     capital_marks::specs,
     axes::specs,
     shape_order_view::specs,
@@ -596,6 +604,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     expressions::specs,
     construction::specs,
     related::specs,
+    part_list::specs,
     derived_glyphs::specs,
     autospace::specs,
     autokern::specs,
@@ -604,6 +613,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     stem_filters::specs,
     tension::specs,
     thickness::specs,
+    width_points::specs,
     corner_helpers::specs,
     corner_made::specs,
     geometry_helpers::specs,

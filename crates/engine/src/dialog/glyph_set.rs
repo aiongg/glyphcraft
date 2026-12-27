@@ -235,7 +235,7 @@ fn find_fields(_: &Session) -> Vec<Field> {
         Field::text("replace", "Replace", MAX_NAME_LEN, "What takes its place; with Regex, \\1 to \\9 name the expression's groups"),
         Field::bool("matchCase", "Match Case", true, "Find matches only the same uppercase and lowercase letters"),
         Field::bool("regex", "Regex", false, "Find is a regular expression"),
-        Field::bool("updateFeatureCode", "Update Feature Code", false, "Prefixes, classes and features written by hand follow the new names"),
+        Field::bool("updateFeatureCode", "Update Feature Code", true, "Prefixes, classes and features written by hand follow the new names"),
     ]
 }
 

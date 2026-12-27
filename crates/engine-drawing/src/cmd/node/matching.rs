@@ -43,7 +43,7 @@ pub fn layer_match(layer: &Layer, edited: &Layer, side: LayerSide) -> LayerMatch
 }
 
 /// The path at `shape` of a matched layer.
-pub(super) fn path_at<'a>(parts: &'a mut LayerPartsMut, shape: usize) -> std::result::Result<&'a mut glyphcraft_model::Path, String> {
+pub(crate) fn path_at<'a>(parts: &'a mut LayerPartsMut, shape: usize) -> std::result::Result<&'a mut glyphcraft_model::Path, String> {
     match parts.shapes.get_mut(shape) {
         Some(Shape::Path(path)) => Ok(path),
         _ => Err(format!("shape {shape} is not a path")),

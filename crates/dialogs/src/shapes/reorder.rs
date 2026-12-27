@@ -1,10 +1,11 @@
 //! 23.1.4 Reorder Shapes: the shapes of a letter in a column for each master, to drag into the same order.
 
-use egui::{Align2, CursorIcon, FontId, Rect, ScrollArea, Sense, Shape as Mark, Stroke, StrokeKind, pos2, vec2};
+use egui::{Align2, CursorIcon, FontId, Pos2, Rect, ScrollArea, Sense, Shape as Mark, Stroke, StrokeKind, Vec2, pos2, vec2};
 use glyphcraft_kit::controls::{fresh, words_in};
 use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_widgets::asked::Asked;
+use glyphcraft_widgets::form::room_for;
 
 use super::letters;
 
@@ -14,6 +15,8 @@ const WORDS: f32 = 16.0;
 const NUMBERS: f32 = 22.0;
 /// A letter with more shapes shows each of them alone, without the others behind it.
 const TOGETHER: usize = 24;
+/// Points of an outline closer than this, in points of the screen, are one.
+const NEAR: f32 = 0.3;
 
 pub const ROWS: [RowDef; 1] =
     [RowDef::new("glyph.reorder-shapes", |cx| cx.open("23.1.4")).when(state).needs("Open a letter with two or more shapes first")];
@@ -69,8 +72,9 @@ impl Column {
             |[x, y]: [f64; 2]| pos2(middle.x + ((x - (left + right) / 2.0) * scale) as f32, middle.y - ((y - (bottom + top) / 2.0) * scale) as f32);
         let draw = |shape: &Shape, stroke: Stroke| {
             for (points, closed) in &shape.outline {
-                let points = points.iter().copied().map(place).collect();
-                ui.painter().add(if *closed { Mark::closed_line(points, stroke) } else { Mark::line(points, stroke) });
+                for run in runs(points.iter().copied().map(place), *closed) {
+                    ui.painter().add(Mark::line(run, stroke));
+                }
             }
         };
         if self.shapes.len() <= TOGETHER {
@@ -82,6 +86,28 @@ impl Column {
             draw(shape, Stroke::new(1.5, look.ink));
         }
     }
+}
+
+/// The line through `points` in pieces that end at its sharp corners, where one line would get a long spike.
+fn runs(points: impl Iterator<Item = Pos2>, closed: bool) -> Vec<Vec<Pos2>> {
+    let mut points: Vec<Pos2> = points.collect();
+    points.extend(points.first().copied().filter(|_| closed));
+    let mut runs = Vec::new();
+    let mut run: Vec<Pos2> = Vec::new();
+    for point in points {
+        if let Some(last) = run.last().copied() {
+            if last.distance(point) < NEAR {
+                continue;
+            }
+            let before = run.len().checked_sub(2).and_then(|at| run.get(at)).copied();
+            if before.is_some_and(|before| (last - before).dot(point - last) < 0.0) {
+                runs.push(std::mem::replace(&mut run, vec![last]));
+            }
+        }
+        run.push(point);
+    }
+    runs.push(run);
+    runs
 }
 
 impl Shape {
@@ -108,12 +134,21 @@ pub struct Reorder {
 }
 
 impl Reorder {
+    fn rows(&self) -> usize {
+        self.columns.iter().map(|column| column.order.len()).max().unwrap_or(0)
+    }
+
+    /// The room the table takes with all its rows and columns.
+    fn room_of_all(&self) -> Vec2 {
+        let [wide, high] = CELL;
+        vec2(NUMBERS + (wide + gap::S) * self.columns.len() as f32, size::CONTROL + (high + gap::S) * self.rows() as f32)
+    }
+
     fn table(&mut self, ui: &mut Ui) {
         let look = Look::of(ui);
         let [wide, high] = CELL;
-        let rows = self.columns.iter().map(|column| column.order.len()).max().unwrap_or(0);
+        let (rows, room) = (self.rows(), self.room_of_all());
         let step = vec2(wide + gap::S, high + gap::S);
-        let room = vec2(NUMBERS + step.x * self.columns.len() as f32, size::CONTROL + step.y * rows as f32);
         let (all, _) = ui.allocate_exact_size(room, Sense::hover());
         let cell = |column: usize, row: usize| {
             let corner = all.min + vec2(NUMBERS + step.x * column as f32, size::CONTROL + step.y * row as f32);
@@ -189,7 +224,9 @@ impl Part for Reorder {
                 ui.label(why);
             }
         }
-        ScrollArea::both().auto_shrink(false).max_height(glyphcraft_widgets::form::listing_room(ui, 0.0)).show(ui, |ui| self.table(ui));
+        // The bar for the columns that don't fit lies over the last row unless it has room of its own.
+        let height = self.room_of_all().y + ui.spacing().scroll.bar_width + gap::S;
+        ScrollArea::both().auto_shrink(false).max_height(room_for(ui, height)).show(ui, |ui| self.table(ui));
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
