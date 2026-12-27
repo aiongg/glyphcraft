@@ -136,14 +136,14 @@
 "6.1.5" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: Transform Metrics works; a width typed for several in the control bar not tried" }
 "6.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "Doesn't know which letters were never spaced" }
 "6.2.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: value, bar in the gap and keys work; no context kerning, no right-to-left" }
-"6.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Renaming a group breaks your own feature code; no offer to merge; Window: a letter is taken out of a group only in the control bar's field" }
-"6.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Latin and Cyrillic share groups; useless for Arabic" }
+"6.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Renaming a group breaks your own feature code; Window: a letter is taken out of a group only in the control bar's field" }
+"6.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Latin and Cyrillic share groups; useless for Arabic" }
 "6.2.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "6.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: vertical and right-to-left pairs were not tried; with ⌥ in all masters is built, not tried" }
 "6.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Pairs of single letters are not measured" }
-"6.2.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Waits for the panel Kerning: it doesn’t hand over the pairs selected in it yet" }
-"6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the question about pasted pairs with other values is built, not tried" }
-"6.2.9" = { engine = "complete", window = "none", old_window = "mostly" }
+"6.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: A designer has to check f before capitals and accented vowels, and pairs with an open side such as F z, L v and T v, which get too tight in condensed fonts" }
+"6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with a letter open ⌘C copies the letter, not the pairs selected in Kerning; Copy in the right-click menu copies them" }
+"6.2.9" = { engine = "complete", window = "complete", old_window = "mostly" }
 "6.2.10" = { engine = "partial", window = "none", old_window = "partial", missing = "Only as feature code you write; lost when a Glyphs 4 file is exported" }
 "6.2.11" = { engine = "complete", window = "none", old_window = "none" }
 "6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "No half-width, proportional or shared punctuation spacing made from the drawings" }
@@ -401,13 +401,13 @@
 "23.2.14" = { window = "complete" }
 "23.2.15" = { window = "complete" }
 "23.3.1" = { window = "none" }
-"23.3.2" = { window = "mostly", missing = "Not tried since the engine leaves marks of width 0 alone and a locked letter no longer stops the change" }
+"23.3.2" = { window = "complete" }
 "23.3.3" = { window = "mostly", missing = "Larger: A designer has to check T, L, F, P and M with serifs, and the right side of c, s and z in some old-style faces (6.1.4)" }
-"23.3.4" = { window = "none" }
-"23.3.5" = { window = "mostly", missing = "Waits for the panel Kerning: it doesn’t hand over the pairs selected in it yet" }
-"23.3.6" = { window = "none" }
-"23.3.7" = { window = "none" }
-"23.3.8" = { window = "none" }
+"23.3.4" = { window = "mostly", missing = "Names in the list stand twice beside their boxes in the build of 27 Dec 16:09; the repair is not seen yet" }
+"23.3.5" = { window = "mostly", missing = "Larger: A designer has to check f before capitals and accented vowels, and pairs with an open side such as F z, L v and T v, which get too tight in condensed fonts (6.2.7)" }
+"23.3.6" = { window = "complete" }
+"23.3.7" = { window = "complete" }
+"23.3.8" = { window = "mostly", missing = "Window: with a letter open ⌘C copies the letter, not the pairs selected in Kerning; Copy in the right-click menu copies them" }
 "23.3.9" = { window = "none" }
 "23.4.1" = { window = "complete" }
 "23.4.2" = { window = "mostly", missing = "A name can show another number than the place has, and two instances can get the same name" }
