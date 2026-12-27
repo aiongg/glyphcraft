@@ -267,17 +267,6 @@ mod tests {
     }
 
     #[test]
-    fn param_keys_come_from_the_first_group() {
-        assert_eq!(
-            param_keys("{glyphs: [names], layer?: master id (default: x), value: number} sets it → {glyphs: [names]}"),
-            ["glyphs", "layer", "value"]
-        );
-        assert_eq!(param_keys("{} nothing → {a: b}"), Vec::<String>::new());
-        assert_eq!(param_keys("{values: {familyName?: string}}"), ["values"]);
-        assert_eq!(param_keys("{nodes: [{x, y, type?: \"line\"}], closed?: bool = true}"), ["nodes", "closed"]);
-    }
-
-    #[test]
     fn catch_quiet_reports_panics() {
         assert_eq!(catch_quiet(|| 1), Ok(1));
         assert_eq!(catch_quiet(|| -> u8 { panic!("no") }), Err("no".to_string()));

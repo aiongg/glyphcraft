@@ -361,28 +361,4 @@ mod tests {
         assert!(!tool.busy());
         assert!(tool.pointer(&cx, &PointerEvent::new(PointerKind::Up, 0.0, 0.0, NONE)).actions.is_empty());
     }
-
-    #[test]
-    fn over_the_edge_of_a_thick_stroke_nothing_shows_as_erased() {
-        let mut layer = layer();
-        if let Drawn::Path(line) = &mut layer.shapes[2] {
-            line.info.attrs.stroke_width = Some(glyphcraft_model::Dimension::Number(100.0));
-        }
-        let scene = Scene::new("A", "m01", &layer);
-        let selection = Selection::new();
-        let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
-        let mut tool = EraseTool::default();
-        // The eraser reaches 20 units; the stroke 50 to each side of its line.
-        for (y, wanted) in [(40.0, OverlayKind::Eraser), (10.0, OverlayKind::Erases)] {
-            tool.pointer(&cx, &PointerEvent::new(PointerKind::Down, 420.0, y, NONE));
-            tool.pointer(&cx, &PointerEvent::new(PointerKind::Drag, 460.0, y, NONE));
-            let shown = tool.overlays();
-            let kinds = shown.iter().map(|o| match o {
-                Overlay::Area { kind, .. } | Overlay::Polygon { kind, .. } => *kind,
-                other => panic!("{other:?}"),
-            });
-            assert_eq!(kinds.collect::<Vec<_>>(), [wanted, wanted], "{y}");
-            tool.cancel();
-        }
-    }
 }

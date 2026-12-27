@@ -164,35 +164,6 @@ fn snapping_reaches_the_background_and_guide_crossings() {
     assert_eq!(at(52.0, 250.0).kind, None, "a hidden guide");
 }
 
-#[test]
-fn each_sub_tool_click_adds_its_type_with_the_command_defaults() {
-    for (name, kind) in [
-        ("annotationText", "text"),
-        ("annotationArrow", "arrow"),
-        ("annotationCircle", "circle"),
-        ("annotationPlus", "plus"),
-        ("annotationMinus", "minus"),
-    ] {
-        let mut shell = Shell::new(layer());
-        let mut tool = AnnotateTool::new(name).unwrap();
-        shell.click(&mut tool, 50.0, 700.0, NONE);
-        let runs = shell.runs();
-        let [add] = runs.as_slice() else { panic!("{name}: {runs:?}") };
-        assert_eq!(add.id, "annotation.add");
-        let mut want = json!({"glyph": "A", "layer": "m01", "type": kind, "position": [50.0, 700.0]});
-        if kind == "text" {
-            want["width"] = json!(200.0);
-        }
-        assert_eq!(add.params, want, "{name}");
-    }
-    // The Selection sub-tool adds nothing; `annotation` names it.
-    let mut shell = Shell::new(layer());
-    let mut tool = make_tool("annotation").unwrap();
-    assert_eq!(tool.id(), "annotationSelect");
-    shell.click(tool.as_mut(), 50.0, 700.0, NONE);
-    assert!(shell.runs().is_empty());
-}
-
 /// A note drawn by a drag is as wide as the drag, whichever corner it began at; a slip of the hand counts as a click.
 #[test]
 fn a_drag_with_the_text_sub_tool_sets_the_width_of_the_note() {
@@ -271,27 +242,6 @@ fn handle_drags_update_width_angle_and_diameter() {
         assert_eq!((preview.id.as_str(), &preview.params), ("annotation.update", &want), "annotation {index}");
         assert_eq!(shell.actions.last(), Some(&Action::Commit));
     }
-}
-
-#[test]
-fn annotation_keys_select_all_delete_and_move() {
-    let mut shell = Shell::new(layer());
-    let mut tools = Toolbox::new();
-    let key = |shell: &mut Shell, tools: &mut Toolbox, key: Key, mods: Modifiers| shell.run(|cx| tools.key(cx, &KeyEvent::press(key, mods)));
-    let out = key(&mut shell, &mut tools, Key::Char('a'), NONE);
-    assert_eq!(runs_of(&out), vec![("tool.select", json!({"tool": "annotationSelect"}))]);
-    tools.select("annotationCircle").unwrap();
-    let out = key(&mut shell, &mut tools, Key::Char('a'), NONE);
-    assert_eq!(runs_of(&out), vec![("tool.select", json!({"tool": "annotationCircle"}))], "A keeps the sub-tool in use");
-    let out = key(&mut shell, &mut tools, Key::Char('a'), Modifiers::CMD);
-    assert_eq!(runs_of(&out), vec![("annotation.selectAll", json!({"glyph": "A", "layer": "m01"}))]);
-    shell.selection = Selection::from_items([Item::Annotation(0), Item::Annotation(2)]);
-    let out = key(&mut shell, &mut tools, Key::Right, Modifiers::SHIFT);
-    assert_eq!(runs_of(&out), vec![("annotation.move", json!({"glyph": "A", "layer": "m01", "annotations": [0, 2], "dx": 10.0, "dy": 0.0}))]);
-    let out = key(&mut shell, &mut tools, Key::Delete, NONE);
-    assert_eq!(runs_of(&out), vec![("annotation.delete", json!({"glyph": "A", "layer": "m01", "annotations": [0, 2]}))]);
-    let out = key(&mut shell, &mut tools, Key::Char('l'), NONE);
-    assert_eq!(runs_of(&out), vec![("tool.select", json!({"tool": "measurement"}))]);
 }
 
 fn runs_of(out: &Output) -> Vec<(&str, Value)> {

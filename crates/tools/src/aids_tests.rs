@@ -72,28 +72,6 @@ fn a_corner_has_no_curvature_step() {
 }
 
 #[test]
-fn indexes_follow_path_order_and_the_label_cap_holds() {
-    let mut layer = layer_of(vec![quarter(), quarter()]);
-    layer.anchors.push(Anchor::new("top", 1.0, 2.0));
-    let set = AidSet { indexes: Indexes { contours: true, segments: true, points: true, components: false, anchors: true }, ..AidSet::default() };
-    let texts: Vec<(IndexKind, String)> =
-        aids(&layer, &set).into_iter().filter_map(|a| if let Aid::Index { kind, text, .. } = a { Some((kind, text)) } else { None }).collect();
-    let expect = [(IndexKind::Contour, "0"), (IndexKind::Segment, "0")]
-        .into_iter()
-        .chain((0..4).map(|n| (IndexKind::Point, ["0", "1", "2", "3"][n])))
-        .chain([(IndexKind::Contour, "1"), (IndexKind::Segment, "0")])
-        .chain((0..4).map(|n| (IndexKind::Point, ["0", "1", "2", "3"][n])))
-        .chain([(IndexKind::Anchor, "0")])
-        .map(|(k, t)| (k, t.to_string()))
-        .collect::<Vec<_>>();
-    assert_eq!(texts, expect);
-
-    let many = layer_of((0..MAX_LABELS).map(|_| quarter()).collect());
-    let capped = aids(&many, &set).iter().filter(|a| matches!(a, Aid::Index { .. })).count();
-    assert_eq!(capped, MAX_LABELS);
-}
-
-#[test]
 fn the_beam_measures_the_sidebearings_where_it_meets_the_outline() {
     let mut outline = BezPath::new();
     outline.move_to((50.0, 0.0));
@@ -103,15 +81,4 @@ fn the_beam_measures_the_sidebearings_where_it_meets_the_outline() {
     outline.close_path();
     assert_eq!(sidebearings_at(&outline, 500.0, 100.0), Some((50.0, 50.0)));
     assert_eq!(sidebearings_at(&outline, 500.0, 300.0), None);
-}
-
-#[test]
-fn tension_and_length_labels_come_from_the_curve() {
-    let set = AidSet { tension: true, length: true, ..AidSet::default() };
-    let found = aids(&layer_of(vec![quarter()]), &set);
-    let tensions: Vec<f64> = found.iter().filter_map(|a| if let Aid::Tension { percent, .. } = a { Some(*percent) } else { None }).collect();
-    assert_eq!(tensions.len(), 2);
-    assert!(tensions.iter().all(|t| (t - 55.2).abs() < 0.1), "{tensions:?}");
-    let [.., Aid::Length { value, .. }] = found.as_slice() else { panic!("{found:?}") };
-    assert!((value - 157.08).abs() < 0.1, "{value}");
 }

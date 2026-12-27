@@ -26,19 +26,3 @@ fn walk(v: &Value, path: &str, want: &[String], out: &mut BTreeMap<String, BTree
         _ => {}
     }
 }
-
-#[test]
-#[ignore = "diagnostic; needs GLYPHCRAFT_FILES and GLYPHCRAFT_PATHS"]
-fn keys_at_paths() {
-    let (Ok(list), Ok(paths)) = (std::env::var("GLYPHCRAFT_FILES"), std::env::var("GLYPHCRAFT_PATHS")) else { return };
-    let want: Vec<String> = paths.split(',').map(str::to_string).collect();
-    let mut out = BTreeMap::new();
-    for path in std::fs::read_to_string(list).unwrap().lines().filter(|l| !l.is_empty()) {
-        let Ok(text) = std::fs::read_to_string(path) else { continue };
-        let Ok(doc) = glyphcraft_plist::openstep::parse(&text) else { continue };
-        walk(&doc.root, "", &want, &mut out);
-    }
-    for (path, keys) in &out {
-        println!("{path}: {}", keys.iter().map(|(k, n)| format!("{k}={n}")).collect::<Vec<_>>().join(" "));
-    }
-}

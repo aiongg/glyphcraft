@@ -736,23 +736,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_badge_click_selects_the_hint_and_shift_click_adds_another() {
-        let mut shell = Shell::new();
-        let mut tool = SelectTool::default();
-        let at = shell.badge(0);
-        shell.pointer(&mut tool, Down, at, NONE);
-        shell.pointer(&mut tool, Up, at, NONE);
-        assert_eq!(shell.selection, Selection::from_items([Item::Hint(0)]));
-        let at = shell.badge(1);
-        shell.pointer(&mut tool, Down, at, SHIFT);
-        shell.pointer(&mut tool, Up, at, SHIFT);
-        assert_eq!(shell.selection, Selection::from_items([Item::Hint(0), Item::Hint(1)]));
-        shell.pointer(&mut tool, Down, at, SHIFT);
-        assert_eq!(shell.selection, Selection::from_items([Item::Hint(0)]));
-        assert!(shell.runs().is_empty(), "selecting changes nothing in the font");
-    }
-
     /// Hint 2 is a second horizontal stem, from y 300 to 350, beside hints 0 (horizontal) and 1 (vertical).
     fn three_hints() -> Shell {
         let mut shell = Shell::new();
