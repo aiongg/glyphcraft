@@ -1,10 +1,11 @@
-//! The filters of the menu: the fields each one has, and the engine command they make.
+//! The filters of the menu, Trace and the commands of the menu Path that change whole letters: the fields each one has, and the engine command they make.
 
 use std::collections::BTreeMap;
 
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::engine::model::shown_metrics::italic_angle;
 use glyphcraft_kit::{Value, json};
+use glyphcraft_widgets::finder::Choice;
 use serde_json::Map;
 
 /// What was typed into the fields of a filter, by their keys. A field that isn't here has its first value.
@@ -23,6 +24,13 @@ pub enum Kind {
     Extrude,
     Hatch,
     Roughen,
+    Trace,
+    TidyUp,
+    RemoveOverlap,
+    AddExtremes,
+    AddInflections,
+    CorrectDirection,
+    RoundCoordinates,
 }
 
 /// What a field holds, and its first value.
@@ -135,12 +143,17 @@ const ROUGHEN: &[Field] = &[
     number("horizontal", "Sideways", (0.0, LONG), 10.0, ""),
     number("vertical", "Up and Down", (0.0, LONG), 10.0, ""),
 ];
+const TRACE: &[Field] = &[
+    number("threshold", "Ink Is Darker Than", (1.0, 99.0), 50.0, PERCENT),
+    number("speck", "Smallest Speck", (0.0, 1_000_000.0), 3.0, " pixels"),
+    number("closeness", "How Close", (0.0, 100.0), 75.0, PERCENT),
+];
 const OPEN: &str = "open";
 /// The check box of Round Corners that keeps the masters alike. It follows the font each time the window opens.
 pub const COMPATIBLE: &str = "compatible";
 
 impl Kind {
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 18] = [
         Kind::ChangeWeight,
         Kind::AdjustStems,
         Kind::Condense,
@@ -152,10 +165,17 @@ impl Kind {
         Kind::Extrude,
         Kind::Hatch,
         Kind::Roughen,
+        Kind::Trace,
+        Kind::TidyUp,
+        Kind::RemoveOverlap,
+        Kind::AddExtremes,
+        Kind::AddInflections,
+        Kind::CorrectDirection,
+        Kind::RoundCoordinates,
     ];
 
-    /// Its row in the menu and its name.
-    pub fn row(self) -> (&'static str, &'static str) {
+    /// The row that opens the window for it, and its name. Commands of the menu Path are only added as steps.
+    fn row(self) -> (&'static str, &'static str) {
         match self {
             Kind::ChangeWeight => ("filter.change-weight", "Change Weight"),
             Kind::AdjustStems => ("filter.adjust-stems", "Adjust Stems"),
@@ -168,11 +188,70 @@ impl Kind {
             Kind::Extrude => ("filter.extrude", "Extrude"),
             Kind::Hatch => ("filter.hatch", "Hatch"),
             Kind::Roughen => ("filter.roughen", "Roughen"),
+            Kind::Trace => ("filter.trace", "Trace"),
+            Kind::TidyUp => ("path.tidy-up", "Tidy Up Paths"),
+            Kind::RemoveOverlap => ("path.remove-overlap", "Remove Overlap"),
+            Kind::AddExtremes => ("path.add-extremes", "Add Extremes"),
+            Kind::AddInflections => ("path.add-inflections", "Add Inflections"),
+            Kind::CorrectDirection => ("path.correct-direction", "Correct Path Direction"),
+            Kind::RoundCoordinates => ("path.round-coordinates", "Round Coordinates"),
         }
     }
 
     pub fn of_row(row: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|kind| kind.row().0 == row)
+    }
+
+    pub fn name(self) -> &'static str {
+        self.row().1
+    }
+
+    /// What it is called in the settings.
+    pub fn id(self) -> &'static str {
+        self.row().0
+    }
+
+    pub fn of_id(id: &str) -> Option<Kind> {
+        Kind::of_row(id)
+    }
+
+    fn what(self) -> &'static str {
+        match self {
+            Kind::ChangeWeight => "Makes all stems thicker or thinner by the same amount.",
+            Kind::AdjustStems => "Gives all stems between two widths a new width.",
+            Kind::Condense => "Makes letters narrower or wider: the insides and the sidebearings.",
+            Kind::Slanter => "Slants letters and corrects their curves and stems.",
+            Kind::OffsetCurve => "Moves the outline outwards or inwards, or makes a stroke of it.",
+            Kind::RoundCorners => "Makes corners round.",
+            Kind::RoundedFont => "Makes the ends of all stems round. It goes by the stem widths of the master.",
+            Kind::Simplify => "Draws the same outline with fewer nodes.",
+            Kind::Extrude => "Adds a shadow in one direction.",
+            Kind::Hatch => "Fills letters with parallel lines.",
+            Kind::Roughen => "Makes the outline rough.",
+            Kind::Trace => "Turns the picture behind a letter into an outline. The picture stays.",
+            Kind::TidyUp => "Takes away nodes and handles the outline doesn’t need.",
+            Kind::RemoveOverlap => "Makes one outline of paths that overlap.",
+            Kind::AddExtremes => "Adds a node at the highest, lowest, leftmost and rightmost place of each curve.",
+            Kind::AddInflections => "Adds a node where a curve bends the other way.",
+            Kind::CorrectDirection => "Outer paths go counter-clockwise, inner ones clockwise.",
+            Kind::RoundCoordinates => "Moves all nodes and handles to the grid.",
+        }
+    }
+
+    /// What it does, for a step without fields.
+    pub fn instead_of_fields(self) -> Option<&'static str> {
+        self.fields().is_empty().then(|| self.what())
+    }
+
+    /// Its line in the search for another step.
+    pub fn choice(self) -> Choice {
+        let also = if self.id().starts_with("path.") { "path" } else { "filter" };
+        Choice { key: self.id().to_owned(), name: self.name().to_owned(), also: also.to_owned(), what: self.what().to_owned() }
+    }
+
+    /// Whether the engine can run it while it exports.
+    pub fn at_export(self) -> bool {
+        !matches!(self, Kind::Trace | Kind::TidyUp | Kind::AddInflections | Kind::CorrectDirection | Kind::RoundCoordinates)
     }
 
     pub fn fields(self) -> &'static [Field] {
@@ -183,11 +262,18 @@ impl Kind {
             Kind::Slanter => SLANTER,
             Kind::OffsetCurve => OFFSET,
             Kind::RoundCorners => CORNERS,
-            Kind::RoundedFont => &[],
+            Kind::RoundedFont
+            | Kind::TidyUp
+            | Kind::RemoveOverlap
+            | Kind::AddExtremes
+            | Kind::AddInflections
+            | Kind::CorrectDirection
+            | Kind::RoundCoordinates => &[],
             Kind::Simplify => SIMPLIFY,
             Kind::Extrude => EXTRUDE,
             Kind::Hatch => HATCH,
             Kind::Roughen => ROUGHEN,
+            Kind::Trace => TRACE,
         }
     }
 
@@ -241,7 +327,7 @@ impl Kind {
     pub fn takes(self) -> Takes {
         match self {
             Kind::RoundCorners => Takes::Nodes,
-            Kind::OffsetCurve | Kind::Simplify => Takes::Paths,
+            Kind::OffsetCurve | Kind::Simplify | Kind::RemoveOverlap | Kind::AddExtremes | Kind::AddInflections | Kind::TidyUp => Takes::Paths,
             _ => Takes::Whole,
         }
     }
@@ -294,6 +380,19 @@ impl Kind {
                 "filter.roughen",
                 json!({"segmentLength": number("segmentLength"), "horizontal": number("horizontal"), "vertical": number("vertical")}),
             ),
+            Kind::Trace => (
+                "glyph.autotraceImage",
+                json!({
+                    "threshold": self.number(values, "threshold") / 100.0, "smoothness": 1.0 - self.number(values, "closeness") / 100.0,
+                    "speck": number("speck"),
+                }),
+            ),
+            Kind::TidyUp => ("path.tidyUpPaths", json!({})),
+            Kind::RemoveOverlap => ("path.removeOverlap", json!({})),
+            Kind::AddExtremes => ("path.addExtremes", json!({})),
+            Kind::AddInflections => ("path.addInflections", json!({})),
+            Kind::CorrectDirection => ("path.correctPathDirection", json!({})),
+            Kind::RoundCoordinates => ("path.roundCoordinates", json!({})),
         };
         let Value::Object(params) = params else { return (command, Map::new()) };
         (command, params)
