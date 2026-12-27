@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Change Weight…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], amount: units (how much thicker every stem gets; negative thins, within ±1000), horizontal?: units (how much thicker horizontal strokes get, default `amount`; a leaning stroke gets something between the two), method?: \"auto\" (default: cjk for CJK, Hangul and kana characters, else lcg) | \"lcg\" (keep the zones: letter heights stay) | \"cjk\" (only expand) | \"custom\" (lcg with the given zones), zones?: {bottom: y, top: y, serifHeight?: units} (default: the baseline, the x-height for lowercase and the cap height for the rest, serif height 0), counters?: \"auto\" (default: retain with lcg, squish with cjk) | \"squish\" (counters shrink, the width stays) | \"retain\" (counters keep their widths, the glyph gets wider), cleanup?: bool (remove overlaps after, default false)} thickens or thins the outline; with counters retain, unlocked anchors and unaligned components move across with the stems, and heights stay. No edge takes more than a part of the counter or the stroke in front of it, so small counters stay open and thin strokes stay whole. A drawing that would still cross itself or close up gets three, two or one quarter of the change, else none, and is named in `limited` with that share → {glyphs: [changed], skipped: [{glyph, layer?, reason}], limited?: [{glyph, layer, share: 0 to 0.75}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], amount: units (how much thicker every stem gets; negative thins, within ±1000), horizontal?: units (how much thicker horizontal strokes get, default `amount`; a leaning stroke gets something between the two), keep?: \"sidebearings\" (default: both stay and the width grows or shrinks with the stems; counters shrink as the letter gets bolder) | \"width\" (the advance width stays and the sidebearings change; default for CJK, Hangul and kana characters with method auto or cjk) | \"counters\" (counters keep their widths and so do the sidebearings; the letter gets wider), method?: \"auto\" (default: cjk for CJK, Hangul and kana characters, else lcg) | \"lcg\" (keep the zones: letter heights stay) | \"cjk\" (only expand) | \"custom\" (lcg with the given zones), zones?: {bottom: y, top: y, serifHeight?: units} (default: the baseline, the x-height for lowercase and the cap height for the rest, serif height 0), cleanup?: bool (remove overlaps after, default false)} thickens or thins the outline; unlocked anchors move across with their stems, components follow their own glyph, and heights stay. No edge takes more than a part of the counter or the stroke in front of it, so small counters stay open and thin strokes stay whole. A drawing that would cross itself or close up gets three, two or one quarter of the change, else none, and is named in `limited` with that share; one with a part too thin for the whole of a negative change stays as it was (share 0) → {glyphs: [changed], skipped: [{glyph, layer?, reason}], limited?: [{glyph, layer, share: 0 to 0.75}]}",
             has_doc,
             change_weight
         )
@@ -594,9 +594,9 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
     if method == "custom" && zones.is_none() {
         return Err(p.bad("the custom method needs `zones`"));
     }
-    let counters = p.opt_str("counters")?.unwrap_or("auto");
-    if !["auto", "squish", "retain"].contains(&counters) {
-        return Err(p.bad(format!("`counters` must be auto, squish or retain, got `{counters}`")));
+    let keep = p.opt_str("keep")?;
+    if let Some(other) = keep.filter(|keep| !["sidebearings", "width", "counters"].contains(keep)) {
+        return Err(p.bad(format!("`keep` must be sidebearings, width or counters, got `{other}`")));
     }
     let cleanup = p.bool_or("cleanup", false)?;
     let options = |cx: &Cx| {
@@ -607,10 +607,7 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
         };
         let m = &cx.metrics;
         let (bottom, top, serif_height) = zones.unwrap_or((0.0, if is_lowercase(cx) { m.x_height } else { m.cap_height }, 0.0));
-        let counters = match (counters, method) {
-            ("squish", _) | ("auto", WeightMethod::Cjk) => CounterMode::Squish,
-            _ => CounterMode::Retain,
-        };
+        let counters = if keep == Some("counters") { CounterMode::Retain } else { CounterMode::Squish };
         ChangeWeight { amount, level, em: cx.em, method, bottom, top, serif_height, counters, cleanup: cleanup && !cx.composite, grid: cx.grid }
     };
     let first = Cx {
@@ -625,10 +622,36 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
     };
     validate(&p, sf::change_weight(&[], &options(&first)))?;
     run_layers(s, &p, "Change Weight", |cx, contours, work| {
-        let out =
-            sf::change_weight_within(contours, cx.whole.as_deref(), &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
-        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map, share: out.share }))
+        let options = options(cx);
+        let out = sf::change_weight_within(contours, cx.whole.as_deref(), &options, work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
+        // A letter that is made lighter gets the whole change or none.
+        if (amount < 0.0 || level < 0.0) && out.share < 1.0 {
+            return Ok(Some(Change { share: 0.0, ..Change::moved(contours.to_vec()) }));
+        }
+        let keep_width = keep == Some("width") || (keep.is_none() && options.method == WeightMethod::Cjk);
+        let mut change =
+            Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map, share: out.share };
+        if !keep_width && change.share > 0.0 {
+            keep_sidebearings(contours, &mut change, cx.grid);
+        }
+        Ok(Some(change))
     })
+}
+
+/// Moves what was made of `before` across, so that it begins where `before` began, and lets the width grow by what the
+/// outline grew.
+fn keep_sidebearings(before: &[Contour], change: &mut Change, grid: f64) {
+    let across = |contours: &[Contour]| {
+        contours.iter().filter_map(|c| c.to_bez().ok()).map(|path| path.bounding_box()).reduce(|a, b| a.union(b)).map(|b| (b.x0, b.x1))
+    };
+    let (Some((left, right)), Some((new_left, new_right))) = (across(before), across(&change.contours)) else { return };
+    let round = |v: f64| round_to_grid(Point::new(v, 0.0), grid).x;
+    let dx = round(left - new_left);
+    for node in change.contours.iter_mut().flat_map(|c| &mut c.nodes) {
+        node.point.x += dx;
+    }
+    change.map = std::mem::take(&mut change.map).shifted(dx);
+    change.width_change = round((new_right - new_left) - (right - left));
 }
 
 // ── filter.condenseExtend ───────────────────────────────────────────────────────────────────────

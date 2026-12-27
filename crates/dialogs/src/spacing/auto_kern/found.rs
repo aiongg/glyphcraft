@@ -5,9 +5,11 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Font, glyph_props};
 use glyphcraft_kit::{Value, json, plain};
-use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, facing};
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position};
 use glyphcraft_textlayout::Item;
 use glyphcraft_textlayout::text::parse;
+
+use super::super::pairs::letter;
 
 /// The most pairs at once in all masters together, as the command takes them.
 const MOST_PAIRS: usize = 1_000_000;
@@ -168,13 +170,6 @@ pub fn found(session: &mut Session, question: &Question) -> Result<Found, String
 fn read(answer: &Value, font: &Font, least: f64, found: &mut Found) {
     let index = KernIndex::new(font);
     let direction = if found.right_to_left { Direction::Rtl } else { Direction::Ltr };
-    let letter = |side: &str, position: Position| match side.strip_prefix('@') {
-        None => Some(side.to_owned()),
-        Some(group) => {
-            let facing = facing(direction, position);
-            index.members(facing, group).find(|name| *name == group).or_else(|| index.members(facing, group).next()).map(str::to_owned)
-        }
-    };
     let little = if least > 0.0 { format!("need none, or less than {least}") } else { "need none".to_owned() };
     let mut stay: HashMap<String, usize> = HashMap::new();
     for pair in answer.get("pairs").and_then(Value::as_array).into_iter().flatten() {
@@ -201,7 +196,7 @@ fn read(answer: &Value, font: &Font, least: f64, found: &mut Found) {
         let asked = pair.get("for").and_then(|all| all.get(0));
         let shown = |at: usize, side: &str, position: Position| {
             let own = asked.and_then(|sides| sides.get(at)).and_then(Value::as_str).filter(|own| !own.starts_with('@'));
-            own.map(str::to_owned).or_else(|| letter(side, position))
+            own.map(str::to_owned).or_else(|| letter(&index, direction, position, side))
         };
         let row = Row {
             letters: [shown(0, left, Position::First), shown(1, right, Position::Second)],

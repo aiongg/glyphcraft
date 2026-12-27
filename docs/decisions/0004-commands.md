@@ -43,6 +43,8 @@ tools; and undo in the reference is per glyph.
    preview inside a rolled-back interaction. Agents skip the dialog and pass the parameters.
 7. **Locks are engine rules.** No command changes a locked glyph, whoever calls. A locked glyph
    named on its own refuses the command; a run over several glyphs skips it and lists it.
+   Its components may move back by as much as the glyphs they show moved, so that it looks the
+   same.
 8. **Command ids, parameter names and result keys are an interface.** Saved actions, scripts and
    agents depend on them. Renames keep the old id as an alias (`brand-ok` style marker in code)
    for at least one major version.

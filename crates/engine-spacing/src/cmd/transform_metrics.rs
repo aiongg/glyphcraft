@@ -2,7 +2,7 @@
 
 pub use glyphcraft_engine_base::cmd::transform_metrics::*;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::BothGuides;
@@ -10,7 +10,7 @@ use glyphcraft_model::{Font, Glyph, Layer};
 use glyphcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, derives_metrics, effective_key, metrics_source};
 use serde_json::{Value, json};
 
-use super::common::{each_layer, grid, scope};
+use super::common::{Scope, each_layer, grid, scope};
 use super::hold_parts::hold_parts;
 use super::*;
 use crate::params::{Params, TargetKind};
@@ -22,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Transform Metrics",
             ["Glyph"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), width?: number (0 to 65535; with `relative`, -65535 to 65535), onBothSides?: bool = false, difference?: 'right' (default) | 'left' | 'both' (with `width`), lsb?: number, rsb?: number, relative?: bool = false, keepLinked?: bool = false, keepComposites?: bool = false} with `width`, give every layer that advance width: the outline keeps its coordinates, or with `onBothSides` it moves by half the change, so both sidebearings share it. `difference` names the side that takes the change instead: `both` is `onBothSides`, and `left` moves the outline by all of it. With `relative` the width is an amount added to each layer's own. Without `width`, set the sidebearings given (`lsb`, `rsb` or both, from -32768 to 32767): `relative` adds them to the current ones, otherwise they replace them. `width` does not combine with `lsb` or `rsb`. The outline, components, anchors, guides, annotations, image and background move together; shifts and new widths are rounded to the grid. A component whose base glyph is changed too does not move twice. With `keepComposites`, every component placed by hand that shows a changed glyph is moved back by as much, so that the glyphs holding them keep their drawing. A layer without an outline has no sidebearings and is skipped in sidebearing mode. With `keepLinked`, so is a layer whose width or a side that would change has a metrics key, one that takes its metrics from its components by automatic alignment, and one of a master that takes its widths from another → {glyphs: [names], skipped: [{glyph, layer?, reason}], mode: \"width\" | \"sidebearings\"}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), width?: number (0 to 65535; with `relative`, -65535 to 65535), onBothSides?: bool = false, difference?: 'right' (default) | 'left' | 'both' (with `width`), lsb?: number, rsb?: number, relative?: bool = false, keepLinked?: bool = false, keepComposites?: bool = false} with `width`, give every layer that advance width: the outline keeps its coordinates, or with `onBothSides` it moves by half the change, so both sidebearings share it. `difference` names the side that takes the change instead: `both` is `onBothSides`, and `left` moves the outline by all of it. With `relative` the width is an amount added to each layer's own. Without `width`, set the sidebearings given (`lsb`, `rsb` or both, from -32768 to 32767): `relative` adds them to the current ones, otherwise they replace them. `width` does not combine with `lsb` or `rsb`. The outline, components, anchors, guides, annotations, image and background move together; shifts and new widths are rounded to the grid. A component whose base glyph is changed too does not move twice. With `keepComposites`, every component placed by hand that shows a changed glyph is moved back by as much, so that the glyphs holding them keep their drawing. Glyphs of width 0, such as combining marks, are skipped unless all the glyphs given are. A layer without an outline has no sidebearings and is skipped in sidebearing mode. With `keepLinked`, so is a layer whose width or a side that would change has a metrics key, one that takes its metrics from its components by automatic alignment, and one of a master that takes its widths from another → {glyphs: [names], skipped: [{glyph, layer?, reason}], mode: \"width\" | \"sidebearings\"}",
             has_doc,
             transform_metrics
         )
@@ -91,6 +91,19 @@ fn linked(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, mode: Mod
     }
 }
 
+/// The glyphs of `scope` whose layers all have the width 0, as combining marks have, when it holds others too: a width would
+/// push the letters around an accent apart.
+fn without_width<'a>(font: &Font, scope: &'a Scope) -> HashSet<&'a str> {
+    let has_none = |name: &&String| {
+        font.glyph(name).is_some_and(|glyph| {
+            let mut widths = glyph.layers.iter().filter(|layer| scope.layers.contains(&layer.id)).map(|layer| layer.width).peekable();
+            widths.peek().is_some() && widths.all(|width| width == 0.0)
+        })
+    };
+    let marks: HashSet<&str> = scope.glyphs.iter().filter(has_none).map(String::as_str).collect();
+    if scope.glyphs.iter().all(|name| marks.contains(name.as_str())) { HashSet::new() } else { marks }
+}
+
 fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("glyph.transformMetrics", v)?;
     let mode = read_mode(&p)?;
@@ -100,13 +113,20 @@ fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let scope = scope(&p, font)?;
     let step = grid(font);
+    let marks = without_width(font, &scope);
     let mut shifts = Shifts::default();
     let mut plans: HashMap<(String, String), std::result::Result<Change, String>> = HashMap::new();
     for name in &scope.glyphs {
         // A locked glyph is refused or skipped whatever its metrics would be.
         let Some(glyph) = font.glyph(name).filter(|g| !g.info.locked) else { continue };
         for layer in glyph.layers.iter().filter(|l| scope.layers.contains(&l.id)) {
-            let kept = if keep_linked { linked(font, &data, glyph, layer, mode) } else { None };
+            let kept = if marks.contains(name.as_str()) {
+                Some("its width is 0")
+            } else if keep_linked {
+                linked(font, &data, glyph, layer, mode)
+            } else {
+                None
+            };
             let change = match kept {
                 Some(why) => Err(why.to_owned()),
                 None => plan(&p, font, glyph, layer, mode, step)?,

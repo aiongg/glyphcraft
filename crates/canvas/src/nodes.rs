@@ -32,8 +32,8 @@ pub(crate) fn touching(
     if em < DOTS {
         return Vec::new();
     }
-    let half = size(em) * look.drawn.nodes * 2.6;
-    let color = look.hold.gamma_multiply(0.28);
+    let half = size(em) * look.drawn.nodes * 3.2;
+    let color = look.hold.gamma_multiply(0.45);
     let paths = layer.shapes.iter().filter_map(|shape| if let Part::Path(path) = shape { Some(path) } else { None });
     let nodes = paths.flat_map(|path| &path.nodes).filter(|node| node.on_curve());
     let mark = |node: &glyphcraft_kit::engine::model::Node| {
