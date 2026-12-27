@@ -88,6 +88,15 @@ pub struct Camera {
     pub room: [f64; 2],
 }
 
+/// What of the open letter is worked on, when it is more than the drawing of the line's master.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Drawing {
+    /// A color layer, special layer or other drawing of the letter, by its layer id; `None` for the master's.
+    pub layer: Option<String>,
+    /// The background of that drawing rather than its front.
+    pub background: bool,
+}
+
 /// A tab with lines.
 #[derive(Clone, Debug)]
 pub struct Tab {
@@ -106,6 +115,8 @@ pub struct Tab {
     pub mode: Mode,
     /// What is selected in the open letter.
     pub selection: Selection,
+    /// The drawing chosen, and the letter it was chosen in.
+    drawing: Option<(String, Drawing)>,
 }
 
 impl Tab {
@@ -124,6 +135,7 @@ impl Tab {
             direction: Direction::default(),
             mode: Mode::default(),
             selection: Selection::new(),
+            drawing: None,
         }
     }
 
@@ -189,6 +201,24 @@ impl Tab {
     pub fn open_at(&mut self, place: Place) {
         if self.letter(place).is_some() && self.open != Some(place) {
             self.open = Some(place);
+            self.selection = Selection::new();
+            self.drawing = None;
+        }
+    }
+
+    /// The drawing chosen in the open letter. Whoever reads it checks that the letter has that layer for the master in
+    /// hand: it may have been deleted, or the line shows another master.
+    pub fn drawing(&self) -> Option<&Drawing> {
+        let (letter, drawing) = self.drawing.as_ref()?;
+        (self.open_letter() == Some(letter.as_str())).then_some(drawing)
+    }
+
+    /// Works on `drawing` of the open letter; the default is the front of the master's.
+    pub fn open_drawing(&mut self, drawing: Drawing) {
+        let Some(letter) = self.open_letter().map(str::to_owned) else { return };
+        let chosen = (drawing != Drawing::default()).then_some((letter, drawing));
+        if self.drawing != chosen {
+            self.drawing = chosen;
             self.selection = Selection::new();
         }
     }
