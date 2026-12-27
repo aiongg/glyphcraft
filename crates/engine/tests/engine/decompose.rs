@@ -12,8 +12,8 @@ use glyphcraft_components::propagate::effective_anchors;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::corner::{self, CornerHint, CornerTarget};
 use glyphcraft_engine::model::{
-    Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphInfo, GlyphInfoBox, Layer, LayerAttrs, LayerInfo, LayerInfoBox, Node,
-    NodeKind, PartProperty, Path, Shape, SmartPole, SmartValue, Snippet,
+    Anchor, Component, ComponentInfo, ComponentInfoBox, Dimension, Font, Glyph, GlyphInfo, GlyphInfoBox, Layer, LayerAttrs, LayerInfo, LayerInfoBox,
+    Node, NodeKind, PartProperty, Path, Shape, SmartPole, SmartValue, Snippet,
 };
 use serde_json::{Value, json};
 
@@ -733,5 +733,72 @@ fn the_masters_stay_compatible_when_only_one_needs_paths() {
     for id in &layers {
         let shapes = &layer(s.font().unwrap(), "Aacute", id).shapes;
         assert!(shapes.iter().all(|sh| matches!(sh, Shape::Path(_))), "{id}: {shapes:?}");
+    }
+}
+
+/// `ring`, a stroked closed path, and `ringed`, a component of it whose strokes are scaled with it: only turned in the first
+/// master, turned and stretched in the second. Gives the ids of the masters.
+fn stretched_stroke() -> (Session, Vec<String>) {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
+    run(&mut s, "font.master.add", json!({}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [30]}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": [120]}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    s.edit("layers", |f| {
+        let mut ring = Path::rect(0.0, 0.0, 200.0, 300.0);
+        ring.info.attrs.stroke_width = Some(Dimension::Number(20.0));
+        for (name, shape) in [("ring", Shape::Path(ring)), ("ringed", Shape::Component(Component::new("ring", 0.0, 0.0)))] {
+            let mut g = Glyph::new(name);
+            for id in &ids {
+                let mut l = Layer::new(id.as_str(), 400.0);
+                l.shapes.push(shape.clone());
+                g.layers.push(l);
+            }
+            f.glyphs.push(g);
+        }
+        let mut notdef = f.glyph_mut(".notdef")?;
+        let drawn = notdef.layers.iter().find(|l| l.id == ids[0]).unwrap().shapes.clone();
+        notdef.layers.iter_mut().find(|l| l.id == ids[1]).unwrap().shapes = drawn;
+        Ok(())
+    })
+    .unwrap();
+    for (id, scale) in ids.iter().zip([100, 130]) {
+        let to = json!({"glyph": "ringed", "layer": id, "scaleX": scale, "rotation": 30, "scaleStrokes": 100});
+        run(&mut s, "component.setTransform", to);
+    }
+    (s, ids)
+}
+
+/// A stroke that becomes its outline on one master becomes it on all of them, with the same nodes.
+#[test]
+fn a_stroke_that_needs_its_outline_on_one_master_gets_it_on_all() {
+    let kinds = |s: &Session, id: &str| -> Vec<Vec<NodeKind>> {
+        let paths = layer(s.font().unwrap(), "ringed", id).shapes.iter().map(|shape| {
+            let Shape::Path(p) = shape else { panic!("not a path: {shape:?}") };
+            assert!(p.closed && p.info.attrs.stroke_width.is_none(), "{p:?}");
+            p.nodes.iter().map(|n| n.kind).collect()
+        });
+        paths.collect()
+    };
+    let compiles = |s: &Session| compile_variable(s.font().unwrap(), None, &Options::default(), &VariableOptions::default()).unwrap();
+    for (id, params) in [
+        ("glyph.decomposeGlyphForAllMasters", json!({"glyph": "ringed"})),
+        ("glyph.removeGlyph", json!({"glyphs": ["ring"], "components": "decompose"})),
+    ] {
+        let (mut s, ids) = stretched_stroke();
+        compiles(&s);
+        let r = run(&mut s, id, params);
+        assert!(r["warnings"].as_array().is_none_or(Vec::is_empty), "{id}: {r}");
+        assert!(!kinds(&s, &ids[0]).is_empty());
+        assert_eq!(kinds(&s, &ids[0]), kinds(&s, &ids[1]), "{id}");
+        compiles(&s);
+    }
+
+    // One master alone: the reply says that the other one doesn't match any more.
+    for (id, warned) in [(0, false), (1, true)] {
+        let (mut s, ids) = stretched_stroke();
+        let r = run(&mut s, "component.decompose", json!({"glyph": "ringed", "layer": ids[id]}));
+        assert_eq!(!r["warnings"].as_array().unwrap().is_empty(), warned, "{r}");
     }
 }
