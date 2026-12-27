@@ -67,6 +67,11 @@ place and zoom in them nor what else belongs to the window (`Stand`).
 egui can draw a frame twice, with the same keys and clicks. Whoever reads keys or clicks from `ui.input`, or adds something for
 each click, asks `controls::fresh(ui)` first. Esc comes from `controls::escape(ui)`: craft takes it out of the input.
 
+A key pressed in Font Info, a dialog or a pulled-out panel never changes the font behind it. Of the menu rows only those of
+`rows::beside` in the shell run there: File, Window, Help, Font Info, Undo and Redo, and in a pulled-out panel View. Cut, Copy
+and Paste go to the part itself. A part that has something to copy reads `Event::Cut`, `Event::Copy` and `Event::Paste(text)`
+from `ui.input` while `controls::keys_free(ui)`; `crates/panels/src/kerning/pairs.rs` does it.
+
 Two controls with the same name in one place need `ui.push_id(at, …)`, such as the rows of a list: in a debug build craft
 ends the app over two equal ids.
 
@@ -108,6 +113,20 @@ The button, its group and its key come from `19.1.4` in the list.
 
 Implement `Part` in `crates/bars` and add a `BarDef` to `BARS`: its number, when it applies, and how it is made. The first that
 applies is shown.
+
+## What comes back at the next start
+
+Nothing here needs a line in a part: the shell keeps it, in the window's own settings folder (`--settings <folder>` names
+another; the settings of the earlier app are read once and never written).
+
+| Kept | Where |
+|---|---|
+| panels, workspaces, place of the control bar, which fonts are open | `Arrangement.json` |
+| the tabs of a font with lines, cursor, open letter, zoom and place; the master of the Glyphs view | `Fonts/`, a file for each font |
+| size and place of each window | `window.json` |
+
+A new field of `Tab` or `Stand` that should come back goes into `crates/state/src/kept.rs`. A field that only the engine's
+settings should have is a setting there.
 
 ## Looking at it
 
