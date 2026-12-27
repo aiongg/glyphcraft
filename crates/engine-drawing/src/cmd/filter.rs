@@ -18,7 +18,7 @@
 
 pub use glyphcraft_engine_base::cmd::filter::*;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_geom::Point;
 use glyphcraft_model::glyphdata::GlyphData;
@@ -389,9 +389,13 @@ fn write_back(
     out: Vec<Contour>,
 ) -> Result<()> {
     let old = |s: usize| path_at(read, s);
-    let marks = Marks::of(slots.iter().filter_map(|&s| path_at(&layer.shapes, s)));
+    // By their places among these the marks know the paths.
+    let drawn: Vec<(usize, &Path)> = slots.iter().filter_map(|&s| Some((s, path_at(&layer.shapes, s)?))).collect();
+    let marks = Marks::of(drawn.iter().map(|(_, path)| *path));
+    let places: HashMap<usize, usize> = drawn.iter().enumerate().map(|(i, (s, _))| (*s, i)).collect();
     let mut claimed = HashSet::new();
     let mut paths = Vec::with_capacity(out.len());
+    let (mut firsts, mut from) = (Vec::with_capacity(out.len()), Vec::with_capacity(out.len()));
     for c in out {
         let first = c.nodes.iter().find_map(|n| n.tag).and_then(|t| sources.get(t)).map(|(s, _)| *s);
         let mut path = Path::new(c.closed, Vec::with_capacity(c.nodes.len()));
@@ -416,12 +420,18 @@ fn write_back(
             }
             path.nodes.push(node);
         }
-        marks.put(&mut path, step);
-        if let Some((read, drawn)) = first.and_then(|s| Some((old(s)?, path_at(&layer.shapes, s)?))) {
-            as_drawn(&mut path, read, drawn);
-        }
-        paths.push(Shape::Path(path));
+        let sources = c.nodes.iter().filter_map(|n| sources.get(n.tag?)).filter_map(|(s, _)| places.get(s).copied());
+        from.push(Some(sources.collect::<BTreeSet<usize>>()));
+        firsts.push(first);
+        paths.push(path);
     }
+    marks.put_from(from.into_iter().zip(&mut paths).collect(), step);
+    for (first, path) in firsts.into_iter().zip(&mut paths) {
+        if let Some((read, drawn)) = first.and_then(|s| Some((old(s)?, path_at(&layer.shapes, s)?))) {
+            as_drawn(path, read, drawn);
+        }
+    }
+    let paths: Vec<Shape> = paths.into_iter().map(Shape::Path).collect();
     if paths.len() == slots.len() {
         for (&s, path) in slots.iter().zip(paths) {
             if let Some(shape) = layer.shapes.get_mut(s) {

@@ -102,7 +102,7 @@ impl Stems {
                 number(ui, page, rect, &words, color, false);
                 continue;
             };
-            let response = ui.interact(rect, ui.scope_id().with(("stem", index)), Sense::click()).on_hover_cursor(CursorIcon::Text);
+            let response = ui.interact(rect, ui.scope_id().with(("stem", index)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Text);
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Stem {words}")));
             number(ui, page, rect, &words, color, response.hovered());
             if response.clicked() {

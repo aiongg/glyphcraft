@@ -41,6 +41,7 @@ use std::sync::Arc;
 
 use glyphcraft_hinting::control::ControlInstructions;
 use glyphcraft_hinting::imported::{ImportedProgram, imported_program, numbers_turned};
+use glyphcraft_hinting::ps::ps_hint_layer;
 use glyphcraft_hinting::settings::{
     TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, family_tt_zones, hint_master_at, laid_out, main_master, stated_tt_counts,
     stated_tt_counts_differ,
@@ -608,6 +609,18 @@ fn hinting_with(
         if !instructed.is_empty() {
             let list: Vec<String> = instructed.iter().filter_map(|(gid, _)| order.get(*gid).map(|g| g.name.clone())).collect();
             warnings.push(format!("Autohint is on, so the TrueType autohinter replaced the manual instructions of {}", names(&list)));
+        }
+        let by_hand: Vec<&str> = order
+            .iter()
+            .filter(|g| {
+                let glyph = source.glyph(split.source(&g.name));
+                glyph.and_then(|glyph| ps_hint_layer(source, glyph, &settings, glyph.layer(&settings.master)?)).is_some()
+            })
+            .map(|g| g.name.as_str())
+            .collect();
+        if !by_hand.is_empty() {
+            warnings
+                .push(format!("the PostScript hints of {} are not used: a TrueType font takes none, and the autohinter hinted it", names(&by_hand)));
         }
         instructed = (0..order.len()).map(|gid| (gid, Vec::new())).collect();
         measured = measured_zones(source, &mut settings, &auto, win_metrics);

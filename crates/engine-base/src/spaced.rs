@@ -13,19 +13,22 @@ use glyphcraft_model::plist::{Number, Value};
 use glyphcraft_model::{Font, Glyph, Layer, Master, MetricsKeys, param_flag};
 use glyphcraft_spacing::{derives_metrics, measure, metrics_source};
 
-use crate::cmd::widths::{is_cjk, new_layer_width};
+use crate::cmd::widths::{new_layer_width, new_width_unless_cjk};
 
 /// Whether the sides of `glyph` in the layer of `master` were never set. False without a drawing there, for a side that
-/// follows something else (a key, the parts of a built letter, another master), and in fonts and scripts where all glyphs
-/// share one width.
-pub fn is_unspaced(font: &Font, data: &GlyphData, glyph: &Glyph, master: &Master) -> bool {
+/// follows something else (a key, the parts of a built letter, another master), in fonts and scripts where all glyphs
+/// share one width, and for a glyph nobody types: a part (`_…`) or one that is not exported. `script` is the effective
+/// one of the glyph.
+pub fn is_unspaced(font: &Font, data: &GlyphData, glyph: &Glyph, script: Option<&str>, master: &Master) -> bool {
     let Some(layer) = glyph.layer(&master.id) else { return false };
-    has_new_width(font, data, glyph, layer)
+    glyph.export
+        && !glyph.name.starts_with('_')
+        && !layer.shapes.is_empty()
         && layer.info.user_data.get(SPACED).is_none()
         && !is_linked(glyph, layer)
+        && new_width_unless_cjk(font, script, &glyph.name, &layer.master) == Some(layer.width)
         && metrics_source(font, &master.id).is_none_or(|source| source.id == master.id)
         && !font.info.params.get("isFixedPitch").and_then(param_flag).unwrap_or(false)
-        && !is_cjk(font, Some(data), &glyph.name)
         && !derives_metrics(font, data, glyph, layer)
         && matches!(measure::glyph_bounds(font, glyph, layer), Ok(Some(_)))
 }

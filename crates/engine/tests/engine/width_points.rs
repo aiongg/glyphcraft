@@ -143,6 +143,57 @@ fn masters_keep_as_many_width_points_and_expand_alike() {
     assert_eq!(counts(&s), (1, 2), "nothing changed");
 }
 
+/// A node between the points of one master and behind those of the other: both still have as many on each part.
+#[test]
+fn a_node_added_on_every_master_keeps_the_numbers_of_width_points_alike() {
+    let mut s = session();
+    for (layer, t, side) in [("m01", 0.3, 30), ("m01", 0.6, 30), ("m02", 0.3, 30), ("m02", 0.4, 20)] {
+        run(&mut s, "path.addPenPoint", json!({"glyph": "A", "layer": layer, "segment": [0, 1], "t": t, "left": side, "right": side}));
+    }
+    let drawn = [area(&s, "m01"), area(&s, "m02")];
+    run(&mut s, "path.insertNode", json!({"glyph": "A", "segment": [0, 1], "t": 0.5, "matchLayers": true}));
+    let places = |s: &Session, id: &str, node: usize| points(path(&layer(s, id)), node).iter().map(|p| p.0).collect::<Vec<_>>();
+    assert_eq!((places(&s, "m01", 1), places(&s, "m02", 1)), (vec![0.6, 0.8], vec![0.6, 0.8]));
+    // One without any is as good.
+    assert_eq!((places(&s, "m01", 2), places(&s, "m02", 2)), (vec![0.2], vec![]));
+    for (id, was) in ["m01", "m02"].into_iter().zip(drawn) {
+        assert!(close(area(&s, id), was), "{id}: {} against {was}", area(&s, id));
+    }
+    run(&mut s, "path.expandOutlineForAllMasters", json!({"glyph": "A"}));
+    let nodes = |id: &str| layer(&s, id).shapes.iter().map(|x| if let Shape::Path(p) = x { p.nodes.len() } else { 0 }).collect::<Vec<_>>();
+    assert_eq!(nodes("m01"), nodes("m02"));
+}
+
+/// Two parallel curved strokes 30 units apart, one with a width point as wide as that.
+#[test]
+fn a_stroke_gets_no_width_points_of_the_one_beside_it() {
+    let mut s = session();
+    let curve = |y: f64| {
+        let node = |x: f64, dy: f64, kind| Node::new(x, y + dy, kind);
+        let nodes = vec![
+            node(0.0, 0.0, NodeKind::Line),
+            node(50.0, 100.0, NodeKind::OffCurve),
+            node(150.0, 100.0, NodeKind::OffCurve),
+            node(200.0, 0.0, NodeKind::Curve),
+        ];
+        let mut path = Path::new(false, nodes);
+        path.info.attrs.stroke_width = Some(Dimension::Number(20.0));
+        Shape::Path(path)
+    };
+    s.edit("curves", |font| {
+        font.glyph_mut("A")?.layers.first_mut().unwrap().shapes = vec![curve(0.0), curve(30.0)];
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "path.addPenPoint", json!({"glyph": "A", "segment": [1, 3], "t": 0.3, "left": 20, "right": 20}));
+    run(&mut s, "path.addExtremes", json!({"glyph": "A"}));
+    let l = layer(&s, "m01");
+    let paths: Vec<&Path> = l.shapes.iter().map(|x| if let Shape::Path(p) = x { p } else { panic!("no path") }).collect();
+    assert_eq!(paths.iter().map(|p| p.nodes.len()).collect::<Vec<_>>(), [7, 7]);
+    assert!(!node_width::has_any(paths[0]), "{:?}", paths[0]);
+    assert_eq!(points(paths[1], 3).len(), 1);
+}
+
 #[test]
 fn every_source_format_keeps_width_points() {
     let dir = temp_dir("width-points-save");

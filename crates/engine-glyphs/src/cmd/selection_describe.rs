@@ -139,7 +139,7 @@ fn shared_glyph_box(s: &mut Session, glyph: &str, layer: &str, glyphs: &[String]
     let Some(master) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == layer)).map(|l| l.master.clone()) else {
         return Ok(None);
     };
-    let Ok(reply) = super::spacing_shared::get_shared(s, &json!({"glyphs": glyphs, "layer": master})) else { return Ok(None) };
+    let Ok(reply) = super::spacing_shared::get_shared_fields(s, &json!({"glyphs": glyphs, "layer": master})) else { return Ok(None) };
     let read: Vec<&str> = reply.get("glyphs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let mut mixed = Vec::new();
     let mut fields = Map::new();

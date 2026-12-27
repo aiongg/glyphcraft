@@ -23,7 +23,8 @@
 //! - [`palette_info`] and [`color_names`] read what only the version 4 form stores: palette names,
 //!   background styles (`light`, `dark`) and colour names, which `CPAL` version 1 writes as
 //!   palette types and labels. [`store_info`] writes a palette's name and styles in that form, and
-//!   [`store_dark`] those of a new palette for dark backgrounds.
+//!   [`store_dark`] those of a new palette for dark backgrounds; [`store_color_name`] writes the
+//!   name of a colour.
 //! - Pure functions; an edit that fails returns an error and changes nothing.
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Num, Number, Str, Value};
@@ -309,6 +310,31 @@ pub fn store_info(previous: Option<&Value>, palettes: &Palettes, index: usize, i
                 .collect();
             set_or_remove(palette, "backgroundStyle", (!styles.is_empty()).then(|| compact(styles)));
         }
+    }
+    value
+}
+
+/// `value`, a `Color Palettes` value that stores `palettes`, with colour `row` called `name` in
+/// every palette; `None` takes the name away. Only the version 4 form records names: a value in
+/// another form is converted, unless there is no name to store.
+pub fn store_color_name(value: Value, palettes: &Palettes, row: usize, name: Option<&str>) -> Value {
+    let mut value = match (form(&value), name) {
+        (Some(Form::V4), _) => value,
+        (_, None) => return value,
+        (_, Some(_)) => store(None, palettes, Change::Colors, Form::V4),
+    };
+    if let Value::Dict(top) = &mut value {
+        // The row's name may stand under more than one spelling of its number.
+        let mut names = Dict::new();
+        if let Some(Value::Dict(before)) = top.get("names") {
+            for (k, v) in before.entries.iter().filter(|(k, _)| k.as_str().trim().parse() != Ok(row)) {
+                names.insert(k.as_str(), v.clone());
+            }
+        }
+        if let Some(name) = name {
+            names.insert(row.to_string(), Value::String(Str::new(name)));
+        }
+        set_or_remove(top, "names", (!names.entries.is_empty()).then_some(Value::Dict(names)));
     }
     value
 }

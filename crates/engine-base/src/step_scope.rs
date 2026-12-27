@@ -22,6 +22,8 @@ pub struct TakeBack {
     pub glyph: Option<String>,
     /// It does the step again.
     pub redo: bool,
+    /// The number of the entry that Redo without `glyph` took away again by making this one.
+    pub cancels: Option<u64>,
 }
 
 /// The edits made since the last step was recorded.
@@ -98,7 +100,6 @@ impl Session {
     /// step that takes an older one back. The font `before_step` or the saved one stands in for an equal result, so that
     /// a document taken back to its file is unmodified. Returns the new step's number.
     pub fn push_take_back(&mut self, at: usize, step: TakeBackStep, restored: Font, before_step: &Arc<Font>) -> Result<u64> {
-        let budget = self.undo_budget();
         let data = self.glyph_data_of(self.documents().get(at).ok_or(EngineError::NoDocument)?)?;
         let (doc_id, current) = self.documents().get(at).map(|d| (d.id, Arc::clone(&d.font))).ok_or(EngineError::NoDocument)?;
         restored.check_changed(&current)?;
@@ -113,7 +114,20 @@ impl Session {
         };
         self.upkeep = upkeep;
         self.slot_mut::<SpacingState>().keep_links(doc_id, links);
-        let mut next = followed?.unwrap_or(restored);
+        let next = followed?.unwrap_or(restored);
+        self.record_take_back(at, step, next, before_step)
+    }
+
+    /// [`Session::push_take_back`] for a font of the history itself, which is put back as it is.
+    pub fn push_exact_take_back(&mut self, at: usize, step: TakeBackStep, font: Arc<Font>) -> Result<u64> {
+        let before = Arc::clone(&font);
+        self.record_take_back(at, step, font, &before)
+    }
+
+    fn record_take_back(&mut self, at: usize, step: TakeBackStep, mut next: Arc<Font>, before_step: &Arc<Font>) -> Result<u64> {
+        let budget = self.undo_budget();
+        let doc_id = self.documents().get(at).ok_or(EngineError::NoDocument)?.id;
+        let current = self.documents().get(at).map(|d| Arc::clone(&d.font)).ok_or(EngineError::NoDocument)?;
         let doc = self.docs.get_mut(at).ok_or(EngineError::NoDocument)?;
         if next.same_as(&doc.saved) {
             next = Arc::clone(&doc.saved);

@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_color::MAX_PALETTES;
-use glyphcraft_color::palette::{self, COLOR_PALETTES_PARAM, Change, FOREGROUND_INDEX, Palettes, Rgba};
+use glyphcraft_color::palette::{self, COLOR_PALETTES_PARAM, Change, FOREGROUND_INDEX, MAX_NAME_CHARS, Palettes, Rgba};
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Color, Font, Layer, ModelError, PaletteEntry, Shape, ShapeAttrs};
 use serde_json::{Value, json};
@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Color Palettes",
             [],
             None,
-            "{master?: id} the palettes that apply: the font's `Color Palettes`, or with `master` that master's own when it has one, else the font's. Palettes and colors count from 0 → {master: id|null, source: \"font\"|\"master\"|null (null: no palettes), rows: count of colors in every palette, palettes: [[\"#RRGGBBAA\" per color] per palette], info: [{name: string|null, light, dark} per palette]}",
+            "{master?: id} the palettes that apply: the font's `Color Palettes`, or with `master` that master's own when it has one, else the font's. Palettes and colors count from 0 → {master: id|null, source: \"font\"|\"master\"|null (null: no palettes), rows: count of colors in every palette, palettes: [[\"#RRGGBBAA\" per color] per palette], info: [{name: string|null, light, dark} per palette], names: [string|null per color]}",
             has_doc,
             list
         ),
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Color",
             [],
             None,
-            "{color?: \"#RRGGBB\"|\"#RRGGBBAA\" (default: opaque black), colors?: [one color per palette], master?: id} append a color row to every palette; give `color` for the same color in every palette or `colors` for one each, not both. With no palette yet, the first palette is made. With `master`, that master's own palettes are edited (made from the font's when it has none) → {index: the new row, rows, palettes: count}",
+            "{color?: \"#RRGGBB\"|\"#RRGGBBAA\" (default: opaque black), colors?: [one color per palette], name?: string (at most 256 characters), master?: id} append a color row to every palette; give `color` for the same color in every palette or `colors` for one each, not both. With no palette yet, the first palette is made. `name` names the color, as in colorPalette.setColor. With `master`, that master's own palettes are edited (made from the font's when it has none) → {index: the new row, rows, palettes: count}",
             has_doc,
             add_color
         ),
@@ -62,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Palette Color",
             [],
             None,
-            "{palette?: number (default: 0), index: row, color: \"#RRGGBB\"|\"#RRGGBBAA\", master?: id} change one color of one palette → {palette, index, color: \"#RRGGBBAA\"}",
+            "{palette?: number (default: 0), index: row, color?: \"#RRGGBB\"|\"#RRGGBBAA\", name?: string (at most 256 characters; empty: no name), master?: id} change one color of one palette, its name, or both in one step. A name belongs to the color in every palette; CPAL version 1 writes it as the color's label, and the Color Palettes value takes the dictionary form that records it → {palette, index, color: \"#RRGGBBAA\", name: string|null}",
             has_doc,
             set_color
         ),
@@ -127,7 +127,8 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
             json!({"name": one.name, "light": one.light, "dark": one.dark})
         })
         .collect();
-    Ok(json!({"master": master, "source": source, "rows": palettes.rows(), "palettes": colours, "info": info}))
+    let names = stored.map_or_else(|| vec![None; palettes.rows()], |v| palette::color_names(v, palettes.rows()));
+    Ok(json!({"master": master, "source": source, "rows": palettes.rows(), "palettes": colours, "info": info, "names": names}))
 }
 
 // ── Editing ─────────────────────────────────────────────────────────────────────────────────────
@@ -140,6 +141,15 @@ fn colour(p: &Params, key: &str, text: &str) -> Result<Rgba> {
 /// A palette number or row index parameter (whole number from 0).
 pub(super) fn index(p: &Params, key: &str) -> Result<Option<usize>> {
     Ok(p.opt_int(key, 0, i64::from(u16::MAX))?.and_then(|i| usize::try_from(i).ok()))
+}
+
+/// The `name` parameter of a colour: `None` when it isn't given, `Some(None)` for no name.
+fn color_name(p: &Params) -> Result<Option<Option<String>>> {
+    let Some(name) = p.opt_str("name")?.map(str::trim) else { return Ok(None) };
+    if name.chars().count() > MAX_NAME_CHARS {
+        return Err(p.bad(format!("`name` holds at most {MAX_NAME_CHARS} characters")));
+    }
+    Ok(Some((!name.is_empty()).then(|| name.to_string())))
 }
 
 fn required(p: &Params, key: &str) -> Result<usize> {
@@ -158,6 +168,20 @@ fn save<T>(
 ) -> Result<T> {
     let font = s.font()?;
     let value = palette::store(palette::stored(font, master).ok().flatten(), next, change, palette::form_for(font));
+    put(s, label, master, value, then)
+}
+
+/// As [`save`], with colour `row` called `name` in the same step when `name` is given.
+fn save_named(s: &mut Session, label: &str, master: Option<&str>, next: &Palettes, row: usize, name: Option<Option<String>>) -> Result<()> {
+    let font = s.font()?;
+    let mut value = palette::store(palette::stored(font, master).ok().flatten(), next, Change::Colors, palette::form_for(font));
+    if let Some(name) = name {
+        value = palette::store_color_name(value, next, row, name.as_deref());
+    }
+    put(s, label, master, value, |_| Ok(()))
+}
+
+fn put<T>(s: &mut Session, label: &str, master: Option<&str>, value: Plist, then: impl FnOnce(&mut Font) -> Result<T>) -> Result<T> {
     s.edit(label, |font| {
         match master {
             None => Arc::make_mut(&mut font.info).params.set(COLOR_PALETTES_PARAM, value),
@@ -195,21 +219,30 @@ fn add_color(s: &mut Session, raw: &Value) -> Result<Value> {
         }
     };
     let next = palettes.add_row_with(&colours).map_err(|e| p.bad(e.to_string()))?;
-    save(s, "Add Color", master.as_deref(), &next, Change::Colors, |_| Ok(()))?;
-    Ok(json!({"index": next.rows().saturating_sub(1), "rows": next.rows(), "palettes": next.palettes().len()}))
+    let row = next.rows().saturating_sub(1);
+    save_named(s, "Add Color", master.as_deref(), &next, row, color_name(&p)?)?;
+    Ok(json!({"index": row, "rows": next.rows(), "palettes": next.palettes().len()}))
 }
 
 fn set_color(s: &mut Session, raw: &Value) -> Result<Value> {
     let p = Params::new("colorPalette.setColor", raw)?;
     let font = s.font()?;
     let master = owner(&p, font)?;
-    let (_, palettes) = current(&p, font, master.as_deref())?;
+    let (stored, palettes) = current(&p, font, master.as_deref())?;
     let which = index(&p, "palette")?.unwrap_or(0);
     let row = required(&p, "index")?;
-    let wanted = colour(&p, "color", p.str("color")?)?;
-    let next = palettes.set(which, row, wanted).map_err(|e| p.bad(e.to_string()))?;
-    save(s, "Set Palette Color", master.as_deref(), &next, Change::Colors, |_| Ok(()))?;
-    Ok(json!({"palette": which, "index": row, "color": wanted.hex()}))
+    let (wanted, name) = (p.opt_str("color")?.map(|text| colour(&p, "color", text)).transpose()?, color_name(&p)?);
+    if wanted.is_none() && name.is_none() {
+        return Err(p.bad("give `color`, `name` or both"));
+    }
+    let color = wanted.or_else(|| palettes.get(which, row)).unwrap_or(Rgba::BLACK);
+    let next = palettes.set(which, row, color).map_err(|e| p.bad(e.to_string()))?;
+    let before = stored.and_then(|v| palette::color_names(v, palettes.rows()).into_iter().nth(row).flatten());
+    let now = name.clone().unwrap_or_else(|| before.clone());
+    if wanted.is_some() || now != before {
+        save_named(s, "Set Palette Color", master.as_deref(), &next, row, name)?;
+    }
+    Ok(json!({"palette": which, "index": row, "color": color.hex(), "name": now}))
 }
 
 fn add_palette(s: &mut Session, raw: &Value) -> Result<Value> {

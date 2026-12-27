@@ -65,6 +65,7 @@ fn ticked(checked: bool) -> RowState {
 pub fn of_text(app: &App, row: &str) -> bool {
     app.window.stand.tool == Tool::Text
         && app.apart().is_none()
+        && app.window.at_work.is_none()
         && tab(app).is_some_and(|tab| match row {
             UNDO => tab.can_undo(app.window.steps.next(UNDO)),
             REDO => tab.can_redo(app.window.steps.next(REDO)),

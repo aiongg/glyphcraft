@@ -138,10 +138,9 @@ pub fn filters_glyphs(s: &mut Session, names: &[&str]) -> Result<Vec<Option<Vec<
 /// scan covers (Font View's badge reads the same findings), and the glyphs with a key that names a
 /// missing glyph or cannot be evaluated.
 pub fn key_problems(s: &mut Session) -> Result<(HashSet<String>, HashSet<String>)> {
-    let font = s.doc()?.font.clone();
     let sync = s.metrics_sync()?;
     let (mut stale, mut invalid) = (HashSet::new(), HashSet::new());
-    for f in sync.all(&font) {
+    for f in sync.findings() {
         match f.problem {
             glyphcraft_spacing::Problem::OutOfSync { .. } => stale.insert(f.glyph.clone()),
             glyphcraft_spacing::Problem::Unlinked { .. } | glyphcraft_spacing::Problem::Error(_) => invalid.insert(f.glyph.clone()),

@@ -8,12 +8,12 @@ use glyphcraft_widgets::fields::{self, Cursor, SEVERAL, trimmed};
 use glyphcraft_widgets::form;
 
 use super::preview::{Preview, Wish, line_with};
-use crate::shapes::letters;
+use crate::shapes::{has_letters, letters};
 
 pub const ROWS: [RowDef; 1] = [RowDef::new("glyph.transform-metrics", |cx| cx.open("23.3.2")).when(state).needs("Select one or more letters first")];
 
 fn state(cx: &Cx<'_>) -> RowState {
-    if letters(cx).is_empty() { RowState::OFF } else { RowState::ON }
+    if !has_letters(cx) { RowState::OFF } else { RowState::ON }
 }
 
 /// Where the difference goes: the words of the list, and those of the command.

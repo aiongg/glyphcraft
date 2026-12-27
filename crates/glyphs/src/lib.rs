@@ -16,10 +16,11 @@ mod shown;
 mod sidebar;
 mod table;
 
-use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use egui::Rect;
 use glyphcraft_kit::controls::{Typed, ask_paste, field_in_place, words_in};
+use glyphcraft_kit::state::Picked;
 use glyphcraft_kit::{Cx, Front, Look, Part, Ui, View, size};
 use glyphcraft_widgets::{Asked, Marks, acting};
 
@@ -57,7 +58,7 @@ struct Glyphs {
     anchor: Option<String>,
     cursor: Option<String>,
     /// While cells are dragged over: what was selected before.
-    dragged: Option<BTreeSet<String>>,
+    dragged: Option<Picked>,
     /// The glyph to scroll to at the next frame.
     reveal: Option<String>,
     /// The glyph that was selected alone at the last frame.
@@ -71,6 +72,8 @@ struct Glyphs {
     /// The glyph whose name is being typed over, and what stands in the field.
     renaming: Option<(String, String)>,
     table: table::Table,
+    /// What the menu of a cell shows of the selected glyphs.
+    menu: Option<Rc<menu::Facts>>,
 }
 
 impl Part for Glyphs {

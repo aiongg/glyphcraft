@@ -4,9 +4,10 @@
 //! ([`crate::step_scope::TakeBack`]), so work on other glyphs keeps its place and its Redo.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, Renamed};
+use glyphcraft_model::{Font, Glyph, Renamed, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -51,9 +52,20 @@ pub(super) struct Own {
     redo: Vec<(u64, usize)>,
 }
 
+/// `font`, which was current while the document was saved at `path`, with its relative image paths as they are now.
+fn here(doc: &DocState, font: &Arc<Font>, path: Option<&Path>) -> Arc<Font> {
+    let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
+    crate::assets::rebased(Arc::clone(font), path, doc.path.as_deref(), ufo)
+}
+
+/// The font the entry at `index` of the undo list replaced.
+fn was(doc: &DocState, index: usize) -> Result<Arc<Font>> {
+    doc.history.undo.get(index).map(|e| here(doc, &e.font, e.path.as_deref())).ok_or_else(gone)
+}
+
 /// The font the entry at `index` of the undo list led to.
-fn after(doc: &DocState, index: usize) -> &Font {
-    doc.history.undo.get(index + 1).map_or(&doc.font, |e| &e.font)
+fn after(doc: &DocState, index: usize) -> Arc<Font> {
+    doc.history.undo.get(index + 1).map_or_else(|| Arc::clone(&doc.font), |e| here(doc, &e.font, e.path.as_deref()))
 }
 
 impl Own {
@@ -71,7 +83,7 @@ impl Own {
                     Of::Font => is_whole(e) && e.made_in.is_none(),
                     Of::Glyph(_) if is_whole(e) => {
                         e.made_in.as_deref() == Some(before.as_str())
-                            || match (e.font.glyph(&before), after(doc, i).glyph(&name)) {
+                            || match (e.font.glyph(&before), doc.history.undo.get(i + 1).map_or(&doc.font, |n| &n.font).glyph(&name)) {
                                 (Some(a), Some(b)) => drawn_differently(a, b),
                                 (a, b) => a.is_some() || b.is_some(),
                             }
@@ -126,19 +138,28 @@ impl Own {
     }
 }
 
-/// The parts of a font besides its glyphs, one at a time.
+/// The parts of a font besides its glyphs, one at a time: those held once, then those shared between fonts.
 macro_rules! each_part {
-    ($do:ident) => {
-        $do!(source, family_name, units_per_em, version_major, version_minor, axes, metrics, stems, numbers, masters, instances, info);
-        $do!(kerning, features, groups, display_strings, note, files, bitmap_strikes, extra);
+    ($plain:ident, $shared:ident) => {
+        $plain!(source, family_name, units_per_em, version_major, version_minor, axes, metrics, stems, numbers, note);
+        $shared!(masters, instances, info, kerning, features, groups, display_strings, files, bitmap_strikes, extra);
     };
+}
+
+fn same<T: PartialEq>(a: &Arc<T>, b: &Arc<T>) -> bool {
+    Arc::ptr_eq(a, b) || a == b
+}
+
+fn same_glyphs(a: &Font, b: &Font) -> bool {
+    let (a, b) = (a.glyphs.as_arcs(), b.glyphs.as_arcs());
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
 }
 
 /// `current` with what differs between `had` and `want` set as `want` has it. With `checked`, `None` when `current`
 /// has changed one of those parts since `had`: setting it would lose that change.
 fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Font> {
     let mut out = current.clone();
-    macro_rules! parts {
+    macro_rules! plain {
         ($($part:ident),*) => {$(
             if want.$part != had.$part {
                 if checked && current.$part != had.$part {
@@ -148,17 +169,27 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
             }
         )*};
     }
-    each_part!(parts);
-    if want.glyphs == had.glyphs {
+    macro_rules! shared {
+        ($($part:ident),*) => {$(
+            if !same(&want.$part, &had.$part) {
+                if checked && !same(&current.$part, &had.$part) {
+                    return None;
+                }
+                out.$part = want.$part.clone();
+            }
+        )*};
+    }
+    each_part!(plain, shared);
+    if same_glyphs(want, had) {
         return Some(out);
     }
-    let names = |f: &Font| f.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect::<Vec<_>>();
-    if names(want) == names(had) {
+    let names = |a: &Font, b: &Font| a.glyphs.as_arcs().iter().map(|g| &g.name).eq(b.glyphs.as_arcs().iter().map(|g| &g.name));
+    if names(want, had) {
         for (w, h) in want.glyphs.as_arcs().iter().zip(had.glyphs.as_arcs()) {
-            if w == h {
+            if same(w, h) {
                 continue;
             }
-            if checked && current.glyph(&h.name) != Some(h) {
+            if checked && !current.glyph(&h.name).is_some_and(|c| c == h) {
                 return None;
             }
             *out.glyph_mut(&w.name).ok()? = Glyph::clone(w);
@@ -166,7 +197,7 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
         return Some(out);
     }
     // Glyphs were added, removed, renamed or reordered: only as long as no glyph changed since.
-    if current.glyphs != had.glyphs {
+    if !same_glyphs(current, had) {
         return None;
     }
     out.glyphs = want.glyphs.clone();
@@ -175,15 +206,58 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
 
 /// Something besides glyphs differs.
 fn parts_differ(a: &Font, b: &Font) -> bool {
-    macro_rules! parts {
+    macro_rules! plain {
         ($($part:ident),*) => {$(
             if a.$part != b.$part {
                 return true;
             }
         )*};
     }
-    each_part!(parts);
+    macro_rules! shared {
+        ($($part:ident),*) => {$(
+            if !same(&a.$part, &b.$part) {
+                return true;
+            }
+        )*};
+    }
+    each_part!(plain, shared);
     false
+}
+
+/// A component of `of`, followed through the glyphs of `font`, that is missing or leads back.
+fn broken_components(font: &Font, of: &str) -> bool {
+    fn bases<'a>(font: &'a Font, name: &str) -> impl Iterator<Item = &'a str> {
+        let layers = font.glyph(name).into_iter().flat_map(|g| g.layers.iter());
+        layers.flat_map(|l| &l.shapes).filter_map(|s| match s {
+            Shape::Component(c) => Some(c.glyph.as_str()),
+            _ => None,
+        })
+    }
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut open: Vec<&str> = bases(font, of).collect();
+    while let Some(name) = open.pop() {
+        if name == of || font.glyph(name).is_none() {
+            return true;
+        }
+        if seen.insert(name) {
+            open.extend(bases(font, name));
+        }
+    }
+    false
+}
+
+/// Every glyph `restored` changes of `current` has components that can be drawn.
+fn components_hold(current: &Font, restored: &Font) -> bool {
+    restored.glyphs.as_arcs().iter().all(|g| current.glyph(&g.name).is_some_and(|c| Arc::ptr_eq(c, g)) || !broken_components(restored, &g.name))
+        && current.glyphs.as_arcs().iter().all(|g| {
+            // A glyph that goes must not leave a component of it behind.
+            restored.glyph(&g.name).is_some()
+                || !restored
+                    .glyphs
+                    .as_arcs()
+                    .iter()
+                    .any(|u| u.layers.iter().flat_map(|l| &l.shapes).any(|s| matches!(s, Shape::Component(c) if c.glyph == g.name)))
+        })
 }
 
 /// `font` with the glyph called `name` in it replaced by the one `source` has, where `renames` lead from the names of
@@ -219,9 +293,10 @@ fn gone() -> EngineError {
 /// cannot be done without taking other work with it.
 fn restored(doc: &DocState, of: Of, own: &Own, index: usize) -> Result<Option<Font>> {
     let entry = doc.history.undo.get(index).ok_or_else(gone)?;
-    let (want, had) = (&entry.font, after(doc, index));
-    match of {
-        Of::Font => Ok(reapply(&doc.font, want, had, true)),
+    let (want, had) = (was(doc, index)?, after(doc, index));
+    let (want, had) = (&*want, &*had);
+    let out = match of {
+        Of::Font => reapply(&doc.font, want, had, true),
         Of::Glyph(glyph) if is_whole(entry) || parts_differ(want, had) => {
             // Only kerning, guides and the glyph itself, and no glyph renamed then or since.
             let before = &own.seen.get(index).ok_or_else(gone)?.before;
@@ -230,22 +305,54 @@ fn restored(doc: &DocState, of: Of, own: &Own, index: usize) -> Result<Option<Fo
                 && entry.includes.is_empty()
                 && entry.filters.is_none()
                 && renames_from(doc, index).is_empty();
-            Ok(if alone { reapply(&doc.font, want, had, true) } else { None })
+            if alone { reapply(&doc.font, want, had, true) } else { None }
         }
         Of::Glyph(glyph) => {
             let mut restored = Font::clone(&doc.font);
             // What it was then, put back under the name it has now.
             with_glyph_of(&mut restored, glyph, want, &renames_from(doc, index))?;
-            Ok(Some(restored))
+            Some(restored)
         }
+    };
+    Ok(out.filter(|restored| components_hold(&doc.font, restored)))
+}
+
+/// Moves the redo list back into the undo list, as the steps followed by entries that take each back again: the font
+/// stays as it is and nothing is left that a new entry on top would drop.
+fn keep_redo(s: &mut Session, at: usize) -> Result<()> {
+    let doc = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?;
+    let n = doc.history.redo.len();
+    if n == 0 {
+        return Ok(());
     }
+    let (mut renamed, mut filters) = (GlyphRenames::default(), Vec::new());
+    super::edit::travel(doc, n, true, &mut renamed, &mut filters);
+    let first = doc.history.undo.len().saturating_sub(n);
+    let again: Vec<HistoryEntry> = doc.history.undo.iter().skip(first).rev().cloned().collect();
+    for e in again {
+        let doc = s.documents().get(at).ok_or(EngineError::NoDocument)?;
+        let before = here(doc, &e.font, e.path.as_deref());
+        let of = e.takes_back.as_ref().map_or_else(
+            || TakeBack { step: e.step, glyph: None, redo: false, cancels: None },
+            |t| TakeBack { step: t.step, glyph: t.glyph.clone(), redo: !t.redo, cancels: None },
+        );
+        let renames = glyph_renames::reversed(&e.renames).into();
+        let includes = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?.includes.swap(&e.includes);
+        let filters = e.filters.as_ref().map(FilterChange::reversed);
+        let take = TakeBackStep { label: e.label.clone(), of, renames, includes, filters };
+        // The very font from before, nothing to follow.
+        s.push_exact_take_back(at, take, Arc::clone(&before))?;
+    }
+    Ok(())
 }
 
 /// Takes back the newest step of `of` (or does the last one taken back again, when `redoing`), in the document at
-/// `at`. Returns the step's label and number and the number of the new entry.
-fn one(s: &mut Session, at: usize, of: Of, redoing: bool) -> Result<(Arc<str>, u64, u64)> {
+/// `at`. Returns the step's label and number, the number of the new entry and whether the filters on the computer
+/// are as the history has them.
+fn one(s: &mut Session, at: usize, of: Of, redoing: bool) -> Result<(Arc<str>, u64, u64, bool)> {
     let id = if redoing { "edit.redo" } else { "edit.undo" };
     let refuse = |why: String| EngineError::Disabled(id.into(), why);
+    keep_redo(s, at)?;
     let doc = s.documents().get(at).ok_or(EngineError::NoDocument)?;
     let place = match of {
         Of::Glyph(glyph) if doc.font.glyph(glyph).is_none() => return Err(refuse(format!("there is no glyph `{glyph}`"))),
@@ -260,25 +367,32 @@ fn one(s: &mut Session, at: usize, of: Of, redoing: bool) -> Result<(Arc<str>, u
         (doc.history.undo.get(index).ok_or_else(gone)?.step, index)
     };
     let source = doc.history.undo.get(index).ok_or_else(gone)?;
-    let (label, before_step) = (source.label.clone(), Arc::clone(&source.font));
-    let (includes, filters) = (source.includes.clone(), source.filters.as_ref().map(FilterChange::reversed));
+    let (label, before_step) = (source.label.clone(), was(doc, index)?);
+    let (includes, filters) = (source.includes.clone(), source.filters.clone());
     let renames: Arc<[Renamed]> = match of {
         Of::Font => glyph_renames::reversed(&source.renames).into(),
         Of::Glyph(_) => Arc::default(),
     };
-    let restored =
-        restored(doc, of, &own, index)?.ok_or_else(|| refuse(format!("\"{label}\" changed more than {place} since. Undo it on the Glyphs view.")))?;
+    let restored = restored(doc, of, &own, index)?
+        .ok_or_else(|| refuse(format!("\"{label}\" cannot be taken back in {place} alone. Undo it on the Glyphs view.")))?;
     let includes = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?.includes.swap(&includes);
     let glyph = match of {
         Of::Glyph(glyph) => Some(glyph.to_string()),
         Of::Font => None,
     };
-    let take = TakeBackStep { label: label.clone(), of: TakeBack { step, glyph, redo: redoing }, renames, includes, filters: filters.clone() };
+    let take = TakeBackStep {
+        label: label.clone(),
+        of: TakeBack { step, glyph, redo: redoing, cancels: None },
+        renames,
+        includes,
+        filters: filters.as_ref().map(FilterChange::reversed),
+    };
     let entry = s.push_take_back(at, take, restored, &before_step)?;
-    if let Some(filters) = filters {
-        s.put_filters_back(&[filters])?;
-    }
-    Ok((label, step, entry))
+    let put = match filters {
+        Some(filters) => s.put_filters_back(&[filters])?,
+        None => true,
+    };
+    Ok((label, step, entry, put))
 }
 
 /// `edit.undo` and `edit.redo` with `glyph` or `scope`: `n` steps, all or none.
@@ -304,11 +418,14 @@ pub(super) fn step_through(s: &mut Session, at: usize, of: Of, n: usize, redoing
     out.insert("revision".into(), json!(revision));
     out.insert("step".into(), json!(step));
     out.insert("entry".into(), json!(entry));
+    if done.iter().any(|d| !d.3) {
+        out.insert("filtersStay".into(), json!(true));
+    }
     Ok(Value::Object(out))
 }
 
 /// The number of the newest step of the whole history that is not taken back.
-fn newest_live(doc: &DocState) -> Option<u64> {
+pub(super) fn newest_live(doc: &DocState) -> Option<u64> {
     if !has_take_backs(doc) {
         return doc.history.undo.last().map(|e| e.step);
     }
@@ -348,6 +465,7 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
         "document": doc.id,
         "steps": steps,
         "redo": redo,
+        "newest": newest_live(doc),
         "next": next.map(|e| next_json(e, newest_live(doc))),
         "canUndo": possible,
         "canRedo": !own.redo.is_empty(),
@@ -356,37 +474,64 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
     })
 }
 
-/// The steps of the whole history that are not taken back entirely, as far as `entries` say.
-pub(super) fn live<'a>(entries: impl Iterator<Item = &'a HistoryEntry> + Clone) -> HashSet<u64> {
-    let mut all = HashSet::new();
-    let mut glyphs: HashMap<u64, HashSet<&str>> = HashMap::new();
-    for t in entries.clone().filter_map(|e| e.takes_back.as_ref()) {
-        match (&t.glyph, t.redo) {
-            (None, false) => {
-                all.insert(t.step);
-            }
-            (None, true) => {
-                all.remove(&t.step);
-            }
-            (Some(g), false) => {
-                glyphs.entry(t.step).or_default().insert(g);
-            }
-            (Some(g), true) => {
-                if let Some(of) = glyphs.get_mut(&t.step) {
-                    of.remove(g.as_str());
-                }
+/// Every glyph name of a history under the name it had first, so that a renamed glyph stays one.
+#[derive(Default)]
+struct Names(HashMap<String, String>);
+
+impl Names {
+    fn first<'a>(&'a self, name: &'a str) -> &'a str {
+        self.0.get(name).map_or(name, String::as_str)
+    }
+
+    fn follow(&mut self, renames: &[Renamed]) {
+        let moved: Vec<(String, String)> = renames.iter().map(|r| (r.to.clone(), self.first(&r.from).to_string())).collect();
+        renames.iter().for_each(|r| {
+            self.0.remove(&r.from);
+        });
+        self.0.extend(moved);
+    }
+
+    /// The name now of the glyph first called `first`.
+    fn now<'a>(&'a self, first: &'a str) -> &'a str {
+        self.0.iter().find(|(_, f)| *f == first).map_or(first, |(now, _)| now.as_str())
+    }
+}
+
+/// The parts of steps that are taken back after `entries`: a step's number, with a glyph's first name or `None` for
+/// the whole step.
+fn cancelled<'a>(entries: impl Iterator<Item = &'a HistoryEntry>) -> (HashSet<(u64, Option<String>)>, Names) {
+    let (mut out, mut names) = (HashSet::new(), Names::default());
+    for e in entries {
+        let glyph = e.takes_back.as_ref().and_then(|t| t.glyph.as_deref()).map(|g| names.first(g).to_string());
+        names.follow(&e.renames);
+        if let Some(t) = &e.takes_back {
+            if t.redo {
+                out.remove(&(t.step, glyph));
+            } else {
+                out.insert((t.step, glyph));
             }
         }
     }
-    entries
-        .filter(|e| e.takes_back.is_none() && !all.contains(&e.step))
-        .filter(|e| {
-            let letters = glyphs.get(&e.step);
-            let alone = e.made_in.as_deref().is_some_and(|g| letters.is_some_and(|taken| taken.contains(g)));
-            !alone && (is_whole(e) || e.direct.is_empty() || letters.is_none_or(|g| e.direct.iter().any(|d| !g.contains(d.as_str()))))
-        })
-        .map(|e| e.step)
-        .collect()
+    (out, names)
+}
+
+/// The steps of the whole history that are not taken back entirely, as far as `entries` say.
+pub(super) fn live<'a>(entries: impl Iterator<Item = &'a HistoryEntry> + Clone) -> HashSet<u64> {
+    let (cancelled, _) = cancelled(entries.clone());
+    let mut names = Names::default();
+    let mut out = HashSet::new();
+    for e in entries {
+        names.follow(&e.renames);
+        if e.takes_back.is_some() || cancelled.contains(&(e.step, None)) {
+            continue;
+        }
+        let taken = |glyph: &str| cancelled.contains(&(e.step, Some(names.first(glyph).to_string())));
+        let alone = e.made_in.as_deref().is_some_and(taken);
+        if !alone && (is_whole(e) || e.direct.is_empty() || e.direct.iter().any(|d| !taken(d))) {
+            out.insert(e.step);
+        }
+    }
+    out
 }
 
 /// Whether any entry of the document's history takes another back; without one, Undo and Redo go down the list.
@@ -400,50 +545,110 @@ pub(super) fn next_whole_undo(doc: &DocState) -> Option<(usize, bool)> {
     let live = live(doc.history.undo.iter());
     let at = doc.history.undo.iter().rposition(|e| live.contains(&e.step))?;
     let step = doc.history.undo.get(at)?.step;
-    let clean = doc.history.undo.iter().skip(at + 1).filter_map(|e| e.takes_back.as_ref()).all(|t| t.step >= step);
+    // Going down the list is right when what is taken back of older steps is the same there and here.
+    let (then, _) = cancelled(doc.history.undo.iter().take(at));
+    let (now, _) = cancelled(doc.history.undo.iter());
+    let clean = then.symmetric_difference(&now).all(|(older, _)| *older >= step);
     Some((at, clean))
 }
 
-/// Whether the next entry of the redo list is a step that Redo takes on its own, not what goes with the one before it.
-pub(super) fn redo_starts_a_step(doc: &DocState) -> bool {
-    let Some(next) = doc.history.redo.last() else { return true };
-    next.takes_back.is_none() && live(doc.history.undo.iter().chain(doc.history.redo.iter().rev())).contains(&next.step)
+/// Takes away the redo entries that go with the one just done again, up to the next step that Redo does on its own.
+pub(super) fn redo_the_rest(doc: &mut DocState, renamed: &mut GlyphRenames, filters: &mut Vec<FilterChange>) {
+    // Doing again moves entries between the lists and leaves the two together as they are.
+    let live = live(doc.history.undo.iter().chain(doc.history.redo.iter().rev()));
+    while doc.history.redo.last().is_some_and(|next| next.takes_back.is_some() || !live.contains(&next.step)) {
+        super::edit::travel(doc, 1, true, renamed, filters);
+    }
 }
 
-/// Takes back the step at `index` of the undo list while older steps stay taken back above it: the glyphs they are
-/// taken back for stay as they are. Returns the step's label.
-pub(super) fn take_whole_step(s: &mut Session, at: usize, index: usize) -> Result<Arc<str>> {
+/// Where the newest entry that Redo without `glyph` can take away again is: one that Undo made, with no new change
+/// after it.
+pub(super) fn newest_taking_back(doc: &DocState) -> Option<usize> {
+    let mut stack: Vec<usize> = Vec::new();
+    for (i, e) in doc.history.undo.iter().enumerate() {
+        let Some(t) = &e.takes_back else {
+            stack.clear();
+            continue;
+        };
+        let entry = |i: &usize| doc.history.undo.get(*i);
+        if let Some(cancels) = t.cancels {
+            stack.retain(|i| entry(i).is_some_and(|e| e.step != cancels));
+        } else {
+            if t.redo {
+                // A glyph's or Font Info's own Redo: what took the step back is done with.
+                stack.retain(|i| entry(i).and_then(|e| e.takes_back.as_ref()).is_none_or(|b| b.step != t.step || b.glyph != t.glyph));
+            }
+            stack.push(i);
+        }
+    }
+    stack.pop()
+}
+
+/// Redo without `glyph` when the redo list is empty: takes away the newest entry Undo made.
+pub(super) fn redo_newest(s: &mut Session, at: usize, renamed: &mut GlyphRenames, filters: &mut Vec<FilterChange>) -> Result<Arc<str>> {
+    let nothing = || EngineError::Disabled("edit.redo".into(), "nothing to redo".into());
+    let doc = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?;
+    let index = newest_taking_back(doc).ok_or_else(nothing)?;
+    if index + 1 == doc.history.undo.len() {
+        let label = super::edit::travel(doc, 1, false, renamed, filters).pop().ok_or_else(nothing)?;
+        doc.history.redo.pop();
+        return Ok(label);
+    }
+    let source = doc.history.undo.get(index).ok_or_else(gone)?;
+    let (number, label, t) = (source.step, source.label.clone(), source.takes_back.clone().ok_or_else(gone)?);
+    let (includes, put) = (source.includes.clone(), source.filters.clone());
+    let renames: Arc<[Renamed]> = glyph_renames::reversed(&source.renames).into();
+    let before = was(doc, index)?;
+    let restored = reapply(&doc.font, &before, &after(doc, index), true)
+        .filter(|restored| components_hold(&doc.font, restored))
+        .ok_or_else(|| EngineError::Disabled("edit.redo".into(), format!("\"{label}\" cannot be done again over the later changes")))?;
+    let includes = doc.includes.swap(&includes);
+    let of = TakeBack { step: t.step, glyph: t.glyph, redo: !t.redo, cancels: Some(number) };
+    let take = TakeBackStep { label: label.clone(), of, renames, includes, filters: put.as_ref().map(FilterChange::reversed) };
+    s.push_take_back(at, take, restored, &before)?;
+    filters.extend(put);
+    Ok(label)
+}
+
+/// Takes back the step at `index` of the undo list while older steps stay taken back above it: what is taken back of
+/// them stays so. Returns the step's label.
+pub(super) fn take_whole_step(s: &mut Session, at: usize, index: usize, filters_put: &mut Vec<FilterChange>) -> Result<Arc<str>> {
+    let step = s.documents().get(at).and_then(|d| d.history.undo.get(index)).ok_or_else(gone)?.step;
+    keep_redo(s, at)?;
     let doc = s.documents().get(at).ok_or(EngineError::NoDocument)?;
     let source = doc.history.undo.get(index).ok_or_else(gone)?;
-    let (step, label, before_step) = (source.step, source.label.clone(), Arc::clone(&source.font));
-    let (includes, filters) = (source.includes.clone(), source.filters.as_ref().map(FilterChange::reversed));
+    let (label, before_step) = (source.label.clone(), was(doc, index)?);
+    let (includes, filters) = (source.includes.clone(), source.filters.clone());
     let since = renames_from(doc, index);
+    let back: Vec<Renamed> = glyph_renames::reversed(&since);
+    let (then, _) = cancelled(doc.history.undo.iter().take(index));
+    let (now, names) = cancelled(doc.history.undo.iter());
+    let changed: Vec<&(u64, Option<String>)> = then.symmetric_difference(&now).filter(|(older, _)| *older < step).collect();
+    let refuse = || EngineError::Disabled("edit.undo".into(), format!("\"{label}\" cannot be taken back without other work going with it"));
     let mut restored = Font::clone(&before_step);
+    // What entries above did to older steps besides single glyphs' drawings.
     for (above, e) in doc.history.undo.iter().enumerate().skip(index + 1) {
-        let Some(t) = e.takes_back.as_ref().filter(|t| t.step < step) else { continue };
-        // What it did besides glyphs, and for a step taken back whole its glyphs too.
-        if (t.glyph.is_none() || parts_differ(&e.font, after(doc, above)))
-            && let Some(next) = reapply(&restored, after(doc, above), &e.font, false)
-        {
-            restored = next;
+        let Some(t) = e.takes_back.as_ref().filter(|t| t.step < step && changed.iter().any(|c| c.0 == t.step)) else { continue };
+        let (from, to) = (was(doc, above)?, after(doc, above));
+        if t.glyph.is_none() || parts_differ(&from, &to) {
+            restored = reapply(&restored, &to, &from, false).ok_or_else(refuse)?;
         }
-        let Some(name) = &t.glyph else { continue };
+    }
+    for first in changed.iter().filter_map(|c| c.1.as_deref()) {
+        let name = names.now(first);
         let then = before_renames(&since, name);
-        if let Some(glyph) = doc.font.glyph(name)
-            && restored.glyph(&then).is_some()
-        {
-            let mut glyph = Glyph::clone(glyph);
-            glyph.name.clone_from(&then);
-            *restored.glyph_mut(&then)? = glyph;
+        if doc.font.glyph(name).is_some() && restored.glyph(&then).is_some() {
+            with_glyph_of(&mut restored, &then, &doc.font, &back)?;
         }
     }
-    let renames: Arc<[Renamed]> = glyph_renames::reversed(&since).into();
-    let includes = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?.includes.swap(&includes);
-    let of = TakeBack { step, glyph: None, redo: false };
-    let take = TakeBackStep { label: label.clone(), of, renames, includes, filters: filters.clone() };
-    s.push_take_back(at, take, restored, &before_step)?;
-    if let Some(filters) = filters {
-        s.put_filters_back(&[filters])?;
+    if !components_hold(&doc.font, &restored) {
+        return Err(refuse());
     }
+    let renames: Arc<[Renamed]> = back.into();
+    let includes = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?.includes.swap(&includes);
+    let of = TakeBack { step, glyph: None, redo: false, cancels: None };
+    let take = TakeBackStep { label: label.clone(), of, renames, includes, filters: filters.as_ref().map(FilterChange::reversed) };
+    s.push_take_back(at, take, restored, &before_step)?;
+    filters_put.extend(filters);
     Ok(label)
 }

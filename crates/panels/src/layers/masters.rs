@@ -77,6 +77,16 @@ fn eye(ui: &mut Ui, row: Rect, layer: &str, on: bool, acts: &mut Vec<Act>) {
     }
 }
 
+/// The end of a component's axis that a drawing is for, such as `Width 100`.
+fn end_of(here: &Here<'_>, row: &LayerRow) -> Option<String> {
+    let poles = &here.layer(&row.id)?.info.attrs.smart_poles;
+    let ends = poles.iter().filter_map(|pole| {
+        let axis = here.glyph.info.parts.iter().find(|part| part.name == pole.property)?;
+        Some(format!("{} {}", axis.name, if pole.top { axis.top_value } else { axis.bottom_value }))
+    });
+    Some(ends.collect::<Vec<_>>().join(", ")).filter(|ends| !ends.is_empty())
+}
+
 /// What a drawing's row says.
 fn name_of(row: &LayerRow) -> String {
     if let Some(label) = &row.brace {
@@ -113,6 +123,7 @@ fn drawing(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, row: &LayerRow, panel: &mu
         }
         text = text.with_min_x(square.right() + gap::S);
     }
+    let end = end_of(here, row);
     let renaming = matches!(&panel.editor, Some(Editor::Name { layer, .. }) if *layer == row.id);
     if renaming {
         if let Some(Editor::Name { name, .. }) = &mut panel.editor
@@ -121,13 +132,13 @@ fn drawing(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, row: &LayerRow, panel: &mu
             acts.push(Act::Done(keep));
         }
     } else {
-        words(ui, text, &name_of(row), look.text);
+        words(ui, text, &end.clone().unwrap_or_else(|| name_of(row)), look.text);
     }
     if response.clicked() {
         acts.push(Act::Open(row.id.clone(), row.master.clone()));
     }
-    // A version has a name to change, the others their numbers.
-    let version = row.is_backup() && row.color.is_none();
+    // A version has a name to change, the others their numbers; the end of an axis is changed in the row of the axis.
+    let version = row.is_backup() && row.color.is_none() && end.is_none();
     let rename = || Editor::Name { layer: row.id.clone(), name: row.name.clone() };
     let change = || {
         if row.brace.is_some() {
@@ -181,7 +192,7 @@ fn axes(ui: &mut Ui, here: &Here<'_>, panel: &mut Layers, acts: &mut Vec<Act>) {
         if response.clicked() {
             acts.push(Act::Pick(target.clone()));
         }
-        let edit = || Editor::Axis { axis: part.name.clone(), name: part.name.clone(), min: part.bottom_value, max: part.top_value };
+        let edit = || Editor::Axis { axis: Some(part.name.clone()), name: part.name.clone(), min: part.bottom_value, max: part.top_value };
         if response.double_clicked() {
             acts.push(Act::Edit(edit()));
         }
@@ -193,7 +204,7 @@ fn axes(ui: &mut Ui, here: &Here<'_>, panel: &mut Layers, acts: &mut Vec<Act>) {
                 acts.push(Act::Delete(target.clone()));
             }
         });
-        if let Some(editor) = panel.editor.as_mut().filter(|editor| matches!(editor, Editor::Axis { axis, .. } if *axis == part.name)) {
+        if let Some(editor) = panel.editor.as_mut().filter(|editor| matches!(editor, Editor::Axis { axis: Some(axis), .. } if *axis == part.name)) {
             editor.show(ui, here, acts);
         }
     }

@@ -234,12 +234,12 @@ impl SampleText {
         }
     }
 
-    /// ↑ and ↓ go through the texts; the list has the keys from the start. `true` when Esc was pressed: craft leaves that key
-    /// to what has the focus of egui.
-    fn keys(&mut self, ui: &Ui, texts: Rect) -> bool {
+    /// ↑ and ↓ go through the texts; the list has the keys from the start. Says whether Return and whether Esc was pressed: craft
+    /// leaves these keys to what has the focus of egui.
+    fn keys(&mut self, ui: &Ui, texts: Rect) -> (bool, bool) {
         // A dialog is measured in the window it was opened from, whose keys are for the line.
         if measure::active(ui.ctx()) {
-            return false;
+            return (false, false);
         }
         let keys = ui.scope_id().with("sample texts");
         ui.interact(texts, keys, Sense::focusable_noninteractive());
@@ -261,7 +261,8 @@ impl SampleText {
                 self.step(false);
             }
         }
-        has && fresh(ui) && field_escape(ui)
+        let own = has && fresh(ui);
+        (own && ui.input(|input| input.key_pressed(Key::Enter)), own && field_escape(ui))
     }
 
     fn lists(&mut self, ui: &mut Ui, cx: &Cx<'_>, height: f32) {
@@ -354,7 +355,7 @@ impl Part for SampleText {
         self.read(ui, cx);
         let height = form::listing_room(ui, 0.0).max(LEAST);
         let column = Layout::top_down(Align::Min);
-        let (mut twice, mut escaped) = (false, false);
+        let (mut twice, mut entered, mut escaped) = (false, false, false);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.allocate_ui_with_layout(vec2(LISTS, height), column, |ui| {
@@ -364,7 +365,7 @@ impl Part for SampleText {
             let (rule, _) = ui.allocate_exact_size(vec2(gap::L, height), Sense::hover());
             ui.painter().vline(rule.center().x, rule.y_range(), Look::of(ui).rule());
             let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
-            escaped = self.keys(ui, room);
+            (entered, escaped) = self.keys(ui, room);
             ui.allocate_ui_with_layout(room.size(), column, |ui| {
                 ui.set_width(room.width());
                 twice = self.texts(ui, height);
@@ -376,7 +377,7 @@ impl Part for SampleText {
             return;
         }
         self.give(cx);
-        if twice && fresh(ui) && self.press("Use", cx) {
+        if (entered || twice && fresh(ui)) && self.ready("Use", cx) && self.press("Use", cx) {
             leave(ui, cx);
         }
     }

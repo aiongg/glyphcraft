@@ -8,6 +8,7 @@ pub mod scope;
 pub mod size;
 
 use glyphcraft_kit::Cx;
+use glyphcraft_kit::engine::model::Glyph;
 use glyphcraft_widgets::acting;
 
 /// How many letters are named in a sentence.
@@ -19,13 +20,19 @@ pub fn letters(cx: &Cx<'_>) -> Vec<String> {
     if !targets.is_empty() {
         return targets;
     }
-    let after = || {
-        let tab = cx.tab()?;
-        let caret = tab.caret();
-        let name = tab.lines().get(caret.line)?.letters.get(caret.at)?;
-        cx.font()?.glyph(name).map(|glyph| glyph.name.to_string())
-    };
-    after().into_iter().collect()
+    after_caret(cx).map(|glyph| glyph.name.to_string()).into_iter().collect()
+}
+
+/// Whether there are [`letters`], without a list of them: a menu row asks in every frame.
+pub fn has_letters(cx: &Cx<'_>) -> bool {
+    acting::any(cx) || after_caret(cx).is_some()
+}
+
+fn after_caret<'a>(cx: &Cx<'a>) -> Option<&'a Glyph> {
+    let tab = cx.tab()?;
+    let caret = tab.caret();
+    let name = tab.lines().get(caret.line)?.letters.get(caret.at)?;
+    cx.font()?.glyph(name).map(|glyph| &**glyph)
 }
 
 /// The names in a sentence: `a, b and 4 more`.

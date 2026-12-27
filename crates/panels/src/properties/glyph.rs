@@ -7,9 +7,9 @@ use std::rc::Rc;
 use glyphcraft_kit::controls::{button_if, icon_button};
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::{Cx, Look, Ui, gap, json, plain, size};
-use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::Line;
 use glyphcraft_widgets::form::{note, refused, row, tall_row, warn};
+use glyphcraft_widgets::{Asked, acting};
 
 use super::shared;
 
@@ -176,7 +176,7 @@ fn letters(ui: &mut Ui, cx: &Cx<'_>, heading: &str, names: &[String]) {
 fn chosen<'a>(cx: &Cx<'a>, font: &'a Font) -> Vec<&'a Glyph> {
     match cx.tab() {
         Some(tab) => tab.open_letter().and_then(|name| font.glyph(name)).into_iter().map(|glyph| &**glyph).collect(),
-        None => font.glyphs.iter().filter(|glyph| cx.stand.picked.contains(&glyph.name)).map(|glyph| &**glyph).collect(),
+        None => acting::chosen(cx).iter().filter_map(|name| font.glyph(name)).map(|glyph| &**glyph).collect(),
     }
 }
 
