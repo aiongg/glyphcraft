@@ -124,7 +124,7 @@
 "6.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: vertical and right-to-left pairs were not tried; with ⌥ in all masters is built, not tried" }
 "6.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Pairs of single letters are not measured" }
 "6.2.7" = { engine = "complete", window = "none", old_window = "mostly" }
-"6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: by the row menu; ⌘C, ⌘V and the question about pairs with other values are built, not tried" }
+"6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the question about pasted pairs with other values is built, not tried" }
 "6.2.9" = { engine = "complete", window = "none", old_window = "mostly" }
 "6.2.10" = { engine = "partial", window = "none", old_window = "partial", missing = "Only as feature code you write; lost when a Glyphs 4 file is exported" }
 "6.2.11" = { engine = "complete", window = "none", old_window = "none" }

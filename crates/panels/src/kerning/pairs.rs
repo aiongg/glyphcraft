@@ -113,6 +113,7 @@ impl Pairs {
         }
         ui.spacing_mut().item_spacing.y = 0.0;
         self.headings(ui);
+        ui.add_space(gap::XS);
 
         let keys = ui.scope_id().with("pair keys");
         let mut acts = Vec::new();
