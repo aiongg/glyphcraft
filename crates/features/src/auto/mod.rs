@@ -54,7 +54,7 @@ pub use ccmp::{LacksForm, SoftDottedLetter, is_soft_dotted, soft_dotted_letters}
 pub use fractions::FIGURES;
 pub use joining::{POSITIONAL_SUFFIXES, positional_forms};
 pub use ligatures::rule_of_name;
-pub use locl::locl_languages;
+pub use locl::{locl_languages, split_locl};
 
 /// Most bytes of code one generated entry may hold.
 pub const MAX_GENERATED_BYTES: usize = 4 << 20;

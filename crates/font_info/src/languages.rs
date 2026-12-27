@@ -19,6 +19,7 @@ const NAMES: &[(&str, &str)] = &[
     ("ZHH", "Chinese (Hong Kong)"),
     ("ZHS", "Chinese (Simplified)"),
     ("ZHT", "Chinese (Traditional)"),
+    ("CRT", "Crimean Tatar"),
     ("HRV", "Croatian"),
     ("CSY", "Czech"),
     ("DAN", "Danish"),

@@ -19,9 +19,11 @@ use glyphcraft_widgets::side_list::{self, Did, Item};
 use glyphcraft_widgets::{Answer, Asked};
 
 use crate::carry::Came;
+use crate::colors::Colors;
 use crate::filters::{self, FILTER, PRE_FILTER};
 use crate::masters::{FIELD, LOCATION, cells, heads, icon_of, list_plus, rounded};
-use crate::sheet::{Hand, Row, Sheet, as_number, side_by_side, tell};
+use crate::regional::{self, LANGUAGE, RENAME, Regional};
+use crate::sheet::{Hand, Row, Sheet, as_number, batch, row_step, side_by_side, tell};
 
 pub const WEIGHTS: &[(u16, &str)] = &[
     (100, "Thin"),
@@ -46,8 +48,8 @@ pub const WIDTHS: &[(&str, f64)] = &[
     ("Extra Expanded", 150.0),
     ("Ultra Expanded", 200.0),
 ];
-const KEEP: &str = "Keep Glyphs";
-const REMOVE: &str = "Remove Glyphs";
+pub const KEEP: &str = "Keep Glyphs";
+pub const REMOVE: &str = "Remove Glyphs";
 /// Where the other languages of the style name are.
 const STYLE_NAMES: &str = "styleNames";
 /// The most small letters that are calculated for the list.
@@ -63,6 +65,8 @@ pub struct Exports {
     placed: Asked,
     small: Small,
     narrow: Narrow,
+    colors: Colors,
+    regional: Regional,
 }
 
 pub fn is_static(instance: &Instance) -> bool {
@@ -78,6 +82,8 @@ impl Exports {
             placed: Asked::default(),
             small: Small::default(),
             narrow: Narrow::default(),
+            colors: Colors::default(),
+            regional: Regional::default(),
         }
     }
 
@@ -185,8 +191,7 @@ impl Exports {
     }
 
     fn page(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, font: &Font) {
-        let chosen: Vec<&Instance> =
-            of.as_array().into_iter().flatten().filter_map(|at| font.instances.get(usize::try_from(at.as_u64()?).ok()?)).collect();
+        let chosen: Vec<&Instance> = places_of(of).into_iter().filter_map(|at| font.instances.get(at)).collect();
         let mut add = section_plus(ui, "General", "Add an entry", |ui| self.general(ui, cx, hand, answer, of, font));
         let places = Row::all(answer, "axes");
         if !places.is_empty() {
@@ -199,10 +204,17 @@ impl Exports {
         }
         let entries = Row::all(answer, "params");
         let kept = entries.iter().find(|entry| entry.key() == KEEP).or_else(|| entries.iter().find(|entry| entry.key() == REMOVE)).copied();
-        section(ui, "Glyphs", |ui| self.glyphs(ui, cx, hand, answer, of, kept));
+        section(ui, "Glyphs", |ui| self.glyphs(ui, cx, hand, of, kept));
         filters::show(ui, cx, hand, &self.sheet, answer, of, &mut self.narrow);
-        let has_a_place =
-            |entry: &Row<'_>| [FILTER, PRE_FILTER, LOCATION].contains(&entry.key()) || kept.is_some_and(|kept| std::ptr::eq(kept.0, entry.0));
+        let color = self.colors.show(ui, cx, hand, of, font, &chosen);
+        let speaks = self.regional.show(ui, cx, hand, of, font, &chosen);
+        let has_a_place = |entry: &Row<'_>| match entry.key() {
+            FILTER | PRE_FILTER | LOCATION => true,
+            RENAME => speaks,
+            REMOVE if speaks && entry.value().is_some_and(|value| names_of(value).iter().all(|name| regional::is_left_out(name))) => true,
+            key if color.contains(&key) => true,
+            _ => kept.is_some_and(|kept| std::ptr::eq(kept.0, entry.0)),
+        };
         let rare: Vec<&Row<'_>> = entries.iter().filter(|entry| !has_a_place(entry)).collect();
         if !rare.is_empty() {
             add |= list_plus(ui, "Custom Parameters", rare.len(), "Add an entry", |ui| {
@@ -212,7 +224,11 @@ impl Exports {
         if add {
             self.sheet.add_entry(ui);
         }
-        self.sheet.finder(ui, cx, hand, &answer.asked, &[]);
+        let language = (LANGUAGE, "Language", "The forms of one language become the normal ones.");
+        let offered: &[(&str, &str, &str)] = if speaks || !regional::any(font) { &[] } else { &[language] };
+        if self.sheet.finder(ui, cx, hand, &answer.asked, offered).is_some() {
+            self.regional.ask(of);
+        }
     }
 
     fn general(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, font: &Font) {
@@ -282,35 +298,41 @@ impl Exports {
     }
 
     /// Which glyphs the export has: all, or those one of the two entries names.
-    fn glyphs(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, kept: Option<Row<'_>>) {
+    fn glyphs(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, of: &Value, kept: Option<Row<'_>>) {
         let which = kept.map_or(0, |kept| if kept.key() == KEEP { 1 } else { 2 });
         let names = match kept {
             Some(kept) => kept.value().map(names_of),
             None => Some(Vec::new()),
         };
+        // What an export for one language leaves out is said by its language.
+        let names = names.map(|names| names.into_iter().filter(|name| !regional::is_left_out(name)).collect::<Vec<_>>());
+        let which = if which == 2 && names.as_ref().is_some_and(Vec::is_empty) { 0 } else { which };
         let Some((which, names)) = self.narrow.show(ui, &format!("glyphs {of}"), "Glyphs", which, names) else { return };
-        let old = kept.map(|kept| json!({"kind": "param", "key": kept.key(), "occurrence": 0}));
-        let about = answer.asked.as_ref().clone();
+        let of = places_of(of);
         hand.work(cx, move |session| {
-            let step = session.one_step("Glyphs of the Export", |session| {
-                if let Some(old) = &old {
-                    let mut params = about.clone();
-                    if let Some(params) = params.as_object_mut() {
-                        params.insert("row".to_owned(), old.clone());
-                        params.insert("edit".to_owned(), json!({"kind": "remove"}));
-                    }
-                    session.execute("font.info.editRow", &params)?;
+            let font = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
+            let mut steps = Vec::new();
+            for (at, export) in of.iter().filter_map(|at| Some((json!(at), font.instances.get(*at)?))) {
+                let there = [KEEP, REMOVE].into_iter().filter(|key| export.params.0.iter().any(|param| param.name == *key));
+                steps.extend(there.map(|key| row_step("instance", &at, key, json!({"kind": "remove"}))));
+                let names = if which == 1 { names.clone() } else { names.iter().cloned().chain(regional::left_out(&export.params)).collect() };
+                if !names.is_empty() {
+                    steps.push(add_step(&at, if which == 1 { KEEP } else { REMOVE }, json!(names)));
                 }
-                if which > 0 {
-                    let name = if which == 1 { KEEP } else { REMOVE };
-                    let targets = about.get("targets").cloned().unwrap_or_default();
-                    session.execute("font.customParameters.add", &json!({"scope": "instance", "targets": targets, "name": name, "value": names}))?;
-                }
-                Ok(())
-            });
-            step.map_err(|e| glyphcraft_kit::plain(&e))
+            }
+            batch(session, "Glyphs of the Export", steps)
         });
     }
+}
+
+/// The places of the exports an answer is about.
+pub fn places_of(of: &Value) -> Vec<usize> {
+    of.as_array().into_iter().flatten().filter_map(|at| usize::try_from(at.as_u64()?).ok()).collect()
+}
+
+/// The step that gives an export another entry.
+pub fn add_step(at: &Value, name: &str, value: Value) -> (&'static str, Value) {
+    ("font.customParameters.add", json!({"scope": "instance", "targets": [at], "name": name, "value": value}))
 }
 
 /// The masters without a static instance at their place.
@@ -389,27 +411,20 @@ pub fn external(font: &Font, axis: usize, instance: &Instance) -> f64 {
 /// Gives instances a number for users on an axis; those of the other axes are written down with it. An emptied field takes them
 /// away again.
 fn set_external(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f64>) {
-    let of: Vec<usize> = of.as_array().into_iter().flatten().filter_map(|at| usize::try_from(at.as_u64()?).ok()).collect();
+    let of = places_of(of);
     hand.work(cx, move |session| {
         let font = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
-        let mut edits: Vec<(usize, Value)> = Vec::new();
+        let mut steps = Vec::new();
         for (at, instance) in of.iter().filter_map(|at| Some((*at, font.instances.get(*at)?))).filter(|(_, instance)| is_static(instance)) {
             if let Some(number) = number {
                 let value = |place: usize| if place == axis { number } else { external(font, place, instance) };
                 let entries = font.axes.iter().enumerate().map(|(place, axis)| json!({"Axis": axis.name, "Location": value(place)}));
-                edits.push((at, json!({"kind": "value", "value": Value::Array(entries.collect())})));
+                steps.push(row_step("instance", &json!(at), LOCATION, json!({"kind": "value", "value": Value::Array(entries.collect())})));
             } else if instance.params.get(LOCATION).is_some() {
-                edits.push((at, json!({"kind": "remove"})));
+                steps.push(row_step("instance", &json!(at), LOCATION, json!({"kind": "remove"})));
             }
         }
-        let step = session.one_step("Edit Font Info", |session| {
-            for (at, edit) in &edits {
-                let row = json!({"kind": "param", "key": LOCATION});
-                session.execute("font.info.editRow", &json!({"scope": "instance", "targets": [at], "row": row, "edit": edit}))?;
-            }
-            Ok(())
-        });
-        step.map_err(|e| glyphcraft_kit::plain(&e))
+        batch(session, "Edit Font Info", steps)
     });
 }
 

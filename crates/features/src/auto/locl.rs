@@ -172,7 +172,7 @@ fn locl_tag(segment: &str) -> Option<&str> {
 }
 
 /// The base name and language of a `.loclXXX` glyph name: the name without that segment.
-fn split_locl(name: &str) -> Option<(String, &str)> {
+pub fn split_locl(name: &str) -> Option<(String, &str)> {
     let mut parts = name.split('.');
     let head = parts.next().filter(|h| !h.is_empty())?;
     let mut base = head.to_string();
