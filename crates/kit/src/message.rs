@@ -69,9 +69,9 @@ pub fn at(ui: &mut Ui, spot: Rect, within: Rect, tone: Tone, words: &str, help: 
     let top = if below + own.y <= within.bottom() { below } else { spot.top() - gap::S - own.y };
     let left = (spot.center().x - own.x / 2.0).min(within.right() - own.x).max(within.left());
     let card = Rect::from_min_size(pos2(left, top.max(within.top())), own);
-    // A click on the card isn't one on the letter behind it.
+    // A press on the card isn't one on the letter behind it; without the drag the page would take it as the start of one.
     let id = ui.scope_id().with(("message", words));
-    ui.interact(card, id, Sense::click()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+    ui.interact(card, id, Sense::click_and_drag()).widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
     ui.painter().rect(card, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     let inner = card.shrink(gap::S);
     icons::paint(ui.painter(), inner.min + egui::Vec2::splat(size::ICON / 2.0), tone.icon(), size::ICON, tone.color(&look));
