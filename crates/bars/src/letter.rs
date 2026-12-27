@@ -179,10 +179,9 @@ impl Shown {
     }
 
     fn group(&self, ui: &mut Ui, cx: &Cx<'_>, name: &str, side: &str, command: &'static str) {
-        let icon = if side == "left" { "kern-group-left" } else { "kern-group-right" };
         let group = self.glyph_box.get("groups").and_then(|groups| groups.get(side)).and_then(Value::as_str).unwrap_or("");
         let mixed = self.glyph_box.get("mixedGroups").and_then(Value::as_array).is_some_and(|sides| sides.iter().any(|name| name == side));
-        let mut line = Line::new(name, Some(group)).icon(icon).enabled(self.any()).of(&self.of).tip(name);
+        let mut line = Line::new(name, Some(group)).group().enabled(self.any()).of(&self.of).tip(name);
         if mixed {
             line = line.gray(SEVERAL_SHORT);
         }

@@ -174,6 +174,8 @@ struct Canvas {
     open: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Place)>,
     /// The lines of the last frame.
     before: std::sync::Weak<Plan>,
+    /// The press that is down moves the page.
+    pans: bool,
     /// The pass whose keys and clicks were taken: the dock may draw the page several times in one.
     taken: Option<u64>,
 }
@@ -246,6 +248,7 @@ fn see(cx: &Cx<'_>, tab: &glyphcraft_kit::state::Tab, plan: &Plan, uses: &mut Op
     let shown = glyphcraft_kit::state::Shown {
         letters: plan.shown(tab, open.into_iter().chain(beside)),
         right_to_left: plan.reads_left(line, at),
+        behind: open.and_then(|open| Some((open, plan.behind_ligature(open)?))),
         uses: uses.clone(),
     };
     if tab.shown != shown {
@@ -310,7 +313,9 @@ impl Part for Canvas {
         }
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("lines"));
         inner.set_clip_rect(room.intersect(ui.clip_rect()));
-        let bare = input::space(ui, cx.tool());
+        self.pans = input::pans(ui, &response, cx.tool(), self.pans);
+        input::cursor(ui, &response, cx.tool(), self.pans);
+        let bare = input::space(ui, cx.tool(), self.pans);
         if cx.in_background() && tab.view() == View::Letter {
             inner.painter().rect_filled(room, 0.0, page.look.ink.gamma_multiply(0.07));
         }
@@ -339,12 +344,12 @@ impl Part for Canvas {
             measure::guides(&inner, &page, &mut self.guides);
             measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);
         }
-        if let Some(frame) = input::zoom_frame(ui, &page).filter(|_| response.dragged()) {
+        if let Some(frame) = input::zoom_frame(ui, &page).filter(|_| response.dragged() && !self.pans) {
             inner.painter().rect(frame, 0.0, page.look.hold.gamma_multiply(0.08), egui::Stroke::new(1.0, page.look.hold), egui::StrokeKind::Middle);
         }
         if self.taken.replace(ui.ctx().cumulative_pass_nr()) != Some(ui.ctx().cumulative_pass_nr()) {
             drop::take(ui, &page);
-            input::take(&inner, &response, &page, &self.hand, typing);
+            input::take(&inner, &response, &page, &self.hand, typing, self.pans);
             size_of_shape(cx, &self.hand);
         }
         drop::paint(&inner, &page);

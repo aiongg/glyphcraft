@@ -37,7 +37,7 @@ rows = [
   { label = "Nodes and handles", serves = ["1.2.1", "1.2.2", "1.3.1"], note = "corner, smooth, super-smooth; start node with direction" },
   { label = "Selection box", serves = ["2.2.1"], note = "from two nodes on: drag a handle to scale, just outside to rotate" },
   { label = "Snap line", serves = ["1.3.3"], note = "shows what a dragged node lines up with" },
-  { label = "Components", serves = ["5.1.4", "5.2.4"], note = "greenish when aligned, gray when free, with handles for the axes of a component" },
+  { label = "Components", serves = ["5.1.4", "5.2.4"], note = "filled, without an outline: greenish when aligned, gray when free; the name at the shape when pointed at or selected; with handles for the axes of a component" },
   { label = "Anchors", serves = ["5.1.3"], note = "a selected anchor shows all its accents in gray" },
   { label = "Serifs, stroke ends, brushes, shared segments", serves = ["5.3.1", "5.3.3", "5.3.4", "5.3.5"], note = "on the drawn line, which stays visible" },
   { label = "Stroke middle line", serves = ["1.4.1", "1.4.2"], note = "gray, with its width points" },

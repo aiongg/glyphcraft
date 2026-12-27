@@ -131,15 +131,18 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     }
     let colored =
         open.side == LayerSide::Foreground && color_paint::paint(painter, cx, open.glyph, &open.layer, open.origin, open.scale as f32, look.ink);
+    let tinted = open.side == LayerSide::Foreground && !colored && parts::tinted(&open);
     if open.side == LayerSide::Foreground && !colored {
         let (scale, pale) = (open.scale as f32, look.ink.gamma_multiply(0.12));
-        if !open.hides {
+        if tinted {
+            parts::fills(painter, &open, &tab.selection, pale);
+        } else if !open.hides {
             cx.letters.paint(painter, open.doc, &open.glyph.name, &open.layer.id, open.origin, scale, pale);
         } else if let Some(path) = open.outline() {
             fill(painter, &path, open.origin, scale, pale);
         }
     }
-    parts::outlines(painter, &open, &tab.selection, colored);
+    parts::outlines(painter, &open, &tab.selection, colored, tinted);
     for shape in &open.layer.shapes {
         if let model::Shape::Path(path) = shape
             && let Some(drawn) = nodes::drawn_way(path)
@@ -152,6 +155,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     let (heights, bands) = behind::heights(&open);
     painter.extend(nodes::touching(&open.layer, (&heights, &bands), size.0, look, &at, painter.clip_rect()));
     painter.extend(nodes::shapes(&open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect()));
+    parts::names(ui, &open, &tab.selection);
     parts::anchors(ui, &open, &tab.selection);
     if let Some(marks) = &hinted {
         hints::labels(ui, &open, marks, &tab.selection.hints);
@@ -214,7 +218,16 @@ fn selection_box(open: &Open<'_>, tab: &glyphcraft_kit::state::Tab) -> Vec<Shape
     let look = &open.page.look;
     let drawn = drawn_box(frame, units);
     let corners = Rect::from_two_pos(open.at(drawn.x0, drawn.y0), open.at(drawn.x1, drawn.y1));
-    let mut out = vec![Shape::rect_stroke(corners, 0.0, Stroke::new(1.0, look.dot), egui::StrokeKind::Middle)];
+    let component = |shape: &usize| matches!(open.layer.shapes.get(*shape), Some(model::Shape::Component(_)));
+    let selection = &tab.selection;
+    // A component is moved as a whole, which its dashed box says. A box far larger than the window would have too many dashes.
+    let dashed = selection.len() == selection.shapes.len() && selection.shapes.iter().all(component) && corners.width() + corners.height() < 20_000.0;
+    let mut out = if dashed {
+        let around = [corners.left_top(), corners.right_top(), corners.right_bottom(), corners.left_bottom(), corners.left_top()];
+        Shape::dashed_line(&around, Stroke::new(1.0, look.between), 3.0, 3.0)
+    } else {
+        vec![Shape::rect_stroke(corners, 0.0, Stroke::new(1.0, look.dot), egui::StrokeKind::Middle)]
+    };
     if !open.glyph.info.locked {
         out.extend(knob_points(frame, units).into_iter().map(|(_, knob)| {
             let square = Rect::from_center_size(open.at(knob.x, knob.y), Vec2::splat(2.0 * KNOB));

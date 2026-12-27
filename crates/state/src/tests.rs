@@ -22,8 +22,8 @@ fn a_tab_is_named_by_its_first_line_until_it_gets_a_name() {
     assert_eq!(title(&desk).as_deref(), Some("hox"));
 }
 
-/// The letter after the cursor opens when one leaves the Text tool; at the end of a line the one before; in an empty
-/// line the nearest; in an empty tab none.
+/// The letter before the cursor opens when one leaves the Text tool; at the start of a line the one after; in an empty
+/// line the nearest; in an empty tab none. So from a letter to the text and back it is the same one.
 #[test]
 fn leaving_the_text_opens_the_letter_at_the_cursor() {
     let mut desk = Desk::default();
@@ -34,9 +34,17 @@ fn leaving_the_text_opens_the_letter_at_the_cursor() {
         tab.leave_text();
         tab.open_letter().map(str::to_owned)
     };
-    assert_eq!(open(0, 1).as_deref(), Some("b"));
+    assert_eq!(open(0, 0).as_deref(), Some("a"));
+    assert_eq!(open(0, 1).as_deref(), Some("a"));
     assert_eq!(open(0, 3).as_deref(), Some("c"));
     let tab = desk.tab_mut(id).unwrap();
+    for letter in 0..3 {
+        tab.open_at(Place { line: 0, letter });
+        tab.enter_text();
+        assert_eq!(tab.caret(), Caret { line: 0, at: letter + 1 });
+        tab.leave_text();
+        assert_eq!(tab.open_place(), Some(Place { line: 0, letter }));
+    }
     tab.set_caret(Caret { line: 0, at: 3 });
     tab.new_line();
     tab.leave_text();

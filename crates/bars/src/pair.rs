@@ -219,14 +219,14 @@ impl Found {
         let (letter, group, lock, side) =
             if self.is_first(end) { (&self.first, first, first_lock, "left") } else { (&self.second, second, second_lock, "right") };
         // The pair meets at the right side of the left letter.
-        let (icon, name, command) = match end {
-            End::Left => ("kern-group-right", "Right Group of the Left Letter", "kerning.setRightGroup"),
-            End::Right => ("kern-group-left", "Left Group of the Right Letter", "kerning.setLeftGroup"),
+        let (name, command) = match end {
+            End::Left => ("Right Group of the Left Letter", "kerning.setRightGroup"),
+            End::Right => ("Left Group of the Right Letter", "kerning.setLeftGroup"),
         };
         let now = group.as_deref().unwrap_or("");
         let width = ui.available_width() - LOCK - 5.0;
         if let Some(new) =
-            Line::new(name, Some(now)).icon(icon).enabled(letter.is_some()).of(&self.of).tip(name).show(ui, width).filter(|new| new.trim() != now)
+            Line::new(name, Some(now)).group().enabled(letter.is_some()).of(&self.of).tip(name).show(ui, width).filter(|new| new.trim() != now)
         {
             cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": [letter], "group": new.trim() }));
         }

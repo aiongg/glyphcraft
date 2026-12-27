@@ -157,7 +157,7 @@ fn carry_out(tab: &mut Tab, typed: Vec<(Typed, bool)>) {
     }
 }
 
-/// ← and → with ⌘ change the right side of the letter after the cursor, with ⌥⌘ its left side, with ⌃⌘ they move its
+/// ← and → with ⌘ change the right side of the letter at the cursor, with ⌥⌘ its left side, with ⌃⌘ they move its
 /// drawing, and with ⌃⌥ they kern the pair at the cursor; off a Mac that is Alt alone. ⇧ takes 10. `true` when one was pressed.
 fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
     let mac = cfg!(target_os = "macos");
@@ -193,6 +193,7 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
     if !held.command {
         return false;
     }
+    let own = tab.letter_at_cursor();
     let command = match (mac && held.ctrl, held.alt, wider) {
         (true, _, true) => "spacing.shiftOutlineRight",
         (true, _, false) => "spacing.shiftOutlineLeft",
@@ -203,7 +204,9 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
     };
     if tab.mode == Mode::Kerning {
         page.cx.say("Spacing is locked in the mode Kerning".to_owned());
-    } else if let (Some(name), Some(master)) = (letter(Some(at)), page.cx.master_at(Place { line, letter: at }).map(str::to_owned)) {
+    } else if let (Some(name), Some(master)) =
+        (own.and_then(|own| tab.shown_letter(own)).map(str::to_owned), own.and_then(|own| page.cx.master_at(own)).map(str::to_owned))
+    {
         page.cx.work(move |session, _, _| match session.execute(command, &json!({ "glyphs": [name], "layer": master, "amount": by })) {
             Ok(reply) if reply.get("skipped").and_then(|skipped| skipped.as_array()).is_some_and(|skipped| !skipped.is_empty()) => {
                 Some(format!("{name} keeps its sides: it is locked, or its components set them"))

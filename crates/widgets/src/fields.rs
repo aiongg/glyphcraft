@@ -7,7 +7,7 @@ use craft::behavior::Mixed;
 use craft::ui::contract::{Bind, Entry, FieldLayout, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
 use craft::ui::form::Field;
 use craft::ui::pickers::ComboBox;
-use craft::ui::primitives::IconSpec;
+use craft::ui::primitives::{ColorRange, IconSpec, RangeInk};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::{text_focused, text_widget};
@@ -95,12 +95,27 @@ pub struct Line<'a> {
     tip: Option<&'a str>,
     icon: Option<&'a str>,
     sign: Option<&'a str>,
+    group: bool,
 }
 
 impl<'a> Line<'a> {
     /// `None` as `value` says that the things it stands for have different ones.
     pub fn new(name: &'a str, value: Option<&'a str>) -> Line<'a> {
-        Line { name, value, gray: None, lines: 1, most: 4096, enabled: true, mono: false, cursor: None, of: None, tip: None, icon: None, sign: None }
+        Line {
+            name,
+            value,
+            gray: None,
+            lines: 1,
+            most: 4096,
+            enabled: true,
+            mono: false,
+            cursor: None,
+            of: None,
+            tip: None,
+            icon: None,
+            sign: None,
+            group: false,
+        }
     }
 
     /// What counts while the field is empty, shown in gray.
@@ -151,13 +166,21 @@ impl<'a> Line<'a> {
         Line { sign: Some(sign), ..self }
     }
 
+    /// The name of a kerning group: `@o` in the color of groups, without the sign while it is edited. Empty, it says *Group*.
+    pub fn group(self) -> Self {
+        Line { group: true, gray: Some("Group"), ..self }
+    }
+
     /// The height it takes.
     pub fn height(&self) -> f32 {
         page_height(self.lines)
     }
 
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<String> {
-        let value = self.value.map_or(Mixed::Mixed, |value| Mixed::Same(value.to_owned()));
+        let rest = self.group.then(|| Rest::of(ui, self.name));
+        let marked = rest.as_ref().is_some_and(|rest| !rest.edited(ui));
+        let shown = |value: &str| if marked && !value.is_empty() { format!("@{value}") } else { value.to_owned() };
+        let value = self.value.map_or(Mixed::Mixed, |value| Mixed::Same(shown(value)));
         let gray = if self.value.is_none() { SEVERAL } else { self.gray.unwrap_or("") };
         let height = self.height();
         let mut field = TextField::new(self.name.to_owned(), Bind::given(value))
@@ -184,7 +207,13 @@ impl<'a> Line<'a> {
         if let Some(sign) = self.sign {
             field = field.prefix(sign.to_owned());
         }
+        if marked {
+            field = field.color_ranges(|text| vec![ColorRange::new(0..text.len(), RangeInk::Accent)]);
+        }
         let out = room(ui, width, height, |ui| field.show(ui));
+        if let Some(rest) = &rest {
+            rest.keep(ui, &out.response);
+        }
         if let Some(cursor) = &self.cursor {
             let waited = !cursor.granted();
             grant(ui, cursor, &out.response);
@@ -198,7 +227,8 @@ impl<'a> Line<'a> {
                 ui.ctx().request_repaint();
             }
         }
-        out.events.committed().cloned()
+        let entered = out.events.committed().cloned();
+        if self.group { entered.map(|name| name.trim().trim_start_matches('@').to_owned()) } else { entered }
     }
 }
 

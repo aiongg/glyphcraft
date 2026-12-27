@@ -115,8 +115,9 @@ fn id_of(tool: Tool, note: NoteKind) -> Option<&'static str> {
 }
 
 /// Hands what was done on the canvas to the tool. `doubles` is `false` for a double click that
-/// opens a letter; the tool still hears that the button is up. `typing`: the keys go to the text of a note.
-pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, doubles: bool, typing: bool) {
+/// opens a letter; the tool still hears that the button is up. `typing`: the keys go to the text of a note. `pans`: the press
+/// moves the page, and the tool hears nothing of it.
+pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, doubles: bool, typing: bool, pans: bool) {
     let cx = page.cx;
     // A press on the canvas during typing enters the text of the note, and does nothing else.
     if response.is_pointer_button_down_on() || response.clicked() || response.double_clicked() {
@@ -146,7 +147,9 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     let view = View::new(row.scale * page.camera.scale, Point::new(f64::from(origin.x), f64::from(origin.y)));
     let mut did = Vec::new();
     let before = held.borrow().mods;
-    held.borrow_mut().mods = pointer(ui, response, view, doubles, before, &mut did);
+    if !pans {
+        held.borrow_mut().mods = pointer(ui, response, view, doubles, before, &mut did);
+    }
     if !typing && !ui.ctx().egui_wants_keyboard_input() {
         keys(ui, held.borrow().busy, &mut did);
     }

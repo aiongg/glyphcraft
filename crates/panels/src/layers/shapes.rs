@@ -137,7 +137,13 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
         icons::paint(ui.painter(), mask.center(), "cut-shape", size::ICON, look.quiet);
         right = mask.left() - gap::XS;
     }
-    let text = Rect::from_min_max(pos2(picture_box.right() + gap::S, rect.top()), pos2(right, rect.bottom()));
+    let mut left = picture_box.right() + gap::S;
+    if matches!(layer.shapes.get(index), Some(Shape::Component(_))) {
+        let sign = Rect::from_min_size(pos2(left, rect.top()), square);
+        icons::paint(ui.painter(), sign.center(), seen.icon, size::ICON, look.quiet);
+        left = sign.right() + gap::XS;
+    }
+    let text = Rect::from_min_max(pos2(left, rect.top()), pos2(right, rect.bottom()));
     words(ui, text, &seen.name, look.text);
     let set_lock = |on: bool| {
         let command = if on { "path.lockPath" } else { "path.unlockPath" };

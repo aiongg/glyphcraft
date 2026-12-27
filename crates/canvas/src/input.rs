@@ -1,6 +1,6 @@
 //! Clicks and keys on the canvas: moving and zooming, opening a letter, the text cursor.
 
-use egui::{Event, Key, PointerButton, Pos2, Rect, Response, Ui};
+use egui::{CursorIcon, Event, Key, PointerButton, Pos2, Rect, Response, Ui};
 use glyphcraft_kit::controls::{escape, fresh};
 use glyphcraft_kit::{Caret, Front, Tool, View, json};
 
@@ -26,17 +26,49 @@ pub(crate) fn zoom_frame(ui: &Ui, page: &Page<'_>) -> Option<Rect> {
     (frame.width().max(frame.height()) > 6.0).then_some(frame)
 }
 
-/// Whether Space is held: the open letter is black like its neighbours then. During a drag Space belongs to the tool.
-pub(crate) fn space(ui: &Ui, tool: Tool) -> bool {
-    tool != Tool::Text && !ui.ctx().egui_wants_keyboard_input() && ui.input(|input| input.key_down(Key::Space) && !input.pointer.any_down())
+/// Whether the open letter is black like its neighbours: while Space is held, and while it moves the page. Space pressed
+/// during a drag belongs to the tool.
+pub(crate) fn space(ui: &Ui, tool: Tool, pans: bool) -> bool {
+    let held = || !ui.ctx().egui_wants_keyboard_input() && ui.input(|input| input.key_down(Key::Space) && !input.pointer.any_down());
+    tool != Tool::Text && (pans || held())
 }
 
-pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, typing: bool) {
+/// Whether a drag that begins now moves the page: Space is held, with the Text tool ⌥, as Space is a letter there.
+fn grips(ui: &Ui, tool: Tool) -> bool {
+    let held = |input: &egui::InputState| match tool {
+        Tool::Text => input.modifiers.alt && !input.modifiers.command && !input.modifiers.ctrl,
+        _ => input.key_down(Key::Space) && !input.modifiers.command,
+    };
+    !ui.ctx().egui_wants_keyboard_input() && ui.input(held)
+}
+
+/// Whether the press that is down, or is let go in this frame, moves the page. What was held when it began decides; the tool
+/// hears nothing of it. `before` is the answer of the last frame.
+pub(crate) fn pans(ui: &Ui, response: &Response, tool: Tool, before: bool) -> bool {
+    let (pressed, held) = ui.input(|input| (input.pointer.primary_pressed(), input.pointer.primary_down() || input.pointer.primary_released()));
+    if pressed {
+        let own = response.is_pointer_button_down_on() || response.clicked() || response.drag_stopped();
+        return own && grips(ui, tool);
+    }
+    before && held
+}
+
+/// An open hand where a drag would move the page, a closed one while it does.
+pub(crate) fn cursor(ui: &Ui, response: &Response, tool: Tool, pans: bool) {
+    let down = ui.input(|input| input.pointer.primary_down());
+    if pans && down || tool == Tool::Hand && response.is_pointer_button_down_on() {
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+    } else if response.hovered() && !down && (tool == Tool::Hand || grips(ui, tool)) {
+        ui.ctx().set_cursor_icon(CursorIcon::Grab);
+    }
+}
+
+pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, typing: bool, pans: bool) {
     let cx = page.cx;
     if !fresh(ui) {
         return;
     }
-    moved(ui, response, page);
+    moved(ui, response, page, pans);
     if cx.tool() == Tool::Text {
         typing::take(ui, page);
         // After the keys: a key that is also that of a row counts once.
@@ -53,15 +85,16 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, t
     let pointed = response.interact_pointer_pos().or_else(|| response.hover_pos());
     let under = pointed.map(|at| page.canvas(at)).and_then(|(x, y)| page.plan.letter_at(x, y));
     let opens = under.filter(|place| {
-        selects && response.double_clicked() && cx.tab().is_some_and(|tab| tab.view() != View::Letter || tab.open_place() != Some(*place))
+        selects && !pans && response.double_clicked() && cx.tab().is_some_and(|tab| tab.view() != View::Letter || tab.open_place() != Some(*place))
     });
-    hand::take(ui, response, page, held, opens.is_none(), typing);
+    hand::take(ui, response, page, held, opens.is_none(), typing, pans);
     let busy = typing || held.borrow().busy;
     let Some(at) = pointed.map(|at| page.canvas(at)) else {
         keys(ui, page, busy);
         return;
     };
     match cx.tool() {
+        _ if pans => {}
         Tool::Text => text_pointed(ui, response, page, at),
         Tool::Zoom if response.drag_stopped() => {
             if let Some(to) = zoom_frame(ui, page).and_then(|frame| camera::framed(page, frame)) {
@@ -125,7 +158,7 @@ fn text_pointed(ui: &Ui, response: &Response, page: &Page<'_>, at: (f64, f64)) {
 }
 
 /// The wheel and the hand move, a pinch and the wheel with ⌘ zoom at the pointer.
-fn moved(ui: &Ui, response: &Response, page: &Page<'_>) {
+fn moved(ui: &Ui, response: &Response, page: &Page<'_>, pans: bool) {
     let mut camera = page.camera;
     if let Some(at) = response.hover_pos() {
         let (scroll, zoom, alt) = ui.input(|input| (input.smooth_scroll_delta(), f64::from(input.zoom_delta()), input.modifiers.alt));
@@ -138,7 +171,7 @@ fn moved(ui: &Ui, response: &Response, page: &Page<'_>) {
             camera.y -= f64::from(scroll.y) / camera.scale;
         }
     }
-    let hand = page.cx.tool() == Tool::Hand && response.dragged_by(PointerButton::Primary);
+    let hand = (pans || page.cx.tool() == Tool::Hand) && response.dragged_by(PointerButton::Primary);
     if hand || response.dragged_by(PointerButton::Middle) {
         let by = response.drag_delta();
         camera.x -= f64::from(by.x) / camera.scale;
