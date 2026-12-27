@@ -34,6 +34,7 @@ pub mod color_pick;
 pub mod color_rows;
 pub mod composite;
 pub mod fields;
+pub mod files_in;
 pub mod finder;
 pub mod form;
 pub mod glyph_cell;
