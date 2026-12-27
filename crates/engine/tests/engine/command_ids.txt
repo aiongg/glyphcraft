@@ -66,6 +66,7 @@ glyph.ligature
 glyph.swapUnicodes
 path.addPath
 path.setNodes
+path.drawFreehand
 spacing.setLeftSidebearing
 spacing.setRightSidebearing
 spacing.setWidth

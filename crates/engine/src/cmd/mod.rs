@@ -81,6 +81,7 @@ mod files_store;
 use glyphcraft_engine_automation::cmd::help;
 pub use glyphcraft_engine_drawing::cmd::filter;
 pub use glyphcraft_engine_drawing::cmd::fit_curve;
+use glyphcraft_engine_drawing::cmd::freehand;
 use glyphcraft_engine_features::cmd::glyph_alternate;
 pub use glyphcraft_engine_glyphs::cmd::font_view;
 use glyphcraft_engine_glyphs::cmd::font_view_rows;
@@ -382,6 +383,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     ligature::specs,
     glyph_unicode_swap::specs,
     path::specs,
+    freehand::specs,
     spacing::specs,
     vertical_metrics::specs,
     metrics_keys::specs,
