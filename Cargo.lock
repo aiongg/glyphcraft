@@ -3576,6 +3576,9 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "craft",
  "egui",
+ "glyphcraft-compile",
+ "glyphcraft-craft-ext",
+ "glyphcraft-interp",
  "glyphcraft-kit",
  "glyphcraft-pathops",
  "glyphcraft-widgets",
