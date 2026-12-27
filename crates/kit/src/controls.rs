@@ -172,6 +172,7 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
     let field = ui
         .scope(|ui| {
             ui.visuals_mut().selection.bg_fill = look.soft;
+            ui.visuals_mut().selection.stroke.color = look.text;
             ui.put(rect, field)
         })
         .inner;
