@@ -197,7 +197,7 @@ fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
     {
         let (first, last) = TENSION;
         let tension = first + (last - first) * step as f64 / 7.0;
-        let (layer, side) = page.drawing(worked.row);
+        let (layer, side) = page.drawing(worked.letter);
         let points: Vec<[usize; 2]> = tab.selection.points.iter().map(|(shape, node)| [*shape, *node]).collect();
         cx.run("path.setCurveTension", sided(json!({ "glyph": worked.glyph, "layer": layer, "points": points, "tension": tension.round() }), side));
     }

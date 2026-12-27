@@ -174,8 +174,10 @@ static ROWS: &[ShellRow] = &[
         run: |app| {
             let masters: Vec<String> = app.doc().into_iter().flat_map(|doc| doc.font.masters.iter()).map(|master| master.id.clone()).collect();
             change_tab(app, |tab| {
-                tab.show_masters(masters.into_iter());
-                tab.go(View::AllLines);
+                tab.show_masters(&masters);
+                if tab.view() == View::Letter {
+                    tab.go(View::Line);
+                }
             });
         },
     },

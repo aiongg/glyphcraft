@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Preview Line",
             [],
             None,
-            "{target?: \"master\" | \"instance\" | \"location\" | \"all\" (default: \"instance\" with `instance`, \"location\" with `location`, else \"master\"), master?: id or name (with \"master\": the master drawn; with \"all\": the strip's edges; default the first), instance?: id|name|index (with \"instance\": a static instance), location?: {axis tag: internal value} (with \"location\": axes not named stand at the origin master), text?: string, glyphs?: [names] (at most 1000 glyphs together; \"all\" shows the first), settings?: \"area\" | \"panel\" (default area: which preview of the tab fills in what is left out), features?: [tags], script?: tag, language?: tag, direction?: \"ltr\" | \"rtl\" (default: that of the line's first letter), bidi?: bool (default false: runs of both directions, as preview.render), size?: pixels (8 to 2048: the strip height, for `scale`), color?: bool, palette?: index from 0 (with color), dark?: bool (with color: a dark ground, so Master Color Dark and white text color)} the preview line as data, laid out as `preview.render` draws it: each glyph where it stands on one line, with the advances and the kerning of the master or the instance, shaped with the features asked for. While an Edit View tab shows, what is left out comes from it: the text (with its direction and features) without `text` and `glyphs`, and what its preview shows (preview.setInstance) without `target`, `master`, `instance` and `location`; without a tab, `text` or `glyphs` is required. \"all\" is the first glyph once for each static instance whose eye is on, side by side by its advance there. A glyph that cannot be interpolated is left out with a warning. Draw each glyph from `font.glyphOutlines` at the same place; with `color`, a glyph with a `key` draws as `font.glyphArtwork` gives it under that key, with the same master, palette and dark → {target, extent: [0, length] (font units; x runs from the line's left end in either direction), items: [{glyph, x, advance, source: the master id, the instance's name (`#index` when the name does not find it), or \"location\", key?: string | null (with `color`; null: drawn as an outline)}], instances: [{index, name, visible, chosen}] (every static instance; chosen: the one the line shows), location: {axis tag: internal value} | null (\"all\"), range: [lower, upper] (the strip's edges, from Preview Descender and Preview Ascender), direction, scale: pixels per font unit | null (with `size`), warnings}",
+            "{target?: \"master\" | \"instance\" | \"location\" | \"all\" (default: \"instance\" with `instance`, \"location\" with `location`, else \"master\"), master?: id or name (with \"master\": the master drawn; with \"all\": the strip's edges; default the first), instance?: id|name|index (with \"instance\": a static instance), location?: {axis tag: internal value} (with \"location\": axes not named stand at the origin master), text?: string, glyphs?: [names] (at most 1000 glyphs together; \"all\" shows the first), masters?: [id | null] (with \"master\" and `glyphs`: the master each of them is shown in, null for that of the line; two glyphs of one master are kerned in it, others in that of the line; glyphs in another master are drawn as outlines), settings?: \"area\" | \"panel\" (default area: which preview of the tab fills in what is left out), features?: [tags], script?: tag, language?: tag, direction?: \"ltr\" | \"rtl\" (default: that of the line's first letter), bidi?: bool (default false: runs of both directions, as preview.render), size?: pixels (8 to 2048: the strip height, for `scale`), color?: bool, palette?: index from 0 (with color), dark?: bool (with color: a dark ground, so Master Color Dark and white text color)} the preview line as data, laid out as `preview.render` draws it: each glyph where it stands on one line, with the advances and the kerning of the master or the instance, shaped with the features asked for. While an Edit View tab shows, what is left out comes from it: the text (with its direction and features) without `text` and `glyphs`, and what its preview shows (preview.setInstance) without `target`, `master`, `instance` and `location`; without a tab, `text` or `glyphs` is required. \"all\" is the first glyph once for each static instance whose eye is on, side by side by its advance there. A glyph that cannot be interpolated is left out with a warning. Draw each glyph from `font.glyphOutlines` at the same place; with `color`, a glyph with a `key` draws as `font.glyphArtwork` gives it under that key, with the same master, palette and dark → {target, extent: [0, length] (font units; x runs from the line's left end in either direction), items: [{glyph, x, advance, source: the master id, the instance's name (`#index` when the name does not find it), or \"location\", key?: string | null (with `color`; null: drawn as an outline)}], instances: [{index, name, visible, chosen}] (every static instance; chosen: the one the line shows), location: {axis tag: internal value} | null (\"all\"), range: [lower, upper] (the strip's edges, from Preview Descender and Preview Ascender), direction, scale: pixels per font unit | null (with `size`), warnings}",
             has_doc,
             line_query
         ).on_showing_tab(leaves_out),
@@ -186,6 +186,8 @@ impl Nodes {
 pub(super) struct Line {
     /// The glyphs drawn, in text order, as shaped.
     pub glyphs: Vec<String>,
+    /// The master each of `glyphs` is shown in, where that isn't the line's.
+    pub masters: Vec<Option<String>>,
     /// Each glyph of `glyphs`: its origin's x on the line and its advance (0 for the extra glyphs shaping made of an
     /// item).
     pub advances: Vec<(f64, f64)>,
@@ -296,6 +298,24 @@ fn items(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Vec<Item
         return Err(p.bad("give `glyphs` or `text` with something to draw"));
     }
     Ok(out)
+}
+
+/// The masters `masters` names for the first items of the line, those of `glyphs`.
+fn masters(p: &Params, font: &Font) -> Result<Vec<Option<String>>> {
+    let count = p.opt_strings("glyphs")?.map_or(0, |names| names.len());
+    let list = match p.get("masters") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(list)) if list.len() == count => list,
+        Some(_) => return Err(p.bad("`masters` must hold a master id or null for each of `glyphs`")),
+    };
+    let known = |id: &Value| match id {
+        Value::Null => Ok(None),
+        id => {
+            let known = id.as_str().filter(|id| font.master(id).is_ok());
+            known.map(|id| Some(id.to_owned())).ok_or_else(|| p.bad("`masters` must hold a master id or null for each of `glyphs`"))
+        }
+    };
+    list.iter().map(known).collect()
 }
 
 /// `direction`, else the direction of the first letter of the line.
@@ -450,6 +470,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
     let first = font.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad("the font has no master"))?;
 
     let own_layers = layers(p, &font, &items, &place)?;
+    let mut own_masters = if matches!(place, Place::Master(_)) { masters(p, &font)? } else { Vec::new() };
     if p.get("layer").is_some()
         && p.get("master").is_none()
         && let [Item::Glyph { name, .. }] = items.as_slice()
@@ -505,9 +526,23 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
         Place::Instance(i) => json!(font.instances.get(*i).map(target::instance_name).unwrap_or_default()),
         Place::Location(_) => Value::Null,
     };
+    let mut shown_in = own_masters.drain(..);
+    let mut masters = BTreeMap::new();
+    let mut kept = 0usize;
     items.retain(|item| {
-        let Item::Glyph { name, .. } = item else { return true };
-        let has = own_layers.contains_key(&**name) || view.glyph(name).and_then(|g| g.layer(&master)).is_some();
+        let own = shown_in.next().flatten();
+        let Item::Glyph { name, .. } = item else {
+            kept = kept.saturating_add(1);
+            return true;
+        };
+        let layer = view.glyph(name).and_then(|g| g.layer(own.as_deref().unwrap_or(&master)));
+        let has = own_layers.contains_key(&**name) || layer.is_some();
+        if has {
+            if let Some(own) = own {
+                masters.insert(kept, own);
+            }
+            kept = kept.saturating_add(1);
+        }
         if !has {
             warnings.push(match place {
                 Place::Instance(_) => format!("`{name}` cannot be interpolated at the instance and is left out"),
@@ -528,6 +563,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
         single_line: true,
         index: index.as_deref(),
         layers: Some(&own_layers),
+        masters: Some(&masters),
         shaping,
         cursive: true,
         ..Options::default()
@@ -551,9 +587,10 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
     let text_color = if invert { [1.0; 4] } else { crate::color_drawing::TEXT };
     let corners = OpenCorners::of(&view);
     let cache = s.corner_cache.clone();
-    let mut found: HashMap<&str, (Option<Arc<ColorArt>>, BezPath)> = HashMap::new();
+    let mut found: HashMap<(&str, &str), (Option<Arc<ColorArt>>, BezPath)> = HashMap::new();
     let mut out = Line {
         glyphs: Vec::new(),
+        masters: Vec::new(),
         advances: Vec::new(),
         ink: BezPath::new(),
         colors: Vec::new(),
@@ -574,18 +611,19 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
     let mut last_item = None;
     for (name, x, y, item) in drawn(&layout) {
         let Some(glyph) = view.glyph(name) else { continue };
-        let own = own_layers.get(&**name).and_then(|id| glyph.layers.iter().find(|l| l.id == *id));
+        let own = masters.get(&item).or_else(|| own_layers.get(&**name)).and_then(|id| glyph.layers.iter().find(|l| l.id == *id));
         let Some(layer) = own.or_else(|| glyph.layer(&master)) else { continue };
         if out.glyphs.len() >= MAX_RENDER_GLYPHS {
             warnings.push(format!("only the first {MAX_RENDER_GLYPHS} glyphs are drawn"));
             break;
         }
         out.glyphs.push(name.to_string());
+        out.masters.push(masters.get(&item).cloned());
         let first_of_item = last_item != Some(item);
         last_item = Some(item);
         let advance = if first_of_item { layout.placed.get(item).map_or(0.0, |placed| placed.advance) } else { 0.0 };
         out.advances.push((x + shift, if advance.is_finite() { advance } else { 0.0 }));
-        let (art, outline) = found.entry(&**name).or_insert_with(|| {
+        let (art, outline) = found.entry((&**name, layer.id.as_str())).or_insert_with(|| {
             let art = mode.as_ref().and_then(|(source, mode)| {
                 let mut src = Sources { assets: assets.as_ref(), files: &mut files, text: text_color, palette };
                 match own {
@@ -952,7 +990,7 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
 
     // The arguments of the line `preview.render` draws.
     let mut forwarded = Map::new();
-    for key in ["text", "glyphs", "features", "script", "language", "direction", "bidi", "color", "palette"] {
+    for key in ["text", "glyphs", "masters", "features", "script", "language", "direction", "bidi", "color", "palette"] {
         if let Some(value) = p.get(key) {
             forwarded.insert(key.to_string(), value.clone());
         }
@@ -989,8 +1027,9 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
         .iter()
         .zip(&drawn_line.advances)
         .zip(&drawn_line.arts)
-        .map(|((glyph, (x, advance)), art)| {
-            let mut item = json!({"glyph": glyph, "x": x, "advance": advance, "source": source});
+        .zip(&drawn_line.masters)
+        .map(|(((glyph, (x, advance)), art), own)| {
+            let mut item = json!({"glyph": glyph, "x": x, "advance": advance, "source": own.as_ref().unwrap_or(&source)});
             if color {
                 keys.add(&mut item, glyph, art.as_deref());
             }

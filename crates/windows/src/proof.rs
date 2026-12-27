@@ -1,6 +1,7 @@
 //! 22.2.6 Proof: sheets of the font as it is now, shown page by page and saved as PDF.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -47,6 +48,8 @@ const PAPERS: [(&str, [f64; 2]); 3] = [("US Letter", [612.0, 792.0]), ("A4", [59
 struct Set {
     revision: u64,
     letters: Vec<String>,
+    /// The letters shown in another master than `master`, by their places.
+    own: BTreeMap<usize, String>,
     master: String,
     page: [f64; 2],
     size: f64,
@@ -224,6 +227,7 @@ impl Proof {
         let set = Set {
             revision: cx.doc().map_or(0, |doc| doc.revision),
             letters: line.letters.iter().take(MAX_PREVIEW_ITEMS).cloned().collect(),
+            own: line.own.iter().filter(|(_, id)| font.master(id).is_ok()).map(|(at, id)| (*at, id.clone())).collect(),
             master,
             page,
             size: LINE_SIZES.get(self.line_size.unwrap_or(LINE_SIZE)).copied().unwrap_or(72.0),
@@ -407,6 +411,7 @@ fn set_line(font: &Font, set: &Set) -> Result<Value, &'static str> {
         direction: if rtl { Direction::Rtl } else { Direction::Ltr },
         line_width: ((width - 2.0 * MARGIN) / scale).clamp(*LENGTH_RANGE.start(), *LENGTH_RANGE.end()),
         break_opportunities: true,
+        masters: Some(&set.own),
         ..Options::default()
     };
     let laid = layout(font, &set.master, &text, &options).map_err(|_| UNSET)?;
@@ -414,12 +419,20 @@ fn set_line(font: &Font, set: &Set) -> Result<Value, &'static str> {
     let first = MARGIN + laid.ascender * scale;
     // At least one line on a sheet, however large it is.
     let room = ((height - MARGIN - first) / step).max(0.0) as usize + 1;
-    let mut lines: Vec<Vec<(&str, f64, f64, f64)>> = vec![Vec::new(); laid.lines.len()];
-    for placed in &laid.placed {
+    let mut lines: Vec<Vec<(&str, f64, f64, f64, usize)>> = vec![Vec::new(); laid.lines.len()];
+    // The masters in use; the line's own is the first.
+    let mut styles: Vec<&str> = vec![&set.master];
+    for own in set.own.values() {
+        if !styles.contains(&own.as_str()) {
+            styles.push(own);
+        }
+    }
+    for (at, placed) in laid.placed.iter().enumerate() {
+        let style = set.own.get(&at).and_then(|own| styles.iter().position(|style| style == own)).unwrap_or(0);
         let Some(line) = lines.get_mut(placed.line) else { continue };
         let base = placed.line as f64 * laid.line_height;
         if let Some(glyph) = &placed.glyph {
-            line.push((glyph, placed.x, placed.y + base, placed.advance));
+            line.push((glyph, placed.x, placed.y + base, placed.advance, style));
         }
     }
     let sheets: Vec<Value> = lines
@@ -429,17 +442,24 @@ fn set_line(font: &Font, set: &Set) -> Result<Value, &'static str> {
                 .iter()
                 .enumerate()
                 .filter(|(_, line)| !line.is_empty())
-                .map(|(at, line)| {
+                .flat_map(|(at, line)| {
                     let left = line.iter().map(|one| one.1).fold(f64::INFINITY, f64::min);
                     let right = line.iter().map(|one| one.1 + one.3).fold(f64::NEG_INFINITY, f64::max);
                     let x = if rtl { width - MARGIN - (right - left) * scale } else { MARGIN };
-                    json!({
-                        "size": set.size,
-                        "at": [x, first + at as f64 * step],
-                        "glyphs": line.iter().map(|one| one.0).collect::<Vec<_>>(),
-                        "offsets": line.iter().map(|one| one.1 - left).collect::<Vec<_>>(),
-                        "raised": line.iter().map(|one| one.2).collect::<Vec<_>>(),
-                    })
+                    // The letters of each master are a line of their own, at the same place.
+                    let of = |style: usize| {
+                        let line = || line.iter().filter(move |one| one.4 == style);
+                        line().next()?;
+                        Some(json!({
+                            "style": style,
+                            "size": set.size,
+                            "at": [x, first + at as f64 * step],
+                            "glyphs": line().map(|one| one.0).collect::<Vec<_>>(),
+                            "offsets": line().map(|one| one.1 - left).collect::<Vec<_>>(),
+                            "raised": line().map(|one| one.2).collect::<Vec<_>>(),
+                        }))
+                    };
+                    (0..styles.len()).filter_map(of).collect::<Vec<Value>>()
                 })
                 .collect();
             json!({ "lines": lines })
@@ -451,7 +471,7 @@ fn set_line(font: &Font, set: &Set) -> Result<Value, &'static str> {
         "format": "pdf",
         "pageSize": set.page,
         "color": set.color,
-        "placed": { "styles": [{ "master": set.master }], "sheets": sheets },
+        "placed": { "styles": styles.iter().map(|master| json!({ "master": master })).collect::<Vec<_>>(), "sheets": sheets },
     }))
 }
 
