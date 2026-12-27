@@ -1,0 +1,99 @@
+//! The interface of what the shell shows, and what the app registers.
+
+use egui::Ui;
+use serde_json::Value;
+
+use crate::cx::Cx;
+
+/// A panel, a window's or dialog's content, a right half of the control bar, the page, the overview. The value holds what
+/// the part itself has to remember, such as what is typed into its search field; there is one for each window.
+pub trait Part {
+    /// Draws the part into `ui` and asks `cx` for what the person did.
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>);
+
+    /// A button at the foot of a dialog was pressed. `false` keeps the dialog open.
+    fn press(&mut self, _button: &str, _cx: &Cx<'_>) -> bool {
+        true
+    }
+}
+
+/// How a part is made, by its number in the feature list (`20.1.6`).
+#[derive(Clone, Copy)]
+pub struct PartDef {
+    pub id: &'static str,
+    pub make: fn() -> Box<dyn Part>,
+}
+
+impl PartDef {
+    pub const fn new(id: &'static str, make: fn() -> Box<dyn Part>) -> PartDef {
+        PartDef { id, make }
+    }
+}
+
+/// A right half of the control bar and when it shows. The first of the registry that applies is shown.
+#[derive(Clone, Copy)]
+pub struct BarDef {
+    pub id: &'static str,
+    pub applies: fn(&Cx<'_>) -> bool,
+    pub make: fn() -> Box<dyn Part>,
+}
+
+/// Whether a menu row can be used now, and its check mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowState {
+    pub enabled: bool,
+    pub checked: Option<bool>,
+}
+
+impl RowState {
+    pub const ON: RowState = RowState { enabled: true, checked: None };
+    pub const OFF: RowState = RowState { enabled: false, checked: None };
+}
+
+/// What a menu row does. A row nobody registered is there and gray.
+#[derive(Clone, Copy)]
+pub struct RowDef {
+    /// The row's id in the list: `path.remove-overlap`.
+    pub row: &'static str,
+    pub state: fn(&Cx<'_>) -> RowState,
+    pub run: fn(&Cx<'_>),
+}
+
+impl RowDef {
+    /// A row that can always be used.
+    pub const fn new(row: &'static str, run: fn(&Cx<'_>)) -> RowDef {
+        RowDef { row, state: |_| RowState::ON, run }
+    }
+
+    /// A row that can be used while `state` says so.
+    pub const fn when(self, state: fn(&Cx<'_>) -> RowState) -> RowDef {
+        RowDef { state, ..self }
+    }
+}
+
+/// What the app puts into the window. The shell knows none of it by name.
+#[derive(Clone, Default)]
+pub struct Registry {
+    /// Panels, windows and dialogs. One of the list that is missing here shows its headings and rows.
+    pub parts: Vec<PartDef>,
+    pub bars: Vec<BarDef>,
+    pub rows: Vec<RowDef>,
+    /// The rows with a check mark that are on in a new window.
+    pub on_at_start: Vec<&'static str>,
+    /// The left half of the control bar: the letter.
+    pub letter_bar: Option<fn() -> Box<dyn Part>>,
+    /// A tab with lines, and the Glyphs view.
+    pub canvas: Option<fn() -> Box<dyn Part>>,
+    pub glyphs: Option<fn() -> Box<dyn Part>>,
+    /// What stands in the place of the panel Glyphs while the Glyphs view is seen.
+    pub sidebar: Option<fn() -> Box<dyn Part>>,
+}
+
+/// One step of a change that is seen while the pointer is still down. It becomes one step of Undo.
+#[derive(Clone, Debug)]
+pub enum Live {
+    Begin(String),
+    Preview(String, Value),
+    Commit,
+    Cancel,
+}

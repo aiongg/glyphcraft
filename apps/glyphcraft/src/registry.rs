@@ -1,0 +1,29 @@
+//! What stands in the window. A new panel, window, dialog, menu row or half of the control bar is one line here
+//! (`docs/window.md`).
+
+use glyphcraft_kit::Registry;
+use glyphcraft_kit::list;
+
+/// The rows with a check mark that are on in a new window.
+const ON_AT_START: &[&str] = &["view.show-metrics", "view.show-guides"];
+
+pub fn registry() -> Registry {
+    let mut registry = Registry {
+        on_at_start: ON_AT_START.to_vec(),
+        letter_bar: Some(glyphcraft_bars::letter),
+        canvas: Some(glyphcraft_canvas::part),
+        glyphs: Some(glyphcraft_glyphs::part),
+        sidebar: Some(glyphcraft_glyphs::sidebar),
+        ..Registry::default()
+    };
+    registry.parts.extend(glyphcraft_panels::PARTS);
+    registry.parts.extend(glyphcraft_font_info::PARTS);
+    registry.bars.extend(glyphcraft_bars::BARS);
+    registry.rows.extend(glyphcraft_canvas::ROWS);
+    for row in registry.rows.iter().map(|def| def.row).chain(registry.on_at_start.iter().copied()) {
+        if !list::rows().contains_key(row) {
+            eprintln!("registry: the list has no menu row {row}");
+        }
+    }
+    registry
+}

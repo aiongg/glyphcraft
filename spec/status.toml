@@ -154,17 +154,17 @@
 "7.2.14" = { engine = "complete", window = "none", old_window = "mostly" }
 "7.2.15" = { engine = "complete", window = "none", old_window = "complete" }
 
-"8.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for long names or addresses without https; new fonts have no date" }
+"8.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning for long names or addresses without https; new fonts have no date" }
 "8.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Unknown entries are not marked" }
 "8.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "All styles share one localized name" }
 "8.4" = { engine = "complete", window = "none", old_window = "complete" }
-"8.5" = { engine = "complete", window = "none", old_window = "mostly" }
+"8.5" = { engine = "complete", window = "partial", old_window = "mostly" }
 "8.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't switch on Use Typo Metrics" }
 "8.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No way found to copy exports" }
 "8.8" = { engine = "complete", window = "none", old_window = "mostly" }
 
 "9.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Every master starts at 0 on the new axis" }
-"9.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No message when two masters share a place" }
+"9.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No message when two masters share a place" }
 "9.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Missing letters are counted, not named; other units per em are not scaled" }
 "9.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No evenly spaced batch; no message for a value outside the masters" }
 "9.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "One mismatched letter stops the whole run; only the first is named" }
@@ -203,7 +203,7 @@
 "10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed; one command ignores the glyph list" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
-"11.1" = { engine = "partial", window = "none", old_window = "mostly", missing = "One text for each tab: no size or master per line" }
+"11.1" = { engine = "partial", window = "partial", old_window = "mostly", missing = "One text for each tab: no size or master per line" }
 "11.2" = { engine = "complete", window = "none", old_window = "mostly" }
 "11.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Replaces the whole text, without Undo" }
 "11.4" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -245,9 +245,9 @@
 "13.3.3" = { engine = "partial", window = "none", old_window = "partial", missing = "The page links to font files instead of holding the font" }
 
 "14.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New fonts have no figures or punctuation" }
-"14.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
-"14.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Saving to a .ttf name writes our own format without a warning" }
-"14.1.4" = { engine = "mostly", window = "none", old_window = "partial", missing = "No versions are kept until you switch it on" }
+"14.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
+"14.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly" }
+"14.1.4" = { engine = "mostly", window = "partial", old_window = "partial", missing = "No versions are kept until you switch it on; the window has only Revert" }
 "14.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Very large font: no copy was written, and saving ran out of memory" }
 "14.1.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A moved or deleted file is made again at the old place without asking" }
 "14.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise" }
@@ -291,7 +291,7 @@
 "17.2.2" = { engine = "mostly", window = "n/a", old_window = "n/a", missing = "Saving to a .ttf name writes our own format without a warning" }
 "17.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs need run with command ids, no command of their own" }
 
-"18.1" = { window = "none" }
+"18.1" = { window = "partial", missing = "Kerning marks, components, anchors, guides, background, other layers and most marks" }
 "18.2" = { window = "none" }
 
 "19.1.1" = { window = "none" }
@@ -359,8 +359,8 @@
 "21.2.19" = { window = "none" }
 "21.2.20" = { window = "none" }
 
-"22.1.1" = { window = "none" }
-"22.1.2" = { window = "none" }
+"22.1.1" = { window = "partial", missing = "⌘Z is not proven in this window; the cursor doesn't start in Family Name; Scale… and Axis Mappings… open dialogs that show only names; entries with a dialog of their own show only their value" }
+"22.1.2" = { window = "partial", missing = "Only looked at, not used yet; Sync Vertical Metrics… and Add Other Font… open dialogs that show only names" }
 "22.1.3" = { window = "none" }
 "22.1.4" = { window = "none" }
 "22.1.5" = { window = "none" }
@@ -416,13 +416,13 @@
 "23.4.8" = { window = "none" }
 "23.5.1" = { window = "none" }
 "23.5.2" = { window = "none" }
-"23.5.3" = { window = "none" }
-"23.5.4" = { window = "none" }
+"23.5.3" = { window = "partial", missing = "Only Open and Save As; never tried with the real file windows" }
+"23.5.4" = { window = "complete" }
 "23.5.5" = { window = "none" }
-"23.5.6" = { window = "none" }
-"23.5.7" = { window = "none" }
+"23.5.6" = { window = "complete" }
+"23.5.7" = { window = "complete" }
 "23.5.8" = { window = "none" }
-"23.5.9" = { window = "none" }
+"23.5.9" = { window = "complete" }
 "23.5.10" = { window = "none" }
 "23.5.11" = { window = "none" }
 "23.5.12" = { window = "none" }

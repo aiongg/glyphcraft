@@ -1,0 +1,22 @@
+[package]
+name = "glyphcraft-shell"
+description = "The GlyphCraft window: title bar, control bar, tabs, path, tools, docking, menus, windows and dialogs; it knows no feature (L6)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyphcraft-state.workspace = true
+glyphcraft-kit.workspace = true
+glyphcraft-craft-ext.workspace = true
+craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "platform", "automation", "window", "dialogs", "quit"] }
+egui.workspace = true
+eframe.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true

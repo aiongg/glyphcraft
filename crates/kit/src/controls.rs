@@ -1,0 +1,165 @@
+//! Buttons, fields, rows and sections: craft's own, with the few choices that are the same everywhere in this window.
+//! A field gives what was entered, once it is entered; it never changes anything itself.
+
+use craft::behavior::EditEvent;
+use craft::ui::buttons::{Button, ButtonOutput, IconButton};
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::form::SliderField;
+use craft::ui::pickers::Select;
+use craft::ui::sections::Section;
+use craft::ui::style::GlyphRole;
+use craft::ui::text::{NumberField, TextField};
+use egui::{Align, Align2, FontId, Layout, Rect, Response, Sense, Ui, vec2};
+
+use crate::icons;
+use crate::look::{Look, gap, size};
+
+/// Whether what was typed and clicked is new. egui draws a frame again when a size changed, with the same keys and clicks:
+/// whoever reads them from `ui.input`, or adds something for each click, does it only while this is `true`.
+pub fn fresh(ui: &Ui) -> bool {
+    ui.ctx().current_pass_index() == 0
+}
+
+/// Whether Esc was pressed for what lies in the window: not for a field, an open menu or a dialog. craft takes the key out
+/// of `ui.input`, so nobody finds it there.
+pub fn escape(ui: &Ui) -> bool {
+    use craft::ui::runtime::{keys, overlay};
+    let ctx = ui.ctx();
+    fresh(ui) && !keys::escape_places(ctx).is_empty() && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
+}
+
+/// Whether the keys that are pressed are for what lies in the window: no field takes them and no menu or dialog is
+/// open. As [`fresh`], it is `false` when a frame is drawn again.
+pub fn keys_free(ui: &Ui) -> bool {
+    use craft::ui::runtime::overlay;
+    let ctx = ui.ctx();
+    fresh(ui) && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
+}
+
+/// A button. `true` when it was pressed.
+pub fn button(ui: &mut Ui, label: &str) -> bool {
+    Button::new(label.to_owned()).show(ui).clicked()
+}
+
+/// A button that is only an icon; `tip` names it.
+pub fn icon_button(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> bool {
+    icon_control(ui, icon, tip, enabled).clicked()
+}
+
+/// The icon button itself, for what opens under it. Its drawing is `size::ICON` high on whole pixels, one unit of the
+/// drawing on one point.
+pub(crate) fn icon_control(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> ButtonOutput {
+    let (place, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+    let drawing = icons::on_pixels(place.center(), size::ICON, ui.ctx().pixels_per_point());
+    let place = place.translate(drawing.center() - place.center());
+    let button = IconButton::new(icons::id(icon)).tooltip(tip.to_owned()).enabled(enabled).glyphs(GlyphRole::Tool).id_salt(tip.to_owned());
+    button.show_at(ui, place)
+}
+
+/// Room of `width` for a field that fills it.
+fn wide<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(vec2(width, size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_width(width);
+        add(ui)
+    })
+    .inner
+}
+
+/// A field for a number. `None` as `value` shows an empty field, and a field that can't be used is gray.
+pub fn number(ui: &mut Ui, name: &str, value: Option<f64>, enabled: bool, width: f32) -> Option<f64> {
+    let field = NumberField::new(name.to_owned(), Bind::given(value)).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
+    wide(ui, width, |ui| field.show(ui)).events.committed().copied().flatten()
+}
+
+/// What a drag on a slider asks for. From `Begin` to `End` it is one step of Undo.
+pub enum Slide {
+    Begin,
+    To(f64),
+    End,
+    Cancel,
+    /// A value that came in one step, as typed into the field.
+    Set(f64),
+}
+
+/// A slider with its number; `label` stands above it.
+pub fn slider(ui: &mut Ui, label: &str, value: f64, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
+    let field = SliderField::new(label.to_owned(), Bind::given(value), range).enabled(enabled).id_salt(label.to_owned());
+    let mut asks = Vec::new();
+    for event in field.show(ui).edit.events.iter() {
+        match event {
+            EditEvent::Begin { .. } => asks.push(Slide::Begin),
+            EditEvent::Update { value, .. } => asks.push(Slide::To(*value)),
+            EditEvent::Commit { after, .. } => asks.extend([Slide::To(*after), Slide::End]),
+            EditEvent::Cancel { .. } => asks.push(Slide::Cancel),
+            EditEvent::Set { after, .. } => asks.push(Slide::Set(*after)),
+            _ => {}
+        }
+    }
+    asks
+}
+
+/// A field for words.
+pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> Option<String> {
+    let field = TextField::new(name.to_owned(), Bind::given(value.to_owned())).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
+    wide(ui, width, |ui| field.show(ui)).events.committed().cloned()
+}
+
+pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {
+    Checkbox::new(Bind::given(on)).label(label.to_owned()).id_salt(label.to_owned()).show(ui).events.committed().copied()
+}
+
+/// A menu of choices; gives the place of the one picked.
+pub fn pick(ui: &mut Ui, name: &str, now: usize, choices: &[String], width: f32) -> Option<usize> {
+    let entries: Vec<Entry<usize>> = choices.iter().enumerate().map(|(at, label)| Entry::new(at, label.clone())).collect();
+    let select = Select::new(name.to_owned(), Bind::given(now), &entries).sizing(Sizing::FillWidth).id_salt(name.to_owned());
+    wide(ui, width, |ui| select.show(ui)).events.committed().copied()
+}
+
+/// A section of a panel with its heading; it can be folded.
+pub fn section(ui: &mut Ui, heading: &str, mut add: impl FnMut(&mut Ui)) {
+    let _ = Section::new(heading.to_owned()).id_salt(heading.to_owned()).show(ui, |ui, _| add(ui));
+}
+
+/// A row of a panel: its name at the left, the field after it.
+pub fn field_row<R>(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(size::LABEL, size::CONTROL), Sense::hover());
+        words(ui, rect, name, Look::of(ui).quiet);
+        add(ui)
+    })
+    .inner
+}
+
+/// A short name before a field of a bar.
+pub fn caption(ui: &mut Ui, name: &str) {
+    ui.add_space(gap::XS);
+    ui.label(egui::RichText::new(name).font(FontId::proportional(size::SMALL)).color(Look::of(ui).quiet));
+}
+
+/// A row of a list that can be chosen, `rect` for its content. Draw the content over the ground it paints.
+pub fn list_row(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, chosen: bool, height: f32) -> (Rect, Response) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with(id), Sense::click_and_drag()).union(response);
+    let look = Look::of(ui);
+    if chosen {
+        ui.painter().rect_filled(rect, size::RADIUS, look.soft);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+    }
+    (rect.shrink2(vec2(gap::S, 0.0)), response)
+}
+
+/// One line of words at the left of `rect`, cut with … where it doesn't fit.
+pub fn words(ui: &Ui, rect: Rect, text: &str, colour: egui::Color32) {
+    words_in(ui, rect, text, FontId::proportional(size::WORDS), colour, Align2::LEFT_CENTER);
+}
+
+/// One line of words in `rect`, cut with … where it doesn't fit.
+pub fn words_in(ui: &Ui, rect: Rect, text: &str, font: FontId, colour: egui::Color32, align: Align2) {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width().max(1.0));
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let at = align.align_size_within_rect(galley.size(), rect).min;
+    ui.painter().galley(at, galley, colour);
+}

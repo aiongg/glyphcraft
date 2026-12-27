@@ -1,0 +1,241 @@
+//! What stands on the desk of one font: its tabs, the lines in each, the open letter, what of the tab is seen and the
+//! way back. No window, no drawing, no font: letters are glyph names, and whoever shows a name asks the font.
+//!
+//! The windows of a font share its [`Desk`]; which tab a window shows is the window's own ([`Front`]).
+#![forbid(unsafe_code)]
+
+mod tab;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod tests;
+
+pub use tab::{Camera, Caret, Direction, Line, Place, Tab, View};
+
+/// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
+pub const MAX_LETTERS: usize = 20_000;
+pub const MAX_LINES: usize = 2_000;
+pub const MAX_TABS: usize = 500;
+/// How many closed tabs can be reopened.
+const MAX_CLOSED: usize = 50;
+
+/// A tab for as long as the font is open. Reopening gives it back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TabId(u64);
+
+impl TabId {
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
+/// What a window shows: the overview, or a tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Front {
+    #[default]
+    Glyphs,
+    Tab(TabId),
+}
+
+/// The tabs of one font.
+#[derive(Clone, Debug, Default)]
+pub struct Desk {
+    tabs: Vec<Tab>,
+    /// Closed tabs with the place each stood at, the last one closed at the end.
+    closed: Vec<(usize, Tab)>,
+    next: u64,
+}
+
+impl Desk {
+    pub fn tabs(&self) -> &[Tab] {
+        &self.tabs
+    }
+
+    pub fn tab(&self, id: TabId) -> Option<&Tab> {
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+
+    pub fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find(|tab| tab.id == id)
+    }
+
+    /// The tab a window shows.
+    pub fn front(&self, front: Front) -> Option<&Tab> {
+        match front {
+            Front::Glyphs => None,
+            Front::Tab(id) => self.tab(id),
+        }
+    }
+
+    /// A new tab after the last one, with one line of `letters`.
+    pub fn add(&mut self, letters: Vec<String>) -> Option<TabId> {
+        if self.tabs.len() >= MAX_TABS {
+            return None;
+        }
+        self.next = self.next.saturating_add(1);
+        let id = TabId(self.next);
+        self.tabs.push(Tab::new(id, letters));
+        Some(id)
+    }
+
+    /// Opens glyphs from the overview: one glyph goes to the tab that holds only that letter, if there is one; several
+    /// open in one new tab, in one line.
+    pub fn open(&mut self, letters: &[String]) -> Option<TabId> {
+        if let [one] = letters
+            && let Some(tab) = self.tabs.iter().find(|tab| tab.holds_only(one))
+        {
+            return Some(tab.id);
+        }
+        self.add(letters.to_vec())
+    }
+
+    /// Closes a tab. Gives what the window shows then: the tab that takes its place, else the one before, else Glyphs.
+    pub fn close(&mut self, id: TabId) -> Front {
+        let Some(at) = self.place_of(id) else { return Front::Glyphs };
+        let tab = self.tabs.remove(at);
+        if self.closed.len() >= MAX_CLOSED {
+            self.closed.remove(0);
+        }
+        self.closed.push((at, tab));
+        let beside = self.tabs.get(at).or_else(|| self.tabs.last());
+        beside.map_or(Front::Glyphs, |tab| Front::Tab(tab.id))
+    }
+
+    /// Closes every tab but `id`. Reopen brings them back one by one, the first of the row first.
+    pub fn close_others(&mut self, id: TabId) {
+        let others: Vec<TabId> = self.tabs.iter().rev().map(|tab| tab.id).filter(|other| *other != id).collect();
+        for other in others {
+            self.close(other);
+        }
+    }
+
+    pub fn can_reopen(&self) -> bool {
+        !self.closed.is_empty()
+    }
+
+    /// Brings the tab closed last back to its old place.
+    pub fn reopen(&mut self) -> Option<TabId> {
+        let (at, tab) = self.closed.pop()?;
+        let id = tab.id;
+        self.tabs.insert(at.min(self.tabs.len()), tab);
+        Some(id)
+    }
+
+    /// Moves a tab so that it stands at `to` among the others.
+    pub fn move_tab(&mut self, id: TabId, to: usize) {
+        if let Some(from) = self.place_of(id) {
+            let tab = self.tabs.remove(from);
+            self.tabs.insert(to.min(self.tabs.len()), tab);
+        }
+    }
+
+    /// The tab `by` steps from what a window shows, around the end; Glyphs is the first of the row.
+    pub fn step(&self, from: Front, by: isize) -> Front {
+        let now = match from {
+            Front::Glyphs => 0,
+            Front::Tab(id) => self.place_of(id).map_or(0, |at| at.saturating_add(1)),
+        };
+        let count = self.tabs.len().saturating_add(1);
+        let to = now.cast_signed().saturating_add(by).rem_euclid(count.cast_signed()).cast_unsigned();
+        to.checked_sub(1).and_then(|at| self.tabs.get(at)).map_or(Front::Glyphs, |tab| Front::Tab(tab.id))
+    }
+
+    /// Shows the master `id` in the line one works in, or in the Glyphs view.
+    pub fn show_master(&mut self, stand: &mut Stand, id: &str) {
+        let tab = match stand.front {
+            Front::Glyphs => None,
+            Front::Tab(tab) => self.tab_mut(tab),
+        };
+        match tab.and_then(|tab| tab.line_mut(tab.line_now())) {
+            Some(line) => line.master = Some(id.to_owned()),
+            None => stand.master = Some(id.to_owned()),
+        }
+    }
+
+    /// Follows a renamed glyph in every line.
+    pub fn renamed(&mut self, old: &str, new: &str) {
+        let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));
+        for letter in open.flat_map(|tab| &mut tab.lines).flat_map(|line| &mut line.letters) {
+            if letter == old {
+                *letter = new.to_owned();
+            }
+        }
+    }
+
+    fn place_of(&self, id: TabId) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.id == id)
+    }
+}
+
+/// A tool of the row at the left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Tool {
+    #[default]
+    Select,
+    Lasso,
+    Pen,
+    Pencil,
+    Rectangle,
+    Ellipse,
+    Knife,
+    Rotate,
+    Scale,
+    Text,
+    Measure,
+    Note,
+    Hand,
+    Zoom,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 14] = [
+        Tool::Select,
+        Tool::Lasso,
+        Tool::Pen,
+        Tool::Pencil,
+        Tool::Rectangle,
+        Tool::Ellipse,
+        Tool::Knife,
+        Tool::Rotate,
+        Tool::Scale,
+        Tool::Text,
+        Tool::Measure,
+        Tool::Note,
+        Tool::Hand,
+        Tool::Zoom,
+    ];
+
+    /// Whether it draws in the open letter, and has nothing to do in a tab without one.
+    pub fn draws(self) -> bool {
+        !matches!(self, Tool::Text | Tool::Hand | Tool::Zoom | Tool::Note | Tool::Measure)
+    }
+}
+
+/// What one window shows of a font: beside its tab, the tool and what is switched on.
+#[derive(Clone, Debug, Default)]
+pub struct Stand {
+    pub front: Front,
+    pub tool: Tool,
+    /// The menu rows with a check mark that are on, by their ids.
+    pub on: std::collections::BTreeSet<&'static str>,
+    /// The id of the master the overview shows; the font's first while there is none.
+    pub master: Option<String>,
+    /// The glyphs selected in the overview.
+    pub picked: std::collections::BTreeSet<String>,
+    /// Which glyphs the overview shows.
+    pub overview: Overview,
+}
+
+/// What narrows the overview: the rows of its sidebar and its search field. The sidebar writes it, the grid reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Overview {
+    /// The selected rows of the sidebar as paths, such as `categories/Letter`; none shows every glyph.
+    pub entries: Vec<String>,
+    pub search: String,
+    /// The one thing that is searched, `name`, `unicode` or `note`; all of them while `None`.
+    pub field: Option<&'static str>,
+    pub match_case: bool,
+    pub regex: bool,
+    /// A menu row the view carries out when it draws, because it takes the clipboard or the cursor: `edit.copy`,
+    /// `edit.find-glyph`.
+    pub wish: Option<&'static str>,
+}

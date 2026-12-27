@@ -1,0 +1,176 @@
+//! What one window remembers, and its frame from top to bottom.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use craft::behavior::dock::{PanelState, Workspace};
+use craft::menu::MenuBar;
+use craft::ui::contract::{BodyCx, Tracked};
+use craft::ui::runtime::env::WindowKey;
+use craft::ui::shell::{AppShell, Slot, SlotSize};
+use egui::Ui;
+use glyphcraft_kit::list::{self, Kind};
+use glyphcraft_kit::{Cx, Part, Registry};
+use glyphcraft_state::Stand;
+
+use crate::app::App;
+use crate::dock::{self, PanelId};
+use crate::tabs::Tabs;
+use crate::{asking, bar, closing, menus, rows, surfaces, title, tools};
+
+/// The state of one window of a font.
+pub struct Window {
+    pub stand: Stand,
+    /// Where the panels stand.
+    pub workspace: Arc<Workspace<PanelId>>,
+    /// The panel of the icon column that is open.
+    pub flyout: Option<PanelId>,
+    /// The specs of the panels, which the dock reads again when they change.
+    pub specs: Tracked<dock::Specs>,
+    /// The name of the workspace, and those a person made.
+    pub workspace_name: String,
+    pub own_workspaces: Vec<(String, Arc<Workspace<PanelId>>)>,
+    /// All panels are hidden (Hide Panels).
+    pub bare: bool,
+    pub parts: Parts,
+    /// The windows and dialogs that are open, the last one opened at the end.
+    pub open: Vec<&'static str>,
+    /// The window of the system each open one was last drawn in.
+    pub viewports: HashMap<&'static str, egui::ViewportId>,
+    pub tools: tools::Tools,
+    pub tabs: Tabs,
+    pub menu: Tracked<MenuBar>,
+    /// What the foot of the window says.
+    pub say: String,
+}
+
+/// The parts a window shows, each made when it is first shown.
+pub struct Parts {
+    made: HashMap<&'static str, Box<dyn Part>>,
+    pub canvas: Option<Box<dyn Part>>,
+    pub glyphs: Option<Box<dyn Part>>,
+}
+
+impl Parts {
+    /// Shows a part of the list: the one the app registered, else its headings and rows.
+    pub fn show(&mut self, ui: &mut Ui, id: &'static str, registry: &Registry, cx: &Cx<'_>) {
+        match self.of(id, registry) {
+            Some(part) => part.show(ui, cx),
+            None => surfaces::skeleton(ui, id),
+        }
+    }
+
+    pub fn of(&mut self, id: &'static str, registry: &Registry) -> Option<&mut Box<dyn Part>> {
+        if !self.made.contains_key(id) {
+            let def = registry.parts.iter().find(|def| def.id == id)?;
+            self.made.insert(id, (def.make)());
+        }
+        self.made.get_mut(id)
+    }
+
+    pub fn letter_bar(&mut self, registry: &Registry) -> Option<&mut Box<dyn Part>> {
+        let make = registry.letter_bar?;
+        Some(self.made.entry("letter").or_insert_with(make))
+    }
+
+    pub fn sidebar(&mut self, registry: &Registry) -> Option<&mut Box<dyn Part>> {
+        let make = registry.sidebar?;
+        Some(self.made.entry("sidebar").or_insert_with(make))
+    }
+
+    pub fn bar(&mut self, registry: &Registry, cx: &Cx<'_>) -> Option<&mut Box<dyn Part>> {
+        let def = registry.bars.iter().find(|def| (def.applies)(cx))?;
+        Some(self.made.entry(def.id).or_insert_with(def.make))
+    }
+
+    /// Forgets what a window or dialog had in it: it opens new the next time.
+    pub fn forget(&mut self, id: &str) {
+        self.made.remove(id);
+    }
+}
+
+impl Window {
+    pub fn new(registry: &Registry) -> Window {
+        let mut stand = Stand::default();
+        stand.on.extend(registry.on_at_start.iter().copied());
+        Window {
+            stand,
+            workspace: Arc::new(dock::essentials()),
+            flyout: None,
+            specs: Tracked::new(dock::Specs),
+            workspace_name: dock::ESSENTIALS.to_owned(),
+            own_workspaces: Vec::new(),
+            bare: false,
+            parts: Parts { made: HashMap::new(), canvas: registry.canvas.map(|make| make()), glyphs: registry.glyphs.map(|make| make()) },
+            open: Vec::new(),
+            viewports: HashMap::new(),
+            tools: tools::Tools::new(),
+            tabs: Tabs::default(),
+            menu: Tracked::new(MenuBar::new(Vec::new())),
+            say: String::new(),
+        }
+    }
+
+    /// Opens a panel, a window or a dialog. A panel that is open already closes, as its row in the menu is ticked then.
+    pub fn open(&mut self, id: &'static str) {
+        match list::surface(id).map(|surface| surface.kind) {
+            Some(Kind::Panel) => {
+                let panel = PanelId(id);
+                if self.workspace.layout().opens_in_flyout(&panel) {
+                    self.flyout = if self.flyout == Some(panel) { None } else { Some(panel) };
+                    return;
+                }
+                let shown = self.shows(panel);
+                let _ = Arc::make_mut(&mut self.workspace).set_visible(panel, !shown, None, false, dock::permissions);
+            }
+            Some(Kind::Window | Kind::Dialog) => {
+                self.open.retain(|open| *open != id);
+                self.open.push(id);
+            }
+            None => log::warn!("nothing in the list has the number {id}"),
+        }
+    }
+
+    /// Whether a panel is open: in front in its place, or as the one the icon column shows.
+    pub fn shows(&self, panel: PanelId) -> bool {
+        let layout = self.workspace.layout();
+        if layout.opens_in_flyout(&panel) { self.flyout == Some(panel) } else { layout.panel_state(&panel) == PanelState::Front }
+    }
+
+    pub fn arrange(&mut self, name: &str, workspace: Arc<Workspace<PanelId>>) {
+        name.clone_into(&mut self.workspace_name);
+        self.workspace = workspace;
+        self.flyout = None;
+        self.bare = false;
+    }
+
+    pub fn close(&mut self, id: &str) {
+        self.open.retain(|open| *open != id);
+        self.parts.forget(id);
+    }
+}
+
+/// The version of a slot that runs in every pass: what the bars show has no version of its own to compare.
+fn every_pass(_: &App) -> Option<u64> {
+    None
+}
+
+/// Shows the window for one frame.
+pub fn show(ui: &mut Ui, app: &mut App) {
+    menus::refresh(app);
+    let shown = !app.window.bare;
+    let below = app.window.stand.on.contains(rows::BAR_BELOW);
+    AppShell::new(WindowKey::main())
+        .title_bar(every_pass, title::show)
+        .top(Slot::new("glyphcraft.font").visible(title::has_row()), every_pass, title::show_row)
+        .top(Slot::new("glyphcraft.bar").visible(shown && !below), every_pass, bar::show)
+        .bottom(Slot::new("glyphcraft.bar.below").visible(shown && below), every_pass, bar::show)
+        .start(Slot::new("glyphcraft.tools").size(SlotSize::RailWidth).visible(shown), every_pass, tools::show)
+        .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut App| {
+            dock::show(ui, app);
+            surfaces::show(ui, cx, app);
+            asking::show(ui, app);
+            closing::show(ui, app);
+        })
+        .show(ui, app);
+}

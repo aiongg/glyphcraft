@@ -1,0 +1,36 @@
+//! The window of the app. It shows what the app's [`Registry`] holds and knows none of it by name: a new panel, dialog or
+//! menu row changes nothing here (`docs/window.md`).
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`app`] | the app loop: a frame is drawn, then what the parts asked for is carried out |
+//! | `window` | what one window remembers, and its frame |
+//! | `title`, `bar`, `tabs`, `path`, `tools` | the fixed parts, from top to bottom |
+//! | `dock` | the panels, the icon column and the page between them; the workspaces |
+//! | `menus` | the menu bar and context menus from the list |
+//! | `native` | the menu bar of a Mac |
+//! | `rows` | the menu rows the shell carries out itself |
+//! | `surfaces` | windows and dialogs |
+//! | `files`, `asking`, `closing` | opening and saving, and what is asked before |
+//! | `control` | the control channel: screenshots, clicks and keys from outside |
+#![forbid(unsafe_code)]
+
+pub mod app;
+mod asking;
+mod bar;
+mod closing;
+mod control;
+mod dock;
+mod files;
+mod menus;
+mod native;
+mod path;
+mod rows;
+mod surfaces;
+mod tabs;
+mod title;
+mod tools;
+mod window;
+
+pub use app::{Options, run};
+pub use glyphcraft_kit::Registry;

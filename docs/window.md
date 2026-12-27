@@ -1,0 +1,100 @@
+# The window: how to add a part
+
+The window is made of small crates. A part (a panel, a window, a dialog, a half of the control bar) depends on
+`glyphcraft-kit` and never on the shell or on another part. After an edit, `cargo check -p glyphcraft` takes seconds.
+What to check and test, and when, is in `docs/development.md`.
+
+| Crate | Holds |
+|---|---|
+| `state` | tabs, lines, text cursor, open letter, selection, tool; no drawing |
+| `kit` | the interfaces (`part`, `cx`), the list (`list`), controls, colors and sizes (`look`), icons, drawing letters |
+| `canvas`, `glyphs`, `bars` | a tab with lines; the overview; the control bar |
+| `panels` | area 20, a file or folder for each panel |
+| `shell` | title bar, tabs, path, tools, docking, menus, windows, dialogs, files, the control channel; it knows no feature |
+| `apps/glyphcraft` | `registry.rs`: what stands in the window |
+
+`spec/features/*.toml` (areas 18 to 24) is the list of everything in the window. Titles, menu rows, keys and buttons are read
+from it when the app starts. A part or row that nobody registered is there anyway: a part shows the names of its rows, a
+menu row is gray. So a change to a name, key or order is a change to the list, not to code.
+
+## A panel
+
+`crates/panels/src/layers.rs` (20.1.6) is the example.
+
+1. Make a file or folder named after it, with its number in the first line.
+2. Implement `Part`. The struct holds only what the panel itself remembers, such as a search text.
+3. Add a line to `PARTS` in `crates/panels/src/lib.rs`: `PartDef::new("20.1.6", || Box::new(layers::Layers))`.
+
+```rust
+impl Part for Layers {
+    fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        section(ui, "Masters", |ui| { … });
+    }
+}
+```
+
+## Reading and changing: `Cx`
+
+A part reads the font and the window and changes neither. It asks, and the shell does it after the frame is drawn.
+
+| To | Use |
+|---|---|
+| read the font, tab, letter, master, tool | `cx.font()`, `cx.tab()`, `cx.letter()`, `cx.master()`, `cx.tool()` |
+| change the font | `cx.run("glyph.rename", json!({…}))`, an engine command; it is one step of Undo |
+| change it while the pointer is down | `cx.ask(Ask::Live(…))`: `Begin`, `Preview`s, then `Commit` or `Cancel` |
+| change tabs, lines, selection | `cx.change_tab(\|tab\| …)`, `cx.desk(\|desk, stand\| …)` |
+| open a panel, window or dialog; run a menu row | `cx.open("22.1")`, `cx.row("view.zoom-in")` |
+| say something at the foot | `cx.say("…")` |
+| more than one command on the session, as the tools need | `cx.work(\|session, desk, stand\| …)` |
+
+State belongs to the tab (`state::Tab`), the window (`state::Stand`) or the part, never to a global. What the font knows is an
+engine command or query, not code in the window.
+
+egui can draw a frame twice, with the same keys and clicks. Whoever reads keys or clicks from `ui.input`, or adds something for
+each click, asks `controls::fresh(ui)` first. Esc comes from `controls::escape(ui)`: craft takes it out of the input.
+
+Two controls with the same name in one place need `ui.push_id(at, …)`, such as the rows of a list: in a debug build craft
+ends the app over two equal ids.
+
+A button that is only an icon always comes from the kit (`controls::icon_button`, `menu::menu_button`), and an icon a part
+paints itself is `size::ICON` high: 16 points, the grid the drawings are made on. Only small arrows are smaller.
+
+Controls come from `kit::controls`; colors from `Look::of(ui)`, distances from `gap`, sizes from `size`. A row allocates its
+full height at once, because a section is measured before it is shown.
+
+## A menu row
+
+The row stands in `spec/features/menus.toml`; its id is made of the menu and the label: *Path › Remove Overlap* is
+`path.remove-overlap`. Add a `RowDef` to the crate it belongs to and hand it to the registry, as `canvas::ROWS`:
+
+```rust
+RowDef::new("view.zoom-in", |cx| …).when(in_tab)
+```
+
+`when` says whether it can be used and whether it is ticked. A row with … opens the window or dialog of the same name by
+itself. Rows about tabs, workspaces and files are in `crates/shell/src/rows.rs`.
+
+## A window or a dialog
+
+The same as a panel, with a number of area 22 or 23. A window with pages registers its own content for the whole window. The
+buttons of a dialog come from the list; `Part::press` gets the label of the one pressed and returns `false` to stay open.
+
+## A tool
+
+The button, its group and its key come from `19.1.4` in the list.
+
+1. Add it to `Tool` in `crates/state/src/lib.rs`, with whether it draws in the open letter.
+2. Give it an icon in `crates/kit/src/icons.rs`.
+3. Name the tool of `glyphcraft-tools` it runs in `id_of`, `crates/canvas/src/hand.rs`. What the tool asks to draw is painted
+   in `marks.rs`.
+
+## A right half of the control bar
+
+Implement `Part` in `crates/bars` and add a `BarDef` to `BARS`: its number, when it applies, and how it is made. The first that
+applies is shown.
+
+## Looking at it
+
+`cargo run -p glyphcraft -- --control 7985 font.glyphs` opens the control channel; the table at the top of
+`crates/shell/src/control.rs` has its methods, such as `ui.screenshot`, `ui.click` and `app.open {"part": "20.1.6"}`. The
+client signs in with the token from `GLYPHCRAFT_CONTROL_TOKEN`. In a debug build the menu *Parts* opens every part.

@@ -5,24 +5,63 @@ without getting into the repository.
 
 ## What to test
 
-Write a test only if a mistake would **go unnoticed in the app** and **cost somebody their work or give
-a wrong font**:
+### What a test is for
 
-- saving, opening, recovering, Undo
-- the exported font: outlines, kerning, features, names, axes
-- arithmetic that nobody sees by looking, such as interpolation and rounding
-- a panic on a file, on pasted data or on a message from outside
-- a fault that came back a second time
+A test is worth keeping if it is likely to catch a mistake that **nobody would see** and that **hurts somebody**: lost work or a wrong font.
+It costs time three times: when it is written, on every run, and each time the code around it changes. The third is the largest.
 
-No tests for panels, menus, labels, layout, registration, keys, default values and getters, for what the
-compiler already checks, or for each bad input one by one. Panels and layout are judged in the running app.
+Before you write one, finish this sentence: **"If this breaks, a user will …, and nobody would notice because …"**
+If you can't, don't write it.
 
-- One test per behaviour, through the command, not one per function. Most features need none, few need
-  more than two.
-- A test that fails because the design changed is deleted, not repaired, unless it is of a kind in the list
-  above.
-- While working, run a test by its name, or none. The whole suite runs once before a version, as part of
-  the gate ([`development.md`](development.md) › The gate).
+### What we test
+
+1. **Files:** open and save again, nothing is lost. Recovering after a crash.
+2. **Undo:** after any command, Undo gives back exactly the same font.
+3. **The exported font:** outlines, kerning, features, names, axes.
+4. **Arithmetic nobody sees:** interpolation, rounding, path operations.
+5. **Bad input from outside:** a damaged file or a strange message gives an error, never a crash.
+6. **A fault that came back.** A fault fixed once needs a test only if it belongs to 1 to 5.
+
+### How a good test looks
+
+- **It checks a result, not the way there.** It goes through a file, a command or the exported font. If the code is rewritten and the result stays the same, the test stays green.
+- **The right answer comes from somewhere else than our code:** another program (fontc, fontmake, HarfBuzz), a real font, a calculation by hand, or a rule that always holds ("Undo gives back the same font"). An answer copied from our own output only proves that nothing changed.
+- **One broad test instead of a hundred small ones.** A test that runs every command and then Undo also covers the commands of next month. A test for each command has to be written and looked after each time.
+- **It has failed once.** Break the code on purpose, or run the test before the repair. A test that was never red may check nothing.
+- **It checks only what matters.** Not the whole reply of a command, not the wording of a message, not a number that grows with every feature.
+- **It is quick and always gives the same answer.** Under a second, no waiting, no network, no clock. Only the broad tests on real fonts may take longer.
+
+### What we don't write
+
+- **A panel has these rows, a button this label, a menu this key.** It breaks with every change of the design and protects nobody. Look at the running app instead.
+- **Each command refuses each wrong parameter.** One test already throws bad input at every command.
+- **A function returns what was just put in; a default value.** The first use shows it.
+- **The same formula in the test as in the code.** Both are wrong together. Take a value from elsewhere, or a rule.
+- **The whole output compared with a stored copy.** It turns red with each harmless change and is then "updated" without a look. Check the two or three values that matter.
+- **Stand-ins for our own parts.** They check the stand-in. Use the real part with a small font.
+- **"Just in case", or to raise a number.** No fault in mind. We don't count tests or coverage.
+
+### When a test fails
+
+1. Would a user be harmed? Then the code is wrong: repair the code.
+2. Did the design change on purpose? Delete the test. Write it again only if it belongs to the list above.
+3. Never change the expected value just to make it green. Say in the commit why the new value is right.
+4. Sometimes red, sometimes green: repair it the same day or delete it.
+
+Deleting a test is normal work and needs no permission, except for files, Undo and export.
+
+### When tests run
+
+- **While working:** none, or one by its name.
+- **Before pushing a change to files, Undo or export:** the tests of that area.
+- **Before a version:** all of them, once.
+- **Limit:** the whole run stays under 5 minutes on a quiet machine. If it gets longer, the slowest or least useful tests go first.
+
+### Who writes them
+
+The one who writes the code tends to test what they already thought of. For files, saving, export and Undo, the reviewer therefore names the cases, and the author writes at most those.
+
+The full run is part of the gate ([`development.md`](development.md) › The gate).
 
 ## What there is
 
