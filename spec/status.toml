@@ -233,7 +233,7 @@
 "12.1.6" = { engine = "n/a", window = "complete", old_window = "partial" }
 "12.1.7" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "In a letter the list shows its own steps; not tried in the app" }
 "12.1.8" = { engine = "n/a", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
-"12.2.1" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Not tried: starting from the keys of DesignCraft" }
+"12.2.1" = { engine = "complete", window = "complete", old_window = "partial" }
 "12.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "12.2.3" = { engine = "n/a", window = "none", old_window = "none", missing = "No translation comes with the app" }
 "12.2.4" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Waits for the engine: no colors for fill and grid" }
@@ -433,7 +433,7 @@
 "23.6.1" = { window = "mostly", missing = "Larger: a sentence says what changes; there is no picture" }
 "23.6.2" = { window = "complete" }
 "23.7.1" = { window = "mostly", missing = "An answer for each copy is written, not tried yet" }
-"23.7.2" = { window = "mostly", missing = "After Recover Work the question can stand behind the recovered font; repaired, not tried" }
+"23.7.2" = { window = "complete" }
 "23.7.3" = { window = "partial", missing = "Tried only without a newer version" }
 "23.7.4" = { window = "complete" }
 "23.7.5" = { window = "complete" }
