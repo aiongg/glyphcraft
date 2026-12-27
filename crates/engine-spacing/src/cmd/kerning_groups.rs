@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Font, KernGroups};
 use glyphcraft_spacing::kerning::{GroupSide, Lock, Position, check_group_name, group_list, locks, shortcut_edit, stored_pair};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::kerning_group_edits::{Along, drop_emptied, keep_own_values};
 use super::shared::{MAX_KERN_VALUE, direction, editable_master};
@@ -144,7 +144,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Kerning Groups",
             [],
             None,
-            "{side?: \"left\"|\"right\"|\"top\"|\"bottom\" (default: every side), group?: string (default: every group)} the kerning groups of each side with their members: sides in the order left, right, top, bottom; groups in the order of their first member; members in glyph order → {groups: [{side, name, members: [names]}]}",
+            "{side?: \"left\"|\"right\"|\"top\"|\"bottom\" (default: every side), group?: string (default: every group), unassigned?: bool (default false; true, with `side`: also the glyphs in no group on that side)} the kerning groups of each side with their members: sides in the order left, right, top, bottom; groups in the order of their first member; members in glyph order → {groups: [{side, name, members: [names]}], unassigned?: [names]}",
             has_doc,
             list_groups
         ),
@@ -318,5 +318,12 @@ fn list_groups(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     }
-    Ok(json!({ "groups": groups }))
+    let mut out = Map::new();
+    out.insert("groups".into(), Value::Array(groups));
+    if p.bool_or("unassigned", false)? {
+        let side = p.opt_str("side")?.and_then(GroupSide::from_name).ok_or_else(|| p.bad("`unassigned` needs `side`"))?;
+        let names: Vec<&str> = font.glyphs.iter().filter(|g| side.of(&g.kern_groups).is_none()).map(|g| g.name.as_str()).collect();
+        out.insert("unassigned".into(), json!(names));
+    }
+    Ok(Value::Object(out))
 }
