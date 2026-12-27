@@ -102,7 +102,7 @@
 "5.2.7" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: the row stands in the menus, not tried on the canvas" }
 "5.2.8" = { engine = "complete", window = "none", old_window = "complete" }
 "5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "No list of shared shapes; only fixed commands that replace" }
-"5.2.10" = { engine = "partial", window = "mostly", old_window = "none", missing = "No marks To Review and Reviewed (10.2.8). What counts as the change goes back through Undo, not to when the glyph was opened. Axis values and a large font not tried. No command of its own: the window puts it together from several" }
+"5.2.10" = { engine = "partial", window = "mostly", old_window = "none", missing = "Changed glyphs are not marked To Review. What counts as the change goes back through Undo, not to when the glyph was opened. Axis values and a large font not tried. No command of its own: the window puts it together from several" }
 "5.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: a drawn serif becomes one with Create Component from Selection, the rest not tried. A serif that can't fit spoils the outline; a pasted serif is not turned" }
 "5.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Pasting a serif reaches only the open master" }
 "5.3.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No setting for where the end sits along the stem; Window: size, flip and Fit are set in Properties, typing the size was not tried" }
@@ -194,11 +194,11 @@
 "10.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.2.2" = { engine = "complete", window = "partial", old_window = "mostly" }
 "10.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone. Window: no copying from another font; filters can't be dragged into folders; the filter made of similar glyphs is kept on the computer, not in the font" }
-"10.2.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No review marks; no rules for pictures, top, bottom, height and vertical origin; no comparison with a list" }
+"10.2.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No rules for pictures and vertical origin" }
 "10.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
 "10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
-"10.2.8" = { engine = "none", window = "none", old_window = "none", missing = "No marks To Review and Reviewed; only color labels set by hand" }
+"10.2.8" = { engine = "mostly", window = "none", old_window = "none", missing = "What the app builds is not marked To Review by itself; no sign on the cell" }
 "10.3.1" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: Paste Special works in one font, into another font not tried. No Keep Existing" }
 "10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
