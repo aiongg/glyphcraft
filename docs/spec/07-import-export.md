@@ -371,9 +371,9 @@ GlyphCraft's clipboard (`edit.copy`, `edit.cut`, `edit.paste`):
   the `edit.paste` row). `edit.paste`, `edit.pasteSpecial`, `edit.pasteAfter` and
   `edit.pasteAttributes` share the rule: every length is multiplied by target ÷ source and rounded
   to the target's grid (nodes, handles, anchors, guides, hints, stroke widths, advance widths, side
-  bearings, component offsets, images); metrics keys, component scales and angles are kept.
-  `scale: false` pastes the numbers as they are. A result past ±32768 units is refused. The reply
-  says `scaled: {from, to}`. GLIF, `.glyphs` text, SVG and PDF name no units per em and are not
+  bearings, component offsets, images, the lengths in metrics keys); component scales and angles
+  are kept. `scale: false` pastes the numbers as they are. A result past ±32768 units is refused.
+  The reply says `scaled: {from, to}`. GLIF, `.glyphs` text, SVG and PDF name no units per em and are not
   scaled. Copied corners, caps, segment components and brushes hold no lengths.
 - "Far outside" means more than half an em outside the glyph box (advance width by descender to
   ascender). The suggested correction moves the pasted box's bottom left to the origin. Both

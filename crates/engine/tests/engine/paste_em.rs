@@ -159,7 +159,7 @@ fn copied_glyphs_are_scaled_with_their_widths_hints_and_backgrounds() {
     assert_eq!(l.info.hints[0].value.as_dict().unwrap().get("place").and_then(Plist::as_str), Some("{20, 42}"));
     assert_eq!(span(&l.info.background.as_ref().unwrap().shapes[0]).0, 2.0);
     let key = &s.font().unwrap().glyph("A.001").unwrap().info.metrics_keys.left;
-    assert_eq!(key.as_deref(), Some("=B+10"), "a metrics key stays as written");
+    assert_eq!(key.as_deref(), Some("=B+20"), "the length in a metrics key is scaled with the glyph");
 
     let v = run(&mut s, "edit.paste", json!({"json": text, "scale": false}));
     assert_eq!((&v["glyphs"], layer(&s, "A.002").width), (&json!(["A.002"]), 601.0));
