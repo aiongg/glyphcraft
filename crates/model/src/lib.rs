@@ -66,6 +66,7 @@ pub mod smart_stuff;
 pub mod sources;
 pub mod strike;
 pub mod stroke_scale;
+pub mod style_link;
 pub mod super_smooth;
 pub mod super_smooth_entry;
 pub mod ufo_classes;

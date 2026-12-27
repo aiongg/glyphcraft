@@ -38,13 +38,16 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let left = page.plan.caret(caret.line, caret.at).is_some_and(|(_, row)| row.right_to_left);
     let mut typed = Vec::new();
     let mut missing = String::new();
-    let mut drawing = false;
+    let (mut drawing, mut pasted) = (false, false);
     ui.input(|input| {
         for event in &input.events {
             match event {
                 Event::Text(text) => letters(font, text, false, &mut typed, &mut missing),
                 Event::Paste(text) if clip::is_drawing(text) => drawing = true,
-                Event::Paste(text) => letters(font, text, true, &mut typed, &mut missing),
+                Event::Paste(text) => {
+                    pasted = true;
+                    letters(font, text, true, &mut typed, &mut missing);
+                }
                 Event::Key { key, pressed: true, modifiers, .. } if !modifiers.command && !modifiers.ctrl => typed.extend(
                     match key {
                         Key::Enter => Some(Typed::Line),
@@ -84,56 +87,64 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
         return;
     }
     page.cx.change_tab(move |tab| {
-        for (typed, shift) in typed {
-            let Caret { line, at } = tab.caret();
-            let moves = !matches!(typed, Typed::Letters(_) | Typed::Line | Typed::Back | Typed::Forward);
-            let (from, held) = (tab.text_from(), tab.text_selection());
-            match typed {
-                // Without ⇧ an arrow goes to the end of what is selected.
-                Typed::Step(by) if !shift && held.is_some() => {
-                    tab.set_caret(held.map_or(Caret { line, at }, |(start, end)| if by > 0 { end } else { start }))
-                }
-                Typed::To(_, on) if !shift && held.is_some() => {
-                    tab.set_caret(held.map_or(Caret { line, at }, |(start, end)| if on { end } else { start }))
-                }
-                Typed::Forward if held.is_some() => tab.delete_back(),
-                Typed::Letters(letters) => tab.insert(letters),
-                Typed::Line => {
-                    tab.new_line();
-                    // The new line can't be seen beside the old one from nearer.
-                    tab.go(View::AllLines);
-                }
-                Typed::Back => tab.delete_back(),
-                Typed::Forward => {
-                    tab.step_caret(1);
-                    if tab.caret() != (Caret { line, at }) {
-                        tab.delete_back();
-                    }
-                }
-                Typed::Step(by) => tab.step_caret(by),
-                Typed::To(caret, _) => tab.set_caret(caret),
-                Typed::Word(on) => {
-                    let letters = tab.lines().get(line).map(|line| line.letters.as_slice()).unwrap_or_default();
-                    let space = |at: usize| letters.get(at).is_some_and(|letter| letter == "space");
-                    let at = if on {
-                        (at.saturating_add(1)..letters.len()).find(|at| space(*at)).unwrap_or(letters.len())
-                    } else {
-                        (1..at).rev().find(|at| space(at.saturating_sub(1))).unwrap_or(0)
-                    };
-                    tab.set_caret(Caret { line, at });
-                }
-                Typed::Up(true) => tab.set_caret(Caret { line: line.saturating_sub(1), at }),
-                Typed::Up(false) => tab.set_caret(Caret { line: line.saturating_add(1), at }),
-                Typed::End(end) => tab.set_caret(Caret { line, at: if end { usize::MAX } else { 0 } }),
-            }
-            if moves && shift {
-                let to = tab.caret();
-                tab.select_text(from, to);
-            }
+        if pasted {
+            tab.as_one(|tab| carry_out(tab, typed));
+        } else {
+            carry_out(tab, typed);
         }
         tab.leave_text();
     });
     ui.ctx().request_repaint();
+}
+
+fn carry_out(tab: &mut Tab, typed: Vec<(Typed, bool)>) {
+    for (typed, shift) in typed {
+        let Caret { line, at } = tab.caret();
+        let moves = !matches!(typed, Typed::Letters(_) | Typed::Line | Typed::Back | Typed::Forward);
+        let (from, held) = (tab.text_from(), tab.text_selection());
+        match typed {
+            // Without ⇧ an arrow goes to the end of what is selected.
+            Typed::Step(by) if !shift && held.is_some() => {
+                tab.set_caret(held.map_or(Caret { line, at }, |(start, end)| if by > 0 { end } else { start }))
+            }
+            Typed::To(_, on) if !shift && held.is_some() => {
+                tab.set_caret(held.map_or(Caret { line, at }, |(start, end)| if on { end } else { start }))
+            }
+            Typed::Forward if held.is_some() => tab.delete_back(),
+            Typed::Letters(letters) => tab.insert(letters),
+            Typed::Line => {
+                tab.new_line();
+                // The new line can't be seen beside the old one from nearer.
+                tab.go(View::AllLines);
+            }
+            Typed::Back => tab.delete_back(),
+            Typed::Forward => tab.as_one(|tab| {
+                tab.step_caret(1);
+                if tab.caret() != (Caret { line, at }) {
+                    tab.delete_back();
+                }
+            }),
+            Typed::Step(by) => tab.step_caret(by),
+            Typed::To(caret, _) => tab.set_caret(caret),
+            Typed::Word(on) => {
+                let letters = tab.lines().get(line).map(|line| line.letters.as_slice()).unwrap_or_default();
+                let space = |at: usize| letters.get(at).is_some_and(|letter| letter == "space");
+                let at = if on {
+                    (at.saturating_add(1)..letters.len()).find(|at| space(*at)).unwrap_or(letters.len())
+                } else {
+                    (1..at).rev().find(|at| space(at.saturating_sub(1))).unwrap_or(0)
+                };
+                tab.set_caret(Caret { line, at });
+            }
+            Typed::Up(true) => tab.set_caret(Caret { line: line.saturating_sub(1), at }),
+            Typed::Up(false) => tab.set_caret(Caret { line: line.saturating_add(1), at }),
+            Typed::End(end) => tab.set_caret(Caret { line, at: if end { usize::MAX } else { 0 } }),
+        }
+        if moves && shift {
+            let to = tab.caret();
+            tab.select_text(from, to);
+        }
+    }
 }
 
 /// ← and → with ⌘ change the right side of the letter after the cursor, with ⌥⌘ its left side, with ⌃⌘ they move its

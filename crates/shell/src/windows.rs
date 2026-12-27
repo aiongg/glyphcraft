@@ -16,6 +16,7 @@ use glyphcraft_kit::{Desk, Value, json, plain};
 
 use crate::app::App;
 use crate::closing::Then;
+use crate::saving::BEING_SAVED;
 use crate::window::{self, Window};
 use crate::{apart, surfaces};
 
@@ -143,6 +144,9 @@ impl App {
     pub(crate) fn execute_on(&mut self, font: Option<u64>, command: &str, params: &Value) -> Result<Value, String> {
         if font.is_some_and(|font| !self.in_front(font)) {
             return Err("Another font is being changed.".to_owned());
+        }
+        if matches!(command, "file.save" | "file.saveAs") && font.is_some_and(|font| self.saves.fonts().contains(&font)) {
+            return Err(BEING_SAVED.to_owned());
         }
         let done = self.session.execute(command, params).map_err(|e| plain(&e));
         self.note_opened(font);

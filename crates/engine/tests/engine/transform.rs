@@ -852,3 +852,19 @@ fn a_quarter_turn_of_a_base_and_its_composite_leaves_the_component_in_place() {
     run(&mut s, "transform.rotateClockwise", json!({"glyphs": ["A", "B"], "angle": 90}));
     assert_eq!(placement(&s), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
 }
+
+#[test]
+fn the_guides_of_a_letter_go_with_the_whole_letter() {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        let mut g = font.glyph_mut("A")?;
+        let l = g.layer_mut("m01").unwrap();
+        l.info.guides.push(Guide { x: 100.0, y: 50.0, ..Guide::default() });
+        l.info.guides.push(Guide { x: 100.0, y: 50.0, locked: true, ..Guide::default() });
+        Ok(())
+    })
+    .unwrap();
+    s.execute("transform.scale", &json!({"glyph": "A", "x": 200, "origin": [0, 0]})).unwrap();
+    let guides = &s.font().unwrap().glyph("A").unwrap().layer("m01").unwrap().info.guides;
+    assert_eq!(guides.iter().map(|g| g.x).collect::<Vec<_>>(), [200.0, 100.0]);
+}

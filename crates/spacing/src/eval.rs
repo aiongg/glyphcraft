@@ -30,7 +30,7 @@ pub enum EvalError {
     #[error("{0}")]
     Key(#[from] KeyError),
     /// The key names a glyph the font does not have.
-    #[error("no glyph is called `{0}`: the key is unlinked")]
+    #[error("no glyph is called `{0}`")]
     Unlinked(String),
     #[error("no glyph is called `{0}`")]
     NoSuchGlyph(String),

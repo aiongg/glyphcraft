@@ -114,14 +114,14 @@ fn letter_clicked(page: &Page<'_>, held: &Held, (x, y): (f64, f64), at: egui::Po
     let under = page.plan.letter_at(x, y);
     let open = cx.tab().and_then(|tab| tab.open_place());
     let elsewhere = under.filter(|place| Some(*place) != open);
-    let Some((row, letter)) = open.and_then(|open| page.plan.letter(open)) else {
+    let Some(worked) = page.worked() else {
         held.borrow_mut().right = elsewhere.and_then(|place| other(page, place));
         return;
     };
-    let origin = page.screen(letter.x, letter.baseline);
+    let (origin, row) = (page.origin(&worked), worked.row);
     let view = glyphcraft_tools::View::new(row.scale * page.camera.scale, Point::new(f64::from(origin.x), f64::from(origin.y)));
     let at = view.to_font(Point::new(f64::from(at.x), f64::from(at.y)));
-    let (glyph, master, (layer, side)) = (letter.glyph.clone(), row.master.clone(), page.drawing(row));
+    let (glyph, master, (layer, side)) = (worked.glyph, row.master.clone(), page.drawing(row));
     let elsewhere = elsewhere.and_then(|place| other(page, place));
     let held = std::rc::Rc::clone(held);
     cx.work(move |session, desk, stand| {
@@ -240,6 +240,12 @@ fn under_pointer(
         }
         (None, None) => picture.map(|_| json!({ "kind": "image" })),
     };
+    // The rows of the menu of a path are about whole paths, also when only a line of one is selected.
+    let mut whole = selection.clone();
+    if right.number == "21.2.2" {
+        let shapes: std::collections::BTreeSet<usize> = selection.points.iter().map(|(shape, _)| *shape).collect();
+        whole.points.extend(shapes.into_iter().flat_map(|shape| path_points(&scene, shape).points));
+    }
     drop(scene);
     if let Some(Hit::Node { shape, node }) =
         hit.as_ref().map(|hit| &hit.hit).filter(|_| right.layer == right.master && right.side == LayerSide::Foreground)
@@ -249,7 +255,7 @@ fn under_pointer(
         let here = |kink: &Value| kink.get("shape") == Some(&json!(shape)) && kink.get("node") == Some(&json!(node));
         right.kink = kinks.unwrap_or_default().iter().any(here).then_some([*shape, *node]);
     }
-    right.ask(session, selection, object, focus.as_deref())?;
+    right.ask(session, &whole, object, focus.as_deref())?;
     // A locked picture lies behind the letters beside it, too.
     Ok(hit.is_some() || hint.is_some() || picture == Some(false))
 }
@@ -482,7 +488,7 @@ fn letters(ctx: &Context, cx: &Cx<'_>, glyph: &str, place: Option<Place>, clip: 
         "paste" => glyphcraft_kit::controls::ask_paste(ctx),
         "cut" | "delete" => {
             let Some(place) = place else { return };
-            cx.change_tab(move |tab| {
+            let cut = move |tab: &mut glyphcraft_kit::state::Tab| {
                 let open = tab.open_place();
                 let Some(line) = tab.line_mut(place.line).filter(|line| place.letter < line.letters.len()) else { return };
                 line.remove(place.letter);
@@ -493,7 +499,8 @@ fn letters(ctx: &Context, cx: &Cx<'_>, glyph: &str, place: Option<Place>, clip: 
                     tab.selection = kept;
                 }
                 tab.set_caret(Caret { line: place.line, at: place.letter });
-            });
+            };
+            cx.change_tab(move |tab| tab.as_one(cut));
         }
         _ => {}
     }

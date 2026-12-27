@@ -63,6 +63,8 @@ pub struct Field {
 
 /// The farthest a filter moves an edge, in units, and the longest shadow and largest radius it makes.
 const FAR: f64 = 1_000.0;
+/// The field of Change Weight that says what stays as wide as it was.
+const KEEP: &str = "keep";
 const LONG: f64 = 10_000.0;
 /// The narrowest and widest a letter gets, in percent.
 const NARROW: f64 = 1.0;
@@ -90,8 +92,10 @@ const DEGREES: &str = "°";
 const PERCENT: &str = "%";
 const LOCK: &str = "lock";
 
-const WEIGHT: &[Field] =
-    &[number("amount", "Stems Grow By", (-FAR, FAR), 10.0, ""), choice("counters", "Keep", &[("retain", "Counters"), ("squish", "Width")])];
+const WEIGHT: &[Field] = &[
+    number("amount", "Stems Grow By", (-FAR, FAR), 10.0, ""),
+    choice(KEEP, "Keep", &[("sidebearings", "Sidebearings"), ("width", "Width"), ("counters", "Counters")]),
+];
 const STEMS: &[Field] = &[
     choice("direction", "Stems", &[("vertical", "Vertical"), ("horizontal", "Horizontal")]),
     number("from", "From", (0.0, LONG), 60.0, ""),
@@ -338,7 +342,14 @@ impl Kind {
         let flag = |key| json!(self.flag(values, key));
         let word = |key| json!(self.word(values, key));
         let (command, params) = match self {
-            Kind::ChangeWeight => ("filter.changeWeight", json!({"amount": number("amount"), "counters": word("counters")})),
+            Kind::ChangeWeight => {
+                let mut params = json!({"amount": number("amount")});
+                // Without a choice the engine keeps the sidebearings, and in Chinese, Japanese and Korean letters the width.
+                if let (Some(kept), Some(params)) = (values.get(KEEP), params.as_object_mut()) {
+                    params.insert(KEEP.to_owned(), kept.clone());
+                }
+                ("filter.changeWeight", params)
+            }
             Kind::AdjustStems => {
                 let (from, to) = (self.number(values, "from"), self.number(values, "to"));
                 let rule = json!([{"from": from.min(to), "to": from.max(to), "set": number("set")}]);

@@ -369,3 +369,19 @@ fn assigning_an_empty_glyph_leaves_a_layer_without_a_background_as_it_was() {
     assert!(layer(&s, "C").info.background.is_none());
     assert!(std::sync::Arc::ptr_eq(&s.doc().unwrap().font, &before));
 }
+
+#[test]
+fn a_component_that_looks_different_in_the_source_is_assigned_as_paths() {
+    let dir = temp_dir("background-parts");
+    let file = dir.join("source.glyphcraft");
+    let mut src = session();
+    run(&mut src, "path.addPath", json!({"glyph": "B", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 300.0, 300.0)}));
+    save(src.font().unwrap(), &file, SaveFormat::Native).unwrap();
+
+    let mut s = session();
+    run(&mut s, "path.assignBackground", json!({"file": file.to_string_lossy(), "glyphs": ["A"]}));
+    let l = layer(&s, "A");
+    let shapes = l.parts(LayerSide::Background).shapes;
+    assert_eq!(shapes.len(), 2);
+    assert!(shapes.iter().all(|shape| matches!(shape, Shape::Path(_))), "{shapes:?}");
+}

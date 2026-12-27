@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 
 use super::figures::{Style, figure_sets};
+use super::indic::has_half_forms;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
@@ -70,6 +71,8 @@ enum Bases {
     Any,
     /// Hiragana and katakana only (hkna, vkna, pkna).
     Kana,
+    /// All but the scripts whose `.half` is a half form (hwid).
+    NotIndic,
 }
 
 /// What a feature adds to its suffix rules.
@@ -98,7 +101,12 @@ fn suffix_rules<'a>(cx: &'a AutoContext, suffixes: &[&str], bases: Bases) -> Vec
             continue;
         };
         let Some(base_glyph) = cx.glyph(base) else { continue };
-        if matches!(bases, Bases::Kana) && !is_kana(base_glyph) {
+        let taken = match bases {
+            Bases::Any => true,
+            Bases::Kana => is_kana(base_glyph),
+            Bases::NotIndic => !has_half_forms(base_glyph),
+        };
+        if !taken {
             continue;
         }
         rules.push(Rule { source: &base_glyph.name, target: &glyph.name, priority: u16::try_from(priority).unwrap_or(u16::MAX), order: index });
@@ -230,12 +238,12 @@ impl Generator for Capitals {
     }
 }
 
-const SS_TAGS: [&str; 20] = [
+static SS_TAGS: [&str; 20] = [
     "ss01", "ss02", "ss03", "ss04", "ss05", "ss06", "ss07", "ss08", "ss09", "ss10", "ss11", "ss12", "ss13", "ss14", "ss15", "ss16", "ss17", "ss18",
     "ss19", "ss20",
 ];
 
-const CV_TAGS: [&str; 99] = [
+static CV_TAGS: [&str; 99] = [
     "cv01", "cv02", "cv03", "cv04", "cv05", "cv06", "cv07", "cv08", "cv09", "cv10", "cv11", "cv12", "cv13", "cv14", "cv15", "cv16", "cv17", "cv18",
     "cv19", "cv20", "cv21", "cv22", "cv23", "cv24", "cv25", "cv26", "cv27", "cv28", "cv29", "cv30", "cv31", "cv32", "cv33", "cv34", "cv35", "cv36",
     "cv37", "cv38", "cv39", "cv40", "cv41", "cv42", "cv43", "cv44", "cv45", "cv46", "cv47", "cv48", "cv49", "cv50", "cv51", "cv52", "cv53", "cv54",
@@ -339,7 +347,7 @@ static FIN3: Suffixes = plain(&["fin3"], &["fin3"]);
 static FWID: Suffixes = Suffixes { extra: Extra::Space("emspace"), ..plain(&["fwid"], &["full", "fullwidth"]) };
 static HKNA: Suffixes = Suffixes { bases: Bases::Kana, ..plain(&["hkna"], &["hori"]) };
 static HOJO: Suffixes = plain(&["hojo"], &["hojo"]);
-static HWID: Suffixes = Suffixes { extra: Extra::Space("enspace"), ..plain(&["hwid"], &["half"]) };
+static HWID: Suffixes = Suffixes { extra: Extra::Space("enspace"), bases: Bases::NotIndic, ..plain(&["hwid"], &["half"]) };
 static ITAL: Suffixes = plain(&["ital"], &["italic"]);
 static PKNA: Suffixes = Suffixes { bases: Bases::Kana, ..plain(&["pkna"], &["proportional"]) };
 static PWID: Suffixes = plain(&["pwid"], &["proportional"]);
@@ -353,6 +361,19 @@ static VERT: Suffixes = plain(&["vert"], &["vert"]);
 static VRT2: Suffixes = plain(&["vrt2"], &["vert"]);
 static CV: Numbered = Numbered { names: &CV_TAGS };
 static SS: Numbered = Numbered { names: &SS_TAGS };
+
+/// The features that take a glyph by its last ending alone, each with those endings: the small capitals before the ones made
+/// from capitals, as both take `.sc`. `salt` is not one: it repeats ss01.
+pub(super) fn suffix_features() -> impl Iterator<Item = (&'static str, &'static [&'static str])> {
+    let capitals = [&SMCP, &C2SC, &PCAP, &C2PC].into_iter().map(|f| (f.names, f.suffixes));
+    let plain = [
+        &SUPS, &SUBS, &SINF, &DNOM, &NUMR, &HIST, &CASE, &SWSH, &TITL, &INIT, &MEDI, &MED2, &FINA, &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID, &ITAL,
+        &PWID, &QWID, &RUBY, &TWID, &VERT,
+    ];
+    let plain = plain.into_iter().map(|f| (f.names, f.suffixes));
+    let numbered = SS_TAGS.iter().chain(&CV_TAGS).map(|tag| (*tag, std::slice::from_ref(tag)));
+    capitals.chain(plain).filter_map(|(names, suffixes)| Some((*names.first()?, suffixes))).chain(numbered)
+}
 
 /// This module's generators, in the order of the handbook's table.
 pub(super) fn generators() -> Vec<&'static dyn Generator> {
