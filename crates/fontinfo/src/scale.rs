@@ -47,8 +47,8 @@ use std::sync::Arc;
 use glyphcraft_geom::{Affine, grid_step, round_to_grid};
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::{
-    Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, MetricsKeys, Params, RawShape, ShapeAttrs, Transform, UserData, attach,
-    cid, guide_data, hint_place, metric, node_width,
+    Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, MetricsKeys, Params, RawShape, ShapeAttrs, Transform,
+    UserData, attach, cid, guide_data, hint_place, metric, node_width,
 };
 use glyphcraft_plist::{Number, Str, Value};
 use glyphcraft_spacing::{Field, Scope, parse_stored};
