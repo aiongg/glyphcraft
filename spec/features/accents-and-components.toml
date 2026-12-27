@@ -407,6 +407,8 @@ details = [
 ]
 open = [
   ["How do you choose between repeat and stretch?", "a choice in *Properties*, stretch at first; repeat fits whole copies."],
+  ["How many copies?", "as many as come nearest to the size the brush is drawn in, or a number you give, 1 to 1,000. All masters get the number of the first one, so that the letter interpolates."],
+  ["What if the path then gets longer?", "the number stays and the copies stretch; *Repeat* again counts anew."],
 ]
 
 [[group.f]]

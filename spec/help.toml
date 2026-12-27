@@ -373,6 +373,7 @@
 "brush.add" = "Attaches a brush glyph to the chosen segments, drawing its shape along each one."
 "brush.decompose" = "Turns the shapes drawn by brushes into ordinary paths and removes the brushes. The paths they followed stay."
 "brush.setGlyph" = "Swaps the brush glyph used by the chosen brushes and keeps them on the same segments."
+"brush.setRepeat" = "Repeats the chosen brushes along their segments in whole copies, or stretches each one over its segment."
 "attributes.setStrokeWidth" = "Sets how thick the stroke of paths on a full-color layer is. A width of zero shows no stroke."
 "attributes.setStrokeAlignment" = "Places the stroke of paths on a full-color layer centered on the outline, inside it or outside it."
 "attributes.setStrokeColor" = "Sets the stroke color of paths on a full-color layer."
