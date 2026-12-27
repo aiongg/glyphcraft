@@ -245,7 +245,7 @@
 "13.3.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Larger: the axes have steps, no sliders, since the page holds no script" }
 
 "14.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"14.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
+"14.1.2" = { engine = "complete", window = "partial", old_window = "mostly" }
 "14.1.3" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Saving a very large font runs out of memory" }
 "14.1.4" = { engine = "complete", window = "complete", old_window = "partial" }
 "14.1.5" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Very large font: no copy was written, and saving ran out of memory" }
@@ -253,7 +253,7 @@
 "14.1.7" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: tried with one SVG file at a time, without the real file window" }
 "14.1.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Larger: the reference app's own metrics file can't be read or written, its layout isn't published. Window: import tried with one file of metrics; a text file, only the selected letters and the export not tried" }
 "14.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: no button that shows the files" }
-"14.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "One Autohint switch is not offered for the variable font" }
+"14.2.2" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "14.2.3" = { engine = "complete", window = "partial", old_window = "partial" }
 "14.2.4" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: no question when the family is installed from elsewhere" }
 "14.2.5" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: not tried" }
@@ -264,22 +264,22 @@
 "14.2.10" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No built-in Japanese, Chinese or Korean lists; a CMap file is needed" }
 "14.2.11" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Bitmaps inside TTF open" }
 
-"15.1" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Off at the start; unclear warnings about TrueType instructions" }
-"15.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A message when the stems of one direction are left out: not tried yet" }
+"15.1" = { engine = "complete", window = "partial", old_window = "partial" }
+"15.2" = { engine = "complete", window = "none", old_window = "mostly" }
 "15.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: bands, labels, a click selects one and the bar shows its place and width; writing them, Make Ghost Hint and adding one from the menu are built, not tried" }
 "15.4" = { engine = "complete", window = "none", old_window = "mostly" }
 "15.5" = { engine = "mostly", window = "none", old_window = "partial" }
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 
 "16.1.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: in the Color panel; a master can't be given palettes of its own, the preview has no switch for them, removing a color in use was not tried" }
-"16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Not tried: the message about shadows. Window: no gradient handles on the page" }
-"16.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An empty normal drawing under a colored letter is reported: not tried yet. Window: a click on the master in Layers goes back to the normal drawing; export without color was not tried" }
-"16.1.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't name apps without color" }
+"16.1.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: no gradient handles on the page" }
+"16.1.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: a click on the master in Layers goes back to the normal drawing" }
+"16.1.4" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
 "16.1.6" = { engine = "complete", window = "none", old_window = "complete" }
 "16.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Mismatch warnings can't be switched off" }
 "16.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"16.2.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Icons drawn with strokes are exported as an empty SVG; no colors" }
+"16.2.2" = { engine = "complete", window = "none", old_window = "partial" }
 "16.2.3" = { engine = "none", window = "none", old_window = "none", missing = "No SF Symbols template import or export" }
 
 "17.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Scripts are lists of commands only; none come with the app" }
