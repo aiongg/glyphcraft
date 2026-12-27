@@ -105,53 +105,53 @@
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a note couldn't be dragged, nor its handle; repaired, not tried" }
 "4.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: finding its words in the Glyphs view not tried" }
-"5.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"5.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a component that is not drawn yet does not show pale in the cell" }
 "5.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.1.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: anchors show with their names, new ones are added and named; pale accents built, not tried; dragging not tried" }
-"5.1.4" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: aligned parts are green, free ones gray; freeing one was not tried" }
-"5.1.5" = { engine = "complete", window = "partial", old_window = "partial" }
-"5.1.6" = { engine = "complete", window = "none", old_window = "partial" }
+"5.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
+"5.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: dragging an aligned accent shows no note that names its anchor, with a button to free it" }
+"5.1.5" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: that capitals take the new accent at once was not tried" }
+"5.1.6" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: where a letter lacks the anchor no sentence says so" }
 "5.1.7" = { engine = "complete", window = "none", old_window = "mostly" }
 "5.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
-"5.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: from the right-click menu not tried" }
+"5.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
-"5.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
+"5.2.4" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: the flip buttons in the control bar take an aligned component out of its alignment; −100% in H keeps it" }
 "5.2.5" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: Scale Strokes works; the sliders for axes are built, not tried" }
-"5.2.6" = { engine = "complete", window = "none", old_window = "partial" }
-"5.2.7" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: the row stands in the menus, not tried on the canvas" }
-"5.2.8" = { engine = "complete", window = "none", old_window = "complete" }
+"5.2.6" = { engine = "complete", window = "none", old_window = "partial", missing = "Window: the sidebar has no section Components" }
+"5.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
+"5.2.8" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "No list of shared shapes; only fixed commands that replace" }
 "5.2.10" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Larger: only the window can do it, a script has no command for it. The change goes back through Undo, not to when the glyph was opened" }
-"5.3.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: a drawn serif becomes one with Create Component from Selection, the rest not tried" }
-"5.3.2" = { engine = "complete", window = "none", old_window = "mostly" }
-"5.3.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: size, flip and Fit are set in Properties, typing the size was not tried; no place along the stem" }
-"5.3.4" = { engine = "complete", window = "none", old_window = "partial" }
-"5.3.5" = { engine = "complete", window = "none", old_window = "mostly" }
-"5.4.1" = { engine = "complete", window = "none", old_window = "partial" }
+"5.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: of several serifs added at once those on a right foot are not mirrored and point the wrong way" }
+"5.3.2" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: Add Serif reaches only the open master; the command can reach all" }
+"5.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Add Stroke End reaches only the open master; the command can reach all" }
+"5.3.4" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: Add Brush reaches only the open master, the command can reach all; repeating was not tried" }
+"5.3.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Add Segment reaches only the open master; the command can reach all" }
+"5.4.1" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: letters with exit and entry anchors do not join in a line of Latin text" }
 "5.5.1" = { engine = "none", window = "none", old_window = "none", missing = "Larger: there is no data about the parts of characters, so each component must be placed by hand" }
-"6.1.1" = { engine = "complete", window = "partial", old_window = "mostly" }
-"6.1.2" = { engine = "complete", window = "partial", old_window = "mostly" }
-"6.1.3" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: Paste Special onto several letters and Transform Metrics work; +10, links and group names on several not tried" }
+"6.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
+"6.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
+"6.1.3" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: +10 in the control bar also changes a linked side; it should leave it as it is and say how many were left out" }
 "6.1.4" = { engine = "mostly", window = "mostly", old_window = "complete", missing = "Larger: A designer has to check T, L, F, P and M with serifs, and the right side of c, s and z in some old-style faces" }
-"6.1.5" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: Transform Metrics works; a width typed for several in the control bar not tried" }
+"6.1.5" = { engine = "complete", window = "complete", old_window = "complete" }
 "6.1.6" = { engine = "complete", window = "none", old_window = "partial" }
-"6.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: pairs from right to left not tried" }
-"6.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a letter is taken out of a group only in the control bar's field" }
-"6.2.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"6.2.4" = { engine = "complete", window = "mostly", old_window = "complete" }
-"6.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: vertical and right-to-left pairs were not tried; with ⌥ in all masters is built, not tried" }
-"6.2.6" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"6.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
+"6.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
+"6.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
+"6.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
+"6.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
+"6.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "6.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: A designer has to check f before capitals and accented vowels, and pairs with an open side such as F z, L v and T v, which get too tight in condensed fonts" }
 "6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with a letter open ⌘C copies the letter, not the pairs selected in Kerning; Copy in the right-click menu copies them" }
 "6.2.9" = { engine = "complete", window = "complete", old_window = "mostly" }
-"6.2.10" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Larger: only left-to-right text; a context that names a combining mark is left out of the font, with a warning" }
+"6.2.10" = { engine = "mostly", window = "complete", old_window = "partial", missing = "Larger: only left-to-right text; a context that names a combining mark is left out of the font, with a warning" }
 "6.2.11" = { engine = "complete", window = "none", old_window = "none" }
 "6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "No half-width, proportional or shared punctuation spacing made from the drawings" }
 "7.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "7.1.2" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "7.1.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "7.1.4" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"7.1.5" = { engine = "complete", window = "none", old_window = "mostly" }
+"7.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.1.6" = { engine = "partial", window = "none", old_window = "partial", missing = "No Alternates in Turn; rules must be written by hand" }
 "7.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.1.8" = { engine = "complete", window = "complete", old_window = "partial" }
@@ -218,7 +218,7 @@
 "10.3.3" = { engine = "complete", window = "none", old_window = "partial" }
 "11.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "11.2" = { engine = "n/a", window = "complete", old_window = "mostly" }
-"11.3" = { engine = "n/a", window = "none", old_window = "mostly" }
+"11.3" = { engine = "n/a", window = "mostly", old_window = "mostly", missing = "Waits for the engine: no words of your own for each language" }
 "11.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "11.5" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Larger: /Placeholder in a list of texts, which needs Sample Text first" }
 "11.6" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: the palette of color letters in the strip is built, not tried" }
@@ -354,8 +354,8 @@
 "21.2.11" = { window = "complete" }
 "21.2.12" = { window = "complete" }
 "21.2.13" = { window = "complete" }
-"21.2.14" = { window = "mostly", missing = "Window: Add Form from a cell not tried" }
-"21.2.15" = { window = "mostly" }
+"21.2.14" = { window = "mostly", missing = "Window: Add Form opens an empty submenu; repaired, not seen yet" }
+"21.2.15" = { window = "mostly", missing = "Window: the submenu in the right-click menu is not seen yet; under + it works" }
 "21.2.16" = { window = "mostly", missing = "A shape has no Hide" }
 "21.2.17" = { window = "complete" }
 "21.2.18" = { window = "mostly", missing = "Larger: several problems cannot be chosen at once" }
@@ -400,15 +400,15 @@
 "23.2.13" = { window = "complete" }
 "23.2.14" = { window = "complete" }
 "23.2.15" = { window = "complete" }
-"23.3.1" = { window = "none" }
+"23.3.1" = { window = "mostly", missing = "Window: opened again after Esc, the list does not have the arrow keys; repaired, not seen yet" }
 "23.3.2" = { window = "complete" }
 "23.3.3" = { window = "mostly", missing = "Larger: A designer has to check T, L, F, P and M with serifs, and the right side of c, s and z in some old-style faces (6.1.4)" }
-"23.3.4" = { window = "mostly", missing = "Names in the list stand twice beside their boxes in the build of 27 Dec 16:09; the repair is not seen yet" }
+"23.3.4" = { window = "complete" }
 "23.3.5" = { window = "mostly", missing = "Larger: A designer has to check f before capitals and accented vowels, and pairs with an open side such as F z, L v and T v, which get too tight in condensed fonts (6.2.7)" }
 "23.3.6" = { window = "complete" }
 "23.3.7" = { window = "complete" }
 "23.3.8" = { window = "mostly", missing = "Window: with a letter open ⌘C copies the letter, not the pairs selected in Kerning; Copy in the right-click menu copies them" }
-"23.3.9" = { window = "none" }
+"23.3.9" = { window = "complete" }
 "23.4.1" = { window = "complete" }
 "23.4.2" = { window = "complete" }
 "23.4.3" = { window = "complete" }
