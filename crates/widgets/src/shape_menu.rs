@@ -195,6 +195,8 @@ const LOCKS: [(&str, &[(&str, &str)]); 4] = [
     ("21.2.8", &[("image.unlock", "Unlock")]),
 ];
 
+const SERIF: &str = "cornerComponent.add";
+
 /// The rows that mean the spot that was clicked.
 const AT_SPOT: [&str; 4] = ["add-width-point", "add-segment", "add-anchor", "add-guide"];
 
@@ -224,15 +226,14 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
     if row.later || (right.at.is_none() && AT_SPOT.contains(&slug)) {
         return None;
     }
+    let two =
+        |right: &Right| right.items.get("selection").and_then(|selection| selection.get("points")?.as_array()).is_some_and(|points| points.len() > 1);
     if let Some((_, commands, every)) = COMMANDS.iter().find(|(own, ..)| *own == slug) {
         if let Some(item) = every.filter(|_| alt).and_then(|every| right.item(every)) {
             let label = if slug == "add-guide" { "Add Global Guide".to_owned() } else { format!("{} in All Masters", row.label) };
             return line(label, steps(item));
         }
         // The engine takes one node for all of its path.
-        let two = |right: &Right| {
-            right.items.get("selection").and_then(|selection| selection.get("points")?.as_array()).is_some_and(|points| points.len() > 1)
-        };
         if slug == "reconnect-nodes" && !two(right) {
             return None;
         }
@@ -242,6 +243,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
     let wish = |row: &'static str| (cx.tool() != Tool::Text).then_some(Act::Wish(row));
     match slug {
         "cut" | "copy" | "paste" | "delete" if right.number == "21.2.8" => None,
+        // Two nodes hold a segment; a single one is nothing to copy.
+        "cut" | "copy" if right.number == "21.2.1" && !two(right) => None,
         "cut" => line(row.label, wish("edit.cut")),
         "copy" => line(row.label, wish("edit.copy")),
         "paste" => line(row.label, wish("edit.paste")),
@@ -249,7 +252,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         "smooth-between-masters" => {
             right.kink.and_then(|node| line(row.label, Some(Act::Run("interpolation.repairKinks", json!({ "glyph": glyph, "point": node })))))
         }
-        "add-serif" => parts(right, row.label, "cornerComponent.add", "_corner.", "corner"),
+        "add-serif" => parts(right, row.label, SERIF, "_corner.", "corner"),
         "add-stroke-end" => parts(right, row.label, "capComponent.add", "_cap.", "cap"),
         "add-segment" => parts(right, row.label, "segmentComponent.add", "_segment.", "segmentGlyph"),
         "add-brush" => parts(right, row.label, "brush.add", "_brush.", "brush"),
@@ -312,7 +315,7 @@ pub fn whole(font: &Font, name: &str, label: &str, slug: &str) -> Option<Line> {
 
 fn parts(right: &Right, label: &str, command: &'static str, starts: &'static str, key: &'static str) -> Option<Line> {
     let item = right.item(command).filter(|item| item.get("enabled").and_then(Value::as_bool) == Some(true))?;
-    line(label, Some(Act::Parts(command, item.get("params").cloned().unwrap_or_default(), starts, key)))
+    line(label, Some(Act::Parts(command, right.of_layer(item.get("params").cloned().unwrap_or_default()), starts, key)))
 }
 
 /// Every glyph that has `name` in it, also inside another component, in the order of the font.
@@ -351,6 +354,12 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                             map.insert((*key).to_owned(), json!(name));
                         }
                         cx.run(command, params);
+                    }
+                }
+                if *command == SERIF {
+                    menu_line(ui);
+                    if menu_row(ui, "Make Serif from Selection\u{2026}", true) {
+                        cx.open("23.2.8");
                     }
                 }
             }),

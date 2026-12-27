@@ -9,7 +9,7 @@ use glyphcraft_widgets::Asked;
 
 use crate::hand::Held;
 use crate::open::Open;
-use crate::{MISTAKES, Page};
+use crate::{MISTAKES, Page, drags};
 
 /// The most marks drawn.
 const MOST: usize = 100;
@@ -74,7 +74,7 @@ fn color(look: &Look, severity: &str) -> Color32 {
 impl Faults {
     pub fn show(&mut self, ui: &mut Ui, page: &Page<'_>, held: &Held) {
         let Some(open) = Open::of(page).filter(|_| page.cx.tool() != Tool::Text) else { return };
-        let drags = held.borrow().busy || ui.input(|input| input.pointer.any_down());
+        let drags = held.borrow().busy || drags(ui);
         if open.doc.font.masters.len() > 1 {
             if !drags {
                 self.compare(ui, &open);
