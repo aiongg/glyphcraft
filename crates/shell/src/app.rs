@@ -7,18 +7,20 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::behavior::placement::Defaults;
-use craft::theme::ModeChoice;
+use craft::theme::{ContrastChoice, ModeChoice, MotionChoice};
 use craft::ui::runtime::commands::{CommandInput, Fired};
-use craft::ui::runtime::env::RootEnv;
+use craft::ui::runtime::env::{RootEnv, Scale};
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::RecentView;
 use craft::ui::shell::app::{AppSpec, ShellApp};
 use craft::ui::shell::embed::CloseDecision;
 use craft_ext::ui::shell::app::WindowApp;
-use egui::Ui;
+use egui::{Color32, Ui};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::font_changes::ChangeKind;
+use glyphcraft_kit::engine::settings::UserSettings;
 use glyphcraft_kit::letters::Letters;
+use glyphcraft_kit::look::{DARK, Drawn, LIGHT, Page};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, plain, theme};
 use glyphcraft_state::{Desk, Refused, Stand};
@@ -222,6 +224,22 @@ impl App {
         }
     }
 
+    /// 12.2.10: contrast, size and motion of the window as the settings say, else as the computer does.
+    fn take_ease(&mut self) {
+        let on = |id: &str| self.session.settings().get_bool(id) == Some(true);
+        let contrast = if on("appearance.highContrast") { ContrastChoice::High } else { ContrastChoice::System };
+        let motion = if on("appearance.lessMotion") { MotionChoice::Reduced } else { MotionChoice::System };
+        let scale = match self.session.settings().get("appearance.textSize").ok().as_ref().and_then(Value::as_str) {
+            Some("large") => Scale::new(1.15),
+            Some("larger") => Scale::new(1.3),
+            _ => Scale::new(1.0),
+        };
+        if (self.root.contrast, self.root.motion, self.root.scale) != (contrast, motion, scale) {
+            (self.root.contrast, self.root.motion, self.root.scale) = (contrast, motion, scale);
+            self.ctx.request_repaint();
+        }
+    }
+
     /// 24.9: light or dark as the setting says, unless the app was started in one of them.
     fn take_mode(&mut self) {
         if self.fixed_mode {
@@ -400,6 +418,7 @@ impl ShellApp for App {
             self.end();
         }
         self.take_mode();
+        self.take_ease();
         self.take_keys();
         self.take_picked();
         self.reopen_next();
@@ -475,11 +494,42 @@ pub(crate) struct Split<'a> {
     pub live: bool,
 }
 
-/// What stays light while the app is dark.
+/// What stays light while the app is dark, and the colors of the drawing area, light and dark.
 #[derive(Clone, Copy)]
 pub(crate) struct Lit {
     pub letter: bool,
     pub glyphs: bool,
+    pub page: [Page; 2],
+}
+
+/// 12.2.4: the colors and the size of nodes that a person chose.
+fn page_colors(settings: &UserSettings) -> [Page; 2] {
+    let nodes = match settings.get("appearance.handleSize").ok().as_ref().and_then(Value::as_str) {
+        Some("small") => 0.8,
+        Some("large") => 1.35,
+        _ => 1.0,
+    };
+    [("light", LIGHT), ("dark", DARK)].map(|(mode, own)| {
+        let color = |item: &str, own: Color32| {
+            let value = settings.get(&format!("appearance.color.{item}.{mode}")).ok();
+            value.as_ref().and_then(Value::as_str).and_then(|hex| Color32::from_hex(hex).ok()).unwrap_or(own)
+        };
+        Page {
+            paper: color("canvas", own.paper),
+            closer: color("kerningNegative", own.side),
+            wider: color("kerningPositive", own.wider),
+            drawn: Drawn {
+                corner: color("cornerNodes", own.drawn.corner),
+                smooth: color("smoothNodes", own.drawn.smooth),
+                outline: color("foregroundStroke", own.drawn.outline),
+                height: color("metricLines", own.drawn.height),
+                zone: color("alignmentZones", own.drawn.zone),
+                background: color("backgroundStroke", own.drawn.background),
+                layers: color("otherLayersStroke", own.drawn.layers),
+                nodes,
+            },
+        }
+    })
 }
 
 impl App {
@@ -491,7 +541,11 @@ impl App {
         let desk = self.desks.entry(font.unwrap_or(0)).or_default();
         let doc = self.session.documents().iter().find(|doc| Some(doc.id) == font);
         let light = |id: &str| self.session.settings().get_bool(id) == Some(true);
-        let lit = Lit { letter: light("appearance.alwaysLightModeEditView"), glyphs: light("appearance.alwaysLightModeFontView") };
+        let lit = Lit {
+            letter: light("appearance.alwaysLightModeEditView"),
+            glyphs: light("appearance.alwaysLightModeFontView"),
+            page: page_colors(self.session.settings()),
+        };
         let cx = Cx::new(doc, desk, &stand, &self.letters, &asks);
         let live = self.session.interaction().is_some();
         draw(Split { window: &mut self.window, registry: &self.registry, cx, lit, live });
