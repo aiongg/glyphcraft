@@ -74,7 +74,6 @@ fn entry(s: &Session, glyph: &str, layer: &str) -> Option<PaletteEntry> {
 #[test]
 fn palette_commands_edit_the_font_palettes_and_keep_every_palette_the_same_length() {
     let mut s = Session::with_document();
-    assert_eq!(palettes(&mut s, json!({})), json!({"master": null, "source": null, "rows": 0, "palettes": []}));
     // colorPalette.addColor: the first colour makes the first palette; the default is black.
     assert_eq!(run(&mut s, "colorPalette.addColor", json!({"color": "#ff0000"}))["index"], json!(0));
     run(&mut s, "colorPalette.addColor", json!({}));

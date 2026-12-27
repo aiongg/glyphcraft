@@ -231,10 +231,10 @@ fn commands_narrow_by_kind_and_area_and_describe_one() {
     let ui: Value = serde_json::from_str(&text).unwrap();
     let list = ui["commands"].as_array().unwrap();
     assert!(!list.is_empty() && list.iter().all(|c| c["kind"] == "ui"), "only window commands: {text}");
-    let (_, text, _) = cli(&["commands", "--kind", "engine", "--area", "compile"]);
+    let (_, text, _) = cli(&["commands", "--kind", "engine", "--area", "font"]);
     let compile: Value = serde_json::from_str(&text).unwrap();
     let list = compile["commands"].as_array().unwrap();
-    assert!(!list.is_empty() && list.iter().all(|c| c["kind"] == "engine" && c["area"] == "compile"), "{text}");
+    assert!(!list.is_empty() && list.iter().all(|c| c["kind"] == "engine" && c["area"] == "font"), "{text}");
     let (code, text, stderr) = cli(&["commands", "--describe", "font.compile"]);
     assert_eq!(code, 0, "{stderr}");
     let one: Value = serde_json::from_str(&text).unwrap();
