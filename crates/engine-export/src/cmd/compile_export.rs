@@ -133,11 +133,9 @@ pub(super) fn subset(p: &Params, font: &Font) -> Result<Option<Font>> {
 
 /// Switches every color table of `font` off, whatever its masters and instances state.
 fn without_color(font: &mut Font) {
-    use glyphcraft_color::export::{EXPORT_COLR_TABLE, EXPORT_SBIX_TABLE, EXPORT_SVG_TABLE};
+    use glyphcraft_color::export::{EXPORT_COLR_TABLE, EXPORT_SBIX_TABLE, EXPORT_SVG_TABLE, switch_everywhere};
     for table in [EXPORT_COLR_TABLE, EXPORT_SBIX_TABLE, EXPORT_SVG_TABLE] {
-        font.masters.iter_mut().for_each(|m| _ = m.params.remove(table));
-        font.instances.iter_mut().for_each(|i| _ = i.params.remove(table));
-        font.params.set(table, glyphcraft_model::plist::Value::Bool(false));
+        switch_everywhere(font, table, false);
     }
 }
 

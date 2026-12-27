@@ -25,6 +25,7 @@
 //! - A variable font's plan carries a [`PaintVariation`], filled by the compiler.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Family, Font, Glyph, ModelError, Params, Shape, Target, param_flag};
@@ -367,6 +368,17 @@ pub fn plan_between_masters(font: &Font, instance: &str, switches: &Switches) ->
         ));
     }
     plan
+}
+
+/// Turns the switch `name` on or off for every export of `font`, whatever its masters and instances state.
+pub fn switch_everywhere(font: &mut Font, name: &str, on: bool) {
+    for master in Arc::make_mut(&mut font.masters) {
+        master.params.remove(name);
+    }
+    for instance in Arc::make_mut(&mut font.instances) {
+        instance.params.remove(name);
+    }
+    Arc::make_mut(&mut font.info).params.set(name, Value::Bool(on));
 }
 
 /// Whether any exported glyph has a colour layer, or a master layer marked full colour, on any
