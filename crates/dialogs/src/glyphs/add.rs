@@ -2,10 +2,13 @@
 //!
 //! The list is what the command itself answers on a copy of the font, so it can't differ from what happens.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use egui::{Align2, FontId, ScrollArea, Sense, vec2};
 use glyphcraft_kit::controls::words_in;
+use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Shape;
 use glyphcraft_kit::letters::Letters;
@@ -24,14 +27,19 @@ const ROW: f32 = 30.0;
 pub struct Add {
     text: String,
     cursor: Cursor,
-    preview: Preview,
+    /// The font and the text a preview was last asked for.
+    asked: Option<Key>,
+    preview: Rc<RefCell<Preview>>,
 }
+
+/// A font, its state and the text of the field without spaces at its ends.
+type Key = (u64, u64, String);
 
 /// What the text in the field does to the font.
 #[derive(Default)]
 struct Preview {
-    /// The font and the text it was worked out for.
-    of: Option<(u64, u64, String)>,
+    /// What it was worked out for.
+    of: Option<Key>,
     /// The copy of the font with the glyphs added, for their pictures.
     copy: Option<Session>,
     letters: Letters,
@@ -52,34 +60,48 @@ struct Row {
 }
 
 impl Preview {
-    fn look(&mut self, cx: &Cx<'_>, text: &str) {
-        let Some(doc) = cx.doc() else { return };
-        // Spaces alone change nothing, and a large range takes a moment.
-        let text = &text.split_whitespace().collect::<Vec<_>>().join(" ");
-        if self.of.as_ref().is_some_and(|(id, revision, of)| (*id, *revision) == (doc.id, doc.revision) && of == text) {
-            return;
-        }
-        *self = Preview { of: Some((doc.id, doc.revision, text.to_owned())), ..Preview::default() };
+    /// Adds the glyphs of `text` to a copy of the font and keeps what came of it.
+    fn of(session: &Session, text: &str, master: Option<&str>) -> Preview {
         if text.is_empty() {
-            return;
+            return Preview::default();
         }
-        let worked = cx.session.detached().and_then(|copy| {
+        let worked = session.detached().and_then(|copy| {
             let mut copy = copy.session();
             let answer = copy.execute(COMMAND, &json!({ "text": text }))?;
             Ok((copy, answer))
         });
         let (mut copy, answer) = match worked {
             Ok(worked) => worked,
-            Err(e) => {
-                self.problem = Some(e.to_string());
-                return;
-            }
+            Err(e) => return Preview { problem: Some(plain(&e)), ..Preview::default() },
         };
         let added = names(&answer, "added");
-        self.new = added.len();
-        self.there = names(&answer, "existing");
-        self.rows = rows(&mut copy, cx.master(), &answer, &added, &self.there);
-        self.copy = Some(copy);
+        let there = names(&answer, "existing");
+        let rows = rows(&mut copy, master, &answer, &added, &there);
+        Preview { new: added.len(), there, rows, copy: Some(copy), ..Preview::default() }
+    }
+}
+
+impl Add {
+    /// What the list is to show now. Spaces alone change nothing, and a large range takes a moment.
+    fn key(&self, cx: &Cx<'_>) -> Option<Key> {
+        cx.doc().map(|doc| (doc.id, doc.revision, self.text.split_whitespace().collect::<Vec<_>>().join(" ")))
+    }
+
+    /// Has the preview worked out again when the font or the text is another.
+    fn look(&mut self, ui: &Ui, cx: &Cx<'_>) {
+        let key = self.key(cx);
+        if key.is_none() || self.asked == key {
+            return;
+        }
+        self.asked.clone_from(&key);
+        let (preview, master) = (Rc::clone(&self.preview), cx.master().map(str::to_owned));
+        cx.work(move |session, _, _| {
+            let text = key.as_ref().map_or("", |(.., text)| text.as_str());
+            let next = Preview::of(session, text, master.as_deref());
+            *preview.borrow_mut() = Preview { of: key, ..next };
+            None
+        });
+        ui.ctx().request_repaint();
     }
 }
 
@@ -92,7 +114,7 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
         rows.push(Row { name: said(skipped, "item"), note: said(skipped, "reason"), wrong: true, ..Row::default() });
     }
     // A glyph that could not be built from its parts is added empty.
-    let unbuilt: std::collections::HashMap<String, String> = list("notComposed").map(|one| (said(one, "glyph"), said(one, "reason"))).collect();
+    let unbuilt: HashMap<String, String> = list("notComposed").map(|one| (said(one, "glyph"), said(one, "reason"))).collect();
     let composed: HashSet<String> = names(answer, "composed").into_iter().collect();
     let mut nameless = Vec::new();
     for (name, is_new) in added.iter().map(|name| (name, true)).chain(there.iter().map(|name| (name, false))) {
@@ -140,13 +162,13 @@ impl Part for Add {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let look = Look::of(ui);
         fields::typed(ui, "Name field", &mut self.text, "find glyph", &self.cursor, ui.available_width());
-        self.preview.look(cx, &self.text);
-        let preview = &self.preview;
+        self.look(ui, cx);
+        let preview = self.preview.borrow();
         if let Some(problem) = &preview.problem {
             form::warn(ui, problem);
             return;
         }
-        if preview.of.is_none() || self.text.trim().is_empty() {
+        if self.text.trim().is_empty() {
             ui.add_space(gap::S);
             ui.add(
                 egui::Label::new(egui::RichText::new("names, characters, uni0E01, A:Z, e+acutecomb=eacute").size(size::SMALL).color(look.quiet))
@@ -194,16 +216,16 @@ impl Part for Add {
         if button != "Add" {
             return true;
         }
-        self.preview.look(cx, &self.text);
-        if self.preview.new == 0 && self.preview.there.is_empty() {
+        let preview = self.preview.borrow();
+        if preview.of != self.key(cx) || (preview.new == 0 && preview.there.is_empty()) {
             // Nothing to add: the field says why, or the list does.
             return false;
         }
         let params = json!({ "text": self.text });
-        if self.preview.there.is_empty() {
+        if preview.there.is_empty() {
             add_glyphs(cx, COMMAND, params, "keep");
         } else {
-            let question = Question { command: COMMAND, params, names: self.preview.there.clone() };
+            let question = Question { command: COMMAND, params, names: preview.there.clone() };
             cx.desk(move |_, stand| stand.question = Some(question));
             cx.open("23.2.2");
         }
