@@ -1,9 +1,11 @@
-//! A menu of choices, of which one counts: the masters with their small letters, the modes of a field.
+//! Choices of which one counts: a menu, for the masters with their small letters or the modes of a field, and buttons side by
+//! side.
 
-use craft::ui::contract::{Bind, Entry, Props as _, Show as _, Sizing};
+use craft::ui::choice::{Radio, RadioGroup};
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::pickers::Select;
 use egui::{Painter, Rect, Ui};
-use glyphcraft_kit::size;
+use glyphcraft_kit::{gap, size};
 
 use crate::fields::room;
 
@@ -15,6 +17,20 @@ pub struct Row {
     pub key: String,
     /// It can't be taken now.
     pub gray: bool,
+}
+
+/// Radio buttons side by side; gives the place of the one taken. For dialogs: unlike a menu and segments they leave Return to
+/// the strong button.
+pub fn radios(ui: &mut Ui, name: &str, now: usize, choices: &[&str]) -> Option<usize> {
+    let group = RadioGroup::new(name.to_owned(), Bind::given(now)).show(ui, |ui, _| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap::M;
+            for (at, choice) in choices.iter().enumerate() {
+                Radio::new(at).label((*choice).to_owned()).id_salt((*choice).to_owned()).show(ui);
+            }
+        });
+    });
+    group.output.value().copied().filter(|at| *at != now)
 }
 
 /// The field with its menu; gives the place of the one taken. `paint` draws the picture before the name of a row.
