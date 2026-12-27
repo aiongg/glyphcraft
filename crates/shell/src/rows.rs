@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use craft::ui::runtime::windows::WindowHost;
 use glyphcraft_kit::{Desk, Front, RowState, json};
 
 use crate::app::App;
@@ -20,6 +21,8 @@ pub struct ShellRow {
 pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
 /// The row that quits.
 pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
+/// The row that pastes.
+pub const PASTE: &str = "edit.paste";
 /// The menu row under which a debug build lists every part, to open those no menu opens.
 pub const OPEN_PART: &str = "parts.";
 
@@ -136,10 +139,13 @@ pub fn find(id: &str) -> Option<&'static ShellRow> {
     ROWS.iter().find(|row| row.row == id)
 }
 
-/// Closes the window such as Font Info that is in front, else the tab, or with the tab Glyphs in front the window.
+/// Closes the window such as Font Info or a pulled-out panel that is in front, else the tab, or with the tab Glyphs in front the window.
 fn close_tab(app: &mut App) {
     if let Some(part) = app.window.part_in_front.take() {
         return app.window.close(part);
+    }
+    if app.window.close_pulled_out(WindowHost::of(&app.ctx).key_window()) {
+        return;
     }
     match app.window.stand.front {
         Front::Tab(id) => app.window.stand.front = app.desk().close(id),

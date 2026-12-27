@@ -1,0 +1,126 @@
+//! 20.2.4 Component: whether the selected components align themselves, the anchor they sit on and, for those of a smart
+//! glyph, its axes. A drag on a slider is one step of Undo.
+
+use std::cell::Cell;
+
+use glyphcraft_kit::controls::{Slide, button_if, check, slider};
+use glyphcraft_kit::engine::model::Layer;
+use glyphcraft_kit::part::Live;
+use glyphcraft_kit::{Ask, Cx, Ui, Value, json};
+use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::form::row;
+
+use super::choice;
+
+/// The selected components of the open letter.
+pub struct Chosen<'a> {
+    pub glyph: &'a str,
+    pub layer: &'a Layer,
+    /// Their places among the drawing's shapes.
+    pub parts: Vec<usize>,
+}
+
+#[derive(Default)]
+pub struct Components {
+    about: Asked,
+    axes: Asked,
+    /// Where the slider of several components stands while it is dragged.
+    dragged: Cell<f64>,
+}
+
+impl Components {
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>) {
+        let question = json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "shapes": chosen.parts});
+        let answer = self.about.get(ui, cx, "component.describe", &question).filter(|answer| *answer.asked == question);
+        let about = answer.as_deref().map_or(&Value::Null, |answer| &answer["component"]);
+        if !about.is_null() {
+            alignment(ui, cx, chosen, about);
+            anchor(ui, cx, chosen, about);
+        }
+        let axes = self.axes.get(ui, cx, "smart.describe", &question).filter(|answer| *answer.asked == question);
+        for axis in axes.as_deref().and_then(|answer| answer["rows"].as_array()).into_iter().flatten() {
+            self.axis(ui, cx, chosen, axis);
+        }
+        if button_if(ui, "Same Change in Other Glyphs…", chosen.parts.len() == 1) {
+            cx.open("23.2.7");
+        }
+    }
+
+    /// A slider for a property of the smart glyph, or a check box for one that is either end.
+    fn axis(&self, ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, axis: &Value) {
+        let (Some(name), Some(min), Some(max)) = (axis["name"].as_str(), axis["min"].as_f64(), axis["max"].as_f64()) else { return };
+        let parts: Vec<usize> = axis["components"].as_array().into_iter().flatten().filter_map(|at| usize::try_from(at.as_u64()?).ok()).collect();
+        let value = axis["value"].as_f64();
+        let params: Vec<Value> =
+            parts.iter().map(|part| json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "component": part, "property": name})).collect();
+        let filled = |value: f64| {
+            params.iter().cloned().map(move |mut params| {
+                if let Some(params) = params.as_object_mut() {
+                    params.insert("value".to_owned(), json!(value));
+                }
+                params
+            })
+        };
+        // Several components change in one step.
+        let all = |value: f64| {
+            let all: Vec<Value> = filled(value).collect();
+            cx.work(move |session, _, _| {
+                let done = session.one_step("Set Smart Component Value", |session| {
+                    all.iter().try_for_each(|params| session.execute("smartComponent.setValue", params).map(|_| ()))
+                });
+                done.err().map(|error| glyphcraft_kit::plain(&error))
+            });
+        };
+        if axis["toggle"].as_bool() == Some(true) {
+            if let Some(on) = check(ui, name, value == Some(max)) {
+                all(if on { max } else { min });
+            }
+            return;
+        }
+        let (low, high) = (min.min(max), min.max(max));
+        let one = <[Value; 1]>::try_from(params.clone()).ok();
+        for slide in slider(ui, name, value.unwrap_or(low), low..=high.max(low + 1.0), low < high) {
+            let live = |live| cx.ask(Ask::Live(live));
+            match (&one, slide) {
+                (_, Slide::Set(value)) => all(value),
+                (Some(_), Slide::Begin) => live(Live::Begin("Set Smart Component Value".to_owned())),
+                (Some(_), Slide::To(value)) => filled(value).for_each(|params| live(Live::Preview("smartComponent.setValue".to_owned(), params))),
+                (Some(_), Slide::End) => live(Live::Commit),
+                (Some(_), Slide::Cancel) => live(Live::Cancel),
+                // With several, the letter changes when the slider is let go.
+                (None, Slide::Begin) => self.dragged.set(value.unwrap_or(low)),
+                (None, Slide::To(value)) => self.dragged.set(value),
+                (None, Slide::End) => all(self.dragged.get()),
+                (None, Slide::Cancel) => {}
+            }
+        }
+    }
+}
+
+fn alignment(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
+    // An aligned component can't be moved sideways by hand.
+    let on = about["xFree"].as_bool() == Some(false);
+    if let Some(on) = check(ui, "Automatic Alignment", on) {
+        let command = if on { "component.enableAutomaticAlignment" } else { "component.disableAutomaticAlignment" };
+        cx.run(command, json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts}));
+    }
+}
+
+fn anchor(ui: &mut Ui, cx: &Cx<'_>, chosen: &Chosen<'_>, about: &Value) {
+    let now = about["anchor"].as_str().unwrap_or("");
+    let mut names: Vec<&str> = vec!["Automatic"];
+    names.extend(about["anchors"].as_array().into_iter().flatten().filter_map(Value::as_str));
+    if !now.is_empty() && !names.contains(&now) {
+        names.push(now);
+    }
+    if names.len() == 1 {
+        return;
+    }
+    let at = names.iter().position(|name| *name == now).unwrap_or(0);
+    row(ui, "Anchor", |ui| {
+        if let Some(picked) = choice(ui, "Anchor", Some(at), &names) {
+            let anchor = if picked == 0 { "" } else { names.get(picked).copied().unwrap_or("") };
+            cx.run("component.setAnchor", json!({"glyph": chosen.glyph, "layer": chosen.layer.id, "components": chosen.parts, "anchor": anchor}));
+        }
+    });
+}

@@ -3,7 +3,9 @@
 #![forbid(unsafe_code)]
 
 mod curves;
+mod glyph_list;
 mod layers;
+mod picture;
 mod properties;
 mod target;
 mod transform;
@@ -13,7 +15,8 @@ use glyphcraft_kit::PartDef;
 /// Every panel, by its number. One that is missing here shows the names of its rows.
 pub const PARTS: &[PartDef] = &[
     PartDef::new("20.1.2", || Box::new(curves::Curves::default())),
+    PartDef::new("20.1.3", || Box::new(glyph_list::GlyphList::default())),
     PartDef::new("20.1.6", || Box::new(layers::Layers::default())),
     PartDef::new("20.1.9", || Box::new(transform::Transform::default())),
-    PartDef::new("20.2", || Box::new(properties::Properties)),
+    PartDef::new("20.2", || Box::new(properties::Properties::default())),
 ];

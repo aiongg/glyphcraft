@@ -20,6 +20,8 @@ const APP_MENU: &str = "GlyphCraft";
 const SETTINGS: &str = "glyphcraft.settings";
 const ABOUT: &str = "glyphcraft.about-glyphcraft";
 const UPDATES: &str = "glyphcraft.check-for-updates";
+/// The rows a Mac puts into the menus View and Help itself.
+const FROM_MAC: &[&str] = &["view.enter-full-screen", "help.search"];
 
 /// A key as the list writes it: `⇧⌘Z`.
 pub fn chord(key: &str) -> Option<Chord> {
@@ -37,20 +39,20 @@ pub fn files_of(intake: &Intake) -> Vec<PathBuf> {
 
 /// Makes the menus again and keeps them when something in them changed.
 pub fn refresh(app: &mut App) {
-    let bar = app.read(|cx| bar(app, cx));
+    let bar = app.read(|cx| bar(app, cx, cfg!(target_os = "macos")));
     if *app.window.menu != bar {
         app.window.menu = Tracked::new(bar);
     }
 }
 
-fn bar(app: &App, cx: &Cx<'_>) -> MenuBar {
-    let mac = cfg!(target_os = "macos");
+/// The menus as a Mac or another system has them.
+pub fn bar(app: &App, cx: &Cx<'_>, mac: bool) -> MenuBar {
     let mut menus: Vec<Menu> = Vec::new();
     for menu in list::menus() {
         if menu.name == APP_MENU && !mac {
             continue;
         }
-        let mut nodes = nodes(app, cx, &menu.rows);
+        let mut nodes = nodes(app, cx, &menu.rows, mac);
         // Off the Mac the rows of the app's own menu stand where they do in other programs.
         if !mac {
             match menu.name {
@@ -62,13 +64,18 @@ fn bar(app: &App, cx: &Cx<'_>) -> MenuBar {
         }
         menus.push(Menu::new(menu.name, tidy(nodes)));
     }
-    if cfg!(debug_assertions) {
+    if app.tried {
         menus.push(parts(app));
     }
     let mut bar = MenuBar::new(menus);
-    for (title, role) in
-        [("File", MenuRole::File), ("Edit", MenuRole::Edit), ("View", MenuRole::View), ("Window", MenuRole::Window), ("Help", MenuRole::Help)]
-    {
+    for (title, role) in [
+        (APP_MENU, MenuRole::App),
+        ("File", MenuRole::File),
+        ("Edit", MenuRole::Edit),
+        ("View", MenuRole::View),
+        ("Window", MenuRole::Window),
+        ("Help", MenuRole::Help),
+    ] {
         bar.tag_menu(title, role);
     }
     for (id, role) in [(ABOUT, ItemRole::About), (SETTINGS, ItemRole::Settings), (QUIT, ItemRole::Quit)] {
@@ -97,7 +104,7 @@ fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
     Some(RowState { enabled: true, checked })
 }
 
-fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node]) -> Vec<Node> {
+fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
     let mut nodes = Vec::new();
     for node in rows {
         let row = match node {
@@ -111,10 +118,15 @@ fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node]) -> Vec<Node> {
         if row.system && row.id != QUIT && row.id.starts_with("glyphcraft.") || row.system && row.id.starts_with("window.") {
             continue;
         }
-        if row.rows.is_empty() {
+        // One row in the list stands for many here, such as the fonts opened last: nothing until something fills it.
+        if row.note.is_some_and(|note| note.starts_with("one row each")) || mac && FROM_MAC.contains(&row.id) {
+            continue;
+        }
+        let inside = tidy(self::nodes(app, cx, &row.rows, mac));
+        if inside.is_empty() {
             nodes.push(item(app, cx, row));
         } else {
-            nodes.push(Node::submenu(row.label, tidy(self::nodes(app, cx, &row.rows))).open_with_disabled_children(true));
+            nodes.push(Node::submenu(row.label, inside).open_with_disabled_children(true));
         }
     }
     nodes
@@ -148,8 +160,8 @@ fn tidy(nodes: Vec<Node>) -> Vec<Node> {
     tidied
 }
 
-/// Every panel, window and dialog of the list, for the time while the app is made: many dialogs open only from a step of
-/// the work that isn't built.
+/// Every panel, window and dialog of the list, while the app is tried with a control channel: many dialogs open only from a
+/// step of the work that isn't built.
 fn parts(app: &App) -> Menu {
     let mut groups: Vec<(&str, Vec<Node>)> = Vec::new();
     for surface in list::surfaces() {
