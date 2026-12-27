@@ -36,7 +36,8 @@ fn mark(session: &mut Session, glyphs: &[String]) -> Result<HashSet<String>, Str
 
 /// The first of `names` that is left after the last of `done`, and from the beginning when none comes after it.
 fn next<'a>(names: &[&'a str], done: &[String], left: &HashSet<String>) -> Option<&'a str> {
-    let after = names.iter().rposition(|name| done.iter().any(|done| done == name)).map_or(0, |at| at.saturating_add(1));
+    let done: HashSet<&str> = done.iter().map(String::as_str).collect();
+    let after = names.iter().rposition(|name| done.contains(name)).map_or(0, |at| at.saturating_add(1));
     names.iter().skip(after).chain(names.iter().take(after)).copied().find(|name| left.contains(*name))
 }
 
