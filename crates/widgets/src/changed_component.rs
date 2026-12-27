@@ -1,5 +1,4 @@
-//! Whether the selected component was changed, and how the font was before: for *Same Change in Other Glyphs…*, whose row
-//! and button are gray until then.
+//! Whether the selected component was changed: for *Same Change in Other Glyphs…*, whose row and button are gray until then.
 
 use std::sync::Arc;
 
@@ -12,16 +11,13 @@ pub struct ChangedComponent {
     pub master: String,
     /// The glyph it shows.
     pub base: String,
-    /// Its place among the shapes, now and in `before`.
+    /// Its place among the shapes.
     pub at: usize,
-    pub was_at: usize,
-    /// The font before the changes.
-    pub before: Arc<Font>,
 }
 
 /// The selected component, when it was moved, resized, turned or slanted, or its axes set. The font keeps no time at which a
 /// glyph was opened, so what counts goes back through Undo: to where the component came, or to the last step that changed it in
-/// another glyph as well, such as an earlier Same Change or a new size for the whole font.
+/// another glyph as well, such as a new size for the whole font. The engine's `component.sameChange` counts the same way.
 pub fn changed_component(cx: &Cx<'_>) -> Option<ChangedComponent> {
     let (doc, tab, master) = (cx.doc()?, cx.tab()?, cx.master()?);
     let glyph = tab.open_letter()?;
@@ -33,29 +29,22 @@ pub fn changed_component(cx: &Cx<'_>) -> Option<ChangedComponent> {
     let of = |font: &Font| {
         let layer = font.glyph(glyph)?.layer(master)?;
         let at = layer.shapes.iter().position(|shape| matches!(shape, Shape::Component(own) if own.id == component.id))?;
-        component_at(layer, at).filter(|own| own.glyph == component.glyph).map(|own| (at, own.clone()))
+        component_at(layer, at).filter(|own| own.glyph == component.glyph).cloned()
     };
     if component.id == ShapeId::default() {
         return None;
     }
-    let mut oldest = (at, component.clone());
+    let mut oldest = component.clone();
     let mut before = &doc.font;
     for step in doc.history.undo.iter().rev() {
         let Some(older) = of(&step.font) else { break };
-        if !stands_alike(&older.1, &oldest.1) && changed_elsewhere(&step.font, before, glyph, &component.glyph) {
+        if !stands_alike(&older, &oldest) && changed_elsewhere(&step.font, before, glyph, &component.glyph) {
             break;
         }
         (oldest, before) = (older, &step.font);
     }
-    let changed = !stands_alike(&oldest.1, component);
-    changed.then(|| ChangedComponent {
-        glyph: glyph.to_owned(),
-        master: master.to_owned(),
-        base: component.glyph.clone(),
-        at,
-        was_at: oldest.0,
-        before: Arc::clone(before),
-    })
+    let changed = !stands_alike(&oldest, component);
+    changed.then(|| ChangedComponent { glyph: glyph.to_owned(), master: master.to_owned(), base: component.glyph.clone(), at })
 }
 
 /// The component at this place among the shapes of a layer.

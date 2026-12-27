@@ -1,23 +1,20 @@
 //! 23.2.7 Same Change in Other Glyphs: every glyph that has the changed component in the same place, as it will look, to
 //! tick.
 
-mod change;
 mod others;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use egui::{Align2, FontId, Label, Rect, RichText, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_geom::Shape as _;
 use glyphcraft_kit::controls::{check, fresh, words_in};
-use glyphcraft_kit::engine::{BaseSession, EngineError};
 use glyphcraft_kit::letters::fill;
-use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, json, plain, size};
-use glyphcraft_widgets::changed_component::{ChangedComponent, changed_component};
+use glyphcraft_kit::{Cx, Look, Part, Room, Ui, gap, plain, size};
+use glyphcraft_widgets::changed_component::changed_component;
 use glyphcraft_widgets::{Beside, form};
 
-use change::{Change, alike};
-use others::{Other, others};
+use others::{COMMAND, Other, others, params};
 
 /// The least width of a glyph in the list, and the height of its picture.
 const CELL: f32 = 128.0;
@@ -178,7 +175,8 @@ impl Part for SameChange {
             return;
         };
         let (base, about) = (source.base.clone(), format!("{} {} {}", source.glyph, source.master, source.at));
-        if let Some(worked) = self.worked.get(ui, cx, &about, move |session| others(session, &source)) {
+        let history = doc.history.clone();
+        if let Some(worked) = self.worked.get(ui, cx, &about, move |session| others(session, history, &source)) {
             if let Ok(all) = worked.as_ref() {
                 self.frame = Frame::of(all, f32::from(doc.font.units_per_em));
             }
@@ -210,48 +208,12 @@ impl Part for SameChange {
             return true;
         }
         let Some((source, all)) = changed_component(cx).zip(self.shown(cx)) else { return false };
-        let ticked: Vec<(String, usize)> = all.iter().filter(|other| self.is_ticked(other)).map(|other| (other.name.clone(), other.at)).collect();
+        let ticked: Vec<&str> = all.iter().filter(|other| self.is_ticked(other)).map(|other| other.name.as_str()).collect();
         if ticked.is_empty() {
             return false;
         }
-        let every_master = self.every_master;
-        cx.work(move |session, _, _| {
-            let done = session.one_step("Same Change in Other Glyphs", |session| make(session, &source, &ticked, every_master));
-            done.err().map(|e| plain(&e))
-        });
+        let params = params(&source, &ticked, self.every_master);
+        cx.work(move |session, _, _| session.execute(COMMAND, &params).err().map(|e| plain(&e)));
         true
     }
-}
-
-/// Makes the change in these glyphs. In every master: the one that was made there in the first glyph, else the one of the
-/// master one sees, which the first glyph gets there too. The glyphs are then to review; the first one was changed by hand.
-fn make(session: &mut BaseSession, source: &ChangedComponent, glyphs: &[(String, usize)], every_master: bool) -> Result<(), EngineError> {
-    let data = session.glyph_data()?;
-    let font = session.font()?;
-    let Some(change) = Change::in_master(source, font, &data, &source.master) else { return Ok(()) };
-    let mut jobs: Vec<(String, String, usize, Change)> =
-        glyphs.iter().map(|(name, at)| (name.clone(), source.master.clone(), *at, change.clone())).collect();
-    if every_master {
-        let others = font.masters.iter().filter(|master| master.id != source.master);
-        let own: BTreeMap<&str, Option<Change>> =
-            others.map(|master| (master.id.as_str(), Change::in_master(source, font, &data, &master.id))).collect();
-        for (master, own) in &own {
-            let first = own.is_none().then_some((&source.glyph, source.at));
-            for (name, at) in glyphs.iter().map(|(name, at)| (name, *at)).chain(first) {
-                let Some(at) = font.glyph(name).and_then(|glyph| alike(glyph.layer(master)?, &source.base, at)) else { continue };
-                jobs.push((name.clone(), (*master).to_owned(), at, own.as_ref().unwrap_or(&change).clone()));
-            }
-        }
-    }
-    let mut changed = BTreeSet::new();
-    for (name, master, at, change) in jobs {
-        // What can't be changed was gray in the list. In another master it stays as it is.
-        if change.make(session, &data, &name, &master, at).is_ok() && name != source.glyph {
-            changed.insert(name);
-        }
-    }
-    if !changed.is_empty() {
-        session.execute("glyph.setReview", &json!({ "glyphs": changed, "review": "toReview" }))?;
-    }
-    Ok(())
 }
