@@ -5,7 +5,7 @@
 //! | Step | What happens |
 //! |---|---|
 //! | Threshold | A pixel is ink when its darkness is above the threshold. |
-//! | Boundaries | Every border between ink and paper is walked along pixel edges with ink on the left, so outer contours run counter-clockwise and counters clockwise (y up). Ink pixels that touch only at a corner belong to separate contours. Contours with less area than [`MIN_AREA`] (specks) are dropped. |
+//! | Boundaries | Every border between ink and paper is walked along pixel edges with ink on the left, so outer contours run counter-clockwise and counters clockwise (y up). Ink pixels that touch only at a corner belong to separate contours. Contours with less area than [`TraceOptions::speck`] are dropped. |
 //! | Staircases | Each straight run of pixel edges becomes the midpoints of its first and last unit edge, which turns a pixel staircase into a straight line. A short diagonal between two long runs that turn the same way is put back as the sharp corner it cut. |
 //! | Corners | The smoothed polygon is simplified (Douglas–Peucker); a vertex of the simplified polygon that turns by more than the corner angle is a corner. |
 //! | Curves | Between two corners, the smoothed polygon is averaged with its neighbours a few times, which removes what is left of the staircase, and cubic curves are fitted to it ([`glyphcraft_geom::fit`]); a side with no simplified vertex between its corners is a straight line. |
@@ -24,8 +24,8 @@ pub const MAX_PIXELS: u64 = 1 << 26;
 pub const MAX_CONTOURS: usize = 100_000;
 /// Most boundary corners one trace keeps, over all its contours.
 pub const MAX_CORNERS: usize = 8_000_000;
-/// Contours with less area than this, in square pixels, are specks and are dropped.
-pub const MIN_AREA: f64 = 2.5;
+/// Contours with less area than this, in square pixels, are specks and are dropped, unless the caller says.
+pub const DEFAULT_SPECK: f64 = 2.5;
 /// The darkness, from 0 (paper) to 1 (ink), above which a pixel is ink, unless the caller says.
 pub const DEFAULT_THRESHOLD: f64 = 0.5;
 /// How smooth the result is, from 0 to 1, unless the caller says.
@@ -177,11 +177,13 @@ pub struct TraceOptions {
     pub threshold: f64,
     /// From 0 to 1: higher values keep fewer corners and fit curves more loosely.
     pub smoothness: f64,
+    /// Contours with less area than this, in square pixels, are dropped; 0 or more.
+    pub speck: f64,
 }
 
 impl Default for TraceOptions {
     fn default() -> Self {
-        Self { threshold: DEFAULT_THRESHOLD, smoothness: DEFAULT_SMOOTHNESS }
+        Self { threshold: DEFAULT_THRESHOLD, smoothness: DEFAULT_SMOOTHNESS, speck: DEFAULT_SPECK }
     }
 }
 
@@ -196,7 +198,7 @@ struct Settings {
 }
 
 impl TraceOptions {
-    /// Refuses a threshold or smoothness out of its range, as [`trace`] would.
+    /// Refuses an option out of its range, as [`trace`] would.
     pub fn validate(&self) -> Result<(), TraceError> {
         self.settings().map(|_| ())
     }
@@ -208,6 +210,9 @@ impl TraceOptions {
         if !(self.smoothness.is_finite() && (0.0..=1.0).contains(&self.smoothness)) {
             return Err(TraceError::BadOption(format!("the smoothness must be from 0 to 1, not {}", self.smoothness)));
         }
+        if !(self.speck.is_finite() && self.speck >= 0.0) {
+            return Err(TraceError::BadOption(format!("the smallest speck must be 0 or more, not {}", self.speck)));
+        }
         // A whole byte is above `threshold · 255` when it is above that number's whole part.
         let cut = (self.threshold * 255.0).floor().clamp(0.0, 254.0) as u8;
         Ok(Settings { cut, corner_degrees: 30.0 + 120.0 * self.smoothness, accuracy: 0.3 + 1.2 * self.smoothness })
@@ -218,7 +223,7 @@ impl TraceOptions {
 /// origin at the bottom-left corner). Outer contours run counter-clockwise, counters clockwise.
 pub fn trace(bitmap: &Bitmap, options: &TraceOptions) -> Result<Vec<BezPath>, TraceError> {
     let settings = options.settings()?;
-    let contours = boundaries(bitmap, settings.cut)?;
+    let contours = boundaries(bitmap, settings.cut, options.speck)?;
     Ok(contours.iter().filter_map(|c| fit_contour(c, &settings)).collect())
 }
 
@@ -258,7 +263,7 @@ fn ahead((x, y): (i64, i64), d: usize) -> ((i64, i64), (i64, i64)) {
 }
 
 /// The boundary polygons of the ink, as the corners of their pixel-edge walks; specks dropped.
-fn boundaries(b: &Bitmap, cut: u8) -> Result<Vec<Vec<Point>>, TraceError> {
+fn boundaries(b: &Bitmap, cut: u8, speck: f64) -> Result<Vec<Vec<Point>>, TraceError> {
     let (w, h) = (i64::from(b.width), i64::from(b.height));
     let index = |(x, y): (i64, i64)| usize::try_from(y * w + x).unwrap_or(usize::MAX);
     // A pixel whose left edge has been walked (downward, with the pixel on the left).
@@ -272,7 +277,7 @@ fn boundaries(b: &Bitmap, cut: u8) -> Result<Vec<Vec<Point>>, TraceError> {
                 continue;
             }
             let corners = walk(b, cut, (x, y), &mut walked, &index, max_steps, MAX_CORNERS.saturating_sub(used))?;
-            if area(&corners).abs() < MIN_AREA {
+            if area(&corners).abs() < speck {
                 continue;
             }
             used += corners.len();
@@ -710,7 +715,10 @@ mod tests {
         assert_eq!(Bitmap::from_rgba(2, 2, &[0; 15]), Err(TraceError::BadPixels));
         let b = raster(4, 4, |_, _| true);
         for (threshold, smoothness) in [(0.0, 0.5), (1.0, 0.5), (f64::NAN, 0.5), (0.5, -0.1), (0.5, 1.5), (0.5, f64::INFINITY)] {
-            assert!(matches!(trace(&b, &TraceOptions { threshold, smoothness }), Err(TraceError::BadOption(_))), "{threshold} {smoothness}");
+            assert!(
+                matches!(trace(&b, &TraceOptions { threshold, smoothness, ..TraceOptions::default() }), Err(TraceError::BadOption(_))),
+                "{threshold} {smoothness}"
+            );
         }
     }
 

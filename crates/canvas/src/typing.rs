@@ -2,10 +2,10 @@
 
 use egui::{Event, Key, Ui};
 use glyphcraft_kit::engine::model::Font;
-use glyphcraft_kit::state::Mode;
-use glyphcraft_kit::{Caret, Place, View, json, plain};
+use glyphcraft_kit::state::{Mode, Tab};
+use glyphcraft_kit::{Caret, Cx, Place, View, clip, json, plain};
 
-use crate::Page;
+use crate::{Page, behind};
 
 /// The most characters taken at once: a longer text is pasted by mistake.
 const MOST: usize = 20_000;
@@ -16,8 +16,8 @@ enum Typed {
     Back,
     Forward,
     Step(isize),
-    /// To the place beside it on the screen.
-    To(Caret),
+    /// To the place beside it on the screen; `true` when that is further on in the text.
+    To(Caret, bool),
     /// To the next space, or the one before.
     Word(bool),
     /// A line up or down.
@@ -38,46 +38,65 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
     let left = page.plan.caret(caret.line, caret.at).is_some_and(|(_, row)| row.right_to_left);
     let mut typed = Vec::new();
     let mut missing = String::new();
+    let mut drawing = false;
     ui.input(|input| {
         for event in &input.events {
             match event {
-                Event::Text(text) | Event::Paste(text) => letters(font, text, &mut typed, &mut missing),
-                Event::Key { key, pressed: true, modifiers, .. } if !modifiers.command && !modifiers.ctrl => typed.extend(match key {
-                    Key::Enter => Some(Typed::Line),
-                    Key::Backspace => Some(Typed::Back),
-                    Key::Delete => Some(Typed::Forward),
-                    Key::ArrowLeft if modifiers.alt => Some(Typed::Word(left)),
-                    Key::ArrowRight if modifiers.alt => Some(Typed::Word(!left)),
-                    Key::ArrowLeft | Key::ArrowRight => {
-                        let right = *key == Key::ArrowRight;
-                        Some(match page.plan.beside(caret.line, caret.at, right) {
-                            Some(at) => {
-                                caret.at = at;
-                                Typed::To(caret)
-                            }
-                            None => Typed::Step(if left == right { -1 } else { 1 }),
-                        })
+                Event::Text(text) => letters(font, text, false, &mut typed, &mut missing),
+                Event::Paste(text) if clip::is_drawing(text) => drawing = true,
+                Event::Paste(text) => letters(font, text, true, &mut typed, &mut missing),
+                Event::Key { key, pressed: true, modifiers, .. } if !modifiers.command && !modifiers.ctrl => typed.extend(
+                    match key {
+                        Key::Enter => Some(Typed::Line),
+                        Key::Backspace => Some(Typed::Back),
+                        Key::Delete => Some(Typed::Forward),
+                        Key::ArrowLeft if modifiers.alt => Some(Typed::Word(left)),
+                        Key::ArrowRight if modifiers.alt => Some(Typed::Word(!left)),
+                        Key::ArrowLeft | Key::ArrowRight => {
+                            let right = *key == Key::ArrowRight;
+                            Some(match page.plan.beside(caret.line, caret.at, right) {
+                                Some(at) => {
+                                    caret.at = at;
+                                    Typed::To(caret, left != right)
+                                }
+                                None => Typed::Step(if left == right { -1 } else { 1 }),
+                            })
+                        }
+                        Key::ArrowUp => Some(Typed::Up(true)),
+                        Key::ArrowDown => Some(Typed::Up(false)),
+                        Key::Home => Some(Typed::End(false)),
+                        Key::End => Some(Typed::End(true)),
+                        _ => None,
                     }
-                    Key::ArrowUp => Some(Typed::Up(true)),
-                    Key::ArrowDown => Some(Typed::Up(false)),
-                    Key::Home => Some(Typed::End(false)),
-                    Key::End => Some(Typed::End(true)),
-                    _ => None,
-                }),
+                    .map(|typed| (typed, modifiers.shift)),
+                ),
                 _ => {}
             }
         }
     });
+    if drawing {
+        page.cx.say("This is a drawing, not text. Paste it with a drawing tool");
+    }
     if !missing.is_empty() {
-        page.cx.say(format!("The font has no glyph for {missing}"));
+        page.cx.say(format!("Not in the font yet: {missing}. Double-click it with Select to add it"));
     }
     if typed.is_empty() {
         return;
     }
     page.cx.change_tab(move |tab| {
-        for typed in typed {
+        for (typed, shift) in typed {
             let Caret { line, at } = tab.caret();
+            let moves = !matches!(typed, Typed::Letters(_) | Typed::Line | Typed::Back | Typed::Forward);
+            let (from, held) = (tab.text_from(), tab.text_selection());
             match typed {
+                // Without ⇧ an arrow goes to the end of what is selected.
+                Typed::Step(by) if !shift && held.is_some() => {
+                    tab.set_caret(held.map_or(Caret { line, at }, |(start, end)| if by > 0 { end } else { start }))
+                }
+                Typed::To(_, on) if !shift && held.is_some() => {
+                    tab.set_caret(held.map_or(Caret { line, at }, |(start, end)| if on { end } else { start }))
+                }
+                Typed::Forward if held.is_some() => tab.delete_back(),
                 Typed::Letters(letters) => tab.insert(letters),
                 Typed::Line => {
                     tab.new_line();
@@ -92,7 +111,7 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                     }
                 }
                 Typed::Step(by) => tab.step_caret(by),
-                Typed::To(caret) => tab.set_caret(caret),
+                Typed::To(caret, _) => tab.set_caret(caret),
                 Typed::Word(on) => {
                     let letters = tab.lines().get(line).map(|line| line.letters.as_slice()).unwrap_or_default();
                     let space = |at: usize| letters.get(at).is_some_and(|letter| letter == "space");
@@ -106,6 +125,10 @@ pub(crate) fn take(ui: &Ui, page: &Page<'_>) {
                 Typed::Up(true) => tab.set_caret(Caret { line: line.saturating_sub(1), at }),
                 Typed::Up(false) => tab.set_caret(Caret { line: line.saturating_add(1), at }),
                 Typed::End(end) => tab.set_caret(Caret { line, at: if end { usize::MAX } else { 0 } }),
+            }
+            if moves && shift {
+                let to = tab.caret();
+                tab.select_text(from, to);
             }
         }
         tab.leave_text();
@@ -163,23 +186,96 @@ fn spaced(ui: &Ui, page: &Page<'_>) -> bool {
     true
 }
 
-/// The glyphs of a text, and the characters the font has none for.
-fn letters(font: &Font, text: &str, typed: &mut Vec<Typed>, missing: &mut String) {
+/// The glyphs of a text, and the characters the font has none for. `named`: `/a.sc` means the glyph of that name.
+fn letters(font: &Font, text: &str, named: bool, typed: &mut Vec<(Typed, bool)>, missing: &mut String) {
     let mut row = Vec::new();
-    for character in text.chars().take(MOST) {
+    let mut rest = text;
+    for _ in 0..MOST {
+        let mut characters = rest.chars();
+        let Some(character) = characters.next() else { break };
+        rest = characters.as_str();
         if character == '\n' {
-            typed.push(Typed::Letters(std::mem::take(&mut row)));
-            typed.push(Typed::Line);
+            typed.push((Typed::Letters(std::mem::take(&mut row)), false));
+            typed.push((Typed::Line, false));
+            continue;
+        }
+        if let Some((name, after)) = (named && character == '/').then(|| by_name(font, rest)).flatten() {
+            row.push(name);
+            rest = after;
             continue;
         }
         let code = u32::from(character);
         match font.glyphs.iter().find(|glyph| glyph.unicodes.contains(&code)) {
             Some(glyph) => row.push(glyph.name.to_string()),
-            None if character.is_control() || missing.contains(character) || missing.chars().count() >= 12 => {}
-            None => missing.push(character),
+            None if character.is_control() => {}
+            None => {
+                // It stays in the line as a pale letter.
+                row.extend(behind::data().map(|data| data.nice_name(code)));
+                if !missing.contains(character) && missing.chars().count() < 12 {
+                    missing.push(character);
+                }
+            }
         }
     }
     if !row.is_empty() {
-        typed.push(Typed::Letters(row));
+        typed.push((Typed::Letters(row), false));
     }
+}
+
+/// The glyph a text after a slash names, and what follows it. Only a glyph without a character is meant: elsewhere the slash
+/// is one, as in `km/h`. A space ends the name and is no letter.
+fn by_name<'t>(font: &Font, text: &'t str) -> Option<(String, &'t str)> {
+    let end = text.find(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))).unwrap_or(text.len());
+    let (name, after) = text.split_at_checked(end)?;
+    let glyph = font.glyph(name).filter(|glyph| glyph.unicodes.is_empty())?;
+    Some((glyph.name.to_string(), after.strip_prefix(' ').unwrap_or(after)))
+}
+
+/// The selected letters as text: a glyph without a character as its name after a slash.
+fn as_text(font: &Font, tab: &Tab) -> Option<String> {
+    let lines = tab.selected_letters();
+    let line = |places: &Vec<Place>| -> String {
+        let letter = |place: &Place| {
+            let name = tab.letter(*place)?;
+            let character = font.glyph(name).and_then(|glyph| glyph.unicodes.first().copied()).and_then(char::from_u32);
+            Some(character.map_or_else(|| format!("/{name} "), String::from))
+        };
+        places.iter().filter_map(letter).collect()
+    };
+    (!lines.is_empty()).then(|| lines.iter().map(line).collect::<Vec<_>>().join("\n"))
+}
+
+/// Cut, Copy, Paste, Delete and Select All, for the text: from the menu Edit, by their keys and from the right-click menu.
+pub(crate) fn edit(ctx: &egui::Context, cx: &Cx<'_>, row: &str) {
+    let (Some(tab), Some(font)) = (cx.tab(), cx.font()) else { return };
+    if matches!(row, "edit.cut" | "edit.copy")
+        && let Some(text) = as_text(font, tab)
+    {
+        ctx.copy_text(text);
+    }
+    match row {
+        "edit.paste" => glyphcraft_kit::controls::ask_paste(ctx),
+        "edit.cut" | "edit.delete" => cx.change_tab(|tab| {
+            tab.delete_selected();
+        }),
+        "edit.select-all" => cx.change_tab(|tab| tab.select_text(Caret::default(), Caret { line: usize::MAX, at: usize::MAX })),
+        "edit.deselect-all" => cx.change_tab(|tab| {
+            let caret = tab.caret();
+            tab.set_caret(caret);
+        }),
+        _ => {}
+    }
+}
+
+/// The word around a letter: the letters between two spaces, or the space itself.
+pub(crate) fn word(tab: &Tab, place: Place) -> (Caret, Caret) {
+    let letters = tab.lines().get(place.line).map(|line| line.letters.as_slice()).unwrap_or_default();
+    let space = |at: usize| letters.get(at).is_some_and(|letter| letter == "space");
+    let line = place.line;
+    if space(place.letter) {
+        return (Caret { line, at: place.letter }, Caret { line, at: place.letter.saturating_add(1) });
+    }
+    let start = (0..place.letter).rev().find(|at| space(*at)).map_or(0, |at| at.saturating_add(1));
+    let end = (place.letter..letters.len()).find(|at| space(*at)).unwrap_or(letters.len());
+    (Caret { line, at: start }, Caret { line, at: end })
 }

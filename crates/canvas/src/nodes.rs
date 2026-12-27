@@ -20,6 +20,42 @@ const CHOSEN: f32 = 1.15;
 /// Under this height of the em the nodes are dots; above it marks with an edge.
 const DOTS: f64 = 150.0;
 
+/// The nodes that lie on one of `heights`, each on a pale diamond, and those within one of `bands`, on a pale circle.
+pub(crate) fn touching(
+    layer: &Layer,
+    (heights, bands): (&[f64], &[(f64, f64)]),
+    em: f64,
+    look: &Look,
+    at: &dyn Fn(f64, f64) -> Pos2,
+    clip: Rect,
+) -> Vec<Shape> {
+    if em < DOTS {
+        return Vec::new();
+    }
+    let half = size(em) * 2.6;
+    let color = look.hold.gamma_multiply(0.28);
+    let paths = layer.shapes.iter().filter_map(|shape| if let Part::Path(path) = shape { Some(path) } else { None });
+    let nodes = paths.flat_map(|path| &path.nodes).filter(|node| node.on_curve());
+    let mark = |node: &glyphcraft_kit::engine::model::Node| {
+        let place = at(node.x, node.y);
+        if !clip.contains(place) {
+            return None;
+        }
+        if heights.iter().any(|height| (height - node.y).abs() < 0.01) {
+            let corners = [Vec2::new(0.0, -half), Vec2::new(half, 0.0), Vec2::new(0.0, half), Vec2::new(-half, 0.0)].map(|by| place + by);
+            return Some(Shape::convex_polygon(corners.to_vec(), color, Stroke::NONE));
+        }
+        let within = bands.iter().any(|(from, to)| (from.min(*to)..=from.max(*to)).contains(&node.y));
+        within.then(|| Shape::circle_filled(place, half * 0.8, color))
+    };
+    nodes.filter_map(mark).collect()
+}
+
+/// Half the side of a node at this height of the em.
+fn size(em: f64) -> f32 {
+    NODE.0 + (NODE.1 - NODE.0) * ((em - GROW.0) / (GROW.1 - GROW.0)).clamp(0.0, 1.0) as f32
+}
+
 struct Marks<'a> {
     look: &'a Look,
     half: f32,
@@ -37,8 +73,7 @@ pub(crate) fn shapes(
     at: &dyn Fn(f64, f64) -> Pos2,
     clip: Rect,
 ) -> Vec<Shape> {
-    let grown = ((em - GROW.0) / (GROW.1 - GROW.0)).clamp(0.0, 1.0) as f32;
-    let marks = Marks { look, half: NODE.0 + (NODE.1 - NODE.0) * grown, dots: small && em < DOTS };
+    let marks = Marks { look, half: size(em), dots: small && em < DOTS };
     let hidden = if small { hidden_handles(layer, selection) } else { BTreeSet::new() };
     let (mut lines, mut handles, mut nodes, mut chosen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let clip = clip.expand(16.0);

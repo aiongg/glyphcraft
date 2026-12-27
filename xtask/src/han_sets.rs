@@ -32,11 +32,18 @@ const SETS: &[Source] = &[
     ("taiwan", &[("kBigFive", big5_level_1)]),
 ];
 
+/// Characters put into a set besides those of its fields: 彞 is among Taiwan's common characters (the Ministry of
+/// Education's list of 1982), of which Big5 has only the variant 彝 in its first level.
+const ADDED: &[(&str, u32)] = &[("taiwan", 0x5F5E)];
+
 const FILES: &[&str] = &["Unihan_OtherMappings.txt", "Unihan_DictionaryLikeData.txt"];
 
 pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let [folder] = args else { return Err("usage: cargo xtask han-sets <folder with the Unihan files>".into()) };
     let mut sets: Vec<BTreeSet<u32>> = SETS.iter().map(|_| BTreeSet::new()).collect();
+    for ((id, _), set) in SETS.iter().zip(&mut sets) {
+        set.extend(ADDED.iter().filter(|(to, _)| to == id).map(|(_, code)| *code));
+    }
     let mut version = String::new();
     for file in FILES {
         let path = Path::new(folder).join(file);

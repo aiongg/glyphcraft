@@ -60,7 +60,7 @@ fn sidebar_languages(session: &mut Session) -> Result<Vec<Value>, EngineError> {
 }
 
 /// The small picture of a glyph in a list: its drawing, or its character in gray while it has none.
-fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str, master: &str, character: Option<char>) {
+pub fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str, master: &str, character: Option<char>) {
     let look = Look::of(ui);
     let empty = letters.outline(doc, glyph, master).is_none_or(|path| path.elements().is_empty());
     match character.filter(|_| empty) {
@@ -72,7 +72,7 @@ fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str,
 }
 
 /// The character a glyph stands for, if it has one.
-fn character(font: &Font, glyph: &str) -> Option<char> {
+pub fn character(font: &Font, glyph: &str) -> Option<char> {
     font.glyph(glyph).and_then(|glyph| glyph.unicodes.first().copied()).and_then(char::from_u32)
 }
 

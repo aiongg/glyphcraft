@@ -1,24 +1,41 @@
-//! The rows of the menu Edit in the open letter: what is selected is cut, copied, pasted and deleted. A row leaves its name in
+//! The rows of the menu Edit in the open letter and in the text: what is selected is cut, copied, pasted and deleted. A row leaves its name in
 //! `Stand::wish`; `hand` carries it out, as it has the selection.
 
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::LayerSide;
-use glyphcraft_kit::{Cx, RowDef, RowState, Tool, Value, json, plain};
+use glyphcraft_kit::{Cx, RowDef, RowState, Tool, Value, clip, json, plain};
 use glyphcraft_tools::selection::select_all;
 use glyphcraft_tools::{Scene, Selection};
 
 pub const ROWS: [RowDef; 7] = [
-    RowDef::new("edit.cut", |cx| wish(cx, "edit.cut")).when(selected),
-    RowDef::new("edit.copy", |cx| wish(cx, "edit.copy")).when(in_letter),
-    RowDef::new("edit.paste", |cx| wish(cx, "edit.paste")).when(in_letter),
+    RowDef::new("edit.cut", |cx| wish(cx, "edit.cut")).when(taken),
+    RowDef::new("edit.copy", |cx| wish(cx, "edit.copy")).when(|cx| if typing(cx) { taken(cx) } else { in_letter(cx) }),
+    RowDef::new("edit.paste", |cx| wish(cx, "edit.paste")).when(in_either),
     RowDef::new("edit.paste-after", |cx| wish(cx, "edit.paste-after")).when(in_letter),
-    RowDef::new("edit.delete", |cx| wish(cx, "edit.delete")).when(in_letter),
-    RowDef::new("edit.select-all", |cx| wish(cx, "edit.select-all")).when(in_letter),
-    RowDef::new("edit.deselect-all", |cx| wish(cx, "edit.deselect-all")).when(selected),
+    RowDef::new("edit.delete", |cx| wish(cx, "edit.delete")).when(|cx| if typing(cx) { taken(cx) } else { in_letter(cx) }),
+    RowDef::new("edit.select-all", |cx| wish(cx, "edit.select-all")).when(in_either),
+    RowDef::new("edit.deselect-all", |cx| wish(cx, "edit.deselect-all")).when(taken),
 ];
 
 fn wish(cx: &Cx<'_>, row: &'static str) {
     cx.desk(move |_, stand| stand.wish = Some(row));
+}
+
+/// Whether the rows are about the text of a tab.
+fn typing(cx: &Cx<'_>) -> bool {
+    cx.tool() == Tool::Text && cx.tab().is_some()
+}
+
+fn in_either(cx: &Cx<'_>) -> RowState {
+    if typing(cx) { RowState::ON } else { in_letter(cx) }
+}
+
+/// Something is selected, in the text or in the open letter.
+fn taken(cx: &Cx<'_>) -> RowState {
+    if !typing(cx) {
+        return selected(cx);
+    }
+    if cx.tab().is_some_and(|tab| tab.text_selection().is_some()) { RowState::ON } else { RowState::OFF }
 }
 
 fn in_letter(cx: &Cx<'_>) -> RowState {
@@ -28,6 +45,13 @@ fn in_letter(cx: &Cx<'_>) -> RowState {
 
 fn selected(cx: &Cx<'_>) -> RowState {
     if cx.tab().is_some_and(|tab| !tab.selection.is_empty()) { in_letter(cx) } else { RowState::OFF }
+}
+
+/// The copy as the engine reads it, inside a drawing for other apps.
+fn for_clipboard(answer: &Value) -> Option<String> {
+    let text = |key: &str| answer.get(key).and_then(Value::as_str);
+    let own = text("json")?;
+    Some(text("svg").map_or_else(|| own.to_owned(), |svg| clip::both(own, svg)))
 }
 
 /// The drawing the rows are about.
@@ -52,18 +76,19 @@ impl Letter<'_> {
     pub fn copy(&self, session: &mut Session, now: &Selection) -> Result<Option<String>, String> {
         let Some(targets) = self.scene(session).map(|scene| now.targets(&scene)) else { return Ok(None) };
         let answer = session.query("edit.copy", &Value::Object(targets)).map_err(|e| plain(&e))?;
-        Ok(answer.get("json").and_then(Value::as_str).map(str::to_owned))
+        Ok(for_clipboard(&answer))
     }
 
     pub fn cut(&self, session: &mut Session, now: &Selection) -> Result<Option<String>, String> {
         let Some(targets) = self.scene(session).map(|scene| now.targets(&scene)) else { return Ok(None) };
         let answer = session.execute("edit.cut", &Value::Object(targets)).map_err(|e| plain(&e))?;
-        Ok(answer.get("json").and_then(Value::as_str).map(str::to_owned))
+        Ok(for_clipboard(&answer))
     }
 
     /// Adds what the text of the clipboard holds. What came in is selected. `after`: a copied glyph comes to the right of the
     /// letter, which gets wider.
     pub fn paste(&self, session: &mut Session, now: &Selection, text: &str, after: bool) -> Result<Option<Selection>, String> {
+        let text = clip::own(text);
         if after {
             let params = json!({ "glyph": self.glyph, "layer": self.layer, "text": text });
             return session.execute("edit.pasteAfter", &params).map(|_| None).map_err(|e| plain(&e));
