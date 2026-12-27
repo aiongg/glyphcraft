@@ -13,6 +13,7 @@
 //! | [`keyed`] | the field for a side or a width: a number, or a link such as `=n` |
 //! | [`choose`] | a menu of choices with pictures or a key, some of them gray |
 //! | [`color_rows`] | the rows of the menu Color Label |
+//! | [`color_letters`] | the color letters of a finished line, in one of the font's palettes |
 //! | [`color_paint`] | a color drawing as it looks: fills, gradients and strokes |
 //! | [`color_pick`] | the color picker at a swatch |
 //! | [`code_place`] | opening the feature code at the place of an error |
@@ -39,6 +40,7 @@ pub mod changed_component;
 pub mod changed_glyphs;
 pub mod choose;
 pub mod code_place;
+pub mod color_letters;
 pub mod color_paint;
 pub mod color_pick;
 pub mod color_rows;
