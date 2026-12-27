@@ -4,9 +4,10 @@
 //! another sidebearing, and `h` holds `=n`), stored another key, or redrew a layer whose metric was in line with its key
 //! (`=64` stays 64). The rest stays as it is: what a file brought out of line, and a side or a width an edit moved
 //! without touching the key, which `spacing.listOutOfSyncMetrics` lists. So does everything while the units per em
-//! change, since that scales the sides and the numbers in their keys alike. Locked glyphs keep their metrics.
+//! change, since that scales the sides and the numbers in their keys alike. Locked glyphs keep their metrics, and so do the
+//! layers whose metrics the command read from a file ([`Stated`]): the file's values stand, as when a font is opened.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::ComponentsError;
@@ -16,9 +17,18 @@ use glyphcraft_spacing::{Finding, MAX_CHAIN, Problem, Slot, SyncCache, effective
 
 use crate::cmd::metrics_keys::{KeyInterp, update_slots};
 
+/// The glyphs and layers whose metrics a command read from a file, each with the number of its document.
+pub(crate) type Stated = HashSet<(u64, String, String)>;
+
 /// `new` with the linked metrics that follow what changed since `old` set to their keys' values, and the composites that
-/// follow those aligned. `cache` is the document's; `data` its glyph data. Glyphs that don't follow are shared with `new`.
-pub(crate) fn followed(cache: &mut SyncCache, old: &Arc<Font>, new: Font, data: &GlyphData) -> Result<Font, ComponentsError> {
+/// follow those aligned. `cache` is document `doc`'s; `data` its glyph data. The layers in `stated` keep theirs. Glyphs that don't follow are shared with `new`.
+pub(crate) fn followed(
+    cache: &mut SyncCache,
+    old: &Arc<Font>,
+    new: Font,
+    data: &GlyphData,
+    (doc, stated): (u64, &Stated),
+) -> Result<Font, ComponentsError> {
     if old.units_per_em != new.units_per_em || !has_keys(&new) {
         return Ok(new);
     }
@@ -35,6 +45,7 @@ pub(crate) fn followed(cache: &mut SyncCache, old: &Arc<Font>, new: Font, data: 
             .all(&font)
             .filter_map(|f| values(f).map(|v| (slot(f), v)))
             .filter(|(slot, now)| done.get(slot) != Some(&now.0) && follows(old, &font, data, &was, slot, *now, stale.get(slot).copied()))
+            .filter(|(slot, _)| stated.is_empty() || !stated.contains(&(doc, slot.glyph.clone(), slot.layer.clone())))
             .map(|(slot, (value, _))| (slot, value))
             .collect();
         let slots: Vec<Slot> = found.iter().map(|(slot, _)| slot.clone()).collect();
