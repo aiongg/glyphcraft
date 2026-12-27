@@ -292,14 +292,14 @@ impl Tab {
         result
     }
 
-    /// Whether Undo takes back a change of the lines first: it came after the font's newest step, `font_step`.
-    pub fn can_undo(&self, font_step: u64) -> bool {
-        self.past.can_undo(font_step)
+    /// Whether Undo takes back a change of the lines first: it came after `font`, the step of the font that is next.
+    pub fn can_undo(&self, font: Option<u64>) -> bool {
+        self.past.can_undo(font)
     }
 
-    /// Whether Redo brings back a change of the lines first; `font_can`: the font has something to bring back too.
-    pub fn can_redo(&self, font_step: u64, font_can: bool) -> bool {
-        self.past.can_redo(font_step, font_can)
+    /// Whether Redo brings back a change of the lines first: it came before `font`, the step of the font that is next.
+    pub fn can_redo(&self, font: Option<u64>) -> bool {
+        self.past.can_redo(font)
     }
 
     /// Takes the last change of the lines back. `false` when the lines were changed otherwise since.

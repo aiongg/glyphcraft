@@ -25,6 +25,11 @@ pub const MAX_WIDTH_POINTS: usize = 16;
 /// Least distance of two points of a segment, and of a point from the nodes, as a share of the
 /// segment's parameter.
 pub const MIN_GAP: f64 = 0.001;
+/// What is stored closer together than this is one place. A point that is farther from the next one than this and closer than
+/// [`MIN_GAP`], as rounding in a file can leave it, is read at that distance.
+const LEAST_GAP: f64 = MIN_GAP / 2.0;
+/// How far below [`MIN_GAP`] a distance counts as that, for what arithmetic leaves of it.
+const SLACK: f64 = 1e-8;
 /// Half the parameter step the direction at a point is measured over.
 const DIRECTION_STEP: f64 = 1e-4;
 
@@ -47,18 +52,28 @@ fn read(value: &Value) -> Option<WidthPoint> {
     let dict = value.as_dict()?;
     let number = |key: &str| dict.get(key)?.as_num().map(|n| n.as_f64());
     let (at, left, right) = (number("at")?, number("left")?, number("right")?);
-    let inside = (MIN_GAP / 2.0..=1.0 - MIN_GAP / 2.0).contains(&at);
+    let inside = (LEAST_GAP..=1.0 - LEAST_GAP).contains(&at);
     (inside && valid_side(left) && valid_side(right)).then_some(WidthPoint { at, sides: [left, right] })
 }
 
 /// The width points on the segment that `node` ends, in its direction. What is stored and is no
-/// usable point, stands on another one or is one too many is left out.
+/// usable point, stands on another one or is one too many is left out. [`set`] takes every list this gives.
 pub fn get(node: &Node) -> Vec<WidthPoint> {
     let Some(list) = node.info.user_data.get(WIDTH_POINTS).and_then(Value::as_array) else { return Vec::new() };
     let mut out: Vec<WidthPoint> = list.items.iter().filter_map(read).take(MAX_WIDTH_POINTS).collect();
     out.sort_by(|a, b| a.at.total_cmp(&b.at));
-    out.dedup_by(|next, kept| next.at - kept.at < MIN_GAP / 2.0);
+    out.dedup_by(|next, kept| next.at - kept.at < LEAST_GAP);
+    if !apart(&out) {
+        keep_order(&mut out);
+    }
     out
+}
+
+/// Whether `points` are in order, [`MIN_GAP`] from each other and from the nodes.
+fn apart(points: &[WidthPoint]) -> bool {
+    let places = once(0.0).chain(points.iter().map(|p| p.at)).chain(once(1.0));
+    let next = places.clone().skip(1);
+    places.zip(next).all(|(a, b)| b - a >= MIN_GAP - SLACK)
 }
 
 /// Stores `points` on the node that ends their segment; none removes what is stored. Points that
@@ -74,9 +89,7 @@ pub fn set(node: &mut Node, points: &[WidthPoint]) -> Result<(), String> {
     if points.len() > MAX_WIDTH_POINTS {
         return Err(format!("a segment has at most {MAX_WIDTH_POINTS} width points"));
     }
-    let places = once(0.0).chain(points.iter().map(|p| p.at)).chain(once(1.0));
-    let next = places.clone().skip(1);
-    if !places.zip(next).all(|(a, b)| b - a >= MIN_GAP - 1e-8) {
+    if !apart(points) {
         return Err(format!("width points must be in order, at least {MIN_GAP} of the segment apart and away from its nodes"));
     }
     if let Some(p) = points.iter().find(|p| !p.sides.iter().all(|w| valid_side(*w))) {
@@ -110,7 +123,11 @@ pub fn change_sides(node: &mut Node, mut change: impl FnMut(Sides) -> Sides) {
 /// widths of nodes do ([`Path::reverse`]).
 pub fn turned(points: &[WidthPoint]) -> Vec<WidthPoint> {
     // Rounded, so that turning twice gives the points back.
-    points.iter().rev().map(|p| WidthPoint { at: ((1.0 - p.at) * 1e9).round() / 1e9, ..*p }).collect()
+    let mut out: Vec<WidthPoint> = points.iter().rev().map(|p| WidthPoint { at: ((1.0 - p.at) * 1e9).round() / 1e9, ..*p }).collect();
+    if !apart(&out) {
+        keep_order(&mut out);
+    }
+    out
 }
 
 /// Puts points whose places were calculated, and may have passed each other or a node, back in
@@ -216,6 +233,88 @@ pub fn matched(paths: &[&Path]) -> Result<Option<Vec<Path>>, Unmatched> {
     Ok(out)
 }
 
+/// `paths`, one path of each master, with as many width points on a segment in each that has some there: one with fewer than
+/// another gets more, as wide as its stroke is there, which changes no drawing. For masters whose points an edit spread
+/// differently over the segments it made; [`matched`] does the rest. `None` when nothing changes, also where the paths do not
+/// have the same segments. A segment without room for more points keeps what it has.
+pub fn evened(paths: &[&Path]) -> Option<Vec<Path>> {
+    if !paths.iter().any(|p| p.nodes.iter().any(stated)) {
+        return None;
+    }
+    let runs: Vec<Vec<Run>> = paths.iter().map(|p| runs(p)).collect();
+    let count = runs.first().map_or(0, Vec::len);
+    if runs.iter().any(|r| r.len() != count) {
+        return None;
+    }
+    let mut out: Option<Vec<Path>> = None;
+    for k in 0..count {
+        let here: Vec<&Run> = runs.iter().filter_map(|r| r.get(k)).collect();
+        let Some(lead) = here.iter().map(|r| &r.points).reduce(|a, b| if b.len() > a.len() { b } else { a }) else { continue };
+        for (i, run) in here.iter().enumerate().filter(|(_, r)| !r.points.is_empty() && r.points.len() < lead.len()) {
+            let Some(points) = filled(run, lead) else { continue };
+            let list = out.get_or_insert_with(|| paths.iter().map(|p| Path::clone(p)).collect());
+            if let Some(node) = list.get_mut(i).and_then(|p| p.nodes.get_mut(run.end)) {
+                // Apart, as many as another path has, and at widths between valid ones: always taken.
+                let _ = set(node, &points);
+            }
+        }
+    }
+    out
+}
+
+/// The points of `run` and more that change nothing, as many as `lead` has: each point goes with one of `lead`, and the others of
+/// `lead` get one at their place, or spread evenly where that is too near to a point there is. `None` without room.
+fn filled(run: &Run, lead: &[WidthPoint]) -> Option<Vec<WidthPoint>> {
+    let mut own = run.points.iter().zip(partners(&run.points, lead)).peekable();
+    let mut out: Vec<WidthPoint> = Vec::with_capacity(lead.len());
+    let mut rest = lead.iter().enumerate().peekable();
+    while rest.peek().is_some() {
+        let mut more: Vec<f64> = Vec::new();
+        while let Some((_, point)) = rest.next_if(|(j, _)| own.peek().is_none_or(|(_, with)| j < with)) {
+            more.push(point.at);
+        }
+        let from = out.last().map_or(0.0, |p| p.at);
+        let to = own.peek().map_or(1.0, |(p, _)| p.at);
+        let steps = once(from).chain(more.iter().copied()).chain(once(to));
+        if !more.is_empty() && !steps.clone().zip(steps.skip(1)).all(|(a, b)| b - a >= MIN_GAP) {
+            let step = (to - from) / (more.len() + 1) as f64;
+            if step < MIN_GAP {
+                return None;
+            }
+            for (i, at) in more.iter_mut().enumerate() {
+                *at = from + step * (i + 1) as f64;
+            }
+        }
+        out.extend(more.into_iter().map(|at| WidthPoint { at, sides: run.sides_at(at) }));
+        if let Some((point, _)) = own.next() {
+            out.push(*point);
+            rest.next();
+        }
+    }
+    Some(out)
+}
+
+/// Which of `lead` each of `own`, which are no more, goes with, in order: those at the least distance in all.
+fn partners(own: &[WidthPoint], lead: &[WidthPoint]) -> Vec<usize> {
+    type Way = (f64, Vec<usize>);
+    // The best way for the points so far, by the one of `lead` that the last of them goes with.
+    let mut ways: Vec<Option<Way>> = Vec::new();
+    for (k, point) in own.iter().enumerate() {
+        let mut before: Option<Way> = (k == 0).then(|| (0.0, Vec::new()));
+        let mut next = Vec::with_capacity(lead.len());
+        for (j, other) in lead.iter().enumerate() {
+            next.push(before.as_ref().map(|(far, list)| (far + (point.at - other.at).abs(), list.iter().copied().chain([j]).collect())));
+            if let Some(Some(way)) = ways.get(j)
+                && before.as_ref().is_none_or(|best| way.0 < best.0)
+            {
+                before = Some(way.clone());
+            }
+        }
+        ways = next;
+    }
+    ways.into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, list)| list).unwrap_or_default()
+}
+
 /// The point of `segment` at `at` and the unit vector to the left of the path there; `None` where
 /// the segment has no direction.
 pub fn place(segment: &Segment, at: f64) -> Option<(Point, Vec2)> {
@@ -294,5 +393,66 @@ mod tests {
         assert_eq!(out[1], bold);
         set(&mut thin.nodes[1], &[point(0.2, 1.0, 1.0), point(0.4, 1.0, 1.0)]).unwrap();
         assert_eq!(matched(&[&thin, &bold]), Err(Unmatched { end: 1, counts: vec![2, 1] }));
+    }
+
+    /// Every list that is read can be stored again, so no change of its widths is lost.
+    #[test]
+    fn what_is_read_is_taken_back() {
+        let raw = |list: &[f64]| {
+            let mut node = Node::new(0.0, 0.0, NodeKind::Line);
+            let items = list
+                .iter()
+                .map(|&at| {
+                    let mut dict = Dict::new();
+                    for (key, v) in [("at", at), ("left", 10.0), ("right", 20.0)] {
+                        dict.insert(key, Value::Number(Number::float(v).unwrap()));
+                    }
+                    Value::Dict(dict)
+                })
+                .collect();
+            node.info.user_data.0.insert(WIDTH_POINTS, Value::Array(Array { items, ..Array::default() }));
+            node
+        };
+        let lists: [&[f64]; 6] =
+            [&[0.0006, 0.5], &[0.5, 0.5006], &[0.4, 0.4007, 0.4014, 0.4021], &[0.9988, 0.9994], &[0.25, 0.251], &[0.0004, 0.3, 0.3002]];
+        for list in lists {
+            let mut node = raw(list);
+            let read = get(&node);
+            assert!(!read.is_empty(), "{list:?}");
+            assert!(set(&mut node.clone(), &read).is_ok(), "{list:?}: {read:?}");
+            assert!(set(&mut node.clone(), &turned(&read)).is_ok(), "{list:?}: {read:?}");
+            change_sides(&mut node, |[left, right]| [left * 2.0, right * 2.0]);
+            let wider: Vec<WidthPoint> = read.iter().map(|p| WidthPoint { sides: [20.0, 40.0], ..*p }).collect();
+            assert_eq!(get(&node), wider, "{list:?}");
+        }
+    }
+
+    #[test]
+    fn a_segment_with_fewer_points_gets_more_that_change_nothing() {
+        let with = |list: &[WidthPoint]| {
+            let mut path = path();
+            set(&mut path.nodes[1], list).unwrap();
+            path
+        };
+        let one = with(&[point(0.5, 30.0, 30.0)]);
+        let two = with(&[point(0.5, 5.0, 5.0), point(0.75, 7.0, 7.0)]);
+        let out = evened(&[&one, &two]).unwrap();
+        // Half way from the point to the node, whose sides are 10.
+        assert_eq!(get(&out[0].nodes[1]), [point(0.5, 30.0, 30.0), point(0.75, 20.0, 20.0)]);
+        assert_eq!(out[1], two);
+        assert_eq!(evened(&[&out[0], &two]), None);
+        assert!(matched(&[&out[0], &two]).is_ok());
+
+        let places = |own: &[f64], lead: &[f64]| -> Vec<f64> {
+            let list = |at: &[f64]| at.iter().map(|&at| point(at, 5.0, 5.0)).collect::<Vec<_>>();
+            get(&evened(&[&with(&list(own)), &with(&list(lead))]).unwrap()[0].nodes[1]).iter().map(|p| p.at).collect()
+        };
+        assert_eq!(places(&[0.75], &[0.6, 0.8]), [0.6, 0.75], "it goes with the nearest one");
+        assert_eq!(places(&[0.5], &[0.2, 0.4, 0.45]), [0.2, 0.4, 0.5]);
+        assert_eq!(places(&[0.1, 0.7], &[0.05, 0.1, 0.4, 0.9]), [0.05, 0.1, 0.4, 0.7]);
+        assert_eq!(places(&[0.5], &[0.4995, 0.5006]), [0.5, 0.75], "too near to stand at the place of the other");
+
+        // One without any is left to `matched`.
+        assert_eq!(evened(&[&path(), &two]), None);
     }
 }

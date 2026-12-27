@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Document Open Warnings",
             [],
             None,
-            "{document?: number} what the document (a session id; default the active one) opened with: the warnings of file.open or file.openRecovered (at most 5000, each at most 2000 characters; none for a document made otherwise), whether it is view-only, and obsolete once a save has written a file the warnings are not about → {document, title, warnings: [text], viewOnly, obsolete}",
+            "{document?: number} what the document (a session id; default the active one) opened with: the warnings of file.open or file.openRecovered (at most 5000, each at most 2000 characters; none for a document made otherwise), what a finished font lacks that a source has (notInFile; empty for a source and once saved as one), whether it is view-only, and obsolete once a save has written a file the warnings are not about → {document, title, warnings: [text], notInFile: [text], viewOnly, obsolete}",
             has_doc,
             open_report
         ),
@@ -58,6 +58,24 @@ pub fn specs() -> Vec<CommandSpec> {
             changed
         ),
     ]
+}
+
+/// What a finished font never holds, or this one lacks, that a source has; empty for a source.
+fn not_in_file(font: &glyphcraft_model::Font) -> Vec<&'static str> {
+    use glyphcraft_model::{Shape, SourceFormat};
+    if font.source.format != SourceFormat::Binary {
+        return Vec::new();
+    }
+    let mut out =
+        vec!["A finished font holds no guides, notes or sidebearing links. Its features come in as code and are no longer made automatically."];
+    let layers = || font.glyphs.iter().flat_map(|g| g.layers.iter());
+    if !layers().any(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_)))) {
+        out.push("No letter has components: accented letters are plain shapes.");
+    }
+    if layers().all(|l| l.anchors.is_empty()) {
+        out.push("No letter has anchors.");
+    }
+    out
 }
 
 fn open_report(s: &mut Session, p: &Value) -> Result<Value> {
@@ -81,6 +99,7 @@ fn open_report(s: &mut Session, p: &Value) -> Result<Value> {
         "document": doc.id,
         "title": doc.title,
         "warnings": warnings,
+        "notInFile": if kept.is_some_and(|k| k.saved) { Vec::new() } else { not_in_file(&doc.font) },
         "viewOnly": doc.view_only(),
         "obsolete": kept.is_some_and(|k| k.saved),
     }))

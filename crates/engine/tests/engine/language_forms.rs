@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 #[test]
 fn a_form_is_own_the_same_as_another_empty_or_missing() {
     let mut font = Font::new("Forms");
+    font.glyphs.retain(|_| false);
     let drawn = |x: f64| vec![Shape::Path(Path::rect(x, 0.0, x + 100.0, 500.0))];
     let made_of = |glyph: &str| vec![Shape::Component(Component::new(glyph, 0.0, 0.0))];
     let glyphs = [

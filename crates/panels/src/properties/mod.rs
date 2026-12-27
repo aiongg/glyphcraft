@@ -1,6 +1,7 @@
 //! 20.2 Properties: what belongs to the thing one has selected and doesn't stand in the control bar. Only the section that
 //! applies is shown.
 
+mod anchor;
 mod attached;
 mod component;
 mod glyph;
@@ -61,6 +62,10 @@ impl Part for Properties {
             About::Picture => PICTURE,
         };
         let Some(entry) = list::entry(number) else { return };
+        if matches!(about, About::Glyph) && glyph::none(cx) {
+            ui.label(egui::RichText::new("No glyph selected").color(Look::of(ui).quiet));
+            return;
+        }
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // The scroll bar lies over the right edge.
             ui.set_max_width((ui.available_width() - gap::S - gap::XS).max(size::CONTROL));
@@ -84,7 +89,8 @@ impl Part for Properties {
 }
 
 impl Properties {
-    /// What stands under the section: what sits on the selected nodes, and the picture, selected or beside the glyph.
+    /// What stands under the section: what sits on the selected nodes, the context of the selected anchors, and the picture,
+    /// selected or beside the glyph.
     fn below(&mut self, ui: &mut Ui, cx: &Cx<'_>, about: &About<'_>) {
         let Some(tab) = cx.tab() else { return };
         let Some((glyph, layer)) = tab.open_letter().zip(cx.layer()) else { return };
@@ -100,6 +106,12 @@ impl Properties {
             }
             About::Picture => self.image.show(ui, cx, glyph, layer),
             About::Glyph if selection.is_empty() => self.image.show(ui, cx, glyph, layer),
+            About::Glyph if !cx.in_background() => {
+                let names: Vec<String> = selection.anchors.iter().filter(|name| name.starts_with('*')).cloned().collect();
+                if let Some(glyph) = cx.font().and_then(|font| font.glyph(glyph)).filter(|_| !names.is_empty()) {
+                    anchor::show(ui, cx, glyph, layer, &names);
+                }
+            }
             _ => {}
         }
     }

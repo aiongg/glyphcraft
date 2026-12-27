@@ -210,10 +210,10 @@ fn metrics_labels(laid: &TabLayout) -> Vec<Value> {
             }
         });
         let bounds = geometry::band(layout, p.line, (p.offset, p.offset + p.advance), laid.heights());
-        // Negative kerning lays a neighbour over the advance: the labels keep to the part it does not cover.
+        // Negative kerning, or a join, lays a neighbour over the advance: the labels keep to the part it does not cover.
         let reach = |kern: f64| if kern.is_finite() { kern.min(0.0).abs() } else { 0.0 };
-        let next = layout.placed.get(i + 1).filter(|n| n.line == p.line).map_or(0.0, |n| reach(n.kern));
-        let (start, end) = (reach(p.kern), next);
+        let next = layout.placed.get(i + 1).filter(|n| n.line == p.line).map_or(0.0, |n| reach(n.kern + n.joined));
+        let (start, end) = (reach(p.kern + p.joined), next);
         let overlap = if layout.run_direction(i) == Direction::Rtl { [end, start] } else { [start, end] };
         out.push(json!({
             "item": i,

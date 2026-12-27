@@ -28,8 +28,8 @@
 //! the substitution features active in the tab replace their glyphs (a ligature shows on its first
 //! component, the others take no room; a glyph that becomes several shows them all on its item),
 //! while advances and kerning stay live from the model. With [`Options::bidi`] each run is shaped in
-//! its own direction. With [`Options::cursive`], right-to-left text attaches each glyph's `entry` anchor to the previous glyph's `exit` anchor instead of
-//! kerning them.
+//! its own direction. With [`Options::cursive`], each glyph's `entry` anchor lands on the `exit` anchor of the glyph before
+//! it, by the rules of the exported `curs` feature, and the kerning of the two comes on top.
 //!
 //! # Mixed directions ([`bidi`])
 //! With [`Options::bidi`] (Text Preview, and an Edit View tab with its option on), horizontal text is ordered by the Unicode
@@ -117,7 +117,7 @@
 //! Layout { placed: Vec<Placed>, lines: Vec<Line>, direction, line_height: f64, ascender: f64, shaping_error: Option<String>,
 //!          levels: Option<Vec<u8>> }
 //! Placed { glyph: Option<Arc<str>>, x: f64, y: f64, advance: f64, offset: f64, kern: f64, contextual: bool, line: usize,
-//!          extra: Vec<(Arc<str>, f64, f64)>, cursive: bool }
+//!          extra: Vec<(Arc<str>, f64, f64)>, cursive: bool, joined: f64, spacing: f64 }
 //! Line { items: Range<usize>, baseline: f64, length: f64 }
 //! Layout::line_at(&self, x: f64, y: f64) -> usize;  run_direction(&self, i: usize) -> Direction;  same_run(&self, a: usize, b: usize) -> bool
 //! Layout::visual_items(&self, line: usize) -> Vec<usize>

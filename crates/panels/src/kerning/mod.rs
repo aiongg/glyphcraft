@@ -61,7 +61,7 @@ impl Part for Kerning {
 
 /// The menu of the panel; its dialogs are those of area 23.
 fn menu(ui: &mut Ui, cx: &Cx<'_>) {
-    for (label, dialog) in [("Suggest Groups…", "23.3.4"), ("Auto Kern…", "23.3.5"), ("Clean Up…", "23.3.6")] {
+    for (label, dialog) in [("Suggest Groups…", "23.3.4"), ("Auto Kern…", "23.3.5"), ("Clean Up…", "23.3.6"), ("Scale Kerning…", "23.3.10")] {
         if menu_row(ui, label, true) {
             cx.open(dialog);
         }

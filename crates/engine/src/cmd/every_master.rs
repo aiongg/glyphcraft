@@ -79,10 +79,11 @@ use std::sync::Arc;
 
 use glyphcraft_hinting::Upkeep;
 use glyphcraft_interp::labels::layer_title;
-use glyphcraft_model::{Font, Layer, Shape, ShapeId};
+use glyphcraft_model::{Font, Layer, LayerSide, Shape, ShapeId};
 use serde_json::{Map, Value, json};
 
 use super::attachment_match::{attached, names_attached, on_other};
+use super::keep_widths::Level;
 use super::node::{Differs, TOGETHER, differs, moves};
 use super::pathops::{MERGES, put_glyph_back};
 use super::transform::last_turn;
@@ -543,6 +544,7 @@ impl EveryMaster {
         self.unmark(s, marks)?;
         let reply = if lists.is_some() { self.keep_locked_alike(s, &was, &parts, reply)? } else { reply };
         self.settle(s, &was, &parts, goes)?;
+        even_widths(s, &was, &parts)?;
         lent.take_back(s)?;
         Ok(reply)
     }
@@ -661,6 +663,7 @@ impl EveryMaster {
         self.unmark(s, marks)?;
         let reply = self.keep_locked_alike(s, &was, &parts, reply)?;
         self.settle(s, &was, &parts, goes)?;
+        even_widths(s, &was, &parts)?;
         lent.take_back(s)?;
         Ok(reply)
     }
@@ -1200,6 +1203,20 @@ fn runs<'p>(parts: impl Iterator<Item = &'p Part>) -> Vec<(Vec<String>, Vec<Stri
         }
     }
     runs
+}
+
+/// Keeps the numbers of width points alike on the layers of `parts`, each of which got the step by itself ([`Level`]).
+fn even_widths(s: &mut Session, was: &Font, parts: &[Part]) -> Result<()> {
+    let mut font = Arc::clone(&s.doc()?.font);
+    for part in parts {
+        let ours = |layer: &Layer| layer.id == part.own || part.take.contains(&layer.id);
+        let (Some(before), Some(now)) = (was.glyph(&part.glyph), font.glyph(&part.glyph)) else { continue };
+        let level = Level::before(before, LayerSide::Foreground, ours);
+        if !level.found(now, LayerSide::Foreground, ours).is_empty() {
+            level.after(&mut *Arc::make_mut(&mut font).glyph_mut(&part.glyph)?, LayerSide::Foreground, ours);
+        }
+    }
+    put_font(s, &font)
 }
 
 /// Puts `font`, an earlier one of the active document, back as it was.

@@ -7,9 +7,9 @@ use std::rc::Rc;
 use glyphcraft_kit::controls::{button_if, icon_button};
 use glyphcraft_kit::engine::model::{Font, Glyph};
 use glyphcraft_kit::{Cx, Look, Ui, gap, json, plain, size};
-use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::Line;
 use glyphcraft_widgets::form::{note, refused, row, tall_row, warn};
+use glyphcraft_widgets::{Asked, acting};
 
 use super::shared;
 
@@ -41,7 +41,6 @@ impl Glyphs {
         let Some(font) = cx.font() else { return };
         let glyphs = chosen(cx, font);
         if glyphs.is_empty() {
-            ui.label(egui::RichText::new("No glyph selected").color(Look::of(ui).quiet));
             return;
         }
         let names: Vec<String> = glyphs.iter().map(|glyph| glyph.name.clone()).collect();
@@ -177,8 +176,13 @@ fn letters(ui: &mut Ui, cx: &Cx<'_>, heading: &str, names: &[String]) {
 fn chosen<'a>(cx: &Cx<'a>, font: &'a Font) -> Vec<&'a Glyph> {
     match cx.tab() {
         Some(tab) => tab.open_letter().and_then(|name| font.glyph(name)).into_iter().map(|glyph| &**glyph).collect(),
-        None => font.glyphs.iter().filter(|glyph| cx.stand.picked.contains(&glyph.name)).map(|glyph| &**glyph).collect(),
+        None => acting::chosen(cx).iter().filter_map(|name| font.glyph(name)).map(|glyph| &**glyph).collect(),
     }
+}
+
+/// Whether there is no glyph to show.
+pub fn none(cx: &Cx<'_>) -> bool {
+    cx.font().is_none_or(|font| chosen(cx, font).is_empty())
 }
 
 /// The codes as they were typed.

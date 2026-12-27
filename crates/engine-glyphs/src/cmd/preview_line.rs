@@ -38,7 +38,7 @@ use crate::color_drawing::{ColorArt, ColorFiles, Content, Held, Mode, PlacedColo
 use crate::interp_cache::view_master_id;
 use crate::params::Params;
 use crate::prelude::*;
-use crate::preview_shapers::{PreviewPlace, shaper};
+use crate::preview_shapers::{PreviewPlace, full_shaper};
 use crate::text_session::WritingDirection;
 
 /// Most features one line is shaped with.
@@ -238,7 +238,7 @@ fn tag_of(p: &Params, key: &str, text: &str) -> Result<Tag> {
 /// The preview shaper at `place` for `asked`, with a warning for each feature the font lacks; `None`, with a warning,
 /// when the preview font cannot be built.
 pub(super) fn shaper_for(s: &mut Session, place: &PreviewPlace, asked: &Features, warnings: &mut Vec<String>) -> Result<Option<Arc<PreviewShaper>>> {
-    Ok(match shaper(s, place)? {
+    Ok(match full_shaper(s, place)? {
         Ok(made) => {
             let missing: Vec<String> =
                 asked.active.iter().filter(|t| !made.features().contains(t)).map(|t| t.to_string().trim_end().to_string()).collect();

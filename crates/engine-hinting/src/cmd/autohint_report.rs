@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use glyphcraft_autohint::fontinfo::{self, FontInfo};
 use glyphcraft_autohint::report::{self, StemReport, ZoneReport};
-use glyphcraft_autohint::{BlueValue, FdDict, HintInput, Options, StemSet, Zone, ZoneSet};
+use glyphcraft_autohint::{AutohintError, BlueValue, FdDict, HintInput, Options, StemSet, Zone, ZoneSet};
 use glyphcraft_compile::cff_hints::overlap_free;
 use glyphcraft_fontinfo::target;
 use glyphcraft_geom::{BezPath, PathEl, Point, Shape as _};
@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Report Stem Widths",
             [],
             None,
-            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], master?: id (default: the first master), includeCurved?: bool (count stems formed by curves too; default false), overlap?: \"auto\"|\"all\"|\"none\" (measure the outline with overlaps removed: auto for the glyphs in overlapGlyphs; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely)} the stem widths the autohinter finds, without hinting: per width (whole units) the number of stems and the glyphs that have it, most frequent first → {master, horizontal: [{width, count, glyphs}], vertical: [{width, count, glyphs}], skipped: [{glyph, reason}], warnings: [text] (a direction with more than 12 standard stems uses the first 12, as a CFF font keeps them; a glyph measured with its overlaps because they could not be removed), text: the report as text}",
+            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], master?: id (default: the first master), includeCurved?: bool (count stems formed by curves too; default false), overlap?: \"auto\"|\"all\"|\"none\" (measure the outline with overlaps removed: auto for the glyphs in overlapGlyphs; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely)} the stem widths the autohinter finds, without hinting: per width (whole units) the number of stems and the glyphs that have it, most frequent first → {master, horizontal: [{width, count, glyphs}], vertical: [{width, count, glyphs}], skipped: [{glyph, reason}], warnings: [text] (alignment zones that cannot be used are left out; a direction with more than 12 standard stems uses the first 12, as a CFF font keeps them; a glyph measured with its overlaps because they could not be removed), text: the report as text}",
             has_doc,
             report_stems
         ),
@@ -100,8 +100,8 @@ fn zone_set(settings: &HintSettings) -> ZoneSet {
 /// The font's set for `master` as otfautohint reads it from a font: zones and stems not
 /// required (a direction without stems gets the em size), the em size and master name kept.
 /// Also a warning, naming `place`, for each direction with more stems than [`MAX_STEM_SNAP`], whose
-/// rest is not used.
-fn base_dict(p: &Params, font: &Font, master: &str, place: &str) -> Result<(FdDict, Vec<String>)> {
+/// rest is not used. With `without_zones`, zones that cannot be used are left out, with a warning.
+fn base_dict(p: &Params, font: &Font, master: &str, place: &str, without_zones: bool) -> Result<(FdDict, Vec<String>)> {
     let settings = HintSettings::for_master(font, master).map_err(|e| p.bad(e.to_string()))?;
     let upm = f64::from(font.units_per_em);
     let mut warnings = Vec::new();
@@ -117,7 +117,15 @@ fn base_dict(p: &Params, font: &Font, master: &str, place: &str) -> Result<(FdDi
     };
     let stems = StemSet { h: stems(&settings.stems_h, "horizontal"), v: stems(&settings.stems_v, "vertical") };
     let name = font.master(master)?.name.clone();
-    let mut dict = FdDict::new(&name, &zone_set(&settings), &stems, Some(upm)).map_err(|e| p.bad(e.to_string()))?;
+    let mut dict = match FdDict::new(&name, &zone_set(&settings), &stems, Some(upm)) {
+        // Strokes and heights are measured without zones too.
+        Err(e @ AutohintError::BadZones(_)) if without_zones => {
+            warnings.push(format!("measured without the alignment zones: {e}"));
+            FdDict::new(&name, &ZoneSet::default(), &stems, Some(upm))
+        }
+        dict => dict,
+    }
+    .map_err(|e| p.bad(e.to_string()))?;
     dict.em_units = Some(upm);
     dict.font_name = Some(name);
     Ok((dict, warnings))
@@ -206,7 +214,7 @@ fn prepare(p: &Params, font: &Font, include_curved: bool) -> Result<Prepared> {
         Some(other) => return Err(p.bad(format!("`overlap` is \"auto\", \"all\" or \"none\", not `{other}`"))),
     };
     let overlap_list: BTreeSet<String> = p.opt_strings("overlapGlyphs")?.unwrap_or_default().into_iter().map(str::to_string).collect();
-    let (dict, mut warnings) = base_dict(p, font, &master, &format!("master `{master}`"))?;
+    let (dict, mut warnings) = base_dict(p, font, &master, &format!("master `{master}`"), true)?;
     let options = Options {
         report_all_stems: include_curved,
         explicit_glyphs: explicit,
@@ -344,7 +352,7 @@ impl FdLists<'_> {
             }
             entry
         };
-        let (base, cut) = base_dict(p, font, master, place)?;
+        let (base, cut) = base_dict(p, font, master, place, false)?;
         self.warnings.extend(cut);
         let upm = f64::from(font.units_per_em);
         // The extremes otfautohint takes for a source font: one em below the baseline, two above.

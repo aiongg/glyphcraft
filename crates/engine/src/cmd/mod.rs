@@ -55,6 +55,7 @@ use glyphcraft_engine_layers::cmd::dimensions;
 mod drawing_fields_tests;
 use glyphcraft_engine_layers::cmd::drawing_layers;
 mod edit;
+mod edit_letter;
 use glyphcraft_engine_features::cmd::feature_code_edit;
 use glyphcraft_engine_features::cmd::features;
 use glyphcraft_engine_features::cmd::features_changed;
@@ -246,6 +247,7 @@ use glyphcraft_engine_fonttools::cmd::variations_file;
 use glyphcraft_engine_glyphs::cmd::component_describe;
 use glyphcraft_engine_glyphs::cmd::component_instance;
 use glyphcraft_engine_glyphs::cmd::glyph_data_file;
+use glyphcraft_engine_glyphs::cmd::same_change;
 use glyphcraft_engine_masters::cmd::variation_sequences;
 pub use glyphcraft_engine_masters::cmd::variation_tools;
 use glyphcraft_engine_spacing::cmd::autokern;
@@ -641,6 +643,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     all_layers::specs,
     display_strings::specs,
     component_instance::specs,
+    same_change::specs,
     attach_segment::specs,
     export_profiles::specs,
     view_export::specs,

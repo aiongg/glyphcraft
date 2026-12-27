@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::Value as Plist;
-use glyphcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Font, Layer, Param, Path, Shape, SourceFormat};
+use glyphcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, Layer, Param, Path, Shape, SourceFormat};
 use glyphcraft_spacing::Field;
 use glyphcraft_spacing::afm;
 use glyphcraft_spacing::kerning::Direction;
@@ -38,7 +38,7 @@ fn temp(name: &str) -> PathBuf {
 }
 
 /// Masters `m01` Regular and `m02` Bold. Outlines on both masters: H 60–540, n 50–550, o and
-/// oacute 40–460 (width 500), T and Tcaron 20–580, A 10–590, V 15–585; Aacute is a component of
+/// oacute 40–460 (width 500; o in m02 50–470, width 510), T and Tcaron 20–580, A 10–590, V 15–585; Aacute is a component of
 /// A. Groups: right T (T, Tcaron), left o (o, oacute), right A (A, Aacute), left V. Keys: o's
 /// left `=n` (glyph-level), n's right `==H` (local to m01). Pairs of m01 in stored order:
 /// @T–@o −60, T–o −20, A–V −80.5, @A–@V −50; m02: T–o −10.
@@ -91,7 +91,13 @@ fn font() -> Font {
         g.kern_groups.right = right.map(str::to_string);
         g.kern_groups.left = left.map(str::to_string);
     }
-    f.glyph_mut("o").unwrap().info.metrics_keys.left = Some("=n".into());
+    {
+        // In m02 it stands where the link puts it; an import into m01 that sets the link leaves it there.
+        let mut o = f.glyph_mut("o").unwrap();
+        o.info.metrics_keys.left = Some("=n".into());
+        o.layers[1].shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 470.0, 700.0))];
+        o.layers[1].width = 510.0;
+    }
     f.glyph_mut("n").unwrap().layers[0].info.metrics_keys.right = Some("=H".into());
     let k = &mut Arc::make_mut(&mut f.kerning).ltr;
     k.set("m01", "@MMK_L_T", "@MMK_R_o", -60.0);
@@ -106,6 +112,13 @@ fn session() -> Session {
     let mut s = Session::new();
     s.add_document(font(), None).unwrap();
     s
+}
+
+/// The glyph without the ids of its shapes and nodes, which every document gives anew.
+fn drawn(glyph: &Arc<Glyph>) -> Glyph {
+    let mut glyph = Glyph::clone(glyph);
+    glyph.layers.iter_mut().for_each(Layer::forget_ids);
+    glyph
 }
 
 /// `font` with master m01's spacing and kerning disturbed: other pairs, no groups, o moved and
@@ -180,7 +193,7 @@ fn kerning_text_export_then_import_restores_the_master_exactly_as_one_undo_step(
     let after = s.font().unwrap();
     assert_eq!(after.kerning, original.kerning, "the pairs, their order and spelling, in place");
     for g in original.glyphs.iter() {
-        assert_eq!(after.glyph(&g.name), Some(g), "glyph {}", g.name);
+        assert_eq!(after.glyph(&g.name).map(drawn), Some(drawn(g)), "glyph {}", g.name);
     }
 
     run(&mut s, "edit.undo", json!({}));
@@ -259,7 +272,7 @@ fn afm_export_then_import_leaves_an_italic_master_unchanged() {
     assert_eq!(r["metrics"]["skipped"], json!([]), "{r}");
     let after = s.font().unwrap();
     for g in original.glyphs.iter() {
-        assert_eq!(after.glyph(&g.name), Some(g), "glyph {}", g.name);
+        assert_eq!(after.glyph(&g.name).map(drawn), Some(drawn(g)), "glyph {}", g.name);
     }
 }
 
@@ -347,14 +360,14 @@ fn selected_glyphs_limit_metrics_and_groups_and_an_empty_selection_means_all() {
     let r = run(&mut s, "file.importMetrics", json!({"text": text, "importKerning": false, "importMetrics": "lsbAndWidth", "glyphs": ["o"]}));
     assert_eq!((r["metrics"]["glyphs"].clone(), r["groups"]["glyphs"].clone()), (json!(1), json!(1)));
     let f = s.font().unwrap();
-    assert_eq!(f.glyph("o"), original.glyph("o"));
+    assert_eq!(f.glyph("o").map(drawn), original.glyph("o").map(drawn));
     assert_eq!(f.glyph("n").unwrap().layers[0].width, 640.0, "n is not selected");
     assert_eq!(f.glyph("T").unwrap().kern_groups.right, None, "T is not selected");
 
     run(&mut s, "file.importMetrics", json!({"text": text, "importKerning": false, "importMetrics": "lsbAndWidth", "glyphs": []}));
     let f = s.font().unwrap();
     for g in original.glyphs.iter() {
-        assert_eq!(f.glyph(&g.name), Some(g), "{}", g.name);
+        assert_eq!(f.glyph(&g.name).map(drawn), Some(drawn(g)), "{}", g.name);
     }
 }
 
@@ -589,7 +602,7 @@ fn a_master_in_every_direction_with_its_vertical_metrics_is_restored_exactly_as_
     let after = s.font().unwrap();
     assert_eq!(after.kerning, original.kerning);
     for g in original.glyphs.iter() {
-        assert_eq!(after.glyph(&g.name), Some(g), "glyph {}", g.name);
+        assert_eq!(after.glyph(&g.name).map(drawn), Some(drawn(g)), "glyph {}", g.name);
     }
     run(&mut s, "edit.undo", json!({}));
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "the import is one undo step");

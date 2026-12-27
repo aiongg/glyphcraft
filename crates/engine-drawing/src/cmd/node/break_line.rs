@@ -311,10 +311,10 @@ fn apply(
             shapes.push(Shape::Path(path));
             continue;
         }
-        let (closed, pieces) = (path.closed, open(&path, &nodes));
+        let (closed, mut pieces) = (path.closed, open(&path, &nodes));
+        marks.put_all(&mut pieces, step);
         let last = pieces.len().saturating_sub(1);
-        for (k, mut piece) in pieces.into_iter().enumerate() {
-            marks.put(&mut piece, step);
+        for (k, piece) in pieces.into_iter().enumerate() {
             // The two ends an open path had are not new.
             if closed || k > 0 {
                 picked.push((shapes.len(), 0));

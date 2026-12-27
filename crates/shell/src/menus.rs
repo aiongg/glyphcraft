@@ -47,6 +47,7 @@ pub fn files_of(intake: &Intake) -> Vec<PathBuf> {
 /// Makes the menus again and keeps them when something in them changed.
 pub fn refresh(app: &mut App) {
     app.offer();
+    app.note_steps();
     let bar = app.read(|cx| bar(app, cx, cfg!(target_os = "macos")));
     if *app.window.menu != bar {
         app.window.menu = Tracked::new(bar);

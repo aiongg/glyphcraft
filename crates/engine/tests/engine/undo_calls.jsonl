@@ -99,6 +99,7 @@
 {"run":["component.replaceInGlyphs",{"from":"acute","to":"dot"}],"on":"parts"}
 {"run":["component.setAnchor",{"anchor":"top","component":1,"glyph":"Acomp"}],"on":"parts"}
 {"run":["component.setBaseGlyph",{"base":"n","component":0,"glyph":"B"}],"on":"parts"}
+{"run":["component.sameChange",{"glyph":"one"}],"on":"masters","after":[["glyph.newGlyph",{"name":"one"}],["glyph.newGlyph",{"name":"two"}],["glyph.addComponent",{"glyph":"one","component":"e"}],["glyph.addComponent",{"glyph":"two","component":"e"}],["component.disableAutomaticAlignment",{"glyph":"one"}],["component.setTransform",{"glyph":"one","component":0,"y":30}]]}
 {"run":["component.setInstanceLocation",{"glyph":"host","layerName":"b"}],"on":"masters","after":[["layers.addBackupLayer",{"glyphs":["e"],"name":"b"}],["glyph.newGlyph",{"name":"host"}],["glyph.addComponent",{"glyph":"host","component":"e"}]]}
 {"run":["component.setTransform",{"component":1,"glyph":"Agrave","scaleY":-100}],"after":[["glyph.addGlyphs",{"text":"A E n o idotless acutecomb gravecomb dieresiscomb ringcomb _part.bar _corner.one"}],["glyph.addGlyphs",{"text":"Agrave Eacute idieresis n+n=n_n"}]]}
 {"run":["component.unlock",{"glyph":"part"}],"on":"parts","after":[["component.disableAutomaticAlignment",{"glyph":"part"}],["component.lock",{"glyph":"part"}]]}

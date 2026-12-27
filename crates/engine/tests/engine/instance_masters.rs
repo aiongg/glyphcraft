@@ -171,7 +171,9 @@ fn an_instance_for_a_master_has_the_classes_of_its_place() {
 
     run(&mut s, "font.instance.addForEachMaster", json!({}));
     let made: Vec<_> = classes(font(&s)).into_iter().filter(|(name, ..)| !name.ends_with("other")).collect();
-    assert_eq!(made, stated);
+    // Each stands by weight among those of its width, so the two can come in either order.
+    assert_eq!(made.len(), stated.len());
+    assert!(stated.iter().all(|one| made.contains(one)), "{made:?}");
 }
 
 #[test]

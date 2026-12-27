@@ -114,7 +114,7 @@ pub(super) fn break_path(path: &Path, nodes: &BTreeSet<usize>, segment_ends: &BT
         return None;
     }
     let mut pieces: Vec<Path> = kept_runs(path, &segs, &removed).iter().filter_map(|run| run_path(path, run)).collect();
-    pieces.iter_mut().for_each(|piece| marks.put(piece, step));
+    marks.put_all(&mut pieces, step);
     Some(pieces)
 }
 
