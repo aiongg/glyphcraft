@@ -135,7 +135,8 @@ pub fn enter(ctx: &Context) {
         }
         drafts.list.iter().map(|draft| draft.window).collect::<Vec<_>>()
     });
-    for window in windows {
+    // A window that closed since would be made again, empty, by asking for it.
+    for window in windows.into_iter().filter(|window| ctx.cumulative_pass_nr_for(*window) > 0) {
         ctx.request_repaint_of(window);
     }
 }

@@ -11,6 +11,7 @@ use glyphcraft_kit::controls::paste_asked;
 
 use crate::app::App;
 use crate::rows;
+use crate::windows::is_there;
 
 /// Clipboard events that wait for the next frame of the window they are for.
 pub type Clips = Vec<(ViewportId, Event)>;
@@ -89,7 +90,7 @@ impl App {
     pub(crate) fn apart(&self) -> Option<ViewportId> {
         let at = WindowHost::of(&self.ctx).key_window();
         // The root is what craft names when no window has the keys.
-        if at != ViewportId::ROOT && !self.all().any(|window| window.viewport == Some(at)) {
+        if at != ViewportId::ROOT && is_there(&self.ctx, at) && !self.all().any(|window| window.viewport == Some(at)) {
             return Some(at);
         }
         self.window.part_in_front.and_then(|part| self.window.viewports.get(part)).copied()

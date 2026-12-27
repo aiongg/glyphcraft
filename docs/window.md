@@ -167,7 +167,7 @@ another; the settings of the earlier app are read once and never written).
 
 | Kept | Where |
 |---|---|
-| panels, workspaces, place of the control bar, which fonts are open | `Arrangement.json` |
+| panels, workspaces, Auto-Collapse, place of the control bar, which fonts are open | `Arrangement.json` |
 | the tabs of a font with lines, cursor, open letter, zoom and place; the master of the Glyphs view | `Fonts/`, a file for each font |
 | size and place of each window | `window.json` |
 
@@ -186,6 +186,11 @@ With `--times` the app writes the same for the frames of each drag into its log.
 
 Inside `ui.data(…)`, `ui.input(…)` and the like the context is locked: a call in there that asks `ui` or `ctx` for anything stops
 the app. Work it out before.
+
+A window of the system that a part, a dialog or a pulled-out panel stands in can close in any frame. Asking egui about a closed one
+(`input_for`), sending it something (`send_viewport_cmd_to`) or asking for its next frame (`request_repaint_of`) makes it again,
+empty, and it stays on the screen. Ask for a frame of `ViewportId::ROOT`, which draws every window, or ask `is_there` first
+(`crates/shell/src/windows.rs`). On a Mac no font stands in the root window; `--bare-root` with `--control` does the same on Linux.
 
 ## Faults
 
