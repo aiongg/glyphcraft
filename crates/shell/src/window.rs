@@ -9,9 +9,9 @@ use craft::ui::contract::{BodyCx, Tracked};
 use craft::ui::runtime::env::WindowKey;
 use craft::ui::shell::{AppShell, Slot, SlotSize};
 use egui::Ui;
-use glyphcraft_state::Stand;
 use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Cx, Part, Registry};
+use glyphcraft_state::Stand;
 
 use crate::app::App;
 use crate::dock::{self, PanelId};

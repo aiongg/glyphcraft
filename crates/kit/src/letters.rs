@@ -88,9 +88,9 @@ impl Letters {
     /// Fills a glyph as large as fits `rect` with the height of the em, in the middle of it.
     pub fn paint_in(&self, painter: &Painter, doc: &DocState, glyph: &str, master: &str, rect: Rect, colour: Color32) {
         let upm = f32::from(doc.font.units_per_em.max(1));
-        let scale = rect.height() / (upm * 1.25);
+        let scale = rect.height() / (upm * 1.5);
         let width = doc.font.glyph(glyph).and_then(|g| g.layers.iter().find(|layer| layer.id == master)).map_or(0.0, |layer| layer.width);
-        let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.76);
+        let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
         self.paint(&painter.with_clip_rect(painter.clip_rect().intersect(rect)), doc, glyph, master, at, scale, colour);
     }
 }

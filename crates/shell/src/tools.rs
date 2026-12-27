@@ -6,8 +6,8 @@ use craft::ui::primitives::IconSpec;
 use craft::ui::rails::{LastUsed, RailTool, ToolRail, ToolSlot};
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Key, Modifiers, Ui};
-use glyphcraft_state::{Front, Tool};
 use glyphcraft_kit::{icons, list};
+use glyphcraft_state::{Front, Tool};
 
 use crate::app::App;
 

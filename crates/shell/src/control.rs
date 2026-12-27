@@ -16,9 +16,9 @@ use craft::automation::control::{ControlChannel, Reply};
 use craft::automation::screenshot::{Finished, ScreenshotParams, settle_ms};
 use craft::automation::server::{Listening, listen};
 use craft::automation::synthetic::input_method;
+use craft::theme::ModeChoice;
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
-use craft::theme::ModeChoice;
 use egui::{Context, ViewportId};
 use glyphcraft_kit::{Front, Value, json, list};
 
