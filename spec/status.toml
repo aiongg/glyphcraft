@@ -444,7 +444,7 @@
 "23.8.1" = { window = "mostly", missing = "Larger: no sentence yet for a serif that can't fit, a master without the node, a missing form, nothing to cut" }
 "23.8.2" = { window = "mostly", missing = "Window: an ending that no feature uses is said in Add Glyphs, not when renaming" }
 "23.8.3" = { window = "mostly", missing = "Window: says what a filter, Rerun, a locked letter and new names left out or did; a component inside itself, a color in use and a removed axis not seen" }
-"23.8.4" = { window = "mostly", missing = "Checks doesn’t say No Problems with the number of checks" }
+"23.8.4" = { window = "complete" }
 "24.1" = { window = "complete" }
 "24.2" = { window = "complete" }
 "24.3" = { window = "complete" }
