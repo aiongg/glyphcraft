@@ -4,10 +4,15 @@
 use std::sync::{Arc, LazyLock};
 
 use craft::theme::{
-    AppSizes, ColorToken, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Status, ThemeDef, ThemeId, builtins,
+    AppSizes, ColorToken, Mode, ModePins, ModeSeeds, Pins, RadiusSeed, Rgba, SeedOverrides, Seeds, ShapeSeed, Status, ThemeDef, ThemeId, builtins,
 };
+use craft::ui::contract::{ShowContainer as _, ThemeScope};
+use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::RootEnv;
+use craft::ui::style::StyleCx;
 use craft::ui::text::NumberLook;
+
+use egui::{Id, Rect, Ui, UiBuilder};
 
 use crate::look::{DARK, LIGHT, Look, size};
 
@@ -81,6 +86,36 @@ fn sizes() -> Arc<AppSizes> {
         Arc::new(AppSizes::parse_or_default(sizes.to_string().as_bytes()))
     });
     Arc::clone(&SIZES)
+}
+
+fn in_mode(ui: &mut Ui, rect: Rect, mode: Mode, show: impl FnOnce(&mut Ui)) {
+    let mut show = Some(show);
+    let mut place = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("mode"));
+    place.set_clip_rect(rect.intersect(ui.clip_rect()));
+    Stack::new().fill().theme(ThemeScope::new().mode(mode)).show(&mut place, |ui, _| {
+        if let Some(show) = show.take() {
+            show(ui);
+        }
+    });
+}
+
+fn mode_of_window() -> Id {
+    Id::unique("mode of the window")
+}
+
+/// Draws a page that stays light in a dark window when `light` (24.9). What stands in `rect` but belongs to the window draws
+/// itself with [`as_window`].
+pub fn page(ui: &mut Ui, rect: Rect, light: bool, show: impl FnOnce(&mut Ui)) {
+    let own = StyleCx::with_scoped(ui, &ThemeScope::new(), |style| style.mode());
+    ui.data_mut(|data| data.insert_temp(mode_of_window(), own));
+    in_mode(ui, rect, if light { Mode::Light } else { own }, show);
+}
+
+/// Draws a part of a page light or dark as the window is.
+pub fn as_window(ui: &mut Ui, rect: Rect, show: impl FnOnce(&mut Ui)) {
+    let here = StyleCx::with_scoped(ui, &ThemeScope::new(), |style| style.mode());
+    let own = ui.data(|data| data.get_temp(mode_of_window())).unwrap_or(here);
+    in_mode(ui, rect, own, show);
 }
 
 /// `root` with the app's own look. Without a theme craft accepts it keeps craft's.

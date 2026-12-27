@@ -78,6 +78,9 @@ ends the app over two equal ids.
 A button that is only an icon always comes from the kit (`controls::icon_button`, `menu::menu_button`), and an icon a part
 paints itself is `size::ICON` high: 16 points, the grid the drawings are made on. Only small arrows are smaller.
 
+The drawing area stays light in a dark app. `Look::of(ui)` knows it; what stands in the page but belongs to the window, such as
+its foot, is drawn inside `theme::as_window`.
+
 Controls come from `kit::controls`; colors from `Look::of(ui)`, distances from `gap`, sizes from `size`. A row allocates its
 full height at once, because a section is measured before it is shown.
 

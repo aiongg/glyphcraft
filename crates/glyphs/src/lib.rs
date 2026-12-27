@@ -95,7 +95,8 @@ impl Part for Glyphs {
                 words_in(ui, line, &words, egui::FontId::proportional(size::WORDS), Look::of(ui).quiet, egui::Align2::CENTER_CENTER);
             }
         }
-        self.foot(ui, Rect::from_min_max(foot.min, room.max), cx, &list);
+        let foot = Rect::from_min_max(foot.min, room.max);
+        glyphcraft_kit::theme::as_window(ui, foot, |ui| self.foot(ui, foot, cx, &list));
     }
 }
 
