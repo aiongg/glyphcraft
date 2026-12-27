@@ -65,6 +65,10 @@ impl Part for SyncMetrics {
         }
     }
 
+    fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
+        button == "Cancel" || self.values.is_some()
+    }
+
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         if button != "Sync" {
             return true;

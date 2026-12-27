@@ -192,7 +192,12 @@ impl Exports {
 
     fn page(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, of: &Value, font: &Font) {
         let chosen: Vec<&Instance> = places_of(of).into_iter().filter_map(|at| font.instances.get(at)).collect();
-        let mut add = section_plus(ui, "General", "Add an entry", |ui| self.general(ui, cx, hand, answer, of, font));
+        // The section may be folded.
+        let mut speaks = regional::speaks(&chosen);
+        let mut add = section_plus(ui, "General", "Add an entry", |ui| {
+            self.general(ui, cx, hand, answer, of, font);
+            speaks = self.regional.show(ui, cx, hand, of, font, &chosen);
+        });
         let places = Row::all(answer, "axes");
         if !places.is_empty() {
             section(ui, "Axis Coordinates", |ui| {
@@ -207,7 +212,6 @@ impl Exports {
         section(ui, "Glyphs", |ui| self.glyphs(ui, cx, hand, of, kept));
         filters::show(ui, cx, hand, &self.sheet, answer, of, &mut self.narrow);
         let color = self.colors.show(ui, cx, hand, of, font, &chosen);
-        let speaks = self.regional.show(ui, cx, hand, of, font, &chosen);
         let has_a_place = |entry: &Row<'_>| match entry.key() {
             FILTER | PRE_FILTER | LOCATION => true,
             RENAME => speaks,

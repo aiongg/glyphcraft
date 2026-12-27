@@ -58,6 +58,12 @@ fn language(params: &Params) -> Option<&str> {
     list(params, RENAME).into_iter().find_map(|line| traded(line).map(|(.., tag)| tag))
 }
 
+/// Whether all these exports are for one language.
+pub fn speaks(exports: &[&Instance]) -> bool {
+    let mut all = exports.iter().map(|export| language(&export.params));
+    all.next().flatten().is_some_and(|first| all.all(|other| other == Some(first)))
+}
+
 /// What the language of an export adds to *Remove Glyphs*.
 pub fn left_out(params: &Params) -> Vec<String> {
     language(params).map(|tag| patterns(tag).to_vec()).unwrap_or_default()

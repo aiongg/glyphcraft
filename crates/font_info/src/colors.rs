@@ -56,7 +56,11 @@ impl Colors {
                 self.palette(ui, cx, hand, of, chosen);
             }
         });
-        const { &[COLOR_LAYERS_TO_SVG, COLOR_LAYERS_TO_COLR, EXPORT_COLR_TABLE, EXPORT_SVG_TABLE, COLOR_PALETTE_FOR_SVG] }
+        // With None, the entry for pictures made of pixels says what the menu says.
+        let none = chosen.iter().all(|export| choice(&export.params) == NONE);
+        let all =
+            const { &[COLOR_LAYERS_TO_SVG, COLOR_LAYERS_TO_COLR, EXPORT_COLR_TABLE, EXPORT_SVG_TABLE, COLOR_PALETTE_FOR_SVG, EXPORT_SBIX_TABLE] };
+        if none { all } else { all.get(..all.len() - 1).unwrap_or_default() }
     }
 
     fn has_colors(&mut self, cx: &Cx<'_>, font: &Font) -> bool {
