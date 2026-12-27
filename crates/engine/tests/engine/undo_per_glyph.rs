@@ -186,3 +186,107 @@ fn redo_in_a_glyph_leaves_redo_of_all_nothing() {
     assert!(s.execute("edit.redo", &json!({})).is_err());
     assert_eq!(width(&s, "n"), 310.0);
 }
+
+fn codes_once(s: &Session, turn: usize) {
+    let mut seen = std::collections::HashMap::new();
+    for glyph in s.font().unwrap().glyphs.iter() {
+        for code in &glyph.unicodes {
+            if let Some(other) = seen.insert(*code, glyph.name.clone()) {
+                panic!("turn {turn}: U+{code:04X} on `{other}` and `{}`", glyph.name);
+            }
+        }
+    }
+}
+
+fn holds(s: &mut Session, turn: usize) {
+    codes_once(s, turn);
+    let out = run(s, "spacing.listOutOfSyncMetrics", json!({}));
+    assert_eq!(out["count"], json!(0), "turn {turn}: {out}");
+}
+
+fn has(s: &Session, glyph: &str) -> bool {
+    s.font().unwrap().glyph(glyph).is_some()
+}
+
+/// Sides that other glyphs follow, a code point that moves and glyphs that are added, in a mixed order with Undo and Redo
+/// in one glyph: whatever a step taken back restores, code points stay single, linked metrics in line and Redo brings back
+/// what Undo took.
+#[test]
+fn random_order_keeps_codes_keys_and_glyphs() {
+    let mut s = session();
+    run(&mut s, "glyph.newGlyph", json!({"name": "key.test"}));
+    let nodes = json!([{"x": 60.0, "y": 0.0}, {"x": 400.0, "y": 0.0}, {"x": 400.0, "y": 500.0}]);
+    run(&mut s, "path.addPath", json!({"glyph": "key.test", "nodes": nodes}));
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["key.test"], "value": "=n"}));
+    let mut seed = 11u64;
+    let mut pick = |n: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) % n
+    };
+    for turn in 0..400 {
+        let name = ["n", "o", "key.test"][pick(3) as usize];
+        s.work_in(Some(name));
+        match pick(6) {
+            // Where the followers of `n` move with it.
+            0 => {
+                let value = 20 + pick(80);
+                run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": value}));
+            }
+            // A change of the follower that leaves its sides alone.
+            1 => {
+                let x = pick(400);
+                run(&mut s, "anchor.add", json!({"glyph": "key.test", "name": format!("a{turn}"), "x": x, "y": 500}));
+            }
+            // The code point goes to another glyph.
+            2 => {
+                let holder = s.font().unwrap().glyphs.iter().find(|g| g.unicodes.contains(&0xE000)).map(|g| g.name.clone());
+                if let Some(holder) = holder {
+                    run(&mut s, "glyph.setUnicodes", json!({"glyphs": [holder], "unicodes": []}));
+                }
+                run(&mut s, "glyph.setUnicodes", json!({"glyphs": [name], "unicodes": ["E000"]}));
+            }
+            // A step that adds a glyph: what Undo takes, Redo brings back, as the window asks for both.
+            3 => {
+                let count = s.font().unwrap().glyphs.len();
+                run(&mut s, "glyph.duplicateGlyph", json!({"glyphs": [name]}));
+                let own = s.execute("edit.undo", &json!({"glyph": name})).is_ok();
+                let of = if own { json!({"glyph": name}) } else { json!({}) };
+                if !own {
+                    run(&mut s, "edit.undo", json!({}));
+                }
+                run(&mut s, "edit.redo", of);
+                assert_eq!(s.font().unwrap().glyphs.len(), count + 1, "turn {turn}");
+            }
+            // Undo and Redo may refuse; what they do must hold.
+            4 => {
+                let _ = s.execute("edit.undo", &json!({"glyph": name}));
+            }
+            _ => {
+                let _ = s.execute("edit.redo", &json!({"glyph": name}));
+            }
+        }
+        assert!(has(&s, "key.test") && has(&s, "n") && has(&s, "o"), "turn {turn}");
+        holds(&mut s, turn);
+    }
+}
+
+/// Undo of all at the history's limit, where keeping the Redo list drops the oldest steps.
+#[test]
+fn undo_of_all_takes_the_right_step_when_the_history_is_full() {
+    let mut s = session();
+    for i in 0..10_000 {
+        s.edit("fill", |f| {
+            f.note = i.to_string();
+            Ok(())
+        })
+        .unwrap();
+    }
+    let o = width(&s, "o");
+    set_width(&mut s, "n", 310.0);
+    set_width(&mut s, "o", 320.0);
+    run(&mut s, "edit.undo", json!({"glyph": "n"}));
+    set_width(&mut s, "o", 330.0);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(width(&s, "o"), o);
+}

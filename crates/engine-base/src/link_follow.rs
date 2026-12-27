@@ -65,6 +65,52 @@ pub(crate) fn followed(
     Ok(Arc::unwrap_or_clone(font))
 }
 
+/// `restored`, a font with glyphs of `want` (the history's) put into `current`, with the linked metrics of those glyphs
+/// set again where they were in line with their keys both in `want` and in `current`: the key's value may have changed
+/// since `want`. What a step brought into line or out of it stays as the history has it.
+pub(crate) fn kept_in_line(
+    cache: &mut SyncCache,
+    current: &Arc<Font>,
+    want: &Arc<Font>,
+    restored: Font,
+    data: &GlyphData,
+) -> Result<Font, ComponentsError> {
+    if current.units_per_em != restored.units_per_em || !has_keys(&restored) {
+        return Ok(restored);
+    }
+    let interp = KeyInterp::default();
+    let mut out_of_line = |font: &Arc<Font>| -> HashSet<Slot> {
+        cache.update_with(font, data, Some(&interp));
+        cache.all(font).filter(|f| values(f).is_some()).map(|f| slot(&f)).collect()
+    };
+    let (mut off, before) = (out_of_line(current), out_of_line(want));
+    off.extend(before);
+    let touched: HashSet<String> = restored
+        .glyphs
+        .as_arcs()
+        .iter()
+        .filter(|g| !g.info.locked && current.glyph(&g.name).is_some_and(|c| !Arc::ptr_eq(c, g) && c != *g))
+        .map(|g| g.name.clone())
+        .collect();
+    let mut font = Arc::new(restored);
+    for _ in 0..=MAX_CHAIN {
+        cache.update_with(&font, data, Some(&interp));
+        let slots: Vec<Slot> =
+            cache.all(&font).filter(|f| values(f).is_some()).map(|f| slot(&f)).filter(|s| touched.contains(&s.glyph) && !off.contains(s)).collect();
+        if slots.is_empty() {
+            break;
+        }
+        let mut next = Font::clone(&font);
+        let mut moved = false;
+        update_slots(&mut next, data, &slots, false, |_, result| moved |= matches!(result, Ok(Some(_))))?;
+        if !moved {
+            break;
+        }
+        font = Arc::new(next);
+    }
+    Ok(Arc::unwrap_or_clone(font))
+}
+
 fn has_keys(font: &Font) -> bool {
     let none = MetricsKeys::default();
     font.glyphs.iter().any(|g| g.info.metrics_keys != none || g.layers.iter().any(|l| l.info.metrics_keys != none))
