@@ -108,7 +108,8 @@ pub fn refused_at(ui: &Ui, cx: &Cx<'_>, field: &str, place: Rect) {
     let Some(refused) = cx.stand.refused.as_ref().filter(|refused| refused.field == field) else { return };
     let look = Look::of(ui);
     let id = egui::Id::unique("refused").with(field);
-    egui::Area::new(id).order(egui::Order::Foreground).interactable(false).fixed_pos(place.left_bottom() + vec2(0.0, gap::XS)).show(ui.ctx(), |ui| {
+    // Over the tip of the field, which comes at the same place.
+    egui::Area::new(id).order(egui::Order::Debug).interactable(false).fixed_pos(place.left_bottom() + vec2(0.0, gap::XS)).show(ui.ctx(), |ui| {
         let words = words_of(ui, &crate::cx::quoted(&refused.words), CARD);
         let beside = size::ICON + gap::S;
         let (card, response) = ui.allocate_exact_size(words.size() + vec2(beside, 0.0) + egui::Vec2::splat(2.0 * gap::S), Sense::hover());
