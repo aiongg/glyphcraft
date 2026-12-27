@@ -71,7 +71,7 @@ fn newest_taking_back(doc: &DocState) -> Option<&HistoryEntry> {
             open.retain(|(entry, _)| entry.step != cancels);
             continue;
         }
-        if taken.redo {
+        if taken.own_redo {
             open.retain(|(_, before)| before.step != taken.step || before.glyph != taken.glyph);
         } else {
             open.push((entry, taken));
