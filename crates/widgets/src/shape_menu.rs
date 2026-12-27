@@ -341,8 +341,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
                 false => line(row.label, act("path.setCorner", &[("kind", json!("sharp"))])),
             }
         }
-        "add-corner-component" => parts(right, row.label, CORNER, "_corner.", "corner"),
-        "add-cap-component" => parts(right, row.label, "capComponent.add", "_cap.", "cap"),
+        "add-serif" | "add-corner-component" => parts(right, row.label, CORNER, "_corner.", "corner"),
+        "add-stroke-end" | "add-cap-component" => parts(right, row.label, "capComponent.add", "_cap.", "cap"),
         "add-segment" => parts(right, row.label, "segmentComponent.add", "_segment.", "segmentGlyph"),
         "add-brush" => parts(right, row.label, "brush.add", "_brush.", "brush"),
         "add-anchor" => line(row.label, (!is_locked(font, glyph)).then_some(Act::Own("add-anchor"))),
