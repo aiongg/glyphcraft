@@ -263,6 +263,9 @@ pub struct Options {
     /// feature syntax (`(wght:700) 14`, `condition`) reads. The interpolated font has one
     /// master, so it no longer holds them. `None` reads them from the compiled font.
     pub feature_axes: Option<(glyphcraft_features::fea_variable::FeatureAxes, Vec<f64>)>,
+    /// For a variable font and its masters: the glyphs made of alternate layers, by their parent
+    /// ([`var::featvar::with_bracket_glyphs`]), which the variable compile fills. Empty otherwise.
+    pub alternates: glyphcraft_features::Alternates,
     /// Move repeated charstring fragments of a `CFF ` or variable `CFF2` table into subroutines
     /// (`compile.cffSubroutinisation`), as fontmake does by default. `None`: on, unless the
     /// source's Disable Subroutines parameter is set. A table the subroutiniser refuses (one
@@ -455,6 +458,7 @@ impl Default for Options {
             automatic: automatic::AutomaticCode::default(),
             version_stamp: false,
             feature_axes: None,
+            alternates: glyphcraft_features::Alternates::new(),
             subroutinize: None,
             project: None,
             curves: outline::CurveMode::Cu2Qu,
@@ -994,6 +998,7 @@ pub(crate) fn layout_tables(
         include_texts: &options.include_texts,
         variable,
         feature_axes: options.feature_axes.as_ref(),
+        alternates: &options.alternates,
     };
     // A project compile groups rules into lookups and writes the font revision as the reference's
     // feature compiler does.

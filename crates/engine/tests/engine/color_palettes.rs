@@ -305,3 +305,24 @@ fn a_palette_gets_a_name_and_a_background_and_keeps_them_until_they_are_taken_aw
     refused(&mut s, "colorPalette.setPalette", json!({"palette": 0}), "give `name`");
     refused(&mut s, "colorPalette.setPalette", json!({"palette": 0, "background": "red"}), "any, light or dark");
 }
+
+#[test]
+fn a_color_keeps_its_name_when_colors_before_it_go_and_the_font_stores_it() {
+    let mut s = Session::with_document();
+    run(&mut s, "colorPalette.addColor", json!({"color": "#FF0000", "name": "Coral"}));
+    run(&mut s, "colorPalette.addColor", json!({"color": "#00FF00"}));
+    run(&mut s, "colorPalette.addColor", json!({"color": "#0000FF"}));
+    let r = run(&mut s, "colorPalette.setColor", json!({"index": 2, "name": " Sea "}));
+    assert_eq!(r, json!({"palette": 0, "index": 2, "color": "#0000FFFF", "name": "Sea"}));
+    assert_eq!(palettes(&mut s, json!({}))["names"], json!(["Coral", null, "Sea"]));
+
+    run(&mut s, "colorPalette.setColor", json!({"index": 1, "color": "#00FF0080"}));
+    run(&mut s, "colorPalette.removeColor", json!({"index": 0}));
+    let now = palettes(&mut s, json!({}));
+    assert_eq!((&now["names"], &now["palettes"]), (&json!([null, "Sea"]), &json!([["#00FF0080", "#0000FFFF"]])));
+    run(&mut s, "colorPalette.setColor", json!({"index": 1, "name": ""}));
+    assert_eq!(palettes(&mut s, json!({}))["names"], json!([null, null]));
+
+    refused(&mut s, "colorPalette.setColor", json!({"index": 0}), "give `color`");
+    refused(&mut s, "colorPalette.setColor", json!({"index": 9, "name": "x"}), "9");
+}

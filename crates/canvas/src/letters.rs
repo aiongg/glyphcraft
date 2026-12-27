@@ -256,11 +256,8 @@ fn numbers(ui: &Ui, page: &Page<'_>, doc: &DocState, row: &Row, bottom: f32) {
 
 /// A glyph the font doesn't have: its character, pale, or its name in an empty box.
 fn missing(ui: &Ui, page: &Page<'_>, rect: Rect, (name, baseline, em): (&str, f32, f32)) {
-    let known = |data: &glyphcraft_kit::engine::model::glyphdata::GlyphData| {
-        let own = data.record(name).and_then(|record| record.unicode).and_then(char::from_u32).map(String::from);
-        own.unwrap_or_else(|| data.name_to_text(name))
-    };
-    let text = behind::data().map(known).filter(|text| !text.is_empty() && !text.contains(char::is_control));
+    let own = behind::character(name).map(String::from);
+    let text = own.or_else(|| behind::data().map(|data| data.name_to_text(name))).filter(|text| !text.is_empty() && !text.contains(char::is_control));
     if text.is_some_and(|text| in_window_font(ui, page, &text, pos2(rect.left(), baseline), (em, rect.width()))) {
         return;
     }
