@@ -340,8 +340,8 @@ fn add_form(cx: &Cx<'_>, glyph: &str, place: Option<Place>, form: &'static str) 
             && let Some(tab) = desk.tab_mut(id)
         {
             let at = place.letter.saturating_add(1);
-            if let Some(line) = tab.line_mut(place.line).filter(|line| at <= line.letters.len()) {
-                line.insert(at, new.clone());
+            if tab.lines().get(place.line).is_some_and(|line| at <= line.letters.len()) {
+                tab.insert_added(Place { line: place.line, letter: at }, new.clone());
                 if stand.tool == Tool::Text {
                     tab.set_caret(Caret { line: place.line, at: at.saturating_add(1) });
                 } else {

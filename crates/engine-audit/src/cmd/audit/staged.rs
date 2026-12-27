@@ -159,7 +159,7 @@ impl Staged {
                         Some((gi, g, li, g.layers.get(li)?))
                     })
                     .collect();
-                let ctx = context(&self.font, self.context_facts);
+                let ctx = context(&self.font, self.context_facts).with_layers_named(self.run.layers.is_some());
                 examine_layers(&ctx, 0, &self.run, &self.layer_checks, &chosen, &mut self.ex, &mut self.raw);
                 self.examined = end;
                 if end >= self.layers {

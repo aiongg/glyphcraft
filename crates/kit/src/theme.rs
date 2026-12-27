@@ -42,6 +42,10 @@ fn pins(look: &Look) -> Pins {
         (T::LineControlEdge, look.edge),
         (T::LineDivider, look.line),
         (T::LineFocus, look.hold),
+        // What is chosen among words and rows is pale blue with blue words, as among icons.
+        (T::StateSelected, look.soft),
+        (T::StateSelectedHover, look.soft),
+        (T::TextOnSelected, look.hold),
     ];
     Pins::from_iter(pinned.map(|(token, color)| (token, rgba(color))))
 }
@@ -116,6 +120,22 @@ pub fn as_window(ui: &mut Ui, rect: Rect, show: impl FnOnce(&mut Ui)) {
     let here = StyleCx::with_scoped(ui, &ThemeScope::new(), |style| style.mode());
     let own = ui.data(|data| data.get_temp(mode_of_window())).unwrap_or(here);
     in_mode(ui, rect, own, show);
+}
+
+/// Scroll bars that stand back behind the content: thin and pale beside the pointer, darker and wider under it, none
+/// otherwise.
+pub fn scroll_bars(ctx: &egui::Context) {
+    ctx.all_styles_mut(|style| {
+        style.spacing.scroll = egui::style::ScrollStyle {
+            bar_width: 7.0,
+            floating_width: 3.0,
+            active_background_opacity: 0.0,
+            interact_background_opacity: 0.0,
+            active_handle_opacity: 0.18,
+            interact_handle_opacity: 0.4,
+            ..egui::style::ScrollStyle::floating()
+        };
+    });
 }
 
 /// `root` with the app's own look. Without a theme craft accepts it keeps craft's.
