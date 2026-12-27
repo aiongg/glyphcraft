@@ -352,7 +352,7 @@ impl Tab {
         let (Some(letter), Some(row)) = (letter.map(str::to_owned), self.lines.get(line).cloned()) else { return };
         let room = MAX_LINES.saturating_sub(self.lines.len());
         let own = masters.enumerate().filter(|(at, id)| row.master.as_ref().map_or(*at > 0, |shown| shown != id));
-        let new: Vec<Line> = own.map(|(_, id)| Line { letters: vec![letter.clone()], master: Some(id), size: row.size }).take(room).collect();
+        let new: Vec<Line> = own.map(|(_, id)| Line { master: Some(id), size: row.size, ..Line::new(vec![letter.clone()]) }).take(room).collect();
         let at = line.saturating_add(1).min(self.lines.len());
         self.lines.splice(at..at, new);
         self.keep_open();
