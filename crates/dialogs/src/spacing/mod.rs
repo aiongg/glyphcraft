@@ -8,6 +8,7 @@ pub mod other_form;
 mod pairs;
 mod preview;
 pub mod sample_text;
+pub mod scale;
 pub mod suggest;
 pub mod there;
 pub mod transform;

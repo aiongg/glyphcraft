@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+glyphcraft-features.workspace = true
 glyphcraft-kit.workspace = true
 glyphcraft-widgets.workspace = true
 egui.workspace = true

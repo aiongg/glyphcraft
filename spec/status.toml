@@ -111,7 +111,7 @@
 "5.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the note at a held accent shows; its button Free It did nothing, repaired" }
 "5.1.5" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: that capitals take the new accent at once was not tried" }
 "5.1.6" = { engine = "complete", window = "complete", old_window = "partial", missing = "Window: the sentence for a letter without the anchor is built, not seen" }
-"5.1.7" = { engine = "complete", window = "none", old_window = "mostly" }
+"5.1.7" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: the line places accents by the ordinary anchor also where the context fits (canvas); Properties › Anchor Context is written, not seen yet" }
 "5.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
@@ -120,7 +120,7 @@
 "5.2.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.8" = { engine = "complete", window = "complete", old_window = "complete" }
-"5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "No list of shared shapes; only fixed commands that replace" }
+"5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "Waits for the engine: a list of the shapes that several letters share, also moved or mirrored, in all masters" }
 "5.2.10" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Larger: only the window can do it, a script has no command for it. The change goes back through Undo, not to when the glyph was opened" }
 "5.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: swapping a serif in the control bar reaches only the open master, and a master in which the serif glyph has no drawing shows none, not that of the first master" }
@@ -145,8 +145,8 @@
 "6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with a letter open ⌘C copies the letter, not the pairs selected in Kerning; Copy in the right-click menu copies them" }
 "6.2.9" = { engine = "complete", window = "complete", old_window = "mostly" }
 "6.2.10" = { engine = "mostly", window = "complete", old_window = "partial", missing = "Larger: only left-to-right text; a context that names a combining mark is left out of the font, with a warning" }
-"6.2.11" = { engine = "complete", window = "none", old_window = "none" }
-"6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "No half-width, proportional or shared punctuation spacing made from the drawings" }
+"6.2.11" = { engine = "complete", window = "none", old_window = "none", missing = "Window: Scale Kerning… is written, not seen in the app yet" }
+"6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "Waits for the engine: half-width, proportional or shared spacing of signs, made from the drawings" }
 "7.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Add Glyphs doesn't say that no feature uses a name such as a.smcp2 or h.ss02.sc" }
 "7.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "7.1.3" = { engine = "complete", window = "complete", old_window = "complete" }
@@ -409,6 +409,7 @@
 "23.3.7" = { window = "complete" }
 "23.3.8" = { window = "mostly", missing = "Window: with a letter open ⌘C copies the letter, not the pairs selected in Kerning; Copy in the right-click menu copies them" }
 "23.3.9" = { window = "complete" }
+"23.3.10" = { window = "none", missing = "Window: written, not seen in the app yet" }
 "23.4.1" = { window = "complete" }
 "23.4.2" = { window = "complete" }
 "23.4.3" = { window = "complete" }

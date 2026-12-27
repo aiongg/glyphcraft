@@ -115,7 +115,7 @@ rows = [
   { label = "Suggest Groups…", serves = ["6.2.3"] },
   { label = "Auto Kern…", serves = ["6.2.7"] },
   { label = "Clean Up…", serves = ["6.2.9"] },
-  { label = "Scale Kerning…", serves = ["6.2.11"], when = "later" },
+  { label = "Scale Kerning…", serves = ["6.2.11"] },
 ]
 
 [[group.f]]
@@ -226,8 +226,8 @@ rows = [
   { label = "Tags", serves = ["10.2.2"] },
   { label = "Note", serves = ["4.3.2"] },
   { label = "Similar Glyphs", serves = ["10.2.3"], note = "drawn like this one; with *Make List Filter*" },
-  { heading = "An anchor", serves = ["5.1.7"], note = "until then it shows the glyph; name and place stand in the control bar", when = "later" },
-  { label = "Anchor Context", serves = ["5.1.7"], note = "the neighbors", when = "later" },
+  { heading = "Anchor", serves = ["5.1.7"], note = "under the glyph, for an anchor whose name starts with `*`; name and place stand in the control bar" },
+  { label = "Anchor Context", serves = ["5.1.7"], note = "the neighbors, a line for each context; the same in all masters" },
 ]
 
 [[group.f]]
