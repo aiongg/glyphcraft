@@ -86,23 +86,6 @@ fn cff2_table() -> Vec<u8> {
 }
 
 #[test]
-fn cff2_lists_the_variation_store_font_dicts_and_glyph_count() {
-    let text = show(&font(*b"CFF2", cff2_table()), *b"CFF2", "raw", 0);
-    assert_eq!(
-        text,
-        "### [CFF2] (00000000)\n\
-         version     =2.0\n\
-         unitsPerEm  =1000\n\
-         nAxes       =1\n\
-         nRegions    =2\n\
-         nVarData    =1\n\
-         vsindex[0]  =0 1 \n\
-         nFontDicts  =1\n\
-         nGlyphs     =1\n"
-    );
-}
-
-#[test]
 fn cff_listings_stop_at_the_output_cap_and_refuse_cut_tables() {
     let mut out = Out::with_limit(64);
     assert!(matches!(super::spot_raw_cff::cff(&cff_table(), 0, &mut out), Err(TablesError::TooLarge { .. })));

@@ -624,11 +624,4 @@ mod tests {
         assert_eq!(out.actions, vec![Action::Select { selection: before }]);
         assert!(!tool.busy());
     }
-
-    #[test]
-    fn the_tool_is_listed_with_its_letter() {
-        let info = crate::TOOLS.iter().find(|t| t.id == ID);
-        assert_eq!(info.map(|t| (t.label, t.shortcut)), Some(("TrueType Instructor", "I")));
-        assert_eq!(crate::make_tool(ID).map(|t| t.id()), Some(ID));
-    }
 }

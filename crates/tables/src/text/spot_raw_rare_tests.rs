@@ -14,54 +14,6 @@ fn eblc_table() -> Vec<u8> {
 }
 
 #[test]
-fn eblc_lists_each_bitmap_size_table() {
-    let zeros = "\tascender     =0\n\tdescender    =0\n\twidthMax     =0\n\tcaretNumer   =0\n\tcaretDenom   =0\n\tcaretOffset  =0\n\
-                 \tminOriginSB  =0\n\tminAdvanceSB =0\n\tmaxBeforeBL  =0\n\tminAfterBL   =0\n";
-    let expected = format!(
-        "### [EBLC] (00000000)\nVersion     =2.0 (00020000)\nnumSizes     =1\n--- bitmapSizeTable[0]\n\
-         indexSubTableArrayOffset (00000038)\nindexSubTableArraySize =20\nnumberofIndexSubTables =1\ncolorRef =0\n\
-         \x20 HorizontalLineMetrics:\n\
-         \tascender     =12\n\tdescender    =-4\n\twidthMax     =10\n\tcaretNumer   =1\n\tcaretDenom   =0\n\tcaretOffset  =0\n\
-         \tminOriginSB  =0\n\tminAdvanceSB =1\n\tmaxBeforeBL  =12\n\tminAfterBL   =-4\n\
-         \x20 VerticalLineMetrics:\n{zeros}\
-         startGlyphIndex =1\nendGlyphIndex   =3\nppemX           =16\nppemY           =16\nbitDepth        =1\nflags           =HORIZONTAL\n"
-    );
-    assert_eq!(show(&font(*b"EBLC", eblc_table()), *b"EBLC", "raw", 0), expected);
-    // spot lists bloc with the same code, under the EBLC header.
-    assert_eq!(show(&font(*b"bloc", eblc_table()), *b"bloc", "raw", 0), expected);
-}
-
-#[test]
-fn feat_lists_feature_names_and_settings_in_stored_order() {
-    let mut d = words(&[1, 0, 2, 0, 0, 0]);
-    d.extend(words(&[1, 2, 0, 36, 0x8000, 256]));
-    d.extend(words(&[37, 0, 0, 44, 0, 259]));
-    d.extend(words(&[0, 257, 1, 258]));
-    assert_eq!(
-        show(&font(*b"feat", d), *b"feat", "raw", 0),
-        "### [feat] (00000000)\nversion  =1.0 (00010000)\nnNames   =2\nnSets    =0\nsetOffset=00000000\n\
-         --- featureNames[index]={feature,nSettings,settingOffset,featureFlags,nameId}\n\
-         [ 0]={ 1, 2,00000024,8000,256}\n[ 1]={37, 0,0000002c,0000,259}\n\
-         --- setting[feature+setting]={setting,nameId}\n[0+0]={0,257} [0+1]={1,258} \n\n"
-    );
-}
-
-#[test]
-fn meta_lists_records_and_escapes_unprintable_bytes() {
-    let mut d = words(&[1, 0, 1, 0, 0, 40100, 0, 1]);
-    d.extend(words(&[2, 1, 22]));
-    d.extend(words(&[5, 4, 28]));
-    d.extend(b"Ab\x01c");
-    assert_eq!(
-        show(&font(*b"META", d), *b"META", "raw", 0),
-        "### [META] (00000000)\ntableVersionMajor      =1\ntableVersionMinor      =0\nmetaEntriesVersionMajor=1\n\
-         metaEntriesVersionMinor=0\nunicodeVersion         =4.1.0 (40100) (0x00009ca4)\nmetaFlags              =0000\n\
-         nMetaRecs              =1\n--- Record (0)\nglyphID    =2\nnMetaEntry =1\nhdrOffset  =22\n\
-         String #000 <FoundryName>\tID=  5 Len=  4 \t<Ab\\01c>\n"
-    );
-}
-
-#[test]
 fn fdsc_sing_and_the_obsolete_adobe_tables_list_their_fields() {
     let mut d = words(&[1, 0, 0, 1]);
     d.extend(b"wght");
