@@ -391,8 +391,7 @@ pub fn prepare_variable<'f>(
     let specials: Vec<(String, SpecialLayers)> = if pre.is_empty() && post.is_empty() {
         Vec::new()
     } else {
-        let colored = |g: &&Glyph| font.masters.iter().any(|m| color_layers(g, &m.id).next().is_some());
-        if let Some(first) = font.glyphs.iter().find(colored) {
+        if let Some(first) = font.glyphs.iter().find(|g| font.masters.iter().any(|m| color_layers(g, &m.id).next().is_some())) {
             notes.push(format!(
                 "the {FILTER} and {PRE_FILTER} parameters do not change color layers in a variable font: the colored drawing of `{}` and of other glyphs with color layers stays as it is",
                 first.name
