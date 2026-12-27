@@ -314,7 +314,7 @@ pub(crate) fn v2_attrs(name: &str) -> LayerAttrs {
     {
         a.coordinates = PerAxis::as_read(c);
     }
-    if let Some((reverse, value)) = v2_bracket(name) {
+    if let Some((_, reverse, value)) = v2_bracket(name) {
         let rule = if reverse { AxisRule { min: None, max: Some(value) } } else { AxisRule { min: Some(value), max: None } };
         a.axis_rules = PerAxis::as_read(vec![rule]);
     }
@@ -340,9 +340,41 @@ pub(crate) fn v2_attrs(name: &str) -> LayerAttrs {
     a
 }
 
-/// The last `[n]` or `]n]` in a name (spaces allowed around `n`): whether it opens with `]`, and
-/// `n`.
-fn v2_bracket(name: &str) -> Option<(bool, f64)> {
+/// `name` for a layer whose attributes were `before` and are `now`, without what would give the layer a status in a version
+/// 2 file ([`v2_attrs`]) that it lost or that only taking the lost one out would add: coordinates, a bracket rule or a
+/// color. What the name said of a layer that never was one stays, as the user typed it. `None` when nothing is left.
+pub fn name_for(name: &str, before: &LayerAttrs, now: &LayerAttrs) -> Option<String> {
+    let says = v2_attrs(name);
+    let goes = |has: fn(&LayerAttrs) -> bool| !has(now) && (has(before) || !has(&says));
+    let has_color = |a: &LayerAttrs| a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some();
+    let (coordinates, rules, color) = (goes(|a| !a.coordinates.is_empty()), goes(|a| !a.axis_rules.is_empty()), goes(has_color));
+    let mut out = name.to_string();
+    loop {
+        let read = v2_attrs(&out);
+        if color && has_color(&read) {
+            return None;
+        }
+        if coordinates
+            && !read.coordinates.is_empty()
+            && let (Some(open), Some(close)) = (out.find('{'), out.find('}'))
+            && open < close
+        {
+            out.replace_range(open..=close, "");
+        } else if rules && let Some((at, _, _)) = v2_bracket(&out) {
+            out.replace_range(at, "");
+        } else {
+            break;
+        }
+    }
+    if out != name {
+        out = out.trim().to_string();
+    }
+    Some(out).filter(|name| !name.is_empty())
+}
+
+/// The last `[n]` or `]n]` in a name (spaces allowed around `n`): where it stands, whether it opens
+/// with `]`, and `n`.
+fn v2_bracket(name: &str) -> Option<(std::ops::Range<usize>, bool, f64)> {
     let bytes = name.as_bytes();
     let mut found = None;
     for (i, b) in bytes.iter().enumerate() {
@@ -359,7 +391,8 @@ fn v2_bracket(name: &str) -> Option<(bool, f64)> {
         if after.starts_with(']')
             && let Some(n) = digits.parse::<f64>().ok().filter(|n| in_range(*n))
         {
-            found = Some((*b == b']', n));
+            let end = i.saturating_add(1).saturating_add(rest.find(']')?).saturating_add(1);
+            found = Some((i..end, *b == b']', n));
         }
     }
     found

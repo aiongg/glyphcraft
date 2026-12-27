@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Kerning Group",
             [],
             None,
-            "{side: \"left\" | \"right\" (the column of the pair list), from: group name, to: group name, scope: \"pair\" | \"font\", pair?: {left, right} (required for scope pair; sides as `A` or `@group`), master?: id (scope pair; default: the first master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr), merge?: bool (default false; scope font)} rename a kerning group of the glyph side that faces the pair in that column. Scope font renames the group on every glyph and in every pair of every master and direction; feature code written by hand that names the group as `@MMK_L_A` or `@MMK_R_A` follows. A new name that a group of that side has already is refused, or with `merge` makes one group of the two, as kerning.joinGroups does: the values of the group that has the name count, and the other glyphs keep theirs as exceptions. Scope pair points only that pair's side at the new name; the glyphs keep their group. Groups of the other side never change → {side, from, to, scope, glyphs: [names], pairs: [{direction, master, left, right}] (none after a merge), merged?: true, differences?, exceptions? (as kerning.joinGroups gives them), updated?: [{name: \"@MMK_L_A\", place}] (feature code that follows), stillUsed?: [{name, place}] (instance parameters that still have the old name)}",
+            "{side: \"left\" | \"right\" (the column of the pair list) | glyphSide: \"left\" | \"right\" | \"top\" | \"bottom\" (instead, for scope font: the side of the glyphs, as in kerning.listGroups), from: group name, to: group name, scope: \"pair\" | \"font\", pair?: {left, right} (required for scope pair; sides as `A` or `@group`), master?: id (scope pair; default: the first master), direction?: \"ltr\" | \"rtl\" | \"vertical\" (default ltr), merge?: bool (default false; scope font)} rename a kerning group of the glyph side that faces the pair in that column. Scope font renames the group on every glyph and in every pair of every master and direction; feature code written by hand that names the group as `@MMK_L_A` or `@MMK_R_A` follows. A new name that a group of that side has already is refused, or with `merge` makes one group of the two, as kerning.joinGroups does: the values of the group that has the name count, and the other glyphs keep theirs as exceptions. Scope pair points only that pair's side at the new name; the glyphs keep their group. Groups of the other side never change → {side | glyphSide, from, to, scope, glyphs: [names], pairs: [{direction, master, left, right}] (none after a merge), merged?: true, differences?, exceptions? (as kerning.joinGroups gives them), updated?: [{name: \"@MMK_L_A\", place}] (feature code that follows), stillUsed?: [{name, place}] (instance parameters that still have the old name)}",
             has_doc,
             rename_group
         ),
@@ -193,11 +193,20 @@ fn compress(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn rename_group(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("kerning.renameGroup", v)?;
-    let direction = direction(&p)?;
-    let position = match p.str("side")? {
-        "left" => Position::First,
-        "right" => Position::Second,
-        other => return Err(p.bad(format!("`side` must be \"left\" or \"right\", got \"{other}\""))),
+    let (direction, position) = match (p.opt_str("glyphSide")?, p.opt_str("side")?) {
+        (Some(_), Some(_)) => return Err(p.bad("give `side` or `glyphSide`, not both")),
+        (Some(name), None) => match GroupSide::from_name(name) {
+            Some(GroupSide::Left) => (Direction::Ltr, Position::Second),
+            Some(GroupSide::Right) => (Direction::Ltr, Position::First),
+            Some(GroupSide::Top) => (Direction::Vertical, Position::Second),
+            Some(GroupSide::Bottom) => (Direction::Vertical, Position::First),
+            None => return Err(p.bad(format!("`glyphSide` must be \"left\", \"right\", \"top\" or \"bottom\", got \"{name}\""))),
+        },
+        (None, side) => match side.ok_or_else(|| p.bad("`side` or `glyphSide` is required"))? {
+            "left" => (direction(&p)?, Position::First),
+            "right" => (direction(&p)?, Position::Second),
+            other => return Err(p.bad(format!("`side` must be \"left\" or \"right\", got \"{other}\""))),
+        },
     };
     let from = p.str("from")?;
     let to = p.str("to")?;
@@ -214,6 +223,9 @@ fn rename_group(s: &mut Session, v: &Value) -> Result<Value> {
         }
         other => return Err(p.bad(format!("`scope` must be \"pair\" or \"font\", got \"{other}\""))),
     };
+    if scope_name != "font" && p.get("glyphSide").is_some() {
+        return Err(p.bad("`glyphSide` is for scope \"font\""));
+    }
     let merge = p.bool_or("merge", false)?;
     if merge && scope_name != "font" {
         return Err(p.bad("`merge` is for scope \"font\""));
@@ -221,7 +233,10 @@ fn rename_group(s: &mut Session, v: &Value) -> Result<Value> {
     let (from, to) = (from.strip_prefix('@').unwrap_or(from), to.strip_prefix('@').unwrap_or(to));
     let side = kerning::facing(direction, position);
     let mut out = Map::new();
-    out.insert("side".into(), json!(if position == Position::First { "left" } else { "right" }));
+    match p.opt_str("glyphSide")? {
+        Some(name) => out.insert("glyphSide".into(), json!(name)),
+        None => out.insert("side".into(), json!(if position == Position::First { "left" } else { "right" })),
+    };
     out.insert("from".into(), json!(from));
     out.insert("to".into(), json!(to));
     out.insert("scope".into(), json!(scope_name));

@@ -344,6 +344,7 @@
 {"run":["fontView.addEncodingFilter",{"builtin":"ascii"}],"on":"masters"}
 {"run":["fontView.addFilterFolder",{"name":"Work","parent":"fontFilters"}]}
 {"run":["fontView.addListFilter",{"folder":"fontFilters","glyphs":["o O"],"name":"Rounds"}]}
+{"run":["fontView.addReadyFilters",{}],"after":[["fontView.removeFilter",{"filter":"filters/Paths only"}]]}
 {"run":["fontView.addSmartFilter",{"folder":"Work","name":"B or C","rules":{"any":[{"op":"is","property":"glyphName","value":"B"},{"op":"is","property":"glyphName","value":"C"}]}}],"after":[["fontView.addFilterFolder",{"name":"Work"}]]}
 {"run":["fontView.editFilter",{"filter":"fontFilters/Rounds","glyphs":["O"]}],"after":[["fontView.addListFilter",{"folder":"fontFilters","glyphs":["o O"],"name":"Rounds"}]]}
 {"run":["fontView.generateMissingGlyphs",{"entry":"languages/latin/de"}]}
@@ -543,6 +544,7 @@
 {"run":["layers.addDrawingLayer",{"glyph":".notdef","name":"Layer 1"}]}
 {"run":["layers.addIntermediate",{"glyph":"o","location":{"wght":400}}],"on":"masters"}
 {"run":["layers.clearAlternate",{"glyph":"e","layer":"F98337F8-BA70-6149-30D6-70073B6DF0D8"}],"on":"masters","after":[["layers.addBackupLayer",{"glyphs":["e"],"name":"b"}],["layers.setAlternate",{"glyph":"e","layer":"F98337F8-BA70-6149-30D6-70073B6DF0D8","ranges":{"wght":{"min":500}}}]]}
+{"run":["layers.clearColor",{"glyph":"A","layer":"C38845FE-D1B9-209D-08B6-94ABA1B42964"}],"after":[["layers.addBackupLayer",{"glyphs":["A"],"name":"b1"}],["layer.convertToColor",{"glyph":"A","layer":"C38845FE-D1B9-209D-08B6-94ABA1B42964"}]]}
 {"run":["layers.clearIntermediate",{"glyph":"o","layer":"B1774DED-9A63-DE06-9B27-0E307CEC2EF1"}],"on":"masters","after":[["layers.addIntermediate",{"glyph":"o","location":{"wght":400}}]]}
 {"run":["layers.copy",{"glyph":"drawn","group":"Stems","layer":"A6A15A0A-90F2-E323-2113-E5C10FB54B0C","toIndex":0}],"after":[["glyph.newGlyph",{"name":"drawn"}],["path.addRectangle",{"glyph":"drawn","height":50,"width":50,"x":0,"y":0}],["path.addRectangle",{"glyph":"drawn","height":50,"width":50,"x":100,"y":0}],["layers.addDrawingLayer",{"glyph":"drawn","name":"Sketch"}]]}
 {"run":["layers.copyShapes",{"glyph":"drawn","layer":"m01","shapes":[1],"to":"A6A15A0A-90F2-E323-2113-E5C10FB54B0C"}],"after":[["glyph.newGlyph",{"name":"drawn"}],["path.addRectangle",{"glyph":"drawn","height":50,"width":50,"x":0,"y":0}],["path.addRectangle",{"glyph":"drawn","height":50,"width":50,"x":100,"y":0}],["layers.addDrawingLayer",{"glyph":"drawn","name":"Sketch"}]]}
