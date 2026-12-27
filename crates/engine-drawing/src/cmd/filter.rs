@@ -728,6 +728,10 @@ fn is_filter(id: &str) -> bool {
 
 /// Keeps the filter that has just run and its settings, so that it can be repeated after a restart.
 pub(super) fn remember_filter(s: &mut Session, id: &str, params: &Value) {
+    // A preview may not change the settings.
+    if s.is_previewing() {
+        return;
+    }
     let mut params = params.as_object().cloned().unwrap_or_default();
     for key in TARGET_KEYS {
         params.remove(key);
