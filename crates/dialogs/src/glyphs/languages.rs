@@ -1,27 +1,22 @@
-//! 23.2.3 Add Languages: which scripts, with their languages, stand in the sidebar of the Glyphs view.
+//! 23.2.3 Add Languages: which scripts, languages and character sets stand in the sidebar of the Glyphs view.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use egui::{Align2, FontId, Rect, Sense, UiBuilder, pos2, vec2};
+use egui::{Align2, FontId, Sense, vec2};
 use glyphcraft_glyphquery::DEFAULT_VISIBLE_SCRIPTS;
-use glyphcraft_kit::controls::{check, words_in};
+use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::cx::plain;
+use glyphcraft_kit::engine::cmd::font_view::visible_scripts;
 use glyphcraft_kit::engine::{EngineError, Session};
-use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
+use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, json, size};
 use glyphcraft_widgets::asked::settings_changed;
 use glyphcraft_widgets::fields::{self, Cursor};
 use glyphcraft_widgets::form;
+use glyphcraft_widgets::language_list::{Key, LanguageList, Row, turn};
 
 use super::{path, sidebar_languages};
-
-/// The least height of a row.
-const ROW: f32 = 26.0;
-/// How far what lies under an entry stands in: under its name, after the box.
-const INDENT: f32 = 24.0;
-/// The room of the number at the end of a row.
-const NUMBER: f32 = 60.0;
 
 #[derive(Default)]
 pub struct Languages {
@@ -33,122 +28,68 @@ pub struct Languages {
 
 #[derive(Default)]
 struct Offer {
-    entries: Vec<Entry>,
+    list: LanguageList,
+    /// What was chosen when the dialog opened, and what is now.
+    was: BTreeSet<Key>,
+    ticked: BTreeSet<Key>,
     problem: Option<String>,
 }
 
-/// What can be ticked.
-struct Entry {
-    id: String,
-    name: String,
-    /// How many characters it needs.
-    characters: usize,
-    /// It stood in the sidebar when the dialog opened, and it is to stand there.
-    was: bool,
-    on: bool,
-    /// The font has glyphs of it, so it stands in the sidebar in any case.
-    used: bool,
-    /// The languages that come with it, each with its name in the language itself.
-    under: Vec<(String, String)>,
+/// The id of an entry as `fontView.setVisibleScripts` takes it.
+fn id(key: &Key) -> String {
+    match key {
+        Key::Script(script) => script.clone(),
+        Key::Set(script, id) | Key::Language(script, id) => format!("{script}/{id}"),
+    }
 }
 
-/// A row of the list: an entry, or one of the languages that come with it.
-#[derive(Clone, Copy)]
-enum Row {
-    Entry(usize),
-    Under(usize, usize),
+/// The scripts to tick, each with how many characters its languages need. One the font has glyphs of stands in the sidebar in
+/// any case.
+fn scripts(session: &mut Session) -> Result<Vec<Row>, EngineError> {
+    let mut scripts: BTreeMap<String, BTreeSet<u32>> = DEFAULT_VISIBLE_SCRIPTS.iter().map(|id| ((*id).to_owned(), BTreeSet::new())).collect();
+    for language in session.languages()?.iter() {
+        scripts.entry(language.script.clone()).or_default().extend(&language.characters);
+    }
+    let mut used = BTreeSet::new();
+    for entry in sidebar_languages(session)?.iter().filter(|entry| entry.get("kind").and_then(Value::as_str) == Some("script")) {
+        let Some(id) = path(entry).strip_prefix("languages/").map(str::to_owned) else { continue };
+        scripts.entry(id.clone()).or_default();
+        if entry.get("count").and_then(Value::as_u64).unwrap_or(0) > 0 {
+            used.insert(id);
+        }
+    }
+    let data = session.glyph_data()?;
+    let mut named: Vec<(String, String, usize)> =
+        scripts.into_iter().map(|(id, characters)| (data.script_display_name(&id), id, characters.len())).collect();
+    named.sort_by_key(|(name, ..)| name.to_lowercase());
+    let row = |(name, id, characters): (String, String, usize)| {
+        let note = if characters > 0 { format!("{characters} characters") } else { String::new() };
+        let fixed = used.contains(&id);
+        let row = Row::new(Key::Script(id), name, note);
+        if fixed { row.fixed("The font has glyphs of it") } else { row }
+    };
+    Ok(named.into_iter().map(row).collect())
 }
 
 impl Offer {
     fn read(session: &mut Session) -> Result<Offer, EngineError> {
-        #[derive(Default)]
-        struct Script {
-            characters: BTreeSet<u32>,
-            under: Vec<(String, String)>,
-        }
-        let mut scripts: BTreeMap<String, Script> = BTreeMap::new();
-        for id in DEFAULT_VISIBLE_SCRIPTS {
-            scripts.entry((*id).to_owned()).or_default();
-        }
-        for language in session.languages()?.iter() {
-            let script = scripts.entry(language.script.clone()).or_default();
-            script.characters.extend(&language.characters);
-            script.under.push((language.name.clone(), language.own_name.clone()));
-        }
-        // What stands there now: the scripts that were chosen, and those of the glyphs.
-        let mut shown: BTreeMap<String, bool> = BTreeMap::new();
-        for entry in sidebar_languages(session)?.iter().filter(|entry| entry.get("kind").and_then(Value::as_str) == Some("script")) {
-            let used = entry.get("count").and_then(Value::as_u64).unwrap_or(0) > 0;
-            if let Some(id) = path(entry).strip_prefix("languages/") {
-                scripts.entry(id.to_owned()).or_default();
-                shown.insert(id.to_owned(), used);
-            }
-        }
-        let data = session.glyph_data()?;
-        let entry = |(id, script): (String, Script)| Entry {
-            name: data.script_display_name(&id),
-            characters: script.characters.len(),
-            was: shown.contains_key(&id),
-            on: shown.contains_key(&id),
-            used: shown.get(&id).copied().unwrap_or(false),
-            under: script.under,
-            id,
-        };
-        let mut entries: Vec<Entry> = scripts.into_iter().map(entry).collect();
-        entries.sort_by_key(|entry| entry.name.to_lowercase());
-        Ok(Offer { entries, problem: None })
+        let sets = session.query("glyphData.glyphSets", &json!({}))?;
+        let languages = session.query("settings.listLanguages", &json!({}))?;
+        let mut list = LanguageList::of(&sets, &languages);
+        list.before_languages("Scripts", scripts(session)?);
+        let chosen: BTreeSet<String> = visible_scripts(session)?.into_iter().collect();
+        let was: BTreeSet<Key> = list.keys().filter(|key| chosen.contains(&id(key))).cloned().collect();
+        Ok(Offer { list, ticked: was.clone(), was, problem: None })
     }
+}
 
-    /// The rows for what is searched: the entries whose name has the words, then the others that have languages that do, with
-    /// these under them.
-    fn rows(&self, words: &str) -> Vec<Row> {
-        let words = words.trim().to_lowercase();
-        let has = |name: &str| name.to_lowercase().contains(&words);
-        let (named, others): (Vec<_>, Vec<_>) = self.entries.iter().enumerate().partition(|(_, entry)| has(&entry.name));
-        let mut rows: Vec<Row> = named.into_iter().map(|(at, _)| Row::Entry(at)).collect();
-        for (at, entry) in others {
-            let mut found = entry.under.iter().enumerate().filter(|(_, (name, own))| has(name) || has(own)).peekable();
-            if found.peek().is_some() {
-                rows.push(Row::Entry(at));
-                rows.extend(found.map(|(language, _)| Row::Under(at, language)));
-            }
+/// The paths of the entries and of all under them.
+fn paths(entries: &[Value], into: &mut BTreeSet<String>) {
+    for entry in entries {
+        into.insert(path(entry));
+        if let Some(under) = entry.get("children").and_then(Value::as_array) {
+            paths(under, into);
         }
-        rows
-    }
-
-    fn show(&mut self, ui: &mut Ui, row: Row, height: f32) {
-        let look = Look::of(ui);
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-        let end = Rect::from_min_max(pos2(rect.right() - NUMBER, rect.top()), pos2(rect.right() - gap::S, rect.bottom()));
-        let small = FontId::proportional(size::SMALL);
-        match row {
-            Row::Entry(at) => {
-                let Some(entry) = self.entries.get_mut(at) else { return };
-                let place = rect.with_max_x(end.left() - gap::S);
-                let mut place =
-                    ui.new_child(UiBuilder::new().max_rect(place).layout(egui::Layout::left_to_right(egui::Align::Center)).id_salt(&entry.id));
-                let ticked = place.add_enabled_ui(!entry.used, |ui| check(ui, &entry.name, entry.on)).inner;
-                if let Some(on) = ticked {
-                    entry.on = on;
-                }
-                if entry.characters > 0 {
-                    words_in(ui, end, &entry.characters.to_string(), small, look.quiet, Align2::RIGHT_CENTER);
-                }
-                if entry.used {
-                    response.on_hover_text("The font has glyphs of it");
-                }
-            }
-            Row::Under(at, language) => {
-                let Some((name, own)) = self.entries.get(at).and_then(|entry| entry.under.get(language)) else { return };
-                let both = if own.is_empty() || own == name { name.clone() } else { format!("{name} · {own}") };
-                words_in(ui, rect.with_min_x(rect.left() + INDENT), &both, small, look.quiet, Align2::LEFT_CENTER);
-            }
-        }
-    }
-
-    /// The ids of the entries whose tick is to change to `on`.
-    fn turned(&self, on: bool) -> Vec<&str> {
-        self.entries.iter().filter(|entry| entry.on != entry.was && entry.on == on).map(|entry| entry.id.as_str()).collect()
     }
 }
 
@@ -164,40 +105,45 @@ impl Part for Languages {
             });
             ui.ctx().request_repaint();
         }
-        fields::finding(ui, "Find language", &mut self.find, "Find language", &self.cursor, ui.available_width());
-        let look = Look::of(ui);
+        fields::finding(ui, "Search", &mut self.find, "Find language or character set", &self.cursor, ui.available_width());
         let mut offer = self.offer.borrow_mut();
         if let Some(problem) = &offer.problem {
             form::warn(ui, problem);
             return;
         }
-        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
-        words_in(ui, head.with_max_x(head.right() - gap::S), "Characters", FontId::proportional(size::SMALL), look.quiet, Align2::RIGHT_CENTER);
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let rows = offer.rows(&self.find);
-        let (list, height) = form::listing(ui, ROW, rows.len());
-        list.show_rows(ui, height, rows.len(), |ui, shown| {
-            for row in rows.get(shown).unwrap_or_default() {
-                offer.show(ui, *row, height);
-            }
-        });
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        let names = offer.list.names(&offer.ticked).join(", ");
+        words_in(ui, line, &names, FontId::proportional(size::SMALL), Look::of(ui).quiet, Align2::LEFT_CENTER);
+        if let Some(key) = offer.list.show(ui, &self.find, &offer.ticked) {
+            turn(&mut offer.ticked, key);
+        }
+    }
+
+    fn room(&self) -> Room {
+        Room::Size([460.0, 480.0])
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         let offer = self.offer.borrow();
-        let (show, hide) = (offer.turned(true), offer.turned(false));
-        if button == "Done" && !(show.is_empty() && hide.is_empty()) {
+        if button == "Done" && offer.ticked != offer.was {
+            let show: Vec<String> = offer.ticked.difference(&offer.was).map(id).collect();
+            let hide: Vec<String> = offer.was.difference(&offer.ticked).map(id).collect();
             let params = json!({ "show": show, "hide": hide });
-            let gone: Vec<String> = hide.iter().map(|id| format!("languages/{id}")).collect();
             cx.work(move |session, _, stand| {
                 if let Err(e) = session.execute("fontView.setVisibleScripts", &params) {
                     return Some(plain(&e));
                 }
                 settings_changed();
                 // What no longer stands in the sidebar can't be taken off there.
-                let under = |entry: &str, gone: &str| entry.strip_prefix(gone).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
-                stand.overview.entries.retain(|entry| !gone.iter().any(|gone| under(entry, gone)));
-                None
+                match sidebar_languages(session) {
+                    Ok(entries) => {
+                        let mut there = BTreeSet::new();
+                        paths(&entries, &mut there);
+                        stand.overview.entries.retain(|entry| !entry.starts_with("languages/") || there.contains(entry));
+                        None
+                    }
+                    Err(e) => Some(plain(&e)),
+                }
             });
         }
         true

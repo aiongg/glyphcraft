@@ -4,8 +4,9 @@
 //!
 //! An entry is addressed by a path whose first segment names the section: `all`,
 //! `categories/Letter`, `categories/Letter/Uppercase`, `languages/latin`, `languages/latin/de`,
-//! `filters/Folder/My filter`, `fontFilters/Folder/My filter` (kept in the font), `fileFilters/Title/My filter` (a filter
-//! file beside the source; read only). The CJK Unicode blocks are entries under the Han script (`languages/han/cjk-ext-a`, [`CJK_BLOCKS`]). Entries of a `Groups*.plist` file follow the built-in ones in
+//! `languages/latin/latin-core` (a character set), `filters/Folder/My filter`, `fontFilters/Folder/My filter` (kept in the
+//! font), `fileFilters/Title/My filter` (a filter file beside the source; read only). The CJK Unicode blocks are entries under
+//! the Han script (`languages/han/cjk-ext-a`, [`CJK_BLOCKS`]). Entries of a `Groups*.plist` file follow the built-in ones in
 //! Categories and Languages, by name. Where an entry before it on the same row, or a built-in entry
 //! there, has that name, a group entry is addressed as `name 2`, `name 3`…
 //!
@@ -30,6 +31,7 @@ use crate::{
     Env, MAX_ENTRIES, MAX_FILTER_NAME_BYTES, MAX_GROUP_ENTRIES, MAX_GROUP_NESTING, MAX_GROUPS_BYTES, MAX_LANGUAGE_CHARACTERS, MAX_LANGUAGES,
     MAX_PATH_SEGMENTS, QueryError, Subject, fail, short,
 };
+use glyphcraft_glyphdata::sets::{GlyphSet, SetGlyph, builtin};
 use glyphcraft_glyphdata::{Block, Category, GlyphData, SubCategory, block_named, parse_code_point_name};
 use glyphcraft_model::{data_props, glyph_order};
 use glyphcraft_plist::Value as Plist;
@@ -166,6 +168,10 @@ impl Member {
         Member::Names { order: order.to_vec(), set: order.iter().cloned().collect() }
     }
 
+    fn of_expected(expected: &[Expected]) -> Member {
+        Member::Codes { codes: expected.iter().filter_map(|e| e.code_point).collect(), names: expected.iter().map(|e| e.name.clone()).collect() }
+    }
+
     fn contains(&self, s: &Subject, env: &Env) -> bool {
         match self {
             Member::Everything => true,
@@ -193,7 +199,7 @@ pub struct Selection {
 pub struct SidebarItem {
     pub path: Vec<String>,
     pub label: String,
-    /// `all`, `section`, `category`, `subcategory`, `case`, `script`, `language`, `block`, `group`,
+    /// `all`, `section`, `category`, `subcategory`, `case`, `script`, `language`, `set`, `block`, `group`,
     /// `smart`, `list` or `folder`.
     pub kind: &'static str,
     pub count: usize,
@@ -246,6 +252,11 @@ pub fn check_script_id(id: &str, data: &GlyphData) -> Result<String, QueryError>
         return fail(format!("`{}` is not a script id (lowercase letters such as latin)", short(id)));
     }
     Ok(id.to_string())
+}
+
+/// The character set `id` listed under `script`.
+pub fn character_set(script: &str, id: &str) -> Option<&'static GlyphSet> {
+    builtin().ok()?.glyph_set(id).filter(|set| set.script == script)
 }
 
 // ── Groups*.plist ───────────────────────────────────────────────────────────────────────────────
@@ -480,6 +491,8 @@ pub struct Catalog<'a> {
     hits: OnceCell<Vec<OnceCell<Hit>>>,
     groups: Option<&'a Groups>,
     visible_scripts: Vec<String>,
+    /// The languages and character sets chosen one by one: script and id.
+    chosen: Vec<(String, String)>,
     /// The positions in `font.glyphs` of the glyphs with each code point. With the font's index
     /// by name, a language entry is counted from its own characters rather than by a pass over
     /// every glyph.
@@ -518,6 +531,7 @@ impl<'a> Catalog<'a> {
             hits: OnceCell::new(),
             groups: None,
             visible_scripts: DEFAULT_VISIBLE_SCRIPTS.iter().map(|s| (*s).to_string()).collect(),
+            chosen: Vec::new(),
             by_code,
             missing_by_name: false,
         }
@@ -622,22 +636,51 @@ impl<'a> Catalog<'a> {
         self
     }
 
-    pub fn with_visible_scripts(mut self, scripts: &[String]) -> Self {
-        self.visible_scripts = scripts.to_vec();
+    /// What the Languages section lists by choice: scripts (`latin`), and languages and character sets (`latin/de`). A script
+    /// with some of these lists only them, else all its languages.
+    pub fn with_visible_scripts(mut self, chosen: &[String]) -> Self {
+        self.visible_scripts = chosen.iter().filter(|id| !id.contains('/')).cloned().collect();
+        self.chosen = chosen.iter().filter_map(|id| id.split_once('/')).map(|(script, id)| (script.to_string(), id.to_string())).collect();
         self
+    }
+
+    /// The chosen languages and character sets there are, by script; the user can have removed a language since.
+    fn chosen_by_script(&self) -> Vec<(&str, HashSet<&str>)> {
+        let mut out: Vec<(&str, HashSet<&str>)> = Vec::new();
+        if self.chosen.is_empty() {
+            return out;
+        }
+        let languages: HashSet<(&str, &str)> = self.languages.iter().map(|l| (l.script.as_str(), l.id.as_str())).collect();
+        for (script, id) in &self.chosen {
+            if !languages.contains(&(script, id)) && character_set(script, id).is_none() {
+                continue;
+            }
+            match out.iter_mut().find(|(own, _)| own == script) {
+                Some((_, ids)) => {
+                    ids.insert(id);
+                }
+                None => out.push((script, HashSet::from([id.as_str()]))),
+            }
+        }
+        out
     }
 
     pub fn env(&self) -> &Env<'a> {
         &self.env
     }
 
-    /// The scripts the Languages section lists: the chosen ones, then the others the font has
-    /// glyphs for, alphabetically.
+    /// The scripts the Languages section lists: the chosen ones, those a chosen language or character set belongs to, then
+    /// the others the font has glyphs for, alphabetically.
     pub fn shown_scripts(&self) -> Vec<String> {
         let mut out = self.visible_scripts.clone();
+        for (script, _) in self.chosen_by_script() {
+            if !out.iter().any(|own| own == script) {
+                out.push(script.to_string());
+            }
+        }
         let used: BTreeSet<&str> = self.subjects.iter().filter_map(|s| s.props(&self.env).script.as_deref()).collect();
-        let chosen: HashSet<&str> = self.visible_scripts.iter().map(String::as_str).collect();
-        out.extend(used.into_iter().filter(|s| !chosen.contains(s)).map(str::to_string));
+        let chosen: HashSet<String> = out.iter().cloned().collect();
+        out.extend(used.into_iter().filter(|s| !chosen.contains(*s)).map(str::to_string));
         out
     }
 
@@ -850,6 +893,10 @@ impl<'a> Catalog<'a> {
             [script, id] => {
                 let found = self.languages.iter().enumerate().find(|(_, l)| &l.script == script && &l.id == id);
                 let Some((i, set)) = found else {
+                    if let Some(set) = character_set(script, id) {
+                        let expected = self.set_expected(set);
+                        return Ok((Member::of_expected(&expected), Some(expected)));
+                    }
                     return fail(format!("there is no language `{}` under `{}`", short(id), short(script)));
                 };
                 let named = self.named();
@@ -861,6 +908,14 @@ impl<'a> Catalog<'a> {
             }
             _ => fail(format!("there is no language entry `{}`", short(&rest.join("/")))),
         }
+    }
+
+    /// The glyphs a character set holds, named as the glyph data names their characters.
+    fn set_expected(&self, set: &GlyphSet) -> Vec<Expected> {
+        let name = |glyph: &SetGlyph| glyph.code_point.map_or_else(|| glyph.name.clone(), |cp| self.env.data.nice_name(cp));
+        let mut seen = HashSet::new();
+        let glyphs = set.glyphs.iter().map(|glyph| Expected { name: name(glyph), code_point: glyph.code_point });
+        glyphs.filter(|expected| seen.insert(expected.name.clone())).collect()
     }
 
     fn script_expected(&self, script: &str) -> Option<Vec<Expected>> {
@@ -1147,9 +1202,11 @@ impl<'a> Catalog<'a> {
                 *count.entry(script).or_default() += 1;
             }
         }
+        let chosen: HashMap<&str, HashSet<&str>> = self.chosen_by_script().into_iter().collect();
         self.shown_scripts()
             .into_iter()
             .map(|script| {
+                let chosen = chosen.get(script.as_str());
                 let mut it = SidebarItem {
                     path: vec!["languages".into(), script.clone()],
                     label: self.env.data.script_display_name(&script),
@@ -1163,6 +1220,9 @@ impl<'a> Catalog<'a> {
                 let named = self.named();
                 self.badge_ids(&mut it, named.scripts.get(&script).map_or(&[], Vec::as_slice));
                 for (set, ids) in self.languages.iter().zip(&named.sets).filter(|(l, _)| l.script == script) {
+                    if chosen.is_some_and(|ids| !ids.contains(set.id.as_str())) {
+                        continue;
+                    }
                     let mut child = SidebarItem {
                         path: vec!["languages".into(), script.clone(), set.id.clone()],
                         label: set.name.clone(),
@@ -1174,6 +1234,22 @@ impl<'a> Catalog<'a> {
                         problem: None,
                     };
                     self.badge_ids(&mut child, ids);
+                    it.children.push(child);
+                }
+                let sets = builtin().map(|data| data.glyph_sets.as_slice()).unwrap_or_default();
+                for set in sets.iter().filter(|set| set.script == script && chosen.is_some_and(|ids| ids.contains(set.id.as_str()))) {
+                    let expected = self.set_expected(set);
+                    let mut child = SidebarItem {
+                        path: vec!["languages".into(), script.clone(), set.id.clone()],
+                        label: set.name.clone(),
+                        kind: "set",
+                        count: self.count(&Member::of_expected(&expected)),
+                        expected: None,
+                        present: None,
+                        children: Vec::new(),
+                        problem: None,
+                    };
+                    self.badge(&mut child, &expected);
                     it.children.push(child);
                 }
                 if script == "han" {
