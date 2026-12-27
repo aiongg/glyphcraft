@@ -5,6 +5,7 @@
 //! (`tool:<id>`, e.g. `Escape` during a gesture), then these Edit View keys, then the global
 //! shortcuts of the menus. [`Toolbox::key`](crate::Toolbox::key) does the middle two.
 
+use glyphcraft_geom::Vec2;
 use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent};
