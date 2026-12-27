@@ -1,14 +1,12 @@
 //! 23.4.5 Sync Vertical Metrics: the line spacing all masters would get, beside what they have now.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use egui::{ScrollArea, Sense, Ui, vec2};
 use glyphcraft_compile::info::GlobalMetrics;
 use glyphcraft_kit::controls::{check, words};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
+use glyphcraft_widgets::Beside;
 use glyphcraft_widgets::form::row;
 
 use crate::sheet::as_number;
@@ -35,89 +33,44 @@ struct Line {
 }
 
 struct Plan {
-    font: u64,
-    revision: u64,
     lines: Vec<Line>,
     /// What single exports say themselves, which goes.
     exports: Vec<String>,
 }
 
-type Worked = Rc<RefCell<Option<Result<Plan, String>>>>;
-
 pub struct SyncMetrics {
-    asked: Option<(u64, u64)>,
-    plan: Worked,
+    plan: Beside<Plan>,
     typo: bool,
+    /// The values on show, which Sync writes; none while they are calculated.
+    values: Option<Vec<f64>>,
 }
 
 impl Default for SyncMetrics {
     fn default() -> SyncMetrics {
-        SyncMetrics { asked: None, plan: Worked::default(), typo: true }
+        SyncMetrics { plan: Beside::default(), typo: true, values: None }
     }
 }
 
 impl Part for SyncMetrics {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
-        let Some(doc) = cx.doc() else { return };
-        let now = (doc.id, doc.revision);
-        if self.asked != Some(now) {
-            self.asked = Some(now);
-            let (plan, ctx) = (Rc::clone(&self.plan), ui.ctx().clone());
-            cx.work(move |session, _, _| {
-                *plan.borrow_mut() = Some(work_out(session, now));
-                ctx.request_repaint();
-                None
-            });
+        let plan = self.plan.get(ui, cx, "", work_out);
+        self.values = None;
+        match plan.as_deref() {
+            Some(Ok(plan)) => {
+                self.values = Some(plan.lines.iter().map(|line| line.new).collect());
+                table(ui, Some(plan), &mut self.typo);
+            }
+            Some(Err(e)) => cell(ui, ui.available_width(), e, Look::of(ui).bad),
+            None => table(ui, None, &mut self.typo),
         }
-        let look = Look::of(ui);
-        let cell = |ui: &mut Ui, width: f32, text: &str, colour| {
-            let (place, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
-            words(ui, place, text, colour);
-        };
-        let plan = self.plan.borrow();
-        let plan = match plan.as_ref() {
-            Some(Ok(plan)) => plan,
-            Some(Err(e)) => return cell(ui, ui.available_width(), e, look.bad),
-            None => return cell(ui, ui.available_width(), "Measuring the letters…", look.quiet),
-        };
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            row(ui, "", |ui| {
-                cell(ui, COLUMN, "Old", look.quiet);
-                cell(ui, COLUMN, "New", look.quiet);
-            });
-            for ((_, name, _), line) in ENTRIES.iter().zip(&plan.lines) {
-                row(ui, name, |ui| {
-                    let same = line.from == line.new && line.to == line.new;
-                    let old = if line.from == line.to { line.from.to_string() } else { format!("{} to {}", line.from, line.to) };
-                    cell(ui, COLUMN, &old, look.quiet);
-                    cell(ui, COLUMN, &line.new.to_string(), if same { look.quiet } else { look.text });
-                });
-            }
-            ui.add_space(gap::S);
-            row(ui, "", |ui| {
-                if let Some(on) = check(ui, TYPO, self.typo) {
-                    self.typo = on;
-                }
-            });
-            if !plan.exports.is_empty() {
-                ui.add_space(gap::S);
-                cell(ui, ui.available_width(), "Removed from single exports:", look.quiet);
-                plan.exports.iter().for_each(|line| cell(ui, ui.available_width(), line, look.text));
-            }
-        });
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         if button != "Sync" {
             return true;
         }
-        let plan = self.plan.borrow();
-        let Some(Ok(plan)) = plan.as_ref().filter(|plan| plan.as_ref().is_ok_and(|plan| self.asked == Some((plan.font, plan.revision)))) else {
-            return false;
-        };
+        let Some(values) = self.values.clone() else { return false };
         let typo = self.typo;
-        let values: Vec<f64> = plan.lines.iter().map(|line| line.new).collect();
         cx.work(move |session, _, _| {
             let step = session.one_step("Sync Vertical Metrics", |session| {
                 let masters: Vec<String> = session.font()?.masters.iter().map(|master| master.id.clone()).collect();
@@ -128,10 +81,51 @@ impl Part for SyncMetrics {
                 session.execute("font.info.syncFamilyValues", &json!({"values": ["verticalMetrics"]}))?;
                 set(session, &json!({"scope": "font"}), TYPO, &json!(typo))
             });
-            step.err().map(|e| e.to_string())
+            step.err().map(|e| glyphcraft_kit::plain(&e))
         });
         true
     }
+}
+
+fn cell(ui: &mut Ui, width: f32, text: &str, color: egui::Color32) {
+    let (place, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
+    words(ui, place, text, color);
+}
+
+/// The entries with their values, or with a word in their place while these are calculated.
+fn table(ui: &mut Ui, plan: Option<&Plan>, typo: &mut bool) {
+    let look = Look::of(ui);
+    ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        row(ui, "", |ui| {
+            cell(ui, COLUMN, "Old", look.quiet);
+            cell(ui, COLUMN, "New", look.quiet);
+        });
+        for (at, (_, name, _)) in ENTRIES.iter().enumerate() {
+            row(ui, name, |ui| match plan {
+                Some(plan) => {
+                    let Some(line) = plan.lines.get(at) else { return };
+                    let same = line.from == line.new && line.to == line.new;
+                    let old = if line.from == line.to { line.from.to_string() } else { format!("{} to {}", line.from, line.to) };
+                    cell(ui, COLUMN, &old, look.quiet);
+                    cell(ui, COLUMN, &line.new.to_string(), if same { look.quiet } else { look.text });
+                }
+                None if at == 0 => cell(ui, 2.0 * COLUMN, "Calculating…", look.quiet),
+                None => cell(ui, COLUMN, "", look.quiet),
+            });
+        }
+        ui.add_space(gap::S);
+        row(ui, "", |ui| {
+            if let Some(on) = check(ui, TYPO, *typo) {
+                *typo = on;
+            }
+        });
+        if let Some(plan) = plan.filter(|plan| !plan.exports.is_empty()) {
+            ui.add_space(gap::S);
+            cell(ui, ui.available_width(), "Removed from single exports:", look.quiet);
+            plan.exports.iter().for_each(|line| cell(ui, ui.available_width(), line, look.text));
+        }
+    });
 }
 
 fn set(session: &mut Session, about: &Value, key: &str, value: &Value) -> glyphcraft_kit::engine::Result<()> {
@@ -152,11 +146,11 @@ fn now(font: &Font, master: &str) -> Result<[f64; 8], String> {
 }
 
 /// Asks the engine what it would write for each master, and takes the widest value of all masters for every one.
-fn work_out(session: &mut Session, (font, revision): (u64, u64)) -> Result<Plan, String> {
-    let answer = session.execute("font.info.syncVerticalMetrics", &json!({"dryRun": true})).map_err(|e| e.to_string())?;
+fn work_out(session: &mut Session) -> Result<Plan, String> {
+    let answer = session.execute("font.info.syncVerticalMetrics", &json!({"dryRun": true})).map_err(|e| glyphcraft_kit::plain(&e))?;
     let changed: Vec<&Value> = answer.get("changed").and_then(Value::as_array).into_iter().flatten().collect();
     let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-    let model = session.font().map_err(|e| e.to_string())?;
+    let model = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
     let old: Vec<[f64; 8]> = model.masters.iter().map(|master| now(model, &master.id)).collect::<Result<_, _>>()?;
     let mut lines = Vec::new();
     for (at, (key, _, lowest)) in ENTRIES.iter().enumerate() {
@@ -177,5 +171,5 @@ fn work_out(session: &mut Session, (font, revision): (u64, u64)) -> Result<Plan,
         let label = ENTRIES.iter().find(|(key, ..)| *key == name).map_or(name.as_str(), |(_, label, _)| label);
         format!("{}: {label} {}", text(entry, "target"), entry.get("old").and_then(as_number).unwrap_or_default())
     });
-    Ok(Plan { font, revision, lines, exports: exports.collect() })
+    Ok(Plan { lines, exports: exports.collect() })
 }
