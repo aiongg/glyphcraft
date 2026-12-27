@@ -18,6 +18,7 @@
 //! | `start`, `recent` | the window without a font, and the fonts opened last |
 //! | `folder` | where all of it is kept from one run to the next |
 //! | `services`, `watch` | settings, copies of unsaved work, files another program changes |
+//! | `faults` | what the window does when a part, a step or the window itself has a fault |
 //! | `crash` | the question about a report after a crash |
 //! | `files`, `asking`, `closing` | opening and saving, and what is asked before |
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
@@ -32,6 +33,7 @@ mod commanded;
 mod control;
 mod crash;
 mod dock;
+mod faults;
 mod files;
 mod folder;
 mod kept;
