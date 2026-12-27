@@ -203,7 +203,7 @@
 "10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed; one command ignores the glyph list" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
-"11.1" = { engine = "partial", window = "none", old_window = "mostly", missing = "One text for each tab: no size or master per line" }
+"11.1" = { engine = "partial", window = "partial", old_window = "mostly", missing = "One text for each tab: no size or master per line" }
 "11.2" = { engine = "complete", window = "none", old_window = "mostly" }
 "11.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Replaces the whole text, without Undo" }
 "11.4" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -291,7 +291,7 @@
 "17.2.2" = { engine = "mostly", window = "n/a", old_window = "n/a", missing = "Saving to a .ttf name writes our own format without a warning" }
 "17.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs need run with command ids, no command of their own" }
 
-"18.1" = { window = "none" }
+"18.1" = { window = "partial", missing = "Kerning marks, components, anchors, guides, background, other layers and most marks" }
 "18.2" = { window = "none" }
 
 "19.1.1" = { window = "none" }
