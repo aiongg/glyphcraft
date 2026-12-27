@@ -400,7 +400,7 @@ pub fn project(models: &mut TextPreviewModels, cx: &mut ProjectCx<'_>, host: &Ho
         cache.layout_key = Some(layout_key);
         let index = cx.session.kern_index().ok();
         let widths = cache.widths.as_ref().map(|(_, c)| c.clone());
-        let measure = shaper.as_deref().zip(widths.as_deref()).map(|(shaper, cache)| Measure { shaper, cache, features: &[] });
+        let measure = shaper.as_deref().zip(widths.as_deref()).map(|(shaper, cache)| Measure { shaper, cache, features: &[], language: None });
         let result =
             cx.session.font().map_err(|e| e.to_string()).and_then(|font| lay_out(font, &master, state, line_width, index.as_deref(), measure));
         match result {

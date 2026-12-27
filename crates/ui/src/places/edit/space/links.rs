@@ -1,7 +1,7 @@
 //! Which side follows which: read from the metrics keys, and the commands that change a side with all that follow it.
 //!
-//! The engine keeps a key such as `=n+10` with a glyph but does not apply it again when `n` changes; the side of `n`
-//! and its followers therefore change in one batch.
+//! The engine applies a key such as `=n+10` again when `n` changes. The commands here name the followers of a side as well,
+//! so that all of them change in one batch.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;

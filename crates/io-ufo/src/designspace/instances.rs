@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_model::axes::{Mapping, number_value};
+use glyphcraft_model::style_link::linked_base;
 use glyphcraft_model::{
     DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Params, PerAxis, Properties, Property, PropertyValue, StyleClass, StyleMapStated, UserData,
 };
@@ -264,30 +265,10 @@ pub(super) fn filename_of(inst: &Instance, family: &str) -> String {
         .map_or_else(|| default_filename(inst, family), str::to_string)
 }
 
-/// The style name without the last `Regular` (when neither bold nor italic), `Bold` (when bold)
-/// and `Italic` or `Oblique` (when italic).
-fn implied_link(style: &str, bold: bool, italic: bool) -> String {
-    let (mut regular, mut bold, mut italic) = (!(bold || italic), bold, italic);
-    let mut kept: Vec<&str> = Vec::new();
-    for part in style.split_whitespace().rev() {
-        if part == "Regular" && regular {
-            regular = false;
-        } else if part == "Bold" && bold {
-            bold = false;
-        } else if (part == "Italic" || part == "Oblique") && italic {
-            italic = false;
-        } else {
-            kept.push(part);
-        }
-    }
-    kept.reverse();
-    kept.join(" ")
-}
-
-/// The style-map family and style names. A link style of `Regular`, or none, means the one the
-/// style name implies; an empty one (which glyphsLib cannot hold) links to the family alone. The
-/// style is the one the instance states outside the four, else the one its flags give. A style
-/// outside the four reads with neither flag, so Bold or Italic set on the instance later wins.
+/// The style-map family and style names. The family is the one of [`linked_base`]; an empty link
+/// style (which glyphsLib cannot hold) links to the family alone. The style is the one the instance
+/// states outside the four, else the one its flags give. A style outside the four reads with
+/// neither flag, so Bold or Italic set on the instance later wins.
 pub(super) fn stylemap(inst: &Instance, family: &str) -> (String, String) {
     let flagged = match (inst.is_bold, inst.is_italic) {
         (true, true) => "bold italic",
@@ -298,8 +279,8 @@ pub(super) fn stylemap(inst: &Instance, family: &str) -> (String, String) {
     let stated = inst.params.get(STYLE_MAP_STYLE).and_then(Value::as_str).filter(|s| !s.trim().is_empty());
     let style = stated.filter(|_| !inst.is_bold && !inst.is_italic).unwrap_or(flagged).to_string();
     let linked = match inst.link_style.as_deref() {
-        Some(l) if l != "Regular" => l.to_string(),
-        _ => implied_link(&inst.name, inst.is_bold, inst.is_italic),
+        Some("") => String::new(),
+        link => linked_base(&inst.name, inst.is_bold, inst.is_italic, link),
     };
     let fam = match inst.params.get(STYLE_MAP_FAMILY).and_then(Value::as_str) {
         Some(f) => f.to_string(),
@@ -575,7 +556,7 @@ pub(super) fn read_static(el: &Element, ctx: &Ctx<'_>) -> Result<Instance> {
         inst.params.set(STYLE_MAP_STYLE, text(raw));
     }
     let map_family = el.attr("stylemapfamilyname").filter(|s| !s.is_empty()).map_or(fallback_family, str::to_string);
-    let implied = implied_link(&inst.name, inst.is_bold, inst.is_italic);
+    let implied = linked_base(&inst.name, inst.is_bold, inst.is_italic, None);
     let link =
         if map_family == family { Some("") } else { map_family.strip_prefix(family.as_str()).and_then(|r| r.strip_prefix(' ')).map(str::trim) };
     match link {

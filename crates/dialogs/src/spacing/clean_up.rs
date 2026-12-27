@@ -129,7 +129,10 @@ fn found(session: &mut Session, on: [bool; 3], up_to: f64) -> Result<Found, Stri
     for pair in reply["removed"].as_array().into_iter().flatten() {
         let (Some(key), Some(master), Some(value)) = (key(pair), pair["master"].as_str(), pair["value"].as_f64()) else { continue };
         if let Some(row) = at.get(&key).and_then(|place| rows.get_mut(*place)) {
-            row.values.push((master.to_owned(), value));
+            // The same two letters go twice in a master where a pair beside a third letter goes with them.
+            if row.values.iter().all(|(other, _)| other != master) {
+                row.values.push((master.to_owned(), value));
+            }
             continue;
         }
         let (way, left, right) = &key;

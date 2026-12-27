@@ -51,15 +51,19 @@ impl Watch {
         self.ours.insert(font);
     }
 
-    /// Takes what the looks saw and starts those that are due.
-    pub fn tick(&mut self, session: &Session, ctx: &egui::Context, now: f64, focused: bool) {
+    /// Takes what the looks saw and starts those that are due; none at the fonts in `saving`.
+    pub fn tick(&mut self, session: &Session, ctx: &egui::Context, now: f64, focused: bool, saving: &[u64]) {
         let gained = focused && !self.focused;
         self.focused = focused;
-        self.land(session, now);
+        self.land(session, now, saving);
         if !focused {
             return;
         }
         for (look, landing) in self.due(session, now, gained) {
+            if saving.contains(&look.doc) {
+                self.under_way.retain(|(font, _)| *font != look.doc);
+                continue;
+            }
             let ctx = ctx.clone();
             let job = move || {
                 let began = Instant::now();
@@ -76,7 +80,7 @@ impl Watch {
         }
     }
 
-    fn land(&mut self, session: &Session, now: f64) {
+    fn land(&mut self, session: &Session, now: f64, saving: &[u64]) {
         let mut ended = Vec::new();
         self.under_way.retain(|(font, landing)| {
             // Read before the result: a thread that is gone leaves nothing any more.
@@ -92,6 +96,8 @@ impl Watch {
         for (font, seen, took) in ended {
             self.next.insert(font, now + EVERY.max(took * REST));
             match seen {
+                // What a save here writes at the moment is not another program's.
+                _ if saving.contains(&font) => {}
                 Seen::Unknown => {}
                 Seen::Same => {
                     self.ours.remove(&font);

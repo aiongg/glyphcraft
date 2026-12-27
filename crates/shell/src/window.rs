@@ -21,7 +21,7 @@ use crate::commanded::Offers;
 use crate::dock::{self, PanelId};
 use crate::tabs::Tabs;
 use crate::workspaces::{self, Workspaces};
-use crate::{asking, bar, closing, menus, rows, services, start, surfaces, title, tools};
+use crate::{asking, bar, closing, menus, rows, saving, services, start, surfaces, title, tools};
 
 /// The place and zoom of each tab, as one window has them.
 pub type Cameras = Vec<(TabId, Option<Camera>)>;
@@ -257,6 +257,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 timed("windows and dialogs", || {
                     surfaces::show(ui, cx, app);
                     asking::show(ui, app);
+                    saving::show(ui, app);
                     closing::show(ui, app);
                     services::show(ui, app);
                     workspaces::show(ui, app);

@@ -25,8 +25,8 @@ use crate::cid::CID_MAP_KEY;
 use crate::fc_keys::AUDIT;
 use crate::fc_keys::POWER_LINE_LINKS;
 use crate::{
-    Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, MAX_NAME_LEN, MetricsKeys, ModelError, Params, Shape, UserData, check_name,
-    guide_data, side_group,
+    Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernContext, KernPattern, KernTable, MAX_NAME_LEN, MetricsKeys, ModelError, Params, Shape,
+    UserData, check_name, guide_data, side_group,
 };
 
 /// The user data of a glyph or layer that holds its `MATH` size variants and assemblies: glyph names
@@ -467,11 +467,56 @@ fn update_kerning(font: &mut Font, map: &Names, report: &mut RenameReport) {
         update_table(&mut k.rtl, "right to left", map, &mut report.updated);
         update_table(&mut k.vertical, "vertical", map, &mut report.updated);
     }
-    for c in &font.kerning.context {
+    let refers = |c: &KernContext| KernPattern::parse(&c.context).is_some_and(|p| p.glyphs().any(|g| map.contains_key(g)));
+    if font.kerning.context.iter().any(refers) {
+        update_contexts(&mut Arc::make_mut(&mut font.kerning).context, map, report);
+    }
+    for c in font.kerning.context.iter().filter(|c| KernPattern::parse(&c.context).is_none()) {
         for old in mentioned(&c.context, map, false) {
             report.still_used.push(reference(old, format!("kerning context `{}`", shown_name(&c.context))));
         }
     }
+}
+
+/// Renames the glyphs in the contexts the app reads. A name a context cannot hold (one with a space) leaves the context
+/// as it is. Of two contexts that then are the same, the first keeps its values and takes those of the masters it has
+/// none for.
+fn update_contexts(contexts: &mut Vec<KernContext>, map: &Names, report: &mut RenameReport) {
+    let mut at: HashMap<String, usize> = HashMap::with_capacity(contexts.len());
+    let mut kept: Vec<KernContext> = Vec::with_capacity(contexts.len());
+    for mut c in std::mem::take(contexts) {
+        if let Some((text, old)) = renamed_context(&c.context, map) {
+            let place = format!("kerning context `{}`", shown_name(&c.context));
+            let list = if text.is_some() { &mut report.updated } else { &mut report.still_used };
+            list.extend(old.into_iter().map(|name| GlyphReference { name, place: place.clone() }));
+            if let Some(text) = text {
+                c.context = text;
+            }
+        }
+        match at.get(&c.context).and_then(|i| kept.get_mut(*i)) {
+            Some(first) => {
+                let more: Vec<_> = c.values.into_iter().filter(|(m, _)| first.value(m).is_none()).collect();
+                first.values.extend(more);
+            }
+            None => {
+                at.insert(c.context.clone(), kept.len());
+                kept.push(c);
+            }
+        }
+    }
+    *contexts = kept;
+}
+
+/// `context` with its glyphs renamed (`None` when it cannot hold a new name) and the old names in it; `None` when it
+/// names no renamed glyph or is not in the app's form.
+fn renamed_context(context: &str, map: &Names) -> Option<(Option<String>, Vec<String>)> {
+    let p = KernPattern::parse(context)?;
+    let mut seen = HashSet::new();
+    let old: Vec<String> = p.glyphs().filter(|g| map.contains_key(g) && seen.insert(*g)).map(str::to_string).collect();
+    if old.is_empty() {
+        return None;
+    }
+    Some((p.renamed(&|g| map.get(g).copied()), old))
 }
 
 fn update_groups(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {

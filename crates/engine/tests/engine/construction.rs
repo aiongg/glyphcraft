@@ -118,6 +118,20 @@ fn font_build_from_constructions_overwrite_off_and_question_mark_keep_existing_g
     assert_eq!(s.font().unwrap().glyph("A").unwrap().unicodes, vec![0x41]);
 }
 
+/// A glyph with a component of a glyph the font lacks would be drawn, saved and exported broken.
+#[test]
+fn a_rule_with_a_part_the_font_lacks_makes_no_glyph() {
+    let mut s = session();
+    let rules = "Eacute = E + acute\nX = A + foo\nA = foo\nAacuteV = Aacute & V\nAacute = A + acute\n";
+    let r = run(&mut s, json!({"rules": rules}));
+    let built: Vec<&Value> = r["built"].as_array().unwrap().iter().map(|b| &b["glyph"]).collect();
+    assert_eq!(built, ["Eacute", "Aacute", "AacuteV"], "{r}");
+    let errors: Vec<_> = r["errors"].as_array().unwrap().iter().map(|e| (&e["glyph"], e["message"].as_str().unwrap().contains("foo"))).collect();
+    assert_eq!(errors, [(&json!("X"), true), (&json!("A"), true)], "{r}");
+    assert!(placed(&s, "A").is_empty(), "the drawing stays");
+    assert_eq!(placed(&s, "AacuteV"), parts(&[("Aacute", 0.0, 0.0), ("V", 600.0, 0.0)]));
+}
+
 #[test]
 fn font_build_from_constructions_skips_locked_glyphs() {
     let mut f = session().font().unwrap().clone();

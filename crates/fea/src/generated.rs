@@ -109,6 +109,20 @@ pub struct ClassPair {
     pub value: Value,
 }
 
+/// A rule that adjusts one glyph where the glyphs around it are those named, as contextual kerning does. The first rule
+/// of a lookup that fits a glyph is the only one applied to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContextRule {
+    /// The glyphs that can stand at each place before, in reading order.
+    pub before: Vec<Vec<GlyphId16>>,
+    /// The glyphs adjusted.
+    pub glyphs: Vec<GlyphId16>,
+    /// The glyphs that can stand at each place after, in reading order.
+    pub after: Vec<Vec<GlyphId16>>,
+    /// `None`: the glyph stays as it is, and no later rule is applied to it.
+    pub value: Option<Value>,
+}
+
 /// The rules of one generated lookup.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GeneratedRules {
@@ -123,6 +137,9 @@ pub enum GeneratedRules {
     MarkToMark { marks: Vec<(GlyphId16, Anchor)>, bases: Vec<(GlyphId16, Anchor)> },
     /// Entry and exit anchors by glyph.
     Cursive { glyphs: Vec<(GlyphId16, Option<Anchor>, Option<Anchor>)> },
+    /// Adjustments by context, the rule that goes first first. The lookups with the adjustments themselves come before
+    /// this one in the font.
+    Context { rules: Vec<ContextRule> },
 }
 
 impl GeneratedRules {
@@ -133,6 +150,7 @@ impl GeneratedRules {
             GeneratedRules::MarkToBase { marks, bases } | GeneratedRules::MarkToMark { marks, bases } => marks.len().saturating_add(bases.len()),
             GeneratedRules::MarkToLigature { marks, ligatures } => marks.len().saturating_add(ligatures.len()),
             GeneratedRules::Cursive { glyphs } => glyphs.len(),
+            GeneratedRules::Context { rules } => rules.len(),
         }
     }
 }

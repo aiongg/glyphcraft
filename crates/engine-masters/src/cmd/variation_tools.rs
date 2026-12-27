@@ -749,6 +749,7 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
             if let Some(n) = &axis_name {
                 axis.insert("name".into(), json!(n));
             }
+            axis.insert("value".into(), json!(0));
             s.execute("font.axes.add", &Value::Object(axis))?;
             if start != 0.0 {
                 s.execute("font.setMasterLocations", &json!({"axis": tag, "offset": start}))?;

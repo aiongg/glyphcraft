@@ -17,13 +17,10 @@ pub use glyphcraft_engine_base::cmd::metrics_keys::*;
 
 use std::collections::HashSet;
 
-use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Glyph, Layer, Master};
-use glyphcraft_spacing::{Field, Finding, Problem, Slot, WIDTH_RANGE, effective_key, glyph_metric, parse_field};
+use glyphcraft_spacing::{Field, Finding, Problem, Slot, effective_key, glyph_metric, parse_field};
 use serde_json::{Value, json};
 
-use super::hold_parts::hold_parts;
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind};
@@ -134,133 +131,6 @@ fn scanned(layer: &Layer) -> bool {
     layer.is_master_layer() || !layer.info.attrs.is_empty()
 }
 
-// ── Applying a value ────────────────────────────────────────────────────────────────────────────
-
-/// What setting one metric does to a layer.
-enum Change {
-    /// Move everything sideways by `dx` and add it to the width.
-    Left(f64),
-    Width(f64),
-    /// The vertical origin and the vertical width.
-    Vertical {
-        origin: Option<f64>,
-        width: f64,
-    },
-    /// The vertical origin alone: the vertical box moves and keeps its height.
-    Origin(f64),
-    /// The sidebearing `field` by `delta`, the outline moving inside a width that stays.
-    InWidth {
-        field: Field,
-        delta: f64,
-    },
-}
-
-/// How to bring `field` of `layer` from `actual` to `value`.
-fn plan(font: &Font, glyph: &Glyph, layer: &Layer, field: Field, value: f64, actual: f64) -> std::result::Result<Change, String> {
-    let delta = value - actual;
-    if glyphcraft_spacing::centres_in_width(font, glyph, layer, field) {
-        return Ok(Change::InWidth { field, delta });
-    }
-    let width = |w: f64| {
-        if WIDTH_RANGE.contains(&w) { Ok(w) } else { Err(format!("the width would be {w}, outside 0 to 65535")) }
-    };
-    match field {
-        Field::Left => {
-            width(layer.width + delta)?;
-            Ok(Change::Left(delta))
-        }
-        Field::Right => Ok(Change::Width(width(layer.width + delta)?)),
-        Field::Width => Ok(Change::Width(width(value)?)),
-        Field::Top | Field::Bottom => {
-            let m = |f: Field| glyph_metric(font, glyph, layer, f).ok().flatten();
-            let bounds = glyphcraft_spacing::measure::glyph_bounds(font, glyph, layer).ok().flatten();
-            let (Some(top), Some(bottom), Some(b)) = (m(Field::Top), m(Field::Bottom), bounds) else {
-                return Err("the layer is empty, so it has no sidebearing".into());
-            };
-            let current = top + bottom + (b.y1 - b.y0);
-            let vertical = current + delta;
-            if !WIDTH_RANGE.contains(&vertical) {
-                return Err(format!("the vertical width would be {vertical}, outside 0 to 65535"));
-            }
-            let origin = match field {
-                Field::Top => Some(layer.info.vert_origin.unwrap_or(0.0) - delta),
-                _ => layer.info.vert_origin,
-            };
-            Ok(Change::Vertical { origin, width: vertical })
-        }
-        Field::VertWidth => {
-            if !WIDTH_RANGE.contains(&value) {
-                return Err(format!("the vertical width would be {value}, outside 0 to 65535"));
-            }
-            Ok(Change::Vertical { origin: layer.info.vert_origin, width: value })
-        }
-        Field::VertOrigin => Ok(Change::Origin(value)),
-    }
-}
-
-fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::Result<(), String> {
-    match *change {
-        Change::Left(dx) => {
-            super::shared::shift_with_right_edge(layer, dx, both)?;
-            layer.width += dx;
-        }
-        Change::Width(w) => {
-            let before = layer.width;
-            layer.width = w;
-            follow_width(layer, before, both);
-        }
-        Change::Vertical { origin, width } => {
-            if layer.info.vert_origin != origin {
-                layer.info.vert_origin = origin;
-            }
-            layer.info.vert_width = Some(width);
-        }
-        Change::Origin(origin) => layer.info.vert_origin = Some(origin),
-        Change::InWidth { field, delta } => super::spacing::move_in_width(layer, field, delta, both)?,
-    }
-    Ok(())
-}
-
-/// Sets one metric to its key's value; with `keep`, glyphs that hold a shape of this one keep their drawing
-/// ([`hold_parts`]). `Ok(None)`: no key applies, or the metric is in sync. An error leaves `font` as it was.
-fn update_slot(font: &mut Font, data: &GlyphData, slot: &Slot, keep: bool) -> std::result::Result<Option<(f64, f64)>, String> {
-    let value = match glyphcraft_spacing::evaluate_with(font, data, Some(&KeyInterp::default()), &slot.glyph, &slot.layer, slot.field) {
-        Ok(Some(v)) => v,
-        Ok(None) => return Ok(None),
-        Err(e) => return Err(e.to_string()),
-    };
-    let glyph = font.glyph(&slot.glyph).ok_or_else(|| format!("there is no glyph `{}`", slot.glyph))?;
-    let layer = glyph.layers.iter().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
-    let actual = match glyph_metric(font, glyph, layer, slot.field) {
-        Ok(Some(a)) => a,
-        Ok(None) => return Err("the layer is empty, so it has no sidebearing".into()),
-        Err(e) => return Err(e.to_string()),
-    };
-    if glyphcraft_spacing::round_half_up(actual) == value {
-        return Ok(None);
-    }
-    let change = plan(font, glyph, layer, slot.field, value, actual)?;
-    let moved = match change {
-        Change::Left(dx) => dx,
-        Change::InWidth { field: Field::Left, delta } => delta,
-        Change::InWidth { field: Field::Right, delta } => -delta,
-        _ => 0.0,
-    };
-    let both = BothGuides::of(font);
-    let before = (keep && moved != 0.0).then(|| font.clone());
-    let mut g = font.glyph_mut(&slot.glyph).map_err(|e| e.to_string())?;
-    let layer = g.layers.iter_mut().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
-    apply(layer, &change, both)?;
-    drop(g);
-    if let Some(before) = before
-        && let Err(e) = hold_parts(font, data, &slot.glyph, &slot.layer, moved)
-    {
-        *font = before;
-        return Err(e);
-    }
-    Ok(Some((actual, value)))
-}
-
 // ── Update Metrics Key ──────────────────────────────────────────────────────────────────────────
 
 fn update_metrics_key(s: &mut Session, v: &Value) -> Result<Value> {
@@ -362,36 +232,24 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
         }
     }
     let data = s.glyph_data()?;
-    let batches = glyphcraft_spacing::update_batches_with(font, &data, &slots, Some(&KeyInterp::default()));
     let (updated, changed, failed) = s.edit(label, |font| {
         let mut updated = Vec::new();
         let mut changed: Vec<String> = Vec::new();
         let mut seen = HashSet::new();
         let mut failed = Vec::new();
-        let mut aligned = font.clone();
-        for (n, batch) in batches.iter().enumerate() {
-            // The keys of a later batch read composites that follow what the batches before it changed.
-            if n > 0 {
-                *font = glyphcraft_components::expressions::follow_changes(&aligned, font.clone(), &data).map_err(|e| {
-                    EngineError::Disabled(label.to_string(), format!("the composites that follow this change cannot be aligned: {e}"))
-                })?;
-                aligned = font.clone();
-            }
-            for slot in batch {
-                match update_slot(font, &data, slot, keep) {
-                    Ok(None) => {}
-                    Ok(Some((from, to))) => {
-                        updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));
-                        if seen.insert(slot.glyph.clone()) {
-                            changed.push(slot.glyph.clone());
-                        }
-                    }
-                    Err(reason) => {
-                        failed.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "reason": reason}));
-                    }
+        update_slots(font, &data, &slots, keep, |slot, result| match result {
+            Ok(None) => {}
+            Ok(Some((from, to))) => {
+                updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));
+                if seen.insert(slot.glyph.clone()) {
+                    changed.push(slot.glyph.clone());
                 }
             }
-        }
+            Err(reason) => {
+                failed.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "reason": reason}));
+            }
+        })
+        .map_err(|e| EngineError::Disabled(label.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
         Ok((updated, changed, failed))
     })?;
     skipped.extend(failed);

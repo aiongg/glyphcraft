@@ -976,7 +976,7 @@ pub(super) fn import(s: &mut Session, p: &Params) -> Result<Value> {
                 }
             }
             insert_by_sort_key(font, &data, new)?;
-            Ok(())
+            super::new_parts::ready_marks(font, &data, &added)
         })?;
     }
     let failed: Vec<Value> = failed.into_iter().map(|(file, error)| json!({"file": file, "error": error})).collect();

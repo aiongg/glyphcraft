@@ -46,7 +46,7 @@ fn unchanged(before: &Tree, dir: &Path, what: &str) {
 fn duo(dir: &Path) -> PathBuf {
     let mut s = Session::new();
     run(&mut s, "file.new", json!({"familyName": "Test Sans"}));
-    run(&mut s, "font.axes.add", json!({"name": "Weight"}));
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "value": 0}));
     run(&mut s, "font.master.add", json!({"name": "Bold", "axes": {"wght": 700}}));
     let path = dir.join("Duo.designspace");
     run(&mut s, "file.saveAs", json!({"path": path}));
@@ -405,7 +405,7 @@ fn a_single_ufo_and_a_designspace_copy_into_each_other() {
 
     // Nor does a master that needs a UFO later get the original, which no designspace names.
     let mut later = open(&copy);
-    run(&mut later, "font.axes.add", json!({"name": "Weight"}));
+    run(&mut later, "font.axes.add", json!({"name": "Weight", "value": 0}));
     split(&mut later, "Regular");
     run(&mut later, "file.save", json!({"force": true}));
     assert_eq!(ufos(&copy), ["TestSans-Regular-2.ufo", "TestSans-Regular-3.ufo"]);

@@ -172,6 +172,12 @@ Four entry points.
    incomplete and a checkmark when complete. The entry's context menu opens the list of missing
    names; *Generate* adds the selected ones (Cmd+A selects all).
 
+A combining mark added by the first, third or fourth way has its default anchors in every master, by the names the font
+uses (ours; the reference adds it without). It is 600 wide like other new glyphs, but 0 where more than half of the drawn
+combining marks of that master have no width, unless the font states a *Default Layer Width*. **Guess:** the reference
+always takes 600. On export its advance is 0 either way. The anchors follow its drawing until one is moved. An accent with a
+width of its own (U+00B4) gets none.
+
 A new glyph receives its Unicode values, category, subcategory, script and default composition from
 the database record of its name (§4).
 

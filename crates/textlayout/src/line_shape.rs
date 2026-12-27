@@ -91,6 +91,21 @@ pub fn shape_line_with(
     shaper: &PreviewShaper,
     extra: &[FeatureSetting],
 ) -> Option<ShapedLine> {
+    shape_line_in(font, master, text, layout, line, shaper, extra, None)
+}
+
+/// [`shape_line_with`] for a text in `language`: a BCP 47 tag, or [`crate::opentype_language`]'s.
+#[allow(clippy::too_many_arguments)]
+pub fn shape_line_in(
+    font: &Font,
+    master: &str,
+    text: &Text,
+    layout: &Layout,
+    line: usize,
+    shaper: &PreviewShaper,
+    extra: &[FeatureSetting],
+    language: Option<&str>,
+) -> Option<ShapedLine> {
     let info = layout.lines.get(line)?;
     let vertical = layout.direction == Direction::Vertical;
     let rtl = layout.direction == Direction::Rtl;
@@ -112,7 +127,7 @@ pub fn shape_line_with(
     let live = Live::new(font, master, shaper);
     let mut features = if vertical { vertical_features(shaper) } else { Vec::new() };
     features.extend_from_slice(extra);
-    let how = How { live: &live, features: &features, vertical };
+    let how = How { live: &live, features: &features, language, vertical };
 
     let mut error: Option<String> = None;
     let mut run = Run::default();
@@ -170,7 +185,7 @@ pub fn shape_line_with(
                 None => (None, x0, baseline),
             };
             let extra: Vec<(Arc<str>, f64, f64)> = at.collect();
-            Placed { glyph, x, y, advance: cell.advance, offset, kern: 0.0, line, extra, cursive: false }
+            Placed { glyph, x, y, advance: cell.advance, offset, kern: 0.0, contextual: false, line, extra, cursive: false }
         })
         .collect();
     Some(ShapedLine { placed, length, error })
@@ -200,7 +215,7 @@ fn place_column(cells: Vec<Cell>, layout: &Layout, first: usize, line: usize, ce
             };
             let extra: Vec<(Arc<str>, f64, f64)> = at.collect();
             along += cell.advance;
-            Placed { glyph, x, y, advance: cell.advance, offset, kern, line, extra, cursive: false }
+            Placed { glyph, x, y, advance: cell.advance, offset, kern, contextual: false, line, extra, cursive: false }
         })
         .collect();
     ShapedLine { placed, length: along, error }
@@ -210,6 +225,7 @@ fn place_column(cells: Vec<Cell>, layout: &Layout, first: usize, line: usize, ce
 struct How<'a> {
     live: &'a Live<'a>,
     features: &'a [FeatureSetting],
+    language: Option<&'a str>,
     vertical: bool,
 }
 
@@ -258,7 +274,7 @@ impl Run {
                 text: slice,
                 direction,
                 script: Some(script.script),
-                language: None,
+                language: how.language,
                 features: how.features,
                 advances: Some(&live_advance),
                 vertical: how.vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<glyphcraft_shaping::VerticalMetrics>),
