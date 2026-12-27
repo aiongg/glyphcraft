@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use egui::Rect;
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::{Cx, Front, Look, Part, Ui, View, size};
-use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::{Asked, acting};
 
 pub use rows::ROWS;
 
@@ -102,6 +102,13 @@ impl Part for Glyphs {
 impl Glyphs {
     /// Scrolls to a glyph that was selected from outside the view, such as a new one.
     fn follow(&mut self, cx: &Cx<'_>) {
+        let gone = |name: &String| cx.font().is_some_and(|font| font.glyph(name).is_none());
+        if self.cursor.as_ref().is_some_and(gone) {
+            // Renamed with others, or removed: the first of the selected ones takes its place.
+            self.cursor = cx.stand.picked.iter().find(|name| !gone(name)).cloned();
+            self.anchor.clone_from(&self.cursor);
+            self.reveal.clone_from(&self.cursor);
+        }
         let alone = cx.stand.picked.first().filter(|_| cx.stand.picked.len() == 1);
         if alone == self.seen.as_ref() {
             return;
@@ -114,6 +121,17 @@ impl Glyphs {
         }
     }
 
+    /// Where the glyph to scroll to stands. The list is a frame or more behind the font, so the wish stays until the glyph
+    /// is in it, or is no longer selected.
+    fn place_to_reveal(&mut self, cx: &Cx<'_>, list: &List) -> Option<usize> {
+        let name = self.reveal.as_ref()?;
+        let place = list.place(name);
+        if place.is_some() || !cx.stand.picked.contains(name) {
+            self.reveal = None;
+        }
+        place
+    }
+
     /// Does what a menu row left for the view.
     fn carry_out(&mut self, ui: &Ui, cx: &Cx<'_>, list: &List) {
         let Some(wish) = cx.stand.overview.wish else { return };
@@ -123,8 +141,8 @@ impl Glyphs {
         }
         cx.desk(|_, stand| stand.overview.wish = None);
         match wish {
-            "edit.copy" => menu::copy(cx, ui.ctx(), &rows::targets(cx)),
-            "edit.cut" => menu::cut(cx, ui.ctx(), rows::targets(cx)),
+            "edit.copy" => menu::copy(cx, ui.ctx(), &acting::targets(cx)),
+            "edit.cut" => menu::cut(cx, ui.ctx(), acting::targets(cx)),
             "edit.paste" => ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste),
             "edit.select-all" => {
                 let names = list.names.iter().cloned().collect();

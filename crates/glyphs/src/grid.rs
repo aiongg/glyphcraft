@@ -34,7 +34,7 @@ impl Glyphs {
         self.page_rows = ((page.height() / cell.y).floor() as usize).max(1);
 
         let mut area = ScrollArea::vertical().auto_shrink(false);
-        if let Some(place) = self.reveal.take().and_then(|name| list.place(&name)) {
+        if let Some(place) = self.place_to_reveal(cx, list) {
             let top = (place / columns) as f32 * cell.y;
             if top < self.offset {
                 area = area.vertical_scroll_offset(top);
