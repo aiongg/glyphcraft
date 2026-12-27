@@ -3274,6 +3274,7 @@ dependencies = [
  "eframe",
  "glyphcraft-bars",
  "glyphcraft-canvas",
+ "glyphcraft-font-info",
  "glyphcraft-glyphs",
  "glyphcraft-kit",
  "glyphcraft-panels",
@@ -3567,6 +3568,17 @@ name = "glyphcraft-features-check"
 version = "0.0.0"
 dependencies = [
  "toml",
+]
+
+[[package]]
+name = "glyphcraft-font-info"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "craft",
+ "egui",
+ "glyphcraft-kit",
+ "glyphcraft-widgets",
+ "serde_json",
 ]
 
 [[package]]
@@ -4035,6 +4047,15 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-normalization",
+]
+
+[[package]]
+name = "glyphcraft-widgets"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "craft",
+ "egui",
+ "glyphcraft-kit",
 ]
 
 [[package]]
