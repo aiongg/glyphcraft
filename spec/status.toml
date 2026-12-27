@@ -181,25 +181,25 @@
 "9.2.9" = { engine = "mostly", window = "none", old_window = "none" }
 
 "10.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.1.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: no search by a Chinese or Japanese reading" }
+"10.1.2" = { engine = "partial", window = "complete", old_window = "partial", missing = "Larger: no search by a Chinese or Japanese reading" }
 "10.1.3" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Missing parts are not added, so Ccaron stays empty" }
-"10.1.4" = { engine = "complete", window = "mostly", old_window = "complete" }
+"10.1.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "10.1.5" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Counts are wrong for empty glyphs" }
-"10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
-"10.1.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Your own feature code changes only when asked, and the window doesn't ask" }
-"10.1.8" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Doesn't say where your own feature code still names the glyph" }
-"10.1.9" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Entering a free code was not tried" }
+"10.1.6" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named. Window: a new name typed in the control bar leaves your own feature code as it is" }
+"10.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
+"10.1.8" = { engine = "complete", window = "complete", old_window = "mostly" }
+"10.1.9" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.1.10" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: names copied as `/a/b` and pasted into a line come in as letters and slashes, not as those glyphs" }
 "10.1.11" = { engine = "complete", window = "complete", old_window = "complete" }
 "10.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone. Window: no copying from another font; filters can't be dragged into folders; the filter made of similar glyphs is kept on the computer, not in the font" }
-"10.2.4" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "No review marks; no rules for pictures, top, bottom, height and vertical origin; no comparison with a list" }
-"10.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly" }
+"10.2.3" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone." }
+"10.2.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No review marks; no rules for pictures, top, bottom, height and vertical origin; no comparison with a list. Window: the filter for masters that don’t match counts only glyphs that were on the screen" }
+"10.2.5" = { engine = "mostly", window = "complete", old_window = "mostly" }
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
-"10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed. Window: a missing component has no sign" }
+"10.2.7" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Edited glyphs are not counted as changed." }
 "10.2.8" = { engine = "none", window = "complete", old_window = "none" }
-"10.3.1" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Window: what a paste leaves out or scales is said only by Paste Special" }
+"10.3.1" = { engine = "mostly", window = "complete", old_window = "partial" }
 "10.3.2" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
@@ -351,8 +351,8 @@
 "21.2.11" = { window = "mostly", missing = "No For a Language" }
 "21.2.12" = { window = "partial", missing = "Built, not tried; Use Another Form Here waits for its dialog" }
 "21.2.13" = { window = "complete" }
-"21.2.14" = { window = "mostly", missing = "Add Form, hinting and review rows are gray" }
-"21.2.15" = { window = "mostly", missing = "Copy from Other Font" }
+"21.2.14" = { window = "mostly", missing = "Add Form opens an empty submenu" }
+"21.2.15" = { window = "mostly", missing = "⌫ doesn’t delete the filter that is selected" }
 "21.2.16" = { window = "mostly", missing = "Some rows of the menus were not tried" }
 "21.2.17" = { window = "mostly", missing = "⌥ for all masters is built, not tried" }
 "21.2.18" = { window = "none" }
