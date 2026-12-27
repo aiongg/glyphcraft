@@ -11,7 +11,7 @@ use glyphcraft_editing::target::EditTarget;
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::{Desk, Front, Stand, Tool};
+use glyphcraft_kit::{Desk, Front, Stand, Tool, Value};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, View};
 
 use crate::{BACKGROUND, GUIDES, Page};
@@ -25,8 +25,10 @@ pub(crate) struct Hand {
     pub overlays: Vec<Overlay>,
     /// The only shapes whose nodes show, while *Focus on Selected Paths* is on.
     pub focus: Option<Vec<usize>>,
-    /// A drag or a contour is unfinished: Esc belongs to the tool then.
+    /// A drag or a contour is unfinished, or a measured line stands: Esc belongs to the tool then.
     pub busy: bool,
+    /// The size of a shape that a click asks for: `{command, params}`.
+    pub asks: Option<Value>,
 }
 
 pub(crate) type Held = Rc<RefCell<Hand>>;
@@ -122,12 +124,15 @@ impl Hand {
                 }),
             };
             match report {
-                Ok(report) => said = report.status.or_else(|| report.errors.into_iter().next()).or(said),
+                Ok(report) => {
+                    self.asks = report.dialog.filter(|dialog| dialog.get("command").is_some()).or(self.asks.take());
+                    said = report.status.or_else(|| report.errors.into_iter().next()).or(said);
+                }
                 Err(e) => said = Some(e),
             }
         }
         let report = self.tools.report(session, Vec::new());
-        (self.overlays, self.focus, self.busy) = (report.overlays, report.focus, report.busy);
+        (self.overlays, self.focus, self.busy) = (report.overlays, report.focus, report.busy || self.tools.open());
         tab.selection = report.selection;
         said
     }
