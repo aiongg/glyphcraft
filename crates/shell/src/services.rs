@@ -174,6 +174,7 @@ impl App {
 
     /// Takes the file as it is now, in place of the font or beside its own changes. Undo brings back what was there.
     fn take_changed(&mut self, font: u64, alone: bool) -> Result<(), String> {
+        self.session.work_in(None);
         if alone && self.doc_of(font).is_some_and(|doc| doc.font_modified()) {
             self.execute_on(Some(font), "file.revertToSaved", &json!({}))?;
         }

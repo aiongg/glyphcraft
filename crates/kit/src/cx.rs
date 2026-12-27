@@ -175,6 +175,12 @@ impl<'a> Cx<'a> {
         names.filter(|name| font.glyph(name).is_some()).map(str::to_owned).collect()
     }
 
+    /// The letter whose own steps Undo takes back and History lists. `None` in the Glyphs view, in a tab without a letter, and
+    /// while several letters are selected in the text: there it is every step of the font.
+    pub fn letter_with_steps(&self) -> Option<&'a str> {
+        self.tab()?.open_letter().filter(|_| self.selected_letters().len() < 2)
+    }
+
     /// The id of the master in hand: that of the line one works in, or that of the Glyphs view; else the font's first.
     pub fn master(&self) -> Option<&'a str> {
         let font = self.font()?;

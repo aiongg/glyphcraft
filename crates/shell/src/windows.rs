@@ -38,7 +38,7 @@ pub struct Windows {
     /// A font that was just opened and didn't come in whole.
     lacks: Option<u64>,
     /// The window that comes to the front once nothing is drawn.
-    to_front: Option<u64>,
+    pub(crate) to_front: Option<u64>,
     /// The window of the system that had the keys in the last frame.
     keys: Option<ViewportId>,
     /// The title the root window has.
@@ -109,6 +109,7 @@ impl App {
             std::mem::swap(&mut self.window, other);
         }
         self.look_again();
+        self.work_in_letter();
         true
     }
 
