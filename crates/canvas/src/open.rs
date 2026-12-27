@@ -11,7 +11,7 @@ use glyphcraft_kit::engine::model::{self, Glyph, Layer, LayerSide, Master};
 use glyphcraft_kit::letters::{BezPath, flatten};
 use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
 use glyphcraft_tools::{Scene, side_view};
-use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::{Asked, color_paint};
 use kurbo::Affine;
 
 use crate::hand::Hand;
@@ -95,10 +95,12 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     if let Some(marks) = &hinted {
         hints::bands(painter, &open, marks, &tab.selection.hints);
     }
-    if open.side == LayerSide::Foreground {
+    let colored =
+        open.side == LayerSide::Foreground && color_paint::paint(painter, cx, open.glyph, &open.layer, open.origin, open.scale as f32, look.ink);
+    if open.side == LayerSide::Foreground && !colored {
         cx.letters.paint(painter, open.doc, &open.glyph.name, &open.layer.id, open.origin, open.scale as f32, look.ink.gamma_multiply(0.12));
     }
-    parts::outlines(painter, &open, &tab.selection);
+    parts::outlines(painter, &open, &tab.selection, colored);
     for shape in &open.layer.shapes {
         if let model::Shape::Path(path) = shape
             && let Some(drawn) = nodes::drawn_way(path)

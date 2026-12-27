@@ -5,6 +5,7 @@ use egui::{Align2, FontId, Rect, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::Glyph;
 use glyphcraft_kit::{Tool, View, gap, icons, size};
+use glyphcraft_widgets::color_paint;
 
 use crate::open::Open;
 use crate::plan::{Letter, Row};
@@ -63,7 +64,8 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
                 missing(ui, page, room, &letter.glyph);
                 continue;
             };
-            if !pale(ui, page, doc, (glyph, &row.master), at, scale) {
+            let colored = glyph.layer(&row.master).is_some_and(|layer| color_paint::paint(painter, page.cx, glyph, layer, at, scale, page.look.ink));
+            if !colored && !pale(ui, page, doc, (glyph, &row.master), at, scale) {
                 page.cx.letters.paint(painter, doc, &letter.glyph, &row.master, at, scale, page.look.ink);
             }
         }
