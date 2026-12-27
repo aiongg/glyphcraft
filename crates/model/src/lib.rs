@@ -98,8 +98,8 @@ pub use info::{
     language_id, param_flag,
 };
 pub use kerning::{
-    KernContext, KernFirst, KernGroups, KernPattern, KernTable, KernWrite, Kerning, MAX_CONTEXT_LETTERS, MasterKerning, glyphs_side, side_group,
-    ufo_side,
+    KernContext, KernFirst, KernGroups, KernPattern, KernTable, KernWrite, Kerning, MAX_CONTEXT_LETTERS, MAX_KERN_CONTEXTS, MasterKerning,
+    glyphs_side, side_group, ufo_side,
 };
 pub use layer_info::{Annotation, AxisRule, Background, Hint, Image, LayerAttrs, LayerInfo, LayerInfoBox, PaletteEntry, SmartPole};
 pub use noun::noun;

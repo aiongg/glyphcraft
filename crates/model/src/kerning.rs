@@ -28,7 +28,25 @@ impl Kerning {
     pub fn is_empty(&self) -> bool {
         self.ltr.is_empty() && self.rtl.is_empty() && self.vertical.is_empty() && self.context.is_empty()
     }
+
+    /// The contexts that are applied, in the text line and in exported fonts alike: those in the form [`KernPattern`]
+    /// parses, the first [`MAX_KERN_CONTEXTS`] of them.
+    pub fn applied_contexts(&self) -> impl Iterator<Item = (&KernContext, KernPattern<'_>)> {
+        self.readable_contexts().take(MAX_KERN_CONTEXTS)
+    }
+
+    /// The contexts [`Self::applied_contexts`] leaves out because the font has too many.
+    pub fn contexts_past_the_limit(&self) -> impl Iterator<Item = &KernContext> {
+        self.readable_contexts().skip(MAX_KERN_CONTEXTS).map(|(c, _)| c)
+    }
+
+    fn readable_contexts(&self) -> impl Iterator<Item = (&KernContext, KernPattern<'_>)> {
+        self.context.iter().filter_map(|c| Some((c, KernPattern::parse(&c.context)?)))
+    }
 }
+
+/// Most contexts of a font that are applied, and that commands let a font have.
+pub const MAX_KERN_CONTEXTS: usize = 2_000;
 
 /// One kerning context and its value in each master that has one, in file order.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

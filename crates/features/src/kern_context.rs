@@ -12,7 +12,8 @@
 //! contain, else its ordinary kerning.
 //!
 //! Lookups that skip marks cannot see one in a context: contexts that name a mark are left out,
-//! with a warning, as are those past the limits below.
+//! with a warning, as are those past the limits below and those the text line does not apply either
+//! ([`glyphcraft_model::Kerning::applied_contexts`]). The ordinary kerning is written whatever becomes of them.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
@@ -33,6 +34,9 @@ use crate::{Budget, FeatureError, KernRequest};
 pub(crate) const MAX_CONTEXT_RULES: usize = 2_000;
 /// Most glyphs the places of all contextual rules may name together.
 pub(crate) const MAX_CONTEXT_GLYPHS: usize = 200_000;
+/// Most steps (pairs read, glyph pairs of contexts looked up, contexts compared) the contexts may take. They are not
+/// counted with the ordinary kerning's, which is written when this limit is reached too.
+const MAX_CONTEXT_WORK: usize = 20_000_000;
 /// Most contexts a warning names, and most characters of each.
 const MAX_NAMED: usize = 10;
 const MAX_NAMED_CHARS: usize = 80;
@@ -47,7 +51,7 @@ pub(crate) struct Contexts {
 
 /// Whether the master `source` (one that has its own kerning) has a value in a context the app reads.
 pub(crate) fn has_contexts(req: &KernRequest, source: &str) -> bool {
-    req.font.kerning.context.iter().any(|c| c.value(source).is_some() && KernPattern::parse(&c.context).is_some())
+    req.font.kerning.applied_contexts().any(|(c, _)| c.value(source).is_some())
 }
 
 struct Read<'a> {
@@ -110,8 +114,9 @@ impl<'a> Ordinary<'a> {
     }
 }
 
-/// The rules of the contexts of `req`'s masters, over the compiled ordinary `pairs`.
-pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], budget: &mut Budget, warnings: &mut Vec<String>) -> Result<Contexts, FeatureError> {
+/// The rules of the contexts of `req`'s masters, over the compiled ordinary `pairs`. Contexts past a limit are left out
+/// with a warning.
+pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], warnings: &mut Vec<String>) -> Result<Contexts, FeatureError> {
     let mut out = Contexts::default();
     if !(req.tags.kern || req.tags.dist) || req.font.kerning.context.is_empty() {
         return Ok(out);
@@ -123,22 +128,25 @@ pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], budget: &mut Budge
         None => vec![source(req.master)?],
     };
     let side = |stored| side_group(stored).map_or((false, stored), |group| (true, group));
+    let is_kerned = |c: &KernContext| c.values.iter().any(|(m, v)| v.is_finite() && sources.contains(m));
     let mut read: Vec<Read> = req
         .font
         .kerning
-        .context
-        .iter()
-        .filter(|c| c.values.iter().any(|(m, v)| v.is_finite() && sources.contains(m)))
-        .filter_map(|stored| {
-            let pattern = KernPattern::parse(&stored.context)?;
-            Some(Read { sides: [side(pattern.first), side(pattern.second)], stored, pattern })
-        })
+        .applied_contexts()
+        .filter(|(stored, _)| is_kerned(stored))
+        .map(|(stored, pattern)| Read { sides: [side(pattern.first), side(pattern.second)], stored, pattern })
         .collect();
-    if read.is_empty() {
+    let mut over: Vec<&str> = req.font.kerning.contexts_past_the_limit().filter(|c| is_kerned(c)).map(|c| c.context.as_str()).collect();
+    if read.is_empty() && over.is_empty() {
         return Ok(out);
     }
     read.sort_by_key(|r| (Reverse(r.pattern.letters()), context_step(&r.pattern) as u8));
-    let ordinary = Ordinary::new(pairs, budget)?;
+    let mut work = Budget::new(MAX_CONTEXT_WORK.min(req.limits.work));
+    let Ok(ordinary) = Ordinary::new(pairs, &mut work) else {
+        over.extend(read.iter().map(|r| r.stored.context.as_str()));
+        warn(&[], &over, warnings);
+        return Ok(out);
+    };
     let gids: HashMap<&str, (GlyphId16, bool)> = req
         .glyphs
         .iter()
@@ -151,7 +159,7 @@ pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], budget: &mut Budge
         by_sides.entry(r.sides).or_default().push(i);
     }
     let axes: &[Tag] = req.variable.map(|v| v.axes()).unwrap_or_default();
-    let (mut marks, mut over): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    let mut marks: Vec<&str> = Vec::new();
     let mut glyphs_named = 0usize;
     for r in &read {
         let text = r.stored.context.as_str();
@@ -175,7 +183,10 @@ pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], budget: &mut Budge
             marks.push(text);
             continue;
         }
-        budget.spend(firsts.len().saturating_mul(seconds.len()).saturating_add(read.len()))?;
+        if work.spend(firsts.len().saturating_mul(seconds.len()).saturating_add(read.len())).is_err() {
+            over.push(text);
+            continue;
+        }
         // The glyphs with the same ordinary values before every second glyph are one set.
         let mut rows: BTreeMap<Vec<Option<usize>>, Vec<GlyphId16>> = BTreeMap::new();
         for first in &firsts {
@@ -227,13 +238,18 @@ pub(crate) fn contexts(req: &KernRequest, pairs: &[KernPair], budget: &mut Budge
         let side = |glyphs: Vec<GlyphId16>| KernSide::Group(glyphs.into_iter().collect());
         out.pairs.push(KernPair { side1: side(firsts), side2: side(seconds), value: ValueRecordBuilder::new().with_x_advance(1) });
     }
+    warn(&marks, &over, warnings);
+    Ok(out)
+}
+
+/// Warns of the contexts left out because of the `marks` they name, and of those `over` a limit.
+fn warn(marks: &[&str], over: &[&str], warnings: &mut Vec<String>) {
     for (list, why) in [(marks, "the font's kerning skips marks, and a mark stands in the context"), (over, "the font has too many of them")] {
         if !list.is_empty() {
             let left_out = noun(list.len(), "context was", "contexts were");
-            warnings.push(format!("{} kerning {left_out} left out of the font, as {why}: {}", list.len(), named(&list)));
+            warnings.push(format!("{} kerning {left_out} left out of the font, as {why}: {}", list.len(), named(list)));
         }
     }
-    Ok(out)
 }
 
 /// What has to be added to the compiled `ordinary` value to get, at every master, what is `given` there; `None` for
