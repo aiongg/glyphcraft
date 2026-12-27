@@ -4453,7 +4453,9 @@ dependencies = [
  "egui",
  "glyphcraft-craft-ext",
  "glyphcraft-engine-core",
+ "glyphcraft-geom",
  "glyphcraft-kit",
+ "glyphcraft-render",
 ]
 
 [[package]]
