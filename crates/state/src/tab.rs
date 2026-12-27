@@ -145,6 +145,8 @@ pub struct Shown {
     pub letters: Vec<(Place, String, String)>,
     /// The letters at the cursor are read from right to left.
     pub right_to_left: bool,
+    /// The component that is open, and how many glyphs use it.
+    pub uses: Option<(String, usize)>,
 }
 
 /// Where the page is looked at: the point of the page at the upper left of the window, and points on the screen for one
@@ -165,6 +167,16 @@ pub struct Drawing {
     pub layer: Option<String>,
     /// The background of that drawing rather than its front.
     pub background: bool,
+}
+
+/// A component that is opened in its letter: one works on its glyph, and the rest of the letter stays around it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inside {
+    /// Its number among the shapes of the drawing around it.
+    pub shape: usize,
+    pub glyph: String,
+    /// The drawing around it, as [`Tab::drawing`] gave it.
+    pub around: Option<Drawing>,
 }
 
 /// A letter whose glyph was added with it, and the letter that stood there, if it took the place of one.
@@ -202,6 +214,8 @@ pub struct Tab {
     pub selection: Selection,
     /// The drawing chosen, and the letter it was chosen in.
     drawing: Option<(String, Drawing)>,
+    /// The components opened in the open letter, each in the one before, and that letter.
+    inside: Option<(String, Vec<Inside>)>,
     past: Past,
     /// The newest step of the font, by its number.
     pub(crate) font_step: u64,
@@ -230,6 +244,7 @@ impl Tab {
             came: Vec::new(),
             selection: Selection::new(),
             drawing: None,
+            inside: None,
             past: Past::default(),
             font_step: 0,
             changing: false,
@@ -412,9 +427,41 @@ impl Tab {
         Some(other.map_or(typed, |(_, _, shown)| shown))
     }
 
-    /// The open letter as it is seen, which is the one that is edited.
+    /// The glyph that is edited: the open letter as it is seen, or the component that is open in it.
     pub fn open_letter(&self) -> Option<&str> {
+        self.inside().last().map(|inside| inside.glyph.as_str()).or_else(|| self.outer_letter())
+    }
+
+    /// The open letter as it is seen, also while a component is open in it.
+    pub fn outer_letter(&self) -> Option<&str> {
         self.shown_letter(self.open?)
+    }
+
+    /// The components opened in the open letter, each in the one before.
+    pub fn inside(&self) -> &[Inside] {
+        self.inside.as_ref().filter(|(letter, _)| self.outer_letter() == Some(letter)).map_or(&[], |(_, inside)| inside)
+    }
+
+    /// Opens the component `shape`, whose glyph is `glyph`, of the drawing one works on.
+    pub fn go_inside(&mut self, shape: usize, glyph: String) {
+        let Some(letter) = self.outer_letter().map(str::to_owned) else { return };
+        let mut inside = self.inside().to_vec();
+        inside.push(Inside { shape, glyph, around: self.drawing().cloned() });
+        self.inside = Some((letter, inside));
+        self.drawing = None;
+        self.selection = Selection::new();
+    }
+
+    /// Goes back until `steps` components are open; the one that was left is selected. `false` when no more were open.
+    pub fn go_outside(&mut self, steps: usize) -> bool {
+        let Some(left) = self.inside().get(steps).cloned() else { return false };
+        if let Some((_, inside)) = &mut self.inside {
+            inside.truncate(steps);
+        }
+        self.open_drawing(left.around.unwrap_or_default());
+        self.selection = Selection::new();
+        self.selection.shapes.insert(left.shape);
+        true
     }
 
     /// The line one works in: the open letter's, else the cursor's.
@@ -428,6 +475,7 @@ impl Tab {
             self.open = Some(place);
             self.selection = Selection::new();
             self.drawing = None;
+            self.inside = None;
         }
     }
 
@@ -735,6 +783,7 @@ impl Tab {
 
     /// From a drawing tool to the Text tool: the cursor stands before the open letter.
     pub fn enter_text(&mut self) {
+        self.go_outside(0);
         if let Some(place) = self.open {
             self.set_caret(Caret { line: place.line, at: place.letter });
         }
@@ -749,6 +798,7 @@ impl Tab {
         if view == self.view {
             return;
         }
+        self.go_outside(0);
         if let Some(at) = self.back.iter().position(|(earlier, _)| *earlier == view) {
             let camera = self.back.get(at).and_then(|(_, camera)| *camera);
             self.back.truncate(at);
@@ -763,8 +813,11 @@ impl Tab {
         (self.view, self.camera) = (view, None);
     }
 
-    /// Esc: one step back on the way. `false` when all lines are seen already.
+    /// Esc: one step back on the way, out of a component first. `false` when all lines are seen already.
     pub fn go_back(&mut self) -> bool {
+        if self.go_outside(self.inside().len().saturating_sub(1)) {
+            return true;
+        }
         let before = self.back.last().map(|(view, _)| *view);
         match before {
             Some(view) => self.go(view),

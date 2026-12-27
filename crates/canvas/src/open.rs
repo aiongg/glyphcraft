@@ -16,7 +16,8 @@ use glyphcraft_widgets::{Asked, color_paint};
 use kurbo::Affine;
 
 use crate::hand::Hand;
-use crate::plan::{Letter, Row};
+use crate::inside::{self, Way};
+use crate::plan::Row;
 use crate::{Page, behind, hints, marks, nodes, notes, parts};
 
 /// The width of the outline, of a small letter and of a large one.
@@ -39,6 +40,8 @@ pub(crate) struct Open<'a> {
     /// Points for one unit of the font.
     pub scale: f64,
     pub origin: Pos2,
+    /// From the letter in the line to the component, when one works on a component.
+    pub way: Option<Way<'a>>,
     /// Only the handles of selected nodes show.
     pub small: bool,
 }
@@ -46,9 +49,10 @@ pub(crate) struct Open<'a> {
 impl<'a> Open<'a> {
     /// `None` while there is none, as with the Text tool.
     pub fn of(page: &'a Page<'a>) -> Option<Open<'a>> {
-        let (doc, tab) = (page.cx.doc().filter(|_| page.cx.tool() != Tool::Text)?, page.cx.tab()?);
-        let (row, letter): (&Row, &Letter) = page.plan.letter(tab.open_place()?)?;
-        let glyph = doc.font.glyph(&letter.glyph)?;
+        let doc = page.cx.doc().filter(|_| page.cx.tool() != Tool::Text)?;
+        let worked = page.worked()?;
+        let (row, letter) = (worked.row, worked.letter);
+        let glyph = doc.font.glyph(&worked.glyph)?;
         let (id, side) = page.drawing(row);
         let own = glyph.layers.iter().find(|layer| layer.id == id)?;
         Some(Open {
@@ -60,7 +64,8 @@ impl<'a> Open<'a> {
             layer: side_view(own, side),
             side,
             scale: row.scale * page.camera.scale,
-            origin: page.screen(letter.x, letter.baseline),
+            origin: page.origin(&worked),
+            way: worked.way,
             small: page.little_room(row, letter),
         })
     }
@@ -93,6 +98,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     let cx = page.cx;
     let (Some(open), Some(tab)) = (Open::of(page), cx.tab()) else { return };
     let (painter, look) = (ui.painter(), &page.look);
+    if let Some(way) = &open.way {
+        inside::rest(painter, page, way, (open.origin, open.scale));
+    }
     behind::paint(painter, &open, &tab.selection);
     let hinted = hints::marks(ui, &open, asked);
     if let Some(marks) = &hinted {
