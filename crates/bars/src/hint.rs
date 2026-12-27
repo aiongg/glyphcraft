@@ -1,5 +1,6 @@
 //! One selected hint: its place and its width can be written.
 
+use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::{Cx, Tool, Ui, Value, json};
 use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::Num;
@@ -20,8 +21,21 @@ pub struct Hint {
     more: bool,
 }
 
+/// The serif, stroke end, segment or brush that is selected alone: its number, its kind and the name of its glyph.
+pub(crate) fn attached<'a>(cx: &Cx<'a>) -> Option<(usize, &'static str, &'a str)> {
+    let index = only(cx)?;
+    let layer = cx.layer()?;
+    let glyph = cx.font()?.glyph(cx.letter()?)?;
+    let hint = glyph.layers.iter().find(|other| other.id == layer)?.info.hints.get(index)?;
+    used_glyph(hint).map(|(kind, name)| (index, kind, name))
+}
+
 /// The number of the hint that is selected alone.
 fn chosen(cx: &Cx<'_>) -> Option<usize> {
+    only(cx).filter(|_| attached(cx).is_none())
+}
+
+fn only(cx: &Cx<'_>) -> Option<usize> {
     let selection = &cx.tab().filter(|_| !matches!(cx.tool(), Tool::Text | Tool::Note))?.selection;
     selection.hints.first().copied().filter(|_| selection.len() == 1)
 }

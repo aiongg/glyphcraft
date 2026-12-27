@@ -389,6 +389,11 @@ impl Run {
                 let size = glyphs.iter().skip(k).take_while(|g| g.cluster == cluster).count().max(1);
                 let next = glyphs.get(k + size).map_or(end, |g| self.local(script.range.start + g.cluster as usize));
                 let from = self.local(script.range.start + cluster as usize);
+                // A character the shaping font lacks, as of a glyph encoded since it was built: the glyph stands as typed.
+                if glyphs.iter().skip(k).take(size).all(|g| g.glyph == 0) {
+                    k += size;
+                    continue;
+                }
                 let names: Vec<ShapedAs> = glyphs
                     .iter()
                     .skip(k)

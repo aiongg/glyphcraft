@@ -132,6 +132,13 @@ pub fn resolve_active(session: &Session, target: &EditTarget) -> Option<Target> 
     Some(Target { document: Some(doc.id), ..resolve(&doc.font, target)? })
 }
 
+/// [`scene`] of the session's font, without the shapes that are hidden.
+pub fn shown_scene<'s>(session: &'s Session, target: &EditTarget, options: SceneOptions) -> Option<Scene<'s>> {
+    let mut scene = scene(session.font().ok()?, session.glyph_data().ok().as_deref(), target, options)?;
+    scene.hide_shapes(&session.hidden_shapes);
+    Some(scene)
+}
+
 /// The scene the tools work on: the edited side of the edited glyph's active layer, with `target`'s path focus.
 /// `data` is the session's glyph data, so the snapped metric lines are the drawn ones.
 pub fn scene<'f>(font: &'f Font, data: Option<&GlyphData>, target: &EditTarget, options: SceneOptions) -> Option<Scene<'f>> {
