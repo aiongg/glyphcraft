@@ -101,7 +101,14 @@ pub(crate) fn alignment_miss(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut 
                 sink.push(
                     Hit::new(
                         "alignment-miss",
-                        format!("Node {i} of path {} is {} units off the {name} ({}).", Nth(c.shape), num(d), num(y), i = Nth(i)),
+                        format!(
+                            "Node {i} of path {} is {} {} off the {name} ({}).",
+                            Nth(c.shape),
+                            num(d),
+                            glyphcraft_model::noun(num(d), "unit", "units"),
+                            num(y),
+                            i = Nth(i)
+                        ),
                     )
                     .points(vec![[c.shape, i]])
                     .at(n.point())

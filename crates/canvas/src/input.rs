@@ -1,6 +1,6 @@
 //! Clicks and keys on the canvas: moving and zooming, opening a letter, the text cursor.
 
-use egui::{Event, Key, PointerButton, Rect, Response, Ui};
+use egui::{Event, Key, PointerButton, Pos2, Rect, Response, Ui};
 use glyphcraft_kit::controls::{escape, fresh};
 use glyphcraft_kit::{Caret, Front, Tool, View, json};
 
@@ -15,7 +15,13 @@ pub(crate) fn zoom_frame(ui: &Ui, page: &Page<'_>) -> Option<Rect> {
     if page.cx.tool() != Tool::Zoom {
         return None;
     }
-    let (from, to) = ui.input(|input| (input.pointer.press_origin(), input.pointer.latest_pos()));
+    // Where the button went down is gone in the frame it is released in.
+    let kept = egui::Id::unique("zoom-frame");
+    let (from, to, released) = ui.input(|input| (input.pointer.press_origin(), input.pointer.latest_pos(), input.pointer.primary_released()));
+    let from = from.or_else(|| ui.data(|data| data.get_temp::<Pos2>(kept)).filter(|_| released));
+    if let Some(from) = from {
+        ui.data_mut(|data| data.insert_temp(kept, from));
+    }
     let frame = Rect::from_two_pos(from.filter(|from| page.room.contains(*from))?, to?);
     (frame.width().max(frame.height()) > 6.0).then_some(frame)
 }
@@ -186,14 +192,14 @@ fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
         other_glyph(page, on);
     }
     if let (Some(step), Some(tab)) = (tension, cx.tab())
-        && let Some((row, letter)) = tab.open_place().and_then(|place| page.plan.letter(place))
+        && let Some(worked) = page.worked()
         && !tab.selection.points.is_empty()
     {
         let (first, last) = TENSION;
         let tension = first + (last - first) * step as f64 / 7.0;
-        let (layer, side) = page.drawing(row);
+        let (layer, side) = page.drawing(worked.row);
         let points: Vec<[usize; 2]> = tab.selection.points.iter().map(|(shape, node)| [*shape, *node]).collect();
-        cx.run("path.setCurveTension", sided(json!({ "glyph": letter.glyph, "layer": layer, "points": points, "tension": tension.round() }), side));
+        cx.run("path.setCurveTension", sided(json!({ "glyph": worked.glyph, "layer": layer, "points": points, "tension": tension.round() }), side));
     }
 }
 

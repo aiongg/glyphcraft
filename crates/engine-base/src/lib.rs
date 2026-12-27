@@ -56,6 +56,7 @@ pub mod interp_cache;
 pub mod io;
 pub mod joined_letters;
 pub mod kept_files;
+mod link_follow;
 pub mod linked;
 pub mod locks;
 pub mod log;
@@ -66,6 +67,7 @@ pub mod preview_shapers;
 pub mod project;
 pub mod proposals;
 pub mod recovery;
+pub mod save_beside;
 pub mod selection_targets;
 pub mod shortcuts;
 pub mod slots;
@@ -142,15 +144,16 @@ pub const MAX_DEPTH: u32 = 16;
 
 /// `new` with the automatic layers, anchor expressions and composites that follow its changes
 /// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
-/// ends in `glyphcraft_components::metrics::realign`), checked as every edit is; `None` when nothing
-/// moves. `what` names the command or interaction in the error; `data` is the document's glyph data. The glyphs re-aligned get
-/// `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`. What names nodes
-/// follows them ([`follow_nodes`]).
+/// ends in `glyphcraft_components::metrics::realign`), then the linked metrics that follow ([`link_follow`], with `links` the
+/// document's cache of them), checked as every edit is; `None` when nothing moves. `what` names the command or interaction
+/// in the error; `data` is the document's glyph data. The glyphs that follow get `stamp` as their last change, as edited
+/// glyphs do, and what is made anew in them its numbers from `ids`. What names nodes follows them ([`follow_nodes`]).
 fn realigned(
     what: &str,
     old: &Arc<Font>,
     new: &Arc<Font>,
     data: &GlyphData,
+    links: &mut glyphcraft_spacing::SyncCache,
     ids: &mut glyphcraft_model::Ids,
     stamp: Option<&str>,
     upkeep: &mut Upkeep,
@@ -159,6 +162,7 @@ fn realigned(
         return Ok(None);
     }
     let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new), data)
+        .and_then(|next| link_follow::followed(links, old, next, data))
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
     if next.same_as(new) {
         return Ok(None);
@@ -186,7 +190,8 @@ fn with_first_anchors(old: &Font, new: &Font, data: &GlyphData) -> Option<Font> 
 }
 
 /// What the session makes of `new`, the font a command leaves of `old`: for commands that decide by what follows from their
-/// change ([`Session::realign_after`] does the same). [`Session::edit`] also has color layers follow their master layer.
+/// change ([`Session::realign_after`] does the same). [`Session::edit`] also has color layers follow their master layer, and
+/// the session has linked metrics follow what they are linked to ([`link_follow`]).
 pub fn followed(old: &Font, new: &Font, data: &GlyphData) -> std::result::Result<Font, glyphcraft_components::ComponentsError> {
     let new = with_first_anchors(old, new, data).unwrap_or_else(|| new.clone());
     glyphcraft_components::expressions::follow_changes(old, new, data)
@@ -1866,7 +1871,7 @@ impl Session {
         }
     }
 
-    /// Re-aligns the composites that follow what command `id` changed in each open document,
+    /// Re-aligns the composites and sets the linked metrics that follow what command `id` changed in each open document,
     /// in place, as part of the command's own undo step. `before` is the documents as they were
     /// (`None` for a query). Undo and redo put back fonts as they were and are left alone; a
     /// document the command opened has no `before` and is not aligned. Previews run through
@@ -1884,14 +1889,27 @@ impl Session {
         self.follow_first_drawings(before);
         let stamp = self.stamp();
         let data = self.docs.iter().map(|doc| self.glyph_data_of(doc)).collect::<Result<Vec<_>>>()?;
-        for (doc, data) in self.docs.iter_mut().zip(&data) {
+        let ids: Vec<u64> = self.docs.iter().map(|doc| doc.id).collect();
+        let kept = self.slot_mut::<spacing_state::SpacingState>();
+        let mut links: Vec<_> = ids.iter().map(|id| kept.take_links(*id)).collect();
+        let mut outcome = Ok(());
+        for ((doc, data), links) in self.docs.iter_mut().zip(&data).zip(&mut links) {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
             let from = since_saves(&old.font, doc.id, &saves);
-            if let Some(font) = realigned(id, &from, &doc.font, data, &mut doc.ids, stamp.as_deref(), &mut upkeep)? {
-                doc.font = font;
+            match realigned(id, &from, &doc.font, data, links, &mut doc.ids, stamp.as_deref(), &mut upkeep) {
+                Ok(Some(font)) => doc.font = font,
+                Ok(None) => {}
+                Err(e) => {
+                    outcome = Err(e);
+                    break;
+                }
             }
         }
-        Ok(upkeep.total())
+        let kept = self.slot_mut::<spacing_state::SpacingState>();
+        for (id, links) in ids.into_iter().zip(links) {
+            kept.keep_links(id, links);
+        }
+        outcome.map(|()| upkeep.total())
     }
 
     /// Gives the parts of built letters that command `id` drew first their default anchors
@@ -2176,7 +2194,12 @@ impl Session {
         // other means meanwhile. A failure ends the interaction as a cancel would.
         // What it would unlink has nobody to be told to: the reply of the preview is out.
         let mut upkeep = Upkeep::default();
-        match realigned(&it.label, &it.before, &doc.font, &data, &mut doc.ids, stamp.as_deref(), &mut upkeep) {
+        let mut links = self.slot_mut::<spacing_state::SpacingState>().take_links(it.doc);
+        let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        let aligned = realigned(&it.label, &it.before, &doc.font, &data, &mut links, &mut doc.ids, stamp.as_deref(), &mut upkeep);
+        self.slot_mut::<spacing_state::SpacingState>().keep_links(it.doc, links);
+        let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
+        match aligned {
             Ok(Some(font)) => {
                 doc.font = font;
                 doc.bump_revision();

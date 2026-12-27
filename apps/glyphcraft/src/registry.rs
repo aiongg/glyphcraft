@@ -15,6 +15,7 @@ pub fn registry() -> Registry {
         canvas: Some(glyphcraft_canvas::part),
         glyphs: Some(glyphcraft_glyphs::part),
         sidebar: Some(glyphcraft_glyphs::sidebar),
+        begin: vec![glyphcraft_dialogs::filters_from_settings],
         ..Registry::default()
     };
     registry.parts.extend(glyphcraft_panels::PARTS);

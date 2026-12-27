@@ -24,6 +24,7 @@ mod aalt;
 mod ccmp;
 mod classes;
 mod cpsp;
+pub mod endings;
 mod figures;
 mod fractions;
 mod indic;
@@ -447,17 +448,56 @@ pub struct UpdateReport {
     /// Entries Update recognised but does not generate, and a glyph no rule could name, with the
     /// reason.
     pub not_generated: Vec<(String, String)>,
+    /// Features that belong before another one and stand after it.
+    pub misplaced: Vec<Misplaced>,
+}
+
+/// A feature that comes too late to change what an earlier one has replaced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Misplaced {
+    pub name: String,
+    /// The first feature it belongs before.
+    pub before: String,
+    pub message: String,
+}
+
+/// The features for small capitals in `features` that stand after a ligature of letters they replace: the ligature has
+/// taken the letters, and stays as it is in small capitals. The order of a font's features is the person's, so Update
+/// says it and moves nothing.
+fn misplaced(features: &[Snippet]) -> Vec<Misplaced> {
+    // The inputs of the rules that stand on a line of their own, as generated code has them.
+    let inputs = |code: &'_ str| -> Vec<Vec<String>> {
+        let rules = code.lines().filter_map(|l| l.trim().strip_prefix("sub ")?.split_once(" by "));
+        rules.map(|(input, _)| input.split_whitespace().map(str::to_string).collect()).collect()
+    };
+    let on = || features.iter().filter(|e| !e.disabled);
+    let mut out = Vec::new();
+    for (at, late) in on().enumerate().filter(|(_, e)| matches!(e.name.as_str(), "smcp" | "c2sc" | "pcap" | "c2pc")) {
+        let letters: HashSet<String> = inputs(&late.code).into_iter().filter(|i| i.len() == 1).flatten().collect();
+        let joined = on().take(at).filter(|e| matches!(e.name.as_str(), "liga" | "dlig" | "hlig" | "rlig" | "clig")).find_map(|early| {
+            let rule = inputs(&early.code).into_iter().find(|i| i.len() > 1 && i.iter().all(|g| letters.contains(g)))?;
+            Some((early.name.clone(), rule.join(" and ")))
+        });
+        if let Some((before, joined)) = joined {
+            let name = late.name.clone();
+            let message =
+                format!("{name} comes after {before}, so {joined} join first and do not become small capitals. Put {name} before {before}.");
+            out.push(Misplaced { name, before, message });
+        }
+    }
+    out
 }
 
 /// The entries computed from Update's merged list rather than from the glyphs alone.
 const DERIVED: [&str; 2] = ["aalt", langsys::NAME];
 
 /// The order in which Update places the features it adds. `ssXX` and `cvXX` stand for the
-/// numbered sets, in number order.
+/// numbered sets, in number order. The small capitals come before the ligatures: `f i` becomes `f.sc i.sc`, then
+/// `f_i.sc` where the font has it; the other way round `f_i` would hide its letters from them.
 const FEATURE_ORDER: &[&str] = &[
     "aalt", "ccmp", "locl", "nukt", "akhn", "rphf", "rkrf", "pref", "blwf", "half", "vatu", "cjct", "pres", "abvs", "blws", "psts", "subs", "sinf",
-    "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "zero", "case", "init", "medi", "med2", "fina", "fin2", "fin3",
-    "dlig", "liga", "hlig", "rlig", "c2sc", "smcp", "c2pc", "pcap", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid", "hwid",
+    "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "zero", "c2sc", "smcp", "c2pc", "pcap", "case", "init", "medi",
+    "med2", "fina", "fin2", "fin3", "dlig", "liga", "hlig", "rlig", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid", "hwid",
     "pwid", "qwid", "twid", "hkna", "vkna", "pkna", "hojo", "ruby", "vert", "vrt2", "cpsp",
 ];
 
@@ -645,6 +685,7 @@ fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateR
         merge_unwritten(&mut merged, entry, &written, &mut report);
     }
 
+    report.misplaced = misplaced(&merged.features);
     report.features = merged;
     Ok(report)
 }
@@ -680,6 +721,19 @@ pub fn update_entry(entries: &Features, entry: EntryRef, cx: &AutoContext) -> Re
         s.code = code;
     }
     Ok(out)
+}
+
+/// The code the generators write for one entry; `None` when they write none.
+pub fn generated_code(cx: &AutoContext, kind: EntryKind, name: &str) -> Result<Option<String>, FeatureError> {
+    if DERIVED.contains(&name) {
+        return Ok(None);
+    }
+    for generator in generators().iter().filter(|g| g.kind() == kind && g.names().contains(&name)) {
+        if let Some(entry) = generator.generate(cx)?.into_iter().find(|e| e.name == name) {
+            return Ok(Some(entry.code));
+        }
+    }
+    Ok(None)
 }
 
 /// The code Update gives the Languagesystems prefix beside `entries`.
@@ -723,9 +777,9 @@ mod tests {
         let cx = AutoContext::new(glyphs, Arc::new(entries.clone())).unwrap();
         let report = update(&entries, &cx).unwrap();
         let f = &report.features;
-        assert_eq!(names(&f.features), ["aalt", "calt", "liga", "c2sc", "smcp", "case"]);
-        assert_eq!(f.features.get(4).map(|s| s.code.as_str()), Some("sub a by a.sc;\nsub b by b.sc;\n"));
-        assert_eq!(f.features.get(5).map(|s| s.code.as_str()), Some("# by hand"), "manual code is left alone");
+        assert_eq!(names(&f.features), ["aalt", "calt", "c2sc", "smcp", "case", "liga"]);
+        assert_eq!(f.features.get(3).map(|s| s.code.as_str()), Some("sub a by a.sc;\nsub b by b.sc;\n"));
+        assert_eq!(f.features.get(4).map(|s| s.code.as_str()), Some("# by hand"), "manual code is left alone");
         assert_eq!(f.features.first().map(|s| s.code.as_str()), Some("feature calt;\nfeature c2sc;\nfeature smcp;\n"));
         assert_eq!(names(&f.classes), ["Uppercase"], "optional classes are refreshed, never added");
         assert_eq!(f.classes.first().map(|s| s.code.as_str()), Some("A\n"));

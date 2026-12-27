@@ -94,6 +94,7 @@ pub mod metric_defs;
 pub mod metrics_files;
 pub mod metrics_io;
 pub mod metrics_keys;
+pub mod new_parts;
 pub mod node;
 pub mod off_grid;
 pub mod paste_scale;

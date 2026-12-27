@@ -127,3 +127,25 @@ fn a_desk_comes_back_as_it_was_left() {
     assert!(first.lines()[0].size > 0.0);
     assert_eq!((empty.lines().len(), empty.view(), empty.open_place()), (1, View::AllLines, None));
 }
+
+/// A sample text of two lines takes the place of one line, and one line that of both; the other lines stay.
+#[test]
+fn lines_take_the_place_of_others_with_their_weight_and_size() {
+    let mut desk = Desk::default();
+    let id = desk.add(letters("ab")).unwrap();
+    let tab = desk.tab_mut(id).unwrap();
+    tab.set_caret(Caret { line: 0, at: 2 });
+    tab.new_line();
+    tab.insert(letters("cd"));
+    let first = tab.line_mut(0).unwrap();
+    (first.master, first.size) = (Some("bold".to_owned()), 40.0);
+    let rows = |tab: &Tab| tab.lines().iter().map(|line| line.letters.concat()).collect::<Vec<_>>();
+    tab.replace_lines(0, 1, vec![Line::new(letters("no")), Line::new(letters("HO"))]);
+    assert_eq!(rows(tab), ["no", "HO", "cd"]);
+    assert_eq!((tab.lines()[1].master.as_deref(), tab.lines()[1].size), (Some("bold"), 40.0));
+    assert_eq!((tab.caret(), tab.open_letter()), (Caret { line: 1, at: 2 }, Some("O")));
+    tab.replace_lines(0, 2, Vec::new());
+    assert_eq!(rows(tab), ["", "cd"]);
+    tab.replace_lines(5, 1, vec![Line::new(letters("x"))]);
+    assert_eq!(rows(tab), ["", "cd"]);
+}

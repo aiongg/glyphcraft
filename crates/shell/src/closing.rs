@@ -4,6 +4,7 @@
 use craft::quit::{CloseAnswer, CloseGuard, CloseScope, GuardStep};
 use craft::ui::dialog::UnsavedChangesDialog;
 use egui::{Ui, ViewportCommand, ViewportId};
+use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::json;
 
 use crate::app::App;
@@ -40,7 +41,10 @@ impl App {
             "Close the file window first.".clone_into(&mut self.window.say);
             return;
         }
-        self.take_back();
+        self.take_back(then);
+        if !self.saves.is_empty() {
+            return self.saves.wait_with(then);
+        }
         let (scope, only) = match then {
             Then::Quit => (CloseScope::Quit, None),
             Then::Revert(font) => (CloseScope::Revert, Some(font)),
@@ -110,13 +114,23 @@ impl App {
 
     /// Goes on after a font was saved, or could not be.
     pub(crate) fn after_save(&mut self, window: u64, result: Result<(), String>) {
+        let font = self.closing.as_ref().and_then(|closing| closing.guard.current().copied());
+        let modified = font.and_then(|font| self.doc_of(font)).is_some_and(DocState::modified);
         let Some(closing) = self.closing.as_mut().filter(|closing| closing.saving) else {
             if let Err(e) = result {
+                // Whoever wanted to leave has to see it first.
+                if self.saves.stay() {
+                    self.bring(window);
+                }
                 self.say(window, e);
             }
             return;
         };
         let step = match result {
+            Ok(()) if modified => {
+                closing.reason = Some("The font was changed while it was saved.".to_owned());
+                closing.guard.retry_after_failure()
+            }
             Ok(()) => closing.guard.saved(),
             Err(e) => {
                 closing.reason = Some(e);

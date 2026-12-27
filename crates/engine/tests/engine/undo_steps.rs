@@ -184,7 +184,7 @@ fn history_steps_and_changes_since_say_what_changed() {
 #[test]
 fn the_undo_memory_budget_drops_the_oldest_steps_and_says_so() {
     let mut s = Session::new();
-    run(&mut s, "file.new", json!({"familyName": "Budget Sans"}));
+    run(&mut s, "file.new", json!({"familyName": "Budget Sans", "glyphs": "letters"}));
     s.set_undo_budget_for_tests(50_000);
     let names: Vec<String> = s.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect();
     assert_eq!(names.len(), 54);

@@ -343,8 +343,10 @@ Answers from the M10 planning pass (`docs/plans/M10.md` § 3); "guess" means a c
     unlinked ends keeping one value; otherwise the multiple-master autohinter.
 11. How hints behave on layers with components (are component hints reused at export?) and after
     Remove Overlap at export when linked nodes disappear.
-    **Answer (ours):** CFF output decomposes composites; a composite without manual hints is
-    autohinted as its decomposed outline, and its components' manual hints are not reused (guess).
+    **Answer (ours):** CFF output decomposes composites; a composite without manual hints takes the
+    manual hints of its components, moved and scaled with them (guess), so an accented letter looks
+    like its base at small sizes. Those of a turned, mirrored, slanted or smart component are left out. A
+    composite none of whose components has manual hints is autohinted as its decomposed outline.
     Linked ends are resolved before overlap removal, since a PostScript hint is a coordinate.
 12. Which autohinter the reference runs and with which options; whether flex follows the handbook's
     conditions or the autohinter's own tests when they differ.

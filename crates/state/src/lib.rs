@@ -5,13 +5,14 @@
 #![forbid(unsafe_code)]
 
 mod kept;
+mod past;
 mod tab;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests;
 
 pub use kept::KeptDesk;
-pub use tab::{Camera, Caret, Direction, Drawing, Features, Line, Mode, Place, Shown, Tab, View};
+pub use tab::{Camera, Caret, Direction, Drawing, Features, Inside, Line, Mode, Place, Shown, Tab, View};
 
 /// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
 pub const MAX_LETTERS: usize = 20_000;
@@ -58,6 +59,13 @@ impl Desk {
 
     pub fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
         self.tabs.iter_mut().find(|tab| tab.id == id)
+    }
+
+    /// Says which step of the font is its newest: what is typed from now on came after it.
+    pub fn stamp(&mut self, font_step: u64) {
+        for tab in &mut self.tabs {
+            tab.font_step = font_step;
+        }
     }
 
     /// Moves a line to the end of another tab.
@@ -172,7 +180,7 @@ impl Desk {
     /// Follows a renamed glyph in every line.
     pub fn renamed(&mut self, old: &str, new: &str) {
         let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));
-        for letter in open.flat_map(|tab| &mut tab.lines).flat_map(|line| &mut line.letters) {
+        for letter in open.flat_map(Tab::every_letter) {
             if letter == old {
                 *letter = new.to_owned();
             }
@@ -182,7 +190,7 @@ impl Desk {
     /// Follows glyphs that were all renamed at once, in every line; `now` gives a glyph's new name.
     pub fn follow<'a>(&mut self, now: impl Fn(&str) -> Option<&'a str>) {
         let open = self.tabs.iter_mut().chain(self.closed.iter_mut().map(|(_, tab)| tab));
-        for letter in open.flat_map(|tab| &mut tab.lines).flat_map(|line| &mut line.letters) {
+        for letter in open.flat_map(Tab::every_letter) {
             if let Some(name) = now(letter) {
                 *letter = name.to_owned();
             }
@@ -332,6 +340,8 @@ pub struct Overview {
     pub entries: Vec<String>,
     /// The tags selected in the sidebar; a glyph shown has all of them.
     pub tags: Vec<String>,
+    /// Only the glyphs marked To Review.
+    pub to_review: bool,
     pub search: String,
     /// The one thing that is searched, `name`, `unicode` or `note`; all of them while `None`.
     pub field: Option<&'static str>,

@@ -25,6 +25,8 @@
 //! | mark above (combining class 230 and the other classes above) | `_top` on the line it was drawn over, `top` on the outline's top |
 //! | mark above right (class 232, U+0358 among them) | `_topright` at the outline's left, on the line it was drawn over |
 //! | mark below (classes 202, 218, 220, 222, 233, 240) | `_bottom` on the baseline, `bottom` on the outline's bottom |
+//! | mark of a script whose marks have classes of their own, or none (`in_script`) | as a mark above, below or an overlay |
+//! | accent with a width of its own (U+00B4, U+00B8, U+02DB), kana voiced sound mark | none |
 //! | ogonek (U+0328) | `_ogonek` on the baseline at the outline's right |
 //! | horn (U+031B) | `_topright` at the outline's left, on the line it was drawn over |
 //! | `caroncomb.alt` | `_topright` at the outline's top left |
@@ -57,6 +59,35 @@ const ABOVE: &[u8] = &[214, 228, 230, 234];
 const ABOVE_RIGHT: u8 = 232;
 /// Combining classes of marks set below the base.
 const BELOW: &[u8] = &[202, 218, 220, 222, 233, 240];
+/// Combining classes that one script has for itself, of marks below: nukta, the Hebrew points under a letter, kasratan and
+/// kasra, and the lower vowels of Telugu, Thai, Lao and Tibetan.
+const BELOW_IN_SCRIPT: &[u8] = &[7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 29, 32, 91, 103, 118, 129, 132];
+/// The class of the kana voiced sound marks, which stand beside their letter.
+const VOICED: u8 = 8;
+/// The class of signs that take the vowel from a letter: below, but for [`VIRAMA_ABOVE`].
+const VIRAMA: u8 = 9;
+/// The class of the dagesh, inside its letter.
+const DAGESH: u8 = 21;
+/// Tamil, Telugu, Kannada, Malayalam, Sinhala, Myanmar.
+const VIRAMA_ABOVE: &[u32] = &[0x0BCD, 0x0C4D, 0x0CCD, 0x0D4D, 0x0DCA, 0x103A];
+/// Vowel signs and other marks below that have the combining class 0, first and last code point. The others of that class
+/// stand above.
+#[rustfmt::skip]
+const BELOW_WITHOUT_CLASS: &[(u32, u32)] = &[
+    (0x0941, 0x0944), (0x0956, 0x0957), (0x0962, 0x0963), // Devanagari
+    (0x09C1, 0x09C4), (0x09E2, 0x09E3), // Bengali
+    (0x0A41, 0x0A42), (0x0A51, 0x0A51), (0x0A75, 0x0A75), // Gurmukhi
+    (0x0AC1, 0x0AC4), (0x0AE2, 0x0AE3), // Gujarati
+    (0x0B41, 0x0B44), (0x0B62, 0x0B63), // Odia
+    (0x0C62, 0x0C63), (0x0CE2, 0x0CE3), // Telugu, Kannada
+    (0x0D41, 0x0D44), (0x0D62, 0x0D63), // Malayalam
+    (0x0DD4, 0x0DD4), (0x0DD6, 0x0DD6), // Sinhala
+    (0x0EBC, 0x0EBC), (0x0F8D, 0x0FBC), // Lao, Tibetan
+    (0x102F, 0x1030), (0x103D, 0x103E), (0x1058, 0x1059), (0x105E, 0x1060), (0x1082, 0x1082), // Myanmar
+    (0x17BB, 0x17BD), // Khmer
+];
+/// Nonspacing characters with nothing to draw: the grapheme joiner and the variation selectors.
+const UNSEEN: &[(u32, u32)] = &[(0x034F, 0x034F), (0x180B, 0x180F), (0xFE00, 0xFE0F), (0xE0100, 0xE01EF)];
 const OGONEK: u32 = 0x0328;
 const HORN: u32 = 0x031B;
 /// How high a mark without a drawing counts, in parts of the em: the mark after it on the same side stands so far from it.
@@ -217,6 +248,10 @@ pub(crate) fn role(font: &Font, data: &GlyphData, glyph: &str) -> Role {
             if base == "caroncomb" && suffix.is_some_and(|s| s.split('.').any(|p| p.starts_with("alt"))) {
                 return Role::MarkCaronAlt;
             }
+            // An accent with a width of its own, such as U+00B4, attaches to nothing.
+            if matches!(sub_category, Some(SubCategory::Spacing | SubCategory::Modifier)) {
+                return Role::Other;
+            }
             let cp = data.lookup(base, &[]).unicode.map(|u| u.value).or(unicodes.first().copied());
             match cp {
                 Some(OGONEK) => Role::MarkOgonek,
@@ -232,7 +267,7 @@ pub(crate) fn role(font: &Font, data: &GlyphData, glyph: &str) -> Role {
                     } else if ABOVE.contains(&class) {
                         Role::MarkAbove
                     } else {
-                        mark_by_name(base, sub_category)
+                        in_script(cp, class).unwrap_or_else(|| mark_by_name(base, sub_category))
                     }
                 }
                 None => mark_by_name(base, sub_category),
@@ -253,6 +288,20 @@ pub(crate) fn role(font: &Font, data: &GlyphData, glyph: &str) -> Role {
             Role::Letter
         }
         _ => Role::Other,
+    }
+}
+
+/// The role of a mark whose class is one of its script's own, or none; `None` for one [`mark_by_name`] knows as well.
+fn in_script(cp: u32, class: u8) -> Option<Role> {
+    let among = |ranges: &[(u32, u32)]| ranges.iter().any(|(first, last)| (*first..=*last).contains(&cp));
+    match class {
+        VOICED => Some(Role::Other),
+        VIRAMA if !VIRAMA_ABOVE.contains(&cp) => Some(Role::MarkBelow),
+        DAGESH => Some(Role::MarkOverlay),
+        class if BELOW_IN_SCRIPT.contains(&class) => Some(Role::MarkBelow),
+        0 if among(UNSEEN) => Some(Role::Other),
+        0 if among(BELOW_WITHOUT_CLASS) => Some(Role::MarkBelow),
+        _ => None,
     }
 }
 

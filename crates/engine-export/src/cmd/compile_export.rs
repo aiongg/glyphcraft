@@ -118,13 +118,15 @@ pub(super) fn static_plan(s: &Session, p: &Params, font: &glyphcraft_model::Font
 /// Glyphs that are exported whatever `keepGlyphs` says, as the Keep Glyphs parameter never drops them.
 const ALWAYS_KEPT: [&str; 2] = [".notdef", "space"];
 
-/// `font` with the glyphs that `keepGlyphs` leaves out and those `removeGlyphs` names not exported; `None` without either.
+/// `font` with the glyphs that `keepGlyphs` leaves out and those `removeGlyphs` names not exported, and with a space when it has
+/// none ([`with_space`]); `None` without any of them.
 /// Parts that a kept glyph is drawn with are built into it, as those of any glyph that does not export.
 pub(super) fn subset(p: &Params, font: &Font) -> Result<Option<Font>> {
     let list = |key: &str| Ok::<_, EngineError>(p.opt_glyphs(key, font)?.map(|names| names.into_iter().collect::<HashSet<String>>()));
     let (keep, remove) = (list("keepGlyphs")?, list("removeGlyphs")?);
+    let spaced = with_space(font)?;
     if keep.is_none() && remove.is_none() {
-        return Ok(None);
+        return Ok(spaced);
     }
     let kept = |name: &str| {
         keep.as_ref().is_none_or(|k| k.contains(name) || ALWAYS_KEPT.contains(&name)) && !remove.as_ref().is_some_and(|r| r.contains(name))
@@ -133,10 +135,48 @@ pub(super) fn subset(p: &Params, font: &Font) -> Result<Option<Font>> {
     if font.glyphs.iter().filter(|g| g.export).count() == left_out.len() {
         return Err(p.bad("`keepGlyphs` and `removeGlyphs` leave no glyph to export"));
     }
-    let mut out = font.clone();
+    let mut out = spaced.unwrap_or_else(|| font.clone());
     for name in left_out {
         out.glyph_mut(name)?.export = false;
     }
+    Ok(Some(out))
+}
+
+/// `font` with an empty `space` at the end when no glyph has U+0020: without one, apps show a box or another font's space between
+/// words. In each master it is as wide as the letters when they all have one width, else a quarter of an em. `None` when the font
+/// has a space, exported or not, another glyph has the name, or nothing is exported.
+pub(super) fn with_space(font: &Font) -> Result<Option<Font>> {
+    const SPACE: &str = "space";
+    if font.glyph(SPACE).is_some()
+        || !font.glyphs.iter().any(|g| g.export && g.name != ".notdef")
+        || font.glyphs.iter().any(|g| g.unicodes.contains(&0x20))
+        || font.glyphs.len() >= glyphcraft_compile::MAX_FONT_GLYPHS
+    {
+        return Ok(None);
+    }
+    let quarter = (f64::from(font.units_per_em) / 4.0).round();
+    let one_width = |master: &str| {
+        let mut widths = font
+            .glyphs
+            .iter()
+            .filter(|g| g.export && g.name != ".notdef")
+            .filter_map(|g| g.layer(master))
+            .map(|l| l.width)
+            .filter(|w| w.is_finite() && *w > 0.0);
+        let first = widths.next()?;
+        let mut others = widths.peekable();
+        (others.peek().is_some() && others.all(|w| w == first)).then_some(first)
+    };
+    let widths: Vec<(String, f64)> = font.masters.iter().filter_map(|m| Some((m.id.to_string(), one_width(&m.id)?))).collect();
+    let mut out = font.clone();
+    out.add_glyph(SPACE, vec![0x20], quarter)?;
+    let mut space = out.glyph_mut(SPACE)?;
+    for (master, width) in widths {
+        if let Some(layer) = space.layer_mut(&master) {
+            layer.width = width;
+        }
+    }
+    drop(space);
     Ok(Some(out))
 }
 
@@ -337,7 +377,9 @@ fn export_all(s: &mut Session, v: &Value) -> Result<Value> {
         let (_, sink) = sinks.get_mut(at).ok_or_else(|| EngineError::Internal("Export All lost a sink".into()))?;
         let mut report = Report { skipped: dropped.clone(), ..Report::default() };
         if !jobs.is_empty() {
-            compile::build(&doc.font, FontSource::of(doc), s.glyph_data_of(doc)?, jobs, req, sink, &mut report)
+            let spaced = with_space(&doc.font)?;
+            let font = spaced.as_ref().unwrap_or(&doc.font);
+            compile::build(font, FontSource::of(doc), s.glyph_data_of(doc)?, jobs, req, sink, &mut report)
                 .map_err(|e| export_check::refusal(&subjects, Some(e)))?;
         }
         warnings.append(&mut report.warnings);
