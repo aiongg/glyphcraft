@@ -2,12 +2,14 @@
 //! A field gives what was entered, once it is entered; it never changes anything itself.
 
 use craft::behavior::EditEvent;
-use craft::ui::buttons::{Button, IconButton};
+use craft::ui::buttons::{Button, ButtonOutput, IconButton};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::form::SliderField;
 use craft::ui::pickers::Select;
+use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::sections::Section;
+use craft::ui::style::GlyphRole;
 use craft::ui::text::{NumberField, TextField};
 use egui::{Align, Align2, FontId, Layout, Rect, Response, Sense, Ui, vec2};
 
@@ -28,6 +30,14 @@ pub fn escape(ui: &Ui) -> bool {
     fresh(ui) && !keys::escape_places(ctx).is_empty() && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
 }
 
+/// Whether the keys that are pressed are for what lies in the window: no field takes them and no menu or dialog is
+/// open. As [`fresh`], it is `false` when a frame is drawn again.
+pub fn keys_free(ui: &Ui) -> bool {
+    use craft::ui::runtime::overlay;
+    let ctx = ui.ctx();
+    fresh(ui) && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Any)
+}
+
 /// A button. `true` when it was pressed.
 pub fn button(ui: &mut Ui, label: &str) -> bool {
     Button::new(label.to_owned()).show(ui).clicked()
@@ -40,7 +50,30 @@ pub fn button_if(ui: &mut Ui, label: &str, enabled: bool) -> bool {
 
 /// A button that is only an icon; `tip` names it.
 pub fn icon_button(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> bool {
-    IconButton::new(icons::id(icon)).tooltip(tip.to_owned()).enabled(enabled).id_salt(tip.to_owned()).show(ui).clicked()
+    icon_control(ui, icon, tip, enabled).clicked()
+}
+
+/// The icon button itself, for what opens under it. Its drawing is `size::ICON` high on whole pixels, one unit of the
+/// drawing on one point.
+pub(crate) fn icon_control(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> ButtonOutput {
+    icon_placed(ui, icon, tip, enabled, None)
+}
+
+/// As [`icon_control`]; `on` is for a button that shows which of several is on.
+fn icon_placed(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, on: Option<bool>) -> ButtonOutput {
+    let (place, _) = ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+    let drawing = icons::on_pixels(place.center(), size::ICON, ui.ctx().pixels_per_point());
+    let place = place.translate(drawing.center() - place.center());
+    let button = IconButton::new(icons::id(icon)).tooltip(tip.to_owned()).enabled(enabled).glyphs(GlyphRole::Tool).id_salt(tip.to_owned());
+    match on {
+        Some(on) => button.selected(on).show_at(ui, place),
+        None => button.show_at(ui, place),
+    }
+}
+
+/// An icon button that shows which of several is on.
+pub fn icon_toggle(ui: &mut Ui, icon: &str, tip: &str, on: bool) -> bool {
+    icon_placed(ui, icon, tip, true, Some(on)).clicked()
 }
 
 /// Room of `width` for a field that fills it.
@@ -98,6 +131,18 @@ pub fn slider(ui: &mut Ui, label: &str, value: f64, range: std::ops::RangeInclus
 pub fn text(ui: &mut Ui, name: &str, value: &str, enabled: bool, width: f32) -> Option<String> {
     let field = TextField::new(name.to_owned(), Bind::given(value.to_owned())).enabled(enabled).sizing(Sizing::FillWidth).id_salt(name.to_owned());
     wide(ui, width, |ui| field.show(ui)).events.committed().cloned()
+}
+
+/// A search field: what is typed stands in `words` at once, and Esc empties it. `focus` puts the cursor in it. `true`
+/// when the words changed.
+pub fn search(ui: &mut Ui, name: &str, words: &mut String, focus: bool, width: f32) -> bool {
+    let before = words.clone();
+    let mut field = TextField::search(name.to_owned(), Bind::bound(&mut *words)).sizing(Sizing::FillWidth).limit(256).id_salt(name.to_owned());
+    if focus {
+        field = field.request_focus(FocusRequest::Take);
+    }
+    wide(ui, width, |ui| field.show(ui));
+    *words != before
 }
 
 pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {

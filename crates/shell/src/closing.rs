@@ -1,0 +1,170 @@
+//! 23.5.7 Unsaved changes, and 23.5.9 Revert: what is asked before work is lost. One question for each font, in craft's
+//! own dialog. The answers are followed only when the last one is given, so Cancel keeps every font as it is.
+
+use craft::quit::{CloseAnswer, CloseGuard, CloseScope, GuardStep};
+use craft::ui::dialog::UnsavedChangesDialog;
+use egui::{Ui, ViewportCommand, ViewportId};
+use glyphcraft_kit::json;
+
+use crate::app::App;
+use crate::files::Whose;
+
+/// What happens once every question is answered.
+#[derive(Clone, Copy)]
+pub enum Then {
+    Quit,
+    /// The window closes, and its font with it when no other window shows it.
+    Close(u64),
+    /// The font goes back to its last save.
+    Revert(u64),
+}
+
+pub struct Closing {
+    guard: CloseGuard<u64>,
+    then: Then,
+    /// The window the question shows in: one of the font it is about.
+    window: u64,
+    /// Why the last save failed.
+    reason: Option<String>,
+    /// A font is being saved; a file window or a question about it may be open.
+    saving: bool,
+}
+
+impl App {
+    /// Does `then` once nothing unsaved is lost by it: at once, or after the questions.
+    pub(crate) fn leave(&mut self, then: Then) {
+        if self.closing.is_some() || !self.asking.is_empty() {
+            return;
+        }
+        if self.files.is_open() {
+            "Close the file window first.".clone_into(&mut self.window.say);
+            return;
+        }
+        let (scope, only) = match then {
+            Then::Quit => (CloseScope::Quit, None),
+            Then::Revert(font) => (CloseScope::Revert, Some(font)),
+            Then::Close(id) => {
+                let font = self.window_mut(id).and_then(|window| window.font);
+                let Some(font) = font.filter(|font| !self.shown_beside(*font, id)) else { return self.finish(then) };
+                (CloseScope::Close, Some(font))
+            }
+        };
+        let fonts = self.session.documents().iter().filter(|doc| doc.modified() && only.is_none_or(|only| only == doc.id));
+        let modified: Vec<u64> = fonts.map(|doc| doc.id).collect();
+        let step = modified.first().map_or(GuardStep::Finished, |id| GuardStep::Ask(*id));
+        self.closing = Some(Closing { guard: CloseGuard::new(scope, modified), then, window: self.window.id, reason: None, saving: false });
+        self.follow(step);
+    }
+
+    /// The font whose question is open.
+    pub(crate) fn asked_about(&self) -> Option<String> {
+        let closing = self.closing.as_ref().filter(|closing| !closing.saving)?;
+        self.doc_of(*closing.guard.current()?).map(|doc| doc.shown_name())
+    }
+
+    /// The window that shows the question about the font `id`: the one in hand if it is that font's.
+    fn asks_in(&mut self, id: u64) -> Option<u64> {
+        let window = self.window_of(id)?;
+        if let Some(closing) = self.closing.as_mut().filter(|closing| closing.window != window) {
+            closing.window = window;
+        }
+        if window != self.window.id {
+            self.bring(window);
+        }
+        Some(window)
+    }
+
+    fn follow(&mut self, mut step: GuardStep<u64>) {
+        loop {
+            let Some(closing) = &mut self.closing else { return };
+            closing.saving = false;
+            step = match step {
+                GuardStep::Ask(id) => {
+                    self.asks_in(id);
+                    return;
+                }
+                GuardStep::Discard(_) => closing.guard.discarded(),
+                GuardStep::Save(id) => {
+                    closing.saving = true;
+                    closing.reason = None;
+                    match self.asks_in(id) {
+                        Some(window) => self.save(Whose { window, font: Some(id) }),
+                        None => self.after_save(self.window.id, Err("The font is no longer open.".to_owned())),
+                    }
+                    return;
+                }
+                GuardStep::Cancelled => {
+                    self.closing = None;
+                    return;
+                }
+                GuardStep::Finished => {
+                    let then = closing.then;
+                    self.closing = None;
+                    self.finish(then);
+                    return;
+                }
+            };
+        }
+    }
+
+    /// Goes on after a font was saved, or could not be.
+    pub(crate) fn after_save(&mut self, window: u64, result: Result<(), String>) {
+        let Some(closing) = self.closing.as_mut().filter(|closing| closing.saving) else {
+            if let Err(e) = result {
+                self.say(window, e);
+            }
+            return;
+        };
+        let step = match result {
+            Ok(()) => closing.guard.saved(),
+            Err(e) => {
+                closing.reason = Some(e);
+                closing.guard.retry_after_failure()
+            }
+        };
+        self.follow(step);
+    }
+
+    /// The file window was closed without an answer.
+    pub(crate) fn save_given_up(&mut self) {
+        if let Some(closing) = self.closing.as_mut().filter(|closing| closing.saving) {
+            let step = closing.guard.save_failed();
+            self.follow(step);
+        }
+    }
+
+    fn finish(&mut self, then: Then) {
+        match then {
+            // A Mac app goes on without a window; elsewhere it ends with the last one.
+            Then::Close(id) if cfg!(target_os = "macos") || !self.is_last(id) => self.drop_window(id),
+            Then::Quit | Then::Close(_) => {
+                self.gone = true;
+                self.ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+            }
+            Then::Revert(font) => {
+                if let Err(e) = self.execute_on(Some(font), "file.revertToSaved", &json!({})) {
+                    self.window.say = e;
+                }
+            }
+        }
+    }
+}
+
+/// Shows the question that is open.
+pub fn show(ui: &mut Ui, app: &mut App) {
+    let Some(name) = app.asked_about() else { return };
+    let Some(closing) = app.closing.as_mut().filter(|closing| closing.window == app.window.id) else { return };
+    let mut dialog = UnsavedChangesDialog::new(closing.guard.scope(), name).remaining(closing.guard.remaining());
+    if closing.guard.scope() == CloseScope::Revert {
+        dialog = dialog.title("Revert");
+    }
+    if let Some(reason) = &closing.reason {
+        dialog = dialog.reason(reason.clone());
+    }
+    let Some(given) = dialog.show(ui).answer else { return };
+    let step = match given.answer {
+        answer if given.apply_to_all && answer != CloseAnswer::Cancel => closing.guard.answer_all(answer),
+        answer => closing.guard.answer(answer),
+    };
+    app.follow(step);
+}

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use glyphcraft_kit::{Desk, Front, RowState, json};
 
 use crate::app::App;
+use crate::closing::Then;
 use crate::dock;
 
 /// A row the shell carries out.
@@ -17,6 +18,8 @@ pub struct ShellRow {
 
 /// The control bar stands below the page.
 pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
+/// The row that quits.
+pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
 /// The menu row under which a debug build lists every part, to open those no menu opens.
 pub const OPEN_PART: &str = "parts.";
 
@@ -33,8 +36,8 @@ fn ticked(checked: bool) -> RowState {
 }
 
 fn run(app: &mut App, command: &str) {
-    if let Err(e) = app.session.execute(command, &json!({})) {
-        app.window.say = e.to_string();
+    if let Err(e) = app.execute(command, &json!({})) {
+        app.window.say = e;
     }
 }
 
@@ -57,31 +60,36 @@ fn bar(app: &mut App, below: bool) {
     };
 }
 
+/// Whether a row can be used on the start screen.
+pub fn without_font(id: &str) -> bool {
+    const FILE: &[&str] = &["file.new", "file.new-from-languages", "file.open", "file.close-window", "file.close-tab"];
+    FILE.contains(&id) || ["file.open-recent", "glyphcraft.", "help.", OPEN_PART].iter().any(|start| id.starts_with(start))
+}
+
+/// Whether the key of a row works while a window such as Font Info has the keys. Those that change the open letter don't.
+pub fn anywhere(id: &str) -> bool {
+    ["file.", "window.", "glyphcraft.", "help."].iter().any(|start| id.starts_with(start)) || id == "font.font-info"
+}
+
 static ROWS: &[ShellRow] = &[
-    ShellRow { row: "file.new", state: on, run: |app| app.show_font("file.new", &json!({})) },
+    ShellRow { row: "file.new", state: on, run: |app| app.open_with("file.new", &json!({})) },
     ShellRow { row: "file.open", state: on, run: App::ask_open },
-    ShellRow { row: "file.save", state: |app| when(app.session.active().is_some()), run: App::save },
-    ShellRow { row: "file.save-as", state: |app| when(app.session.active().is_some()), run: App::ask_save },
+    ShellRow { row: "file.save", state: |app| when(app.doc().is_some()), run: |app| app.save(app.whose()) },
+    ShellRow { row: "file.save-as", state: |app| when(app.doc().is_some()), run: |app| app.ask_save(app.whose(), None) },
+    ShellRow { row: "file.close-tab", state: on, run: close_tab },
+    ShellRow { row: "file.close-window", state: on, run: |app| app.leave(Then::Close(app.window.id)) },
+    ShellRow { row: QUIT, state: on, run: |app| app.leave(Then::Quit) },
     ShellRow {
-        row: "file.close-tab",
-        state: |app| when(app.window.stand.front != Front::Glyphs),
+        row: "file.revert",
+        state: |app| when(app.doc().is_some_and(|doc| doc.modified() && doc.path.is_some())),
         run: |app| {
-            front(app, |desk, now| match now {
-                Front::Tab(id) => desk.close(id),
-                Front::Glyphs => now,
-            });
+            if let Some(font) = app.window.font {
+                app.leave(Then::Revert(font));
+            }
         },
     },
-    ShellRow {
-        row: "edit.undo",
-        state: |app| when(app.session.active().is_some_and(|doc| !doc.history.undo.is_empty())),
-        run: |app| run(app, "edit.undo"),
-    },
-    ShellRow {
-        row: "edit.redo",
-        state: |app| when(app.session.active().is_some_and(|doc| !doc.history.redo.is_empty())),
-        run: |app| run(app, "edit.redo"),
-    },
+    ShellRow { row: "edit.undo", state: |app| when(app.doc().is_some_and(|doc| !doc.history.undo.is_empty())), run: |app| run(app, "edit.undo") },
+    ShellRow { row: "edit.redo", state: |app| when(app.doc().is_some_and(|doc| !doc.history.redo.is_empty())), run: |app| run(app, "edit.redo") },
     ShellRow { row: "view.glyphs", state: |app| ticked(app.window.stand.front == Front::Glyphs), run: |app| app.window.stand.front = Front::Glyphs },
     ShellRow { row: "view.new-tab", state: on, run: new_tab },
     ShellRow { row: "view.next-tab", state: on, run: |app| front(app, |desk, now| desk.step(now, 1)) },
@@ -91,6 +99,7 @@ static ROWS: &[ShellRow] = &[
         state: |app| when(app.desk_now().is_some_and(Desk::can_reopen)),
         run: |app| front(app, |desk, now| desk.reopen().map_or(now, Front::Tab)),
     },
+    ShellRow { row: "window.new-window", state: on, run: App::new_window },
     ShellRow {
         row: "window.workspace.essentials",
         state: |app| ticked(app.window.workspace_name == dock::ESSENTIALS),
@@ -125,6 +134,17 @@ static ROWS: &[ShellRow] = &[
 
 pub fn find(id: &str) -> Option<&'static ShellRow> {
     ROWS.iter().find(|row| row.row == id)
+}
+
+/// Closes the window such as Font Info that is in front, else the tab, or with the tab Glyphs in front the window.
+fn close_tab(app: &mut App) {
+    if let Some(part) = app.window.part_in_front.take() {
+        return app.window.close(part);
+    }
+    match app.window.stand.front {
+        Front::Tab(id) => app.window.stand.front = app.desk().close(id),
+        Front::Glyphs => app.leave(Then::Close(app.window.id)),
+    }
 }
 
 /// A new tab is empty and starts with the text cursor.

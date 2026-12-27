@@ -15,7 +15,7 @@ when = "v1"
 ref = "Glyphs"
 details = [
   "Double-click or Return opens a glyph in a new tab, which holds only that glyph.",
-  "If a tab already holds only that glyph, the app goes there instead of making a second one. *(ours)*",
+  "If a tab already holds only that glyph, the app goes there instead of making a second one.",
   "Several selected glyphs open together in one new tab, all in one line.",
   "Cells show the master you see. Empty glyphs show a pale letter, the same on every computer. *(ours)*",
   "Small cells show only the drawing, larger ones also the name. A second view adds Unicode, script and category.",

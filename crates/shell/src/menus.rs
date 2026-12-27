@@ -11,13 +11,13 @@ use std::path::PathBuf;
 
 use crate::app::App;
 use crate::dock::PanelId;
+use crate::rows::QUIT;
 use crate::{rows, surfaces};
 
 const NOT_BUILT: &str = "Not built yet";
 /// The menu named after the app, which only a Mac has.
 const APP_MENU: &str = "GlyphCraft";
 const SETTINGS: &str = "glyphcraft.settings";
-const QUIT: &str = "glyphcraft.quit-glyphcraft";
 const ABOUT: &str = "glyphcraft.about-glyphcraft";
 const UPDATES: &str = "glyphcraft.check-for-updates";
 
@@ -83,6 +83,9 @@ fn moved(app: &App, cx: &Cx<'_>, id: &str) -> Node {
 
 /// Whether a row can be used and is ticked: what the app registered, else the shell's own rows, else the part it opens.
 fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
+    if app.window.font.is_none() && !rows::without_font(row.id) {
+        return Some(RowState { enabled: false, checked: None });
+    }
     if let Some(def) = app.registry.rows.iter().find(|def| def.row == row.id) {
         return Some((def.state)(cx));
     }

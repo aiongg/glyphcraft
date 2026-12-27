@@ -1,0 +1,520 @@
+//! What the pages Font, Masters and Exports share: the rows of the things they show, as the engine describes them, with a
+//! field for each kind of value, further languages, and the search behind the **+**.
+//!
+//! A row is drawn from an [`Answer`] and changes what that answer is about. So a field that is still being edited when another
+//! master is chosen goes to the master it was opened for.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use craft::ui::choice::Switch;
+use craft::ui::contract::{Bind, Props as _, Show as _};
+use egui::{Align, Layout, Rect, Sense, Ui, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{check, icon_button, pick, words};
+use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
+use glyphcraft_widgets::fields::{Cursor, Line, Num, SEVERAL};
+use glyphcraft_widgets::finder::{Choice, Finder};
+use glyphcraft_widgets::form::{note, row, tall_row, warn};
+use glyphcraft_widgets::{Answer, Asked};
+
+use crate::{entries, languages};
+
+/// The language that counts for every language a name has no text in.
+const MAIN: &str = "dflt";
+/// The column of the names of rare entries, which are longer.
+const ENTRY: f32 = 210.0;
+
+/// Changes the font for the window, and keeps what the engine refused: the foot of the window says it.
+#[derive(Clone, Default)]
+pub struct Hand(Rc<RefCell<String>>);
+
+impl Hand {
+    pub fn run(&self, cx: &Cx<'_>, command: &'static str, params: Value) {
+        self.work(cx, move |session| session.execute(command, &params).map(|_| ()).map_err(|e| e.to_string()));
+    }
+
+    /// More than one command. Put them into `session.one_step`, so that one Undo takes them back.
+    pub fn work(&self, cx: &Cx<'_>, work: impl FnOnce(&mut Session) -> Result<(), String> + 'static) {
+        let said = Rc::clone(&self.0);
+        cx.work(move |session, _, _| {
+            *said.borrow_mut() = work(session).err().unwrap_or_default();
+            None
+        });
+    }
+
+    /// Says why something that was entered can't be used.
+    pub fn say(&self, words: &str) {
+        words.clone_into(&mut self.0.borrow_mut());
+    }
+
+    pub fn said(&self) -> String {
+        self.0.borrow().clone()
+    }
+
+    pub fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+}
+
+/// One row of the engine's answer.
+#[derive(Clone, Copy)]
+pub struct Row<'a>(pub &'a Value);
+
+impl<'a> Row<'a> {
+    pub fn text(self, key: &str) -> &'a str {
+        self.0.get(key).and_then(Value::as_str).unwrap_or_default()
+    }
+
+    pub fn key(self) -> &'a str {
+        self.text("key")
+    }
+
+    pub fn label(self) -> &'a str {
+        self.text("label")
+    }
+
+    pub fn is(self, key: &str) -> bool {
+        self.0.get(key).and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    pub fn is_field(self) -> bool {
+        self.text("kind") == "field"
+    }
+
+    pub fn number(self, key: &str) -> Option<f64> {
+        self.0.get(key).and_then(Value::as_f64)
+    }
+
+    fn occurrence(self) -> u64 {
+        self.0.get("occurrence").and_then(Value::as_u64).unwrap_or(0)
+    }
+
+    fn editor(self, key: &str) -> Option<&'a Value> {
+        self.0.get("editor")?.get(key)
+    }
+
+    fn editor_kind(self) -> &'a str {
+        self.editor("kind").and_then(Value::as_str).unwrap_or_default()
+    }
+
+    fn list(self, key: &str) -> Vec<String> {
+        let items = self.editor(key).and_then(Value::as_array);
+        items.map(|items| items.iter().map(plain).collect()).unwrap_or_default()
+    }
+
+    /// `None` when the things the row is of have different values.
+    pub fn value(self) -> Option<&'a Value> {
+        if self.is("mixed") { None } else { self.0.get("value") }
+    }
+
+    /// The text of each language.
+    fn languages(self) -> Vec<(&'a str, &'a str)> {
+        let all = self.editor("languages").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        all.iter().filter_map(|entry| Some((entry.get("language")?.as_str()?, entry.get("value")?.as_str()?))).collect()
+    }
+
+    /// What the engine warns of, and why it wouldn't take the value.
+    pub fn sentences(self) -> impl Iterator<Item = &'a str> {
+        let warnings = self.0.get("warnings").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        warnings.iter().filter_map(Value::as_str).chain(self.0.get("refusal").and_then(Value::as_str))
+    }
+
+    /// The rows of a list of the answer.
+    pub fn all(answer: &'a Value, list: &str) -> Vec<Row<'a>> {
+        answer.get(list).and_then(Value::as_array).map(|rows| rows.iter().map(Row).collect()).unwrap_or_default()
+    }
+
+    pub fn find(answer: &'a Value, list: &str, key: &str) -> Option<Row<'a>> {
+        Row::all(answer, list).into_iter().find(|row| row.key() == key)
+    }
+}
+
+/// A number that is stored as one or as text.
+pub fn as_number(value: &Value) -> Option<f64> {
+    value.as_f64().or_else(|| value.as_str()?.parse().ok())
+}
+
+/// A value as one line of words.
+fn plain(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Null => String::new(),
+        Value::Bool(on) => if *on { "Yes" } else { "No" }.to_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// What the open search adds.
+enum Adding {
+    Entry,
+    /// A language of the field `key`; it starts with a copy of `text`.
+    Language {
+        key: String,
+        text: String,
+        taken: Vec<String>,
+        about: Rc<Value>,
+    },
+}
+
+/// The rows of one scope of the font: `font`, `master` or `instance`.
+pub struct Sheet {
+    scope: &'static str,
+    rows: Asked,
+    offered: Asked,
+    described: Asked,
+    finder: Finder,
+    adding: Option<Adding>,
+    /// The row that was just added gets the cursor.
+    focus: Option<(String, Cursor)>,
+}
+
+impl Sheet {
+    pub fn new(scope: &'static str) -> Sheet {
+        let focus = (scope == "font").then(|| ("familyName".to_owned(), Cursor::default()));
+        Sheet {
+            scope,
+            rows: Asked::default(),
+            offered: Asked::default(),
+            described: Asked::default(),
+            finder: Finder::default(),
+            adding: None,
+            focus,
+        }
+    }
+
+    /// The rows of `targets`: ids of masters, places of exports, nothing for the font.
+    pub fn answer(&self, ui: &Ui, cx: &Cx<'_>, targets: Option<Value>) -> Option<Answer> {
+        let mut params = json!({"scope": self.scope});
+        if let (Some(targets), Some(params)) = (targets, params.as_object_mut()) {
+            params.insert("targets".to_owned(), targets);
+        }
+        self.rows.get(ui, cx, "font.info.rows", &params)
+    }
+
+    /// The field of `key` takes the cursor when it is shown.
+    pub fn focus(&mut self, key: &str) {
+        self.focus = Some((key.to_owned(), Cursor::default()));
+    }
+
+    pub fn edit(&self, cx: &Cx<'_>, hand: &Hand, about: &Value, row: Row<'_>, edit: &Value) {
+        let of = json!({"kind": if row.is_field() { "field" } else { "param" }, "key": row.key(), "occurrence": row.occurrence()});
+        hand.run(cx, "font.info.editRow", with(about, &[("row", of), ("edit", edit.clone())]));
+    }
+
+    fn cursor(&mut self, key: &str) -> Option<Cursor> {
+        if self.focus.as_ref().is_some_and(|(_, cursor)| cursor.granted()) {
+            self.focus = None;
+        }
+        self.focus.as_ref().filter(|(wanted, _)| wanted == key).map(|(_, cursor)| cursor.clone())
+    }
+
+    /// Opens the search for everything that can be added.
+    pub fn add_entry(&mut self, ui: &Ui) {
+        self.adding = Some(Adding::Entry);
+        self.finder.open(ui);
+    }
+
+    /// A field of one of the properties a name has. `named` is where its other languages are kept, when that is another
+    /// property.
+    pub fn field(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, label: &str, field: Row<'_>, named: Option<&str>) {
+        let speaks = field.editor_kind() == "languages";
+        let more = if speaks { Some(field) } else { named.and_then(|key| Row::find(answer, "general", key)) };
+        let owner = if speaks { Some(field.key()) } else { named };
+        let spoken: Vec<(&str, &str)> = more.map(Row::languages).unwrap_or_default();
+        let several = field.is("mixed");
+        let text = match field.value() {
+            _ if several => None,
+            Some(_) if speaks => Some(spoken.iter().find(|(tag, _)| *tag == MAIN).map_or("", |(_, text)| *text).to_owned()),
+            value => Some(value.map(plain).unwrap_or_default()),
+        };
+        let cursor = self.cursor(field.key());
+        let removable = field.is("removable");
+        let lines = if matches!(field.key(), "descriptions" | "licenses" | "sampleTexts" | "copyrights") { 2 } else { 1 };
+        let mut entered = None;
+        let (mut remove, mut speak) = (false, false);
+        ui.push_id(field.key(), |ui| {
+            let line = Line::new(label, text.as_deref()).lines(lines).cursor(cursor);
+            tall_row(ui, label, line.height(), |ui| {
+                let width = ui.available_width() - 2.0 * (size::CONTROL + gap::S);
+                entered = line.show(ui, width);
+                if owner.is_some() {
+                    speak = icon_button(ui, "language", "Add a language", true);
+                } else {
+                    ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+                }
+                if removable {
+                    remove = icon_button(ui, "minus", "Remove", true);
+                }
+            });
+            field.sentences().for_each(|sentence| warn(ui, sentence));
+        });
+        let about = &answer.asked;
+        if let Some(text) = entered {
+            let edit = if speaks { json!({"kind": "value", "language": MAIN, "value": text}) } else { json!({"kind": "value", "value": text}) };
+            self.edit(cx, hand, about, field, &edit);
+        }
+        if remove {
+            self.edit(cx, hand, about, field, &json!({"kind": "remove"}));
+        }
+        if let (true, Some(owner)) = (speak, owner) {
+            let taken = spoken.iter().map(|(tag, _)| (*tag).to_owned()).collect();
+            self.adding = Some(Adding::Language { key: owner.to_owned(), text: text.unwrap_or_default(), taken, about: Rc::clone(about) });
+            self.finder.open(ui);
+        }
+        let Some(more) = more.filter(|_| !several) else { return };
+        for (tag, text) in spoken.iter().filter(|(tag, _)| *tag != MAIN) {
+            let name = languages::name(tag);
+            let cursor = self.cursor(&format!("{}/{tag}", more.key()));
+            let (mut entered, mut remove) = (None, false);
+            ui.push_id((more.key(), *tag), |ui| {
+                row(ui, "", |ui| {
+                    let (place, _) = ui.allocate_exact_size(vec2(110.0, size::CONTROL), Sense::hover());
+                    words(ui, place, name, Look::of(ui).quiet);
+                    let width = ui.available_width() - 2.0 * (size::CONTROL + gap::S);
+                    entered = Line::new(name, Some(text)).cursor(cursor).show(ui, width);
+                    ui.allocate_exact_size(vec2(size::CONTROL, size::CONTROL), Sense::hover());
+                    remove = icon_button(ui, "minus", "Remove this language", true);
+                });
+            });
+            if let Some(text) = entered {
+                self.edit(cx, hand, about, more, &json!({"kind": "value", "language": tag, "value": text}));
+            }
+            if remove {
+                self.edit(cx, hand, about, more, &json!({"kind": "removeLanguage", "language": tag}));
+            }
+        }
+    }
+
+    /// A rare entry: a switch, its name, a field for its kind of value, and −.
+    pub fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, answer: &Answer, entry: Row<'_>) {
+        let on = entry.is("enabled");
+        let cursor = self.cursor(entry.key());
+        let mut edits: Vec<Value> = Vec::new();
+        ui.push_id((entry.key(), entry.occurrence()), |ui| {
+            let height = height_of(entry);
+            let width = ui.available_width();
+            let align = if height > size::CONTROL { Align::Min } else { Align::Center };
+            ui.allocate_ui_with_layout(vec2(width, height), Layout::left_to_right(align), |ui| {
+                ui.set_min_height(height);
+                ui.spacing_mut().item_spacing.x = gap::S;
+                if entry.is_field() {
+                    ui.allocate_exact_size(vec2(size::CONTROL + gap::S, size::CONTROL), Sense::hover());
+                } else {
+                    ui.allocate_ui_with_layout(vec2(size::CONTROL + gap::S, size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
+                        ui.set_width(size::CONTROL + gap::S);
+                        let switch = Switch::new(Bind::given(on)).id_salt("on").tooltip(if on { "Switch off" } else { "Switch on" }).show(ui);
+                        if let Some(on) = switch.events.committed() {
+                            edits.push(json!({"kind": "enabled", "value": *on}));
+                        }
+                    });
+                }
+                let (place, response) = ui.allocate_exact_size(vec2(ENTRY.min(width * 0.35), size::CONTROL), Sense::hover());
+                let label = entry.label();
+                words(ui, place, label, if on { Look::of(ui).text } else { Look::of(ui).quiet });
+                response.on_hover_text(label);
+                let width = ui.available_width() - size::CONTROL - gap::S;
+                ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing.y = gap::XS;
+                    edits.extend(value(ui, cx, entry, cursor));
+                });
+                if entry.is("removable") && icon_button(ui, "minus", "Remove", true) {
+                    edits.push(json!({"kind": "remove"}));
+                }
+            });
+            entry.sentences().for_each(|sentence| warn(ui, sentence));
+        });
+        for edit in edits {
+            self.edit(cx, hand, &answer.asked, entry, &edit);
+        }
+    }
+
+    /// Shows the open search and adds what was taken. `switches` are entries that are settings of the font, by the key of
+    /// the setting; the one taken is given back.
+    pub fn finder(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Value, switches: &[(&str, &str, &str)]) -> Option<String> {
+        match self.adding.take()? {
+            Adding::Entry => {
+                let offered = self.offered.get(ui, cx, "font.info.listFields", &json!({"scope": self.scope}));
+                let described = self.described.get(ui, cx, "font.customParameters.describe", &json!({"scope": self.scope}));
+                let mut choices = entries::fields(offered.as_deref());
+                choices.extend(switches.iter().map(|(key, name, what)| Choice {
+                    key: format!("switch:{key}"),
+                    name: (*name).to_owned(),
+                    also: String::new(),
+                    what: (*what).to_owned(),
+                }));
+                choices.extend(entries::entries(described.as_deref()));
+                if let Some(key) = self.finder.show(ui, "Add an entry", &choices) {
+                    let (kind, key) = key.split_once(':')?;
+                    self.focus(key);
+                    match kind {
+                        "field" => hand.run(cx, "font.info.addField", with(about, &[("key", json!(key))])),
+                        "switch" => return Some(key.to_owned()),
+                        _ => hand.run(cx, "font.customParameters.add", with(about, &[("name", json!(key))])),
+                    }
+                } else if self.finder.is_open() {
+                    self.adding = Some(Adding::Entry);
+                }
+            }
+            Adding::Language { key, text, taken, about } => {
+                let known: Vec<&str> = taken.iter().map(String::as_str).collect();
+                if let Some(tag) = self.finder.show(ui, "Add a language", &languages::choices(&known)) {
+                    self.focus(&format!("{key}/{tag}"));
+                    let of = json!({"kind": "field", "key": key});
+                    let edit = json!({"kind": "addLanguage", "language": tag, "value": text});
+                    hand.run(cx, "font.info.editRow", with(&about, &[("row", of), ("edit", edit)]));
+                } else if self.finder.is_open() {
+                    self.adding = Some(Adding::Language { key, text, taken, about });
+                }
+            }
+        }
+        None
+    }
+}
+
+/// `about`, the scope and the targets of an answer, with more parameters.
+pub fn with(about: &Value, more: &[(&str, Value)]) -> Value {
+    let mut params = about.as_object().cloned().unwrap_or_default();
+    params.extend(more.iter().map(|(key, value)| ((*key).to_owned(), value.clone())));
+    Value::Object(params)
+}
+
+/// How many lines the field of an entry has.
+fn lines_of(entry: Row<'_>) -> usize {
+    match entry.editor_kind() {
+        "lines" => 3,
+        "code" => 4,
+        _ => 1,
+    }
+}
+
+fn height_of(entry: Row<'_>) -> f32 {
+    let rows = match entry.editor_kind() {
+        "multiMenu" => entry.list("choices").len(),
+        "dict" => entry.value().and_then(Value::as_object).map_or(1, |entries| entries.len()),
+        "localized" | "languages" => entry.languages().len(),
+        _ => return Line::new("", None).lines(lines_of(entry)).height(),
+    };
+    let rows = rows.max(1) as f32;
+    rows * size::CONTROL + (rows - 1.0) * gap::XS
+}
+
+/// The field for the value of an entry; gives the edits a person made.
+fn value(ui: &mut Ui, cx: &Cx<'_>, entry: Row<'_>, cursor: Option<Cursor>) -> Vec<Value> {
+    let width = ui.available_width();
+    let shown = entry.value();
+    let name = entry.key();
+    let set = |value: Value| vec![json!({"kind": "value", "value": value})];
+    match entry.editor_kind() {
+        "bool" => check(ui, "Yes", shown.is_some_and(|value| value.as_bool().unwrap_or_else(|| value.as_f64() == Some(1.0))))
+            .map(|on| set(json!(on)))
+            .unwrap_or_default(),
+        "number" => {
+            let number = shown.and_then(as_number);
+            let field = if shown.is_some() { Num::new(name, number.unwrap_or(0.0)) } else { Num::shared(name, None) };
+            field.show(ui, width.min(110.0)).map(|number| set(json!(number))).unwrap_or_default()
+        }
+        kind @ ("menu" | "master" | "axis") => {
+            let now = if kind == "master" { entry.editor("master").map(plain) } else { shown.map(plain) }.unwrap_or_default();
+            // What is stored, and what is shown.
+            let choices: Vec<(String, String)> = match kind {
+                "master" => cx.font().map(|font| font.masters.iter().map(|m| (m.id.clone(), m.name.clone())).collect()).unwrap_or_default(),
+                "axis" => cx.font().map(|font| font.axes.iter().map(|a| (a.tag.clone(), a.name.clone())).collect()).unwrap_or_default(),
+                _ => entry.list("choices").into_iter().map(|choice| (choice.clone(), choice)).collect(),
+            };
+            let mut labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
+            let at = choices.iter().position(|(stored, _)| *stored == now).unwrap_or_else(|| {
+                labels.push(if shown.is_some() { now } else { SEVERAL.to_owned() });
+                choices.len()
+            });
+            let picked = pick(ui, name, at, &labels, width.min(280.0)).and_then(|at| choices.get(at));
+            picked.map(|(stored, _)| set(json!(stored))).unwrap_or_default()
+        }
+        "multiMenu" => {
+            let on = entry.list("on");
+            let has = |choice: &str| on.iter().any(|item| item.eq_ignore_ascii_case(choice));
+            let choices = entry.list("choices");
+            let mut edits = Vec::new();
+            for choice in &choices {
+                if let Some(now) = check(ui, choice, has(choice)) {
+                    let list: Vec<&String> = choices.iter().filter(|other| if *other == choice { now } else { has(other) }).collect();
+                    edits = set(json!(list));
+                }
+            }
+            edits
+        }
+        "dict" => {
+            let mut edits = Vec::new();
+            for (key, value) in shown.and_then(Value::as_object).into_iter().flatten() {
+                part(ui, key, |ui, width| {
+                    if let Some(text) = Line::new(key, Some(&plain(value))).show(ui, width) {
+                        edits.push(json!({"kind": "value", "entry": key, "value": text}));
+                    }
+                });
+            }
+            edits
+        }
+        "localized" | "languages" => {
+            let mut edits = Vec::new();
+            for (tag, text) in entry.languages() {
+                part(ui, if tag == MAIN { "All languages" } else { languages::name(tag) }, |ui, width| {
+                    if let Some(text) = Line::new(tag, Some(text)).cursor(cursor.clone().filter(|_| tag == MAIN)).show(ui, width) {
+                        edits.push(json!({"kind": "value", "language": tag, "value": text}));
+                    }
+                });
+            }
+            edits
+        }
+        "text" | "lines" | "code" => {
+            let text = shown.map(|value| match value {
+                Value::Array(items) => items.iter().map(plain).collect::<Vec<_>>().join("\n"),
+                other => plain(other),
+            });
+            let mut line = Line::new(name, text.as_deref()).lines(lines_of(entry)).cursor(cursor);
+            if entry.editor_kind() == "code" {
+                line = line.mono();
+            }
+            let entered = line.show(ui, width);
+            entered
+                .map(|text| set(if entry.editor_kind() == "lines" { json!(text.lines().collect::<Vec<_>>()) } else { json!(text) }))
+                .unwrap_or_default()
+        }
+        _ => {
+            let (place, _) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
+            words(ui, place, &shown.map_or_else(|| SEVERAL.to_owned(), plain), Look::of(ui).quiet);
+            Vec::new()
+        }
+    }
+}
+
+/// A line of a value that has several.
+fn part(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui, f32)) {
+    ui.push_id(name, |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
+            let (place, _) = ui.allocate_exact_size(vec2(110.0, size::CONTROL), Sense::hover());
+            words(ui, place, name, Look::of(ui).quiet);
+            let width = ui.available_width();
+            add(ui, width);
+        });
+    });
+}
+
+/// A quiet sentence under a row.
+pub fn aside(ui: &mut Ui, sentence: &str) {
+    note(ui, sentence, Look::of(ui).quiet);
+}
+
+/// A list at the left and a page at the right, a line between them. `add` is called for the left side, then for the right.
+pub fn side_by_side(ui: &mut Ui, mut add: impl FnMut(&mut Ui, bool)) {
+    const LIST: f32 = 190.0;
+    let (all, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+    let edge = all.left() + LIST;
+    ui.painter().vline(edge + gap::S, all.y_range(), Look::of(ui).rule());
+    let left = Rect::from_min_max(all.min, pos2(edge, all.bottom()));
+    let right = Rect::from_min_max(pos2(edge + 2.0 * gap::S, all.top()), all.max);
+    for (place, is_left) in [(left, true), (right, false)] {
+        let mut side = ui.new_child(UiBuilder::new().id_salt(is_left).max_rect(place).layout(Layout::top_down(Align::Min)));
+        add(&mut side, is_left);
+    }
+}

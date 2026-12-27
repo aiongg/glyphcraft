@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use craft::behavior::placement::Defaults;
 use craft::theme::ModeChoice;
-use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandRef, Fired, Scope};
+use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandRef, Fired, ModalRule, Scope};
 use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::{AppSpec, ShellApp};
+use craft::ui::shell::embed::CloseDecision;
 use craft_ext::ui::shell::app::WindowApp;
 use egui::Ui;
 use glyphcraft_kit::engine::Session;
@@ -19,10 +20,13 @@ use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Registry, json, list};
 use glyphcraft_state::{Desk, Stand, Tool};
 
+use crate::asking::Asking;
+use crate::closing::{Closing, Then};
 use crate::control::Control;
 use crate::files::Files;
 use crate::window::Window;
-use crate::{menus, native, rows, surfaces, tools, window};
+use crate::windows::Windows;
+use crate::{menus, native, rows, surfaces, tools, windows};
 
 /// The application id, which a Linux desktop matches with the installed `.desktop` file.
 const APP_ID: &str = "ai.storyteller.glyphcraft";
@@ -44,13 +48,19 @@ pub fn run(options: Options, registry: Registry) -> Result<(), String> {
     const WINDOW: [f32; 2] = [1440.0, 900.0];
     const WINDOW_MIN: [f32; 2] = [800.0, 520.0];
     let _ = craft::platform::logs::install(craft::platform::logs::LogNames::new("glyphcraft"));
-    let mut spec = AppSpec::new(APP_ID, "GlyphCraft", Defaults::new(options.size.unwrap_or(WINDOW), WINDOW_MIN));
+    let size = options.size.unwrap_or(WINDOW);
+    let mut spec = AppSpec::new(APP_ID, "GlyphCraft", Defaults::new(size, WINDOW_MIN));
     if cfg!(target_os = "macos") {
         use craft::window::policy::{TitleBarPref, decide_for};
         let backend = spec.shell_info.backend;
         spec = spec.frame(decide_for(craft::window::Prefix::new("GLYPHCRAFT"), backend, TitleBarPref::Integrated));
     }
-    craft_ext::ui::shell::app::run(spec, None, move |ctx, _| App::open(ctx, options, registry)).map_err(|e| e.to_string())
+    let rootless = windows::rootless(spec.shell_info.backend);
+    if rootless {
+        spec = spec.windowless_root();
+    }
+    craft_ext::ui::shell::app::run(spec, None, move |ctx, _| App::open(ctx, options, registry, Windows::new(rootless, size.into())))
+        .map_err(|e| e.to_string())
 }
 
 pub struct App {
@@ -59,25 +69,38 @@ pub struct App {
     pub(crate) letters: Letters,
     /// The tabs of each open font, by the font's id.
     pub(crate) desks: HashMap<u64, Desk>,
+    /// The window in hand, and the others (`windows`).
     pub(crate) window: Window,
+    pub(crate) beside: Vec<Window>,
+    pub(crate) windows: Windows,
     pub(crate) root: RootEnv,
     input: CommandInput,
     control: Option<Control>,
     /// The menu bar of a Mac, and the context whose keys it hands back.
     pub(crate) native: Option<craft::menu::NativeMenu>,
-    ctx: egui::Context,
+    pub(crate) ctx: egui::Context,
     pub(crate) files: Files,
+    /// The questions about files that are being opened or saved; the first one shows.
+    pub(crate) asking: Vec<Asking>,
+    /// The questions about unsaved changes, while they are asked.
+    pub(crate) closing: Option<Closing>,
+    /// Every question is answered: the app may end.
+    pub(crate) gone: bool,
 }
 
 impl App {
-    fn open(ctx: &egui::Context, options: Options, registry: Registry) -> App {
+    fn open(ctx: &egui::Context, options: Options, registry: Registry, mut windows: Windows) -> App {
         let mut root = RootEnv::default();
         if let Some(dark) = options.dark {
             root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };
         }
+        let first = Window::new(windows.number(), None, &registry);
+        windows.order.push(first.id);
         let mut app = App {
             session: Session::new(),
-            window: Window::new(&registry),
+            window: first,
+            beside: Vec::new(),
+            windows,
             registry,
             letters: Letters::default(),
             desks: HashMap::new(),
@@ -87,54 +110,57 @@ impl App {
             native: None,
             ctx: ctx.clone(),
             files: Files::new(ctx),
+            asking: Vec::new(),
+            closing: None,
+            gone: false,
         };
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
-        match options.file {
-            Some(file) => app.open_file(&file),
-            None => {
-                if let Err(e) = app.session.execute("file.new", &json!({})) {
-                    app.window.say = e.to_string();
-                }
-            }
+        if let Some(file) = options.file {
+            app.open_file(&file);
         }
+        app.settle();
         menus::refresh(&mut app);
         app.native = native::install(&app.window.menu, ctx);
         app
     }
 
-    /// The tabs of the font in front.
+    /// The tabs of the font of the window in hand.
     pub(crate) fn desk(&mut self) -> &mut Desk {
-        let id = self.session.active().map_or(0, |doc| doc.id);
-        self.desks.entry(id).or_default()
+        self.desks.entry(self.window.font.unwrap_or(0)).or_default()
     }
 
     pub(crate) fn desk_now(&self) -> Option<&Desk> {
-        self.desks.get(&self.session.active().map_or(0, |doc| doc.id))
+        self.desks.get(&self.window.font?)
     }
 
     /// What a part may read, for a look only: what `with` asks for is not carried out.
     pub(crate) fn read<R>(&self, with: impl FnOnce(&Cx<'_>) -> R) -> R {
         let none = Desk::default();
-        with(&Cx::new(&self.session, self.desk_now().unwrap_or(&none), &self.window.stand, &self.letters, &std::cell::RefCell::default()))
+        with(&Cx::new(self.doc(), self.desk_now().unwrap_or(&none), &self.window.stand, &self.letters, &std::cell::RefCell::default()))
     }
 
     /// Runs `with` on what a part may read, then carries out what it asked for.
     pub(crate) fn with_cx<R>(&mut self, with: impl FnOnce(&Cx<'_>) -> R) -> R {
-        let id = self.session.active().map_or(0, |doc| doc.id);
-        let desk = self.desks.entry(id).or_default();
         let asks = std::cell::RefCell::default();
-        let result = with(&Cx::new(&self.session, desk, &self.window.stand, &self.letters, &asks));
+        self.desk();
+        let none = Desk::default();
+        let result = with(&Cx::new(self.doc(), self.desk_now().unwrap_or(&none), &self.window.stand, &self.letters, &asks));
         self.carry_out(asks.into_inner());
         result
     }
 
-    /// Carries out what the parts asked for, in order.
+    /// Carries out what the parts of the window in hand asked for, in order.
     fn carry_out(&mut self, asks: Vec<Ask>) {
         for ask in asks {
+            // While a drag runs in the window of another font, a command would change that font.
+            if matches!(ask, Ask::Live(_) | Ask::Work(_)) && !self.work_here() {
+                log::debug!("dropped a change: another font is being changed");
+                continue;
+            }
             match ask {
                 Ask::Run(command, params) => {
-                    if let Err(e) = self.session.execute(command, &params) {
-                        self.window.say = e.to_string();
+                    if let Err(e) = self.execute(command, &params) {
+                        self.window.say = e;
                     }
                 }
                 Ask::Live(live) => {
@@ -155,11 +181,11 @@ impl App {
                     self.window.stand = stand;
                 }
                 Ask::Work(work) => {
-                    let id = self.session.active().map_or(0, |doc| doc.id);
-                    let desk = self.desks.entry(id).or_default();
+                    let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
                     if let Some(words) = work(&mut self.session, desk, &mut self.window.stand) {
                         self.window.say = words;
                     }
+                    self.note_opened(self.window.font);
                 }
                 Ask::Open(id) => self.window.open(id),
                 Ask::Close(id) => self.window.close(id),
@@ -171,6 +197,9 @@ impl App {
     /// Runs a menu row: what the app registered for it, else what the shell does itself, else the panel, window or dialog
     /// it is named after.
     pub(crate) fn run_row(&mut self, id: &str) {
+        if self.window.font.is_none() && !rows::without_font(id) {
+            return;
+        }
         if let Some(surface) = id.strip_prefix(rows::OPEN_PART).and_then(list::surface) {
             self.window.open(surface.id);
         } else if let Some(def) = self.registry.rows.iter().find(|def| def.row == id).copied() {
@@ -200,14 +229,19 @@ fn keys() -> CommandInput {
     let mut defs: Vec<CommandDef> = Vec::new();
     for (id, row) in list::rows() {
         let mut def = CommandDef::new(CommandRef::new(*id), row.label, Scope::app());
-        if let Some(binding) = row.key.filter(|_| !row.system).and_then(menus::chord).and_then(|chord| Binding::parse(&chord.portable()).ok()) {
+        if let Some(binding) =
+            row.key.filter(|_| !row.system || *id == rows::QUIT).and_then(menus::chord).and_then(|chord| Binding::parse(&chord.portable()).ok())
+        {
             def = def.with_default(binding);
+        }
+        if rows::anywhere(id) {
+            def = def.with_modal(ModalRule::InDialogs);
         }
         defs.push(def);
     }
     for tool in Tool::ALL {
         let name = format!("{tool:?}");
-        defs.push(CommandDef::new(CommandRef::new(format!("tool.{}", name.to_lowercase())), name, Scope::app()));
+        defs.push(CommandDef::new(tools::command(tool), name, tools::SCOPE.scope().unwrap_or_else(Scope::app)));
     }
     if cfg!(debug_assertions) {
         defs.extend(
@@ -229,7 +263,7 @@ impl ShellApp for App {
         if let Some(native) = &mut self.native {
             native.poll(&self.ctx);
         }
-        FrameInput::new(self.root.clone()).commands(self.input.clone().states(tools::states(self)))
+        FrameInput::new(self.root.clone()).commands(self.input.clone())
     }
 
     fn output(&mut self, output: FrameOutput) {
@@ -238,6 +272,7 @@ impl ShellApp for App {
 
     fn logic(&mut self, ctx: &egui::Context) {
         self.take_picked();
+        self.settle();
         if let Some(mut control) = self.control.take() {
             control.answer(self, ctx);
             self.control = Some(control);
@@ -247,22 +282,41 @@ impl ShellApp for App {
 
     fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        window::show(ui, self);
+        self.show_windows(ui);
         if let Some(control) = &mut self.control {
             control.after_ui(&ctx);
         }
     }
 
+    fn close_requested(&mut self) -> CloseDecision {
+        if self.gone {
+            return CloseDecision::Close;
+        }
+        // Without a root window craft asks this too when the last window is gone. A Mac app goes on then.
+        if self.windows.order.is_empty() {
+            return if cfg!(target_os = "macos") { CloseDecision::Hold } else { CloseDecision::Close };
+        }
+        match self.windows.order.first() {
+            Some(first) if !self.windows.rootless => self.leave(Then::Close(*first)),
+            _ => self.leave(Then::Quit),
+        }
+        if self.gone { CloseDecision::Close } else { CloseDecision::Hold }
+    }
+
     fn opened(&mut self, _: &egui::Context, requests: Vec<craft::platform::open::Intake>) {
+        if requests.iter().any(|request| matches!(request, craft::platform::open::Intake::Quit)) {
+            self.leave(Then::Quit);
+        }
         for path in requests.iter().flat_map(menus::files_of) {
-            self.open_file(&path);
+            self.file_command(self.whose(), "file.open", json!({ "path": path }));
         }
     }
 }
 
 impl WindowApp for App {
     fn frame_ended(&mut self, window: &eframe::Frame) {
-        self.files.panels.pump(Some(window));
+        // Without a root window there is no window to hand over.
+        self.files.panels.pump(Some(window).filter(|_| !self.windows.rootless));
     }
 }
 
@@ -276,11 +330,12 @@ pub(crate) struct Split<'a> {
 impl App {
     /// Draws with the window's own parts at hand, then carries out what they asked for.
     pub(crate) fn draw(&mut self, draw: impl FnOnce(Split<'_>)) {
-        let id = self.session.active().map_or(0, |doc| doc.id);
-        let desk = self.desks.entry(id).or_default();
         let asks = std::cell::RefCell::default();
         let stand: Arc<Stand> = Arc::new(self.window.stand.clone());
-        let cx = Cx::new(&self.session, desk, &stand, &self.letters, &asks);
+        let font = self.window.font;
+        let desk = self.desks.entry(font.unwrap_or(0)).or_default();
+        let doc = self.session.documents().iter().find(|doc| Some(doc.id) == font);
+        let cx = Cx::new(doc, desk, &stand, &self.letters, &asks);
         draw(Split { window: &mut self.window, registry: &self.registry, cx });
         self.carry_out(asks.into_inner());
     }

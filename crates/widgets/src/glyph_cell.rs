@@ -1,0 +1,177 @@
+//! The cell of one glyph: its drawing, its name and the signs of 10.2.7. The Glyphs view and the panel Glyphs draw it.
+
+use egui::{Align2, Color32, FontId, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
+use glyphcraft_kit::controls::words_in;
+use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::model::{ColorLabel, Glyph};
+use glyphcraft_kit::{Cx, Look, Ui, icons, size};
+
+/// The height of one line of words under the drawing.
+pub const LINE: f32 = 16.0;
+/// The side of a sign, as large as the icon of a button.
+const SIGN: f32 = 16.0;
+
+/// What a cell says about its glyph besides the drawing. [`Signs::of`] reads what the font itself tells; the two that
+/// take a check of the whole glyph come from the query `glyphs.cellMarks`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Signs {
+    /// The label of the glyph, and that of this master.
+    pub color: Option<ColorLabel>,
+    pub layer_color: Option<ColorLabel>,
+    /// The masters don't match.
+    pub mismatch: bool,
+    pub not_exported: bool,
+    pub locked: bool,
+    /// Changed since the last save.
+    pub changed: bool,
+    pub note: bool,
+    /// Something is wrong; said when the pointer is over the sign.
+    pub wrong: Option<&'static str>,
+}
+
+impl Signs {
+    pub fn of(doc: &DocState, glyph: &Glyph, master: &str) -> Signs {
+        let saved = doc.saved.glyphs.get(&glyph.name);
+        Signs {
+            color: glyph.info.color,
+            layer_color: glyph.layer(master).and_then(|layer| layer.info.color),
+            mismatch: false,
+            not_exported: !glyph.export,
+            locked: glyph.info.locked,
+            changed: saved.is_none_or(|saved| !std::ptr::eq(saved.as_ref(), glyph) && saved.as_ref() != glyph),
+            note: !glyph.info.note.trim().is_empty(),
+            wrong: None,
+        }
+    }
+}
+
+/// One cell, to draw.
+pub struct GlyphCell<'a> {
+    pub glyph: &'a Glyph,
+    pub chosen: bool,
+    /// Draws the frame of the cell that the keys act on.
+    pub current: bool,
+    /// The line of the name; small cells have none.
+    pub named: bool,
+    /// Lines under the name.
+    pub more: &'a [String],
+    /// The name is left out while a field stands in its place.
+    pub nameless: bool,
+    pub signs: Signs,
+}
+
+impl GlyphCell<'_> {
+    /// The room above the drawing for the signs, so that none of them lies on the letter. A cell too small for a name
+    /// has no signs that are icons.
+    pub fn signs_height(named: bool) -> f32 {
+        if named { SIGN - 2.0 } else { 0.0 }
+    }
+
+    /// How much of a cell its words take.
+    pub fn words_height(named: bool, more: usize) -> f32 {
+        LINE * (usize::from(named) + more) as f32
+    }
+
+    /// Where the name stands in a cell at `rect`.
+    pub fn name_rect(rect: Rect, more: usize) -> Rect {
+        let inner = rect.shrink(2.0);
+        let top = inner.bottom() - Self::words_height(true, more);
+        Rect::from_min_max(pos2(inner.left(), top), pos2(inner.right(), top + LINE)).shrink2(vec2(2.0, 0.0))
+    }
+
+    pub fn show(&self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, master: &str) -> Response {
+        let look = Look::of(ui);
+        let name = &self.glyph.name;
+        let response = ui.interact(rect, ui.scope_id().with(name), Sense::click_and_drag());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.chosen, name));
+        let Some(doc) = cx.doc() else { return response };
+        let inner = rect.shrink(2.0);
+        if self.chosen {
+            ui.painter().rect_filled(inner, size::RADIUS, look.soft);
+        } else if response.hovered() {
+            ui.painter().rect_filled(inner, size::RADIUS, look.hover);
+        }
+        if self.current {
+            ui.painter().rect_stroke(inner, size::RADIUS, Stroke::new(1.0, look.hold), egui::StrokeKind::Inside);
+        }
+        let words = Self::words_height(self.named, self.more.len());
+        let (drawing, below) = inner.split_top_bottom_at_y(inner.bottom() - words);
+        if let Some(color) = self.signs.color {
+            ui.painter().rect_filled(below.shrink2(vec2(2.0, 1.0)), 3.0, label_color(color).gamma_multiply(0.45));
+        }
+        if let Some(color) = self.signs.layer_color {
+            let bar = Rect::from_min_size(pos2(drawing.left() + 3.0, drawing.bottom() - 2.0), vec2(drawing.width() - 6.0, 2.0));
+            ui.painter().rect_filled(bar, 1.0, label_color(color));
+        }
+        let letter = drawing.with_min_y(drawing.top() + Self::signs_height(self.named));
+        let empty = cx.letters.outline(doc, name, master).is_none_or(|path| path.elements().is_empty());
+        let character = self.glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
+        if let Some(character) = character.filter(|_| empty) {
+            let font = FontId::proportional(letter.height() * 0.6);
+            ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, font, look.line);
+        } else {
+            cx.letters.paint_in(ui.painter(), doc, name, master, letter.shrink(3.0), look.ink);
+        }
+        let small = FontId::proportional(size::SMALL);
+        let name_color = if self.chosen { look.text } else { look.quiet };
+        let lines = self.named.then_some((name.as_str(), name_color)).into_iter().chain(self.more.iter().map(|more| (more.as_str(), look.quiet)));
+        for (nth, (words, color)) in lines.enumerate() {
+            let line = Rect::from_min_size(below.min + vec2(3.0, LINE * nth as f32), vec2(below.width() - 6.0, LINE));
+            if !(self.nameless && self.named && nth == 0) {
+                words_in(ui, line, words, small.clone(), color, Align2::CENTER_CENTER);
+            }
+        }
+        self.paint_signs(ui, drawing, &look);
+        match self.signs.wrong {
+            Some(wrong) => response.on_hover_text(wrong),
+            None => response,
+        }
+    }
+
+    fn paint_signs(&self, ui: &Ui, drawing: Rect, look: &Look) {
+        let painter = ui.painter();
+        let signs = &self.signs;
+        if signs.not_exported {
+            painter.line_segment([drawing.left_bottom() + vec2(4.0, -2.0), drawing.right_top() + vec2(-4.0, 4.0)], Stroke::new(1.0, look.quiet));
+        }
+        if signs.mismatch {
+            let corner = drawing.right_top();
+            let points = vec![corner + vec2(-11.0, 0.0), corner, corner + vec2(0.0, 11.0)];
+            painter.add(Shape::convex_polygon(points, look.bad, Stroke::NONE));
+        }
+        if self.named {
+            let mut at = drawing.left_top() + vec2(SIGN * 0.5 + 1.0, SIGN * 0.5 + 1.0);
+            let rows = [(signs.locked, "lock", look.quiet), (signs.note, "tool-note", look.quiet), (signs.wrong.is_some(), "warning", look.warn)];
+            for (_, icon, color) in rows.into_iter().filter(|(on, ..)| *on) {
+                icons::paint(painter, at, icon, SIGN, color);
+                at.x += SIGN + 2.0;
+            }
+        }
+        if signs.changed {
+            painter.circle_filled(drawing.right_bottom() + vec2(-5.0, -6.0), 3.0, look.hold);
+        }
+    }
+}
+
+/// The color of a label: the file's twelve numbered colors, or a color of its own.
+pub fn label_color(label: ColorLabel) -> Color32 {
+    const NUMBERED: [[u8; 3]; 12] = [
+        [0xe0, 0x4b, 0x4b],
+        [0xf0, 0x92, 0x3c],
+        [0xa5, 0x6f, 0x3c],
+        [0xf2, 0xd3, 0x3c],
+        [0x9a, 0xd4, 0x6a],
+        [0x3f, 0x9a, 0x4f],
+        [0x4c, 0xc4, 0xd8],
+        [0x4a, 0x7f, 0xe0],
+        [0x9b, 0x62, 0xd4],
+        [0xe8, 0x7b, 0xb8],
+        [0xc4, 0xc4, 0xc4],
+        [0x7a, 0x7a, 0x7a],
+    ];
+    let [r, g, b] = match label {
+        ColorLabel::Index(index) => NUMBERED.get(usize::from(index)).copied().unwrap_or([0x8a, 0x8a, 0x8a]),
+        ColorLabel::Rgba([r, g, b, _]) => [r, g, b].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8),
+    };
+    Color32::from_rgb(r, g, b)
+}

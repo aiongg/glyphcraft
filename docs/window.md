@@ -50,8 +50,18 @@ A part reads the font and the window and changes neither. It asks, and the shell
 State belongs to the tab (`state::Tab`), the window (`state::Stand`) or the part, never to a global. What the font knows is an
 engine command or query, not code in the window.
 
+Each font has a window of its own, and *Window › New Window* shows the same font once more. `cx` is always about the font of the
+window that is drawn, and a command a part asks for goes to that font. The windows of a font share its tabs (`Desk`), not the
+place and zoom in them nor what else belongs to the window (`Stand`).
+
 egui can draw a frame twice, with the same keys and clicks. Whoever reads keys or clicks from `ui.input`, or adds something for
 each click, asks `controls::fresh(ui)` first. Esc comes from `controls::escape(ui)`: craft takes it out of the input.
+
+Two controls with the same name in one place need `ui.push_id(at, …)`, such as the rows of a list: in a debug build craft
+ends the app over two equal ids.
+
+A button that is only an icon always comes from the kit (`controls::icon_button`, `menu::menu_button`), and an icon a part
+paints itself is `size::ICON` high: 16 points, the grid the drawings are made on. Only small arrows are smaller.
 
 Controls come from `kit::controls`; colors from `Look::of(ui)`, distances from `gap`, sizes from `size`. A row allocates its
 full height at once, because a section is measured before it is shown.

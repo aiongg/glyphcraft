@@ -22,7 +22,7 @@ details = [
   "A pasted `/a.sc` becomes that glyph. Copying a glyph without Unicode gives `/name`.",
   "A character the font lacks stays in the line as a pale letter, never dropped. *(ours)*",
   "Kerning and features apply, so the line matches the finished font. *(ours)*",
-  "Long lines wrap.",
+  "Long lines wrap at a space, and never before they are 14 em long.",
   "The lines of the tab are listed under the arrow in the path and in the panel *Lines*. A click goes there.",
 ]
 # Left out: search and replace in a separate text window.
@@ -160,7 +160,7 @@ details = [
   "The first tab is *Glyphs*, the overview. It can’t be closed or moved.",
   "Until you name it, a tab shows its first line of text, also after you change that text. An empty one is called *New Tab*. *(ours)*",
   "A name you typed stays. Clear it, and the tab shows its first line again. *(ours)*",
-  "A glyph opened from the overview gets a new tab. If a tab already holds only that glyph, the app goes there. *(ours)*",
+  "A glyph opened from the overview gets a new tab. If a tab already holds only that glyph, the app goes there.",
   "From a line of text: right-click a letter › *Open in New Tab*.",
   "The tabs have a row of their own, below the control bar and above the path. It is always there.",
   "All tabs have the same width and stand at the left. When the row is full, they all get narrower together, down to a smallest width. *(ours)*",

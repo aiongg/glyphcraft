@@ -11,11 +11,16 @@
 //! | `native` | the menu bar of a Mac |
 //! | `rows` | the menu rows the shell carries out itself |
 //! | `surfaces` | windows and dialogs |
+//! | `windows` | a window for each font, and more of the same one |
+//! | `start` | the window without a font |
+//! | `files`, `asking`, `closing` | opening and saving, and what is asked before |
 //! | `control` | the control channel: screenshots, clicks and keys from outside |
 #![forbid(unsafe_code)]
 
 pub mod app;
+mod asking;
 mod bar;
+mod closing;
 mod control;
 mod dock;
 mod files;
@@ -23,11 +28,13 @@ mod menus;
 mod native;
 mod path;
 mod rows;
+mod start;
 mod surfaces;
 mod tabs;
 mod title;
 mod tools;
 mod window;
+mod windows;
 
 pub use app::{Options, run};
 pub use glyphcraft_kit::Registry;
