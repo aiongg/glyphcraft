@@ -8,21 +8,33 @@ mod files;
 mod glyphs;
 mod shapes;
 
-use glyphcraft_kit::PartDef;
-
-pub use files::drawings::ROWS;
+use glyphcraft_kit::{PartDef, RowDef};
 
 /// The dialogs by their numbers. One that is missing here shows the names of its rows.
 pub const PARTS: &[PartDef] = &[
+    PartDef::new("23.1.1", || Box::new(shapes::filter::FilterWindow::default())),
+    PartDef::new("23.1.2", || Box::new(shapes::at_export::AtExport::default())),
     PartDef::new("23.1.3", || Box::new(shapes::size::Size::default())),
+    PartDef::new("23.1.4", || Box::new(shapes::reorder::Reorder::default())),
+    PartDef::new("23.1.5", || Box::new(shapes::assign::Assign::default())),
     PartDef::new("23.2.1", || Box::new(glyphs::add::Add::default())),
     PartDef::new("23.2.2", || Box::new(glyphs::already::Already)),
     PartDef::new("23.2.3", || Box::new(glyphs::languages::Languages::default())),
     PartDef::new("23.2.4", || Box::new(glyphs::missing::Missing::default())),
     PartDef::new("23.2.5", || Box::new(glyphs::rename::Rename::default())),
     PartDef::new("23.2.6", || Box::new(glyphs::delete::Delete::default())),
+    PartDef::new("23.2.8", || Box::new(glyphs::part::NewPart::default())),
+    PartDef::new("23.2.10", || Box::new(glyphs::replace::Replace::default())),
+    PartDef::new("23.2.11", || Box::new(glyphs::paste::Paste::default())),
     PartDef::new("23.2.12", || Box::new(glyphs::filters::list::List::default())),
     PartDef::new("23.2.13", || Box::new(glyphs::filters::smart::Smart::default())),
     PartDef::new("23.5.1", || Box::new(files::languages::Languages::default())),
+    PartDef::new("23.5.8", || Box::new(files::versions::Versions::default())),
     PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph)),
+    PartDef::new("23.5.11", || Box::new(files::metrics::Metrics::default())),
 ];
+
+/// The menu rows that belong to the dialogs.
+pub fn rows() -> impl Iterator<Item = RowDef> {
+    files::ROWS.into_iter().chain(shapes::filter::ROWS).chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS)
+}

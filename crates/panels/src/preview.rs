@@ -106,8 +106,12 @@ impl Preview {
         if has_axes {
             choices.push("Axis Sliders".to_owned());
         }
-        if self.shows >= choices.len() || self.sliders.len() != doc.font.axes.len() {
-            (self.shows, self.sliders) = (0, Vec::new());
+        if self.shows >= choices.len() {
+            self.shows = 0;
+        }
+        // Sliders of another font's axes; `axes` sets them anew.
+        if self.sliders.len() != doc.font.axes.len() {
+            self.sliders.clear();
         }
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 3.0 * (size::CONTROL + gap::XS)).max(size::CONTROL);
@@ -144,8 +148,11 @@ impl Preview {
                 continue;
             }
             for slide in slider(ui, &axis.name, *value, low..=high, true) {
-                if let Slide::To(to) | Slide::Set(to) = slide {
-                    *value = to.clamp(low, high);
+                match slide {
+                    // A drag gives whole numbers where the axis is long enough; a typed value stays.
+                    Slide::To(to) => *value = if high - low >= 10.0 { to.round() } else { to }.clamp(low, high),
+                    Slide::Set(to) => *value = to.clamp(low, high),
+                    _ => {}
                 }
             }
         }

@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`plan`] | where every letter stands |
+//! | `accents` | accents on the letters before them |
 //! | `camera` | what is seen: fitting a view, moving, zooming |
 //! | `letters` | painting the lines |
 //! | `open` | painting the open letter |
@@ -23,13 +24,16 @@
 //! | `pairs` | group members and the measurement line at the text cursor |
 //! | `typing` | the Text tool |
 //! | `foot` | the foot of the tab |
+//! | `features` | the features the lines are set with, and their menu |
 #![forbid(unsafe_code)]
 
+mod accents;
 mod behind;
 mod camera;
 mod cloud;
 pub mod edit;
 mod faults;
+mod features;
 mod foot;
 mod hand;
 mod hints;
@@ -60,10 +64,32 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 18] = [
+pub const ROWS: [RowDef; 20] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
-    RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.go(View::Letter))).when(in_tab),
+    RowDef::new("view.zoom-to-letter", |cx| {
+        cx.change_tab(|tab| {
+            tab.go(View::Letter);
+            tab.camera = None;
+        });
+    })
+    .when(in_tab),
+    RowDef::new(TO_SELECTION, |cx| cx.desk(|_, stand| stand.wish = Some(TO_SELECTION)))
+        .when(|cx| if cx.tool() != Tool::Text && cx.tab().is_some_and(|tab| !tab.selection.is_empty()) { RowState::ON } else { RowState::OFF }),
+    RowDef::new("edit.add-placeholder", |cx| {
+        cx.desk(|desk, stand| {
+            if let glyphcraft_kit::Front::Tab(id) = stand.front
+                && let Some(tab) = desk.tab_mut(id)
+            {
+                if stand.tool != Tool::Text {
+                    tab.enter_text();
+                }
+                tab.insert_placeholder();
+                stand.tool = Tool::Text;
+            }
+        });
+    })
+    .when(|cx| if cx.letter().is_some() { in_tab(cx) } else { RowState::OFF }),
     RowDef::new("view.actual-size", |cx| cx.change_tab(camera::actual_size)).when(in_tab),
     RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
     RowDef::new(NUMBERS, |cx| cx.switch(NUMBERS, !cx.is_on(NUMBERS))).when(|cx| ticked(cx, NUMBERS)),
@@ -80,6 +106,7 @@ pub const ROWS: [RowDef; 18] = [
     RowDef::new(GROUP_MEMBERS, |cx| cx.switch(GROUP_MEMBERS, !cx.is_on(GROUP_MEMBERS))).when(|cx| ticked(cx, GROUP_MEMBERS)),
     RowDef::new(PREVIEW, |cx| cx.switch(PREVIEW, !cx.is_on(PREVIEW))).when(|cx| ticked(cx, PREVIEW)),
 ];
+const TO_SELECTION: &str = "view.zoom-to-selection";
 pub(crate) const METRICS: &str = "view.show-metrics";
 /// Left side, width and right side under every letter.
 pub(crate) const NUMBERS: &str = "view.show-spacing-numbers";
@@ -113,6 +140,7 @@ struct Canvas {
     /// The accents that fit the selected anchors.
     accents: glyphcraft_widgets::Asked,
     faults: faults::Faults,
+    features: features::Shaped,
     level: pairs::Level,
     hints: glyphcraft_widgets::Asked,
     stems: stems::Stems,
@@ -140,6 +168,11 @@ pub(crate) struct Page<'a> {
 /// Whether the keyboard belongs to this widget. `Response::has_focus` is also false while another window is in front.
 pub(crate) fn has_keys(response: &egui::Response) -> bool {
     response.ctx.memory(|memory| memory.has_focus(response.id))
+}
+
+/// Whether the pointer drags something. Not yet at the press: a number or a mark that is taken away then can't be clicked.
+pub(crate) fn drags(ui: &egui::Ui) -> bool {
+    ui.input(|input| input.pointer.any_down() && input.pointer.is_decidedly_dragging())
 }
 
 impl Page<'_> {
@@ -171,13 +204,37 @@ fn size_of_shape(cx: &Cx<'_>, hand: &hand::Held) {
     cx.open("23.1.3");
 }
 
+/// Tells the tab what the features made of the letters one works at, and opens a ligature rather than one of its parts.
+fn see(cx: &Cx<'_>, tab: &glyphcraft_kit::state::Tab, plan: &Plan) {
+    if let Some(font) = cx.font().filter(|font| tab.undone(|name| font.glyph(name).is_some())) {
+        let names: std::collections::HashSet<String> = font.glyphs.iter().map(|glyph| glyph.name.to_string()).collect();
+        cx.change_tab(move |tab| tab.drop_undone(|name| names.contains(name)));
+    }
+    let open = tab.open_place();
+    let first = open.and_then(|open| Some(glyphcraft_kit::Place { letter: plan.letter(open)?.1.part_of?, ..open }));
+    if let Some(first) = first {
+        cx.change_tab(move |tab| tab.open_at(first));
+    }
+    let glyphcraft_kit::Caret { line, at } = tab.caret();
+    let beside = [at.checked_sub(1), Some(at)].into_iter().flatten().map(|letter| glyphcraft_kit::Place { line, letter });
+    let shown = glyphcraft_kit::state::Shown { letters: plan.shown(tab, open.into_iter().chain(beside)), right_to_left: plan.reads_left(line, at) };
+    if tab.shown != shown {
+        cx.change_tab(move |tab| tab.shown = shown);
+    }
+}
+
 impl Part for Canvas {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let (Some(tab), Some(doc)) = (cx.tab(), cx.doc()) else { return };
         let all = ui.max_rect();
         let (room, foot) = all.split_top_bottom_at_y(all.bottom() - size::FOOT);
-        let plan = self.plan.of(doc, tab, f64::from(room.width()));
+        let compiled = self.features.of_tab(ui, cx);
+        let plan = self.plan.of(doc, tab, f64::from(room.width()), compiled.as_ref());
+        see(cx, tab, &plan);
         let mut camera = tab.camera.map_or_else(|| camera::fitted(tab, &plan, room), |camera| camera::moved_in(camera, tab.view(), room));
+        if cx.tool() != Tool::Text && tab.placeholders_wait() {
+            cx.change_tab(glyphcraft_kit::state::Tab::fill_placeholders);
+        }
         let caret = (cx.tool() == Tool::Text).then(|| (tab.id, tab.caret()));
         if let Some((x, row)) = plan.caret(tab.caret().line, tab.caret().at).filter(|_| caret.is_some() && caret != self.caret) {
             camera = camera::showing(camera, (x, row.top, x, row.bottom));
@@ -189,6 +246,17 @@ impl Part for Canvas {
         self.before = std::sync::Arc::downgrade(&plan);
         self.caret = caret;
         let page = Page { cx, plan: &plan, camera, room, look: Look::of(ui) };
+        if cx.stand.wish == Some(TO_SELECTION) {
+            let to = open::selected_place(&page).and_then(|frame| camera::framed(&page, frame));
+            cx.desk(move |desk, stand| {
+                stand.wish = None;
+                if let (glyphcraft_kit::Front::Tab(id), Some(to)) = (stand.front, to)
+                    && let Some(tab) = desk.tab_mut(id)
+                {
+                    tab.camera = Some(to);
+                }
+            });
+        }
         let response = ui.interact(room, ui.scope_id().with("canvas"), egui::Sense::click_and_drag());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, "Canvas"));
         if has_keys(&response) {
@@ -220,7 +288,7 @@ impl Part for Canvas {
         }
         menu::show(ui, &response, &page, &self.hand);
         let foot = Rect::from_min_max(foot.min, all.max);
-        glyphcraft_kit::theme::as_window(ui, foot, |ui| foot::show(ui, foot, &Page { look: Look::of(ui), ..page }));
+        glyphcraft_kit::theme::as_window(ui, foot, |ui| foot::show(ui, foot, &Page { look: Look::of(ui), ..page }, &mut self.features));
         let before = tab.camera;
         if before != Some(camera) {
             // What a click did to the camera in this frame counts more.

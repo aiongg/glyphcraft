@@ -11,7 +11,7 @@ mod tab;
 mod tests;
 
 pub use kept::KeptDesk;
-pub use tab::{Camera, Caret, Direction, Drawing, Line, Mode, Place, Tab, View};
+pub use tab::{Camera, Caret, Direction, Drawing, Features, Line, Mode, Place, Shown, Tab, View};
 
 /// The most letters a line keeps, the most lines a tab keeps and the most tabs a font keeps.
 pub const MAX_LETTERS: usize = 20_000;
@@ -261,6 +261,20 @@ pub struct Stand {
     pub note: NoteKind,
     /// A menu row that the open letter carries out when it is drawn next, as it has the tools and the clipboard: `edit.copy`.
     pub wish: Option<&'static str>,
+    /// What the font refused last of what was entered in a field, until something is changed.
+    pub refused: Option<Refused>,
+    /// The steps of a row of a right-click menu, `{command, params}` each, which the open letter carries out when it is drawn
+    /// next: some of them change the selection or the focus.
+    pub steps: Vec<serde_json::Value>,
+    /// What *Copy Attributes* took.
+    pub attributes: Option<String>,
+}
+
+/// Why what was entered in a field wasn't taken.
+#[derive(Clone, Debug)]
+pub struct Refused {
+    pub field: String,
+    pub words: String,
 }
 
 /// A shape that waits for its size.

@@ -676,7 +676,8 @@ pub struct Places {
 fn examine_font(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex: &mut Examined, raw: &mut Raw) {
     let layer_checks = start_font(font, fi, run, facts, ex, raw);
     let chosen = layers_of(font, run);
-    examine_layers(&AuditContext::new(font).with_glyf_outlines(facts.glyf_outlines), fi, run, &layer_checks, &chosen, ex, raw);
+    let ctx = AuditContext::new(font).with_glyf_outlines(facts.glyf_outlines).with_layers_named(run.layers.is_some());
+    examine_layers(&ctx, fi, run, &layer_checks, &chosen, ex, raw);
     if work::cancelled() {
         return;
     }

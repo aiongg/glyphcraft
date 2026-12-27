@@ -108,7 +108,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Languages List",
             [],
             None,
-            "{show?: [script], hide?: [script]} choose the scripts the Languages section lists (ids such as latin); a script in both is listed, and scripts the font has glyphs for are listed anyway. Kept in the user settings → {scripts: [ids]}",
+            "{show?: [id], hide?: [id]} choose what the Languages section lists: scripts (ids such as latin), and single languages and character sets of glyphData.glyphSets, each after its script (latin/de, latin/latin-core). A script with some of these lists only them, else all its languages; it is listed with them. An id in both is listed, and scripts the font has glyphs for are listed anyway. Kept in the user settings → {scripts: [ids]}",
             always,
             set_visible_scripts
         ),
@@ -117,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Missing Glyphs",
             [],
             None,
-            "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts and languages with language data, and the CJK blocks under languages/han) → {entry: path, missing: [names], present, expected}",
+            "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts and languages with language data, character sets, and the CJK blocks under languages/han) → {entry: path, missing: [names], present, expected}",
             has_doc,
             list_missing_glyphs
         ),
@@ -560,10 +560,15 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("give `show` or `hide`"));
     }
     let data = s.glyph_data()?;
-    let checked = |key: &str, ids: Option<Vec<&str>>| -> Result<Vec<String>> {
-        ids.unwrap_or_default().into_iter().map(|id| gq::check_script_id(id, &data).map_err(|e| bad(&p, key, e))).collect()
+    let languages = s.languages()?;
+    let checked = |id: &str| match id.split_once('/') {
+        Some((script, own)) if languages.iter().any(|l| l.script == script && l.id == own) || gq::character_set(script, own).is_some() => {
+            Ok(id.to_string())
+        }
+        Some(_) => Err(p.bad("`show`: no such language or character set; settings.listLanguages and glyphData.glyphSets name them")),
+        None => gq::check_script_id(id, &data).map_err(|e| bad(&p, "show", e)),
     };
-    let show = checked("show", show)?;
+    let show = show.unwrap_or_default().into_iter().map(checked).collect::<Result<Vec<String>>>()?;
     // A script that is only to be hidden needs no checking: the dialog sends all it offers, whatever data names them.
     let hide: Vec<String> = hide.unwrap_or_default().into_iter().map(str::to_string).collect();
     let mut scripts = visible_scripts(s)?;
@@ -571,7 +576,7 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
     for id in show {
         if !scripts.contains(&id) {
             if scripts.len() >= gq::MAX_VISIBLE_SCRIPTS {
-                return Err(p.bad(format!("the Languages section lists at most {} scripts by choice", gq::MAX_VISIBLE_SCRIPTS)));
+                return Err(p.bad(format!("the Languages section lists at most {} entries by choice", gq::MAX_VISIBLE_SCRIPTS)));
             }
             scripts.push(id);
         }

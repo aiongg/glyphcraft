@@ -45,6 +45,13 @@ pub(crate) fn members(ui: &Ui, page: &Page<'_>) {
     // The first letter's group is that of its right side; its members keep that side where the letter has it.
     let sides: [(_, fn(&KernGroups) -> Option<&String>, bool); 2] =
         [(first, |groups| groups.right.as_ref(), true), (row.letters.get(after), |groups| groups.left.as_ref(), false)];
+    // Read from right to left, the first letter stands at the right.
+    let sides = if page.plan.reads_left(caret.line, caret.at) {
+        let [(first, right, ends), (second, left, starts)] = sides;
+        [(second, right, ends), (first, left, starts)]
+    } else {
+        sides
+    };
     for (letter, group, ends) in sides {
         let Some(letter) = letter else { continue };
         let Some(own) = doc.font.glyph(&letter.glyph).and_then(|glyph| group(&glyph.kern_groups)) else { continue };
@@ -92,9 +99,10 @@ impl Level {
         let look = &page.look;
         for (index, row) in rows(page).enumerate() {
             let scale = row.scale * page.camera.scale;
-            let (Some(start), Some(end)) = (row.letters.first(), row.letters.last()) else { continue };
+            let Some(start) = row.letters.first() else { continue };
+            let ends = row.ends();
             let y = page.screen(0.0, start.baseline).y - (height * scale) as f32;
-            let (left, right) = (page.screen(start.x, 0.0).x, page.screen(end.x + end.advance, 0.0).x);
+            let (left, right) = (page.screen(ends.0, 0.0).x, page.screen(ends.1, 0.0).x);
             let grip = Rect::from_x_y_ranges(left..=right, y - 4.0..=y + 4.0);
             let response =
                 ui.interact(grip, ui.scope_id().with(("measurement line", index)), Sense::drag()).on_hover_cursor(CursorIcon::ResizeVertical);
