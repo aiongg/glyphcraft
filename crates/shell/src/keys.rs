@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use craft::keymap::Overrides;
 use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandRef, CommandSet as _, EditCommands, ModalRule, Scope};
+use craft::ui::shell::ScreenModeCommands;
 use glyphcraft_kit::Value;
 use glyphcraft_kit::engine::settings::{MAX_RECENT_DOCUMENTS, Reserved};
 use glyphcraft_kit::engine::shortcuts::{Custom, WindowCommand};
@@ -98,7 +99,7 @@ pub fn input() -> CommandInput {
     }
     defs.sort_by(|a, b| a.command.id.cmp(&b.command.id));
     match AppCatalog::new(defs, 1) {
-        Ok(catalog) => CommandInput::new().catalog(catalog),
+        Ok(catalog) => CommandInput::new().catalog(catalog).overrides(Arc::new(without_screen_modes())),
         Err(e) => {
             log::error!("the keys of the menus: {e:?}");
             CommandInput::new()
@@ -204,6 +205,15 @@ fn each(text: &str, note: &str) -> Vec<String> {
     keys
 }
 
+/// craft gives F and ⇧F to screen modes, which the list has not; ⇧F is the key of the Ellipse tool.
+fn without_screen_modes() -> Overrides {
+    let mut overrides = Overrides::new();
+    for command in [ScreenModeCommands::Cycle, ScreenModeCommands::CycleBack] {
+        overrides.insert(command.id(), Vec::new());
+    }
+    overrides
+}
+
 impl App {
     /// Takes over the keys the person changed in Settings since the last frame.
     pub(crate) fn take_keys(&mut self) {
@@ -212,7 +222,7 @@ impl App {
         if self.own_keys.0 == now {
             return;
         }
-        let mut overrides = Overrides::new();
+        let mut overrides = without_screen_modes();
         for (id, chord) in Custom::of(settings).iter().filter(|(id, _)| list::rows().contains_key(id) && !OF_FIELDS.contains(id)) {
             overrides.insert(id, chord.map(|chord| chord.text()).into_iter().collect());
         }

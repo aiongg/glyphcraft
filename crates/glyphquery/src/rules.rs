@@ -105,6 +105,16 @@ pub enum Property {
     HasSpecialLayers,
     ColorLabel,
     LayerColorLabel,
+    ToReview,
+    Reviewed,
+    HasNote,
+    /// The rules from Left Side Bearing to Height read the layer of the shown master.
+    LeftSideBearing,
+    RightSideBearing,
+    Width,
+    Top,
+    Bottom,
+    Height,
     /// A glyph predicate as text.
     Custom,
 }
@@ -123,7 +133,7 @@ enum Kind {
 }
 
 const TEXT_OPS: &[RuleOp] =
-    &[RuleOp::Is, RuleOp::IsNot, RuleOp::Contains, RuleOp::DoesNotContain, RuleOp::BeginsWith, RuleOp::EndsWith, RuleOp::Matches];
+    &[RuleOp::Is, RuleOp::IsNot, RuleOp::Contains, RuleOp::DoesNotContain, RuleOp::BeginsWith, RuleOp::EndsWith, RuleOp::Matches, RuleOp::InList];
 const NUMBER_OPS: &[RuleOp] = &[RuleOp::Eq, RuleOp::Ne, RuleOp::Lt, RuleOp::Le, RuleOp::Gt, RuleOp::Ge];
 const CHOICE_OPS: &[RuleOp] = &[RuleOp::Is, RuleOp::IsNot];
 
@@ -168,6 +178,15 @@ impl Property {
         Property::HasSpecialLayers,
         Property::ColorLabel,
         Property::LayerColorLabel,
+        Property::ToReview,
+        Property::Reviewed,
+        Property::HasNote,
+        Property::LeftSideBearing,
+        Property::RightSideBearing,
+        Property::Width,
+        Property::Top,
+        Property::Bottom,
+        Property::Height,
         Property::Custom,
     ];
 
@@ -202,6 +221,15 @@ impl Property {
             Property::HasSpecialLayers => "hasSpecialLayers",
             Property::ColorLabel => "colorLabel",
             Property::LayerColorLabel => "layerColorLabel",
+            Property::ToReview => "toReview",
+            Property::Reviewed => "reviewed",
+            Property::HasNote => "hasNote",
+            Property::LeftSideBearing => "leftSideBearing",
+            Property::RightSideBearing => "rightSideBearing",
+            Property::Width => "width",
+            Property::Top => "top",
+            Property::Bottom => "bottom",
+            Property::Height => "height",
             Property::Custom => "custom",
         }
     }
@@ -242,6 +270,15 @@ impl Property {
             Property::HasSpecialLayers => "Has Special Layers",
             Property::ColorLabel => "Color Label",
             Property::LayerColorLabel => "Layer Color Label",
+            Property::ToReview => "To Review",
+            Property::Reviewed => "Reviewed",
+            Property::HasNote => "Has Note",
+            Property::LeftSideBearing => "Left Side Bearing",
+            Property::RightSideBearing => "Right Side Bearing",
+            Property::Width => "Width",
+            Property::Top => "Top",
+            Property::Bottom => "Bottom",
+            Property::Height => "Height",
             Property::Custom => "Custom",
         }
     }
@@ -292,7 +329,14 @@ impl Property {
             Property::GlyphName | Property::Tags | Property::Script => Kind::Text,
             Property::Category => Kind::Category,
             Property::Case => Kind::Case,
-            Property::CountOfPaths | Property::CountOfComponents => Kind::Number,
+            Property::CountOfPaths
+            | Property::CountOfComponents
+            | Property::LeftSideBearing
+            | Property::RightSideBearing
+            | Property::Width
+            | Property::Top
+            | Property::Bottom
+            | Property::Height => Kind::Number,
             Property::ExportGlyph
             | Property::HasUnicode
             | Property::HasComponents
@@ -311,7 +355,10 @@ impl Property {
             | Property::HasKerningGroups
             | Property::HasKerningPairs
             | Property::MasterCompatible
-            | Property::HasSpecialLayers => Kind::Bool,
+            | Property::HasSpecialLayers
+            | Property::ToReview
+            | Property::Reviewed
+            | Property::HasNote => Kind::Bool,
             Property::ColorLabel | Property::LayerColorLabel => Kind::Color,
             Property::ContainsComponent => Kind::Glyph,
             Property::Custom => Kind::Custom,
@@ -329,6 +376,8 @@ pub enum RuleOp {
     EndsWith,
     /// A regular expression that matches the whole value.
     Matches,
+    /// The value is one of the words of the rule's value.
+    InList,
     Eq,
     Ne,
     Lt,
@@ -346,6 +395,7 @@ impl RuleOp {
         RuleOp::BeginsWith,
         RuleOp::EndsWith,
         RuleOp::Matches,
+        RuleOp::InList,
         RuleOp::Eq,
         RuleOp::Ne,
         RuleOp::Lt,
@@ -363,6 +413,7 @@ impl RuleOp {
             RuleOp::BeginsWith => "beginsWith",
             RuleOp::EndsWith => "endsWith",
             RuleOp::Matches => "matches",
+            RuleOp::InList => "inList",
             RuleOp::Eq => "==",
             RuleOp::Ne => "!=",
             RuleOp::Lt => "<",
@@ -386,6 +437,7 @@ impl RuleOp {
             RuleOp::BeginsWith => "begins with",
             RuleOp::EndsWith => "ends with",
             RuleOp::Matches => "matches",
+            RuleOp::InList => "is in the list",
             RuleOp::Eq => "=",
             RuleOp::Ne => "≠",
             RuleOp::Lt => "<",
@@ -664,13 +716,26 @@ impl Rule {
                     RuleOp::BeginsWith => test(attr, Op::BeginsWith, lit),
                     RuleOp::EndsWith => test(attr, Op::EndsWith, lit),
                     RuleOp::Matches => test(attr, Op::Matches, lit),
+                    RuleOp::InList => {
+                        let words = s.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty());
+                        Ok(Expr::Any(words.map(|w| test(attr.clone(), Op::Eq, Literal::Str(w.to_string()))).collect::<Result<_, _>>()?))
+                    }
                     _ => fail(format!("the rule `{}` does not take `{}`", p.as_str(), self.op.as_str())),
                 }
             }
             (Kind::Category, RuleValue::Text(s)) => Ok(polar(category_expr(s)?)),
             (Kind::Case, RuleValue::Text(s)) => Ok(polar(test(Attr::Case, Op::Eq, Literal::Str(s.clone()))?)),
             (Kind::Number, RuleValue::Number(n)) => {
-                let attr = if p == Property::CountOfPaths { Attr::CountOfPaths } else { Attr::CountOfComponents };
+                let attr = match p {
+                    Property::CountOfPaths => Attr::CountOfPaths,
+                    Property::LeftSideBearing => Attr::Layer(LayerAttr::Lsb),
+                    Property::RightSideBearing => Attr::Layer(LayerAttr::Rsb),
+                    Property::Width => Attr::Layer(LayerAttr::Width),
+                    Property::Top => Attr::Layer(LayerAttr::MaxY),
+                    Property::Bottom => Attr::Layer(LayerAttr::MinY),
+                    Property::Height => Attr::Layer(LayerAttr::Height),
+                    _ => Attr::CountOfComponents,
+                };
                 let op = match self.op {
                     RuleOp::Eq => Op::Eq,
                     RuleOp::Ne => Op::Ne,
@@ -694,6 +759,9 @@ impl Rule {
                     Property::HasKerningGroups => Attr::HasKerningGroups,
                     Property::HasKerningPairs => Attr::HasKerningPairs,
                     Property::MasterCompatible => Attr::MasterCompatible,
+                    Property::ToReview => Attr::ToReview,
+                    Property::Reviewed => Attr::Reviewed,
+                    Property::HasNote => Attr::HasNote,
                     Property::HasSpecialLayers => Attr::Flag(Flag::HasSpecialLayers),
                     Property::HasComponents => Attr::Layer(LayerAttr::HasComponents),
                     Property::HasHints => Attr::Layer(LayerAttr::HasHints),
