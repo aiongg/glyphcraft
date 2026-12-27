@@ -41,7 +41,7 @@
 "1.5.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No speck size setting; photos give very many nodes" }
 "1.5.3" = { engine = "complete", window = "none", old_window = "mostly" }
 
-"2.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Open paths are deleted, not kept" }
+"2.1.1" = { engine = "mostly", window = "none", old_window = "mostly" }
 "2.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Subtract on shapes that don't overlap deletes one without a message" }
 "2.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "The mask menu is built, not tried" }
 "2.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No message when the knife crosses a component" }

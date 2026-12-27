@@ -68,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Overlap",
             ["Path"],
             Some("Cmd+Shift+O"),
-            "{glyph: name, layer?: id (default the first master's), side?: \"foreground\" | \"background\", shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false, keepContourOrder?: bool = true, ignoreLocks?: bool (default false). Merges the overlapping closed paths into outlines without overlaps (nonzero rule; new points on the grid) and deletes the open paths and one-node paths among them unless keepOpenPaths. With keepContourOrder the result paths keep the order and start points of the paths they come from: a path that comes back unchanged takes its old place and start point, a merged path the place and start point of the first earlier path with a node on its top point, and the rest follow; without it they come in the engine's order. Small open corners are erased first when an export of the font erases them in every glyph. Components stay. A glyph in which a locked path would change is refused, or skipped with `glyphs`; with ignoreLocks locked paths are merged like the others. With `glyphs`, a locked glyph or a layer that cannot be done (one taking longer than 5 s included) is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}], selection?: {glyph, layer, shapes} (one glyph: the result paths)}",
+            "{glyph: name, layer?: id (default the first master's), side?: \"foreground\" | \"background\", shapes?: [index] (default every path)} or {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = true, keepContourOrder?: bool = true, ignoreLocks?: bool (default false). Merges the overlapping closed paths into outlines without overlaps (nonzero rule; new points on the grid); open paths and one-node paths stay as they are, and keepOpenPaths false deletes those among the paths. With keepContourOrder the result paths keep the order and start points of the paths they come from: a path that comes back unchanged takes its old place and start point, a merged path the place and start point of the first earlier path with a node on its top point, and the rest follow; without it they come in the engine's order. Small open corners are erased first when an export of the font erases them in every glyph. Components stay. A glyph in which a locked path would change is refused, or skipped with `glyphs`; with ignoreLocks locked paths are merged like the others. With `glyphs`, a locked glyph or a layer that cannot be done (one taking longer than 5 s included) is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}], selection?: {glyph, layer, shapes} (one glyph: the result paths)}",
             has_doc,
             remove_overlap
         )
@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Overlap for All Masters",
             ["Path"],
             None,
-            "{glyphs: [names] | glyph: name, keepOpenPaths?: bool = false, keepContourOrder?: bool = true, ignoreLocks?: bool = false} path.removeOverlap on every master layer of the glyphs. A glyph in which a locked path would change in one of them is left alone in all, listed in `skipped` (an error with one `glyph`); with ignoreLocks locked paths are merged like the others. A locked glyph is skipped (an error with one `glyph`); a layer that cannot be done is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyphs: [names] | glyph: name, keepOpenPaths?: bool = true, keepContourOrder?: bool = true, ignoreLocks?: bool = false} path.removeOverlap on every master layer of the glyphs. A glyph in which a locked path would change in one of them is left alone in all, listed in `skipped` (an error with one `glyph`); with ignoreLocks locked paths are merged like the others. A locked glyph is skipped (an error with one `glyph`); a layer that cannot be done is skipped and left as it was → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             remove_overlap_for_all_masters
         )
@@ -1136,7 +1136,7 @@ fn run_together(s: &mut Session, p: &Params, label: &str, f: impl Fn(&str, &mut 
 
 /// Remove Overlap's options: the engine's, and whether the contour order is kept.
 fn overlap_options(p: &Params, font: &Font) -> Result<(OverlapOptions, bool)> {
-    let keep = p.bool_or("keepOpenPaths", false)?;
+    let keep = p.bool_or("keepOpenPaths", true)?;
     let order = p.bool_or("keepContourOrder", true)?;
     Ok((OverlapOptions { grid: grid(font), open_paths: if keep { OpenPaths::Keep } else { OpenPaths::Remove } }, order))
 }
