@@ -359,10 +359,10 @@
 "21.2.19" = { window = "none" }
 "21.2.20" = { window = "complete" }
 
-"22.1.1" = { window = "partial", missing = "Scale… opens a dialog that shows only names; entries with a dialog of their own show only their value; dragging axes, dates and Grid were not tried" }
-"22.1.2" = { window = "partial", missing = "Add Other Font… opens a dialog that shows only names; adding, removing and moving masters, and stems, were not tried" }
+"22.1.1" = { window = "partial", missing = "Entries with a dialog of their own show only their value; dragging axes, dates, Grid and Scale… were not tried" }
+"22.1.2" = { window = "mostly", missing = "Glyphs that only the other font has are not offered; Add Other Font and stems were not tried" }
 "22.1.3" = { window = "mostly", missing = "Color is missing; moving filters, limiting a filter to glyphs, and a font without exports were not tried" }
-"22.1.4" = { window = "none" }
+"22.1.4" = { window = "partial", missing = "Never tried in the app; Languages and the names of character variants are missing" }
 "22.1.5" = { window = "mostly", missing = "Undo while typing leaves one more step of Undo in the font" }
 "22.2.1" = { window = "none" }
 "22.2.2" = { window = "none" }
@@ -409,10 +409,10 @@
 "23.4.1" = { window = "mostly", missing = "Only one axis was tried; the last point of an axis was not taken away" }
 "23.4.2" = { window = "partial", missing = "Even Stems: the engine has no command that gives the places" }
 "23.4.3" = { window = "none" }
-"23.4.4" = { window = "none" }
-"23.4.5" = { window = "mostly", missing = "The window stands still while the letters are measured, seconds on a big font" }
+"23.4.4" = { window = "partial", missing = "Never tried in the app" }
+"23.4.5" = { window = "mostly", missing = "Pressing Sync can hold the window for seconds" }
 "23.4.6" = { window = "none" }
-"23.4.7" = { window = "none" }
+"23.4.7" = { window = "partial", missing = "Never tried in the app" }
 "23.4.8" = { window = "none" }
 "23.5.1" = { window = "none" }
 "23.5.2" = { window = "none" }

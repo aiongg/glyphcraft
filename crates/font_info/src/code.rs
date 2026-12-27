@@ -1,0 +1,527 @@
+//! The editor for feature code: a monospaced field with colors, line numbers, completion, and what is wrong at its line.
+
+use std::cell::RefCell;
+use std::ops::Range;
+use std::rc::Rc;
+
+use craft::keymap::{Chord, Key as Pressed, Mods};
+use craft::theme::Srgba;
+use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
+use craft::ui::primitives::Completion;
+use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus::{self, FocusTarget};
+use craft::ui::runtime::keys;
+use craft::ui::text::TextField;
+use craft_ext::ui::text::{
+    AsyncCompleter, CompletionAnswer, CompletionQuery, FieldSelection as _, Highlight, HighlightText as _, TextSelection, field_layout, text_focused,
+};
+use egui::text::CCursor;
+use egui::{Align2, Color32, FontId, Galley, Rect, Response, ScrollArea, Sense, TextStyle, Ui, pos2, vec2};
+use glyphcraft_kit::engine::features::edit::{HighlightKind, highlight};
+use glyphcraft_kit::{Cx, Look, Value, gap, icons, json, size};
+
+use crate::features::Key;
+use crate::sheet::Hand;
+
+/// A pause in typing after which the font has the code, in seconds.
+const PAUSE: f64 = 0.6;
+/// The most code an editing key rewrites, in bytes, and the most letters a bracket's partner is looked for in.
+const MAX_EDIT: usize = 1 << 20;
+const MAX_SCAN: usize = 100_000;
+/// The most underlined places at once.
+const MAX_LINES: usize = 1_000;
+
+/// Something wrong with the code, or a warning.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fault {
+    /// Where it is; `None` when it is about no entry.
+    pub entry: Option<Key>,
+    pub error: bool,
+    pub words: String,
+    /// Bytes of the entry's code.
+    pub range: Range<usize>,
+    /// From 1; 0 without a place.
+    pub line: u64,
+    /// What the first of its repairs does.
+    pub fix: Option<String>,
+}
+
+/// What stands in the field.
+pub struct Shown<'a> {
+    pub key: &'a Key,
+    pub code: &'a str,
+    /// The app writes it.
+    pub automatic: bool,
+    /// What is wrong with exactly this code.
+    pub faults: &'a [&'a Fault],
+    /// Places to mark, in bytes: what the search found.
+    pub found: &'a [Range<usize>],
+}
+
+/// A change of the text that an editing key makes: `replace` is selected in this frame, `insert` takes its place in the next,
+/// and `select` is selected after it.
+#[derive(Clone, Debug, PartialEq)]
+struct Change {
+    replace: TextSelection,
+    insert: String,
+    select: TextSelection,
+}
+
+struct Typed {
+    font: u64,
+    key: Key,
+    text: String,
+    since: f64,
+}
+
+#[derive(Default)]
+pub struct Code {
+    typed: Option<Typed>,
+    change: Option<Change>,
+    /// The names that fit at the cursor, once the engine has given them.
+    names: Rc<RefCell<Option<(CompletionQuery, CompletionAnswer)>>>,
+    /// The code whose colors are kept, with them.
+    colored: Option<(String, Vec<(Range<usize>, HighlightKind)>)>,
+    /// Bytes to select and to show in the next frame.
+    go: Option<Range<usize>>,
+    seen: Option<TextSelection>,
+    /// ⌘F was pressed.
+    find: bool,
+    /// The height of a line of the field, learnt from how it is drawn.
+    line: Option<f32>,
+}
+
+impl Code {
+    /// Whether something was typed that the font doesn't have yet.
+    pub fn is_typing(&self) -> bool {
+        self.typed.is_some()
+    }
+
+    /// Gives the font what was typed. Call it before anything else changes the entries.
+    pub fn save(&mut self, cx: &Cx<'_>, hand: &Hand) {
+        if let Some(Typed { font, key, text, .. }) = self.typed.take() {
+            hand.run(cx, "font.features.setCode", key.with(&[("code", json!(text)), ("document", json!(font))]));
+        }
+    }
+
+    /// Whether ⌘F was pressed in the code since the last call.
+    pub fn wants_find(&mut self) -> bool {
+        std::mem::take(&mut self.find)
+    }
+
+    /// Selects a place in the code and shows it.
+    pub fn go_to(&mut self, bytes: Range<usize>) {
+        self.go = Some(bytes);
+    }
+
+    /// The last selection, in letters of the code.
+    pub fn selection(&self) -> Option<Range<usize>> {
+        self.seen.map(TextSelection::range)
+    }
+
+    /// Shows the code in the height there is. Gives the fault whose repair was asked for.
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, shown: &Shown<'_>, height: f32) -> Option<Fault> {
+        if self.typed.as_ref().is_some_and(|typed| typed.key != *shown.key) {
+            self.save(cx, hand);
+        }
+        let mut fix = None;
+        ScrollArea::vertical().id_salt(("code", shown.key)).auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
+            fix = self.field(ui, cx, hand, shown, height);
+        });
+        fix
+    }
+
+    fn field(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, shown: &Shown<'_>, height: f32) -> Option<Fault> {
+        let font = TextStyle::Monospace.resolve(ui.style());
+        let line = self.line.unwrap_or_else(|| 1.5 * ui.ctx().fonts_mut(|fonts| fonts.row_height(&font))).max(1.0);
+        let lines = ((height - 2.0) / line).floor().clamp(3.0, 500.0) as usize;
+        let numbers = numbers_width(ui, shown.code, &font);
+        let completer = AsyncCompleter::kept(ui.ctx(), ui.scope_id().with(("names", shown.key)));
+        if let Some((query, answer)) = self.names.borrow_mut().take() {
+            completer.answer(query, answer);
+        }
+        let change = self.change.take().filter(|_| !shown.automatic);
+        let mut field = TextField::new("Feature Code", Bind::given(shown.code.to_owned()))
+            .mono()
+            .lines(lines)
+            .sizing(Sizing::FillWidth)
+            .limit(None)
+            .escape_keeps()
+            .read_only(shown.automatic)
+            .id_salt(("code", shown.key));
+        if !shown.automatic {
+            field = field.complete(completer.clone()).complete_on_enter();
+        }
+        if let Some(change) = &change {
+            field = field.replace_selection(change.insert.clone());
+        }
+        let out = ui
+            .horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.add_space(numbers);
+                field.show(ui)
+            })
+            .inner;
+        if let Some(change) = &change {
+            out.select(ui.ctx(), change.select);
+        }
+        self.ask_names(ui, cx, shown, &completer);
+
+        let now = ui.input(|input| input.time);
+        if let Some(text) = out.events.value().filter(|_| !shown.automatic) {
+            let font = cx.doc().map_or(0, |doc| doc.id);
+            self.typed = Some(Typed { font, key: shown.key.clone(), text: text.clone(), since: now });
+        }
+        let left = out.events.committed().is_some();
+        if let Some(typed) = &self.typed {
+            let wait = PAUSE - (now - typed.since);
+            if typed.text == shown.code {
+                self.typed = None;
+            } else if wait <= 0.0 || left {
+                self.save(cx, hand);
+            } else {
+                ui.ctx().request_repaint_after_secs(wait as f32);
+            }
+        }
+
+        let focused = text_focused(ui.ctx(), out.response.id);
+        let look = Look::of(ui);
+        let caret = out.selection(ui.ctx()).filter(|at| focused && at.is_empty()).map(|at| at.caret);
+        let inks = Inks::of(ui);
+        let mut drawn: Option<String> = None;
+        let colored = &mut self.colored;
+        out.highlight_text(ui, |text| {
+            drawn = Some(text.to_owned());
+            if colored.as_ref().is_none_or(|(of, _)| of != text) {
+                *colored = Some((text.to_owned(), highlight(text).into_iter().map(|part| (part.range, part.kind)).collect()));
+            }
+            let mut runs: Vec<Highlight> = Vec::new();
+            if let Some((_, parts)) = colored.as_ref() {
+                runs.extend(parts.iter().map(|(range, kind)| Highlight::ink(range.clone(), inks.of_kind(*kind))));
+            }
+            if text == shown.code {
+                runs.extend(shown.found.iter().map(|range| Highlight::background(range.clone(), look.soft)));
+                for fault in shown.faults.iter().take(MAX_LINES) {
+                    runs.push(Highlight::underline(fault.range.clone(), if fault.error { look.bad } else { look.warn }));
+                }
+            }
+            if let Some(caret) = caret {
+                runs.extend(brackets(text, caret).into_iter().map(|at| Highlight::underline(at..at.saturating_add(1), look.hold)));
+            }
+            runs
+        });
+        // A frame that egui draws again has no text to read.
+        let text = drawn.filter(|_| !ui.ctx().will_discard()).unwrap_or_else(|| shown.code.to_owned());
+        if focused {
+            let find = Chord::new(Mods { cmd: true, ..Mods::NONE }, Pressed::F);
+            keys::claim(ui.ctx(), out.response.id, find);
+            self.find |= keys::take_claimed(ui.ctx(), out.response.id, find);
+        }
+        if focused && !shown.automatic {
+            self.editing_keys(ui, &out.response, &text);
+        }
+        self.follow(ui, &out.response, &text, shown);
+        let fix = if text == shown.code { shown.faults } else { &[] };
+        self.margin(ui, &out.response, numbers, &font, fix, lines)
+    }
+
+    /// Asks the engine for the names that fit at the cursor.
+    fn ask_names(&self, ui: &Ui, cx: &Cx<'_>, shown: &Shown<'_>, completer: &AsyncCompleter) {
+        let Some(query) = completer.take_query() else { return };
+        if !begins_a_name(&query.text, query.caret) {
+            return;
+        }
+        let names = Rc::clone(&self.names);
+        let params = shown.key.with(&[("code", json!(query.text)), ("position", json!(query.caret))]);
+        let ctx = ui.ctx().clone();
+        cx.work(move |session, _, _| {
+            let answer = session.query("font.features.complete", &params).ok()?;
+            let list = answer.get("completions")?.as_array()?;
+            let text = |name: &Value| name.get("label").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let items = list.iter().map(|name| Completion::new(text(name), text(name))).collect();
+            let place = |at: usize| list.first()?.get("replace")?.get(at)?.as_u64().and_then(|at| usize::try_from(at).ok());
+            let range = place(0).zip(place(1)).map_or(query.caret..query.caret, |(from, to)| from..to);
+            *names.borrow_mut() = Some((query, CompletionAnswer { range, items }));
+            ctx.request_repaint();
+            None
+        });
+    }
+
+    /// ⌘/ comments lines out, ⌘] and ⌘[ or Tab move them in and out, Return keeps the indentation.
+    fn editing_keys(&mut self, ui: &Ui, field: &Response, text: &str) {
+        let ctx = ui.ctx();
+        let command = |key| Chord::new(Mods { cmd: true, ..Mods::NONE }, key);
+        let Some(at) = field.selection(ctx) else { return };
+        let mut chords = vec![command(Pressed::Slash), command(Pressed::CloseBracket), command(Pressed::OpenBracket), Chord::plain(Pressed::Enter)];
+        if spans_lines(text, at) {
+            chords.extend([Chord::plain(Pressed::Tab), Chord::new(Mods::SHIFT, Pressed::Tab)]);
+        }
+        chords.iter().for_each(|chord| keys::claim(ctx, field.id, *chord));
+        let pressed = chords.iter().position(|chord| keys::take_claimed(ctx, field.id, *chord));
+        let change = match pressed {
+            Some(0) => toggle_comments(text, at),
+            Some(1 | 4) => indent(text, at, true),
+            Some(2 | 5) => indent(text, at, false),
+            Some(3) => Some(new_line(text, at)),
+            _ => None,
+        };
+        if let Some(change) = change {
+            field.select(ctx, change.replace);
+            self.change = Some(change);
+            ctx.request_repaint();
+        }
+    }
+
+    /// Keeps the cursor in view, and goes to a place that was asked for.
+    fn follow(&mut self, ui: &mut Ui, field: &Response, text: &str, shown: &Shown<'_>) {
+        let Some((pos, galley)) = field_layout(ui, field) else {
+            if self.go.is_some() {
+                ui.ctx().request_repaint();
+            }
+            return;
+        };
+        let place = |at: usize| galley.pos_from_cursor(CCursor::new(at)).translate(pos.to_vec2()).expand2(vec2(0.0, size::CONTROL));
+        if let Some(bytes) = self.go.take() {
+            let (from, to) = (letters_before(text, bytes.start), letters_before(text, bytes.end));
+            field.select(ui.ctx(), TextSelection::new(from, to));
+            if !shown.automatic {
+                let _ = focus::request(ui.ctx(), FocusTarget::Id(field.id));
+            }
+            ui.scroll_to_rect(place(from), Some(egui::Align::Center));
+        }
+        let now = field.last_selection(ui.ctx());
+        if let Some(at) = now.filter(|now| self.seen.is_some_and(|seen| seen != *now)) {
+            ui.scroll_to_rect(place(at.caret), None);
+        }
+        self.seen = now;
+    }
+
+    /// The numbers of the lines, a sign at each faulty one, and behind its text what is wrong.
+    fn margin(&mut self, ui: &mut Ui, field: &Response, width: f32, font: &FontId, faults: &[&Fault], lines: usize) -> Option<Fault> {
+        let (pos, galley) = field_layout(ui, field)?;
+        if galley.rows.len() < lines {
+            let line = field.rect.height() / lines as f32;
+            if line.is_finite() && line >= 1.0 && self.line.is_none_or(|known| (known - line).abs() > 0.5) {
+                self.line = Some(line);
+                ui.ctx().request_repaint();
+            }
+        }
+        let look = Look::of(ui);
+        let small = FontId::proportional(size::SMALL);
+        let margin = Rect::from_min_max(pos2(field.rect.left() - width, field.rect.top()), field.rect.left_bottom());
+        let clip = ui.clip_rect();
+        let mut wanted = None;
+        for row in line_places(&galley) {
+            let (top, bottom) = (pos.y + row.top, pos.y + row.bottom);
+            if bottom < clip.top() {
+                continue;
+            }
+            if top > clip.bottom() {
+                break;
+            }
+            ui.painter().text(pos2(margin.right() - gap::S, top), Align2::RIGHT_TOP, row.line, font.clone(), look.quiet);
+            let here: Vec<&Fault> = faults.iter().filter(|fault| fault.line == row.line).copied().collect();
+            let Some(worst) = here.iter().find(|fault| fault.error).or(here.first()) else { continue };
+            let ink = if worst.error { look.bad } else { look.warn };
+            let sign = Rect::from_min_max(pos2(margin.left(), top), pos2(margin.left() + size::ICON, bottom));
+            icons::paint(ui.painter(), sign.center(), if worst.error { "error" } else { "warning" }, size::ICON, ink);
+            let all: Vec<&str> = here.iter().map(|fault| fault.words.as_str()).collect();
+            ui.interact(sign, field.id.with(("sign", row.line)), Sense::hover()).on_hover_text(all.join("\n"));
+            // The words stand behind the code, as far as there is room, and the repair at the right.
+            let mut right = field.rect.right() - gap::S;
+            if let Some(repair) = here.iter().find(|fault| fault.fix.is_some()) {
+                let words = ui.painter().layout_no_wrap("Fix".to_owned(), small.clone(), look.hold);
+                let place = Rect::from_min_max(pos2(right - words.size().x - gap::S, top), pos2(right, bottom));
+                let button = ui.interact(place, field.id.with(("fix", row.line)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Fix"));
+                ui.painter().rect_filled(place, size::RADIUS, if button.hovered() { look.hover } else { look.soft });
+                ui.painter().galley(place.center() - 0.5 * words.size(), words, look.hold);
+                if button.on_hover_text(repair.fix.clone().unwrap_or_default()).clicked() {
+                    wanted = Some((*repair).clone());
+                }
+                right = place.left() - gap::S;
+            }
+            let room = Rect::from_min_max(pos2((pos.x + row.end + gap::L).min(right), top), pos2(right, bottom));
+            if room.width() > 40.0 {
+                glyphcraft_kit::controls::words_in(ui, room, &worst.words, small.clone(), ink, Align2::LEFT_CENTER);
+            }
+        }
+        wanted
+    }
+}
+
+/// The colors of code, from the theme.
+struct Inks {
+    look: Look,
+    series: Vec<Color32>,
+}
+
+impl Inks {
+    fn of(ui: &Ui) -> Inks {
+        let series = Env::of(ui).tokens.color.data.series.iter().map(|color| Color32::from(Srgba::from(*color))).collect();
+        Inks { look: Look::of(ui), series }
+    }
+
+    fn of_kind(&self, kind: HighlightKind) -> Color32 {
+        let series = |at: usize| self.series.get(at).copied().unwrap_or(self.look.text);
+        match kind {
+            HighlightKind::Keyword | HighlightKind::Tag => self.look.hold,
+            HighlightKind::GlyphName => self.look.text,
+            HighlightKind::ClassName => series(5),
+            HighlightKind::LookupName => series(1),
+            HighlightKind::Number => series(7),
+            HighlightKind::String => series(2),
+            HighlightKind::Token => series(3),
+            HighlightKind::Comment | HighlightKind::Punctuation => self.look.quiet,
+        }
+    }
+}
+
+/// A line of the code as it is laid out: its number, and where its first row and the end of its last one are.
+struct Place {
+    line: u64,
+    top: f32,
+    bottom: f32,
+    end: f32,
+}
+
+fn line_places(galley: &Galley) -> Vec<Place> {
+    let mut places: Vec<Place> = Vec::new();
+    let mut starts = true;
+    for row in &galley.rows {
+        let rect = row.rect();
+        if starts {
+            let line = places.last().map_or(1, |last| last.line.saturating_add(1));
+            places.push(Place { line, top: rect.top(), bottom: rect.bottom(), end: rect.right() });
+        } else if let Some(last) = places.last_mut() {
+            last.end = rect.right();
+        }
+        starts = row.ends_with_newline;
+    }
+    places
+}
+
+/// The room of the signs and of the highest number.
+fn numbers_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
+    let lines = text.bytes().filter(|byte| *byte == b'\n').count().saturating_add(1);
+    let digits = lines.to_string().len().max(2);
+    size::ICON + gap::S + ui.ctx().fonts_mut(|fonts| fonts.glyph_width(font, '0')) * digits as f32 + gap::S
+}
+
+/// Whether the letter before byte `at` can belong to a name.
+fn begins_a_name(text: &str, at: usize) -> bool {
+    text.get(..at)
+        .and_then(|before| before.chars().next_back())
+        .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-' | '@' | '$' | '{'))
+}
+
+/// The byte where the letter `at` begins, or the end.
+pub fn byte_of(text: &str, at: usize) -> usize {
+    text.char_indices().nth(at).map_or(text.len(), |(byte, _)| byte)
+}
+
+fn letters_before(text: &str, byte: usize) -> usize {
+    text.char_indices().take_while(|(at, _)| *at < byte).count()
+}
+
+fn spans_lines(text: &str, at: TextSelection) -> bool {
+    let range = at.range();
+    text.get(byte_of(text, range.start)..byte_of(text, range.end)).is_some_and(|inside| inside.contains('\n'))
+}
+
+/// Rewrites the whole lines that `at` touches. A selection that ends at the start of a line leaves that line out.
+fn rewrite(text: &str, at: TextSelection, new: impl Fn(&str) -> String) -> Option<Change> {
+    let range = at.range();
+    let (from, mut to) = (byte_of(text, range.start), byte_of(text, range.end));
+    if to > from && text.get(..to).is_some_and(|before| before.ends_with('\n')) {
+        to = to.saturating_sub(1);
+    }
+    let start = text.get(..from).and_then(|before| before.rfind('\n')).map_or(0, |at| at.saturating_add(1));
+    let end = text.get(to..).and_then(|after| after.find('\n')).map_or(text.len(), |at| to.saturating_add(at));
+    let block = text.get(start..end).filter(|block| block.len() <= MAX_EDIT)?;
+    let insert = block.split('\n').map(new).collect::<Vec<_>>().join("\n");
+    if insert == block {
+        return None;
+    }
+    let first = letters_before(text, start);
+    let (old, now) = (block.chars().count(), insert.chars().count());
+    let select = if at.is_empty() {
+        TextSelection::caret_at(at.caret.saturating_add(now).saturating_sub(old).max(first))
+    } else {
+        TextSelection::new(first, first.saturating_add(now))
+    };
+    Some(Change { replace: TextSelection::new(first, first.saturating_add(old)), insert, select })
+}
+
+fn indentation(line: &str) -> (&str, &str) {
+    let body = line.trim_start_matches([' ', '\t']);
+    line.split_at_checked(line.len().saturating_sub(body.len())).unwrap_or(("", line))
+}
+
+fn indent(text: &str, at: TextSelection, more: bool) -> Option<Change> {
+    const SPACES: usize = 4;
+    rewrite(text, at, |line| {
+        if more {
+            return if line.is_empty() { String::new() } else { format!("\t{line}") };
+        }
+        let spaces = line.len().saturating_sub(line.trim_start_matches(' ').len()).min(SPACES);
+        line.strip_prefix('\t').or_else(|| line.get(spaces..)).unwrap_or(line).to_owned()
+    })
+}
+
+/// Puts `#` before the lines, or takes it away when all of them have one.
+fn toggle_comments(text: &str, at: TextSelection) -> Option<Change> {
+    let touched = rewrite(text, at, |line| format!("{line}#"))?;
+    let range = touched.replace.range();
+    let block = text.get(byte_of(text, range.start)..byte_of(text, range.end))?;
+    let all = block.split('\n').filter(|line| !line.trim().is_empty()).all(|line| line.trim_start().starts_with('#'));
+    rewrite(text, at, |line| {
+        let (lead, body) = indentation(line);
+        if body.is_empty() {
+            line.to_owned()
+        } else if all {
+            let rest = body.strip_prefix('#').unwrap_or(body);
+            format!("{lead}{}", rest.strip_prefix(' ').unwrap_or(rest))
+        } else {
+            format!("{lead}# {body}")
+        }
+    })
+}
+
+fn new_line(text: &str, at: TextSelection) -> Change {
+    let range = at.range();
+    let from = byte_of(text, range.start);
+    let start = text.get(..from).and_then(|before| before.rfind('\n')).map_or(0, |at| at.saturating_add(1));
+    let insert = format!("\n{}", indentation(text.get(start..from).unwrap_or_default()).0);
+    let caret = range.start.saturating_add(insert.chars().count());
+    Change { replace: at, insert, select: TextSelection::caret_at(caret) }
+}
+
+/// The bytes of the bracket beside the letter `caret`, the one before it first, and of its partner.
+fn brackets(text: &str, caret: usize) -> Vec<usize> {
+    let at = byte_of(text, caret);
+    let before = text.get(..at).and_then(|before| before.char_indices().next_back());
+    let after = text.get(at..).and_then(|after| after.chars().next()).map(|c| (at, c));
+    [before, after].into_iter().flatten().find_map(|(byte, c)| Some(vec![byte, partner(text, byte, c)?])).unwrap_or_default()
+}
+
+fn partner(text: &str, at: usize, c: char) -> Option<usize> {
+    const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
+    let (open, close) = PAIRS.into_iter().find(|(open, close)| c == *open || c == *close)?;
+    let (same, other) = if c == open { (open, close) } else { (close, open) };
+    let mut depth = 0_usize;
+    let mut ends = |found: char| {
+        if found == same {
+            depth = depth.saturating_add(1);
+        } else if found == other {
+            depth = depth.saturating_sub(1);
+            return depth == 0;
+        }
+        false
+    };
+    if c == open {
+        text.get(at..)?.char_indices().take(MAX_SCAN).find(|(_, found)| ends(*found)).map(|(byte, _)| at.saturating_add(byte))
+    } else {
+        text.get(..at.saturating_add(c.len_utf8()))?.char_indices().rev().take(MAX_SCAN).find(|(_, found)| ends(*found)).map(|(byte, _)| byte)
+    }
+}

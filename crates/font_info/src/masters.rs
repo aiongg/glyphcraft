@@ -14,7 +14,7 @@ use glyphcraft_widgets::form::{LABEL, row, section_plus, warn};
 use glyphcraft_widgets::side_list::{self, Did, Item};
 use glyphcraft_widgets::{Answer, Asked};
 
-use crate::sheet::{Hand, Row, Sheet, as_number, side_by_side};
+use crate::sheet::{Hand, Row, Sheet, as_number, side_by_side, warnings};
 
 /// The lines a letter stands on, by the name the font has for them, in the order the menu offers them.
 const LINES: &[(&str, &str)] = &[
@@ -52,12 +52,18 @@ pub const FIELD: f32 = 76.0;
 /// The choice a command made, for the next frame: the masters it added.
 type Next = Rc<RefCell<Option<Vec<String>>>>;
 
+type Others = Rc<RefCell<Vec<(Choice, Value)>>>;
+
 pub struct Masters {
     sheet: Sheet,
     chosen: Vec<String>,
     next: Next,
     /// The search for the instance that becomes a master.
     instances: Finder,
+    /// The masters of the other open fonts, asked for and then on show, each with what the command calls it.
+    others: Others,
+    other_masters: Vec<(Choice, Value)>,
+    other: Finder,
     stems: Finder,
     proposed: Asked,
     /// The three sets are shown though the master has none of their numbers.
@@ -71,6 +77,9 @@ impl Masters {
             chosen: Vec::new(),
             next: Next::default(),
             instances: Finder::default(),
+            others: Others::default(),
+            other_masters: Vec::new(),
+            other: Finder::default(),
             stems: Finder::default(),
             proposed: Asked::default(),
             spacing: false,
@@ -130,11 +139,11 @@ impl Masters {
                 }
                 menu_line(ui);
                 if menu_row(ui, "Add Other Font…", true) {
-                    cx.open("23.4.3");
+                    other_masters(cx, hand, &self.others);
                 }
             });
             if icon_button(ui, "minus", "Delete with its drawings and kerning", self.chosen.len() < font.masters.len()) {
-                hand.run(cx, "font.master.remove", json!({"masters": self.chosen}));
+                hand.run_and_tell(cx, "font.master.remove", json!({"masters": self.chosen}));
             }
         });
         if find {
@@ -157,14 +166,28 @@ impl Masters {
                 add = Some(("font.instance.toMaster", json!({"instance": at})));
             }
         }
+        if !self.others.borrow().is_empty() && !self.other.is_open() {
+            self.other_masters = self.others.take();
+            self.other.open(ui);
+        }
+        if self.other.is_open() {
+            let choices: Vec<Choice> = self.other_masters.iter().map(|(choice, _)| choice.clone()).collect();
+            if let Some(key) = self.other.show(ui, "Add Other Font", &choices)
+                && let Some((_, source)) = self.other_masters.iter().find(|(choice, _)| choice.key == key)
+            {
+                add = Some(("font.master.addFromOtherFont", json!({"sources": [source]})));
+            }
+        }
         if let Some((command, params)) = add {
             add_master(cx, hand, &self.next, command, params);
         }
         match did? {
             Did::Chose(rows) => Some(rows.iter().filter_map(|at| Some(font.masters.get(*at)?.id.clone())).collect()),
             Did::Moved(from, to) => {
-                let to = if to > from { to.saturating_sub(1) } else { to };
-                hand.run(cx, "font.master.reorder", json!({"master": from, "toIndex": to}));
+                // A chosen row takes the other chosen ones along.
+                let along = if at.contains(&from) { at } else { vec![from] };
+                let place = (0..to).filter(|row| !along.contains(row)).count();
+                hand.run(cx, "font.master.reorder", json!({"masters": along, "toIndex": place}));
                 None
             }
         }
@@ -460,7 +483,7 @@ pub fn rounded(value: f64) -> f64 {
 fn set_seen(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f64>) {
     let of: Vec<String> = of.as_array().into_iter().flatten().filter_map(|id| Some(id.as_str()?.to_owned())).collect();
     hand.work(cx, move |session| {
-        let font = session.font().map_err(|e| e.to_string())?;
+        let font = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
         let stated = axes::uses_axis_locations(font);
         let locations: Vec<(String, Value)> = font
             .masters
@@ -485,7 +508,7 @@ fn set_seen(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Option<f6
             }
             Ok(())
         });
-        step.map_err(|e| e.to_string())
+        step.map_err(|e| glyphcraft_kit::plain(&e))
     });
 }
 
@@ -500,7 +523,7 @@ fn set_angle(cx: &Cx<'_>, hand: &Hand, of: &Value, line: Option<f64>, degrees: f
             };
             session.execute("font.master.setMetric", &json!({"masters": of, "metric": line, "position": degrees}))
         });
-        step.map(|_| ()).map_err(|e| e.to_string())
+        step.map(|_| ()).map_err(|e| glyphcraft_kit::plain(&e))
     });
 }
 
@@ -513,16 +536,41 @@ fn spacing(cx: &Cx<'_>, hand: &Hand, of: &Value, key: &str, there: bool, number:
 }
 
 /// Runs a command that adds masters, and chooses what it added.
+/// Asks for the masters of the other open fonts.
+fn other_masters(cx: &Cx<'_>, hand: &Hand, others: &Others) {
+    let (others, own) = (Rc::clone(others), cx.doc().map(|doc| doc.id));
+    hand.work(cx, move |session| {
+        let mut found = Vec::new();
+        for (at, doc) in session.documents().iter().enumerate().filter(|(_, doc)| Some(doc.id) != own) {
+            let title = doc.shown_name();
+            for master in doc.font.masters.iter() {
+                let choice = Choice {
+                    key: format!("{at} {}", master.id),
+                    name: format!("{title}  {}", doc.font.master_name(master)),
+                    also: String::new(),
+                    what: "It comes with its name, numbers, drawings, heights and kerning. Glyphs this font doesn’t have stay behind.".to_owned(),
+                };
+                found.push((choice, json!({"font": at, "master": master.id})));
+            }
+        }
+        if found.is_empty() {
+            return Err("Open the other font first. Its masters are listed here then.".to_owned());
+        }
+        *others.borrow_mut() = found;
+        Ok(())
+    });
+}
+
 fn add_master(cx: &Cx<'_>, hand: &Hand, next: &Next, command: &'static str, params: Value) {
     let next = Rc::clone(next);
-    hand.work(cx, move |session| {
+    hand.work_and_tell(cx, move |session| {
         let ids = |session: &glyphcraft_kit::engine::Session| -> Vec<String> {
             session.font().map(|font| font.masters.iter().map(|master| master.id.clone()).collect()).unwrap_or_default()
         };
         let before = ids(session);
-        session.execute(command, &params).map_err(|e| e.to_string())?;
+        let answer = session.execute(command, &params).map_err(|e| glyphcraft_kit::plain(&e))?;
         *next.borrow_mut() = Some(ids(session).into_iter().filter(|id| !before.contains(id)).collect());
-        Ok(())
+        Ok(warnings(&answer))
     });
 }
 

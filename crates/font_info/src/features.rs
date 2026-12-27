@@ -1,0 +1,686 @@
+//! 22.1.4 Features: prefixes, classes and features at the left, at the right the code of the chosen one.
+
+use std::cell::RefCell;
+use std::ops::Range;
+use std::rc::Rc;
+
+use egui::{FontId, Id, Rect, ScrollArea, Sense, Ui, pos2, vec2};
+use glyphcraft_kit::controls::{button, check, icon_button, icon_toggle, list_row, rename_field, words, words_in};
+use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::features::EntryKind;
+use glyphcraft_kit::engine::features::auto::is_generated;
+use glyphcraft_kit::engine::features::registry;
+use glyphcraft_kit::engine::model::{Features as Entries, Snippet};
+use glyphcraft_kit::menu::{context_menu, menu_button, menu_line, menu_row};
+use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, size};
+use glyphcraft_widgets::fields::Line;
+use glyphcraft_widgets::finder::{Choice, Finder};
+use glyphcraft_widgets::form::{row, section_plus};
+use glyphcraft_widgets::{Asked, Beside};
+
+use crate::code::{Code, Fault, Shown};
+use crate::find::Find;
+use crate::languages;
+use crate::masters::plus_menu;
+use crate::sheet::{Hand, side_by_side};
+
+const ROW: f32 = 26.0;
+/// The room of a feature's tag in its row, before its name.
+const TAG: f32 = 40.0;
+/// The room for the note under the code.
+const NOTE_LINES: usize = 4;
+/// The classes the app can write, by name.
+const CLASSES: &[&str] = &["All", "AllLetters", "Uppercase", "Lowercase"];
+/// The language of a name that has no other one.
+const MAIN: &str = "dflt";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Prefix,
+    Class,
+    Feature,
+}
+
+impl Kind {
+    const ALL: [Kind; 3] = [Kind::Prefix, Kind::Class, Kind::Feature];
+
+    /// Its place in the list, and in the code.
+    pub fn place(self) -> usize {
+        Kind::ALL.iter().position(|kind| *kind == self).unwrap_or(0)
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Prefix => "prefix",
+            Kind::Class => "class",
+            Kind::Feature => "feature",
+        }
+    }
+
+    fn of(self, all: &Entries) -> &[Snippet] {
+        match self {
+            Kind::Prefix => &all.prefixes,
+            Kind::Class => &all.classes,
+            Kind::Feature => &all.features,
+        }
+    }
+
+    fn engine(self) -> EntryKind {
+        match self {
+            Kind::Prefix => EntryKind::Prefix,
+            Kind::Class => EntryKind::Class,
+            Kind::Feature => EntryKind::Feature,
+        }
+    }
+}
+
+/// One entry: its place in its group, and its name, which another one can have too.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Key {
+    pub kind: Kind,
+    pub index: usize,
+    pub name: String,
+}
+
+impl Key {
+    pub fn json(&self) -> Value {
+        json!({"kind": self.kind.id(), "name": self.name, "index": self.index})
+    }
+
+    /// The parameters of a command about this entry.
+    pub fn with(&self, more: &[(&str, Value)]) -> Value {
+        crate::sheet::with(&self.json(), more)
+    }
+
+    pub fn read(value: &Value) -> Option<Key> {
+        let kind = Kind::ALL.into_iter().find(|kind| value.get("kind").and_then(Value::as_str) == Some(kind.id()))?;
+        let index = usize::try_from(value.get("index")?.as_u64()?).ok()?;
+        Some(Key { kind, index, name: value.get("name")?.as_str()?.to_owned() })
+    }
+
+    pub fn entry<'a>(&self, all: &'a Entries) -> Option<&'a Snippet> {
+        self.kind.of(all).get(self.index).filter(|entry| entry.name == self.name)
+    }
+
+    fn at(kind: Kind, index: usize, all: &Entries) -> Option<Key> {
+        Some(Key { kind, index, name: kind.of(all).get(index)?.name.clone() })
+    }
+
+    /// This entry as it stands now: at its place, else the one of its name, else the one that took its place.
+    fn now(&self, all: &Entries) -> Option<Key> {
+        if self.entry(all).is_some() {
+            return Some(self.clone());
+        }
+        let group = self.kind.of(all);
+        let index = group.iter().position(|entry| entry.name == self.name).unwrap_or(self.index.min(group.len().saturating_sub(1)));
+        Key::at(self.kind, index, all)
+    }
+
+    /// All entries, in the order of the list.
+    pub fn all(all: &Entries) -> impl Iterator<Item = Key> + '_ {
+        Kind::ALL.into_iter().flat_map(move |kind| (0..kind.of(all).len()).filter_map(move |index| Key::at(kind, index, all)))
+    }
+}
+
+/// What a look at all the code found.
+struct Checked {
+    faults: Vec<Fault>,
+    /// *Update* would change something.
+    stale: bool,
+}
+
+/// What a command or a click left for the next frame.
+#[derive(Default)]
+struct Next {
+    choose: Option<Key>,
+    /// Its name is in editing.
+    name: bool,
+    go: Option<Range<usize>>,
+}
+
+pub struct Features {
+    chosen: Option<Key>,
+    next: Rc<RefCell<Next>>,
+    naming: Option<(Key, String)>,
+    checked: Beside<Checked>,
+    code: Code,
+    find: Find,
+    note: bool,
+    adding: Finder,
+    /// The features the app could write for this font.
+    writable: Beside<Vec<String>>,
+    language: Finder,
+    snippets: Asked,
+}
+
+impl Features {
+    pub fn new() -> Features {
+        Features {
+            chosen: None,
+            next: Rc::default(),
+            naming: None,
+            checked: Beside::default(),
+            code: Code::default(),
+            find: Find::default(),
+            note: false,
+            adding: Finder::default(),
+            writable: Beside::default(),
+            language: Finder::default(),
+            snippets: Asked::default(),
+        }
+    }
+
+    /// Gives the font what was typed, before the page goes.
+    pub fn save(&mut self, cx: &Cx<'_>, hand: &Hand) {
+        self.code.save(cx, hand);
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
+        let Some(font) = cx.font() else { return };
+        let all = &*font.features;
+        let next = std::mem::take(&mut *self.next.borrow_mut());
+        if let Some(key) = next.choose {
+            self.naming = next.name.then(|| (key.clone(), key.name.clone()));
+            self.chosen = Some(key);
+        }
+        if let Some(bytes) = next.go {
+            self.code.go_to(bytes);
+        }
+        self.chosen = self.chosen.as_ref().and_then(|key| key.now(all)).or_else(|| Key::all(all).next());
+        // The last check stands until the next is there, and nothing is checked while someone types.
+        let fresh = if self.code.is_typing() { None } else { self.checked.get(ui, cx, "", look_through) };
+        let checked = fresh.or_else(|| self.checked.last(cx));
+        let none = Checked { faults: Vec::new(), stale: false };
+        let checked = checked.as_deref().and_then(|checked| checked.as_ref().ok()).unwrap_or(&none);
+        side_by_side(ui, |ui, left| {
+            if left {
+                self.list(ui, cx, hand, all, checked);
+            } else {
+                self.page(ui, cx, hand, all, checked);
+            }
+        });
+        self.search_features(ui, cx, hand, all);
+    }
+
+    /// Runs a command after what was typed is in the font, and chooses the entry its answer names.
+    fn then_choose(&mut self, cx: &Cx<'_>, hand: &Hand, command: &'static str, params: Value, name: bool) {
+        self.code.save(cx, hand);
+        let next = Rc::clone(&self.next);
+        hand.work(cx, move |session| {
+            let answer = session.execute(command, &params).map_err(|e| glyphcraft_kit::plain(&e))?;
+            *next.borrow_mut() = Next { choose: Key::read(&answer), name, go: None };
+            Ok(())
+        });
+    }
+
+    fn run(&mut self, cx: &Cx<'_>, hand: &Hand, command: &'static str, params: Value) {
+        self.code.save(cx, hand);
+        hand.run(cx, command, params);
+    }
+
+    fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries, checked: &Checked) {
+        let height = (ui.available_height() - size::CONTROL - gap::S).max(ROW);
+        ScrollArea::vertical().id_salt("entries").auto_shrink(false).max_height(height).min_scrolled_height(height).show(ui, |ui| {
+            if section_plus(ui, "Prefix", "Add a prefix", |ui| self.rows(ui, cx, hand, Kind::Prefix, all, checked)) {
+                self.then_choose(cx, hand, "font.features.addPrefix", json!({}), true);
+            }
+            let mut class = None;
+            plus_menu(
+                ui,
+                "Classes",
+                "Add a class",
+                |ui| {
+                    if menu_row(ui, "New Empty Class", true) {
+                        class = Some(None);
+                    }
+                    menu_line(ui);
+                    for name in CLASSES {
+                        if menu_row(ui, name, !all.classes.iter().any(|class| class.name == *name)) {
+                            class = Some(Some(*name));
+                        }
+                    }
+                },
+                |ui| self.rows(ui, cx, hand, Kind::Class, all, checked),
+            );
+            match class {
+                Some(Some(name)) => self.then_choose(cx, hand, "font.features.addClass", json!({"name": name, "automatic": true}), false),
+                Some(None) => self.then_choose(cx, hand, "font.features.addClass", json!({}), true),
+                None => {}
+            }
+            if section_plus(ui, "Features", "Add a feature", |ui| self.rows(ui, cx, hand, Kind::Feature, all, checked)) {
+                self.adding.open(ui);
+            }
+        });
+        ui.add_space(gap::XS);
+        ui.horizontal(|ui| {
+            if icon_button(ui, "minus", "Delete", self.chosen.is_some())
+                && let Some(key) = &self.chosen
+            {
+                self.run(cx, hand, "font.features.remove", json!({"entries": [key.json()]}));
+            }
+            if button(ui, "Update") {
+                self.run(cx, hand, "font.features.update", json!({}));
+            }
+            if checked.stale {
+                let (place, sign) = ui.allocate_exact_size(vec2(size::ICON, size::CONTROL), Sense::hover());
+                icons::paint(ui.painter(), place.center(), "warning", size::ICON, Look::of(ui).warn);
+                sign.on_hover_text("Glyphs have changed since the last update.");
+            }
+        });
+    }
+
+    fn rows(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, kind: Kind, all: &Entries, checked: &Checked) {
+        let look = Look::of(ui);
+        let entries = kind.of(all);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let mut places: Vec<Rect> = Vec::with_capacity(entries.len());
+        let mut dragged = None;
+        for (index, entry) in entries.iter().enumerate() {
+            let key = Key { kind, index, name: entry.name.clone() };
+            let chosen = self.chosen.as_ref() == Some(&key);
+            let (rect, response) = list_row(ui, (kind.id(), index), chosen, ROW);
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, chosen, &entry.name));
+            places.push(response.rect);
+            let sign_at = |right: f32| Rect::from_center_size(pos2(right - 0.5 * size::ICON, rect.center().y), vec2(size::ICON, ROW));
+            let mut right = rect.right();
+
+            // Written by the app, or one's own: a click switches.
+            if is_generated(kind.engine(), &entry.name) || entry.automatic {
+                let place = sign_at(right);
+                let over = response.contains_pointer();
+                if entry.automatic || over {
+                    let sign = ui.interact(place, ui.scope_id().with((kind.id(), index, "automatic")), Sense::click());
+                    let ink = if entry.automatic { look.hold } else { look.quiet };
+                    icons::paint(ui.painter(), place.center(), "refresh", size::ICON, ink);
+                    let tip = if entry.automatic {
+                        "Written by the app. Click to write it yourself."
+                    } else {
+                        "Your own code. Click to let the app write it."
+                    };
+                    sign.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, entry.automatic, format!("Generate {}", entry.name)));
+                    if sign.on_hover_text(tip).clicked() {
+                        self.set_automatic(ui, cx, hand, &key, entry, !entry.automatic);
+                    }
+                }
+                right -= size::ICON + gap::XS;
+            }
+            let here = || checked.faults.iter().filter(|fault| fault.entry.as_ref() == Some(&key));
+            if let Some(worst) = here().find(|fault| fault.error).or_else(|| here().next()) {
+                let place = sign_at(right);
+                let sign = ui.interact(place, ui.scope_id().with((kind.id(), index, "fault")), Sense::click());
+                icons::paint(
+                    ui.painter(),
+                    place.center(),
+                    if worst.error { "error" } else { "warning" },
+                    size::ICON,
+                    if worst.error { look.bad } else { look.warn },
+                );
+                if sign.on_hover_text(format!("Line {}: {}", worst.line, worst.words)).clicked() {
+                    self.code.save(cx, hand);
+                    *self.next.borrow_mut() = Next { choose: Some(key.clone()), name: false, go: Some(worst.range.clone()) };
+                }
+                right -= size::ICON + gap::XS;
+            }
+            let name = Rect::from_min_max(rect.min, pos2(right, rect.bottom()));
+            if let Some((_, typed)) = self.naming.as_mut().filter(|(of, _)| *of == key) {
+                if let Some(entered) = rename_field(ui, name, typed) {
+                    let typed = typed.trim().to_owned();
+                    self.naming = None;
+                    if entered && !typed.is_empty() && typed != entry.name {
+                        self.then_choose(
+                            cx,
+                            hand,
+                            "font.features.rename",
+                            key.with(&[("newName", json!(typed)), ("updateFeatureCode", json!(true))]),
+                            false,
+                        );
+                    }
+                }
+            } else {
+                words(ui, name, &entry.name, if entry.disabled { look.quiet } else { look.text });
+                if let Some(known) = registry::lookup(&entry.name).filter(|_| kind == Kind::Feature) {
+                    let rest = Rect::from_min_max(pos2(name.left() + TAG, name.top()), name.max);
+                    words_in(ui, rest, known.name, FontId::proportional(size::SMALL), look.quiet, egui::Align2::LEFT_CENTER);
+                }
+            }
+            if response.clicked() && !chosen {
+                self.code.save(cx, hand);
+                *self.next.borrow_mut() = Next { choose: Some(key.clone()), name: false, go: None };
+                ui.ctx().request_repaint();
+            }
+            if response.double_clicked() {
+                self.naming = Some((key.clone(), entry.name.clone()));
+            }
+            if response.dragged() || response.drag_stopped() {
+                dragged = Some((index, response.drag_stopped()));
+            }
+            context_menu(ui, &response, &entry.name, |ui| {
+                if menu_row(ui, "Rename", true) {
+                    self.naming = Some((key.clone(), entry.name.clone()));
+                }
+                if menu_row(ui, if entry.disabled { "Switch On" } else { "Switch Off" }, true) {
+                    self.run(cx, hand, "font.features.setDisabled", json!({"entries": [key.json()], "disabled": !entry.disabled}));
+                }
+                menu_line(ui);
+                if menu_row(ui, "Delete", true) {
+                    self.run(cx, hand, "font.features.remove", json!({"entries": [key.json()]}));
+                }
+            });
+        }
+        let Some(((from, dropped), pointer)) = dragged.zip(ui.input(|input| input.pointer.latest_pos())) else { return };
+        let to = places.iter().filter(|place| place.center().y < pointer.y).count();
+        // Before itself and before its neighbor is where it already stands.
+        if to == from || to == from.saturating_add(1) {
+            return;
+        }
+        if dropped {
+            let order = glyphcraft_widgets::side_list::order(entries.len(), from, to);
+            let place = order.iter().position(|old| *old == from);
+            self.run(cx, hand, "font.features.reorder", json!({"kind": kind.id(), "order": order}));
+            if let (Some(index), Some(entry)) = (place, entries.get(from)) {
+                self.chosen = Some(Key { kind, index, name: entry.name.clone() });
+            }
+        } else if let Some(first) = places.first() {
+            let y = places.get(to).map_or_else(|| places.last().map_or(0.0, |place| place.bottom()), |place| place.top());
+            ui.painter().hline(first.x_range(), y, egui::Stroke::new(2.0, look.hold));
+        }
+    }
+
+    /// Lets the app write an entry, or gives it to the person. Code that would go is asked about.
+    fn set_automatic(&mut self, ui: &Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet, automatic: bool) {
+        if automatic && !entry.code.trim().is_empty() {
+            self.code.save(cx, hand);
+            ui.data_mut(|data| data.insert_temp(asked_about(), key.clone()));
+            cx.open("23.4.7");
+        } else {
+            self.run(cx, hand, "font.features.setAutomatic", key.with(&[("automatic", json!(automatic))]));
+        }
+    }
+
+    fn page(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries, checked: &Checked) {
+        let look = Look::of(ui);
+        let Some(key) = self.chosen.clone() else {
+            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+            return words(ui, place, "No features yet. Update writes them from the names of the glyphs.", look.quiet);
+        };
+        let Some(entry) = key.entry(all) else { return };
+        ui.push_id(&key, |ui| {
+            self.head(ui, cx, hand, &key, entry);
+            if key.kind == Kind::Feature && is_set(&key.name) {
+                self.set_names(ui, cx, hand, &key, entry);
+            }
+            if self.code.wants_find() {
+                self.find.open();
+            }
+            if let Some(go) = self.find.show(ui, cx, hand, &key, &entry.code, &mut self.code) {
+                *self.next.borrow_mut() = Next { choose: Some(go.0), name: false, go: Some(go.1) };
+                ui.ctx().request_repaint();
+            }
+            let note = self.note || !entry.notes.is_empty();
+            let field = Line::new("Note", Some(&entry.notes)).lines(NOTE_LINES);
+            let under = size::CONTROL + gap::S + if note { field.height() + gap::S } else { 0.0 };
+            let faults: Vec<&Fault> = checked.faults.iter().filter(|fault| fault.entry.as_ref() == Some(&key)).collect();
+            let found = self.find.found(&key);
+            let shown = Shown { key: &key, code: &entry.code, automatic: entry.automatic, faults: &faults, found: &found };
+            let height = (ui.available_height() - under).max(3.0 * size::CONTROL);
+            if let Some(fault) = self.code.show(ui, cx, hand, &shown, height) {
+                self.repair(cx, hand, &key, &fault);
+            }
+            ui.add_space(gap::S);
+            if note {
+                if let Some(text) = field.show(ui, ui.available_width()) {
+                    self.run(cx, hand, "font.features.setNotes", key.with(&[("notes", json!(text))]));
+                }
+                ui.add_space(gap::S);
+            }
+            ui.horizontal(|ui| self.foot(ui, cx, hand, &key, entry, note, checked));
+        });
+    }
+
+    fn head(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet) {
+        let look = Look::of(ui);
+        let known = Some(key).filter(|key| key.kind == Kind::Feature).and_then(|key| registry::lookup(&key.name));
+        ui.horizontal(|ui| {
+            let (place, _) = ui.allocate_exact_size(vec2(ui.available_width() - size::CONTROL - gap::S, size::CONTROL), Sense::hover());
+            let name = if key.kind == Kind::Class { format!("@{}", key.name) } else { key.name.clone() };
+            let strong = egui::RichText::new(name).size(size::WORDS).strong().color(look.text);
+            let strong = egui::WidgetText::from(strong).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
+            let after = place.left() + strong.size().x + gap::S;
+            ui.painter().galley(pos2(place.left(), place.center().y - 0.5 * strong.size().y), strong, look.text);
+            if let Some(known) = known {
+                let rest = Rect::from_min_max(pos2(after, place.top()), place.max);
+                words_in(ui, rest, known.name, FontId::proportional(size::WORDS), look.quiet, egui::Align2::LEFT_CENTER);
+                if icon_button(ui, "info", "Official Description", true) {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(known.spec_url()));
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            if let Some(on) = check(ui, "Active", !entry.disabled) {
+                self.run(cx, hand, "font.features.setDisabled", json!({"entries": [key.json()], "disabled": !on}));
+            }
+            if entry.automatic || is_generated(key.kind.engine(), &key.name) {
+                ui.add_space(gap::M);
+                if let Some(on) = check(ui, "Generate Automatically", entry.automatic) {
+                    self.set_automatic(ui, cx, hand, key, entry, on);
+                }
+            }
+        });
+        ui.add_space(gap::XS);
+    }
+
+    /// The names of a stylistic set, one for each language.
+    fn set_names(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet) {
+        let own = |more: &[(&str, Value)]| crate::sheet::with(&json!({"tag": key.name, "index": key.index}), more);
+        let main = entry.labels.iter().find(|label| label.language == MAIN).map(|label| label.value.as_str());
+        let mut add = false;
+        row(ui, "Name", |ui| {
+            let width = ui.available_width() - size::CONTROL - gap::S;
+            if let Some(name) = Line::new("Name", Some(main.unwrap_or_default())).show(ui, width) {
+                if !name.trim().is_empty() {
+                    self.run(cx, hand, "font.features.setLabel", own(&[("language", json!(MAIN)), ("name", json!(name))]));
+                } else if main.is_some() {
+                    self.run(cx, hand, "font.features.removeLabel", own(&[("language", json!(MAIN))]));
+                }
+            }
+            add = icon_button(ui, "plus", "Add a language", true);
+        });
+        for label in entry.labels.iter().filter(|label| label.language != MAIN) {
+            let language = languages::name(&label.language);
+            row(ui, language, |ui| {
+                let width = ui.available_width() - size::CONTROL - gap::S;
+                let name = Line::new(language, Some(&label.value)).show(ui, width).filter(|name| !name.trim().is_empty());
+                if let Some(name) = name {
+                    self.run(cx, hand, "font.features.setLabel", own(&[("language", json!(label.language)), ("name", json!(name))]));
+                }
+                if icon_button(ui, "minus", "Remove this name", true) {
+                    self.run(cx, hand, "font.features.removeLabel", own(&[("language", json!(label.language))]));
+                }
+            });
+        }
+        if add {
+            self.language.open(ui);
+        }
+        if self.language.is_open() {
+            let taken: Vec<&str> = entry.labels.iter().map(|label| label.language.as_str()).collect();
+            if let Some(tag) = self.language.show(ui, "Add a language", &languages::choices(&taken)) {
+                let name = main.filter(|name| !name.is_empty()).unwrap_or(&key.name);
+                self.run(cx, hand, "font.features.setLabel", own(&[("language", json!(tag)), ("name", json!(name))]));
+            }
+        }
+        ui.add_space(gap::XS);
+    }
+
+    fn foot(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, key: &Key, entry: &Snippet, note: bool, checked: &Checked) {
+        let snippets = self.snippets.get(ui, cx, "font.features.listSnippets", &json!({}));
+        let mut insert = None;
+        menu_button(ui, "swap-code", "Snippets", !entry.automatic, |ui| {
+            let Some(answer) = &snippets else { return };
+            let titles = |of: &Value, name: &str| -> Vec<String> {
+                let list = of.get(name).and_then(Value::as_array).into_iter().flatten();
+                list.filter_map(|snippet| Some(snippet.get("title")?.as_str()?.to_owned())).collect()
+            };
+            for title in titles(answer, "builtIn") {
+                if menu_row(ui, &title, true) {
+                    insert = Some(json!({"snippet": title}));
+                }
+            }
+            for group in answer.get("groups").and_then(Value::as_array).into_iter().flatten() {
+                let name = group.get("name").and_then(Value::as_str).unwrap_or_default();
+                menu_line(ui);
+                for title in titles(group, "snippets") {
+                    if menu_row(ui, &title, true) {
+                        insert = Some(json!({"snippet": title, "group": name}));
+                    }
+                }
+            }
+        });
+        if let Some(snippet) = insert {
+            let place = self.code.selection().unwrap_or_else(|| {
+                let end = entry.code.chars().count();
+                end..end
+            });
+            self.run(
+                cx,
+                hand,
+                "font.features.insertSnippet",
+                crate::sheet::with(
+                    &key.with(&[("position", json!(place.start)), ("end", json!(place.end))]),
+                    &[
+                        ("snippet", snippet.get("snippet").cloned().unwrap_or_default()),
+                        ("group", snippet.get("group").cloned().unwrap_or(Value::Null)),
+                    ],
+                ),
+            );
+        }
+        if icon_toggle(ui, "search", "Find and Replace", self.find.is_open()) {
+            self.find.toggle();
+        }
+        // A note that has words in it is always shown.
+        if icon_toggle(ui, "info", "Note", note) && entry.notes.is_empty() {
+            self.note = !self.note;
+        }
+        let errors = checked.faults.iter().filter(|fault| fault.error).count();
+        let warnings = checked.faults.len().saturating_sub(errors);
+        let count = |many: usize, one: &str| if many == 1 { format!("1 {one}") } else { format!("{many} {one}s") };
+        let (said, ink) = match (errors, warnings) {
+            (0, 0) => return,
+            (0, _) => (count(warnings, "warning"), Look::of(ui).warn),
+            (_, 0) => (count(errors, "error"), Look::of(ui).bad),
+            _ => (format!("{}, {}", count(errors, "error"), count(warnings, "warning")), Look::of(ui).bad),
+        };
+        let nowhere = checked.faults.iter().find(|fault| fault.entry.is_none()).map(|fault| fault.words.clone());
+        let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::hover());
+        words_in(ui, place, &nowhere.unwrap_or(said), FontId::proportional(size::WORDS), ink, egui::Align2::RIGHT_CENTER);
+    }
+
+    /// Makes the repair the engine offers for a fault: it finds it again in the code as the font has it.
+    fn repair(&mut self, cx: &Cx<'_>, hand: &Hand, key: &Key, fault: &Fault) {
+        self.code.save(cx, hand);
+        let (key, fault) = (key.clone(), fault.clone());
+        hand.work(cx, move |session| {
+            let plain = |e| glyphcraft_kit::plain(&e);
+            session.execute("font.features.compile", &json!({})).map_err(plain)?;
+            let answer = session.query("font.features.listErrors", &key.json()).map_err(plain)?;
+            let list = answer.get("diagnostics").and_then(Value::as_array).into_iter().flatten();
+            let same = list.into_iter().find(|found| read_fault(found).is_some_and(|found| found == fault)).and_then(|found| found.get("id"));
+            let id = same.ok_or_else(|| "This code has changed. Try again.".to_owned())?;
+            session.execute("font.features.applyFix", &json!({"error": id, "fix": 0})).map(|_| ()).map_err(plain)
+        });
+    }
+
+    fn search_features(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, all: &Entries) {
+        if !self.adding.is_open() {
+            return;
+        }
+        let writable = self.writable.get(ui, cx, "", |session| {
+            let answer = session.query("font.features.listAvailable", &json!({})).map_err(|e| glyphcraft_kit::plain(&e))?;
+            let list = answer.get("features").and_then(Value::as_array).into_iter().flatten();
+            let can = list.filter(|feature| feature.get("canGenerate").and_then(Value::as_bool) == Some(true));
+            Ok(can.filter_map(|feature| Some(feature.get("tag")?.as_str()?.to_owned())).collect())
+        });
+        let can = |tag: &str| writable.as_deref().and_then(|list| list.as_ref().ok()).is_some_and(|list| list.iter().any(|can| can == tag));
+        let mut choices: Vec<Choice> = registry::search("")
+            .filter(|known| !all.features.iter().any(|entry| entry.name == known.tag))
+            .map(|known| Choice {
+                key: known.tag.to_owned(),
+                name: format!("{}  {}", known.tag, known.name),
+                also: known.name.to_owned(),
+                what: if can(known.tag) { "The app writes its rules from the names of the glyphs." } else { "You write its code." }.to_owned(),
+            })
+            .collect();
+        // Those the font has glyphs for come first.
+        choices.sort_by_key(|choice| !can(&choice.key));
+        if let Some(tag) = self.adding.show(ui, "Add Feature", &choices) {
+            let automatic = can(&tag);
+            self.then_choose(cx, hand, "font.features.addFeature", json!({"tag": tag, "automatic": automatic}), false);
+        }
+    }
+}
+
+fn is_set(tag: &str) -> bool {
+    tag.strip_prefix("ss").and_then(|number| number.parse::<u8>().ok()).is_some_and(|number| (1..=20).contains(&number))
+}
+
+fn read_fault(found: &Value) -> Option<Fault> {
+    let text = |name: &str| found.get(name).and_then(Value::as_str);
+    let place = |at: usize| found.get("range")?.get(at)?.as_u64().and_then(|at| usize::try_from(at).ok());
+    Some(Fault {
+        entry: found.get("entry").and_then(Key::read),
+        error: text("severity") == Some("error"),
+        words: text("message")?.to_owned(),
+        range: place(0).unwrap_or(0)..place(1).unwrap_or(0),
+        line: found.get("line").and_then(Value::as_u64).unwrap_or(0),
+        fix: found.get("fixes").and_then(|fixes| fixes.get(0)?.as_str().map(str::to_owned)),
+    })
+}
+
+/// Checks all the code of a copy of the font, and whether *Update* would write something else.
+fn look_through(session: &mut Session) -> Result<Checked, String> {
+    let before = session.font().map_err(|e| glyphcraft_kit::plain(&e))?.features.clone();
+    // Any entry will do: its own code is the draft.
+    let Some(key) = Key::all(&before).find(|key| key.entry(&before).is_some_and(|entry| !entry.automatic)).or_else(|| Key::all(&before).next())
+    else {
+        return Ok(Checked { faults: Vec::new(), stale: false });
+    };
+    let code = key.entry(&before).map(|entry| entry.code.clone()).unwrap_or_default();
+    let answer = session.query("font.features.check", &key.with(&[("code", json!(code))])).map_err(|e| glyphcraft_kit::plain(&e))?;
+    let faults = answer.get("diagnostics").and_then(Value::as_array).into_iter().flatten().filter_map(read_fault).collect();
+    let writes = Key::all(&before).any(|key| key.entry(&before).is_some_and(|entry| entry.automatic));
+    let stale = writes
+        && session.execute("font.features.update", &json!({})).is_ok()
+        && session.font().is_ok_and(|font| codes(&font.features) != codes(&before));
+    Ok(Checked { faults, stale })
+}
+
+fn codes(all: &Entries) -> Vec<(&str, &str)> {
+    Kind::ALL.into_iter().flat_map(|kind| kind.of(all)).map(|entry| (entry.name.as_str(), entry.code.as_str())).collect()
+}
+
+/// Where the entry is kept that the question 23.4.7 is about.
+fn asked_about() -> Id {
+    Id::unique("glyphcraft.fontInfo.replaceCode")
+}
+
+/// 23.4.7 Replace your code: the question before the app writes an entry again.
+#[derive(Default)]
+pub struct ReplaceCode {
+    about: Option<Key>,
+    hand: Hand,
+}
+
+impl Part for ReplaceCode {
+    fn show(&mut self, ui: &mut Ui, _cx: &Cx<'_>) {
+        self.about = ui.data(|data| data.get_temp::<Key>(asked_about()));
+        let name = self.about.as_ref().map(|key| key.name.clone()).unwrap_or_default();
+        let text = format!("The app writes the code of {name} again, and your own code goes. Undo brings it back.");
+        ui.add(egui::Label::new(egui::RichText::new(text).size(size::WORDS).color(Look::of(ui).text)).wrap());
+    }
+
+    fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
+        if let Some(key) = self.about.take().filter(|_| button == "Replace") {
+            self.hand.run(cx, "font.features.setAutomatic", key.with(&[("automatic", json!(true))]));
+        }
+        true
+    }
+}
