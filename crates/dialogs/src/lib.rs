@@ -8,6 +8,7 @@ mod app;
 mod files;
 mod glyphs;
 mod shapes;
+mod spacing;
 
 use glyphcraft_kit::{PartDef, RowDef};
 
@@ -33,6 +34,8 @@ pub const PARTS: &[PartDef] = &[
     PartDef::new("23.2.13", || Box::new(glyphs::filters::smart::Smart::default())),
     PartDef::new("23.2.14", || Box::new(glyphs::find::Find::default())),
     PartDef::new("23.2.15", || Box::new(glyphs::component::Component::default())),
+    PartDef::new("23.3.2", || Box::new(spacing::transform::Transform::default())),
+    PartDef::new("23.3.3", || Box::new(spacing::auto_space::AutoSpace::default())),
     PartDef::new("23.5.1", || Box::new(files::languages::Languages::default())),
     PartDef::new("23.5.8", || Box::new(files::versions::Versions::default())),
     PartDef::new("23.5.10", || Box::new(files::drawings::NoGlyph)),
@@ -43,5 +46,7 @@ pub const PARTS: &[PartDef] = &[
 
 /// The menu rows that belong to the dialogs.
 pub fn rows() -> impl Iterator<Item = RowDef> {
-    files::ROWS.into_iter().chain(app::ROWS).chain(glyphs::find::ROWS).chain(glyphs::component::ROWS).chain(shapes::filter::ROWS).chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS)
+    let glyphs = glyphs::find::ROWS.into_iter().chain(glyphs::component::ROWS);
+    let shapes = shapes::filter::ROWS.into_iter().chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS);
+    files::ROWS.into_iter().chain(app::ROWS).chain(glyphs).chain(shapes).chain(spacing::ROWS)
 }

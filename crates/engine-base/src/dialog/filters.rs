@@ -31,8 +31,8 @@ pub fn first_values(session: &Session, command: &str, given: &Map<String, Value>
     }
 }
 
-/// The usual width of the strokes drawn in the master that `targets` name; `None` for a master with a vertical stem of its
-/// own, and where nothing can be measured.
+/// The widest of the usual stroke widths drawn in the masters, so that one value rounds the same endings in each of them.
+/// `None` when the master that `targets` name has a vertical stem of its own, and where nothing can be measured.
 fn drawn_stem(session: &Session, targets: &Map<String, Value>) -> Option<f64> {
     let font = session.font().ok()?;
     let layer = targets.get("layer").or_else(|| targets.get("layers")?.get(0)).and_then(Value::as_str);
@@ -44,11 +44,15 @@ fn drawn_stem(session: &Session, targets: &Map<String, Value>) -> Option<f64> {
     let mut seen = BTreeSet::new();
     let names = asked.filter_map(Value::as_str).take(MOST).chain(STEMS).filter(|name| seen.insert(*name));
     let em = f64::from(font.units_per_em.max(1));
-    let width = |name: &str| {
+    let names: Vec<&str> = names.collect();
+    let width = |master: &glyphcraft_model::Master, name: &str| {
         let outline = shown_outline(font, font.glyph(name)?, &master.id).ok()?;
         stem_width::width(&outline, em, Strokes::Upright).map(f64::round).filter(|w| *w > 0.0)
     };
-    let mut widths: Vec<f64> = names.filter_map(width).collect();
-    widths.sort_by(f64::total_cmp);
-    widths.get(widths.len() / 2).copied()
+    let usual = |master: &glyphcraft_model::Master| {
+        let mut widths: Vec<f64> = names.iter().filter_map(|name| width(master, name)).collect();
+        widths.sort_by(f64::total_cmp);
+        widths.get(widths.len() / 2).copied()
+    };
+    font.masters.iter().filter_map(usual).max_by(f64::total_cmp)
 }
