@@ -39,6 +39,12 @@ pub fn kind_of(font: &Font, name: &str) -> Option<Kind> {
 mod tests {
     use serde_json::json;
 
+    use std::sync::Arc;
+
+    use glyphcraft_model::fc_keys::RECORD;
+    use glyphcraft_model::plist::{Str, Value as Plist};
+    use glyphcraft_model::UserData;
+
     use super::*;
 
     fn stored(data: &mut UserData, kind: Kind, name: &str, text: &str) {

@@ -88,13 +88,13 @@ pub const TABLE: &[(&str, Class)] = &[
     ("panels", Class::Layer(6)),
     ("widgets", Class::Layer(6)),
     ("dialogs", Class::Layer(6)),
-    ("font_info", Class::Layer(6)),
+    ("font-info", Class::Layer(6)),
     ("mcp", Class::Layer(6)),
     ("host", Class::Layer(6)),
     ("testkit", Class::Testkit),
     // L7: apps and tooling
     ("glyphcraft", Class::Exempt),
-    ("glyphcraft-old", Class::Exempt),
+    ("old", Class::Exempt),
     ("cli", Class::Exempt),
     ("web", Class::Exempt),
     ("xtask", Class::Exempt),
@@ -112,7 +112,7 @@ pub const TABLE: &[(&str, Class)] = &[
 /// decoders of `decompile`; `proof` draws through `render` and reads `tables`; `oracle` compares
 /// layout tables through the decompiler of `tables` and runs charstrings through the reader of `decompile`. `engine` builds on the session-free parts in
 /// `engine-core`; each command area (`engine-drawing`, `engine-glyphs`…) builds on `engine-base` and on no other area,
-/// `engine` puts them together, and `editing` builds on `engine`. `window` keeps the selection type of `tools`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
+/// `engine` puts them together, and `editing` builds on `engine`. `window` keeps the selection type of `tools`. The crates of the window build on `kit`, most of them also on `widgets`, and on the framework pieces in `craft-ext`; `shell` shows the parts it is given. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
 /// takes the preview types and pages from `host`; its tests reach the window with the client of `mcp`.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["components", "spacing"],
@@ -146,6 +146,13 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["engine-core", "engine-base", "engine-fonttools", "engine"],
     &["engine-core", "engine-base", "engine-audit", "engine"],
     &["engine-core", "engine-base", "engine-hinting", "engine"],
+    &["craft-ext", "kit", "widgets", "bars"],
+    &["craft-ext", "kit", "widgets", "dialogs"],
+    &["craft-ext", "kit", "widgets", "glyphs"],
+    &["craft-ext", "kit", "widgets", "panels"],
+    &["craft-ext", "kit", "widgets", "font-info"],
+    &["kit", "canvas"],
+    &["craft-ext", "kit", "shell"],
     &["craft-ext", "ui"],
     &["host", "ui"],
     &["mcp", "ui"],
