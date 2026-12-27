@@ -63,7 +63,7 @@ fn fields(_: &Session) -> Vec<Field> {
         Field::open_file(FILE, "Name List File", &["nam", "txt"], "A name-list file: lines 0x0041 A, U+0041 A or A;0041"),
         Field::text_area(TEXT, "Name List", MAX_TEXT_CHARS, 6, "The lines of a name list, pasted: 0x0041 A, U+0041 A or A;0041"),
         Field::bool(UPDATE, "Update References", true, "Components, metrics keys, kerning, groups and the glyph order follow the new names"),
-        Field::bool(UPDATE_CODE, "Update Feature Code", false, "Prefixes, classes and features written by hand follow the new names"),
+        Field::bool(UPDATE_CODE, "Update Feature Code", true, "Prefixes, classes and features written by hand follow the new names"),
         Field::custom(
             PREVIEW,
             "Renames",
@@ -124,7 +124,7 @@ fn params(v: &Map<String, Value>) -> Map<String, Value> {
         }
     }
     out.insert(UPDATE.into(), v.get(UPDATE).cloned().unwrap_or(json!(true)));
-    out.insert(UPDATE_CODE.into(), v.get(UPDATE_CODE).cloned().unwrap_or(json!(false)));
+    out.insert(UPDATE_CODE.into(), v.get(UPDATE_CODE).cloned().unwrap_or(json!(true)));
     out
 }
 

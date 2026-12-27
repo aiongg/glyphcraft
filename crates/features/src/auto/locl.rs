@@ -38,6 +38,18 @@ const BUILT_IN_NAMES: &[&str] = &[
     "iacute_j.loclNLD",
 ];
 
+/// A letter, the languages that need another form of it, and the glyphs that can be the form, the usual one first.
+pub type KnownForm = (&'static str, &'static [&'static str], &'static [&'static str]);
+
+/// The forms that languages need and that have names of their own ([`built_in_sets`] writes their rules).
+pub const KNOWN_FORMS: &[KnownForm] = &[
+    ("i", &["TRK", "AZE", "CRT", "KAZ", "TAT"], &["idotaccent", "i.TRK", "i.loclTRK"]),
+    ("Scedilla", &["ROM", "MOL"], &["Scommaaccent"]),
+    ("scedilla", &["ROM", "MOL"], &["scommaaccent"]),
+    ("Tcedilla", &["ROM", "MOL"], &["Tcommaaccent"]),
+    ("tcedilla", &["ROM", "MOL"], &["tcommaaccent"]),
+];
+
 struct Locl;
 
 static LOCL: Locl = Locl;

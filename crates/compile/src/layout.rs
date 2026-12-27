@@ -549,6 +549,10 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     let mut contextual = None;
     let mut kept = None;
     if opts.implicit {
+        if let Some(font) = input.whole.or(input.font) {
+            let exported = names.iter().map(String::as_str).collect();
+            warnings.extend(crate::lost_kerning::warning(font, &exported, &input.edits.renamed));
+        }
         let index = input.font.map(KernIndex::new);
         let sources = input.edits.source_names();
         let kern_glyphs = crate::kern::glyphs(input.order, &sources, first.gdef_classes.as_ref());
