@@ -360,7 +360,8 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
                 stack.push(path);
                 continue;
             }
-            if !meta.is_file() {
+            // What a killed save left half-written is no part of the font.
+            if !meta.is_file() || entry.file_name().to_str().is_some_and(glyphcraft_format::is_partial_name) {
                 continue;
             }
             if found.len() >= MAX_PACKAGE_FILES {
@@ -1609,7 +1610,7 @@ const MAX_EMPTY_DEPTH: usize = 4;
 fn holds_nothing(dir: &Path, depth: usize) -> bool {
     let nothing = |entry: std::io::Result<std::fs::DirEntry>| {
         let Ok(entry) = entry else { return false };
-        let partial = || entry.file_name().to_str().is_some_and(|name| name.starts_with('.') && name.ends_with(".craft_tmp"));
+        let partial = || entry.file_name().to_str().is_some_and(glyphcraft_format::is_partial_name);
         match entry.file_type() {
             Ok(kind) if kind.is_dir() => depth > 0 && holds_nothing(&entry.path(), depth.saturating_sub(1)),
             Ok(kind) => kind.is_file() && partial(),

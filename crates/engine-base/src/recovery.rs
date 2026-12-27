@@ -117,6 +117,14 @@ pub struct Snapshot {
     pub content: Content,
 }
 
+/// Another file than the document's own that a save writes ([`Session::recovery_before_save`]).
+pub struct SaveTo {
+    pub path: PathBuf,
+    pub format: SourceFormat,
+    /// The font as the document has it after the save: its images are named from `path`.
+    pub font: Arc<Font>,
+}
+
 /// A copy an earlier run left.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Leftover {
@@ -400,28 +408,57 @@ impl Session {
     }
 
     /// Before a save changes the files of the active document's font, which is a folder: has the host keep a whole copy of
-    /// the document, saved or not. Once the document is saved, the next [`Session::recovery_tick`] takes it away; when the
-    /// save fails, it is the copy of the unsaved work. Without room for a copy the save goes on all the same: a full disk
-    /// must not keep anybody from saving.
-    pub fn recovery_before_save(&mut self) {
-        let Some(doc) = self.active() else { return };
+    /// the document, saved or not, that names the file whose files change: `to` when that is another than the document's
+    /// own. Once the document is saved, the next [`Session::recovery_tick`] takes the copy away; when the save fails, call
+    /// [`Session::recovery_save_failed`]. Without a copy the save goes on all the same, since a full disk must not keep
+    /// anybody from saving: the answer is why there is none. A session that keeps no copies answers nothing.
+    pub fn recovery_before_save(&mut self, to: Option<SaveTo>) -> Option<String> {
+        let doc = self.active()?;
         let (id, revision) = (doc.id, doc.revision);
-        let snapshot = Snapshot {
-            document: id,
-            title: doc.title.clone(),
-            original: doc.path.clone(),
-            format: Some(doc.file_format()),
-            through: doc.ext::<OpenedThrough>().cloned(),
-            revision,
-            content: Content::Font(Arc::clone(&doc.font)),
+        let snapshot = match to {
+            Some(SaveTo { path, format, font }) => Snapshot {
+                document: id,
+                title: path.file_stem().map_or_else(|| doc.title.clone(), |n| n.to_string_lossy().into_owned()),
+                original: Some(path),
+                format: Some(format),
+                through: None,
+                revision,
+                content: Content::Font(font),
+            },
+            None => Snapshot {
+                document: id,
+                title: doc.title.clone(),
+                original: doc.path.clone(),
+                format: Some(doc.file_format()),
+                through: doc.ext::<OpenedThrough>().cloned(),
+                revision,
+                content: Content::Font(Arc::clone(&doc.font)),
+            },
         };
         let state = &mut self.recovery;
-        let Some(host) = state.host.as_mut() else { return };
-        if host.write_now(snapshot).is_ok() {
-            let (at, took) = state.copied.get(&id).map_or((f64::NEG_INFINITY, 0.0), |c| (c.at, c.took));
-            state.copied.insert(id, Copied { revision, at, took, failures: 0 });
-            state.changed.remove(&id);
-            state.hurried.remove(&id);
+        let host = state.host.as_mut()?;
+        match host.write_now(snapshot) {
+            Ok(()) => {
+                let (at, took) = state.copied.get(&id).map_or((f64::NEG_INFINITY, 0.0), |c| (c.at, c.took));
+                state.copied.insert(id, Copied { revision, at, took, failures: 0 });
+                state.changed.remove(&id);
+                state.hurried.remove(&id);
+                None
+            }
+            Err(why) => {
+                // One that came too late is taken away with the others.
+                state.copied.entry(id).or_insert(Copied { revision: NONE, at: f64::NEG_INFINITY, took: 0.0, failures: 0 });
+                Some(why)
+            }
+        }
+    }
+
+    /// The save of [`Session::recovery_before_save`] failed: the document stays with its own file, so the copy, which may
+    /// name another, is written again at the next [`Session::recovery_tick`].
+    pub fn recovery_save_failed(&mut self) {
+        let Some(id) = self.active().map(|doc| doc.id) else { return };
+        if let Some(copied) = self.recovery.copied.get_mut(&id) {
+            (copied.revision, copied.at) = (NONE, f64::NEG_INFINITY);
         }
     }
 
