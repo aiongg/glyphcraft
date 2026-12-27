@@ -1,15 +1,20 @@
-//! 23.8.1 What one should know before drawing on: the open letter is locked, a kept version of it is on show, what is selected
-//! lies far outside the letter, or an anchor holds the accent one tried to move, or none does.
+//! 23.8.1 What one should know before drawing on: the open letter is locked, a kept version of it is on show, its range
+//! overlaps that of another drawing, its hints are not those that are exported, what is selected lies far outside the letter,
+//! or an anchor holds the accent one tried to move, or none does.
 
 use egui::{Id, Pos2, Rect, Ui};
 use glyphcraft_components::align::{Standing, standing};
+use glyphcraft_kit::engine::hinting::HintSettings;
+use glyphcraft_kit::engine::hinting::ps::{has_ps_hints, ps_hint_layer};
+use glyphcraft_kit::engine::hinting::settings::main_master;
+use glyphcraft_kit::engine::interp::labels::{bracket_label, partly_overlap};
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::{Component, LayerSide, Shape};
 use glyphcraft_kit::message::{Tone, at};
 use glyphcraft_kit::{Tool, json};
 
-use crate::Page;
 use crate::open::{Open, selected_place};
+use crate::{HINTS, Page};
 
 /// How far from the letter something lies far outside, in parts of the em.
 const FAR: f64 = 1.0;
@@ -28,9 +33,36 @@ pub(crate) fn show(ui: &mut Ui, page: &Page<'_>) {
             let master = open.master.id.clone();
             cx.desk(move |desk, stand| desk.show_letter_master(stand, &master));
         }
+    } else if let Some(words) = overlap(&open) {
+        at(ui, letter, room, Tone::Warn, &words, None);
+    } else if let Some((id, name)) = idle_hints(&open).filter(|_| cx.is_on(HINTS)) {
+        let words = format!("These hints won’t be exported. The font takes those of {name}.");
+        if at(ui, letter, room, Tone::Warn, &words, Some(&format!("Show {name}"))) {
+            cx.desk(move |desk, stand| desk.show_letter_master(stand, &id));
+        }
     } else if !accent(ui, page, &open) && !ui.input(|input| input.pointer.any_down()) {
         far_outside(ui, page, &open, letter);
     }
+}
+
+/// The open drawing's range and another one that shares only a part of it.
+fn overlap(open: &Open<'_>) -> Option<String> {
+    let font = &open.doc.font;
+    let own = open.layer.info.attrs.axis_rules.in_order(&font.axes);
+    let others = open.glyph.layers.iter().filter(|layer| layer.master == open.layer.master && !layer.info.attrs.axis_rules.is_empty());
+    let other = others.into_iter().find(|layer| !own.is_empty() && partly_overlap(&own, &layer.info.attrs.axis_rules.in_order(&font.axes)))?;
+    Some(format!("The ranges {} and {} overlap", bracket_label(font, &open.layer)?, bracket_label(font, other)?))
+}
+
+/// The master whose hints are exported, id and name, while the open drawing of another one has hints by hand.
+fn idle_hints(open: &Open<'_>) -> Option<(String, String)> {
+    let font = &open.doc.font;
+    if open.side == LayerSide::Background || !open.layer.is_master_layer() || !has_ps_hints(&open.layer) {
+        return None;
+    }
+    let settings = HintSettings { main_master: main_master(font), ..HintSettings::default() };
+    let used = ps_hint_layer(font, open.glyph, &settings, &open.layer).filter(|used| used.id != open.layer.id)?;
+    font.masters.iter().find(|master| master.id == used.id).map(|master| (used.id.clone(), master.name.to_string()))
 }
 
 /// Something selected that has no part near the letter, as after pasting from another app.
