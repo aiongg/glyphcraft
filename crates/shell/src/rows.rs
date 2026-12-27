@@ -107,8 +107,11 @@ pub fn beside(id: &str, panel: bool) -> bool {
     anywhere(id) || matches!(id, "edit.undo" | "edit.redo") || panel && id.starts_with("view.")
 }
 
+/// What a new font starts with: Basic Latin with figures and punctuation, and the quotes and dashes of printed text.
+const BASIC: &str = "space uni0021:uni007E ‘ ’ “ ” – — …";
+
 static ROWS: &[ShellRow] = &[
-    ShellRow { row: "file.new", state: on, run: |app| app.open_with("file.new", &json!({})) },
+    ShellRow { row: "file.new", state: on, run: |app| app.open_with("file.newFromGlyphSets", &json!({ "text": BASIC })) },
     ShellRow { row: "file.new-icon-set", state: on, run: |app| app.open_with("file.new", &json!({ "familyName": "Icons", "glyphs": "none" })) },
     ShellRow { row: "file.open", state: on, run: App::ask_open },
     ShellRow { row: CLEAR_RECENT, state: |app| when(!app.recent.files.is_empty()), run: App::clear_recent },
