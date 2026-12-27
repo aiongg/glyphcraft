@@ -7,7 +7,7 @@
 
 "1.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: ⌥, ⌘ and Space while dragging not tried" }
 "1.1.2" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: ⇧ and ⌥ while dragging not tried" }
-"1.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Curve fitting is only in the Pencil tool, no command. Window: a line drawn; closing and going on from an end not tried" }
+"1.1.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: a line drawn; closing not tried; the Pencil does not go on from the end of a path" }
 "1.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: opening at a node, going on from an end and joining two paths work; joining the two ends of an opened path not tried" }
 "1.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A drawing app can't read what you copy" }
 "1.1.6" = { engine = "n/a", window = "partial", old_window = "mostly", missing = "Window: letters nobody drew yet are pale, not tried; no picture or notes" }

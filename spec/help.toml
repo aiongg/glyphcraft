@@ -738,6 +738,7 @@
 "path.setNodes" = "Gives a path other nodes and leaves its stroke and colors."
 "path.simplify" = "Draws curves again with fewer nodes. Corners and straight lines stay."
 "path.addPath" = "Adds a path built from a list of points to the glyph."
+"path.drawFreehand" = "Turns a line drawn by hand into a path with few nodes."
 "transform.booleanUnion" = "Merges overlapping closed paths into one combined outline."
 "transform.booleanSubtract" = "Cuts the selected closed paths, or else the frontmost one, out of the others."
 "transform.booleanExclude" = "Keeps what the selected closed paths, or else the frontmost one, and the others cover, except where they overlap."
