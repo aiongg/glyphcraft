@@ -12,6 +12,9 @@ mod spacing;
 
 use glyphcraft_kit::{PartDef, RowDef};
 
+/// Reads the last filter and the steps kept under a name when the app starts.
+pub use shapes::filter::from_settings as filters_from_settings;
+
 /// The dialogs by their numbers. One that is missing here shows the names of its rows.
 pub const PARTS: &[PartDef] = &[
     PartDef::new("23.1.1", || Box::new(shapes::filter::FilterWindow::default())),
