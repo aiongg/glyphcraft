@@ -43,6 +43,8 @@ pub struct Window {
     pub stand: Stand,
     /// Where the panels stand.
     pub workspace: Arc<Workspace<PanelId>>,
+    /// The first panel of each column that became icons because the window is narrow (`narrow`).
+    pub folded: Vec<PanelId>,
     /// The panel of the icon column that is open.
     pub flyout: Option<PanelId>,
     /// The specs of the panels, which the dock reads again when they change.
@@ -133,6 +135,7 @@ impl Window {
             cameras: Vec::new(),
             stand,
             workspace: Arc::new(dock::essentials()),
+            folded: Vec::new(),
             flyout: None,
             specs: Tracked::new(dock::Specs),
             workspace_id: dock::ESSENTIALS.to_owned(),

@@ -33,11 +33,12 @@ pub fn escape(ui: &Ui) -> bool {
 }
 
 /// Whether the keys that are pressed are for what lies in the window: no field takes them and no menu or dialog is
-/// open. As [`fresh`], it is `false` when a frame is drawn again.
+/// open over it. As [`fresh`], it is `false` when a frame is drawn again.
 pub fn keys_free(ui: &Ui) -> bool {
     use craft::ui::runtime::overlay;
     let ctx = ui.ctx();
-    fresh(ui) && !ctx.egui_wants_keyboard_input() && !overlay::any_open(ctx, overlay::OpenFilter::Keys)
+    // Font Info and a dialog are layers that take keys themselves: only what stands above the content counts.
+    fresh(ui) && !ctx.egui_wants_keyboard_input() && overlay::open_popups(ctx).is_empty() && !overlay::covered_by_modal(ctx)
 }
 
 /// A button. `true` when it was pressed.

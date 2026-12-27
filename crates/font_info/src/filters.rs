@@ -9,12 +9,12 @@ use glyphcraft_kit::{Cx, Look, gap, json, size};
 use glyphcraft_pathops::filters::{self as known, Args, FilterString, Input, ParamKind, Value as Given};
 use glyphcraft_widgets::Answer;
 use glyphcraft_widgets::fields::{Line, Num};
-use glyphcraft_widgets::form::{row, warn};
+use glyphcraft_widgets::form::row;
 use glyphcraft_widgets::grip::Grips;
 
 use crate::exports::Narrow;
 use crate::masters::{cells, plus_menu};
-use crate::sheet::{Hand, Row, Sheet};
+use crate::sheet::{Hand, Row, Sheet, tell};
 
 pub const FILTER: &str = "Filter";
 /// A filter that runs before components become outlines.
@@ -92,7 +92,7 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, sheet: &Sheet, answer: &Answe
                     if let Some(text) = written {
                         edit(json!({"kind": "value", "value": text}));
                     }
-                    entry.sentences().for_each(|sentence| warn(ui, sentence));
+                    tell(ui, entry.sentences());
                     ui.add_space(gap::S);
                 });
             }

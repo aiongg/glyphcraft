@@ -161,7 +161,7 @@ pub struct SettingDef {
 pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "addons.alternatePluginRepos", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "addons.useSystemConsoleForScriptOutput", kind: Kind::Bool, default: DefaultValue::Bool(false) },
-    SettingDef { id: "appearance.alwaysLightModeEditView", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef { id: "appearance.alwaysLightModeEditView", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "appearance.alwaysLightModeFontView", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.color.alignmentZones.dark", kind: Kind::Color, default: DefaultValue::Text("#9ab8dc38") },
     SettingDef { id: "appearance.color.alignmentZones.light", kind: Kind::Color, default: DefaultValue::Text("#9ab8dc38") },
@@ -214,6 +214,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.labelName.orange", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.labelName.purple", kind: Kind::Name, default: DefaultValue::Text("") },
     SettingDef { id: "appearance.labelName.red", kind: Kind::Name, default: DefaultValue::Text("") },
+    SettingDef { id: "appearance.mode", kind: Kind::Choice(&["system", "light", "dark"]), default: DefaultValue::Text("system") },
     SettingDef { id: "appearance.newWindow", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "appearance.textViewWidth", kind: Kind::Number { min: 1.0, max: 100_000.0 }, default: DefaultValue::Number(10_000.0) },
     SettingDef { id: "editing.leverRatio", kind: Kind::Number { min: 1.0, max: 100.0 }, default: DefaultValue::Number(6.0) },
@@ -345,6 +346,7 @@ pub const SCREEN: &[ScreenDef] = &[
         .inert("GlyphCraft sends no crash reports."),
     screen("user.crashReportEmail", "Email", "The address sent with a crash report.", "Crash Reports", "userSettings")
         .inert("GlyphCraft sends no crash reports."),
+    screen("appearance.mode", "Mode", "Light, dark, or as the computer is set.", "Window", "appearance"),
     screen(
         "appearance.newWindow",
         "New Window Design",
@@ -659,6 +661,8 @@ pub enum Reserved {
     RecentDocuments,
     /// The Start Window's last choice of scripts and glyph sets.
     ChooserPicks,
+    /// All that was chosen for the last new font, `{scripts, languages}` (`file.newFromGlyphSets`).
+    NewFont,
     /// The groups of sample strings Edit View offers, `[{name, strings}]`.
     SampleStrings,
     /// What the user changed of the word lists, `{words, removed, own}` ([`crate::word_lists`]).
@@ -689,11 +693,12 @@ pub enum Reserved {
 }
 
 impl Reserved {
-    pub const ALL: [Reserved; 15] = [
+    pub const ALL: [Reserved; 16] = [
         Reserved::Filters,
         Reserved::VisibleScripts,
         Reserved::RecentDocuments,
         Reserved::ChooserPicks,
+        Reserved::NewFont,
         Reserved::SampleStrings,
         Reserved::WordLists,
         Reserved::Languages,
@@ -713,6 +718,7 @@ impl Reserved {
             Reserved::VisibleScripts => "fontView.visibleScripts",
             Reserved::RecentDocuments => "file.recentDocuments",
             Reserved::ChooserPicks => "start.chooserPicks",
+            Reserved::NewFont => "start.newFont",
             Reserved::SampleStrings => "sampleStrings.groups",
             Reserved::WordLists => "words.lists",
             Reserved::Languages => "languages.list",
@@ -734,6 +740,7 @@ impl Reserved {
             Reserved::VisibleScripts => "fontView.setVisibleScripts",
             Reserved::RecentDocuments => "opening and saving documents",
             Reserved::ChooserPicks => "the Start Window",
+            Reserved::NewFont => "file.newFromGlyphSets",
             Reserved::SampleStrings => "the Sample Strings settings",
             Reserved::WordLists => "the Word Lists settings",
             Reserved::Languages => "the Languages settings",
