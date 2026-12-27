@@ -13,7 +13,7 @@ use glyphcraft_kit::engine::model::{Font, Instance, axes};
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::menu::{menu_button, menu_line, menu_row};
 use glyphcraft_kit::{Cx, Look, Value, gap, json, size};
-use glyphcraft_widgets::fields::{Combo, Line, Num, SEVERAL};
+use glyphcraft_widgets::fields::{Combo, Cursor, Line, Num, SEVERAL};
 use glyphcraft_widgets::form::{LABEL, row, section_plus, tall_row, warn};
 use glyphcraft_widgets::side_list::{self, Did, Item};
 use glyphcraft_widgets::{Answer, Asked};
@@ -418,6 +418,8 @@ fn set_external(cx: &Cx<'_>, hand: &Hand, of: &Value, axis: usize, number: Optio
 #[derive(Default)]
 pub struct Narrow {
     wanted: HashMap<String, usize>,
+    /// The names of a new choice are typed at once.
+    cursor: Option<(String, Cursor)>,
 }
 
 impl Narrow {
@@ -438,12 +440,14 @@ impl Narrow {
                 Some(names) if !names.is_empty() => did = Some((which, names.clone())),
                 _ => {
                     self.wanted.insert(id.to_owned(), which);
+                    self.cursor = Some((id.to_owned(), Cursor::default()));
                 }
             }
         });
         if shown > 0 {
             let text = names.as_ref().map(|names| names.join(" "));
-            let line = Line::new("Glyph names", text.as_deref()).gray("Names of glyphs, with spaces between them").lines(2);
+            let cursor = self.cursor.as_ref().filter(|(of, cursor)| of == id && !cursor.granted()).map(|(_, cursor)| cursor.clone());
+            let line = Line::new("Glyph names", text.as_deref()).gray("Names of glyphs, with spaces between them").lines(2).cursor(cursor);
             let entered = tall_row(ui, "", line.height(), |ui| {
                 let width = ui.available_width() - 2.0 * (size::CONTROL + gap::S);
                 line.show(ui, width)

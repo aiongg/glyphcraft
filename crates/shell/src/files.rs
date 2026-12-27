@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use craft::dialogs::service::{FilePanels, FileService};
 use craft::host::{Files as _, PickId, PickRequest, Picked, Wake};
-use glyphcraft_kit::cx::PickAsk;
+use glyphcraft_kit::cx::{FilesAsk, PickAsk};
 use glyphcraft_kit::engine::io::SaveFormat;
 use glyphcraft_kit::{FilePick, json};
 
@@ -29,6 +29,8 @@ enum For {
     Font,
     /// A part of the window, which said what to do with the file.
     Part(PickAsk),
+    /// The same for one or more files.
+    Files(FilesAsk),
 }
 
 pub struct Files {
@@ -63,6 +65,20 @@ impl Files {
     }
 }
 
+/// The file window with the title, the kinds of file and the name a part gave.
+fn of_part(request: PickRequest, pick: FilePick) -> PickRequest {
+    let request = request.title(pick.title);
+    let request = match pick.kinds.first().and_then(|(_, endings)| endings.first()) {
+        Some(ending) if pick.saves => request.suggested_extension(*ending),
+        _ => request,
+    };
+    let request = pick.kinds.iter().fold(request, |request, (name, endings)| request.filter(name.clone(), endings));
+    match pick.name {
+        Some(name) => request.file_name(name),
+        None => request,
+    }
+}
+
 impl App {
     /// The window in hand and its font.
     pub(crate) fn whose(&self) -> Whose {
@@ -73,10 +89,10 @@ impl App {
         self.files.ask(self.whose(), PickRequest::open("document").title("Open").filter("Fonts", FONTS), For::Font);
     }
 
-    /// Saves to the font's own file; one without a file, or read from a compiled font, asks for a place.
+    /// Saves to the font's own file; one without a file, whose file is gone, or read from a compiled font, asks for a place.
     pub(crate) fn save(&mut self, whose: Whose) {
         let Some(doc) = whose.font.and_then(|font| self.doc_of(font)) else { return };
-        if doc.path.is_none() || SaveFormat::of_source(doc.file_format()).is_none() {
+        if doc.path.is_none() || doc.file_is_gone() || SaveFormat::of_source(doc.file_format()).is_none() {
             self.ask_save(whose, None);
         } else {
             self.file_command(whose, "file.save", json!({}));
@@ -95,17 +111,12 @@ impl App {
 
     /// Shows the file window a part of the window in hand asked for.
     pub(crate) fn pick_for_part(&mut self, pick: FilePick, then: PickAsk) {
-        let request = if pick.saves { PickRequest::save("part") } else { PickRequest::open("part") }.title(pick.title);
-        let request = match pick.kinds.first().and_then(|(_, endings)| endings.first()) {
-            Some(ending) if pick.saves => request.suggested_extension(*ending),
-            _ => request,
-        };
-        let request = pick.kinds.iter().fold(request, |request, (name, endings)| request.filter(name.clone(), endings));
-        let request = match pick.name {
-            Some(name) => request.file_name(name),
-            None => request,
-        };
-        self.files.ask(self.whose(), request, For::Part(then));
+        let request = if pick.saves { PickRequest::save("part") } else { PickRequest::open("part") };
+        self.files.ask(self.whose(), of_part(request, pick), For::Part(then));
+    }
+
+    pub(crate) fn pick_files_for_part(&mut self, pick: FilePick, then: FilesAsk) {
+        self.files.ask(self.whose(), of_part(PickRequest::open_many("part"), pick), For::Files(then));
     }
 
     pub(crate) fn pick_folder_for_part(&mut self, title: String, then: PickAsk) {
@@ -130,13 +141,28 @@ impl App {
         self.ctx.request_repaint();
     }
 
+    fn picked_files(&mut self, whose: Whose, picked: Picked, then: FilesAsk) {
+        let files = match picked {
+            Picked::Paths(files) if !files.is_empty() => files,
+            Picked::Failed(e) | Picked::Unavailable(e) => return self.say(whose.window, e),
+            _ => return,
+        };
+        if whose.font.is_some_and(|font| !self.in_front(font)) || !self.turn_to(whose.window) {
+            return self.say(whose.window, "The files were not used: another font is being changed, or this one was closed.".to_owned());
+        }
+        self.with_cx(|cx| then(cx, files));
+        self.ctx.request_repaint();
+    }
+
     /// Takes the answer of a file window, once it has come.
     pub(crate) fn take_picked(&mut self) {
         let Some((id, whose, _)) = &self.files.asked else { return };
         let (id, whose) = (*id, *whose);
         let Some(picked) = self.files.service.take_answer(id) else { return };
-        if let Some((_, _, For::Part(then))) = self.files.asked.take() {
-            return self.act(|app| app.picked_for_part(whose, picked, then));
+        match self.files.asked.take() {
+            Some((_, _, For::Part(then))) => return self.act(|app| app.picked_for_part(whose, picked, then)),
+            Some((_, _, For::Files(then))) => return self.picked_files(whose, picked, then),
+            _ => {}
         }
         match picked {
             Picked::Paths(paths) => {
