@@ -3,6 +3,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
+//! | [`acting`] | the glyphs a row, menu or dialog acts on, and the glyphs that use them |
 //! | [`form`] | rows with a name at the left, sections with a **+** in their heading, a sentence under a field |
 //! | [`fields`] | fields for words and numbers that can show a value from elsewhere in gray, or several values |
 //! | [`glyph_cell`] | the cell of one glyph: its drawing, its name and its signs |
@@ -15,6 +16,7 @@
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
 #![forbid(unsafe_code)]
 
+pub mod acting;
 pub mod asked;
 pub mod choose;
 pub mod fields;
