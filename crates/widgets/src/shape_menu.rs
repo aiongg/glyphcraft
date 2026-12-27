@@ -20,6 +20,7 @@ use glyphcraft_kit::{Cx, Front, Tool, Value, View, json, plain};
 use glyphcraft_tools::Selection;
 
 use crate::acting::users;
+use crate::changed_component::changed_component;
 use crate::color_rows::color_rows;
 
 /// The most rows of serifs, brushes and the like.
@@ -250,6 +251,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         }
         // Two nodes hold a segment; a single one is nothing to copy.
         "cut" | "copy" if right.number == "21.2.1" && !two(right) => None,
+        // The clipboard holds no note.
+        "cut" | "copy" if right.number == "21.2.9" => None,
         "cut" => line(row.label, wish("edit.cut")),
         "copy" => line(row.label, wish("edit.copy")),
         "paste" => line(row.label, wish("edit.paste")),
@@ -267,7 +270,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             right.item("guide.makeLocal").and_then(|_| line(row.label, Some(Act::Dialog("23.1.6"))))
         }
         "create-component-from-selection" => line(row.label, Some(Act::Dialog("23.2.8"))),
-        "same-change-in-other-glyphs" => line(row.label, None),
+        "same-change-in-other-glyphs" => line(row.label, changed_component(cx).map(|_| Act::Dialog("23.2.7"))),
         "copy-attributes" => line(row.label, Some(Act::Take(right.targets(None)))),
         "paste-attributes" => {
             let text = cx.stand.attributes.as_deref()?;

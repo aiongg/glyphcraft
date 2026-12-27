@@ -3460,10 +3460,13 @@ dependencies = [
  "craft",
  "egui",
  "glyphcraft-format",
+ "glyphcraft-geom",
  "glyphcraft-glyphquery",
  "glyphcraft-kit",
+ "glyphcraft-net",
  "glyphcraft-tools",
  "glyphcraft-widgets",
+ "log",
  "serde_json",
 ]
 
@@ -4462,6 +4465,7 @@ dependencies = [
  "glyphcraft-craft-ext",
  "glyphcraft-engine-core",
  "glyphcraft-geom",
+ "glyphcraft-glyphquery",
  "glyphcraft-kit",
  "glyphcraft-render",
  "glyphcraft-tools",

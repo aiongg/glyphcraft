@@ -39,6 +39,7 @@ pub fn window_commands() -> Vec<WindowCommand> {
             menu: !c.menu.is_empty(),
             shortcut: c.shortcut.map(str::to_string),
             fixed: false,
+            when: None,
         })
         .collect();
     let fixed = |id: String, label: &str, section: &str, shortcut: &str| WindowCommand {
@@ -48,6 +49,7 @@ pub fn window_commands() -> Vec<WindowCommand> {
         menu: false,
         shortcut: Some(shortcut.to_string()),
         fixed: true,
+        when: None,
     };
     out.extend(glyphcraft_tools::TOOLS.iter().map(|t| fixed(format!("{TOOL_PREFIX}{}", t.id), t.label, TOOLS_SECTION, t.shortcut)));
     let numbered = numbered_keys::all();
