@@ -11,7 +11,7 @@ use super::common::{COMPONENT_LOCKED, LOCKED, Outcome, Scope, each_layer, scope}
 use super::*;
 use crate::EngineError;
 use crate::locks::LOCKED_PATH;
-use crate::params::Params;
+use crate::params::{Params, TargetKind};
 
 const EMPTY: &str = "the layer has no drawing";
 
