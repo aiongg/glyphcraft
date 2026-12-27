@@ -146,9 +146,8 @@ impl Named {
             };
             let path = answer.get("filter").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
             let path: Vec<&str> = on_computer.then_some(COMPUTER).into_iter().chain(path).collect();
+            stand.overview.show_all();
             stand.overview.entries = vec![path.join("/")];
-            stand.overview.tags.clear();
-            stand.overview.to_review = false;
             asked::settings_changed();
             None
         });

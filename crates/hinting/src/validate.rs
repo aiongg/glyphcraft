@@ -139,6 +139,9 @@ fn zone_rules(s: &HintSettings, out: &mut Vec<HintFinding>) {
         })
         .collect();
     spans.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    // A zone that is there twice is one zone, as for a master whose ascender and cap height share a
+    // position and an overshoot.
+    spans.dedup_by(|a, b| (a.0, a.1) == (b.0, b.1));
     let min_gap = (2.0 * s.effective_blue_fuzz() + 1.0).max(1.0);
     for pair in spans.windows(2) {
         let [(_, high, z1), (low, _, z2)] = pair else { continue };
@@ -262,6 +265,7 @@ mod tests {
     #[test]
     fn each_zone_rule_reports_its_case() {
         assert_eq!(rules(&with_zones(&[(0.0, -16.0), (500.0, 16.0), (510.0, 16.0)])), ["zones.overlap"]);
+        assert!(rules(&with_zones(&[(0.0, -16.0), (700.0, 16.0), (700.0, 16.0)])).is_empty(), "one zone, there twice");
         assert_eq!(rules(&with_zones(&[(0.0, -16.0), (500.0, 16.0), (518.0, 16.0)])), ["zones.tooClose"], "2 units apart, 3 needed");
         let mut font = with_zones(&[(0.0, -16.0), (500.0, 16.0), (518.0, 16.0)]);
         Arc::make_mut(&mut font.info).params.set(BLUE_FUZZ, glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(0)));

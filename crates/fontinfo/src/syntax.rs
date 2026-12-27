@@ -33,6 +33,8 @@ enum Rule {
     Angle,
     /// A percentage of inset from 0 to below 50 (per-script allowed).
     Inset,
+    /// Sides of squares as percentages of the em, separated by commas.
+    Squares,
     /// An OpenType tag: four printable ASCII characters, spaces only at the end.
     Tag,
     /// Feature tags, one per entry or separated by commas.
@@ -121,6 +123,7 @@ const RULES: &[(&str, Rule)] = &[
     ("CJK Grid Horizontal", Rule::Whole(1, MAX_GRID)),
     ("CJK Grid Vertical", Rule::Whole(1, MAX_GRID)),
     ("CJK Guide", Rule::Inset),
+    ("Square Guide", Rule::Squares),
     ("Axis Location", Rule::AxisLocation),
 ];
 
@@ -153,6 +156,9 @@ const U16_MAX: i64 = 65_535;
 const I16_MAX: i64 = 32_767;
 /// Most rows or columns of a CJK grid.
 const MAX_GRID: i64 = 100;
+/// Most squares behind a drawing, and the largest side of one in percent of the em.
+const MAX_SQUARES: usize = 10;
+const MAX_SQUARE: f64 = 200.0;
 /// Highest Unicode range bit the OS/2 table defines; 123 to 127 are reserved.
 const LAST_UNICODE_RANGE: i64 = 122;
 /// Highest PANOSE digit: each category has at most sixteen values.
@@ -265,6 +271,17 @@ pub fn check(spec: &ParamSpec, value: Value) -> Result<Value, String> {
             .filter(|n| (0.0..50.0).contains(n))
             .map(|_| value.clone())
             .ok_or_else(|| "the value is a percentage from 0 to below 50".to_string()),
+        Rule::Squares => {
+            let text = text()?;
+            let sides: Vec<&str> = text.split(',').collect();
+            let fits = |side: &&str| side.trim().parse::<f64>().is_ok_and(|side| side > 0.0 && side <= MAX_SQUARE);
+            if !text.is_empty() && (sides.len() > MAX_SQUARES || !sides.iter().all(fits)) {
+                return Err(format!(
+                    "the value is up to {MAX_SQUARES} percentages above 0 and up to {MAX_SQUARE}, separated by commas, such as 80, 92"
+                ));
+            }
+            Ok(value)
+        }
         Rule::Tag => tag(&text()?).map(|()| value),
         Rule::TagList => {
             // The export takes an entry as one tag, and no tag holds a comma.
@@ -639,6 +656,7 @@ mod tests {
             ("CJK Grid Horizontal", json!(8), json!(1000)),
             ("CJK Grid Vertical", json!(8), json!(-8)),
             ("CJK Guide", json!("kana:5"), json!(60)),
+            ("Square Guide", json!("80, 92.5"), json!("80,")),
             ("Axis Location", json!([{"Axis": "Weight", "Location": 400}]), json!([{"Axis": "Weight", "Location": "heavy"}])),
         ]
     }

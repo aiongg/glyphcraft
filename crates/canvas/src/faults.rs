@@ -3,7 +3,7 @@
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use glyphcraft_kit::engine::interp::labels::{layer_title, special_label};
-use glyphcraft_kit::engine::model::{LayerSide, Shape as Part};
+use glyphcraft_kit::engine::model::{Layer, LayerSide, Path, Shape as Part, width_points};
 use glyphcraft_kit::{Look, Tool, Value, gap, json, size};
 use glyphcraft_tools::{Item, Selection};
 use glyphcraft_widgets::Asked;
@@ -46,8 +46,15 @@ pub(crate) struct Faults {
     mistakes: Asked,
     crossings: Asked,
     masters: Asked,
-    /// The glyph whose masters don't match, and why.
-    unlike: Option<(String, String)>,
+    unlike: Option<Unlike>,
+}
+
+/// The glyph whose masters don't match, and why.
+struct Unlike {
+    glyph: String,
+    words: String,
+    /// Nothing can be calculated between the masters. Else the shapes only change places on the way.
+    stops: bool,
 }
 
 fn pairs(place: &Value, key: &str) -> Vec<(usize, usize)> {
@@ -80,8 +87,8 @@ impl Faults {
             if !drags {
                 self.compare(ui, &open);
             }
-            if let Some((_, words)) = self.unlike.as_ref().filter(|(glyph, _)| *glyph == *open.glyph.name) {
-                bar(ui, &open, words);
+            if let Some(unlike) = self.unlike.as_ref().filter(|unlike| *unlike.glyph == *open.glyph.name) {
+                bar(ui, &open, &unlike.words, if unlike.stops { page.look.bad } else { page.look.unsaved });
             }
         }
         // The check reads the front only.
@@ -165,19 +172,44 @@ impl Faults {
             return;
         }
         let causes = answer.get("glyphs").and_then(|glyphs| glyphs.get(0)).and_then(|report| report.get("causes")).and_then(Value::as_array);
-        let cause = causes.into_iter().flatten().find(|cause| cause.get("stops").and_then(Value::as_bool) == Some(true));
-        self.unlike = cause.map(|cause| (open.glyph.name.to_string(), sentence(open, cause)));
+        let causes = || causes.into_iter().flatten();
+        let stops = causes().find(|cause| cause.get("stops").and_then(Value::as_bool) == Some(true)).map(|cause| (sentence(open, cause), true));
+        let widths = || uneven_widths(open).map(|words| (words, true));
+        let order = || causes().find(|cause| cause.get("cause").and_then(Value::as_str) == Some("order")).map(|cause| (sentence(open, cause), false));
+        self.unlike = stops.or_else(widths).or_else(order).map(|(words, stops)| Unlike { glyph: open.glyph.name.to_string(), words, stops });
     }
 }
 
-/// The red bar over the letter. The reason stands above it when the letter is large, else under the pointer.
-fn bar(ui: &Ui, open: &Open<'_>, words: &str) {
+/// A stroke with another number of width points on a segment than in another master. One without any there is no mistake: it
+/// keeps its own width.
+fn uneven_widths(open: &Open<'_>) -> Option<String> {
+    fn path(layer: &Layer, shape: usize) -> Option<&Path> {
+        if let Some(Part::Path(path)) = layer.shapes.get(shape) { Some(path) } else { None }
+    }
+    for shape in 0..open.layer.shapes.len() {
+        let Some(own) = path(&open.layer, shape).filter(|own| own.nodes.iter().any(width_points::stated)) else { continue };
+        for master in open.doc.font.masters.iter() {
+            let Some(other) = open.glyph.layers.iter().find(|layer| layer.id == master.id).and_then(|layer| path(layer, shape)) else { continue };
+            if let Err(unlike) = width_points::matched(&[own, other])
+                && let [here, there] = unlike.counts.as_slice()
+            {
+                let points = if *here == 1 { "width point" } else { "width points" };
+                return Some(format!("{here} {points} here, {there} in {} on the same segment", master.name));
+            }
+        }
+    }
+    None
+}
+
+/// The bar over the letter, red where nothing can be calculated between the masters. The reason stands above it when the
+/// letter is large, else under the pointer.
+fn bar(ui: &Ui, open: &Open<'_>, words: &str, color: Color32) {
     let (look, room) = (&open.page.look, open.page.room);
     let (left, right) = (open.origin.x, open.at(open.layer.width, 0.0).x);
     let top = open.at(0.0, crate::behind::top(open)).y.max(room.top() + BAR);
     let painter = ui.painter();
     let bar = Rect::from_x_y_ranges(left.min(right)..=left.max(right), top - BAR..=top);
-    painter.rect_filled(bar, 0.0, look.bad);
+    painter.rect_filled(bar, 0.0, color);
     let galley = painter.layout_no_wrap(words.to_owned(), FontId::proportional(size::SMALL), look.bad);
     let mut place = Align2::CENTER_BOTTOM.anchor_size(pos2(bar.center().x, bar.top() - gap::XS), galley.size());
     if open.page.em(open.row) >= ROOMY && place.width() < room.width() && place.top() >= room.top() {
