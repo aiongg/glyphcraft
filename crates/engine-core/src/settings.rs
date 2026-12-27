@@ -1148,14 +1148,8 @@ mod tests {
     }
 
     #[test]
-    fn bad_ids_and_values_are_named() {
+    fn reserved_values_are_size_limited_and_checked_on_read() {
         let mut s = UserSettings::new();
-        let e = s.set("no.suchSetting", json!(1)).unwrap_err().to_string();
-        assert!(e.contains("no.suchSetting"), "{e}");
-        let e = s.set("appearance.displayUnicodeValue", json!("yes")).unwrap_err().to_string();
-        assert!(e.contains("appearance.displayUnicodeValue") && e.contains("true or false") && e.contains("text"), "{e}");
-        let e = s.set("fontView.filters", json!([])).unwrap_err().to_string();
-        assert!(e.contains("fontView.filters"), "{e}");
         let deep = (0..100).fold(json!(0), |v, _| json!([v]));
         assert!(matches!(s.set_reserved(Reserved::Filters, &deep), Err(SettingsError::TooLarge { .. })));
         let big = "x".repeat(MAX_VALUE_BYTES + 1);

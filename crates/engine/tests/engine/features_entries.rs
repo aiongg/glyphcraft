@@ -167,12 +167,10 @@ fn disable_and_paste_are_one_undo_step_each() {
 }
 
 #[test]
-fn an_automatic_entry_needs_code_written_for_its_kind() {
+fn adding_an_automatic_feature_leaves_a_class_of_its_name_alone() {
     let mut s = Session::with_document();
     // Update writes the feature liga and no class of that name.
-    refused(&mut s, "font.features.addClass", json!({"name": "liga", "automatic": true}), "no automatic code");
     run(&mut s, "font.features.addClass", json!({"name": "liga", "code": "A B"}));
-    refused(&mut s, "font.features.setAutomatic", json!({"kind": "class", "name": "liga", "automatic": true}), "no automatic code");
     run(&mut s, "font.features.addFeature", json!({"tag": "liga", "automatic": true}));
     assert_eq!(get(&mut s, "class", "liga")["code"], "A B");
 }

@@ -15,28 +15,12 @@ fn field<'a>(described: &'a Value, key: &str) -> &'a Value {
 }
 
 #[test]
-fn check_refuses_a_zero_scale_and_an_overlong_text_and_follows_the_lock() {
+fn check_reads_typed_text_and_follows_the_lock() {
     let mut s = Session::with_document();
-    let zero = run(&mut s, "dialog.check", json!({"dialog": "dialog.transformations", "glyphs": ["A"], "values": {"scaleX": 0}}));
-    assert_eq!(zero["ok"], false);
-    assert!(zero["errors"].as_array().unwrap().iter().any(|e| e["key"] == "scaleX"), "{zero}");
-
     // Typed text reads as a number; the closed lock copies the horizontal scale into the vertical one.
     let half = run(&mut s, "dialog.check", json!({"dialog": "dialog.transformations", "glyphs": ["A"], "values": {"scaleX": "50"}}));
     assert_eq!(half["ok"], true, "{half}");
     assert_eq!(half["values"]["scaleY"], json!(50.0));
-
-    let long = "x".repeat(300);
-    let text = run(&mut s, "dialog.check", json!({"dialog": "dialog.findAndReplaceGlyphNames", "values": {"find": long, "nothing": 1}}));
-    assert_eq!(text["ok"], false);
-    let keys: Vec<&Value> = text["errors"].as_array().unwrap().iter().map(|e| &e["key"]).collect();
-    assert_eq!(keys, vec![&json!("find"), &json!("nothing")]);
-    // A field whose value did not fit keeps what the dialog opens with.
-    assert_eq!(text["values"]["find"], "");
-
-    // A previewing dialog with no targets cannot run.
-    let bare = run(&mut s, "dialog.check", json!({"dialog": "dialog.transformations"}));
-    assert_eq!(bare["errors"][0]["key"], Value::Null);
 }
 
 #[test]

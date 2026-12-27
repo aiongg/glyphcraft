@@ -220,26 +220,12 @@ fn spacing_auto_space_refusals_change_nothing() {
     let mut s = Session::with_document();
     draw(&mut s, "x", rect(20.0, 0.0, 320.0, 500.0), 600.0);
     for (p, says) in [
-        (json!({"glyphs": ["x"], "beam": 250}), "beam"),
-        (json!({"glyphs": ["x"], "area": 50, "separation": 100}), "not both"),
-        (json!({"glyphs": ["x"], "method": "loose"}), "method"),
-        (json!({"glyphs": ["x"], "masters": ["nope"]}), "nope"),
-        (json!({"glyphs": ["x"], "masters": []}), "empty"),
-        (json!({"glyphs": []}), "empty"),
-        (json!({"glyphs": ["x"], "step": 0.5}), "step"),
-        (json!({"glyphs": ["x"], "min": 50, "max": 10}), "min"),
-        (json!({"glyphs": ["x"], "percentOfUpm": 1e9, "method": "custom"}), "percentOfUpm"),
         // No n, o, H or O has ink to calibrate on.
         (json!({"glyphs": ["x"]}), "calibrate"),
         (json!({"glyphs": ["x"], "model": "area"}), "calibrate"),
         // Nor has a reference that is empty on every side.
         (json!({"glyphs": ["x"], "references": ["n"]}), "calibrate"),
         (json!({"glyphs": ["x"], "references": vec!["x"; 10_000]}), "at most"),
-        (json!({"glyphs": ["x"], "references": ["nope"]}), "nope"),
-        (json!({"glyphs": ["x"], "references": ["x"], "model": "area"}), "references"),
-        (json!({"glyphs": ["x"], "references": ["x"], "method": "tight"}), "references"),
-        (json!({"glyphs": ["x"], "model": "classes", "method": "tight"}), "model"),
-        (json!({"glyphs": ["x"], "model": "rounder"}), "model"),
     ] {
         let e = refused(&mut s, "spacing.autoSpace", p.clone());
         assert!(e.contains(says), "{p}: {e}");

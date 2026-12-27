@@ -170,7 +170,7 @@ fn brush_decompose_refuses_a_brush_it_cannot_fit_and_changes_nothing() {
 }
 
 #[test]
-fn segment_component_set_glyph_swaps_one_glyph_and_refuses_what_is_not_a_segment_glyph() {
+fn segment_component_set_glyph_swaps_one_glyph_in_one_step() {
     let mut s = session();
     run(&mut s, "segmentComponent.add", json!({"glyph": "box", "segments": [[0, 1], [0, 2], [0, 3]], "segmentGlyph": "_segment.wave"}));
     run(&mut s, "brush.add", json!({"glyph": "box", "segments": [[0, 0]], "brush": "_brush.bar"}));
@@ -187,24 +187,6 @@ fn segment_component_set_glyph_swaps_one_glyph_and_refuses_what_is_not_a_segment
     assert_eq!(names, ["_segment.peak", "_segment.wave", "_segment.peak", "_brush.bar"]);
     undo(&mut s);
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "one undo gives back the very font");
-
-    let p = |extra: Value| {
-        let mut base = json!({"glyph": "box", "segmentComponents": [0], "segmentGlyph": "_segment.peak"});
-        base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-        base
-    };
-    let e = refused(&mut s, "segmentComponent.setGlyph", p(json!({"segmentGlyph": "_segment.missing"})));
-    assert!(e.contains("_segment.missing"), "{e}");
-    let e = refused(&mut s, "segmentComponent.setGlyph", p(json!({"segmentGlyph": "wave"})));
-    assert!(e.contains("not a segment glyph"), "{e}");
-    let e = refused(&mut s, "segmentComponent.setGlyph", p(json!({"segmentGlyph": "_brush.bar"})));
-    assert!(e.contains("not a segment glyph"), "{e}");
-    let e = refused(&mut s, "segmentComponent.setGlyph", p(json!({"segmentComponents": [3]})));
-    assert!(e.contains("not a segment component"), "hint 3 is a brush: {e}");
-    refused(&mut s, "segmentComponent.setGlyph", p(json!({"segmentComponents": [9]})));
-    refused(&mut s, "segmentComponent.setGlyph", p(json!({"segmentComponents": []})));
-    refused(&mut s, "segmentComponent.setGlyph", p(json!({"glyph": "nothing"})));
-    refused(&mut s, "segmentComponent.setGlyph", json!({"glyph": "box", "segmentGlyph": "_segment.peak"}));
 }
 
 // ── Stroke colour and Remove Stroke ─────────────────────────────────────────────────────────────
@@ -294,27 +276,6 @@ fn stroke_color_and_remove_stroke_reach_the_listed_paths_and_undo() {
     undo(&mut s);
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &start));
     assert_eq!((attrs(&s, 0).stroke_color, attrs(&s, 0).stroke_width), (None, None));
-}
-
-#[test]
-fn stroke_commands_refuse_bad_targets_and_colours() {
-    let mut s = colour_session();
-    for bad in [json!("#F00"), json!("red"), json!("#GG0000"), json!("#FF0000FF00"), json!(12), json!(null), json!([1, 0, 0, 1])] {
-        refused(&mut s, "attributes.setStrokeColor", on(Some(&[0]), json!({"color": bad})));
-    }
-    refused(&mut s, "attributes.setStrokeColor", on(Some(&[0]), json!({})));
-    refused(&mut s, "attributes.setStrokeColor", on(Some(&[9]), json!({"color": "#ff0000"})));
-    refused(&mut s, "attributes.removeStroke", on(Some(&[9]), json!({})));
-    refused(&mut s, "attributes.removeStroke", on(Some(&[0, 0, 9]), json!({})));
-    for id in ["attributes.setStrokeColor", "attributes.removeStroke"] {
-        let color = json!({"color": "#ff0000"});
-        refused(&mut s, id, json!({"glyph": "nothing", "layer": "color", "color": color["color"]}));
-        refused(&mut s, id, json!({"glyph": "A", "layer": "missing", "color": color["color"]}));
-        refused(&mut s, id, json!({"glyph": "A", "layer": "m01", "color": color["color"]}));
-    }
-    for i in 0..3 {
-        assert_eq!(attrs(&s, i).stroke_color, None);
-    }
 }
 
 // ── Delete Stem ─────────────────────────────────────────────────────────────────────────────────

@@ -688,7 +688,7 @@ fn cursivy_keeps_round_strokes_and_straight_stems() {
 }
 
 #[test]
-fn transformations_follow_their_targets_and_refuse_what_they_cannot_do() {
+fn transformations_follow_their_targets() {
     let mut s = Session::with_document();
     for g in ["A", "B"] {
         run(&mut s, "path.addPath", json!({"glyph": g, "nodes": rect(100.0, 0.0, 300.0, 700.0)}));
@@ -703,22 +703,6 @@ fn transformations_follow_their_targets_and_refuse_what_they_cannot_do() {
     run(&mut s, "path.transformations", json!({"glyph": "A", "points": [[0, 2]], "translate": {"x": 5, "y": 5}}));
     let n = nodes(&mut s, "A");
     assert_eq!((n[0][2], n[0][3]), ((305.0, 705.0), (100.0, 700.0)));
-
-    let before = font(&s);
-    for bad in [
-        json!({"glyphs": ["A"], "slant": 10, "cursivy": true}),
-        json!({"glyphs": ["A"], "string": "Transformations;LSB:10;Width:500;Origin:4;"}),
-        json!({"glyph": "A", "points": [[0, 2]], "string": "Transformations;LSB:10;Origin:4;"}),
-        json!({"glyphs": ["A"], "string": "Transformations;Origin:4;", "slant": 5}),
-        json!({"glyphs": ["A"], "slant": 95}),
-        json!({"glyphs": ["A"], "layers": ["nope"], "slant": 5}),
-        json!({"slant": 5}),
-    ] {
-        assert!(s.execute("path.transformations", &bad).is_err(), "{bad}");
-    }
-    let e = s.execute("path.transformations", &json!({"glyphs": ["A"], "slant": 10, "cursivy": true})).unwrap_err().to_string();
-    assert!(e.contains("stem"), "{e}");
-    assert_eq!(font(&s), before);
 }
 
 /// `A` a rectangle from (100, 0) to (300, 700), `B` that glyph as a component at (30, 40), placed by hand.

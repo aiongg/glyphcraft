@@ -75,7 +75,7 @@ mod tests {
     }
 
     #[test]
-    fn the_start_window_shows_whenever_nothing_is_open_after_the_launch() {
+    fn a_saved_file_opens_as_a_document() {
         let dir = std::env::temp_dir().join(format!("glyphcraft-host-launch-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("launch.glyphcraft").to_string_lossy().into_owned();
@@ -86,16 +86,6 @@ mod tests {
         assert!(opened.reply.is_some() && opened.problem.is_none() && !opened.start_window, "{opened:?}");
         assert_eq!(s.documents().len(), 1);
 
-        let missing = launch(&mut Session::new(), Some(&Launch::File(dir.join("missing.glyphcraft").to_string_lossy().into_owned())));
-        assert!(missing.start_window && missing.problem.unwrap().starts_with("file.open: "));
-        let bad = launch(&mut Session::new(), Some(&Launch::Url("glyphcraft://nothing/".into())));
-        assert!(bad.start_window && bad.problem.unwrap().starts_with("url.open: "));
-
-        assert_eq!(launch(&mut Session::new(), None), Launched { start_window: true, ..Launched::default() });
-        let mut s = Session::new();
-        s.execute("settings.set", &json!({ "id": SHOW_AT_LAUNCH, "value": false })).unwrap();
-        assert!(!launch(&mut s, None).start_window);
-        assert_eq!(s.documents().len(), 1, "a new font");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

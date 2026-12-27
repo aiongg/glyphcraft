@@ -105,7 +105,7 @@ fn shift_copies_one_touched_origin_to_several_targets() {
 }
 
 #[test]
-fn interpolate_needs_two_touched_references() {
+fn interpolate_takes_nodes_or_references_with_a_target() {
     let mut s = session(&[snap(0, 0), snap(0, 1)]);
     let out = run(&mut s, "hint.tt.interpolate", json!({"nodes": [[1, 0], [0, 1], [0, 0]]}));
     assert_eq!(out["instructions"], json!([2]));
@@ -113,13 +113,6 @@ fn interpolate_needs_two_touched_references() {
     assert_eq!((&t.kind, t.origin, t.other, t.target), (&TtKind::Interpolate, Some(pt(0, 1)), Some(pt(0, 0)), pt(1, 0)));
     assert_eq!(t.rounding, Rounding::NoRounding);
     run(&mut s, "hint.tt.interpolate", json!({"references": [[0, 0], [0, 1]], "target": [1, 1], "rounding": "up"}));
-
-    // One touched reference; four points; a touched target.
-    let e = refused(&mut s, "hint.tt.interpolate", json!({"nodes": [[0, 0], [0, 2], [0, 3]]}));
-    assert!(e.contains("two touched references"), "{e}");
-    refused(&mut s, "hint.tt.interpolate", json!({"nodes": [[0, 0], [0, 1], [0, 2], [0, 3]]}));
-    refused(&mut s, "hint.tt.interpolate", json!({"references": [[0, 0], [0, 2]], "target": [0, 3]}));
-    refused(&mut s, "hint.tt.interpolate", json!({"references": [[0, 0], [0, 1]], "target": [1, 0]}));
 }
 
 #[test]

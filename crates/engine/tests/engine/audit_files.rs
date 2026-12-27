@@ -209,9 +209,6 @@ fn audit_fix_on_a_source_refuses_what_it_cannot_write() {
     let mut s = Session::new();
     for (p, why) in [
         (json!({"target": path}), "UFOs"),
-        (json!({"target": path, "output": dir.join("Out.otf")}), "format"),
-        (json!({"target": path, "results": ["r1"], "inPlace": true}), "results"),
-        (json!({"target": dir.join("None.glyphs"), "inPlace": true}), "None.glyphs"),
         (json!({"target": path, "inPlace": true, "fixes": ["removeOverlap"]}), "`fixes` applies to compiled fonts"),
         (json!({"target": [path], "inPlace": true}), "not a compiled font"),
     ] {

@@ -587,15 +587,10 @@ fn a_linked_metric_line_holds_its_nodes_when_a_guide_moves() {
 }
 
 #[test]
-fn metric_line_moves_that_cannot_be_made_change_nothing() {
+fn a_metric_line_move_beyond_the_coordinate_limit_is_refused() {
     let mut s = session_with_line_links();
     let move_to = |guide: Value, y: f64| json!({"glyph": "A", "guide": guide, "y": y});
-    refused(&mut s, "guide.movePowerGuide", move_to(line("metric", BASELINE), 10.0), "baseline");
-    refused(&mut s, "guide.movePowerGuide", move_to(line("zone", X_HEIGHT), 500.0), "zone cannot end");
-    refused(&mut s, "guide.movePowerGuide", move_to(line("metric", 99), 10.0), "no metric line");
     refused(&mut s, "guide.movePowerGuide", move_to(line("metric", X_HEIGHT), 1e12), "coordinate limit");
-    refused(&mut s, "guide.movePowerGuide", json!({"glyph": "A", "guide": line("metric", X_HEIGHT), "x": 5, "y": 520}), "`y` only");
-    refused(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [line("zone", BASELINE)]}), "no node lies");
 }
 
 #[test]

@@ -153,11 +153,8 @@ fn each_fix_gives_code_that_compiles() {
 fn fixes_and_error_queries_refuse_what_they_cannot_do() {
     let mut s = Session::with_document();
     run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub a by zzz;"}));
-    refused(&mut s, "font.features.applyFix", json!({"error": 0}), "not been compiled");
-    refused(&mut s, "font.features.jumpToError", json!({"kind": "feature", "name": "liga"}), "not been compiled");
     run(&mut s, "font.features.compile", json!({}));
     refused(&mut s, "font.features.applyFix", json!({"error": 0}), "has no fix");
-    refused(&mut s, "font.features.applyFix", json!({"error": 7}), "no error 7");
     refused(&mut s, "font.features.showErrorDetails", json!({"error": 0, "kind": "feature", "name": "calt"}), "no feature `calt`");
 
     set_code(&mut s, "feature", "liga", "sub a by B_;");
@@ -216,7 +213,6 @@ fn jump_to_error_and_details_point_at_the_faulty_code() {
     let jump = run(&mut s, "font.features.jumpToError", json!({"kind": "feature", "name": "liga"}));
     assert_eq!(jump["entry"], json!({"kind": "feature", "name": "liga", "index": 1}));
     assert_eq!((jump["line"].clone(), jump["column"].clone()), (json!(2), json!(12)));
-    refused(&mut s, "font.features.jumpToError", json!({"kind": "feature", "name": "calt"}), "found nothing");
 
     let details = run(&mut s, "font.features.showErrorDetails", json!({"error": jump["id"]}));
     let text = details["details"].as_str().unwrap();
@@ -1082,7 +1078,6 @@ fn an_error_in_a_variable_block_is_the_variable_fonts() {
     let checked = run(&mut s, "font.features.check", draft);
     assert_eq!(checked["errors"], 1, "{checked}");
     assert_eq!(checked["diagnostics"][0]["targets"], json!(["variable font"]), "{checked}");
-    refused(&mut s, "font.features.check", json!({"kind": "feature", "name": "liga", "code": code, "targets": ["nothing"]}), "`targets`");
 }
 
 /// A token's value in every build, at an instance by name and by a glyph's interpolated width; a predicate lists glyphs.

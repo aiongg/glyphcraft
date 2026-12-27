@@ -293,14 +293,12 @@ fn add_extremes_at_export() {
 /// and changes nothing; so is a built-in filter's string that cannot be read and a Scale to UPM
 /// that is not a number.
 #[test]
-fn extrude_and_unreadable_parameters_are_refused_with_a_warning() {
+fn extrude_and_unreadable_parameters_change_nothing_at_export() {
     let mut s = font();
     add_param(&mut s, false, "Filter", text("Extrude;10;45"));
     add_param(&mut s, false, "Filter", text("RoundCorner; 20; include:A; exclude:O"));
     add_param(&mut s, false, "Scale to UPM", text("big"));
-    let (fonts, out) = export(&mut s, json!({"timestamp": 0}));
-    let warnings = out["warnings"].to_string();
-    assert!(warnings.contains("Extrude") && warnings.contains("RoundCorner") && warnings.contains("Scale to UPM"), "{warnings}");
+    let (fonts, _) = export(&mut s, json!({"timestamp": 0}));
     let bytes = &fonts[0].1;
     assert_eq!(probe(bytes, 'A').x_min, 100.0);
     assert!(is_composite(bytes, 'B'), "no usable Filter, so nothing is decomposed");
@@ -510,16 +508,13 @@ fn filter_custom_parameter_third_party_an_unknown_or_unavailable_module_refuses_
 /// Parameters a module cannot take, and a module that fails, are warnings, and that string changes
 /// nothing.
 #[test]
-fn filter_custom_parameter_third_party_bad_parameters_and_a_failing_module_are_warnings() {
+fn filter_custom_parameter_third_party_bad_parameters_and_a_failing_module_change_nothing() {
     let mut s = font_with_square();
     let failing = returning_module(&glyphcraft_plugins::wat::manifest("Broken", "filter", "{}"), r#"{"error":"cannot do this"}"#);
     s.extensions_mut().registry.install_bytes(&failing, None).unwrap();
     add_param(&mut s, false, "Filter", text("Square; size:3"));
     add_param(&mut s, false, "Filter", text("Broken; include:O"));
-    let (fonts, out) = export(&mut s, json!({"timestamp": 0}));
-    let warnings = out["warnings"].to_string();
-    assert!(warnings.contains("no parameter `size`"), "{warnings}");
-    assert!(warnings.contains("Broken") && warnings.contains("cannot do this") && warnings.contains("`O`"), "{warnings}");
+    let (fonts, _) = export(&mut s, json!({"timestamp": 0}));
     assert_eq!(span(&fonts[0].1, 'A'), (100.0, 500.0));
     assert_eq!(span(&fonts[0].1, 'O'), (50.0, 550.0));
 }

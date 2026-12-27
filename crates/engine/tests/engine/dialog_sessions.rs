@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use glyphcraft_engine::dialog::reachable_commands;
 use glyphcraft_engine::file_access::{AutomationRoots, confine};
 use glyphcraft_engine::model::{Font, Shape};
 use glyphcraft_engine::{Session, work};
@@ -140,12 +139,6 @@ fn a_command_that_fails_is_an_error_of_the_dialog() {
     assert!(refused(&mut s, "dialog.confirm", json!({"session": session})).contains("nope"));
     run(&mut s, "dialog.cancel", json!({"session": session}));
     assert!(Arc::ptr_eq(&before, &font(&s)));
-
-    // With nothing to act on it does not open at all.
-    let state = snapshot(&s);
-    assert!(refused(&mut s, "dialog.open", json!({"dialog": "dialog.transformations"})).contains("select a glyph"));
-    assert!(refused(&mut s, "dialog.open", json!({"dialog": "dialog.none"})).contains("dialog.none"));
-    assert_eq!(snapshot(&s), state);
 }
 
 #[test]

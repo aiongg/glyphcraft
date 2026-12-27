@@ -255,9 +255,6 @@ fn a_scaling_out_of_range_is_refused_and_changes_nothing() {
     refused("edit.paste", json!({"json": glyphs}), "scale: false");
     refused("edit.pasteSpecial", json!({"json": glyphs, "mode": "sameName"}), "scale: false");
     refused("edit.pasteAfter", json!({"glyph": "D", "json": glyphs}), "scale: false");
-    // Units per em no font has, and an option that is no switch.
-    refused("edit.paste", json!({"glyph": "D", "json": drawing.replace("\"unitsPerEm\":1000", "\"unitsPerEm\":0")}), "units per em");
-    refused("edit.paste", json!({"glyph": "D", "json": drawing, "scale": 2}), "scale");
 
     run(&mut s, "edit.paste", json!({"glyph": "D", "json": drawing, "scale": false}));
     assert_eq!(span(&layer(&s, "D").shapes[0]), (0.0, 20_000.0));

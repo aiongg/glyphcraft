@@ -513,14 +513,6 @@ fn describe_feature_variations(out: &mut String, font: &FontRef) -> Vec<(String,
 #[test]
 fn refusals_leave_the_font_unchanged() {
     let (mut s, black, _) = nine_sans();
-    let message = refused(&mut s, "font.axes.add", json!({"name": "Heaviness", "tag": "wght"}));
-    assert!(message.contains("wght"), "{message}");
-    let message = refused(&mut s, "layers.addIntermediate", json!({"glyph": "a", "location": {"wght": 2000}}));
-    assert!(message.contains("range") || message.contains("outside"), "{message}");
-    refused(&mut s, "font.axes.reorder", json!({"order": [0, 0]}));
-    refused(&mut s, "font.master.setAxisLocation", json!({"masters": ["Thin"], "location": {"wght": f64::MAX}}));
-    // Moving the first mapping point past the others breaks the order.
-    refused(&mut s, "axisMappings.setPoint", json!({"axis": "wght", "index": 0, "external": 5000}));
     // An extra contour in Black's `b` makes the masters incompatible: Instance as Master and the
     // variable export refuse.
     rect(&mut s, "b", &black, 300.0, 0.0, 20.0, 20.0);

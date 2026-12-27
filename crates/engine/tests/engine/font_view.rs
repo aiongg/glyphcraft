@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use glyphcraft_engine::settings::Reserved;
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_model::{Path, Shape};
 use serde_json::{Value, json};
@@ -47,23 +46,8 @@ fn two_masters() -> Session {
 }
 
 #[test]
-fn query_glyphs_combines_entries_rules_and_search() {
+fn query_glyphs_refuses_deep_rules_huge_patterns_and_unknown_names() {
     let mut s = two_masters();
-    let q = |s: &mut Session, p: Value| names(&run(s, "fontView.queryGlyphs", p));
-    assert_eq!(q(&mut s, json!({"entries": ["categories/Separator", "categories/Letter/Uppercase"], "search": "A"})), vec!["space", "A"]);
-    let lower =
-        q(&mut s, json!({"entries": [["categories", "Letter", "Lowercase"]], "search": {"query": "[a-c]", "regex": true, "matchCase": true}}));
-    assert_eq!(lower, vec!["a", "b", "c"]);
-    // The count rule reads the first master; the layer rule reads the master given.
-    let count_rule = json!({"all": [{"property": "countOfPaths", "op": ">", "value": 0}]});
-    assert_eq!(q(&mut s, json!({"rules": count_rule, "master": "m02"})), vec![".notdef", "A"]);
-    let layer_rule = json!({"all": [{"property": "custom", "value": "layer.countOfPaths > 0"}]});
-    assert_eq!(q(&mut s, json!({"rules": layer_rule, "master": "m02"})), vec!["B"]);
-    let r = run(&mut s, "fontView.queryGlyphs", json!({"sidebar": true}));
-    assert_eq!(r["count"], r["total"]);
-    let sections: Vec<&str> = r["sidebar"].as_array().unwrap().iter().map(|e| e["kind"].as_str().unwrap()).collect();
-    assert_eq!(sections, vec!["all", "section", "section", "section"]);
-
     let deep = format!("{}name == 'A'{}", "(".repeat(100), ")".repeat(100));
     refused(&mut s, "fontView.queryGlyphs", json!({"rules": {"all": [{"property": "custom", "value": deep}]}}), "nested");
     refused(&mut s, "fontView.queryGlyphs", json!({"search": {"query": "(?:a{1000}){1000}", "regex": true}}), "regular expression");

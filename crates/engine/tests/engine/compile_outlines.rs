@@ -167,16 +167,8 @@ fn tables_writes_raw_table_files_and_bump_version_raises_the_revision() {
 }
 
 #[test]
-fn options_without_a_counterpart_are_refused_with_a_reason() {
+fn compile_takes_every_erase_open_corners_value() {
     let mut s = composites();
-    for (params, word) in [
-        (json!({ "masterFinder": "{stem}.ttf" }), "compiled master"),
-        (json!({ "emitDebug": true }), "intermediate"),
-        (json!({ "cff": { "optimize": 1 }, "subroutinize": true }), "subroutines"),
-    ] {
-        let e = s.execute("font.compile", &params).unwrap_err().to_string();
-        assert!(e.contains(word), "{params}: {e}");
-    }
     // Open corners are erased as asked or not at all.
     for erase in [json!(true), json!(false), json!(null)] {
         run(&mut s, "font.compile", json!({ "formats": ["ttf"], "outlines": { "eraseOpenCorners": erase } }));

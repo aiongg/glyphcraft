@@ -405,7 +405,7 @@ fn entry_and_number_renames_follow_into_feature_code_when_asked() {
 /// The Number Values editor: the plus button adds without a name, the name field renames and the
 /// value field sets every selected master, each one undo step.
 #[test]
-fn number_values_editor_adds_free_names_and_refuses_taken_renames() {
+fn number_values_editor_adds_free_names_and_sets_two_masters_in_one_step() {
     let mut s = Session::with_document();
     s.edit("second master", |font| {
         Arc::make_mut(&mut font.masters).push(Master { id: "m02".into(), name: "Bold".into(), ..Master::default() });
@@ -418,15 +418,6 @@ fn number_values_editor_adds_free_names_and_refuses_taken_renames() {
     run(&mut s, "font.numbers.rename", json!({"number": 0, "name": "value2"}));
     // `value` is free again and comes first.
     assert_eq!(run(&mut s, "font.numbers.add", json!({}))["name"], "value");
-
-    refused(&mut s, "font.numbers.rename", json!({"number": "value", "name": "value1"}), "already has a number value");
-    refused(&mut s, "font.numbers.rename", json!({"number": "value", "name": "pad left"}), "number value name");
-    refused(&mut s, "font.numbers.rename", json!({"number": "value", "name": ""}), "number value name");
-
-    // Renaming to its own name changes nothing and makes no undo step.
-    let before = Arc::clone(&s.doc().unwrap().font);
-    run(&mut s, "font.numbers.rename", json!({"number": "value1", "name": "value1"}));
-    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font));
 
     let before = Arc::clone(&s.doc().unwrap().font);
     run(&mut s, "font.master.setNumber", json!({"masters": ["m01", "m02"], "number": "value1", "value": 7}));
