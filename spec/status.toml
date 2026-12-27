@@ -172,7 +172,7 @@
 "7.2.14" = { engine = "complete", window = "none", old_window = "mostly" }
 "7.2.15" = { engine = "complete", window = "none", old_window = "complete" }
 "8.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"8.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "The search doesn't find the names in Glyphs" }
+"8.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "The search doesn't find an entry by its other names" }
 "8.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: to try again, the engine now gives each style its own localized name" }
 "8.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "8.5" = { engine = "complete", window = "complete", old_window = "mostly" }

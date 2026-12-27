@@ -36,7 +36,7 @@ how = "Font Info › **+** › search"
 when = "v1"
 ref = "Glyphs"
 details = [
-  "The search looks in names and explanations, and says what each entry does. It also finds the name the entry has in Glyphs. *(ours)*",
+  "The search looks in names and explanations, and says what each entry does. It also finds an entry by its name in other font editors. *(ours)*",
   "Each entry can be switched off without deleting it. **−** removes it.",
   "An entry of an export beats the master’s, and the master’s beats the font’s. Table blocks in feature code beat all three.",
   "No entry: the app works the value out from the font.",
