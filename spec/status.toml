@@ -176,7 +176,7 @@
 "9.2.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No one-step repair of everything. Window: Smooth Between Masters not tried" }
 "9.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: changing its number by double-click not tried" }
 "9.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No warning for overlapping ranges. Window: changing the range by double-click not tried" }
-"9.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Window: Copy to This Master leaves width and anchors behind" }
+"9.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Window: Copy to This Master with width and anchors not tried" }
 "9.2.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Corrected curves need stem widths set first. Window: Slanter tried on one letter" }
 "9.2.9" = { engine = "mostly", window = "none", old_window = "none" }
 
