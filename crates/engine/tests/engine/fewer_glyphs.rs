@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_compile::layout::tells_rules_left_out;
+use glyphcraft_compile::lost_kerning::tells_pairs_left_out;
 use glyphcraft_compile::var::{VariableOptions, compile_variable, rules_left_out};
 use glyphcraft_compile::{CompileError, Compiled, Flavour, Options, compile};
 use glyphcraft_engine::Session;
@@ -160,6 +161,47 @@ fn a_font_with_fewer_glyphs_shapes_the_kept_letters_as_the_full_font() {
     // The line stands before the export too.
     let before = rules_left_out(&kept, None, &Options::default()).unwrap();
     assert!(before.is_some_and(|w| variable(&kept).warnings.contains(&w)));
+}
+
+/// The pairs of a glyph or a whole group that is left out are listed; one glyph of a group that stays keeps the pair.
+#[test]
+fn an_export_lists_the_kerning_it_leaves_out() {
+    let mut font = font();
+    let master = font.masters[0].id.clone();
+    for (glyph, group) in [("a", "a"), ("a.alt", "a"), ("b.alt", "alt")] {
+        font.glyph_mut(glyph).unwrap().kern_groups.right = Some(group.into());
+    }
+    let kerning = &mut Arc::make_mut(&mut font.kerning).ltr;
+    for (first, second) in [("@MMK_L_a", "c"), ("@MMK_L_alt", "c"), ("f_i", "c"), ("c", "c"), ("nowhere", "c")] {
+        kerning.set(&master, first, second, -20.0);
+    }
+    let told = |font: &Font| statically(font).warnings.into_iter().find(|w| tells_pairs_left_out(w));
+    assert_eq!(told(&font), None);
+    for name in ["a.alt", "b.alt", "f_i"] {
+        font.glyph_mut(name).unwrap().export = false;
+    }
+    let want = "2 kerning pairs left out: they need glyphs that aren't exported\n@alt c\nf_i c";
+    assert_eq!(told(&font).as_deref(), Some(want));
+}
+
+/// An export writes the automatic classes anew, and one without the capitals has nothing for `Uppercase`; the code still names it.
+#[test]
+fn a_font_without_the_letters_of_an_automatic_class_loses_only_its_rules() {
+    let mut font = font();
+    font.add_glyph("A", vec![u32::from('A')], 500.0).unwrap();
+    let mut glyph = font.glyph_mut("A").unwrap();
+    let light = glyph.layers[0].clone();
+    glyph.layers = vec![light.clone(), Layer { id: "bold".into(), master: "bold".into(), ..light }];
+    glyph.export = false;
+    drop(glyph);
+    let features = Arc::make_mut(&mut font.features);
+    features.classes.push(Snippet { automatic: true, ..entry("Uppercase", "A") });
+    features.features = vec![entry("ccmp", "sub @Uppercase a' by a.alt;\nsub b by c;")];
+    for made in [statically(&font).bytes, compile_variable(&font, None, &Options::default(), &VariableOptions::default()).unwrap().compiled.bytes] {
+        let face = ShapingFont::new(Arc::from(made.as_slice()), &[]).unwrap();
+        let first = |text: &str| shape(&face, &ShapeRequest::new(text)).unwrap()[0].glyph;
+        assert_eq!(first("b"), first("c"));
+    }
 }
 
 /// Each rule that stays acts on the glyphs that stay as in the full font, whatever stood between, before or around it.

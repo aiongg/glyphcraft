@@ -33,7 +33,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked, overlays: &[Overlay
         let (x, wide) = ((other.x - letter.x) / open.row.scale, other.advance / open.row.scale);
         // An outline may reach over its sides.
         let over = f64::from(open.doc.font.units_per_em) / 2.0;
-        (x - over <= right && x + wide + over >= left).then(|| json!({ "glyph": other.glyph, "layer": open.row.master, "x": x, "y": 0.0 }))
+        (x - over <= right && x + wide + over >= left).then(|| json!({ "glyph": other.glyph, "layer": other.master, "x": x, "y": 0.0 }))
     });
     let question = json!({
         "glyph": open.glyph.name, "layer": open.layer.id, "side": open.side.as_str(), "from": [from.x, from.y], "to": [to.x, to.y],

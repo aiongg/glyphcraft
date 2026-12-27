@@ -60,8 +60,11 @@ fn smart_filter_incompatible_masters_and_the_master_compatible_rule_follow_the_c
     let known = json!({"entries": ["filters/Incompatible masters"], "knownCompatibility": true});
     let r = s.execute("fontView.queryGlyphs", &known).unwrap();
     assert_eq!((r["count"].as_u64(), r["compatibilityPending"].as_u64()), (Some(0), Some(2)), "nothing is checked for this query");
-    assert!(!s.check_some_compat(&[], true, usize::MAX));
-    let r = s.execute("fontView.queryGlyphs", &known).unwrap();
+    // With `work` each answer compares a little more: one glyph at least.
+    let some = json!({"entries": ["filters/Incompatible masters"], "knownCompatibility": true, "work": 1});
+    let r = s.execute("fontView.queryGlyphs", &some).unwrap();
+    assert_eq!((r["count"].as_u64(), r["compatibilityPending"].as_u64()), (Some(1), Some(1)));
+    let r = s.execute("fontView.queryGlyphs", &some).unwrap();
     assert_eq!((r["count"].as_u64(), r["compatibilityPending"].as_u64()), (Some(1), Some(0)));
     assert!(!s.glyph_compat("e").unwrap().ok);
     assert!(s.glyph_compat("o").unwrap().ok);

@@ -1,18 +1,23 @@
 //! The cell of one glyph: its drawing, its name and the signs of 10.2.7. The Glyphs view and the panel Glyphs draw it.
 
-use egui::{Align2, Color32, FontId, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::engine::model::{ColorLabel, Glyph};
-use glyphcraft_kit::{Cx, Look, Ui, icons, size};
+use glyphcraft_kit::engine::model::{ColorLabel, Font, Glyph, Shape as Drawn};
+use glyphcraft_kit::{Cx, Look, Ui, Value, icons, json, size};
+
+use crate::Asked;
 
 /// The height of one line of words under the drawing.
 pub const LINE: f32 = 16.0;
 /// The side of a sign, as large as the icon of a button.
 const SIGN: f32 = 16.0;
 
-/// What a cell says about its glyph besides the drawing. [`Signs::of`] reads what the font itself tells; the two that
-/// take a check of the whole glyph come from the query `glyphs.cellMarks`.
+/// What a cell says about its glyph besides the drawing. [`Signs::of`] reads what the font itself tells; the rest
+/// comes from the query `glyphs.cellMarks`, by [`Signs::with`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Signs {
     /// The label of the glyph, and that of this master.
@@ -25,8 +30,12 @@ pub struct Signs {
     /// Changed since the last save.
     pub changed: bool,
     pub note: bool,
+    /// Marked To Review.
+    pub to_review: bool,
+    /// The glyph has a code: the code or its character where the settings ask for it, else empty, and a small dot shows it.
+    pub code: Option<String>,
     /// Something is wrong; said when the pointer is over the sign.
-    pub wrong: Option<&'static str>,
+    pub wrong: Option<Cow<'static, str>>,
 }
 
 impl Signs {
@@ -40,8 +49,53 @@ impl Signs {
             locked: glyph.info.locked,
             changed: saved.is_none_or(|saved| !std::ptr::eq(saved.as_ref(), glyph) && saved.as_ref() != glyph),
             note: !glyph.info.note.trim().is_empty(),
-            wrong: None,
+            to_review: false,
+            code: (!glyph.unicodes.is_empty()).then(String::new),
+            wrong: missing_part(&doc.font, glyph).map(|name| Cow::Owned(format!("The component {name} is missing"))),
         }
+    }
+
+    /// Adds what a mark of [`Marks`] says.
+    #[must_use]
+    pub fn with(mut self, mark: Option<&Value>) -> Signs {
+        let Some(mark) = mark else { return self };
+        let says = |key: &str, word: &str| mark.get(key).and_then(Value::as_str) == Some(word);
+        self.mismatch = says("compat", "differs");
+        self.to_review = says("review", "toReview");
+        if let Some(text) = mark.get("unicode").and_then(|code| code.get("text")).and_then(Value::as_str) {
+            self.code = Some(text.to_owned());
+        }
+        let mut badges = mark.get("badges").and_then(Value::as_array).into_iter().flatten();
+        if self.wrong.is_none() && badges.any(|badge| badge.as_str() == Some("outOfSyncMetrics")) {
+            self.wrong = Some(Cow::Borrowed("A sidebearing link is out of date"));
+        }
+        self
+    }
+}
+
+/// A glyph that is a component of this one, in any drawing, and that the font lacks.
+fn missing_part<'a>(font: &Font, glyph: &'a Glyph) -> Option<&'a str> {
+    glyph.layers.iter().flat_map(|layer| &layer.shapes).find_map(|shape| match shape {
+        Drawn::Component(part) if font.glyph(&part.glyph).is_none() => Some(&*part.glyph),
+        _ => None,
+    })
+}
+
+/// The marks of the glyphs seen, asked from the engine.
+#[derive(Default)]
+pub struct Marks(Asked);
+
+impl Marks {
+    /// The marks of `names` in `master`, by name.
+    pub fn of(&mut self, ui: &Ui, cx: &Cx<'_>, names: &[&str], master: &str) -> HashMap<String, Value> {
+        let params = json!({ "glyphs": names, "master": master });
+        let Some(answer) = self.0.get(ui, cx, "glyphs.cellMarks", &params) else { return HashMap::new() };
+        // Comparing the masters is done a piece at a time.
+        if answer.get("pending").and_then(Value::as_array).is_some_and(|pending| !pending.is_empty()) {
+            self.0.forget();
+        }
+        let cells = answer.get("cells").and_then(Value::as_array);
+        cells.into_iter().flatten().filter_map(|mark| Some((mark.get("glyph")?.as_str()?.to_owned(), mark.clone()))).collect()
     }
 }
 
@@ -122,8 +176,8 @@ impl GlyphCell<'_> {
             }
         }
         self.paint_signs(ui, drawing, &look);
-        match self.signs.wrong {
-            Some(wrong) => response.on_hover_text(wrong),
+        match &self.signs.wrong {
+            Some(wrong) => response.on_hover_text(wrong.as_ref()),
             None => response,
         }
     }
@@ -147,10 +201,28 @@ impl GlyphCell<'_> {
                 at.x += SIGN + 2.0;
             }
         }
+        if let Some(code) = signs.code.as_deref().filter(|_| self.named) {
+            let at = drawing.left_bottom() + vec2(5.0, -6.0);
+            if code.is_empty() {
+                painter.circle_filled(at, 1.5, look.quiet);
+            } else {
+                painter.text(at + vec2(-2.0, 2.0), Align2::LEFT_CENTER, code, FontId::proportional(size::SMALL), look.quiet);
+            }
+        }
+        let mut at = drawing.right_bottom() + vec2(-5.0, -6.0);
         if signs.changed {
-            painter.circle_filled(drawing.right_bottom() + vec2(-5.0, -6.0), 3.0, look.hold);
+            painter.circle_filled(at, 3.0, look.hold);
+            at.x -= 10.0;
+        }
+        if signs.to_review {
+            review_ring(painter, at, look);
         }
     }
+}
+
+/// The ring of a glyph that is to be reviewed.
+pub fn review_ring(painter: &Painter, at: Pos2, look: &Look) {
+    painter.circle_stroke(at, 3.0, Stroke::new(1.5, look.hold));
 }
 
 /// The names of the twelve color labels, in the order of their numbers.

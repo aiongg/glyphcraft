@@ -5,11 +5,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use egui::{Align2, Rect, ScrollArea, Sense, pos2, vec2};
-use glyphcraft_kit::controls::{icon_button, list_row, search, words, words_in};
+use glyphcraft_kit::controls::{icon_button, keys_free, list_row, search, words, words_in};
 use glyphcraft_kit::engine::cmd::font_view::{FONT_FILTERS, filter_named};
 use glyphcraft_kit::menu::{context_menu, menu_button, menu_check, menu_row};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, icons, json, size};
 use glyphcraft_widgets::Asked;
+use glyphcraft_widgets::asked::{Answer, COMPARED};
+
+use crate::filing::Filing;
+use crate::{other_filters, review};
 
 const FIND: &str = "edit.find-glyph";
 const INDENT: f32 = 12.0;
@@ -71,6 +75,11 @@ pub struct Sidebar {
     /// The entries whose fold differs from how they start: the sections open, the rest closed.
     folded: BTreeSet<String>,
     tags: Tags,
+    filing: Filing,
+    /// The filter clicked last, which ⌫ deletes until something else is clicked.
+    in_hand: Option<String>,
+    /// How many glyphs are to review.
+    to_review: Asked,
     /// The font and its state for which the selected filters were looked for.
     seen: Option<(u64, u64)>,
 }
@@ -78,9 +87,14 @@ pub struct Sidebar {
 impl Part for Sidebar {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         search_row(ui, cx);
+        self.delete_key(ui, cx);
         let Some(master) = cx.master() else { return };
-        let params = json!({ "sidebar": true, "knownCompatibility": true, "master": master });
-        if let Some(answer) = self.asked.get(ui, cx, "fontView.queryGlyphs", &params)
+        let params = json!({ "sidebar": true, "knownCompatibility": true, "work": COMPARED, "master": master });
+        let answer = self.asked.get(ui, cx, "fontView.queryGlyphs", &params);
+        if answer.as_ref().is_some_and(Answer::compares_on) {
+            self.asked.ask_on(ui);
+        }
+        if let Some(answer) = answer
             && self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value))
         {
             self.items = answer.get("sidebar").map(items).unwrap_or_default();
@@ -89,6 +103,7 @@ impl Part for Sidebar {
         self.tags.read(cx);
         self.let_go(cx);
         let items = std::mem::take(&mut self.items);
+        self.filing.begin();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for item in &items {
@@ -98,6 +113,7 @@ impl Part for Sidebar {
                     self.entry(ui, cx, item, 0);
                 }
             }
+            self.filing.end(ui, cx);
             self.tag_section(ui, cx);
         });
         self.items = items;
@@ -119,6 +135,19 @@ impl Sidebar {
                 stand.overview.entries.retain(|path| !in_font(path) || there(path));
                 None
             });
+        }
+    }
+
+    /// ⌫ deletes the filter in hand.
+    fn delete_key(&mut self, ui: &Ui, cx: &Cx<'_>) {
+        if ui.input(|input| input.pointer.any_pressed()) {
+            self.in_hand = None;
+        }
+        let Some(path) = self.in_hand.as_ref().filter(|path| cx.stand.overview.entries.contains(path)) else { return };
+        let pressed = |key| ui.input(|input| input.key_pressed(key) && input.modifiers.is_none());
+        if keys_free(ui) && (pressed(egui::Key::Backspace) || pressed(egui::Key::Delete)) {
+            remove(cx, path, &self.asked);
+            self.in_hand = None;
         }
     }
 
@@ -163,21 +192,46 @@ impl Sidebar {
                     if menu_row(ui, "New Folder", true) {
                         cx.run("fontView.addFilterFolder", json!({ "name": "New Folder", "parent": FONT_FILTERS }));
                     }
+                    other_filters::show(ui, cx, &self.asked);
                 });
             }
             _ => {}
         }
         if open {
+            if item.path == "filters" {
+                self.review_row(ui, cx);
+            }
             for child in &item.children {
                 self.entry(ui, cx, child, 0);
             }
         }
     }
 
+    /// The filter To Review with how many glyphs are left. With ⌘ it narrows what is shown, as a tag does.
+    fn review_row(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        let params = json!({ "rules": { "all": [review::rule()] }, "knownCompatibility": true });
+        let Some(answer) = self.to_review.get(ui, cx, "fontView.queryGlyphs", &params) else { return };
+        let count = answer.get("count").and_then(Value::as_u64).unwrap_or(0);
+        let (rect, response) = list_row(ui, "to-review", cx.stand.overview.to_review, size::CONTROL);
+        name_and_count(ui, rect, rect.left() + 14.0, "To Review", &count.to_string());
+        if response.clicked() {
+            let add = ui.input(|input| input.modifiers.command);
+            cx.desk(move |_, stand| {
+                let overview = &mut stand.overview;
+                overview.to_review = !(add && overview.to_review);
+                if !add {
+                    overview.entries.clear();
+                    overview.tags.clear();
+                }
+            });
+        }
+    }
+
     fn entry(&mut self, ui: &mut Ui, cx: &Cx<'_>, item: &Item, depth: usize) {
         let all = item.path == "all";
         let entries = &cx.stand.overview.entries;
-        let chosen = if all { entries.is_empty() && cx.stand.overview.tags.is_empty() } else { entries.contains(&item.path) };
+        let chosen =
+            if all { entries.is_empty() && cx.stand.overview.tags.is_empty() && !cx.stand.overview.to_review } else { entries.contains(&item.path) };
         let open = self.folded.contains(&item.path);
         let (rect, response) = list_row(ui, &item.path, chosen, size::CONTROL);
         let look = Look::of(ui);
@@ -203,14 +257,24 @@ impl Sidebar {
                 self.flip(&item.path);
             } else {
                 choose(ui, cx, &item.path, all);
+                self.in_hand = is_own_filter(&item.path).then(|| item.path.clone());
             }
         }
         if matches!(item.kind.as_str(), "script" | "language" | "set" | "block" | "list" | "smart" | "folder") {
-            if response.secondary_clicked() && !chosen {
-                pick_alone(cx, &item.path);
+            let filter = matches!(item.kind.as_str(), "list" | "smart" | "folder");
+            if filter && is_own_filter(&item.path) {
+                self.filing.row(rect, &response, &item.path, item.kind == "folder");
             }
-            let asked = &self.asked;
-            context_menu(ui, &response, "Sidebar of the Glyphs view", |ui| entry_menu(ui, cx, item, asked));
+            if response.secondary_clicked() {
+                if !chosen {
+                    pick_alone(cx, &item.path);
+                }
+                if filter {
+                    self.filing.look_around(cx);
+                }
+            }
+            let (asked, filing) = (&self.asked, &self.filing);
+            context_menu(ui, &response, "Sidebar of the Glyphs view", |ui| entry_menu(ui, cx, item, asked, filing));
         }
         if open {
             for child in &item.children {
@@ -274,9 +338,11 @@ fn choose(ui: &Ui, cx: &Cx<'_>, path: &str, all: bool) {
         if all {
             entries.clear();
             stand.overview.tags.clear();
+            stand.overview.to_review = false;
         } else if !add {
             *entries = vec![path];
             stand.overview.tags.clear();
+            stand.overview.to_review = false;
         } else if let Some(at) = entries.iter().position(|own| *own == path) {
             entries.remove(at);
         } else {
@@ -291,7 +357,7 @@ fn pick_alone(cx: &Cx<'_>, path: &str) {
 }
 
 /// The menu of a row. Its dialogs work on the entry that is selected, which the right click made this one.
-fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
+fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked, filing: &Filing) {
     match item.kind.as_str() {
         "script" | "language" | "set" | "block" => {
             if menu_row(ui, "Missing Glyphs…", item.have.is_some()) {
@@ -307,14 +373,19 @@ fn entry_menu(ui: &mut Ui, cx: &Cx<'_>, item: &Item, asked: &Asked) {
                 cx.open(if kind == "list" { "23.2.12" } else { "23.2.13" });
             }
             if menu_row(ui, "Delete", own) {
-                cx.run("fontView.removeFilter", json!({ "filter": item.path }));
-                let gone = item.path.clone();
-                cx.desk(move |_, stand| stand.overview.entries.retain(|path| *path != gone));
-                asked.forget();
+                remove(cx, &item.path, asked);
             }
-            menu_row(ui, "Copy from Other Font…", false);
+            filing.others_menu(ui, cx, "Copy from Other Font…");
         }
     }
+}
+
+/// Deletes a filter or folder. The glyphs stay.
+fn remove(cx: &Cx<'_>, path: &str, asked: &Asked) {
+    cx.run("fontView.removeFilter", json!({ "filter": path }));
+    let gone = path.to_owned();
+    cx.desk(move |_, stand| stand.overview.entries.retain(|path| *path != gone));
+    asked.forget();
 }
 
 /// Whether the path is that of a filter or folder made here: kept on this computer or in the font.

@@ -2,7 +2,7 @@
 //! names, lines, cursor, open letter, zoom and place. What is read may be damaged or made for another state of the font, so
 //! nothing in it is taken as it stands.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +23,8 @@ pub struct KeptDesk {
     front: Option<usize>,
     /// The master of the Glyphs view.
     master: Option<String>,
+    /// The masters drawn behind the open letter.
+    compared: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -47,11 +49,13 @@ struct KeptLine {
     master: Option<String>,
     size: f64,
     placeholders: BTreeSet<usize>,
+    /// Masters of single letters.
+    own: BTreeMap<usize, String>,
 }
 
 impl Default for KeptLine {
     fn default() -> KeptLine {
-        KeptLine { letters: Vec::new(), master: None, size: LINE_SIZE, placeholders: BTreeSet::new() }
+        KeptLine { letters: Vec::new(), master: None, size: LINE_SIZE, placeholders: BTreeSet::new(), own: BTreeMap::new() }
     }
 }
 
@@ -73,6 +77,7 @@ impl KeptDesk {
                     master: line.master.clone(),
                     size: line.size,
                     placeholders: line.placeholders.clone(),
+                    own: line.own.clone(),
                 })
                 .collect(),
             caret: (tab.caret.line, tab.caret.at),
@@ -87,12 +92,12 @@ impl KeptDesk {
             Front::Glyphs => None,
             Front::Tab(id) => desk.place_of(id),
         };
-        KeptDesk { tabs: tabs.collect(), front, master: stand.master.clone() }
+        KeptDesk { tabs: tabs.collect(), front, master: stand.master.clone(), compared: desk.compared.clone() }
     }
 
     /// The desk again, and in `stand` what the window shows of it.
     pub fn again(self, stand: &mut Stand) -> Desk {
-        let mut desk = Desk::default();
+        let mut desk = Desk { compared: self.compared, ..Desk::default() };
         for tab in self.tabs.into_iter().take(MAX_TABS) {
             desk.next = desk.next.saturating_add(1);
             desk.tabs.push(tab.again(TabId(desk.next)));
@@ -108,7 +113,7 @@ impl KeptTab {
         let lines = self.lines.into_iter().take(MAX_LINES).map(|mut line| {
             line.letters.truncate(MAX_LETTERS);
             let size = if SIZES.contains(&line.size) { line.size } else { LINE_SIZE };
-            Line { letters: line.letters, master: line.master, size, placeholders: line.placeholders }
+            Line { letters: line.letters, master: line.master, size, placeholders: line.placeholders, own: line.own }
         });
         let mut tab = Tab::new(id, Vec::new());
         tab.lines = lines.collect();

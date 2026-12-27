@@ -712,6 +712,10 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let with_brackets = featvar::with_bracket_glyphs(font, &designspace)?;
     let font: &Font = with_brackets.as_ref().unwrap_or(font);
 
+    // A component keeps the colours of a glyph that does not export.
+    let colored = glyphcraft_color::inline::inline_left_out(font, &|name| font.glyph(name).is_some_and(|g| g.export), &mut notes);
+    let font: &Font = colored.as_ref().unwrap_or(font);
+
     // Colour layer glyphs become glyphs of the font here, so they vary as any glyph does.
     let switches = glyphcraft_color::export::read_switches(font, &Target::Master(origin.id.clone())).unwrap_or_default();
     let split = crate::color::variable::split_layer_glyphs(font, &designspace, &switches, &mut notes)?;
@@ -959,7 +963,11 @@ pub(crate) fn refuse_incompatible(
     options: &Options,
 ) -> Result<HashSet<String>, CompileError> {
     let output = Output::of(font, designspace, options)?;
-    let mut incompatible: Vec<String> = incompatible(font, designspace, &output)?.into_iter().map(|(glyph, _)| glyph).collect();
+    let named = |glyph: String| match crate::left_out::built_from(font, &glyph).filter(|_| !output.exported.contains(glyph.as_str())) {
+        Some(user) => format!("{glyph} (left out, but {user} is built from it)"),
+        None => glyph,
+    };
+    let mut incompatible: Vec<String> = incompatible(font, designspace, &output)?.into_iter().map(|(glyph, _)| named(glyph)).collect();
     if incompatible.is_empty() {
         return Ok(font.glyphs.iter().filter(|g| g.export && !output.exported.contains(&g.name)).map(|g| g.name.clone()).collect());
     }

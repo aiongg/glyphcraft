@@ -25,7 +25,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, channel, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -55,6 +55,8 @@ const MAX_THREADS: usize = 4;
 const MAX_FILES: usize = 100_000;
 /// Most requests waiting for the thread. A copy that does not fit is written with the document's next change.
 const MAX_WAITING: usize = 4 * MAX_DOCUMENTS;
+/// Longest a save waits for the copy before it: the largest fonts take about half of it.
+const BEFORE_SAVE: Duration = Duration::from_secs(60);
 /// Longest wait for the thread as the run ends.
 const FINISH: Duration = Duration::from_secs(10);
 
@@ -91,6 +93,8 @@ struct Request {
     snapshot: Snapshot,
     /// Set when the document was saved or closed: the copy is not wanted any more.
     stop: Arc<AtomicBool>,
+    /// Who waits for the copy ([`RecoveryHost::write_now`]).
+    answer: Option<std::sync::mpsc::Sender<Result<(), String>>>,
     /// Counted in [`Shared::open`] as long as it lives.
     _open: Open,
 }
@@ -138,8 +142,8 @@ pub struct Copies {
     jobs: Option<SyncSender<Job>>,
     thread: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
-    /// What stops the last copy asked for of each document.
-    stops: HashMap<u64, Arc<AtomicBool>>,
+    /// The revision of the last copy asked for of each document, and what stops it.
+    stops: HashMap<u64, (u64, Arc<AtomicBool>)>,
     /// What the last [`RecoveryHost::leftovers`] listed.
     listed: Vec<Entry>,
     /// The thread did not finish in [`FINISH`]: the run ends without it.
@@ -148,16 +152,10 @@ pub struct Copies {
 
 impl Copies {
     /// The copies in the folder that goes with the settings folder ([`folder`]); `None` when everything is kept in
-    /// memory or the folder cannot be made.
-    pub fn open(settings_dir: Option<&Path>, own: bool) -> Option<Copies> {
-        let dir = folder(settings_dir, own, |name| std::env::var_os(name))?;
-        match Copies::at(&dir) {
-            Ok(copies) => Some(copies),
-            Err(e) => {
-                eprintln!("glyphcraft: no copies of unsaved work are kept: {}: {e}", dir.display());
-                None
-            }
-        }
+    /// memory. The error says that no copies are kept, and why.
+    pub fn open(settings_dir: Option<&Path>, own: bool) -> Result<Option<Copies>, String> {
+        let Some(dir) = folder(settings_dir, own, |name| std::env::var_os(name)) else { return Ok(None) };
+        Copies::at(&dir).map(Some).map_err(|e| format!("no copies of unsaved work are kept: {}: {e}", dir.display()))
     }
 
     /// The copies in `dir`.
@@ -191,6 +189,12 @@ impl Copies {
         if lost {
             tell(&self.shared, "the thread that writes them ended".into());
         }
+    }
+
+    fn ask_copy(&mut self, snapshot: Snapshot, answer: Option<std::sync::mpsc::Sender<Result<(), String>>>) {
+        let stop = Arc::new(AtomicBool::new(false));
+        self.stops.insert(snapshot.document, (snapshot.revision, Arc::clone(&stop)));
+        self.ask(Job::Write(Box::new(Request { snapshot, stop, answer, _open: Open::new(&self.shared) })));
     }
 
     /// The listed copy `key`, if it is still one to answer for: another run may have recovered it, or something put
@@ -292,21 +296,46 @@ fn mark_offered(store: &Store, key: &str) -> std::io::Result<()> {
 }
 
 fn work(store: &Store, jobs: &Receiver<Job>, shared: &Shared) {
+    // The state each document's copy holds: its revision and the file the copy names.
+    let mut whole: HashMap<u64, (u64, Option<PathBuf>)> = HashMap::new();
     while let Ok(job) = jobs.recv() {
         let done = match job {
             Job::Offered(key) => mark_offered(store, &key).map_err(|e| e.to_string()),
             Job::Write(request) => {
                 let document = request.snapshot.document;
+                let state = (request.snapshot.revision, request.snapshot.original.clone());
+                let answer = |outcome: Result<(), String>| {
+                    if let Some(answer) = &request.answer {
+                        let _ = answer.send(outcome);
+                    }
+                };
+                if request.answer.is_some()
+                    && whole.get(&document) == Some(&state)
+                    && plain_file(&store.dir().join(format!("{}.{}", store.key(document), request.snapshot.content.extension())))
+                {
+                    answer(Ok(()));
+                    continue;
+                }
                 let start = Instant::now();
                 // Told before `request` goes and with it the count of open ones.
                 match write(store, &request) {
-                    Ok(true) => shared.written.lock().unwrap_or_else(PoisonError::into_inner).push((document, start.elapsed())),
+                    Ok(true) => {
+                        whole.insert(document, state);
+                        shared.written.lock().unwrap_or_else(PoisonError::into_inner).push((document, start.elapsed()));
+                        answer(Ok(()));
+                    }
                     Ok(false) => {}
-                    Err(failed) => report(shared, document, failed),
+                    Err(failed) => {
+                        answer(Err(failed.why.clone()));
+                        report(shared, document, failed);
+                    }
                 }
                 Ok(())
             }
-            Job::Discard(document) => store.discard(document).map_err(|e| e.to_string()),
+            Job::Discard(document) => {
+                whole.remove(&document);
+                store.discard(document).map_err(|e| e.to_string())
+            }
             Job::Remove(entry) => store.remove(&entry).map_err(|e| e.to_string()),
             Job::Done(answer) => {
                 let _ = answer.send(());
@@ -399,7 +428,8 @@ fn write(store: &Store, request: &Request) -> Result<bool, Failed> {
         let stop = Arc::clone(&request.stop);
         Rc::new(move || stop.load(Ordering::Relaxed))
     };
-    let threads = (parallel::threads() / 4).clamp(1, MAX_THREADS);
+    // Nothing else goes on while somebody waits.
+    let threads = if request.answer.is_some() { parallel::threads() } else { (parallel::threads() / 4).clamp(1, MAX_THREADS) };
     let mut past = false;
     let written = stop::with(Some(ask), || {
         parallel::with(threads, || {
@@ -472,9 +502,27 @@ impl RecoveryHost for Copies {
     }
 
     fn write(&mut self, snapshot: Snapshot) {
-        let stop = Arc::new(AtomicBool::new(false));
-        self.stops.insert(snapshot.document, Arc::clone(&stop));
-        self.ask(Job::Write(Box::new(Request { snapshot, stop, _open: Open::new(&self.shared) })));
+        self.ask_copy(snapshot, None);
+    }
+
+    fn write_now(&mut self, snapshot: Snapshot) -> Result<(), String> {
+        // One of an older state that is under way would only take time; the last whole one stays until this one is there.
+        if let Some((_, stop)) = self.stops.get(&snapshot.document).filter(|(revision, _)| *revision != snapshot.revision) {
+            stop.store(true, Ordering::Relaxed);
+        }
+        let (answer, done) = channel();
+        let document = snapshot.document;
+        self.ask_copy(snapshot, Some(answer));
+        done.recv_timeout(BEFORE_SAVE).unwrap_or_else(|e| match e {
+            RecvTimeoutError::Timeout => {
+                if let Some((_, stop)) = self.stops.get(&document) {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                Err(format!("it was not written within {} seconds", BEFORE_SAVE.as_secs()))
+            }
+            // The thread drops the question without an answer when it cannot take it.
+            RecvTimeoutError::Disconnected => Err("it could not be written".into()),
+        })
     }
 
     fn busy(&mut self) -> bool {
@@ -486,7 +534,7 @@ impl RecoveryHost for Copies {
     }
 
     fn discard(&mut self, document: u64) {
-        if let Some(stop) = self.stops.remove(&document) {
+        if let Some((_, stop)) = self.stops.remove(&document) {
             stop.store(true, Ordering::Relaxed);
         }
         self.ask(Job::Discard(document));

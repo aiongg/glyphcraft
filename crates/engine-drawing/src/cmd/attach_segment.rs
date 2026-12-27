@@ -1,5 +1,5 @@
 //! Segment components (`segmentComponent.*`) and brushes (`brush.*`): attach a segment glyph or
-//! a brush glyph to path segments, decompose them and swap their glyph.
+//! a brush glyph to path segments, decompose them, swap their glyph, and let a brush repeat.
 //!
 //! Each is a `Segment` or `Brush` hint on the layer (`glyphcraft_model::attach`) that names the
 //! on-curve node ending its host segment; outline resolution bends the glyph along that segment.
@@ -11,12 +11,12 @@
 
 pub use glyphcraft_engine_base::cmd::attach_segment::*;
 
-use glyphcraft_model::attach::{self, SegmentHint};
+use glyphcraft_model::attach::{self, MAX_BRUSH_COPIES, SegmentHint};
 use glyphcraft_model::plist::{Str, Value as Plist};
 use glyphcraft_model::{Font, Layer, LayerSide, MAX_LAYER_HINTS, Shape};
 use serde_json::{Value, json};
 
-use super::attachment_match::edit_matched;
+use super::attachment_match::{Attached, Place, counterpart, edit_matched};
 use super::corner::{file_index, set_entry};
 use super::node::{Plan, with_matched};
 use super::*;
@@ -79,6 +79,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer?: id, brushes: [hint indices], brush: name, matchLayers?: bool} gives the listed brushes the brush glyph `brush`, keeping their segments; matchLayers: the same change also goes to the brush on the same segment of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such brush is left alone and listed in `skipped` → {glyph, layer, brushes, warning?, selection: {glyph, layer, brushes}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             brush_set_glyph
+        ),
+        cmd!(
+            "brush.setRepeat",
+            "Repeat Brush",
+            [],
+            None,
+            "{glyph: name, layer?: id, brushes: [hint indices], repeat: bool, copies?: 1 to 1,000, matchLayers?: bool} repeats the listed brushes along their segments, or stretches each over the whole of it (repeat: false, as a new brush is). A brush that repeats draws `copies` whole copies one after the other: the segment is divided into equal parts and each copy is stretched and bent along its own, the outline outside the anchors keeping its shape. Without `copies` the number is the one that comes nearest to the size the brush is drawn in, counted on the first master that has a brush on the same segment, so that every master gets the same number and the glyph still interpolates. The number is kept when the path or the brush glyph changes; the same call counts again. matchLayers: the same change, with the same numbers, also goes to the brush on the same segment of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such brush is left alone and listed in `skipped` → {glyph, layer, brushes, copies: null (stretched) | [number of each], warning?, selection: {glyph, layer, brushes}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            has_doc,
+            brush_set_repeat
         ),
     ]
 }
@@ -326,4 +335,61 @@ fn set_glyph(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Val
         Ok(())
     })?;
     Ok(with_matched(result(s, p, kind, &t, &layer, &list)?, plan))
+}
+
+fn brush_set_repeat(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("brush.setRepeat", v)?;
+    let repeat = p.get("repeat").and_then(Value::as_bool).ok_or_else(|| p.bad("`repeat` must be true or false"))?;
+    let most = i64::try_from(MAX_BRUSH_COPIES).unwrap_or(i64::MAX);
+    let given = p.opt_int("copies", 1, most)?.and_then(|n| usize::try_from(n).ok());
+    if given.is_some() && !repeat {
+        return Err(p.bad("`copies` goes with `repeat: true`"));
+    }
+    let mut t = foreground_targets(&p, BRUSH, false, false)?;
+    let list = index_list(&p, BRUSH)?;
+    let font = s.font()?;
+    let layer = t.layer_id(font)?;
+    t.layer = Some(layer.clone());
+    check_kind(&p, BRUSH, t.resolve(font)?.layer, &list)?;
+    let copies = match (repeat, given) {
+        (false, _) => None,
+        (true, Some(n)) => Some(vec![n; list.len()]),
+        (true, None) => Some(counted(&p, font, &t, &list)?),
+    };
+    let lists = [(Attached::Brush, list.clone())];
+    let plan = edit_matched(s, &p, &t, "Repeat Brush", &lists, |l, lists| {
+        for (_, list) in lists {
+            check_kind(&p, BRUSH, l, list)?;
+            // The counterparts come in the order of the list.
+            for (k, &i) in list.iter().enumerate() {
+                if let Some(Plist::Dict(d)) = l.info.hints.get_mut(i).map(|h| &mut h.value) {
+                    attach::set_brush_copies(d, copies.as_ref().and_then(|c| c.get(k).copied()));
+                }
+            }
+        }
+        Ok(())
+    })?;
+    let mut out = result(s, &p, BRUSH, &t, &layer, &list)?;
+    if let Some(o) = out.as_object_mut() {
+        o.insert("copies".into(), json!(copies));
+    }
+    Ok(with_matched(out, plan))
+}
+
+/// How many copies each brush of `list` gets when nobody says: what comes nearest to its drawn size on the first
+/// master that has a brush on the same segment, else on the layer itself.
+fn counted(p: &Params, font: &Font, t: &Targets, list: &[usize]) -> Result<Vec<usize>> {
+    let r = t.resolve(font)?;
+    let places = |l: &Layer| -> Vec<Option<Place>> { l.info.hints.iter().map(|h| Attached::Brush.place(h)).collect() };
+    let here = places(r.layer);
+    let masters: Vec<(&Layer, Vec<Option<Place>>)> = font.masters.iter().filter_map(|m| r.glyph.layer(&m.id)).map(|l| (l, places(l))).collect();
+    let mut work = 0;
+    let mut out = Vec::with_capacity(list.len());
+    for &i in list {
+        let first = masters.iter().find_map(|(l, there)| Some((*l, counterpart(&here, there, i)?)));
+        let (layer, at) = first.unwrap_or((r.layer, i));
+        let count = attach::whole_copies(font, layer, at, &mut work);
+        out.push(count.map_err(|e| p.bad(format!("the copies of brush {i} cannot be counted, give `copies`: {e}")))?);
+    }
+    Ok(out)
 }

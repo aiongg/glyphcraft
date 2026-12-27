@@ -1,12 +1,12 @@
-//! The cautions Font Info gives about values it accepts: a family name outside ASCII, a large
-//! units per em, an unsafe or long style name, style linking across families and a weight class
-//! between the standard steps. Each message comes from one function here, so the commands that
+//! The cautions Font Info gives about values it accepts: a family name outside ASCII or too long, a
+//! large units per em, an unsafe or long style name, style linking across families, a weight class
+//! between the standard steps, a vendor ID of another length and an incomplete web address. Each message comes from one function here, so the commands that
 //! set a value, the queries that read it and the Font Info window use the same words.
 //!
 //! Rows: `fontInfo.unitsPerEm.limits`, `fontInfo.styleName.limits`,
 //! `fontInfo.styleLinking.sameFamily`, `fontInfo.weightClass.range` (M7.23).
 
-use glyphcraft_model::{Font, Instance, StyleClass};
+use glyphcraft_model::{Font, Instance, Properties, StyleClass};
 
 use crate::target::instance_name;
 
@@ -17,7 +17,8 @@ pub const MAX_SAFE_NAME_CHARS: usize = 20;
 pub const STANDARD_WEIGHT_CLASSES: [u16; 9] = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 
 /// One warning and the Font Info field it belongs under: `familyName` or `unitsPerEm` on the Font
-/// tab; `styleName`, `styleLinking` or `weightClass` on the Exports tab.
+/// tab; `styleName`, `styleLinking` or `weightClass` on the Exports tab; the vendor ID and the web
+/// addresses on both.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Warning {
     pub field: &'static str,
@@ -30,12 +31,52 @@ impl Warning {
     }
 }
 
-/// A warning when the family name has characters other than ASCII letters, digits and spaces.
-pub fn family_name(name: &str) -> Option<String> {
-    (!name.trim().chars().all(|c| c.is_ascii_alphanumeric() || c == ' ')).then(|| {
-        "the family name should hold only ASCII letters, digits and spaces: other characters can stop the fonts from exporting or installing (add a familyNames field for other names)"
-            .to_string()
-    })
+/// Older menus show a family name up to this long.
+pub const MAX_FAMILY_NAME_CHARS: usize = 31;
+
+/// The characters of a vendor ID.
+const VENDOR_ID_CHARS: usize = 4;
+
+/// The cautions about a family name: characters other than ASCII letters, digits and spaces, and more than
+/// [`MAX_FAMILY_NAME_CHARS`] of them.
+pub fn family_name(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let name = name.trim();
+    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ') {
+        out.push(
+            "The family name has signs other than A–Z, figures and spaces. They can stop the font from exporting or installing. Add names in other scripts under other languages."
+                .to_string(),
+        );
+    }
+    let count = name.chars().count();
+    if count > MAX_FAMILY_NAME_CHARS {
+        out.push(format!("The family name has {count} characters. Some older menus can't take more than {MAX_FAMILY_NAME_CHARS}."));
+    }
+    out
+}
+
+/// The caution about the text of a field that holds a vendor ID or a web address; none for another field and an empty text.
+pub fn field_text(key: &str, text: &str) -> Option<String> {
+    let text = text.trim();
+    let web = |whose: &str| {
+        let complete = ["https://", "http://"].iter().any(|scheme| text.starts_with(scheme));
+        (!complete).then(|| format!("The web address of the {whose} should start with https://."))
+    };
+    match key {
+        _ if text.is_empty() || text.contains("{{{") => None,
+        "vendorID" => (text.chars().count() != VENDOR_ID_CHARS).then(|| format!("A vendor ID has {VENDOR_ID_CHARS} characters, such as ABCD.")),
+        "designerURL" => web("designer"),
+        "manufacturerURL" => web("manufacturer"),
+        "licenseURL" => web("license"),
+        _ => None,
+    }
+}
+
+/// The cautions of [`field_text`] about the fields of one scope.
+fn fields(properties: &Properties) -> impl Iterator<Item = Warning> {
+    ["vendorID", "designerURL", "manufacturerURL", "licenseURL"]
+        .into_iter()
+        .filter_map(|key| Some(Warning::new(key, field_text(key, properties.value(key)?)?)))
 }
 
 /// The handbook's cautions about large units per em, each strictly above its threshold: 3000
@@ -44,22 +85,23 @@ pub fn family_name(name: &str) -> Option<String> {
 pub fn units_per_em(upm: u16) -> Vec<String> {
     let mut out = Vec::new();
     if upm > 3000 {
-        out.push("some applications have trouble with more than 3000 units per em".to_string());
+        out.push("Some apps have trouble with more than 3000 units per em.".to_string());
     }
     if upm > 4096 {
-        out.push("glyph widths of fonts with CFF outlines can be unreliable above 4096 units per em".to_string());
+        out.push("In OTF fonts, the widths of the glyphs can be wrong above 4096 units per em.".to_string());
     }
     if upm > 5000 {
-        out.push("some design applications have trouble with more than 5000 units per em".to_string());
+        out.push("Some design apps have trouble with more than 5000 units per em.".to_string());
     }
     out
 }
 
 /// The warnings of the Font tab's fields, in field order.
 pub fn font(font: &Font) -> Vec<Warning> {
-    let mut out: Vec<Warning> = family_name(&font.family_name).map(|m| Warning::new("familyName", m)).into_iter().collect();
+    let mut out: Vec<Warning> = family_name(&font.family_name).into_iter().map(|m| Warning::new("familyName", m)).collect();
     out.extend(crate::family_names::apart(font).map(|m| Warning::new("familyName", m)));
     out.extend(units_per_em(font.units_per_em).into_iter().map(|m| Warning::new("unitsPerEm", m)));
+    out.extend(fields(&font.info.properties));
     out
 }
 
@@ -87,14 +129,14 @@ pub fn style_name(font: &Font, inst: &Instance) -> Vec<String> {
     let name = &inst.name;
     if name.chars().any(|c| !(c.is_ascii_alphanumeric() || c == ' ' || c == '-')) {
         out.push(format!(
-            "the style name `{name}` has characters other than ASCII letters, digits, spaces and hyphens, which some software cannot show; Unicode names belong in the styleNames field"
+            "The style name “{name}” has signs other than A–Z, figures, spaces and hyphens. Some apps can't show them. Add names in other scripts under other languages."
         ));
     }
     let family = family_of(font, inst);
     let total = family.chars().count().saturating_add(name.chars().count());
     if total > MAX_SAFE_NAME_CHARS && !has_postscript_name(inst) {
         out.push(format!(
-            "`{family}` and `{name}` together have {total} characters; names over {MAX_SAFE_NAME_CHARS} can fail in older software: set an abbreviated postscriptFontName and postscriptFullName"
+            "“{family}” and “{name}” together have {total} characters. Older apps can fail above {MAX_SAFE_NAME_CHARS}. Give this style a shorter PostScript Name and Full Name."
         ));
     }
     out
@@ -112,17 +154,14 @@ pub fn style_link(font: &Font, inst: &Instance) -> Option<String> {
     let own = family_of(font, inst);
     let families: Vec<&str> = font.instances.iter().filter(|b| b.kind.is_none() && instance_name(b) == base).map(|b| family_of(font, b)).collect();
     let theirs = families.first()?;
-    (!families.contains(&own)).then(|| {
-        format!("`{}` (family `{own}`) links to `{base}` (family `{theirs}`): style linking works only between fonts of the same family", inst.name)
-    })
+    (!families.contains(&own))
+        .then(|| format!("“{}” is in the family “{own}”, but “{base}” is in “{theirs}”. Only styles of one family can be linked.", inst.name))
 }
 
 /// A warning when a weight class is not one of [`STANDARD_WEIGHT_CLASSES`].
 pub fn weight_class(class: f64) -> Option<String> {
     let standard = STANDARD_WEIGHT_CLASSES.iter().any(|&w| f64::from(w) == class);
-    (!standard).then(|| {
-        format!("the weight class {class} is not one of the standard steps 100, 200, … 900; some applications refuse fonts with other weight classes")
-    })
+    (!standard).then(|| format!("The weight class {class} isn't one of the usual steps 100, 200 … 900. Some apps refuse such a font."))
 }
 
 /// The weight class warning of an instance; none when the source states no class (400) or names
@@ -142,6 +181,7 @@ pub fn instance(font: &Font, inst: &Instance) -> Vec<Warning> {
         out.extend(style_link(font, inst).map(|m| Warning::new("styleLinking", m)));
         out.extend(instance_weight_class(inst).map(|m| Warning::new("weightClass", m)));
     }
+    out.extend(fields(&inst.properties));
     out
 }
 
@@ -185,7 +225,7 @@ mod tests {
         // A Regular in the italic's own family, after the other one, is its base.
         let mut own = f.clone();
         Arc::make_mut(&mut own.instances).push(named("Regular"));
-        assert_eq!(style_link(&f, &italic).map(|m| m.contains("`Test Sans Display`")), Some(true));
+        assert_eq!(style_link(&f, &italic).map(|m| m.contains("“Test Sans Display”")), Some(true));
         assert_eq!(style_link(&own, &italic), None);
 
         let mut setting = italic;

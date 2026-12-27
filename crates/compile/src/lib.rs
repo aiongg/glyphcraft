@@ -66,6 +66,7 @@ pub mod layout_tables;
 pub mod left_out;
 pub mod live;
 mod live_gpos;
+pub mod lost_kerning;
 mod lost_rules;
 pub mod makeotf;
 mod marks;
@@ -513,7 +514,7 @@ fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Opti
 }
 
 /// `font` as the compile stages read it: corners, caps, segments, brushes, smart and pinned
-/// components drawn into the paths ([`glyphcraft_model::smart_stuff::draw_smart_stuff`]). A corner,
+/// components, and those whose strokes are not scaled with them, drawn into the paths ([`glyphcraft_model::smart_stuff::draw_smart_stuff`]). A corner,
 /// cap, segment or brush that cannot be fitted is left out on every master, and a
 /// smart component that cannot be drawn stays as it is, with a warning. A corner, cap, segment or
 /// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
@@ -531,6 +532,7 @@ pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a,
     }
     warnings.extend(done.smart.kept.into_iter().map(|e| format!("a smart component was written as a plain component: {e}")));
     warnings.extend(done.pinned.kept.into_iter().map(|e| format!("a pinned component was written from its glyph's own layer: {e}")));
+    warnings.extend(done.restroked.kept.into_iter().map(|e| format!("a component with strokes was not drawn into its glyph: {e}")));
     out
 }
 
@@ -863,18 +865,21 @@ pub(crate) fn compile_stages_with(
     }
     preflight::check_cmap(&glyphs)?;
     let glyph_data = font.and_then(|_| compile_glyph_data(options));
+    // A variable compile has drawn them out before it made glyphs of the layers.
+    let colored = if var.is_some() { None } else { color::drawn_out(font, &glyphs, &mut warnings) };
+    let color_font = colored.as_ref().or(font);
     let mut color_plan = if var.is_some() {
         color::variable_plan(
-            font,
+            color_font,
             &resolved.master,
             &glyphcraft_color::export::Switches { cbdt: options.cbdt, ..glyphcraft_color::export::Switches::from_params(&resolved.params) },
             var_layout.map_or(&[][..], |v| v.layout.masters()),
         )
     } else {
-        color::plan(font, &resolved, options)
+        color::plan(color_font, &resolved, options)
     };
     color::remove_palette_entries(&mut color_plan, &edits.removed_colors);
-    let (glyphs, made) = color::append_layer_glyphs(font, &mut color_plan, &resolved, glyphs, &mut warnings)?;
+    let (glyphs, made) = color::append_layer_glyphs(color_font, &mut color_plan, &resolved, glyphs, &mut warnings)?;
     check_stop()?;
     let layout = layout_tables(font, glyph_data.as_deref(), &resolved, &glyphs, &edits, options, var_layout, &mut warnings)?;
     check_stop()?;
@@ -909,7 +914,7 @@ pub(crate) fn compile_stages_with(
     check_stop()?;
     extra.math = math::plan(font, &resolved, &edits);
     extra.cid = cid_plan;
-    let color_tables = color::build(font, &color_plan, &color::GlyphOrder::new(&glyphs, &made)?, options, &mut warnings)?;
+    let color_tables = color::build(color_font, &color_plan, &color::GlyphOrder::new(&glyphs, &made)?, options, &mut warnings)?;
     extra.cpal = color_tables.cpal;
     check_stop()?;
     let bytes = build::assemble(
@@ -963,7 +968,7 @@ pub(crate) fn layout_tables(
             Some(v) => v.layout.masters().iter().map(|m| m.id.as_str()).collect(),
             None => vec![resolved.master.as_str()],
         };
-        kern::warn_contextual(font, &masters, warnings);
+        kern::warn_contextual(font, &masters, !options.skip_features, warnings);
     }
     if options.skip_features {
         return Ok(layout::LayoutTables::default());
@@ -1023,11 +1028,14 @@ const STUB_GSUB: [u8; 16] = [0, 1, 0, 0, 0, 10, 0, 12, 0, 14, 0, 0, 0, 0, 0, 0];
 
 /// Fills what the glyphs do not store from the glyph database ([`Resolved::apply_glyph_data`])
 /// and gives non-spacing marks no advance (`compile.nonSpacingMarkWidth`), as fontc and glyphsLib
-/// write them for the reference's format; a UFO states its advances as they are, and
-/// DisableAllAutomaticBehaviour keeps them. A built-in
+/// write them for the reference's format. DisableAllAutomaticBehaviour keeps the advances. A UFO's
+/// advances are the ones its files state ([`glyphcraft_model::mark_widths`]). A built-in
 /// database that cannot be read leaves the stored values alone, with a warning.
 pub fn fill_glyph_data(resolved: &mut Resolved, options: &Options, warnings: &mut Vec<String>) {
     if glyphcraft_model::is_ufo_family(resolved.format) {
+        for g in resolved.glyphs.iter_mut().filter(|g| g.no_advance) {
+            g.width = 0.0;
+        }
         return;
     }
     match &options.glyph_data.0 {

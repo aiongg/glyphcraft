@@ -130,8 +130,9 @@ fn reset_gives_the_default_back_and_takes_the_key_away() {
 #[test]
 fn update_metrics_sets_a_stale_vertical_width_key() {
     let mut s = session();
-    run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["n"], "value": "o"}));
     run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["o"], "value": 1200}));
+    run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["n"], "value": "o"}));
+    run(&mut s, "spacing.increaseLeftSidebearing", json!({"glyphs": ["n"], "amount": 5, "vertical": true}));
     let out = run(&mut s, "spacing.listOutOfSyncMetrics", json!({"glyphs": ["n"]}));
     assert_eq!(out["count"], json!(1), "{out}");
     assert_eq!(out["findings"][0]["field"], json!("vertWidth"));

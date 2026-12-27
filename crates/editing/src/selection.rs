@@ -10,7 +10,7 @@ use glyphcraft_tools::{Scene, Selection};
 use serde_json::Value;
 
 use crate::past::{Live, Past};
-use crate::target::{EditTarget, SceneOptions, Target, resolve_active, scene};
+use crate::target::{EditTarget, SceneOptions, Target, resolve_active, shown_scene};
 
 /// Drops from `selection` and `focus` the addresses `scene` no longer has: after an edit, undo or redo.
 pub fn retain_valid(scene: &Scene, selection: &mut Selection, focus: &mut Option<Vec<usize>>) {
@@ -105,9 +105,7 @@ impl KeptSelection {
             self.shown = Some(options);
             // The focus limits what the scene shows, not what exists: check against the unfocused scene.
             let mut focus = edit.focus.take();
-            if let Ok(font) = session.font()
-                && let Some(mut scene) = scene(font, session.glyph_data().ok().as_deref(), edit, options)
-            {
+            if let Some(mut scene) = shown_scene(session, edit, options) {
                 retain_valid(&scene, &mut self.selection, &mut focus);
                 retain_shown(&mut scene, &mut self.selection, focus.as_ref());
             }

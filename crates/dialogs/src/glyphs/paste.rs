@@ -13,9 +13,9 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Room;
 use glyphcraft_kit::{Cx, Front, Look, Part, Ui, Value, gap, json, plain, size};
-use glyphcraft_widgets::acting::targets;
+use glyphcraft_widgets::acting::{sentence, targets};
 use glyphcraft_widgets::choose::radios;
-use glyphcraft_widgets::form;
+use glyphcraft_widgets::{copied_glyphs, form};
 
 use super::{character, names, picture};
 
@@ -98,19 +98,6 @@ impl Default for Paste {
     }
 }
 
-/// Words of the engine with a capital in front.
-fn sentence(words: &str) -> String {
-    let mut letters = words.chars();
-    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
-}
-
-/// The names of the copied glyphs in a text; none if it is something else.
-fn copied_names(text: &str) -> Vec<String> {
-    let Ok(clip) = text.parse::<Value>() else { return Vec::new() };
-    let glyphs = clip.get("glyphs").and_then(Value::as_array).into_iter().flatten();
-    glyphs.filter_map(|copied| copied.get("glyph")?.get("name")?.as_str().map(str::to_owned)).collect()
-}
-
 impl Preview {
     fn of(session: &Session, params: &Value) -> Preview {
         let worked = session.detached().and_then(|copy| {
@@ -142,15 +129,17 @@ impl Preview {
             }
         }
         rows.sort_by_key(|row| !row.wrong);
-        let warnings = names(&answer, "warnings").iter().take(WARNINGS).map(|said| sentence(said)).collect();
+        let mut warnings: Vec<String> = copied_glyphs::scaled(&answer).into_iter().collect();
+        warnings.extend(names(&answer, "warnings").iter().take(WARNINGS).map(|said| sentence(said)));
         Preview { rows, warnings, changed: changed.len(), new: new.len(), out, copy: Some(copy), ..Preview::default() }
     }
 
     fn count(&self) -> String {
-        let mut said = vec![match self.changed {
-            1 => "1 glyph changes".to_owned(),
-            count => format!("{count} glyphs change"),
-        }];
+        let mut said = match self.changed {
+            0 if self.new > 0 => Vec::new(),
+            1 => vec!["1 glyph changes".to_owned()],
+            count => vec![format!("{count} glyphs change")],
+        };
         if self.new > 0 {
             said.push(format!("{} new", self.new));
         }
@@ -179,7 +168,7 @@ impl Paste {
         let text =
             ui.input(|input| input.events.iter().rev().find_map(|event| if let Event::Paste(text) = event { Some(text.clone()) } else { None }));
         let Some(text) = text.filter(|text| self.copied.as_deref() != Some(text)) else { return };
-        let names = copied_names(&text);
+        let names = copied_glyphs::names(&text);
         let targets = targets(cx);
         // Copied glyphs that are not among the selected ones are meant for these.
         self.wish.selected = self.wish.components || (!targets.is_empty() && !targets.iter().any(|target| names.contains(target)));

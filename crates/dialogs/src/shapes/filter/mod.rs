@@ -5,6 +5,8 @@
 mod kinds;
 mod steps;
 
+pub use steps::from_settings;
+
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -145,7 +147,6 @@ impl FilterWindow {
         let kind = Kind::of_row(cx.stand.filter?)?;
         self.about = Some(About::of(cx, letters(cx))?);
         self.add(cx, kind);
-        steps::load(cx);
         if cx.tab().is_some_and(|tab| tab.open_letter().is_some()) {
             cx.change_tab(|tab| tab.selection = Selection::new());
         }
@@ -508,6 +509,11 @@ impl Outcome {
                     names.push(glyph.to_owned());
                 }
             }
+        }
+        // The reason of the engine is the better one.
+        if let Some(mut much) = left.remove(TOO_MUCH) {
+            much.retain(|name| !left.values().any(|names| names.contains(name)));
+            left.insert(TOO_MUCH.to_owned(), much);
         }
         let pairs = letters.iter().filter_map(|name| Some((name, before.glyph(name)?, now.glyph(name)?)));
         let changed: Vec<_> = pairs.filter(|(_, before, now)| !std::ptr::eq(*before, *now) && before != now).collect();

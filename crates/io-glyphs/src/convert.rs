@@ -393,18 +393,14 @@ impl Rule {
     /// A hint in the version's form. Its `settings`, a dictionary in every version, stay as they are.
     fn hint(&self, v: &Value) -> Option<Value> {
         let mut d = v.as_dict()?.clone();
-        let settings = d.entries.iter().position(|(k, _)| k.as_str() == "settings").and_then(|at| d.remove_at(at));
+        let settings = crate::layer::take_settings(&mut d);
         let mut out = crate::layer::hint_from_ufo(&neutral(&d)?, self.to)?;
-        if let Value::Dict(h) = &mut out {
-            if self.to == 2 {
-                brace_sides(h);
-            }
-            if let Some((key, value)) = settings {
-                let at = h.entries.iter().position(|(k, _)| k.as_str() > key.as_str()).unwrap_or(h.entries.len());
-                h.insert_at(at, key, value);
-            }
+        if let Value::Dict(h) = &mut out
+            && self.to == 2
+        {
+            brace_sides(h);
         }
-        Some(out)
+        Some(crate::layer::with_settings(out, settings))
     }
 
     fn hints_in(&self, hints: &mut Vec<Hint>) -> usize {

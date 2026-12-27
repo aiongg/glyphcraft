@@ -6,7 +6,8 @@
 //! names of the font. A static font opens with one master; a variable font (one with `fvar`)
 //! opens with its axes and the mappings across them ([`cross_axis`]), masters, intermediate layers and named instances ([`variable`]), and the `GSUB` feature variations that switch glyphs as alternate layers ([`feature_variations`]). TrueType outlines stay quadratic and composite glyphs stay
 //! components (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`); CFF outlines come
-//! back cubic. Pair kerning and kerning groups come back from the GPOS `kern` feature
+//! back cubic, with the fractions of a unit their charstrings hold in a static font and in whole
+//! units in a variable one. Pair kerning and kerning groups come back from the GPOS `kern` feature
 //! (`gpos_kern`), mark, mark-to-mark and cursive attachment as anchors (`anchors`), and the rest
 //! of the layout comes back as feature code ([`fea`]). Hinting comes back too: CFF stems, zones and stems ([`cff_hints`]), and
 //! TrueType `cvt `, `fpgm`, `prep`, `gasp` and glyph programs ([`tt_hints`]). Colour palettes and
@@ -296,6 +297,8 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     charstrings::check(font, &[&[]], charstrings::MAX_CHARSTRING_WORK)?;
     let glyf = font.glyf().ok().zip(font.loca(None).ok());
     let outlines = font.outline_glyphs();
+    // Every master of a variable font is read in whole units, the default one too.
+    let postscript = charstrings::Outlines::new(font, units_per_em, font.fvar().is_ok());
     let mut skipped_anchored = 0usize;
     let mut points = glyf.as_ref().map(|(glyf, loca)| composite::Points::new(glyf, loca));
     // Matched points move with the outlines, so in a variable font no one offset fits every master.
@@ -346,7 +349,9 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
                 _ => {}
             },
             None => {
-                if let Some(outline) = outlines.get(id) {
+                if let Some(paths) = postscript.as_ref().and_then(|p| p.draw(id, &[])) {
+                    layer.shapes.extend(paths.into_iter().map(Shape::Path));
+                } else if let Some(outline) = outlines.get(id) {
                     let mut pen = CubicPen::default();
                     if outline.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut pen).is_ok() {
                         layer.shapes.extend(pen.finish().into_iter().map(Shape::Path));
@@ -529,27 +534,42 @@ struct CubicPen {
     segments: Vec<Segment>,
 }
 
+/// The path of one contour. `closes`: the last segment comes back to the start and closes the path
+/// on it. `None` for a single point.
+fn contour(start: (f64, f64), mut segments: Vec<Segment>, closes: bool) -> Option<Path> {
+    let closing = if closes { segments.pop() } else { None };
+    let first_kind = closing.as_ref().map_or(NodeKind::Line, |(_, _, k)| *k);
+    let mut nodes = vec![Node::new(start.0, start.1, first_kind)];
+    for (offs, end, kind) in segments {
+        nodes.extend(offs.into_iter().map(|(x, y)| Node::new(x, y, NodeKind::OffCurve)));
+        nodes.push(Node::new(end.0, end.1, kind));
+    }
+    if let Some((offs, _, _)) = closing {
+        nodes.extend(offs.into_iter().map(|(x, y)| Node::new(x, y, NodeKind::OffCurve)));
+    }
+    (nodes.len() > 1).then(|| Path::new(true, nodes))
+}
+
 impl CubicPen {
+    fn start_at(&mut self, x: f64, y: f64) {
+        self.flush();
+        self.start = Some((x, y));
+    }
+
+    fn line(&mut self, x: f64, y: f64) {
+        self.segments.push((Vec::new(), (x, y), NodeKind::Line));
+    }
+
+    /// A cubic segment: its two off-curve points and its end.
+    fn curve(&mut self, [x1, y1, x2, y2, x, y]: [f64; 6]) {
+        self.segments.push((vec![(x1, y1), (x2, y2)], (x, y), NodeKind::Curve));
+    }
+
     fn flush(&mut self) {
         let Some(start) = self.start.take() else { return };
-        let mut segments = std::mem::take(&mut self.segments);
-        // A final segment that comes back to the start closes the path on it.
-        let closing = match segments.last() {
-            Some((_, end, _)) if *end == start => segments.pop(),
-            _ => None,
-        };
-        let first_kind = closing.as_ref().map_or(NodeKind::Line, |(_, _, k)| *k);
-        let mut nodes = vec![Node::new(start.0, start.1, first_kind)];
-        for (offs, end, kind) in segments {
-            nodes.extend(offs.into_iter().map(|(x, y)| Node::new(x, y, NodeKind::OffCurve)));
-            nodes.push(Node::new(end.0, end.1, kind));
-        }
-        if let Some((offs, _, _)) = closing {
-            nodes.extend(offs.into_iter().map(|(x, y)| Node::new(x, y, NodeKind::OffCurve)));
-        }
-        if nodes.len() > 1 {
-            self.paths.push(Path::new(true, nodes));
-        }
+        let segments = std::mem::take(&mut self.segments);
+        let closes = segments.last().is_some_and(|(_, end, _)| *end == start);
+        self.paths.extend(contour(start, segments, closes));
     }
 
     fn finish(mut self) -> Vec<Path> {
@@ -560,17 +580,16 @@ impl CubicPen {
 
 impl OutlinePen for CubicPen {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.flush();
-        self.start = Some((f64::from(x), f64::from(y)));
+        self.start_at(f64::from(x), f64::from(y));
     }
     fn line_to(&mut self, x: f32, y: f32) {
-        self.segments.push((Vec::new(), (f64::from(x), f64::from(y)), NodeKind::Line));
+        self.line(f64::from(x), f64::from(y));
     }
     fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
         self.segments.push((vec![(f64::from(cx0), f64::from(cy0))], (f64::from(x), f64::from(y)), NodeKind::QCurve));
     }
     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        self.segments.push((vec![(f64::from(cx0), f64::from(cy0)), (f64::from(cx1), f64::from(cy1))], (f64::from(x), f64::from(y)), NodeKind::Curve));
+        self.curve([cx0, cy0, cx1, cy1, x, y].map(f64::from));
     }
     fn close(&mut self) {
         self.flush();

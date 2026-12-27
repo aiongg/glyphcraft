@@ -35,6 +35,9 @@ pub fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &str, fie
         Entry::Key(k) => Some(k),
         Entry::Number(_) => None,
     };
+    if let Some(name) = key.and_then(|k| k.glyph()).filter(|name| font.glyph(name).is_none()) {
+        return Err(p.bad(format!("there is no glyph `{name}` to link to, so the value and its link stay as they were")));
+    }
     let mut values = Map::new();
     let mut changed = Vec::new();
     let mut skipped = Vec::new();

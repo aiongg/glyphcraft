@@ -64,7 +64,9 @@ pub(crate) struct Letter<'a> {
 
 impl Letter<'_> {
     fn scene<'a>(&self, session: &'a Session) -> Option<Scene<'a>> {
-        Scene::from_font_side(session.font().ok()?, None, self.glyph, Some(self.layer), self.side)
+        let mut scene = Scene::from_font_side(session.font().ok()?, None, self.glyph, Some(self.layer), self.side)?;
+        scene.hide_shapes(&session.hidden_shapes);
+        Some(scene)
     }
 
     /// The paths; if they are all selected, the anchors and components too.
@@ -87,15 +89,18 @@ impl Letter<'_> {
 
     /// Adds what the text of the clipboard holds. What came in is selected. `after`: a copied glyph comes to the right of the
     /// letter, which gets wider.
-    pub fn paste(&self, session: &mut Session, now: &Selection, text: &str, after: bool) -> Result<Option<Selection>, String> {
+    pub fn paste(&self, session: &mut Session, now: &Selection, text: &str, after: bool) -> Result<Pasted, String> {
         let text = clip::own(text);
         if after {
             let params = json!({ "glyph": self.glyph, "layer": self.layer, "text": text });
-            return session.execute("edit.pasteAfter", &params).map(|_| None).map_err(|e| plain(&e));
+            return session
+                .execute("edit.pasteAfter", &params)
+                .map(|answer| Pasted { left_out: left_out(&answer), ..Pasted::default() })
+                .map_err(|e| plain(&e));
         }
         // The selected nodes say where a corner or a cap goes; everything else is added to the drawing, whatever is selected.
         let targets = |selection: &Selection| self.scene(session).map(|scene| selection.targets(&scene));
-        let (Some(whole), Some(chosen)) = (targets(&Selection::new()), targets(now)) else { return Ok(None) };
+        let (Some(whole), Some(chosen)) = (targets(&Selection::new()), targets(now)) else { return Ok(Pasted::default()) };
         let mut question = json!({ "text": text, "front": "canvas", "editedGlyph": self.glyph, "master": self.master, "points": chosen.get("points"), "targets": whole });
         if let Some(map) = question.as_object_mut() {
             map.retain(|_, value| !value.is_null());
@@ -104,8 +109,35 @@ impl Letter<'_> {
         if let Some(refused) = plan.get("refused").and_then(Value::as_str) {
             return Err(refused.to_owned());
         }
-        let Some(command) = plan.get("command").and_then(Value::as_str) else { return Ok(None) };
+        let Some(command) = plan.get("command").and_then(Value::as_str) else { return Ok(Pasted::default()) };
         let answer = session.execute(command, plan.get("params").unwrap_or(&Value::Null)).map_err(|e| plain(&e))?;
-        Ok(answer.get("selection").and_then(|selection| Selection::from_reply(selection).ok()))
+        let pasted = answer.get("selection").and_then(|selection| Selection::from_reply(selection).ok());
+        let back = || {
+            let by = |at: usize| answer.get("correction")?.get(at)?.as_f64();
+            let mut params = self.scene(session).map(|scene| pasted.as_ref().map(|pasted| pasted.targets(&scene)))??;
+            params.insert("dx".to_owned(), json!(by(0)?));
+            params.insert("dy".to_owned(), json!(by(1)?));
+            Some(Value::Object(params))
+        };
+        let back = back();
+        Ok(Pasted { selection: pasted, back, left_out: left_out(&answer) })
     }
+}
+
+/// What came of a paste.
+#[derive(Default)]
+pub(crate) struct Pasted {
+    pub selection: Option<Selection>,
+    /// The parameters of the `selection.move` that brings what lies far outside the letter into it.
+    pub back: Option<Value>,
+    /// What didn't come along, in words.
+    pub left_out: Option<String>,
+}
+
+/// What the answer to a paste says of text, pictures and effects that stayed behind, and its first warning.
+fn left_out(answer: &Value) -> Option<String> {
+    let notes = answer.get("notes").and_then(Value::as_str);
+    let warning = answer.get("warnings").and_then(|list| list.get(0)).and_then(Value::as_str);
+    let words: Vec<&str> = notes.into_iter().chain(warning).map(|words| words.trim_end_matches('.')).collect();
+    (!words.is_empty()).then(|| words.join(". "))
 }

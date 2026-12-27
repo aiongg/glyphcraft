@@ -613,7 +613,7 @@ fn anchor_places(s: &Session, glyph: &str, layer: &str) -> Vec<(String, f64, f64
 /// `top` on `A`, and the automatic class of the capitals.
 fn capitals() -> (Session, Vec<String>) {
     let mut s = composites();
-    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     run(&mut s, "font.master.add", json!({}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [30]}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": [120]}));

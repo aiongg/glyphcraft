@@ -14,7 +14,8 @@
 //! | `app.mac-menus` | the menu bar a Mac would show, as text |
 //! | `app.menu-rows` | every row of the menu bar: `none` when nobody has built it, `gray` with its reason, or `on` |
 //! | `app.drawing` | the open letter: width, nodes, components, anchors, guides and what is selected, for scripts that try the tools |
-//! | `app.times` | how long each part of the window took since the last call: `[name, times it ran, ms in the middle run, ms in the longest]` |
+//! | `app.fault {part, how?}` | makes a part fail on purpose: when it is shown, or as `how` says (`nested`, `locked`, `title`, `press`, `closed`); `step` is the next step, `app` the window itself |
+//! | `app.times` | how long each part of the window took since the last call: `[name, times it ran, ms by the clock, ms the thread computed]`, each as `[middle run, only 5 % longer, longest]` |
 //! | `app.state` | the tab, the tool, what is open and what the app says |
 
 use std::collections::HashSet;
@@ -29,7 +30,7 @@ use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Context, ViewportId};
 use glyphcraft_kit::engine::model;
-use glyphcraft_kit::{Cx, Front, Value, json, list};
+use glyphcraft_kit::{Cx, Front, Value, json, list, times};
 
 use crate::app::App;
 
@@ -154,16 +155,17 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
         "app.close" => app.close_part(part()?.id),
         "app.row" => {
             let row = text("row")?;
-            app.act(|app| app.run_row(row));
+            app.act(row, |app| app.run_row(row));
         }
         "app.run" => {
             let empty = json!({});
             let given = params.get("params").unwrap_or(&empty);
             let command = text("command")?;
             let mut done = Ok(Value::Null);
-            app.act(|app| done = app.execute(command, given));
+            app.act(command, |app| done = app.execute(command, given));
             return done;
         }
+        "app.fault" => app.try_fault(text("part")?, text("how").unwrap_or("show"))?,
         "app.front" => {
             let id = params.get("window").and_then(Value::as_u64).ok_or("`window` is missing")?;
             if !app.turn_to(id) {
@@ -185,12 +187,9 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
         }
         "app.drawing" => return app.read(|cx| drawing(cx)).ok_or_else(|| "no letter is open".to_owned()),
         "app.times" => {
-            let ms = |took: std::time::Duration| (took.as_secs_f64() * 1e5).round() / 100.0;
-            let row = |(name, runs): (&str, Vec<std::time::Duration>)| {
-                let at = |place: usize| runs.get(place).copied().map_or(0.0, ms);
-                json!([name, runs.len(), at(runs.len() / 2), at(runs.len().saturating_sub(1))])
-            };
-            return Ok(glyphcraft_kit::times::take().into_iter().map(row).collect());
+            let ms = |runs: &[std::time::Duration]| times::spread(runs).map(|took| (took.as_secs_f64() * 1e5).round() / 100.0);
+            let row = |(name, runs): (&str, times::Runs)| json!([name, runs.clock.len(), ms(&runs.clock), ms(&runs.own)]);
+            return Ok(times::take().into_iter().map(row).collect());
         }
         "app.state" => {
             let tab = match app.window.stand.front {

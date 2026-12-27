@@ -10,17 +10,22 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use egui::{PointerButton, Response, Ui};
+use glyphcraft_geom::Affine;
 use glyphcraft_kit::controls::fresh;
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::cmd::corner_made::{CornerKind, corner_at};
 use glyphcraft_kit::engine::model::attach::used_glyph;
+use glyphcraft_kit::engine::model::node_width::path_stroke;
 use glyphcraft_kit::engine::model::{Font, Layer, LayerSide, Shape};
+use glyphcraft_kit::letters::flatten;
 use glyphcraft_kit::list::{self, Node};
-use glyphcraft_kit::menu::{context_menu, menu_check, menu_line, menu_row, submenu};
+use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, menu_row, submenu};
 use glyphcraft_kit::{Cx, Front, Tool, Value, View, json, plain};
 use glyphcraft_tools::Selection;
 
 use crate::acting::users;
 use crate::changed_component::changed_component;
+use crate::code_place::show_languages;
 use crate::color_rows::color_rows;
 
 /// The most rows of serifs, brushes and the like.
@@ -49,6 +54,8 @@ pub struct Right {
     pub at: Option<[f64; 2]>,
     /// The component's own glyph, or the serif's.
     pub part: Option<String>,
+    /// The path or component that was clicked, when it is locked: it can't be selected, so the engine doesn't know of it.
+    pub locked: Option<usize>,
     /// The node that makes a corner between the masters.
     pub kink: Option<[usize; 2]>,
     /// What the engine says about the rows: [`Right::ask`] fills it in.
@@ -118,6 +125,8 @@ pub enum Act {
     /// These glyphs in a new tab.
     Open(Vec<String>),
     Dialog(&'static str),
+    /// The forms this letter has for languages, in Font Info.
+    Languages(String),
     /// The filter window with this row of the menu Filter.
     Filter(&'static str),
     /// Copy Attributes.
@@ -156,10 +165,9 @@ pub fn tidy(lines: impl Iterator<Item = Option<Line>>) -> Vec<Option<Line>> {
 }
 
 /// The commands behind a row, with the one for every master. The first that applies counts.
-const COMMANDS: [(&str, &[(&str, &str)], Option<&str>); 18] = [
+const COMMANDS: [(&str, &[(&str, &str)], Option<&str>); 17] = [
     ("make-node-first", &[("path.makeNodeFirst", "")], Some("path.makeNodeFirstInAllMasters")),
     ("open-corner", &[("path.openCorner", "")], Some("path.openCornerInAllMasters")),
-    ("sharpen-corner", &[("path.sharpenCorner", "")], None),
     ("connect-nodes", &[("path.connectNodes", "")], Some("path.connectNodesInAllMasters")),
     ("reconnect-nodes", &[("path.reconnectNodes", "")], Some("path.reconnectNodesInAllMasters")),
     ("add-horizontal-hint", &[("hint.ps.addHorizontalHint", "")], None),
@@ -215,6 +223,44 @@ fn offered(right: &Right, label: &str, commands: &[(&str, &str)]) -> Option<Line
     line(if own.is_empty() { label } else { own }, Some(act))
 }
 
+/// The row of a component for every master and every drawing between them that has the same glyph at the same place. A row
+/// about something else, or whose step names no component, stays as it is.
+fn everywhere(font: &Font, right: &Right, line: Line) -> Line {
+    let Some(Act::Steps(steps)) = &line.act else { return line };
+    let ([step], "21.2.3") = (steps.as_slice(), right.number) else { return line };
+    let Some((command, params)) = step.get("command").and_then(Value::as_str).zip(step.get("params")) else { return line };
+    let named = ["components", "shapes"].iter().find_map(|key| params.get(*key)?.as_array()).into_iter().flatten();
+    let named: Vec<usize> = named.filter_map(|at| usize::try_from(at.as_u64()?).ok()).collect();
+    let Some(glyph) = font.glyph(&right.glyph).filter(|_| !named.is_empty()) else { return line };
+    let Some(own) = glyph.layers.iter().find(|layer| layer.id == right.layer) else { return line };
+    let part = |layer: &Layer, at: usize| match layer.shapes.get(at) {
+        Some(Shape::Component(component)) => Some((component.glyph.to_string(), component.info.locked)),
+        _ => None,
+    };
+    let name = |layer: &Layer, at: usize| part(layer, at).map(|part| part.0);
+    let same = |layer: &&Layer| layer.is_source_layer() && named.iter().all(|at| name(layer, *at) == name(own, *at));
+    if !own.is_source_layer() {
+        return line;
+    }
+    // The open drawing first: its reply says what is selected afterwards.
+    let layers: Vec<&Layer> = std::iter::once(own).chain(glyph.layers.iter().filter(same).filter(|layer| layer.id != own.id)).collect();
+    // What is locked in one master is locked for all.
+    let locked = command == "component.decompose" && layers.iter().any(|layer| named.iter().any(|at| part(layer, *at).is_some_and(|part| part.1)));
+    let label = format!("{} in All Masters", line.label);
+    let steps: Vec<Value> = layers
+        .iter()
+        .map(|layer| {
+            let mut params = params.clone();
+            if let Some(params) = params.as_object_mut() {
+                params.insert("layer".to_owned(), json!(layer.id));
+            }
+            json!({ "command": command, "params": params })
+        })
+        .collect();
+    let act = (!locked).then(|| Act::Run("command.batch", json!({ "label": label, "steps": steps })));
+    Line { label, act, checked: None }
+}
+
 /// The rows of the menu about something in the open letter. `alt`: ⌥ is held.
 pub fn rows(cx: &Cx<'_>, right: &Right, alt: bool) -> Vec<Option<Line>> {
     tidy(rows_of(right.number).iter().filter_map(|node| match node {
@@ -237,11 +283,16 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let label = if slug == "add-guide" { "Add Global Guide".to_owned() } else { format!("{} in All Masters", row.label) };
             return line(label, steps(item));
         }
+        // The engine offers it for a path without a stroke, too, and then refuses it.
+        if slug == "expand-outline" && !has_stroke(font, right) {
+            return None;
+        }
         // The engine takes one node for all of its path.
         if slug == "reconnect-nodes" && !two(right) {
             return None;
         }
-        return offered(right, row.label, commands);
+        let line = offered(right, row.label, commands);
+        return if alt { line.map(|line| everywhere(font, right, line)) } else { line };
     }
     // The open letter carries them out, which has the tools; with the Text tool there is none.
     let wish = |row: &'static str| (cx.tool() != Tool::Text).then_some(Act::Wish(row));
@@ -256,12 +307,30 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         "cut" | "copy" if right.number == "21.2.1" && !two(right) => None,
         // The clipboard holds no note.
         "cut" | "copy" if right.number == "21.2.9" => None,
-        "cut" => line(row.label, wish("edit.cut")),
+        "cut" => line(row.label, wish("edit.cut").filter(|_| !fixed(right))),
         "copy" => line(row.label, wish("edit.copy")),
         "paste" => line(row.label, wish("edit.paste")),
-        "delete" => line(row.label, wish("edit.delete")),
+        "delete" if alt && right.number == "21.2.3" => {
+            line(format!("{} in All Masters", row.label), (!fixed(right)).then(|| Act::Run("edit.deleteInAllMasters", right.targets(None))))
+        }
+        "delete" => line(row.label, wish("edit.delete").filter(|_| !fixed(right))),
         "smooth-between-masters" => {
             right.kink.and_then(|node| line(row.label, Some(Act::Run("interpolation.repairKinks", json!({ "glyph": glyph, "point": node })))))
+        }
+        "sharpen-corner" => {
+            let ends = open_corners(font, right);
+            let act = |command, more: &[(&str, Value)]| {
+                let mut params = right.of_layer(json!({ "points": ends }));
+                if let Some(map) = params.as_object_mut() {
+                    map.extend(more.iter().map(|(key, value)| ((*key).to_owned(), value.clone())));
+                }
+                Some(Act::Run(command, params))
+            };
+            match alt {
+                _ if ends.is_empty() => None,
+                true => line(format!("{} in All Masters", row.label), act("path.reconnectNodesInAllMasters", &[])),
+                false => line(row.label, act("path.setCorner", &[("kind", json!("sharp"))])),
+            }
         }
         "add-serif" => parts(right, row.label, SERIF, "_corner.", "corner"),
         "add-stroke-end" => parts(right, row.label, "capComponent.add", "_cap.", "cap"),
@@ -295,8 +364,10 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let locked = right.item("image.unlock").is_some();
             line(row.label, (!locked).then(|| Act::Run("image.setCropToLayerBounds", right.of_layer(json!({})))))
         }
+        "lock" if right.locked.is_some() => line("Unlock", Some(Act::Run("path.unlockPath", right.of_layer(json!({ "shapes": [right.locked] }))))),
         "lock" if right.number != "21.2.10" => {
             let offers = LOCKS.iter().find(|(number, _)| *number == right.number).and_then(|(_, commands)| offered(right, row.label, commands));
+            let offers = if alt { offers.map(|line| everywhere(font, right, line)) } else { offers };
             // The engine leaves the row out for a picture, and for a path without a component beside it.
             offers.or_else(|| match right.number {
                 "21.2.2" => line(row.label, Some(Act::Run("path.lockPath", right.targets(None)))),
@@ -308,6 +379,22 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         // The engine has no command for it, or the row belongs to a thing that isn't there.
         _ => None,
     }
+}
+
+/// Whether a selected path has a stroke.
+fn has_stroke(font: &Font, right: &Right) -> bool {
+    let selection = right.items.get("selection");
+    let list = |key: &str| selection.and_then(|selection| selection.get(key)?.as_array()).into_iter().flatten();
+    let shapes = list("shapes").chain(list("points").filter_map(|point| point.get(0)));
+    let layer = font.glyph(&right.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == right.layer));
+    let Some(parts) = layer.map(|layer| layer.parts(right.side)) else { return false };
+    let mut shapes = shapes.filter_map(|at| parts.shapes.get(usize::try_from(at.as_u64()?).ok()?));
+    shapes.any(|shape| matches!(shape, Shape::Path(path) if path_stroke(path).is_some()))
+}
+
+/// Whether the menu is about a locked guide or component.
+fn fixed(right: &Right) -> bool {
+    ["guide.unlock", "component.unlock"].iter().any(|unlock| right.item(unlock).is_some())
 }
 
 fn is_locked(font: &Font, glyph: &str) -> bool {
@@ -328,6 +415,23 @@ pub fn whole(font: &Font, names: &[String], label: &str, slug: &str) -> Option<L
 fn parts(right: &Right, label: &str, command: &'static str, starts: &'static str, key: &'static str) -> Option<Line> {
     let item = right.item(command).filter(|item| item.get("enabled").and_then(Value::as_bool) == Some(true))?;
     line(label, Some(Act::Parts(command, right.of_layer(item.get("params").cloned().unwrap_or_default()), starts, key)))
+}
+
+/// Both ends of each open corner among the selected nodes, as shape and node.
+fn open_corners(font: &Font, right: &Right) -> Vec<[usize; 2]> {
+    let selected = right.items.get("selection").and_then(|selection| selection.get("points")?.as_array()).into_iter().flatten();
+    let layer = font.glyph(&right.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == right.layer));
+    let Some(parts) = layer.map(|layer| layer.parts(right.side)) else { return Vec::new() };
+    let number = |value: Option<&Value>| value.and_then(Value::as_u64).and_then(|number| usize::try_from(number).ok());
+    let mut ends = std::collections::BTreeSet::new();
+    for point in selected {
+        let (Some(shape), Some(node)) = (number(point.get(0)), number(point.get(1))) else { continue };
+        let Some(Shape::Path(path)) = parts.shapes.get(shape) else { continue };
+        if let Some(corner) = corner_at(font, path, node).filter(|corner| corner.kind == CornerKind::Open) {
+            ends.extend([[shape, corner.start], [shape, corner.end]]);
+        }
+    }
+    ends.into_iter().collect()
 }
 
 /// Every glyph that has `name` in it, also inside another component, in the order of the font.
@@ -360,7 +464,7 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                     menu_row(ui, &format!("No glyph starts with {starts}"), false);
                 }
                 for name in names {
-                    if menu_row(ui, &name, true) {
+                    if menu_drawing(ui, &name, drawing(cx, &name, &right.master)) {
                         let mut params = params.clone();
                         if let Some(map) = params.as_object_mut() {
                             map.insert((*key).to_owned(), json!(name));
@@ -382,6 +486,7 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                 };
                 match act.as_ref().filter(|_| picked) {
                     Some(Act::Own(id)) => own = Some(*id),
+                    Some(Act::Languages(letter)) => show_languages(ui, cx, letter),
                     Some(act) => carry_out(cx, right, act),
                     None => {}
                 }
@@ -389,6 +494,26 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
         }
     }
     own
+}
+
+/// The paths of a serif, stroke end or brush as lines in a square from 0 to 1.
+fn drawing(cx: &Cx<'_>, name: &str, master: &str) -> Vec<Vec<egui::Pos2>> {
+    let Some(glyph) = cx.font().and_then(|font| font.glyph(name)) else { return Vec::new() };
+    let Some(layer) = glyph.layers.iter().find(|layer| layer.id == master).or_else(|| glyph.layers.first()) else { return Vec::new() };
+    let mut lines = Vec::new();
+    for shape in &layer.shapes {
+        let Shape::Path(path) = shape else { continue };
+        lines.extend(path.to_bez().map(|path| flatten(&path, Affine::FLIP_Y)).unwrap_or_default());
+    }
+    let box_of = lines.iter().flatten().fold(egui::Rect::NOTHING, |found, at| found.union(egui::Rect::from_min_max(*at, *at)));
+    let side = box_of.width().max(box_of.height());
+    if !side.is_finite() || side <= 0.0 {
+        return Vec::new();
+    }
+    for at in lines.iter_mut().flatten() {
+        *at = egui::pos2(0.5, 0.5) + (*at - box_of.center()) / side;
+    }
+    lines
 }
 
 fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
@@ -411,7 +536,10 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
                 cx.desk(move |_, stand| stand.steps = steps);
             }
         }
-        Act::Run(command, params) => cx.run(command, params.clone()),
+        Act::Run(command, params) => {
+            let step = [json!({ "command": command, "params": params })];
+            cx.work(move |session, desk, stand| run_steps(session, desk, stand, &step));
+        }
         Act::Open(names) => open(cx, names.clone(), right.master.clone()),
         Act::Dialog(id) => cx.open(id),
         Act::Filter(row) => {
@@ -429,7 +557,7 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
                 Err(e) => Some(plain(&e)),
             });
         }
-        Act::Colors(_) | Act::Rows(_) | Act::Parts(..) | Act::Own(_) => {}
+        Act::Colors(_) | Act::Rows(_) | Act::Parts(..) | Act::Own(_) | Act::Languages(_) => {}
     }
 }
 
@@ -439,6 +567,8 @@ fn run_steps(session: &mut Session, desk: &mut glyphcraft_kit::Desk, stand: &mut
         let Some(id) = step.get("command").and_then(Value::as_str) else { continue };
         match session.execute(id, step.get("params").unwrap_or(&Value::Null)) {
             Ok(reply) => {
+                // Of several steps in one, the first is about the open drawing.
+                let reply = reply.get("results").and_then(|all| all.get(0)).unwrap_or(&reply);
                 if let Front::Tab(tab) = stand.front
                     && let Some(tab) = desk.tab_mut(tab)
                     && let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok())
@@ -529,6 +659,7 @@ fn object(layer: &Layer, what: What, right: &mut Right, selection: &mut Selectio
         What::Shape(shape) => match layer.shapes.get(shape)? {
             Shape::Path(path) => {
                 right.number = "21.2.2";
+                right.locked = path.info.locked.then_some(shape);
                 if !(0..path.nodes.len()).all(|node| selection.points.contains(&(shape, node))) {
                     alone(selection);
                     selection.points.extend((0..path.nodes.len()).map(|node| (shape, node)));
@@ -539,6 +670,7 @@ fn object(layer: &Layer, what: What, right: &mut Right, selection: &mut Selectio
             }
             Shape::Component(component) => {
                 right.number = "21.2.3";
+                right.locked = component.info.locked.then_some(shape);
                 right.part = Some(component.glyph.to_string());
                 if !selection.shapes.contains(&shape) {
                     alone(selection);

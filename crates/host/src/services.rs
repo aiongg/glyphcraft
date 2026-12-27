@@ -19,6 +19,7 @@
 use std::ffi::OsString;
 use std::time::Duration;
 
+use glyphcraft_engine::clock::system_clock;
 use glyphcraft_engine::cmd::external_changes::{DiskChange, changed_on_disk};
 use glyphcraft_engine::extensions::{self, FOLDER_POLL_MS};
 use glyphcraft_engine::recovery::{self, Copies};
@@ -118,16 +119,25 @@ impl Host {
             folder = folder.without_writes();
         }
         let mut notices: Vec<Notice> = folder.load(session).into_iter().map(Notice::Settings).collect();
+        // Work that is kept is a person's: changed glyphs and ignored problems get the time. A script gets none, so
+        // that it writes the same file each time.
+        if options.recovery {
+            session.set_clock(Some(system_clock()));
+        }
         let dir = folder.place().dir();
         if !options.dry_run {
             let own = recovery::settings_dir_is_own(given);
             let env = |name: &str| std::env::var_os(name);
             session.set_versions_dir(recovery::folder(dir, own, env).as_deref().and_then(versions::folder_beside));
-            if options.recovery
-                && let Some(copies) = Copies::open(dir, own)
-            {
-                session.crash_start(crash_reports::folder(dir, own, env));
-                session.recovery_start(Some(Box::new(copies)));
+            if options.recovery {
+                match Copies::open(dir, own) {
+                    Ok(Some(copies)) => {
+                        session.crash_start(crash_reports::folder(dir, own, env));
+                        session.recovery_start(Some(Box::new(copies)));
+                    }
+                    Ok(None) => {}
+                    Err(why) => notices.push(Notice::Recovery(why)),
+                }
             }
         }
         if options.extensions {

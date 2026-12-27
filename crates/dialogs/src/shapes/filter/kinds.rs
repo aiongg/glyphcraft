@@ -128,7 +128,11 @@ const CORNERS: &[Field] = &[
     check("visualCorrections", "Visual Corrections", false),
     check(COMPATIBLE, "Compatible Outlines", false),
 ];
-const SIMPLIFY: &[Field] = &[number("tolerance", "How Close", (0.1, 100.0), 1.0, "")];
+const SIMPLIFY: &[Field] = &[
+    number("tolerance", "How Close", (0.1, 100.0), 1.0, ""),
+    check(LINES, "Short Lines to Curves", false),
+    when(number("cornerAngle", "Corner Angle", (1.0, 60.0), 30.0, DEGREES), |kind, values| kind.flag(values, LINES)),
+];
 const EXTRUDE: &[Field] = &[
     number("offset", "Length", (0.0, LONG), 50.0, ""),
     number("angle", "Angle", (-ROUND, ROUND), -45.0, DEGREES),
@@ -153,6 +157,8 @@ const TRACE: &[Field] = &[
     number("closeness", "How Close", (0.0, 100.0), 75.0, PERCENT),
 ];
 const OPEN: &str = "open";
+/// The box of Simplify over the angle.
+const LINES: &str = "lines";
 /// The check box of Round Corners that keeps the masters alike. It follows the font each time the window opens.
 pub const COMPATIBLE: &str = "compatible";
 
@@ -378,7 +384,14 @@ impl Kind {
                 json!({"radius": number("radius"), "visualCorrections": flag("visualCorrections"), "compatible": flag(COMPATIBLE)}),
             ),
             Kind::RoundedFont => ("filter.roundedFont", json!({})),
-            Kind::Simplify => ("path.simplify", json!({"tolerance": number("tolerance")})),
+            Kind::Simplify => {
+                let mut params = json!({"tolerance": number("tolerance")});
+                // Without an angle the engine leaves every straight piece as it is.
+                if let Some(params) = params.as_object_mut().filter(|_| self.flag(values, LINES)) {
+                    params.insert("cornerAngle".to_owned(), number("cornerAngle"));
+                }
+                ("path.simplify", params)
+            }
             Kind::Extrude => ("filter.extrude", json!({"offset": number("offset"), "angle": number("angle"), "dontSubtract": flag("dontSubtract")})),
             Kind::Hatch => (
                 "filter.hatchOutline",

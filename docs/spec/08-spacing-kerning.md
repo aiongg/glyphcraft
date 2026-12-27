@@ -135,6 +135,11 @@ is only how the Info box shows and takes a local key.
 
 - Keys are not live. When the referenced glyph changes, the dependent metric keeps its old
   number and the key is out of sync (`metricsKey.notSyncedAutomatically`).
+  **GlyphCraft differs:** links follow by themselves (6.1.2 in `spec/features/spacing-and-kerning.toml`,
+  `crates/engine-base/src/link_follow.rs`). When a command ends, a metric takes its key's value again if the command
+  changed that value, stored another key, or redrew a layer whose metric was in line with its key. A key a file brought
+  out of sync, and a metric a spacing shortcut moved past its key, stay as they are until then. Metrics imported from a
+  file (`file.importMetrics`) are the file's, also where a key says otherwise; the letters linked to them follow.
 - Edit View: an out-of-sync key is shown in red with an update button; the button fixes that
   one metric (`metricsKey.outOfSyncInEditView`, `spacing.updateMetricsKey`).
 - Font View: a warning triangle in the cell's top-right corner; a smart filter can list such
@@ -146,6 +151,9 @@ is only how the Info box shows and takes a local key.
   (`font.addVariation`) has its keys applied in the same undo step (ours).
 - Agent queries (ours): `spacing.getMetrics`, `spacing.evaluateMetricsKey`,
   `spacing.listOutOfSyncMetrics`.
+
+- `spacing.listUnspaced` (ours) lists the letters whose sides were never set (6.1.6): still as wide as a new glyph, without a
+  key, and neither typed nor moved. Where a spaced layer has that width again, `com.glyphcraft.spaced` in its user data says so.
 
 ### 2.3 Automatic alignment
 
@@ -241,7 +249,14 @@ ending alignment; meant for composites whose marks reach outside the glyph box.
   has the values of its group.
 - `kerning.newGroups` makes a group of each of many sets of glyphs in one step. `deleteEmptied` of the
   four setters deletes the pairs of a group that loses its last glyph.
-- Renaming is done in the Kerning window (`kerning.renameGroup`, section 3.8).
+- Renaming is done in the Kerning window (`kerning.renameGroup`, section 3.8). (Our choice:) feature code written by hand
+  names a group as `@MMK_L_A` or `@MMK_R_A` and follows the new name in the same step, also when another command moves all
+  glyphs of a group to one with a new name. Onto the name of another group it is refused, or with `merge` joins the two. Code
+  that names a group that is gone is reported (`stillUsed`).
+- `kerning.buildGroups` (ours) never mixes scripts. A letter built from another one with nothing but marks added goes with that
+  one on each side where no mark reaches out, and joins the group it has. A side that joins the next letter, as in the forms
+  of Arabic letters, gets no group.
+- `kerning.auditExceptions` measures every stored pair, of groups and of single glyphs.
 - View › Show More › Show Group Members (`view.showGroupMembers`): draws fellow members in the background
   for the current glyph and the glyph before it only, each with the group that faces the pair
   (current glyph: left group) (`kerning.groupMembersDisplayScope`).
@@ -371,6 +386,29 @@ Paste Kerning answer their two ways with a third button.
 
 - Tokens may be used in kerning code to compute values from master number values or glyph
   sidebearings (`kerning.kernCodeTokens`).
+
+### 3.10 Contextual kerning
+
+A pair can have a value that counts only beside certain letters (feature 6.2.10; the stored form is in
+`30-source-formats.md`). What the reference does beyond that is not documented; these rules are ours.
+
+- The value stands in the place of the pair's ordinary kerning. It is not added to it.
+- Where several contexts fit, the one that names the most letters counts, then the one whose pair the
+  lookup order of § 3.7 tries first, then the one stored first.
+- Contexts apply to left-to-right text. A line break or a missing glyph ends the text around a pair; a
+  line that wraps does not.
+- `kerning.setContext` sets, deletes and changes the reach of a context, `kerning.contexts` lists them. At
+  most 2,000 contexts of a font are applied.
+- `editView.getText` with `layout` and `editView.layout` say where a value is contextual;
+  `editView.kerningContext` gives the context beside the ordinary value.
+- Renaming a glyph or a kerning group renames it in the contexts. Clean Up deletes those that name a glyph
+  or a group the font lacks. Changes of a group's members leave them alone.
+- Export: after the pair lookups comes one chaining lookup with the rules of all contexts, longest first. A
+  rule adds the context's value less the ordinary value of the same glyphs, so exceptions are covered. In a
+  master without the context, the longest context of the same pair that its letters contain counts, else the
+  ordinary value; an instance is interpolated from the same values. Contexts that name a combining mark
+  are left out with a warning, as the kerning skips marks, and so are those past 2,000 rules.
+- The live preview is built again for each edit while a font has contextual kerning.
 
 ## Not covered by the source chapter
 

@@ -4,6 +4,7 @@ use egui::Ui;
 use serde_json::Value;
 
 use crate::cx::Cx;
+use crate::engine::Session;
 
 /// A panel, a window's or dialog's content, a right half of the control bar, the page, the overview. The value holds what
 /// the part itself has to remember, such as what is typed into its search field; there is one for each window.
@@ -133,6 +134,8 @@ pub struct Registry {
     pub rows: Vec<RowDef>,
     /// The rows with a check mark that are on in a new window.
     pub on_at_start: Vec<&'static str>,
+    /// Run once when the app starts, after the settings are read. A menu row's state can't ask for them.
+    pub begin: Vec<fn(&Session)>,
     /// The left half of the control bar: the letter.
     pub letter_bar: Option<fn() -> Box<dyn Part>>,
     /// A tab with lines, and the Glyphs view.

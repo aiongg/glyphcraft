@@ -354,13 +354,36 @@ fn a_ufo_is_renamed_only_through_its_own_map() {
     let out = compile_sample(&f);
     let names = post_names(&out);
     assert_eq!((names["A-cy"].as_str(), names["acutecomb"].as_str()), ("A-cy", "acutecomb"));
-    // A UFO states its advances.
-    let font = FontRef::new(&out.bytes).unwrap();
-    assert_eq!(font.hmtx().unwrap().advance(gid_of(&out, "acutecomb")), Some(300));
     f.glyph_mut("A").unwrap().info.production = Some("Aprod".into());
     // With a map, every name is made valid, as fontc does.
     let names = post_names(&compile_sample(&f));
     assert_eq!((names["A"].as_str(), names["A-cy"].as_str()), ("Aprod", "Acy"));
+}
+
+#[test]
+fn a_mark_exports_the_same_before_a_ufo_is_saved_and_after_it_is_opened() {
+    use glyphcraft_io_ufo::ufo;
+    let advance = |f: &Font| {
+        let out = compile_sample(f);
+        FontRef::new(&out.bytes).unwrap().hmtx().unwrap().advance(gid_of(&out, "acutecomb"))
+    };
+    let mut plain = sample();
+    plain.source.format = glyphcraft_model::SourceFormat::Ufo;
+    let mut f = plain.clone();
+    f.add_glyph("acutecomb", vec![0x301], 300.0).unwrap();
+    let opened = ufo::read(&ufo::write(&f).unwrap()).unwrap();
+    assert_eq!(opened.glyph("acutecomb").unwrap().layers[0].width, 300.0, "the drawn width stays");
+    assert_eq!((advance(&f), advance(&opened)), (Some(0), Some(0)));
+    // A mark that takes the place of one that was read is a new one.
+    let mut again = opened;
+    glyphcraft_model::rename_glyphs(&mut again, &[("acutecomb".into(), "other".into())]).unwrap();
+    again.add_glyph("acutecomb", vec![], 300.0).unwrap();
+    assert_eq!(advance(&again), Some(0));
+    // The files of this one have no mark whose advance was written as 0: its advances are as drawn.
+    let mut plain = ufo::read(&ufo::write(&plain).unwrap()).unwrap();
+    plain.add_glyph("acutecomb", vec![0x301], 300.0).unwrap();
+    let opened = ufo::read(&ufo::write(&plain).unwrap()).unwrap();
+    assert_eq!((advance(&plain), advance(&opened)), (Some(300), Some(300)));
 }
 
 #[test]
@@ -468,27 +491,27 @@ fn two_masters() -> Font {
     f
 }
 
-/// Contextual kerning is kept in the model and written by no export: each export names the
-/// contexts that have a value where the masters it writes take their kerning from, and counts
+/// A context in a form the app does not read is kept in the model and written by no export: each export
+/// names those that have a value where the masters it writes take their kerning from, and counts
 /// those it does not name.
 #[test]
-fn an_export_says_that_contextual_kerning_is_left_out() {
+fn an_export_says_that_a_context_it_cannot_read_is_left_out() {
     let mut f = two_masters();
     let context = |name: &str, master: &str| glyphcraft_model::KernContext { context: name.into(), values: vec![(master.into(), -20.0)] };
     let kerning = Arc::make_mut(&mut f.kerning);
-    kerning.context = vec![context("A V | T", "m01"), context("T o | period", "m02")];
+    kerning.context = vec![context("A' V T", "m01"), context("T' o period", "m02")];
     let lost = |warnings: &[String]| -> Vec<String> { warnings.iter().filter(|w| w.contains("contextual kerning")).cloned().collect() };
 
     let out = compile_ttf(&f, &Options::default()).unwrap();
-    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A V | T`"]);
+    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A' V T`"]);
     let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
-    assert_eq!(lost(&var.compiled.warnings), ["2 contextual kerning pairs were left out of the font: `A V | T`, `T o | period`"]);
+    assert_eq!(lost(&var.compiled.warnings), ["2 contextual kerning pairs were left out of the font: `A' V T`, `T' o period`"]);
 
     // A master linked to the first one shows the first one's kerning, not its own.
     let mut linked = f.clone();
     master_param(&mut linked, 1, "Link Metrics With First Master", glyphcraft_model::plist::Value::Bool(true));
     let out = compile(&linked, &Target::Master("m02".into()), Flavour::TrueType, &Options::default()).unwrap();
-    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A V | T`"]);
+    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A' V T`"]);
 
     Arc::make_mut(&mut f.kerning).context = (0..12).map(|i| context(&format!("context {i}"), "m01")).collect();
     let out = compile_ttf(&f, &Options::default()).unwrap();

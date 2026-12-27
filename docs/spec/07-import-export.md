@@ -184,6 +184,10 @@ add formats (`open.compiledFormats`).
   (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`). Quadratic paths are editable
   but cannot be drawn new; Path › Convert › Convert to Cubic converts selected paths, layers or
   glyphs.
+- CFF: outlines stay cubic. A static font keeps the fractions of a unit its charstrings hold; a
+  variable font's outlines are rounded half up to whole units at every master
+  (`open.compiledIsLossy`, `cff2.open`). A font with a FontMatrix other than one over its units per
+  em is drawn through that matrix, and coordinates lose their fractions.
 - Layout: features are rebuilt into Font Info › Features where possible; a lookup shared by
   several features goes into a prefix named `Prefix` (`open.reconstructsFeatures`). Kerning and
   kerning groups mostly survive, contextual kerning does not (`open.kerningMostlyPreserved`).
@@ -258,7 +262,7 @@ GlyphCraft's choices where the handbook is silent:
     each other), the drawing to the cap height or the x-height, or a unit of the file for a unit of
     the font. A drawing without an artboard is as high as a capital.
   - Width: the artboard's, or the drawing's with a sidebearing on both sides.
-  - Icons are symbols with codes from E001 on, past those the font has. Glyphs take code and
+  - Icons are symbols with codes from E000 on, past those the font has. Glyphs take code and
     category from their names, which are the files'.
   - An SVG is read as it looks in the one colour of a font (`read_svg_painted`): a line has its thickness,
     caps and joins, as a stroke of the path; what is painted white (each part of the colour 245 or more) is cut out of

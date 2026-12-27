@@ -16,7 +16,11 @@ use glyphcraft_kit::{Cx, FilePick, Look, Part, Value, gap, json, plain, size};
 use glyphcraft_widgets::color_pick::{hex, paint_swatch, parse};
 use glyphcraft_widgets::{Asked, asked, form};
 
-const SECTIONS: [&str; 2] = ["Appearance", "Shortcuts"];
+use crate::sample_texts::SampleTexts;
+
+const SECTIONS: [&str; 3] = ["Appearance", "Shortcuts", "Sample Texts"];
+/// Another part asks for a page by putting its name under this key of egui's memory before it opens the window.
+const PAGE: &str = "22.2.2.page";
 const SECTIONS_WIDE: f32 = 150.0;
 
 const MODE: &str = "appearance.mode";
@@ -51,6 +55,7 @@ struct Told {
 #[derive(Default)]
 pub struct Settings {
     section: usize,
+    samples: SampleTexts,
     values: Asked,
     list: Asked,
     find: String,
@@ -65,6 +70,11 @@ pub struct Settings {
 
 impl Part for Settings {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        if let Some(page) = ui.data_mut(|data| data.remove_temp::<String>(egui::Id::unique(PAGE)))
+            && let Some(at) = SECTIONS.iter().position(|name| *name == page)
+        {
+            self.section = at;
+        }
         let height = form::listing_room(ui, 0.0);
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(vec2(SECTIONS_WIDE, height), Layout::top_down(Align::Min), |ui| {
@@ -87,7 +97,8 @@ impl Part for Settings {
             ui.painter().vline(rule.center().x, rule.y_range(), Look::of(ui).rule());
             ui.allocate_ui_with_layout(vec2(ui.available_width(), height), Layout::top_down(Align::Min), |ui| match self.section {
                 0 => self.appearance(ui, cx),
-                _ => self.shortcuts(ui, cx),
+                1 => self.shortcuts(ui, cx),
+                _ => self.samples.show(ui, cx),
             });
         });
         self.ask_to_take_over(ui, cx);
