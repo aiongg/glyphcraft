@@ -146,7 +146,7 @@ fn before(ui: &mut Ui, width: f32, tip: &str) -> Rect {
 /// An icon before a field.
 pub fn sign(ui: &mut Ui, icon: &str, tip: &str) {
     let rect = before(ui, size::ICON, tip);
-    icons::paint(ui.painter(), rect.center(), icon, size::ICON, Look::of(ui).text);
+    icons::paint(ui.painter(), rect.center(), icon, size::ICON, Look::of(ui).icon);
 }
 
 /// A letter before a field, where no icon says it.

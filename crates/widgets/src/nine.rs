@@ -26,7 +26,7 @@ const APART: f32 = 11.0;
 pub fn nine_points(ui: &mut Ui, now: Option<&str>, enabled: bool) -> Option<&'static str> {
     let (square, _) = ui.allocate_exact_size(vec2(NINE, NINE), Sense::hover());
     let look = Look::of(ui);
-    ui.painter().rect(square, size::RADIUS + 1.0, look.field, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+    ui.painter().rect(square, size::RADIUS + 1.0, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
     let mut clicked = None;
     for (at, (point, name)) in POINTS.iter().enumerate() {
         let middle = square.center() + vec2((at % 3) as f32 - 1.0, (at / 3) as f32 - 1.0) * APART;
