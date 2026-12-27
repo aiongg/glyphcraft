@@ -57,6 +57,7 @@ use glyphcraft_engine_layers::cmd::drawing_layers;
 mod edit;
 use glyphcraft_engine_features::cmd::feature_code_edit;
 use glyphcraft_engine_features::cmd::features;
+use glyphcraft_engine_features::cmd::features_changed;
 pub use glyphcraft_engine_features::cmd::features_check;
 pub(crate) use glyphcraft_engine_features::cmd::features_compile;
 pub use glyphcraft_engine_features::cmd::features_dots;
@@ -481,6 +482,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_compile::specs,
     features_check::specs,
     features_included::specs,
+    features_changed::specs,
     smart::specs,
     rules_schema::specs,
     actions_plan::specs,

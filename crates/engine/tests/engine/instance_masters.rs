@@ -318,7 +318,7 @@ fn glyphs_of_the_other_font_come_along_when_they_are_named() {
     let mut s = two_fonts();
     run(&mut s, "document.activate", json!({"index": 1}));
     s.edit("an accented letter", |font| {
-        font.glyph_mut("extra")?.layer_mut("m01")?.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
+        font.glyph_mut("extra")?.layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
         let mut accented = Glyph::new("extra.accent");
         let mut layer = Layer::new("m01", 510.0);
         layer.shapes.push(Shape::Component(Component::new("extra", 0.0, 0.0)));
