@@ -161,7 +161,15 @@ impl Styled {
 
     /// The letters with their places between the masters; `current` is the one that *Show All Instances* is about. `None`
     /// until the engine has answered.
-    pub fn line(&mut self, ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, (letters, right_to_left): (&[&str], bool), current: Option<&str>) -> Option<Vec<Item>> {
+    pub fn line(
+        &mut self,
+        ui: &Ui,
+        cx: &Cx<'_>,
+        doc: &DocState,
+        master: &str,
+        (letters, right_to_left): (&[&str], bool),
+        current: Option<&str>,
+    ) -> Option<Vec<Item>> {
         self.fit(doc, master);
         let places: Vec<Vec<f64>> = match self.shows {
             Shows::Master => return None,
@@ -191,13 +199,17 @@ impl Styled {
         let question = json!({ "glyphs": letters, "target": "location", "location": located(doc, places.first()?), "features": [],
             "direction": if right_to_left { "rtl" } else { "ltr" } });
         let answer = self.line.get(ui, cx, "preview.line", &question)?;
-        let item = |item: &Value| Some(Item { glyph: item["glyph"].as_str()?.to_owned(), x: item["x"].as_f64()?, advance: item["advance"].as_f64()?, style: 0 });
+        let item = |item: &Value| {
+            Some(Item { glyph: item["glyph"].as_str()?.to_owned(), x: item["x"].as_f64()?, advance: item["advance"].as_f64()?, style: 0 })
+        };
         Some(answer["items"].as_array()?.iter().filter_map(item).collect())
     }
 
     /// Whether the engine has answered and the letter has no drawing here: its masters don't match.
     pub fn fails(&self, glyph: &str) -> bool {
-        !self.of_master() && self.shows != Shows::All && self.styles.first().is_some_and(|style| style.from.is_some() && !style.paths.contains_key(glyph))
+        !self.of_master()
+            && self.shows != Shows::All
+            && self.styles.first().is_some_and(|style| style.from.is_some() && !style.paths.contains_key(glyph))
     }
 
     /// The colors of the ground and of the letters.

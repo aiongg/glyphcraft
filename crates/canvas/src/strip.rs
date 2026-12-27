@@ -73,7 +73,8 @@ impl Strip {
         }
         let em = rect.height() / LINE;
         let scale = em / f32::from(doc.font.units_per_em.max(1));
-        let ends = line.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (_, item, _)| (low.min(item.x), high.max(item.x + item.advance)));
+        let ends =
+            line.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (_, item, _)| (low.min(item.x), high.max(item.x + item.advance)));
         let center = match line.iter().find(|(place, ..)| Some(*place) == at_work && self.styled.shows != Shows::All) {
             Some((_, item, _)) => item.x + item.advance / 2.0,
             None if ends.0 < ends.1 => (ends.0 + ends.1) / 2.0,
