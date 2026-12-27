@@ -8,7 +8,7 @@ use glyphcraft_kit::{Tool, View, gap, icons, size};
 
 use crate::open::Open;
 use crate::plan::{Letter, Row};
-use crate::{NUMBERS, Page, behind};
+use crate::{NUMBERS, Page, behind, matching};
 
 /// The width of the blue edge.
 const EDGE: f32 = 3.0;
@@ -29,6 +29,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
     if let Some(open) = Open::of(page).filter(|_| !bare) {
         behind::ground(painter, &open);
     }
+    let alone = !bare && matching::is_on(page);
     for row in &page.plan.rows {
         let (top, bottom) = (page.screen(0.0, row.top).y, page.screen(0.0, row.bottom).y);
         if bottom < page.room.top() || top > page.room.bottom() {
@@ -39,7 +40,9 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, bare: bool) {
         if typing {
             kerning(ui, page, row, (top, bottom));
         }
-        for letter in row.letters.iter().filter(|letter| Some(letter.at) != open) {
+        // The other masters stand where the neighbours of the open letter would.
+        let alone = alone && open.is_some_and(|open| open.line == row.line);
+        for letter in row.letters.iter().filter(|letter| !alone && Some(letter.at) != open) {
             let at = page.screen(letter.x, letter.baseline);
             let advance = (letter.advance * page.camera.scale) as f32;
             // A letter may stick out of its box by about its height.

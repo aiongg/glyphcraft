@@ -167,7 +167,12 @@ pub(crate) fn paint(ui: &Ui, open: &Open<'_>, selection: &Selection, writing: Op
 
 /// The field over the text that is typed; `true` while it has the keys. Esc or a click elsewhere ends it.
 pub(crate) fn write(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
+    // craft draws a section once only to measure it, with everything disabled; a field drawn there gives up the focus.
+    if !ui.is_enabled() {
+        return held.borrow().writing.is_some();
+    }
     let Some(mut writing) = held.borrow_mut().writing.take() else { return false };
+    let escape = fresh(ui) && field_escape(ui);
     let open = Open::of(page).filter(|open| open.glyph.name == *writing.glyph && open.layer.id == writing.layer);
     let place = open.as_ref().and_then(|open| Some((open, open.layer.info.annotations.get(writing.index)?)));
     let Some((open, note)) = place else {
@@ -198,7 +203,7 @@ pub(crate) fn write(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
         held.borrow_mut().writing = Some(writing);
         return true;
     }
-    if writing.begins {
+    if writing.begins && !escape {
         // Until the field really has the keys: the click that began the note may still take them away.
         writing.begins = !field.has_focus();
         if writing.begins {
@@ -210,7 +215,7 @@ pub(crate) fn write(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
     }
     let (pressed, down, at) = ui.input(|input| (input.pointer.any_pressed(), input.pointer.any_down(), input.pointer.interact_pos()));
     let elsewhere = pressed && at.is_none_or(|at| !field.rect.expand(AROUND).contains(at));
-    if elsewhere || field_escape(ui) || field.lost_focus() {
+    if elsewhere || escape || field.lost_focus() {
         // The click that ends a note does nothing else, also one that is over within this frame.
         held.borrow_mut().deaf = pressed || down;
         field.surrender_focus();

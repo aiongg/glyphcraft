@@ -131,6 +131,11 @@ pub fn read(stored: &Plist) -> Option<Value> {
     Some(value)
 }
 
+/// The value kept in `font` as `name`, and who put it there.
+pub fn get(font: &Font, name: &str) -> Option<(Kind, Value)> {
+    KINDS.into_iter().find_map(|kind| Some((kind, read(shelf(&font.info.user_data, kind)?.get(name)?)?)))
+}
+
 /// Keeps `value` as `name`. `false` when it was there already: nothing changes then.
 pub fn put(data: &mut UserData, kind: Kind, name: &str, value: &Value) -> std::result::Result<bool, String> {
     check_name(name)?;

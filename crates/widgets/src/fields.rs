@@ -151,7 +151,7 @@ impl<'a> Line<'a> {
 
     /// The height it takes.
     pub fn height(&self) -> f32 {
-        size::CONTROL + LINE * self.lines.saturating_sub(1) as f32
+        page_height(self.lines)
     }
 
     pub fn show(self, ui: &mut Ui, width: f32) -> Option<String> {
@@ -220,6 +220,18 @@ pub fn typing(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usi
     if let Some(cursor) = cursor {
         grant(ui, cursor, &out.response);
     }
+}
+
+/// The same for a text of `lines` lines, which scrolls inside when it is longer.
+pub fn page(ui: &mut Ui, name: &str, words: &mut String, gray: &str, most: usize, lines: usize, width: f32) {
+    let lines = lines.max(1);
+    let field = live(name, words, gray, most).lines(lines).max_lines(lines);
+    room(ui, width, page_height(lines), |ui| field.show(ui));
+}
+
+/// The height of [`page`].
+pub fn page_height(lines: usize) -> f32 {
+    size::CONTROL + LINE * lines.saturating_sub(1) as f32
 }
 
 fn live<'a>(name: &str, words: &'a mut String, gray: &str, most: usize) -> TextField<'a> {

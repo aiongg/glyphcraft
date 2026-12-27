@@ -588,7 +588,6 @@ fn lexical(path: &Path) -> PathBuf {
 #[cfg(test)]
 pub(in crate::cmd) mod tests {
     use super::*;
-    use glyphcraft_engine::Session;
 
     #[test]
     fn the_finder_fills_the_source_name_fields() {
