@@ -13,7 +13,10 @@ use glyphcraft_kit::{PartDef, RowDef};
 /// The dialogs by their numbers. One that is missing here shows the names of its rows.
 pub const PARTS: &[PartDef] = &[
     PartDef::new("23.1.1", || Box::new(shapes::filter::FilterWindow::default())),
+    PartDef::new("23.1.2", || Box::new(shapes::at_export::AtExport::default())),
     PartDef::new("23.1.3", || Box::new(shapes::size::Size::default())),
+    PartDef::new("23.1.4", || Box::new(shapes::reorder::Reorder::default())),
+    PartDef::new("23.1.5", || Box::new(shapes::assign::Assign::default())),
     PartDef::new("23.2.1", || Box::new(glyphs::add::Add::default())),
     PartDef::new("23.2.2", || Box::new(glyphs::already::Already)),
     PartDef::new("23.2.3", || Box::new(glyphs::languages::Languages::default())),
@@ -28,5 +31,5 @@ pub const PARTS: &[PartDef] = &[
 
 /// The menu rows that belong to the dialogs.
 pub fn rows() -> impl Iterator<Item = RowDef> {
-    files::drawings::ROWS.into_iter().chain(shapes::filter::ROWS)
+    files::drawings::ROWS.into_iter().chain(shapes::filter::ROWS).chain(shapes::reorder::ROWS).chain(shapes::assign::ROWS)
 }

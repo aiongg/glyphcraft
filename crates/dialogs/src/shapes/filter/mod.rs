@@ -15,10 +15,11 @@ use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
 use glyphcraft_kit::engine::{EngineError, Session};
 use glyphcraft_kit::{Cx, Front, Look, Part, Room, RowDef, RowState, Ui, Value, gap, json, plain, size};
 use glyphcraft_tools::Selection;
-use glyphcraft_widgets::acting;
 use glyphcraft_widgets::fields::{Cursor, Num};
 use glyphcraft_widgets::form;
 
+use super::at_export::{self, Handed};
+use super::{letters, listed};
 use kinds::{Field, Kind, Takes, Values, What};
 
 const FIELD: f32 = 100.0;
@@ -27,10 +28,10 @@ const LIST: f32 = 160.0;
 const SAID: f32 = 48.0;
 /// How many letters follow while one types. The others change with the button.
 const FOLLOWING: usize = 200;
-/// How many letters are named in a sentence.
-const NAMED: usize = 6;
-
 const CHANGE: &str = "Change Bold";
+const EXPORT: &str = "Use at Export…";
+/// The longest name of a master that a button shows.
+const LONGEST: usize = 20;
 
 thread_local! {
     /// The values of each filter that were used last.
@@ -39,7 +40,7 @@ thread_local! {
 
 macro_rules! rows {
     ($($row:literal),*) => {
-        [$(RowDef::new($row, |cx| open(cx, $row)).when(state)),*]
+        [$(RowDef::new($row, |cx| open(cx, $row)).when(state).needs("Open a letter or select glyphs first")),*]
     };
 }
 
@@ -66,21 +67,6 @@ fn open(cx: &Cx<'_>, row: &'static str) {
 /// A filter changes the drawing in front, so it can't be used while the background is worked on.
 fn state(cx: &Cx<'_>) -> RowState {
     if letters(cx).is_empty() || cx.in_background() { RowState::OFF } else { RowState::ON }
-}
-
-/// The selected glyphs of the Glyphs view, else the open letter, else the one after the text cursor.
-fn letters(cx: &Cx<'_>) -> Vec<String> {
-    let targets = acting::targets(cx);
-    if !targets.is_empty() {
-        return targets;
-    }
-    let after = || {
-        let tab = cx.tab()?;
-        let caret = tab.caret();
-        let name = tab.lines().get(caret.line)?.letters.get(caret.at)?;
-        cx.font()?.glyph(name).map(|glyph| glyph.name.to_string())
-    };
-    after().into_iter().collect()
 }
 
 /// What the window changes, as it was when it opened.
@@ -112,7 +98,8 @@ struct Shown {
 #[derive(Default)]
 struct Outcome {
     refused: Option<String>,
-    changes: bool,
+    /// The letters are other than before; `None` until a change was worked out.
+    changes: Option<bool>,
     /// The letters that were left as they were, by the reason.
     left: Vec<(String, Vec<String>)>,
     /// The letters whose masters matched before.
@@ -229,7 +216,7 @@ impl FilterWindow {
         let (change, name) = (self.change(about, &before, usize::MAX), self.name());
         let (letters, layer) = (about.letters.clone(), about.layer.clone());
         let again = letters.len() > FOLLOWING || self.asked.as_ref() != Some(&change);
-        USED.with_borrow_mut(|used| used.extend(self.steps.iter().map(|step| (step.kind, step.values.clone()))));
+        self.remember();
         let shown = Rc::clone(&self.shown);
         cx.work(move |session, _, _| {
             if again {
@@ -248,9 +235,14 @@ impl FilterWindow {
             if let Err(e) = session.commit() {
                 return Some(plain(&e));
             }
-            let words = shown.borrow().outcome.sentences(true).join(" ");
+            let words = shown.borrow().outcome.sentences(false).join(" ");
             (!words.is_empty()).then_some(words)
         });
+    }
+
+    /// Keeps the values for the next time.
+    fn remember(&self) {
+        USED.with_borrow_mut(|used| used.extend(self.steps.iter().map(|step| (step.kind, step.values.clone()))));
     }
 
     /// Puts the letters back, and what was selected in the open one.
@@ -310,23 +302,15 @@ fn show(session: &mut Session, name: &str, change: &Value) -> Result<Value, Engi
 /// Why the engine refused a step, without the name of the command.
 fn reason(words: &str) -> String {
     let own = words.split_once("`) failed: ").filter(|(start, _)| start.to_lowercase().starts_with("step ")).map_or(words, |(_, own)| own);
-    let own = own.strip_prefix('`').and_then(|rest| rest.split_once("`: ")).map_or(own, |(_, own)| own);
+    let own = own.split_once(": ").filter(|(name, _)| name.contains('.') && !name.contains(' ')).map_or(own, |(_, own)| own);
+    // The engine's word for the check box of Slanter.
+    let own = own.replace("Cursivy", "Correct Curves and Stems").replace('`', "");
     let mut letters = own.chars();
     let mut sentence = letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect());
     if !sentence.ends_with(['.', '!', '?']) {
         sentence.push('.');
     }
     sentence
-}
-
-/// The names in a sentence: `a, b and 4 more`.
-fn listed(names: &[String]) -> String {
-    let shown = names.get(..names.len().min(NAMED)).unwrap_or(names);
-    match (names.len() - shown.len(), shown.split_last()) {
-        (0, Some((last, []))) => last.clone(),
-        (0, Some((last, others))) => format!("{} and {last}", others.join(", ")),
-        (more, _) => format!("{} and {more} more", shown.join(", ")),
-    }
 }
 
 impl Outcome {
@@ -345,17 +329,20 @@ impl Outcome {
         let pairs = letters.iter().filter_map(|name| Some((name, before.glyph(name)?, now.glyph(name)?)));
         let changed: Vec<_> = pairs.filter(|(_, before, now)| !std::ptr::eq(*before, *now) && before != now).collect();
         let apart = changed.iter().filter(|(_, before, now)| parted(before, now, layer)).map(|(name, ..)| (*name).clone()).collect();
-        Outcome { refused: None, changes: !changed.is_empty(), left: left.into_iter().collect(), apart }
+        Outcome { refused: None, changes: Some(!changed.is_empty()), left: left.into_iter().collect(), apart }
     }
 
-    /// What there is to say; `done` once the change is kept.
-    fn sentences(&self, done: bool) -> Vec<String> {
+    /// What there is to say. `more`: ⌥ could still change the other masters too.
+    fn sentences(&self, more: bool) -> Vec<String> {
         let mut said: Vec<String> = self.refused.iter().cloned().collect();
         said.extend(self.left.iter().map(|(why, names)| format!("Not changed: {} ({why}).", listed(names))));
+        if said.is_empty() && self.changes == Some(false) {
+            said.push("Nothing changes with these values.".to_owned());
+        }
         if !self.apart.is_empty() {
             let names = listed(&self.apart);
             let (verb, end) = if self.apart.len() == 1 { ("no longer matches", "its") } else { ("no longer match", "their") };
-            let how = if done { "" } else { " With ⌥ all masters change." };
+            let how = if more { " With ⌥ all masters change." } else { "" };
             said.push(format!("{names} {verb} {end} other masters.{how}"));
         }
         said
@@ -413,7 +400,8 @@ impl Part for FilterWindow {
     }
 
     fn room(&self) -> Room {
-        Room::Wide(form::LABEL + LIST + 80.0)
+        // Its three buttons stand in one row.
+        Room::Wide(480.0)
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
@@ -426,6 +414,7 @@ impl Part for FilterWindow {
         }
         self.all = ui.input(|input| input.modifiers.alt) && about.masters.len() > 1;
         let look = Look::of(ui);
+        let mut stems = false;
         for (at, step) in self.steps.iter_mut().enumerate() {
             ui.push_id(at, |ui| {
                 for (nth, one) in step.kind.fields().iter().enumerate() {
@@ -434,15 +423,20 @@ impl Part for FilterWindow {
                 }
                 if step.kind == Kind::RoundedFont {
                     ui.label(RichText::new("Makes the ends of all stems round. It goes by the stem widths of the master.").size(size::WORDS));
+                }
+                if [Kind::RoundedFont, Kind::Slanter].contains(&step.kind) && cx.font().is_some_and(|font| font.stems.is_empty()) {
                     ui.add_space(gap::S);
-                    if button(ui, "Stem Widths…") {
-                        cx.open("22.1");
-                    }
+                    stems |= button(ui, "Stem Widths…");
                 }
             });
         }
+        if stems {
+            cx.close("23.1.1");
+            cx.open("22.1");
+            return;
+        }
         ui.add_space(gap::S);
-        let said = self.shown.borrow().outcome.sentences(false).join(" ");
+        let said = self.shown.borrow().outcome.sentences(!self.all).join(" ");
         let bad = self.shown.borrow().outcome.refused.is_some();
         let room = egui::vec2(ui.available_width(), SAID);
         ui.allocate_ui(room, |ui| {
@@ -463,24 +457,31 @@ impl Part for FilterWindow {
         (button == CHANGE).then(|| match (self.all, about.masters.len()) {
             (true, _) => "Change All Masters".to_owned(),
             (false, 1) => "Change".to_owned(),
+            (false, _) if about.name.chars().count() > LONGEST => "Change This Master".to_owned(),
             (false, _) => format!("Change {}", about.name),
         })
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
         match button {
-            CHANGE => self.shown.borrow().outcome.changes,
-            // 23.1.2 isn't built.
-            "Use at Export…" => false,
+            CHANGE => self.shown.borrow().outcome.changes == Some(true),
+            EXPORT => self.about.is_some() && self.shown.borrow().outcome.refused.is_none(),
             _ => true,
         }
     }
 
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         if button == CHANGE {
-            self.keep(cx)
-        } else {
-            self.give_up(cx)
+            self.keep(cx);
+            return true;
+        }
+        let letters = self.about.as_ref().map(|about| about.letters.clone()).unwrap_or_default();
+        self.give_up(cx);
+        if button == EXPORT {
+            self.remember();
+            let steps = self.steps.iter().map(|step| step.kind.command(&step.values));
+            let steps = steps.map(|(command, params)| json!({"command": command, "params": params})).collect();
+            at_export::open(cx, Handed { steps, letters });
         }
         true
     }
