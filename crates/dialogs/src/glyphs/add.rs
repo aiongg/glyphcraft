@@ -59,6 +59,8 @@ struct Row {
     code: String,
     character: Option<char>,
     note: String,
+    /// The note in full, for its tip, where the row has room for less.
+    full: String,
     wrong: bool,
 }
 
@@ -151,7 +153,7 @@ impl Add {
                 let color = if row.wrong { look.warn } else { look.quiet };
                 words_in(ui, note, &row.note, small, color, Align2::LEFT_CENTER);
                 if row.wrong {
-                    response.on_hover_text(&row.note);
+                    response.on_hover_text(if row.full.is_empty() { &row.note } else { &row.full });
                 }
             }
         });
@@ -188,8 +190,9 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
             // The row already starts with the name.
             row.note = reason.strip_prefix(&format!("`{name}` ")).unwrap_or(reason).to_owned();
             row.wrong = true;
-        } else if let Some(message) = advice.get(name) {
-            row.note.clone_from(message);
+        } else if let Some((short, full)) = advice.get(name) {
+            row.note.clone_from(short);
+            row.full.clone_from(full);
             row.wrong = true;
         } else if composed.contains(name) {
             let layer = master.and_then(|master| glyph.layer(master));
@@ -216,16 +219,27 @@ fn rows(copy: &mut Session, master: Option<&str>, answer: &Value, added: &[Strin
     rows
 }
 
-/// What is wrong with the endings of the new names, so that no feature reaches the glyph, by name.
-fn advice(copy: &mut Session, added: &[String]) -> HashMap<String, String> {
+/// What is wrong with the endings of the new names, so that no feature reaches the glyph, by name: short, with the likely
+/// name, and in full.
+fn advice(copy: &mut Session, added: &[String]) -> HashMap<String, (String, String)> {
     let forms: Vec<&String> = added.iter().filter(|name| name.contains('.')).collect();
     if forms.is_empty() {
         return HashMap::new();
     }
     let found = copy.query("glyph.nameAdvice", &json!({ "names": forms })).unwrap_or_default();
-    let said = |one: &Value, key: &str| one.get(key).and_then(Value::as_str).map(str::to_owned);
     let list = found.get("names").and_then(Value::as_array).into_iter().flatten();
-    list.filter_map(|one| Some((said(one, "glyph")?, said(one, "message")?))).collect()
+    list.filter_map(|one| {
+        let said = |key: &str| one.get(key).and_then(Value::as_str);
+        let full = said("message")?;
+        let why = match said("kind") {
+            Some("order") => "Wrong order",
+            Some("language") => "No such language",
+            _ => "No feature uses it",
+        };
+        let short = said("likely").map_or_else(|| full.to_owned(), |likely| format!("{why}. Did you mean {likely}?"));
+        Some((said("glyph")?.to_owned(), (short, full.to_owned())))
+    })
+    .collect()
 }
 
 impl Part for Add {
