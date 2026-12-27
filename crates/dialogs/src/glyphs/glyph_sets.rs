@@ -1,4 +1,4 @@
-//! 23.2.3 Add Languages: which scripts, languages and character sets stand in the sidebar of the Glyphs view.
+//! 23.2.3 Add Glyph Sets: which scripts, languages and character sets stand in the sidebar of the Glyphs view.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,10 +16,10 @@ use glyphcraft_widgets::fields::{self, Cursor};
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::language_list::{Key, LanguageList, Row, turn};
 
-use super::{path, sidebar_languages};
+use super::{path, sidebar_sets};
 
 #[derive(Default)]
-pub struct Languages {
+pub struct GlyphSets {
     find: String,
     cursor: Cursor,
     asked: bool,
@@ -51,7 +51,7 @@ fn scripts(session: &mut Session) -> Result<Vec<Row>, EngineError> {
         scripts.entry(language.script.clone()).or_default().extend(&language.characters);
     }
     let mut used = BTreeSet::new();
-    for entry in sidebar_languages(session)?.iter().filter(|entry| entry.get("kind").and_then(Value::as_str) == Some("script")) {
+    for entry in sidebar_sets(session)?.iter().filter(|entry| entry.get("kind").and_then(Value::as_str) == Some("script")) {
         let Some(id) = path(entry).strip_prefix("languages/").map(str::to_owned) else { continue };
         scripts.entry(id.clone()).or_default();
         if entry.get("count").and_then(Value::as_u64).unwrap_or(0) > 0 {
@@ -93,7 +93,7 @@ fn paths(entries: &[Value], into: &mut BTreeSet<String>) {
     }
 }
 
-impl Part for Languages {
+impl Part for GlyphSets {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         if !self.asked {
             self.asked = true;
@@ -105,7 +105,7 @@ impl Part for Languages {
             });
             ui.ctx().request_repaint();
         }
-        fields::finding(ui, "Search", &mut self.find, "Find language or character set", &self.cursor, ui.available_width());
+        fields::finding(ui, "Search", &mut self.find, "Find Glyph Set", &self.cursor, ui.available_width());
         let mut offer = self.offer.borrow_mut();
         if let Some(problem) = &offer.problem {
             form::warn(ui, problem);
@@ -135,7 +135,7 @@ impl Part for Languages {
                 }
                 settings_changed();
                 // What no longer stands in the sidebar can't be taken off there.
-                match sidebar_languages(session) {
+                match sidebar_sets(session) {
                     Ok(entries) => {
                         let mut there = BTreeSet::new();
                         paths(&entries, &mut there);

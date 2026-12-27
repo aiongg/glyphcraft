@@ -50,7 +50,7 @@ const NEEDS: &str = "Open a letter or select glyphs first";
 
 macro_rules! rows {
     ($($row:literal),*) => {
-        [RowDef::new("filter.rerun", steps::rerun).when(steps::can_rerun).needs("Use a filter on a letter first"),
+        [RowDef::new("filter.rerun-last-filter", steps::rerun).when(steps::can_rerun).needs("Use a filter on a letter first"),
         $(RowDef::new($row, |cx| open(cx, $row)).when(state).needs(NEEDS)),*]
     };
 }
@@ -197,7 +197,8 @@ impl FilterWindow {
         cx.work(move |session, _, _| {
             let outcome = match show(session, name, &change) {
                 Ok(answer) => session.font().map(|now| Outcome::read(&answer, &before, now, &letters, &layer)),
-                Err(e) => Err(e),
+                // The letters show no change, instead of the one before.
+                Err(e) => session.cancel().and_then(|()| session.begin(name)).and(Err(e)),
             };
             shown.borrow_mut().outcome = outcome.unwrap_or_else(|e| Outcome { refused: Some(reason(&plain(&e))), ..Outcome::default() });
             None
@@ -660,6 +661,14 @@ impl Part for FilterWindow {
             (false, _) if about.name.chars().count() > LONGEST => "Change This Master".to_owned(),
             (false, _) => format!("Change {}", about.name),
         })
+    }
+
+    /// Esc closes the search for a step, or the field for the name of the steps, before the window.
+    fn escape(&mut self) -> bool {
+        let open = self.adding.is_open() || self.naming.is_some();
+        self.adding.close();
+        self.naming = None;
+        open
     }
 
     fn ready(&self, button: &str, _: &Cx<'_>) -> bool {

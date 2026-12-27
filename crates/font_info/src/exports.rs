@@ -8,6 +8,7 @@ use std::rc::Rc;
 use egui::{ScrollArea, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{button, check, icon_button, pick, section, words};
 use glyphcraft_kit::engine::Session;
+use glyphcraft_kit::engine::fontinfo::warnings::family_of;
 use glyphcraft_kit::engine::model::ids::StyleId;
 use glyphcraft_kit::engine::model::{Font, Instance, axes};
 use glyphcraft_kit::letters::{BezPath, fill};
@@ -67,6 +68,15 @@ pub struct Exports {
     narrow: Narrow,
     colors: Colors,
     regional: Regional,
+}
+
+/// The name of a chosen export that another one of the same family has.
+fn same_name<'a>(font: &'a Font, chosen: &[usize]) -> Option<&'a str> {
+    let named = |instance: &'a Instance| (instance.name.as_str(), family_of(font, instance), is_static(instance));
+    chosen.iter().filter_map(|at| Some((*at, font.instances.get(*at).filter(|instance| instance.exports)?))).find_map(|(at, instance)| {
+        let others = font.instances.iter().enumerate().filter(|(other, instance)| *other != at && instance.exports);
+        others.map(|(_, other)| named(other)).any(|other| other == named(instance)).then_some(instance.name.as_str())
+    })
 }
 
 pub fn is_static(instance: &Instance) -> bool {
@@ -204,7 +214,11 @@ impl Exports {
                 coordinates(ui, cx, hand, &places, of, font, &chosen);
                 let placed = self.placed.get(ui, cx, "font.instance.placement", &json!({"instances": of}));
                 let all = placed.as_ref().and_then(|placed| placed.get("instances")?.as_array()).map(Vec::as_slice).unwrap_or_default();
-                all.iter().filter_map(|place| place.get("warning")?.as_str()).take(3).for_each(|sentence| warn(ui, sentence));
+                let outside = all.iter().filter(|place| place.get("outside").and_then(Value::as_array).is_some_and(|axes| !axes.is_empty()));
+                let index = |place: &Value| place.get("index")?.as_u64().and_then(|at| usize::try_from(at).ok());
+                for style in outside.filter_map(|place| font.instances.get(index(place)?)).take(3) {
+                    warn(ui, &format!("{} lies outside the masters. Its shapes are calculated beyond them.", style.name));
+                }
             });
         }
         let entries = Row::all(answer, "params");
@@ -222,7 +236,7 @@ impl Exports {
         let rare: Vec<&Row<'_>> = entries.iter().filter(|entry| !has_a_place(entry)).collect();
         if !rare.is_empty() {
             add |= list_plus(ui, "Custom Parameters", rare.len(), "Add an entry", |ui| {
-                rare.iter().for_each(|entry| self.sheet.entry(ui, cx, hand, answer, **entry));
+                self.sheet.entries(ui, cx, hand, answer, rare.iter().map(|entry| **entry));
             });
         }
         if add {
@@ -246,6 +260,9 @@ impl Exports {
         });
         if let Some(name) = field("name") {
             self.sheet.field(ui, cx, hand, answer, name.label(), name, Some(STYLE_NAMES));
+            if let Some(twice) = same_name(font, &places_of(of)) {
+                warn(ui, &format!("Another export is called {twice}, too. Give one of them another name."));
+            }
         }
         if let Some(weight) = field("weightClass") {
             row(ui, "Weight Class", |ui| {

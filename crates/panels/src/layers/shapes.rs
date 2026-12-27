@@ -119,9 +119,7 @@ fn row(ui: &mut Ui, cx: &Cx<'_>, here: &Here<'_>, layer: &Layer, index: usize, s
     let picture_box = picture::frame(ui, rect);
     match &outline {
         Some(outline) if ui.is_rect_visible(picture_box) => {
-            if let Some(whole) = cx.doc().and_then(|doc| cx.letters.outline(doc, &here.glyph.name, here.open)) {
-                picture::paint(ui, picture_box, here.font.units_per_em, layer.width, &whole, look.edge);
-            }
+            picture::paint_glyph(ui, cx, picture_box, layer.width, &here.glyph.name, here.open, look.edge);
             picture::paint(ui, picture_box, here.font.units_per_em, layer.width, outline, look.ink);
         }
         Some(_) => {}

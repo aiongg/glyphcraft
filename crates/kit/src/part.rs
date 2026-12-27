@@ -37,6 +37,11 @@ pub trait Part {
         true
     }
 
+    /// Esc was pressed in a dialog. `true` when something open inside it took the key, such as a search: the dialog stays.
+    fn escape(&mut self) -> bool {
+        false
+    }
+
     /// The part goes without one of its buttons: by Esc, the close button of the window, ⌘W, or because its font closes. What
     /// it was showing in the font is taken back here.
     fn closed(&mut self, _cx: &Cx<'_>) {}
@@ -93,12 +98,14 @@ pub struct RowDef {
     pub run: fn(&Cx<'_>),
     /// What a gray row says when the pointer is over it: `Select a node first`.
     pub needs: &'static str,
+    /// What the label names at its end: `Offset Curve` in *Rerun: Offset Curve*.
+    pub names: fn(&Cx<'_>) -> Option<&'static str>,
 }
 
 impl RowDef {
     /// A row that can always be used.
     pub const fn new(row: &'static str, run: fn(&Cx<'_>)) -> RowDef {
-        RowDef { row, state: |_| RowState::ON, run, needs: "" }
+        RowDef { row, state: |_| RowState::ON, run, needs: "", names: |_| None }
     }
 
     /// A row that can be used while `state` says so.
@@ -109,6 +116,11 @@ impl RowDef {
     /// Says why the row is gray when it is.
     pub const fn needs(self, needs: &'static str) -> RowDef {
         RowDef { needs, ..self }
+    }
+
+    /// Lets the label name something at its end, after a colon.
+    pub const fn names(self, names: fn(&Cx<'_>) -> Option<&'static str>) -> RowDef {
+        RowDef { names, ..self }
     }
 }
 
