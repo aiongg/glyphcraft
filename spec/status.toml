@@ -110,20 +110,20 @@
 "5.1.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: anchors show with their names, new ones are added and named; pale accents built, not tried; dragging not tried" }
 "5.1.4" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: aligned parts are green, free ones gray; freeing one was not tried" }
 "5.1.5" = { engine = "complete", window = "partial", old_window = "partial" }
-"5.1.6" = { engine = "mostly", window = "none", old_window = "partial", missing = "In a font saved as UFO accents keep their width in the export" }
+"5.1.6" = { engine = "complete", window = "none", old_window = "partial" }
 "5.1.7" = { engine = "complete", window = "none", old_window = "mostly" }
 "5.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: from the right-click menu not tried" }
 "5.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
 "5.2.5" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: Scale Strokes works; the sliders for axes are built, not tried" }
-"5.2.6" = { engine = "partial", window = "none", old_window = "partial", missing = "No grouping of components; found only by name, such as _part" }
+"5.2.6" = { engine = "complete", window = "none", old_window = "partial" }
 "5.2.7" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: the row stands in the menus, not tried on the canvas" }
 "5.2.8" = { engine = "complete", window = "none", old_window = "complete" }
 "5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "No list of shared shapes; only fixed commands that replace" }
 "5.2.10" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Larger: only the window can do it, a script has no command for it. The change goes back through Undo, not to when the glyph was opened" }
-"5.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Waits for the engine: a serif that stops fitting when the stem is changed, or is pasted onto a low stem, spoils the outline. Window: a drawn serif becomes one with Create Component from Selection, the rest not tried. A pasted serif is not turned" }
-"5.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Pasting a serif reaches only the open master" }
+"5.3.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: a drawn serif becomes one with Create Component from Selection, the rest not tried" }
+"5.3.2" = { engine = "complete", window = "none", old_window = "mostly" }
 "5.3.3" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: size, flip and Fit are set in Properties, typing the size was not tried; no place along the stem" }
 "5.3.4" = { engine = "complete", window = "none", old_window = "partial" }
 "5.3.5" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -140,7 +140,7 @@
 "6.2.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "6.2.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "6.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: vertical and right-to-left pairs were not tried; with ⌥ in all masters is built, not tried" }
-"6.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Letters that touch without kerning are not found" }
+"6.2.6" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "6.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: A designer has to check f before capitals and accented vowels, and pairs with an open side such as F z, L v and T v, which get too tight in condensed fonts" }
 "6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with a letter open ⌘C copies the letter, not the pairs selected in Kerning; Copy in the right-click menu copies them" }
 "6.2.9" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -160,8 +160,8 @@
 "7.2.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "7.2.4" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: an unfinished last line has no line; export was not tried" }
 "7.2.5" = { engine = "complete", window = "mostly", old_window = "mostly" }
-"7.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: the ready-made lists lack letters, accents, Arabic and Devanagari" }
-"7.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Lists with the same name are renamed; unreadable lines arrive as code without a message" }
+"7.2.6" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"7.2.7" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "7.2.8" = { engine = "complete", window = "none", old_window = "complete" }
 "7.2.9" = { engine = "none", window = "none", old_window = "none", missing = "Nothing lists which features and rules changed a letter" }
 "7.2.10" = { engine = "complete", window = "complete", old_window = "complete" }
@@ -180,7 +180,7 @@
 "8.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.1.3" = { engine = "mostly", window = "complete", old_window = "mostly", missing = "The letters the other font lacks are counted, not named" }
+"9.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "9.1.5" = { engine = "complete", window = "complete", old_window = "partial" }
 "9.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -199,7 +199,7 @@
 "10.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.1.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "10.1.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.1.6" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "The hint for an ending no feature uses is missing for capitals. Window: a new name typed in the control bar leaves your own feature code as it is" }
+"10.1.6" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: a new name typed in the control bar leaves your own feature code as it is" }
 "10.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.1.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.1.9" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -210,7 +210,7 @@
 "10.2.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.2.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the filter for masters that don’t match counts only glyphs that were on the screen" }
 "10.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
+"10.2.6" = { engine = "complete", window = "none", old_window = "mostly" }
 "10.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.2.8" = { engine = "complete", window = "complete", old_window = "none" }
 "10.3.1" = { engine = "complete", window = "complete", old_window = "partial" }
