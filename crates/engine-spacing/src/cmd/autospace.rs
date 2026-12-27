@@ -41,7 +41,7 @@ pub use glyphcraft_engine_base::cmd::autospace::*;
 
 use std::collections::{BTreeMap, HashSet};
 
-use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::glyphdata::{Category, GlyphData};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, Master, MetricValue, Shape, glyph_props, metric};
 use glyphcraft_spacing::profile::{self, Band, Side};
@@ -64,6 +64,8 @@ const CLASS_DEPTH_SHARE: f64 = 0.15;
 /// measure (`docs/plans/M13.md` § 5) shares from 5% to 10% did about equally well, deeper ones
 /// worse.
 const AREA_DEPTH_SHARE: f64 = 0.10;
+/// Fewest figures that make a set of one width; two can agree by chance.
+const FEWEST_FIGURES: usize = 4;
 /// Most glyphs `references` may name.
 pub const MAX_REFERENCES: usize = 256;
 /// Largest weight calibration gives the depth inside a profile.
@@ -85,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Auto Space",
             ["Glyph"],
             None,
-            "{glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master), method?: 'optical' | 'tight' | 'custom' (default: the setting spacing.autoSpaceMethod, optical unless set), model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbors in units, twice `area` (give one of the two), distance?: units added to each sidebearing (optical, default 0, minus is tighter; not with `area` or `separation`): a difference from what n, or H for capitals and figures, has in each master, those glyphs and the references moving along; a master with none of n, o, v, H, O and V is left out and listed in `skipped`, percentOfUpm?: both sidebearings in percent of the em (custom; default: the setting spacing.autoSpacePercent, 5 unless set), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom), keepComposites?: bool (default false), keepBuilt?: bool (default false)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. With `keepComposites`, components placed by hand that show a changed glyph are moved back by as much, so that the glyphs holding them keep their drawing. With `keepBuilt`, layers made of components alone are skipped. Sidebearings are whole units. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {method: the method used, glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
+            "{glyphs?: [names] (default: every exported letter and figure but signs such as the fraction bar and figures that share one width, which `skipped` lists), masters?: [master ids] (default: every master), method?: 'optical' | 'tight' | 'custom' (default: the setting spacing.autoSpaceMethod, optical unless set), model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbors in units, twice `area` (give one of the two), distance?: units added to each sidebearing (optical, default 0, minus is tighter; not with `area` or `separation`): a difference from what n, or H for capitals and figures, has in each master, those glyphs and the references moving along; a master with none of n, o, v, H, O and V is left out and listed in `skipped`, percentOfUpm?: both sidebearings in percent of the em (custom; default: the setting spacing.autoSpacePercent, 5 unless set), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom), keepComposites?: bool (default false), keepBuilt?: bool (default false)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. With `keepComposites`, components placed by hand that show a changed glyph are moved back by as much, so that the glyphs holding them keep their drawing. With `keepBuilt`, layers made of components alone are skipped. Sidebearings are whole units. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {method: the method used, glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer? (left out: every one), reason}]}",
             has_doc,
             auto_space
         )
@@ -281,6 +283,57 @@ pub(super) fn default_glyphs(font: &Font, data: &GlyphData) -> Vec<String> {
         .filter(|g| matches!(glyph_props(g, data, false).category.as_deref(), Some("Letter" | "Number")))
         .map(|g| g.name.clone())
         .collect()
+}
+
+/// The glyphs a call without `glyphs` spaces, and those of [`default_glyphs`] it leaves alone with the reason: their shape
+/// says nothing about the space they need.
+fn glyphs_to_space(font: &Font, data: &GlyphData) -> (Vec<String>, Vec<(String, &'static str)>) {
+    let tabular = figures_of_one_width(font, data);
+    let mut left_out = Vec::new();
+    let mut names = default_glyphs(font, data);
+    names.retain(|name| {
+        let Some(glyph) = font.glyph(name) else { return false };
+        let why = if stands_for_a_sign(glyph, data) {
+            "it is a sign that overlaps its neighbors on purpose, such as a fraction bar"
+        } else if tabular.contains(name.as_str()) {
+            "it shares its width with the other figures of its set"
+        } else {
+            return true;
+        };
+        left_out.push((name.clone(), why));
+        false
+    });
+    (names, left_out)
+}
+
+/// Whether the character of a glyph the font counts among the letters and figures is a sign to Unicode, as those of the
+/// fraction bar and the division slash are. A variant (`fraction.case`) goes by the glyph it is one of.
+fn stands_for_a_sign(glyph: &Glyph, data: &GlyphData) -> bool {
+    let base = glyph.name.split_once('.').map_or(glyph.name.as_str(), |(base, _)| base);
+    let code = glyph.unicodes.first().copied().or_else(|| data.record(base).and_then(|record| record.unicode));
+    code.is_some_and(|c| matches!(data.general_category(c).glyph_category().0, Category::Symbol | Category::Punctuation))
+}
+
+/// The figures of tabular sets: at least [`FEWEST_FIGURES`] figures of one kind, script and name ending that share one
+/// width in every master, but for the width new glyphs have, which nobody chose.
+fn figures_of_one_width(font: &Font, data: &GlyphData) -> HashSet<String> {
+    let mut sets: BTreeMap<(String, String, String), Vec<&Glyph>> = BTreeMap::new();
+    for glyph in font.glyphs.iter() {
+        let props = glyph_props(glyph, data, false);
+        let kind = props.sub_category.as_deref().unwrap_or_default();
+        if props.category.as_deref() != Some("Number") || kind == "Fraction" && !glyph.name.contains('.') {
+            continue;
+        }
+        let ending = glyph.name.split_once('.').map_or("", |(_, ending)| ending);
+        sets.entry((kind.to_string(), props.script.as_deref().unwrap_or_default().to_string(), ending.to_string())).or_default().push(glyph);
+    }
+    let shares = |set: &[&Glyph], master: &Master| -> bool {
+        let widths: Vec<f64> = set.iter().filter_map(|g| g.layers.iter().find(|l| l.id == master.id)).map(|l| l.width).collect();
+        let (Some(first), Some(one)) = (widths.first(), set.first()) else { return false };
+        let new = super::widths::new_layer_width(font, Some(data), &one.name, &master.id);
+        widths.len() >= FEWEST_FIGURES && widths.iter().all(|w| w == first) && *first != new
+    };
+    sets.values().filter(|set| font.masters.iter().all(|master| shares(set, master))).flat_map(|set| set.iter().map(|g| g.name.clone())).collect()
 }
 
 /// `masters`: master ids, repeats dropped; every master by default.
@@ -629,16 +682,19 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
     let opts = options(&p, font, &defaults)?;
     let keep = p.bool_or("keepComposites", false)?;
     let keep_built = p.bool_or("keepBuilt", false)?;
-    let names = match p.opt_glyphs("glyphs", font)? {
+    let (names, left_out) = match p.opt_glyphs("glyphs", font)? {
         Some(n) if n.is_empty() => return Err(p.bad("`glyphs` is empty")),
-        Some(n) => n,
-        None => default_glyphs(font, &data),
+        Some(n) => (n, Vec::new()),
+        None => glyphs_to_space(font, &data),
     };
     let masters = master_ids(&p, font)?;
     // The group of each glyph, looked up once for every master.
     let glyphs: Vec<(String, bool)> =
         bases_first(font, names).into_iter().filter_map(|n| font.glyph(&n).map(|g| is_capital(g, &data)).map(|capital| (n, capital))).collect();
     let mut skipped = Vec::new();
+    for (name, why) in &left_out {
+        skip(&mut skipped, Some(name), None, *why);
+    }
     let mut models = Map::new();
     let mut areas = Map::new();
     let mut weights = Map::new();

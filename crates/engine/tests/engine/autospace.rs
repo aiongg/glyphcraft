@@ -215,6 +215,40 @@ fn spacing_auto_space_tight_custom_beam_keys_and_limits() {
     assert_eq!(reasons, [("w", "its width has a metrics key"), ("k", "the glyph is locked")]);
 }
 
+/// Without `glyphs`, a fraction bar keeps the negative sides that let it overlap its neighbors, and figures of one width
+/// keep that width; figures of different widths are spaced.
+#[test]
+fn auto_space_of_the_whole_font_leaves_signs_and_tabular_figures() {
+    let mut s = Session::with_document();
+    controls(&mut s);
+    draw(&mut s, "H", rect(70.0, 0.0, 530.0, 700.0), 600.0);
+    let figures = [("one", 150.0), ("two", 300.0), ("three", 310.0), ("four", 340.0), ("five", 305.0)];
+    for (name, wide) in figures {
+        for (glyph, width) in [(name.to_string(), wide + 180.0), (format!("{name}.tosf"), 520.0)] {
+            if s.font().unwrap().glyph(&glyph).is_none() {
+                run(&mut s, "glyph.newGlyph", json!({"name": glyph}));
+            }
+            draw(&mut s, &glyph, rect(90.0, 0.0, 90.0 + wide, 500.0), width);
+        }
+    }
+    run(&mut s, "glyph.newGlyph", json!({"name": "fraction", "unicodes": ["2044"]}));
+    draw(&mut s, "fraction", rect(-160.0, 0.0, 260.0, 700.0), 120.0);
+
+    let before = lrw(&s, "one");
+    let out = run(&mut s, "spacing.autoSpace", json!({}));
+    assert_eq!(lrw(&s, "fraction"), (-160.0, -140.0, 120.0), "{out}");
+    for (name, _) in figures {
+        assert_eq!(lrw(&s, &format!("{name}.tosf")).2, 520.0, "{name}: {out}");
+    }
+    assert_ne!(lrw(&s, "one"), before, "{out}");
+    let left_out: Vec<&str> =
+        out["skipped"].as_array().unwrap().iter().filter(|v| v["layer"].is_null()).filter_map(|v| v["glyph"].as_str()).collect();
+    assert!(left_out.contains(&"fraction") && left_out.contains(&"one.tosf"), "{out}");
+    // Named, they are spaced like any other.
+    run(&mut s, "spacing.autoSpace", json!({"glyphs": ["fraction"]}));
+    assert!(lrw(&s, "fraction").0 > 0.0);
+}
+
 #[test]
 fn spacing_auto_space_refusals_change_nothing() {
     let mut s = Session::with_document();
