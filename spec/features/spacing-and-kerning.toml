@@ -154,6 +154,7 @@ details = [
   "Every letter has two groups: one for its left side and one for its right.",
   "Groups count in all masters.",
   "Name: letters, figures, `_`, `.` and `-`. Usually a typical letter, such as `o`.",
+  "The field shows `@o` in blue. Without a group it says *Group* in gray.",
   "For many letters: select them in the Glyphs view › type the name once.",
   "All groups with their glyphs: *Edit › Kerning Groups…*. Drag one or several glyphs onto a group.",
   "The same window shows the glyphs that have no group on this side.",
