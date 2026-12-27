@@ -404,7 +404,7 @@ mod tests {
         let mut run = |all: bool| {
             let mut call = call.clone();
             call["all"] = json!(all);
-            let mut report = s.execute("audit.run", &call).unwrap();
+            let mut report = crate::cmd::audit::run(&mut s, &call).unwrap();
             report.as_object_mut().unwrap().remove("runId");
             (report, kept(&s))
         };

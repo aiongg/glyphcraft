@@ -10,7 +10,7 @@ use glyphcraft_model::{
 };
 use serde_json::json;
 
-use crate::Session;
+use glyphcraft_engine::Session;
 
 /// Masters `m01` and `m02`; `A` a rectangle of its own size in each and on an intermediate
 /// layer, `B` the component `A` at (30, 40); `A`–`B` kerned −40 and −60.
