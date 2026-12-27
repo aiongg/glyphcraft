@@ -10,8 +10,8 @@ use glyphcraft_model::{
 };
 use serde_json::{Value, json};
 
-use crate::Session;
 use crate::io::SaveFormat;
+use glyphcraft_engine::Session;
 
 fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("glyphcraft-sources-{name}-{}", std::process::id()));

@@ -240,7 +240,7 @@ mod tests {
 
     use serde_json::json;
 
-    use glyphcraft_engine_base::Session;
+    use crate::Session;
 
     /// Standard returns both colour sets to their defaults and leaves the other settings alone.
     #[test]
