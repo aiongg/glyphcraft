@@ -4163,6 +4163,7 @@ dependencies = [
  "glyphcraft-state",
  "kurbo",
  "log",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "toml",
@@ -4475,6 +4476,7 @@ dependencies = [
  "glyphcraft-render",
  "glyphcraft-spacing",
  "glyphcraft-tools",
+ "log",
 ]
 
 [[package]]
