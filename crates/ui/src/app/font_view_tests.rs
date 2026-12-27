@@ -328,13 +328,15 @@ fn cells_mark_the_state_of_their_glyphs() {
     assert!(marks(&app, "B").annotated && marks(&app, "C").custom && marks(&app, "D").not_exported);
     assert_eq!(marks(&app, "E").note, "check the serif");
 
-    // A key follows the glyph it reads: an edit of that glyph marks the one with the key and no other.
+    // A side moved past its key marks the glyph with the key and no other; one that follows the glyph it reads is not marked.
     for (glyph, x) in [("n", 50), ("o", 40)] {
         edit(&mut app, "path.addRectangle", json!({"glyph": glyph, "x": x, "y": 0, "width": 300, "height": 500}));
     }
     edit(&mut app, "spacing.setLeftSidebearing", json!({"glyphs": ["o"], "layer": master, "value": "=n"}));
     assert!(!marks(&app, "o").out_of_sync, "the key was just applied");
     edit(&mut app, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "layer": master, "value": 80}));
+    assert!(!marks(&app, "o").out_of_sync, "o follows n");
+    edit(&mut app, "spacing.increaseLeftSidebearingBy10", json!({"glyphs": ["o"], "layer": master}));
     let out: Vec<String> = app.models.font_view.rows.iter().filter(|r| r.marks.out_of_sync).map(|r| r.name.clone()).collect();
     assert_eq!(out, ["o"]);
 

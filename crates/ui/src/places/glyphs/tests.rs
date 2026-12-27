@@ -1462,11 +1462,13 @@ fn a_width_follows_that_of_a_letter() {
 #[test]
 fn a_letter_out_of_step_with_what_it_follows_is_listed_and_set_right() {
     let mut t = glyphs();
-    // h keeps its room when the outline of n changes, although its left side follows n.
+    // The left side of h follows n, and moving that side of h by itself leaves it out of step.
     let wider = json!({"glyph": "n", "x": 10, "y": 0, "width": 20, "height": 100});
     t.ok("engine.execute", json!({"command": "path.addRectangle", "params": wider}));
+    assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (10.0, 10.0));
+    t.ok("engine.execute", json!({"command": "spacing.increaseLeftSidebearing", "params": {"glyphs": ["h"], "amount": 5}}));
     t.frames(4);
-    assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (10.0, 50.0));
+    assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (10.0, 15.0));
     let before = steps(&t);
     press_row(&mut t, "Sidebearings out of date");
     assert_eq!(first(&mut t)["glyph"], json!("h"));
@@ -1499,7 +1501,7 @@ fn a_letter_with_unavailable_styles_is_listed_and_says_which() {
     assert_eq!(called(&mut t, "Instances unavailable").len(), 1, "the set one looks at stays, empty");
 }
 
-/// m follows h, and h follows n: m is in step until h is set right.
+/// m follows h, and h follows n: h alone is out of step, and m goes with it when h is set right.
 #[test]
 fn setting_the_letters_out_of_step_right_leaves_none_that_follow_them_behind() {
     let mut t = glyphs();
@@ -1509,6 +1511,7 @@ fn setting_the_letters_out_of_step_right_leaves_none_that_follow_them_behind() {
         run(&mut t, "spacing.setLeftSidebearing", json!({"glyphs": ["m"], "layer": layer, "value": "=h"}));
     }
     run(&mut t, "path.addRectangle", json!({"glyph": "n", "x": 10, "y": 0, "width": 20, "height": 100}));
+    run(&mut t, "spacing.increaseLeftSidebearing", json!({"glyphs": ["h"], "amount": 5}));
     t.frames(4);
     let before = steps(&t);
     press_row(&mut t, "Sidebearings out of date");

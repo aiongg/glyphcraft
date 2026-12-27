@@ -177,7 +177,7 @@ fn the_gasp_table_posts_its_records() {
 #[test]
 fn axis_and_master_values_are_chosen_from_the_font() {
     let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
-    app.session.execute("font.axes.add", &json!({"name": "Weight", "tag": "wght"})).expect("an axis");
+    app.session.execute("font.axes.add", &json!({"name": "Weight", "tag": "wght", "value": 0})).expect("an axis");
     let added = app.session.execute("font.instance.add", &json!({"styleName": "Light"})).expect("an instance");
     let index = added["index"].as_u64().and_then(|i| usize::try_from(i).ok()).expect("its index");
     for (name, value) in [("Style Name as STAT entry", json!("wgth")), ("Disable Masters", json!(["Regular", "Nowhere"]))] {

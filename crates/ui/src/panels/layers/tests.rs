@@ -312,7 +312,7 @@ fn the_row_menu_acts_on_the_selected_rows_and_the_master_follows_a_deleted_layer
 #[test]
 fn the_special_layer_editors_act_on_the_selected_rows_and_on_all_masters() {
     let (mut app, [one, two, _, other]) = two_masters();
-    app.session.execute("font.axes.add", &json!({"name": "Weight", "tag": "wght"})).unwrap();
+    app.session.execute("font.axes.add", &json!({"name": "Weight", "tag": "wght", "value": 0})).unwrap();
     app.session.execute("font.master.setAxisLocation", &json!({"masters": [0], "location": [100]})).unwrap();
     app.session.execute("font.master.setAxisLocation", &json!({"masters": [1], "location": [900]})).unwrap();
     shell(&mut app, "layers.select", json!({"layer": one}));
