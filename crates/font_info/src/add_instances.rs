@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 
-use egui::{ScrollArea, Sense, Ui, vec2};
+use egui::{Sense, Ui, vec2};
 use glyphcraft_kit::controls::words;
 use glyphcraft_kit::engine::model::{Font, axes};
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::form::row;
+use glyphcraft_widgets::form::{listing, row};
 
 use crate::exports::{WEIGHTS, WIDTHS, is_static};
 
@@ -59,9 +59,13 @@ impl Part for AddInstances {
             n => format!("{n} new instances"),
         };
         say(ui, &if there == 0 { count } else { format!("{count}. {there} already there") }, look.quiet);
-        ScrollArea::vertical().auto_shrink(false).max_height(ui.available_height().max(120.0)).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            new.iter().for_each(|new| say(ui, &new.name, look.text));
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let (list, height) = listing(ui, size::CONTROL, new.len());
+        list.show_rows(ui, height, new.len(), |ui, rows| {
+            for new in rows.filter_map(|at| new.get(at)) {
+                let (place, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+                words(ui, place, &new.name, look.text);
+            }
         });
     }
 
