@@ -1461,6 +1461,8 @@ commands = [
     "path.alignSelectionInAllMasters",
     "path.assignBackground",
     "path.clearBackground",
+    "path.clearLayer",
+    "path.clearLayerForAllMasters",
     "path.correctPathDirection",
     "path.correctPathDirectionForAllMasters",
     "path.forceExtremes",
