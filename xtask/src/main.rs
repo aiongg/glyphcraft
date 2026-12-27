@@ -9,7 +9,6 @@ mod cli_options;
 mod codecs;
 mod commands_doc;
 mod corpus;
-mod features;
 mod glyphdata;
 mod glyphdata_check;
 mod glyphsets;
@@ -37,7 +36,8 @@ commands:
   ci              the gate: fmt, clippy -D warnings, test, features, assets, brands, layers, i18n-report, wasm
                   (stops at the first failure; run it before every commit)
   features        check the feature list (spec/features/*.toml) and its status file (spec/status.toml):
-                  numbers unique, fields valid, one status line for each number (spec/README.md)
+                  numbers unique, fields valid, one status line for each number (spec/README.md);
+                  `cargo features` runs the same check without building the engine
   cli-options [--listing FILE]
                   count the reference options mapped in docs/spec/20-cli.md that the command line accepts
                   (from `glyphcraft-cli commands --cli --json`, or FILE holding its output) and write
@@ -109,7 +109,7 @@ fn main() -> ExitCode {
     let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     let result = match args.first().map(String::as_str) {
         Some("ci") => cmd_ci(),
-        Some("features") => features::run(&root()),
+        Some("features") => glyphcraft_features_check::run(&root()),
         Some("cli-options") => cli_options::run(&root(), &rest),
         Some("commands-doc") => commands_doc::run(&root(), rest.contains(&"--check")),
         Some("panels") => panels::run(&root(), rest.contains(&"--check")),
@@ -285,7 +285,7 @@ fn cmd_ci() -> Result<(), String> {
         ("fmt", cargo_step(&["fmt", "--all", "--", "--check"])),
         ("clippy", cargo_step(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])),
         ("test", Box::new(cmd_test)),
-        ("features", Box::new(|| features::run(&root()))),
+        ("features", Box::new(|| glyphcraft_features_check::run(&root()))),
         ("assets", Box::new(|| assets::run(&root()))),
         ("brands", Box::new(|| brands::run(&root()))),
         ("layers", Box::new(cmd_layers)),

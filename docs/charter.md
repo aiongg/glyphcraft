@@ -20,7 +20,7 @@ over an engine in which every action is a command.
 1. **Parity with the professional tools.** Every menu item, tool, panel, dialog, setting, custom
    parameter and command-line tool of the references is in the list of features, `spec/features/*.toml` (one file per area,
    numbered 1 to 24), with a behaviour note in `docs/spec/`. Their status is `spec/status.toml`,
-   and `cargo xtask features` checks both. Parity is measured against that list, by behaviour.
+   and `cargo features` checks both. Parity is measured against that list, by behaviour.
 2. **Agent-native.** Every action is a command with an id, a parameter description and a JSON
    result, reachable from the UI, the CLI, a JSON control channel and an MCP server. Nothing a
    person can do requires a pointer.

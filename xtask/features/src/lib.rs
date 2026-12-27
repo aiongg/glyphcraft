@@ -1,4 +1,4 @@
-//! `cargo xtask features`: checks the feature list (`spec/features/*.toml`) and its status file (`spec/status.toml`).
+//! `cargo features`: checks the feature list (`spec/features/*.toml`) and its status file (`spec/status.toml`).
 //!
 //! `spec/README.md` has the rules: numbers are unique and stand in their area and sub-group, an entry has only known
 //! fields of the right kind, a part of the window names features that exist, and every number except those marked

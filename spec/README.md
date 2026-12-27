@@ -9,12 +9,12 @@ Everything GlyphCraft is meant to do, for a person who designs fonts, and every 
 | `help.toml` | The help text of each command, compiled into the app |
 | `panels.toml` | The queries and commands behind each panel (`cargo xtask panels`) |
 
-`cargo xtask features` checks the list and the status file. How a feature behaves in detail, with sources, is in
+`cargo features` checks the list and the status file. How a feature behaves in detail, with sources, is in
 `docs/spec/*.md`.
 
 ## Change a status
 
-Edit the line of the number in `status.toml` in the change that builds the feature, then run `cargo xtask features`:
+Edit the line of the number in `status.toml` in the change that builds the feature, then run `cargo features`:
 
 ```toml
 "5.1.1" = { engine = "mostly", window = "none", missing = "A missing accent is not added" }

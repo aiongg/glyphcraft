@@ -2,7 +2,7 @@
 
 The short note the next session reads first. Keep it current; sessions end without warning.
 
-_The features are listed in `spec/features/*.toml`; `spec/status.toml` says what is built of each, and `cargo xtask features` checks both._
+_The features are listed in `spec/features/*.toml`; `spec/status.toml` says what is built of each, and `cargo features` checks both._
 
 _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 rounds 1 to 17 landed. Gate: fmt, clippy, layers, brands, assets, wasm and doctests pass; tests: 9,165 of 9,165 passed in the full run (59 skipped); the last commits, in the window and xtask, passed those crates' 866 tests. Generated docs are current._
 

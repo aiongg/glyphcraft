@@ -21,7 +21,7 @@ lists the decision as the owner's.
    result (a headless frame test now; a screenshot over the control channel from M3). For
    compiler work, run the oracle comparison.
 5. **Record.** Change the line of the feature in `spec/status.toml`, correct its entry where it turned
-   out wrong, and run `cargo xtask features`. Update `docs/status.md`.
+   out wrong, and run `cargo features`. Update `docs/status.md`.
 6. **Commit.** One task per commit, named by its id: `M3.4: knife tool`. The tree is green at
    the end of every task or batch.
 
@@ -38,7 +38,7 @@ lists the decision as the owner's.
       the parameter; the command sweep passes without special-casing.
 - [ ] If the junk-parameter generator has no value that could break your parameter kind, add one
       to `glyphcraft_testkit::junk_values`.
-- [ ] The feature's line in `spec/status.toml` is right, and `cargo xtask features` passes.
+- [ ] The feature's line in `spec/status.toml` is right, and `cargo features` passes.
 
 ## 3. Planning a milestone
 

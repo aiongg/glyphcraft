@@ -1,2 +1,3 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+features = "run --quiet --package glyphcraft-features-check --"
