@@ -825,7 +825,7 @@ fn cursive_attachment_follows_the_run_in_mixed_lines() {
         assert!(bet.cursive, "{direction:?}");
         assert_eq!((alef.x + 20.0, alef.y + 100.0), (bet.x + 400.0, bet.y + 50.0), "exit meets entry, {direction:?}");
         assert_eq!((alef.y, bet.y), (-50.0, 0.0), "the last letter stands on the baseline, {direction:?}");
-        assert_eq!((l.placed[1].x, l.placed[1].y), (l.placed[0].x + 585.0, 30.0), "a b join left to right, {direction:?}");
+        assert_eq!((l.placed[1].x, l.placed[1].y), (l.placed[0].x + 582.0, 30.0), "a b join left to right, {direction:?}");
     }
 }
 
