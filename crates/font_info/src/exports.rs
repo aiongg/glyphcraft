@@ -18,8 +18,9 @@ use glyphcraft_widgets::form::{LABEL, row, section_plus, tall_row, warn};
 use glyphcraft_widgets::side_list::{self, Did, Item};
 use glyphcraft_widgets::{Answer, Asked};
 
+use crate::carry::Came;
 use crate::filters::{self, FILTER, PRE_FILTER};
-use crate::masters::{FIELD, LOCATION, cells, heads, icon_of, rounded};
+use crate::masters::{FIELD, LOCATION, cells, heads, icon_of, list_plus, rounded};
 use crate::sheet::{Hand, Row, Sheet, as_number, side_by_side};
 
 pub const WEIGHTS: &[(u16, &str)] = &[
@@ -85,6 +86,9 @@ impl Exports {
         if let Some(added) = self.next.borrow_mut().take() {
             self.chosen = added;
             self.sheet.focus("name");
+        }
+        if let Some(Came::Exports(pasted)) = self.sheet.arrived.take() {
+            self.chosen = pasted;
         }
         self.chosen.retain(|id| font.instances.iter().any(|instance| instance.style_id == *id));
         if self.chosen.is_empty() {
@@ -201,7 +205,7 @@ impl Exports {
             |entry: &Row<'_>| [FILTER, PRE_FILTER, LOCATION].contains(&entry.key()) || kept.is_some_and(|kept| std::ptr::eq(kept.0, entry.0));
         let rare: Vec<&Row<'_>> = entries.iter().filter(|entry| !has_a_place(entry)).collect();
         if !rare.is_empty() {
-            add |= section_plus(ui, "Custom Parameters", "Add an entry", |ui| {
+            add |= list_plus(ui, "Custom Parameters", rare.len(), "Add an entry", |ui| {
                 rare.iter().for_each(|entry| self.sheet.entry(ui, cx, hand, answer, **entry));
             });
         }
