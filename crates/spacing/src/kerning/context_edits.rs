@@ -101,7 +101,9 @@ impl Key {
     /// As the app stores it; `None` with a name that cannot stand in a context.
     fn text(&self) -> Option<String> {
         let (first, second) = (self.first.stored(Direction::Ltr, Position::First), self.second.stored(Direction::Ltr, Position::Second));
-        let names = |list: &'_ [String]| list.iter().map(String::as_str).collect();
+        fn names(list: &[String]) -> Vec<&str> {
+            list.iter().map(String::as_str).collect()
+        }
         let pattern = KernPattern { before: names(&self.before), first: &first, second: &second, after: names(&self.after) };
         let text = pattern.to_string();
         (KernPattern::parse(&text).as_ref() == Some(&pattern)).then_some(text)

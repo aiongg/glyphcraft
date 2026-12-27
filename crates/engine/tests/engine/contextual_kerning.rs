@@ -314,7 +314,7 @@ fn a_group_goes_with_its_contexts_or_takes_those_of_the_other() {
 fn a_group_whose_glyphs_need_too_many_contexts_stays() {
     let mut s = many_contexts();
     s.edit("contexts", |font| {
-        let letters: Vec<String> = ('A'..='Z').map(String::from).collect();
+        let letters = &('A'..='Z').map(String::from).collect::<Vec<String>>();
         let after = letters.iter().flat_map(|a| letters.iter().flat_map(move |b| letters.iter().map(move |c| format!("{a} {b} {c}"))));
         let contexts = &mut Arc::make_mut(&mut font.kerning).context;
         let more = after.take(kerning::MAX_CONTEXTS - contexts.len());

@@ -745,7 +745,7 @@ fn context_rules(lookups: &glyphcraft_fea::GeneratedLookups) -> (usize, usize) {
 fn contexts_past_the_limit_are_left_out_and_the_ordinary_kerning_stays() {
     let mut f = font(&[]);
     set(&mut f, Direction::Ltr, "O", "V", -50.0);
-    let letters: Vec<String> = ('A'..='Z').map(String::from).collect();
+    let letters = &('A'..='Z').map(String::from).collect::<Vec<String>>();
     let after = letters.iter().flat_map(|a| letters.iter().flat_map(move |b| letters.iter().map(move |c| format!("{a} {b} {c}"))));
     let contexts =
         after.take(12_000).map(|after| glyphcraft_model::KernContext { context: format!("O V | {after}"), values: vec![("m01".into(), -10.0)] });
