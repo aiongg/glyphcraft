@@ -831,3 +831,4 @@
 {"run":["woff.compress",{"font":"$TMP/Wrapped.ttf","format":"woff2","outputDir":"$TMP/out-woff2"}],"after":[["file.exportStatic",{"destination":"$TMP/Wrapped.ttf","timestamp":0}]]}
 {"run":["woff.decompress",{"font":"$TMP/T.woff","output":"$TMP/T.out.ttf"}],"on":"masters","after":[["font.compile",{"destination":"$TMP/T.woff","instances":["Bold"],"containers":["woff"]}]]}
 {"run":["glyph.setReview",{"glyphs":["A"],"review":"toReview"}]}
+{"run":["path.drawFreehand",{"glyph":"A","way":[[0,0],[50,40],[100,0]]}]}
