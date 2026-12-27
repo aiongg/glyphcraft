@@ -284,6 +284,8 @@ Batch-sets widths or sidebearings on the selected glyph layers.
 - **Width off**: sidebearing mode. The LSB and RSB checkboxes decide which side is written.
 - `relative`: entered LSB/RSB values are added to the current ones (negative subtracts); otherwise
   they replace them.
+- Glyphs of width 0, such as combining marks, stay as they are unless only such glyphs are given: a
+  width would push the letters around an accent apart. They are listed in `skipped`.
 
 Writes layer width and, where the outline has to shift, point positions.
 
