@@ -69,6 +69,8 @@ pub struct Window {
     pub grown: HashMap<&'static str, (f32, Arc<egui::Style>)>,
     /// The one of them that is in front of this window: Close closes it.
     pub part_in_front: Option<&'static str>,
+    /// The one of them that is being drawn: what it asks for is carried out right after.
+    pub at_work: Option<&'static str>,
     /// A list in a panel has the keys, such as the pairs of Kerning: Cut, Copy and Paste are for it.
     pub list_has_keys: bool,
     /// The windows of the system in which a field has the keys that isn't craft's ([`crate::apart::plain_field`]).
@@ -195,6 +197,7 @@ impl Window {
             viewports: HashMap::new(),
             grown: HashMap::new(),
             part_in_front: None,
+            at_work: None,
             list_has_keys: false,
             fields: Vec::new(),
             places: Vec::new(),
