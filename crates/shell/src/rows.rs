@@ -204,6 +204,17 @@ pub fn needs(id: &str) -> Option<&'static str> {
         "edit.new-line" => "Open a tab first",
         "edit.show-all-masters" => "Needs an open letter and a font with several masters",
         DELETE_WORKSPACE => "You have no workspace of your own",
+        "edit.cut" | "edit.copy" | "edit.deselect-all" => "Select something first",
+        "edit.paste" | "edit.delete" | "edit.paste-after" | "edit.add-placeholder" => "Open a letter first",
+        "view.zoom-to-selection" => "Select something in the open letter first",
+        "view.zoom-in" | "view.zoom-out" | "view.zoom-to-letter" | "view.actual-size" => "Open a tab first",
+        "glyph.delete-glyph" => "Select glyphs in the Glyphs view first",
+        "glyph.duplicate"
+        | "glyph.update-glyph-info"
+        | "glyph.create-composite"
+        | "glyph.decompose"
+        | "glyph.set-anchors"
+        | "glyph.reset-anchors" => "Open a letter or select glyphs first",
         _ => return None,
     })
 }

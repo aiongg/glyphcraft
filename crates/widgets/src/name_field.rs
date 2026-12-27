@@ -50,7 +50,8 @@ impl Row {
         let code = text("unicode");
         let character = u32::from_str_radix(&code, 16).ok().and_then(char::from_u32).filter(|c| !c.is_control() && !c.is_whitespace());
         let when = match character {
-            Some(character) => format!("{character}  {code}"),
+            // The code first: a letter written from right to left would turn the two around, an accent has nothing to stand on.
+            Some(character) => format!("{code}  {character}"),
             None if code.is_empty() => first_large(&text("when")),
             None => code,
         };
@@ -90,7 +91,12 @@ impl Row {
         let (large, small) = (FontId::proportional(size::WORDS), FontId::proportional(size::SMALL));
         let (first, second) = said.split_top_bottom_at_fraction(0.5);
         words_in(ui, if self.when.is_empty() { said } else { first }, &self.what, large.clone(), look.text, Align2::LEFT_CENTER);
-        words_in(ui, second, &self.when, small.clone(), look.quiet, Align2::LEFT_CENTER);
+        // A computer can have no font for a script; the code stands alone then.
+        let when = match self.character.filter(|character| !ui.fonts_mut(|fonts| fonts.has_glyph(&small, *character))) {
+            Some(_) => self.when.split_whitespace().next().unwrap_or_default(),
+            None => &self.when,
+        };
+        words_in(ui, second, when, small.clone(), look.quiet, Align2::LEFT_CENTER);
         let (first, second) = named.split_top_bottom_at_fraction(0.5);
         words_in(ui, if self.missing() { first } else { named }, &self.name(), large, look.quiet, Align2::RIGHT_CENTER);
         if self.missing() {
@@ -349,7 +355,10 @@ pub fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &
     let empty = letters.outline(doc, glyph, master).is_none_or(|path| path.elements().is_empty());
     match character.filter(|_| empty) {
         Some(character) => {
-            ui.painter().text(place.center(), Align2::CENTER_CENTER, character, FontId::proportional(place.height() * 0.6), look.pale);
+            let font = FontId::proportional(place.height() * 0.6);
+            if ui.fonts_mut(|fonts| fonts.has_glyph(&font, character)) {
+                ui.painter().text(place.center(), Align2::CENTER_CENTER, character, font, look.pale);
+            }
         }
         None => letters.paint_in(ui.painter(), doc, glyph, master, place, look.ink),
     }
@@ -370,11 +379,10 @@ pub fn put(cx: &Cx<'_>, glyphs: Vec<Named>) {
         let tab = desk.tab_mut(id)?;
         let mut rest = glyphs.into_iter();
         if let Some(open) = tab.open_place().filter(|_| !typing)
-            && let Some(slot) = tab.line_mut(open.line).and_then(|line| line.letters.get_mut(open.letter))
             && let Some(first) = rest.next()
         {
-            *slot = first.name;
-            tab.selection.clear();
+            // Undo that takes the glyph out of the font puts the letter back that stood here.
+            tab.replace(open, first.name, !first.in_font);
             tab.set_caret(Caret { line: open.line, at: open.letter.saturating_add(1) });
         }
         for glyph in rest {
