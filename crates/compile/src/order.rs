@@ -78,7 +78,7 @@ pub fn final_order(
             glyphs.insert(0, notdef);
         }
         None => {
-            warnings.push("the font has no `.notdef` glyph; glyph 0 was drawn as a hollow box".to_string());
+            warnings.push("no .notdef glyph: a box is used".to_string());
             glyphs.insert(0, notdef(font));
         }
     }
