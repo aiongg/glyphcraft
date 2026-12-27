@@ -74,7 +74,7 @@
 "2.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "2.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: not tried since slanted strokes keep their thickness" }
+"2.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.4" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not there yet" }
 "2.4.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.4.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -108,9 +108,9 @@
 "5.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a component that is not drawn yet does not show pale in the cell" }
 "5.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: turned upside down, an aligned accent goes to the anchor bottom" }
+"5.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the note at a held accent shows; its button Free It did nothing, repaired" }
 "5.1.5" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: that capitals take the new accent at once was not tried" }
-"5.1.6" = { engine = "complete", window = "complete", old_window = "partial" }
+"5.1.6" = { engine = "complete", window = "complete", old_window = "partial", missing = "Window: the sentence for a letter without the anchor is built, not seen" }
 "5.1.7" = { engine = "complete", window = "none", old_window = "mostly" }
 "5.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -255,7 +255,7 @@
 "13.3.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Never tried on a phone" }
 "13.3.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Larger: the axes have steps, no sliders, since the page holds no script" }
 "14.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
+"14.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.3" = { engine = "partial", window = "complete", old_window = "mostly", missing = "Larger: saving a new UFO or designspace staged in a folder beside it, synced once and renamed (65,000 glyphs take 3.5 minutes now)" }
 "14.1.4" = { engine = "complete", window = "complete", old_window = "partial" }
 "14.1.5" = { engine = "partial", window = "complete", old_window = "mostly" }
@@ -379,7 +379,7 @@
 "22.2.11" = { window = "none" }
 "22.2.12" = { window = "mostly", missing = "Larger: no pictures, no downloads from online lists" }
 "22.2.13" = { window = "partial", missing = "The menu row File › New Export Project does not open the window yet" }
-"23.1.1" = { window = "mostly", missing = "The corner angle of Simplify is built, not tried" }
+"23.1.1" = { window = "complete" }
 "23.1.2" = { window = "complete" }
 "23.1.3" = { window = "mostly" }
 "23.1.4" = { window = "complete" }
@@ -421,7 +421,7 @@
 "23.5.2" = { window = "complete" }
 "23.5.3" = { window = "complete" }
 "23.5.4" = { window = "complete" }
-"23.5.5" = { window = "partial", missing = "The window is written, not tried yet" }
+"23.5.5" = { window = "complete" }
 "23.5.6" = { window = "complete" }
 "23.5.7" = { window = "complete" }
 "23.5.8" = { window = "complete" }
@@ -432,17 +432,17 @@
 "23.5.13" = { window = "none" }
 "23.6.1" = { window = "mostly", missing = "Larger: a sentence says what changes; there is no picture" }
 "23.6.2" = { window = "complete" }
-"23.7.1" = { window = "mostly", missing = "An answer for each copy is written, not tried yet" }
+"23.7.1" = { window = "complete" }
 "23.7.2" = { window = "mostly", missing = "After Recover Work the question can stand behind the recovered font; repaired, not tried" }
-"23.7.3" = { window = "partial", missing = "Tried only without a newer version" }
+"23.7.3" = { window = "mostly", missing = "Larger: the button opens the download page, the app doesn't install the new version itself" }
 "23.7.4" = { window = "complete" }
 "23.7.5" = { window = "complete" }
 "23.7.6" = { window = "complete" }
 "23.7.7" = { window = "mostly", missing = "Waits for the engine: single colors have no names" }
 "23.7.8" = { window = "complete" }
-"23.8.1" = { window = "none" }
-"23.8.2" = { window = "none" }
-"23.8.3" = { window = "partial", missing = "Works after going back to a version and after an import; most steps don’t use it yet" }
+"23.8.1" = { window = "mostly", missing = "Window: Free It and Move into the Letter did nothing, repaired. Larger: no sentence yet for a serif that can't fit, a master without the node, a missing form, nothing to cut" }
+"23.8.2" = { window = "mostly", missing = "Window: a taken name or code and a group with a forbidden sign are refused at the field; a wrong tag and the fields in Layers are built, not seen" }
+"23.8.3" = { window = "mostly", missing = "Window: says what a filter, Rerun, a locked letter and new names left out or did; a component inside itself, a color in use and a removed axis not seen" }
 "23.8.4" = { window = "mostly", missing = "Checks doesn’t say No Problems with the number of checks" }
 "24.1" = { window = "complete" }
 "24.2" = { window = "complete" }

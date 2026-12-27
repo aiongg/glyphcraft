@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_interp::instance::{interpolate_drawn, interpolate_layer, is_drawn, source_weights};
-use glyphcraft_interp::labels::{bracket_label, layer_title, special_label};
+use glyphcraft_interp::labels::{bracket_label, layer_title, partly_overlap, special_label};
 use glyphcraft_interp::marks::put_back;
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
@@ -590,16 +590,6 @@ fn set_alternate(s: &mut Session, value: &Value) -> Result<Value> {
         o.insert("warnings".into(), json!(warnings));
     }
     Ok(reply)
-}
-
-/// Whether the ranges `a` and `b` share places while neither lies within the other. A bound they only touch at is none.
-fn partly_overlap(a: &[AxisRule], b: &[AxisRule]) -> bool {
-    let ends = |r: &AxisRule| (r.min.unwrap_or(f64::NEG_INFINITY), r.max.unwrap_or(f64::INFINITY));
-    let pairs = || a.iter().map(ends).zip(b.iter().map(ends));
-    let shares = pairs().all(|((lo, hi), (from, to))| lo.max(from) < hi.min(to));
-    let within = pairs().all(|((lo, hi), (from, to))| lo >= from && hi <= to);
-    let around = pairs().all(|((lo, hi), (from, to))| lo <= from && hi >= to);
-    shares && !within && !around
 }
 
 /// One sentence for each glyph of `rows` where another switch shape's range partly overlaps `rules`, for at most
