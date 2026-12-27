@@ -62,9 +62,10 @@ impl Part for Delete {
         ui.add(Label::new(RichText::new(head).color(look.text)).wrap());
         ui.add_space(gap::S);
         let drawn = cx.doc().zip(cx.master());
-        form::listing(ui).show_rows(ui, ROW, self.users.len(), |ui, shown| {
+        let (list, height) = form::listing(ui, ROW, self.users.len());
+        list.show_rows(ui, height, self.users.len(), |ui, shown| {
             for user in self.users.get(shown).unwrap_or_default() {
-                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
                 let (place, rest) = rect.split_left_right_at_x(rect.left() + ROW);
                 if let Some((doc, master)) = drawn {
                     picture(ui, place, cx.letters, doc, &user.name, master, user.character);

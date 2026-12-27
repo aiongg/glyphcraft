@@ -8,13 +8,17 @@
 //! Only an edit made as [`Lock::MayOpen`] takes a lock off: Lock Glyph itself, and going back to a whole earlier font.
 //! Undo and redo put fonts back without an edit. What is taken from a file keeps the document's locks ([`keep`]).
 //!
+//! A locked path stays as it is drawn under every command that changes drawings ([`path_rule`]); whatever a command forgets is
+//! refused or skipped here too. Commands for the whole font, such as scaling it, change it like everything else.
+//!
 //! Alignment, first anchors and hint upkeep run after the check: the first two skip locked glyphs, and hint upkeep changes
 //! only layers whose nodes the edit changed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, Renamed, with_renamed_references};
+use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Node, Path, Renamed, Shape, ShapeId, with_renamed_references};
+use serde_json::{Value, json};
 
 use crate::glyph_renames::GlyphRenames;
 
@@ -29,6 +33,98 @@ pub enum Lock {
     #[default]
     Stays,
     MayOpen,
+}
+
+/// Why a command leaves a glyph alone: a locked path would change (`path.lockPath`).
+pub const LOCKED_PATH: &str = "a locked path would change: unlock it first";
+
+/// What a command does about a locked path that it would change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PathRule {
+    /// It changes it: the command is not about drawing, such as one for the whole font.
+    #[default]
+    Changes,
+    /// It is refused.
+    Refuse,
+    /// The glyph stays as it is and is listed in `skipped`.
+    Skip,
+}
+
+/// The commands that change the drawing begin with one of these.
+const DRAWS: [&str; 13] = [
+    "path.",
+    "transform.",
+    "selection.",
+    "filter.",
+    "fitCurve.",
+    "interpolation.",
+    "edit.cut",
+    "edit.delete",
+    "guide.sliceContours",
+    "cornerComponent.",
+    "capComponent.",
+    "segmentComponent.",
+    "brush.",
+];
+
+/// What the command `id` with `params` does about locked paths. A command that passes over them by itself changes the rest of the
+/// glyph; the rule is for whatever else would change one. Converting the kind of curves keeps the shape, so it is free to.
+pub fn path_rule(id: &str, params: &Value) -> PathRule {
+    let free = matches!(id, "path.convertToCubic" | "path.convertToQuadratic") || params.get("ignoreLocks") == Some(&Value::Bool(true));
+    if free || !DRAWS.iter().any(|start| id.starts_with(start)) {
+        PathRule::Changes
+    } else if params.get("glyph").is_some_and(|glyph| !glyph.is_null()) {
+        PathRule::Refuse
+    } else {
+        PathRule::Skip
+    }
+}
+
+/// The glyphs of `next` in which a path that was locked in `before` is gone or drawn differently, on a layer that is still there.
+/// Only glyphs `next` no longer shares with `before` are looked into; none are under [`PathRule::Changes`].
+pub fn changed_paths(next: &Font, before: &Font, rule: PathRule) -> Vec<String> {
+    let (new, old) = (next.glyphs.as_arcs(), before.glyphs.as_arcs());
+    if rule == PathRule::Changes || std::ptr::eq(new, old) {
+        return Vec::new();
+    }
+    let changed = |now: &Glyph| -> Option<bool> {
+        let was = before.glyph(&now.name).filter(|was| !std::ptr::eq(&***was, now))?;
+        Some(was.layers.iter().any(|was| {
+            let now = now.layers.iter().find(|now| now.id == was.id);
+            now.is_some_and(|now| [LayerSide::Foreground, LayerSide::Background].into_iter().any(|side| !keeps_locked(was, now, side)))
+        }))
+    };
+    new.iter().filter(|now| changed(now) == Some(true)).map(|now| now.name.clone()).collect()
+}
+
+/// Whether every path locked in `was` is drawn the same in `now`.
+fn keeps_locked(was: &Layer, now: &Layer, side: LayerSide) -> bool {
+    let paths = |layer| Layer::parts(layer, side).shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None });
+    let mut locked = paths(was).filter(|path| path.info.locked).peekable();
+    if locked.peek().is_none() {
+        return true;
+    }
+    let mut there: HashMap<ShapeId, Vec<&Path>> = HashMap::new();
+    paths(now).for_each(|path| there.entry(path.id).or_default().push(path));
+    locked.all(|was| there.get(&was.id).is_some_and(|there| there.iter().any(|now| drawn_alike(was, now))))
+}
+
+fn drawn_alike(a: &Path, b: &Path) -> bool {
+    let node = |a: &Node, b: &Node| a.x == b.x && a.y == b.y && a.kind == b.kind && a.smooth == b.smooth;
+    a.closed == b.closed && a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(a, b)| node(a, b))
+}
+
+/// The `reply` of a command over several glyphs that left the glyphs `held` alone for a locked path: they are taken out of
+/// `glyphs` and listed in `skipped`.
+pub fn list_held(mut reply: Value, held: &[String]) -> Value {
+    let Some(map) = reply.as_object_mut().filter(|_| !held.is_empty()) else { return reply };
+    if let Some(glyphs) = map.get_mut("glyphs").and_then(Value::as_array_mut) {
+        glyphs.retain(|name| !name.as_str().is_some_and(|name| held.iter().any(|held| held == name)));
+    }
+    if let Some(skipped) = map.entry("skipped").or_insert_with(|| json!([])).as_array_mut() {
+        skipped.extend(held.iter().map(|name| json!({"glyph": name, "reason": LOCKED_PATH})));
+    }
+    reply
 }
 
 /// Finds what the glyphs of an edited font were before the edit.

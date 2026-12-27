@@ -109,6 +109,20 @@ The button, its group and its key come from `19.1.4` in the list.
 Implement `Part` in `crates/bars` and add a `BarDef` to `BARS`: its number, when it applies, and how it is made. The first that
 applies is shown.
 
+## What comes back at the next start
+
+Nothing here needs a line in a part: the shell keeps it, in the window's own settings folder (`--settings <folder>` names
+another; the settings of the earlier app are read once and never written).
+
+| Kept | Where |
+|---|---|
+| panels, workspaces, place of the control bar, which fonts are open | `Arrangement.json` |
+| the tabs of a font with lines, cursor, open letter, zoom and place; the master of the Glyphs view | `Fonts/`, a file for each font |
+| size and place of each window | `window.json` |
+
+A new field of `Tab` or `Stand` that should come back goes into `crates/state/src/kept.rs`. A field that only the engine's
+settings should have is a setting there.
+
 ## Looking at it
 
 `cargo run -p glyphcraft -- --control 7985 font.glyphs` opens the control channel; the table at the top of

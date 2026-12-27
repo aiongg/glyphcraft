@@ -17,7 +17,7 @@ use glyphcraft_kit::{Cx, Look, Part, Ui, gap, size};
 pub struct Dragged(pub Vec<String>);
 
 /// The height of a row with a pair, the room of its picture and of its number.
-const ROW: f32 = 30.0;
+const ROW: f32 = 32.0;
 const PICTURE: f32 = 52.0;
 const VALUE: f32 = 46.0;
 
@@ -110,12 +110,14 @@ fn picture(ui: &Ui, cx: &Cx<'_>, doc: &DocState, master: &str, room: Rect, glyph
     let kern = if direction == "vertical" { 0.0 } else { value };
     let total = width(left) + width(right) + kern;
     let em = f64::from(doc.font.units_per_em.max(1));
-    let scale = (f64::from(room.height()) / (em * 1.1)).min(f64::from(room.width()) / total.max(1.0)) as f32;
+    // Smaller than the row, so that the letters of two rows stand apart; accents may reach to its edge.
+    let letters = room.shrink2(vec2(0.0, 4.0));
+    let scale = (f64::from(letters.height()) / (em * 1.1)).min(f64::from(room.width()) / total.max(1.0)) as f32;
     if !scale.is_finite() || scale <= 0.0 {
         return;
     }
     let start = room.center().x - total as f32 * scale / 2.0;
-    let baseline = room.top() + room.height() * 0.75;
+    let baseline = letters.top() + letters.height() * 0.75;
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
     let ink = Look::of(ui).ink;
     if let Some(name) = left {

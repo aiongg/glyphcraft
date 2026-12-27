@@ -456,9 +456,6 @@ fn write(
             path.info = src.info.clone();
             path.extra = src.extra.clone();
         }
-        if super::filter::stays_locked(&layer.shapes, slots, first) {
-            path.info.locked = true;
-        }
         for n in &c.nodes {
             let source = n.tag.and_then(|t| sources.get(t)).and_then(|&(s, i)| match read.unwrap_or(layer).shapes.get(s) {
                 Some(Shape::Path(p)) => p.nodes.get(i).cloned(),

@@ -27,7 +27,8 @@
 //!
 //! Components follow the rule of `component.move`: a locked one stays, one aligned automatically
 //! stays, and one aligned only horizontally moves only up and down. When the targets name nothing
-//! else that moves, the command fails with a message naming the components.
+//! else that moves, the command fails with a message naming the components. A locked path stays in the same way, and so do its
+//! nodes when they are named.
 
 pub use glyphcraft_engine_base::cmd::node::moving::*;
 
@@ -434,20 +435,22 @@ fn shift_guide(g: &mut Guide, holder: Holder, width: f64, d: Vec2, step: f64) {
     place_x(g, x, holder, width);
 }
 
-/// Why a component the targets name does not move freely.
+/// Why a path or component the targets name does not move freely.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Held {
     Locked,
+    /// A locked path; its nodes stay with it.
+    LockedPath,
     Aligned,
     /// Aligned horizontally: it moves only up and down.
     AlignedHorizontally,
 }
 
 impl Held {
-    /// The offset the component takes of `d`.
+    /// The offset the shape takes of `d`.
     fn offset(self, d: Vec2) -> Vec2 {
         match self {
-            Held::Locked | Held::Aligned => Vec2::ZERO,
+            Held::Locked | Held::LockedPath | Held::Aligned => Vec2::ZERO,
             Held::AlignedHorizontally => Vec2::new(0.0, d.y),
         }
     }
@@ -455,15 +458,23 @@ impl Held {
     fn message(self, shape: usize) -> String {
         match self {
             Held::Locked => format!("component {shape} is locked: unlock it to move it"),
+            Held::LockedPath => format!("path {shape} is locked: unlock it to move it"),
             Held::Aligned => format!("component {shape} is aligned automatically: disable its automatic alignment to move it"),
             Held::AlignedHorizontally => format!("component {shape} is aligned horizontally: it moves only up and down"),
         }
     }
 }
 
-/// The components among the target's shapes that do not move freely, by shape index. Alignment
-/// applies to the foreground only; a background component is held only by its lock.
-fn held_components(font: &Font, data: &GlyphData, t: &Targets, r: &ResolvedTargets<'_>) -> BTreeMap<usize, Held> {
+/// The shapes among the targets that do not move freely, by shape index. Alignment applies to the
+/// foreground only; a background component is held only by its lock. The nodes `points` names on a locked path are taken
+/// out of it.
+fn held_shapes(
+    font: &Font,
+    data: &GlyphData,
+    t: &Targets,
+    r: &ResolvedTargets<'_>,
+    points: &mut BTreeMap<usize, BTreeSet<usize>>,
+) -> BTreeMap<usize, Held> {
     let mut out = BTreeMap::new();
     // Read once: each look at the alignment reads the whole layer.
     let aligned: BTreeMap<usize, AlignMode> = if t.side == LayerSide::Foreground && !t.shapes.is_empty() {
@@ -485,11 +496,14 @@ fn held_components(font: &Font, data: &GlyphData, t: &Targets, r: &ResolvedTarge
             out.insert(s, h);
         }
     }
+    let locked = |s: &usize| r.parts.path(*s).is_some_and(|path| path.info.locked);
+    out.extend(t.shapes.iter().chain(points.keys()).filter(|s| locked(s)).map(|s| (*s, Held::LockedPath)));
+    points.retain(|s, _| !locked(s));
     out
 }
 
 /// Fails when `d` moves something but none of what the targets name moves because every named
-/// thing is a held component; the message names each one.
+/// thing is held; the message names each one.
 fn check_something_moves(t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>, held: &BTreeMap<usize, Held>, d: Vec2) -> Result<()> {
     if held.is_empty() || d == Vec2::ZERO {
         return Ok(());
@@ -521,7 +535,7 @@ fn check_guides_fit(t: &Targets, local: &[Guide], global: &[Guide], width: f64, 
 }
 
 /// Moves (or, with `duplicate`, copies and moves the copies of) what `t` names in `font` by
-/// `d`. Returns the selection afterwards: the same targets, or the copies. A move leaves locked
+/// `d`. Returns the selection afterwards: the same targets, or the copies. A move leaves locked paths and components
 /// and automatically aligned components where they are (see the module notes); `alone` says the
 /// target lists are all the command moves, so that it fails when none of them can move.
 #[allow(clippy::too_many_arguments)]
@@ -538,8 +552,8 @@ pub(super) fn apply(
     let by = by.into();
     let (master, width, points, held, d) = {
         let r = t.resolve(font)?;
-        let held = if duplicate { BTreeMap::new() } else { held_components(font, data, t, &r) };
-        let points = points_by_shape(t, r.parts);
+        let mut points = points_by_shape(t, r.parts);
+        let held = if duplicate { BTreeMap::new() } else { held_shapes(font, data, t, &r, &mut points) };
         let slant = if by.rise.is_some() { slant_of(font, data, r.glyph, &r.master.id) } else { 0.0 };
         let d = offset_on(t, &points, &held, (r.parts, &r.master.guides), by, slant, step)?;
         check_guides_fit(t, r.parts.guides, &r.master.guides, r.layer.width, d, step)?;
@@ -550,7 +564,7 @@ pub(super) fn apply(
     }
     let mut out = t.clone();
     let layer_part = t.edit_layer(font, |layer| {
-        let all = !duplicate && moves_every_path(t, &points, layer.parts(t.side));
+        let all = !duplicate && moves_every_path(t, &points, &held, layer.parts(t.side));
         let mut parts = layer.parts_mut(t.side);
         if duplicate {
             let copies = duplicate_in(&mut parts, t, &points, d, step);
@@ -615,7 +629,9 @@ pub(super) fn apply_matched(
     let by = by.into();
     let (points, held) = {
         let r = t.resolve(font)?;
-        (points_by_shape(t, r.parts), held_components(font, data, t, &r))
+        let mut points = points_by_shape(t, r.parts);
+        let held = held_shapes(font, data, t, &r, &mut points);
+        (points, held)
     };
     let mut outline = t.clone();
     outline.guides.clear();
@@ -631,7 +647,7 @@ pub(super) fn apply_matched(
     }
     plan.apply_layers(font, p, |layer| {
         let d = offsets.get(&layer.id).copied().unwrap_or(by.offset);
-        let all = moves_every_path(&outline, &points, layer.parts(outline.side));
+        let all = moves_every_path(&outline, &points, &held, layer.parts(outline.side));
         move_in(&mut layer.parts_mut(outline.side), &outline, &points, &held, d, mode, step).map_err(|e| e.to_string())?;
         if all {
             move_stored_hints(layer, outline.side, d, step);
@@ -651,8 +667,8 @@ pub(super) fn duplicate_matched(font: &mut Font, data: &GlyphData, plan: &Plan, 
 }
 
 /// Whether the move takes every path of the side with it: named whole, or by all its on-curve nodes (all its nodes when
-/// none is on the curve). A path without nodes draws nothing and does not count.
-fn moves_every_path(t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>, parts: LayerParts) -> bool {
+/// none is on the curve). A path without nodes draws nothing and does not count; a locked one stays.
+fn moves_every_path(t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>, held: &BTreeMap<usize, Held>, parts: LayerParts) -> bool {
     let paths = || {
         parts
             .shapes
@@ -665,7 +681,7 @@ fn moves_every_path(t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>, part
         let anchored = path.nodes.iter().any(Node::on_curve);
         t.shapes.contains(&i) || path.nodes.iter().enumerate().all(|(k, n)| named(k) || (anchored && !n.on_curve()))
     };
-    paths().next().is_some() && paths().all(|(i, path)| moves(i, path))
+    paths().next().is_some() && paths().all(|(i, path)| !path.info.locked && !held.contains_key(&i) && moves(i, path))
 }
 
 /// Moves the hints of a side that are stored as positions ([`hint_place`]), which go along with the
@@ -684,6 +700,7 @@ fn move_stored_hints(layer: &mut Layer, side: LayerSide, d: Vec2, step: f64) {
     }
 }
 
+/// A path that is locked on this layer alone stays too, though `held` does not have it.
 fn move_in(
     parts: &mut LayerPartsMut,
     t: &Targets,
@@ -694,7 +711,7 @@ fn move_in(
     step: f64,
 ) -> Result<()> {
     for (&s, set) in points {
-        if let Some(path) = parts.path_mut(s) {
+        if let Some(path) = parts.path_mut(s).filter(|path| !path.info.locked) {
             move_path(path, set, d, mode, step);
         }
     }
@@ -704,7 +721,7 @@ fn move_in(
             Some(by) => by,
             None => d,
         };
-        if let Some(shape) = parts.shapes.get_mut(s) {
+        if let Some(shape) = parts.shapes.get_mut(s).filter(|shape| !matches!(shape, Shape::Path(path) if path.info.locked)) {
             translate_shape(shape, by, step);
         }
     }

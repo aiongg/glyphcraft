@@ -126,6 +126,15 @@ fn nodes(app: &App, cx: &Cx<'_>, rows: &[list::Node], mac: bool) -> Vec<Node> {
             }));
             continue;
         }
+        if row.id == rows::OWN_WORKSPACES || row.id == rows::DELETABLE {
+            let shows = row.id == rows::OWN_WORKSPACES;
+            let start = if shows { rows::OWN_WORKSPACE } else { rows::DELETE_OWN };
+            nodes.extend(app.workspaces.own().enumerate().map(|(at, (id, name))| {
+                let item = Item::new(CommandRef::new(format!("{start}{at}")), name.to_owned()).platforms(Platforms::ALL);
+                Node::Item(if shows { item.check(app.window.workspace_id == id) } else { item })
+            }));
+            continue;
+        }
         // One row in the list stands for many here, such as the fonts opened last: nothing until something fills it.
         if row.note.is_some_and(|note| note.starts_with("one row each")) || mac && FROM_MAC.contains(&row.id) {
             continue;
