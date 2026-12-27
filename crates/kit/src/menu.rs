@@ -62,6 +62,12 @@ pub fn submenu(ui: &mut Ui, label: &str, mut add: impl FnMut(&mut Ui)) {
     let _ = Menu::submenu_row(ui, label.to_owned(), |ui, _| add(ui));
 }
 
+/// A key as the list writes it, `⇧⌘Z`, in the words of this computer: `Ctrl+Shift+Z` off the Mac.
+pub fn key_here(key: &str) -> String {
+    let platform = craft::keymap::Platform::current();
+    craft::keymap::Chord::parse(key).map_or_else(|_| key.to_owned(), |chord| chord.display(platform))
+}
+
 pub fn menu_line(ui: &mut Ui) {
     Divider::horizontal().show(ui);
 }

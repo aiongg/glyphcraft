@@ -227,8 +227,11 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     let buttons: Vec<(&str, bool, bool)> = buttons.iter().map(|(label, strong)| (*label, *strong, ready(label))).collect();
     let mut shown_as =
         |label: &str| window.parts.of(surface.id, registry).and_then(|part| part.label(label, &cx)).unwrap_or_else(|| label.to_owned());
+    let (buttons, words): (Vec<_>, Vec<String>) =
+        buttons.into_iter().map(|button| (button, shown_as(button.0))).filter(|(_, words)| !words.is_empty()).unzip();
+    let footer = buttons.iter().zip(words);
     let footer: Vec<FooterButton> =
-        buttons.iter().map(|(label, strong, ready)| FooterButton::new(shown_as(label), role(label, *strong)).enabled(*ready)).collect();
+        footer.map(|((label, strong, ready), words)| FooterButton::new(words, role(label, *strong)).enabled(*ready)).collect();
     // Without a state of its own the dialog would remember that it was closed, and not open a second time.
     let mut open = true;
     let room = window.parts.of(surface.id, registry).map_or(Room::Size([440.0, 300.0]), |part| part.room());

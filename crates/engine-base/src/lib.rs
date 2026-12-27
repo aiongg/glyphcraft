@@ -777,6 +777,8 @@ pub struct Session {
     pub tool_state: view_state::ToolState,
     /// The window's commands that can have a keyboard shortcut ([`shortcuts`]).
     window_commands: Vec<shortcuts::WindowCommand>,
+    /// Only the commands of `window_commands` have a shortcut.
+    window_has_all: bool,
     /// The steps the host runs itself ([`Session::set_host_steps`]).
     host_steps: Option<HostSteps>,
     /// What the window holds while a request runs ([`Session::with_held_texts`]).
@@ -1395,6 +1397,19 @@ impl Session {
     /// Hands over the window's commands and fixed keys; a window calls this once, when it starts.
     pub fn set_window_commands(&mut self, commands: Vec<shortcuts::WindowCommand>) {
         self.window_commands = commands;
+    }
+
+    /// Hands over every command that can have a shortcut in this window, those that run a command of the engine under the
+    /// name they have there. The shortcut commands list them alone, so no key counts as taken by a command the window
+    /// does not have.
+    pub fn set_all_window_commands(&mut self, commands: Vec<shortcuts::WindowCommand>) {
+        self.window_commands = commands;
+        self.window_has_all = true;
+    }
+
+    /// Whether the window's list stands for the engine's commands as well.
+    pub fn window_has_all(&self) -> bool {
+        self.window_has_all
     }
 
     /// Tells the session which commands its host runs itself, in place of the engine's. Sent by itself, such a command goes

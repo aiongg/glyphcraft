@@ -46,7 +46,7 @@ impl Part for Color {
         if cx.doc().is_none() {
             return;
         }
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.sections(ui, cx));
+        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| self.sections(ui, cx));
     }
 }
 

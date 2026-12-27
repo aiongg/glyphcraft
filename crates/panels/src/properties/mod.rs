@@ -1,8 +1,10 @@
 //! 20.2 Properties: what belongs to the thing one has selected and doesn't stand in the control bar. Only the section that
 //! applies is shown.
 
+mod attached;
 mod component;
 mod glyph;
+mod image;
 mod line;
 mod path;
 
@@ -19,11 +21,14 @@ const GLYPH: &str = "20.2.1";
 const LINE: &str = "20.2.2";
 const PATH: &str = "20.2.3";
 const COMPONENT: &str = "20.2.4";
+const ATTACHED: &str = "20.2.5";
 
 #[derive(Default)]
 pub struct Properties {
     glyph: glyph::Glyphs,
     component: component::Components,
+    attached: attached::Attached,
+    image: image::Images,
 }
 
 /// What Properties is about.
@@ -32,6 +37,8 @@ enum About<'a> {
     Line,
     Path(path::Chosen<'a>),
     Component(component::Chosen<'a>),
+    /// A serif, stroke end or brush picked in Layers.
+    Attached,
 }
 
 impl Part for Properties {
@@ -45,22 +52,48 @@ impl Part for Properties {
             About::Line => LINE,
             About::Path(_) => PATH,
             About::Component(_) => COMPONENT,
+            About::Attached => ATTACHED,
         };
         let Some(entry) = list::entry(number) else { return };
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // The scroll bar lies over the right edge.
             ui.set_max_width((ui.available_width() - gap::S - gap::XS).max(size::CONTROL));
             head(ui, cx);
-            section(ui, &entry.name, |ui| {
-                ui.spacing_mut().item_spacing.y = gap::S;
-                match &about {
-                    About::Glyph => self.glyph.show(ui, cx),
-                    About::Line => line::show(ui, cx),
-                    About::Path(chosen) => path::show(ui, cx, chosen),
-                    About::Component(chosen) => self.component.show(ui, cx, chosen),
-                }
-            });
+            if !matches!(about, About::Attached) {
+                section(ui, &entry.name, |ui| {
+                    ui.spacing_mut().item_spacing.y = gap::S;
+                    match &about {
+                        About::Glyph => self.glyph.show(ui, cx),
+                        About::Line => line::show(ui, cx),
+                        About::Path(chosen) => path::show(ui, cx, chosen),
+                        About::Component(chosen) => self.component.show(ui, cx, chosen),
+                        About::Attached => {}
+                    }
+                });
+            }
+            self.below(ui, cx, &about);
         });
+    }
+}
+
+impl Properties {
+    /// What stands under the section: what sits on the selected nodes, and the picture while nothing is selected.
+    fn below(&mut self, ui: &mut Ui, cx: &Cx<'_>, about: &About<'_>) {
+        let Some(tab) = cx.tab() else { return };
+        let Some((glyph, layer)) = tab.open_letter().zip(cx.layer()) else { return };
+        let selection = &tab.selection;
+        match about {
+            About::Path(chosen) => {
+                let points: Vec<(usize, usize)> = chosen.nodes.clone();
+                self.attached.show(ui, cx, glyph, layer, &[], &points);
+            }
+            About::Attached => {
+                let hints: Vec<usize> = selection.hints.iter().copied().collect();
+                self.attached.show(ui, cx, glyph, layer, &hints, &[]);
+            }
+            About::Glyph if selection.is_empty() => self.image.show(ui, cx, glyph, layer),
+            _ => {}
+        }
     }
 }
 
@@ -103,6 +136,9 @@ fn applies<'a>(cx: &Cx<'a>) -> About<'a> {
     let mut paths: Vec<usize> = chosen().filter(|at| matches!(layer.shapes.get(*at), Some(Shape::Path(_)))).collect();
     paths.sort_unstable();
     paths.dedup();
+    if paths.is_empty() && attached::any(layer, selection.hints.iter().copied()) {
+        return About::Attached;
+    }
     if !paths.is_empty() {
         let nodes = selection.points.iter().copied().collect();
         return About::Path(path::Chosen { glyph, layer, paths, nodes });
