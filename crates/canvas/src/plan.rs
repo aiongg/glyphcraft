@@ -107,7 +107,9 @@ impl Kept {
         let font = (doc.id, doc.revision);
         let only = (tab.view() != View::AllLines).then(|| tab.line_now());
         let kerned = tab.mode != Mode::Spacing;
-        let same = |of: &Of| of.font == font && of.tab == tab.id && of.only == only && of.width == width.to_bits() && of.kerned == kerned && of.lines == tab.lines();
+        let same = |of: &Of| {
+            of.font == font && of.tab == tab.id && of.only == only && of.width == width.to_bits() && of.kerned == kerned && of.lines == tab.lines()
+        };
         if self.of.as_ref().is_some_and(same) {
             return Arc::clone(&self.plan);
         }

@@ -23,7 +23,7 @@ enum Field {
 use Field::{LeftGroup, Master, Name, Right, RightGroup, Unicode, Width};
 
 const COLUMNS: &Group<Field> = &[
-    Column::two(132.0, Name, Master),
+    Column::two(150.0, Name, Master),
     Column::two(79.0, Field::Left, LeftGroup).grows(),
     Column::two(79.0, Width, Unicode).grows(),
     Column::two(79.0, Right, RightGroup).grows(),

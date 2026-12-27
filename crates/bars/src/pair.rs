@@ -36,12 +36,8 @@ const NAME: f32 = 96.0;
 const VALUE: f32 = 70.0;
 const LOCK: f32 = 24.0;
 
-const MODES: [(Mode, &str); 4] = [
-    (Mode::Both, "Kerning & Spacing"),
-    (Mode::Kerning, "Kerning"),
-    (Mode::Spacing, "Spacing"),
-    (Mode::Context, "Context Kerning"),
-];
+const MODES: [(Mode, &str); 4] =
+    [(Mode::Both, "Kerning & Spacing"), (Mode::Kerning, "Kerning"), (Mode::Spacing, "Spacing"), (Mode::Context, "Context Kerning")];
 
 /// The lines are laid out from left to right.
 const DIRECTION: Direction = Direction::Ltr;
@@ -178,7 +174,8 @@ impl Found {
         grid::sign(ui, "kern-group", name);
         let now = group.as_deref().unwrap_or("");
         let width = ui.available_width() - LOCK - 5.0;
-        if let Some(new) = Line::new(name, Some(now)).enabled(letter.is_some()).of(&self.of).tip(name).show(ui, width).filter(|new| new.trim() != now) {
+        if let Some(new) = Line::new(name, Some(now)).enabled(letter.is_some()).of(&self.of).tip(name).show(ui, width).filter(|new| new.trim() != now)
+        {
             set(cx, command, json!({ "glyphs": [letter], "group": new.trim() }));
         }
         ui.add_space(5.0);

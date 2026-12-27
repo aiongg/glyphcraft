@@ -204,35 +204,40 @@ title = "Control bar"
 id = "19.2.1"
 name = "Fields of the letter"
 what = "The left half: always the same fields."
-how = "One row between the title bar and the tabs, or below the page. In every tab."
+how = "Two rows between the title bar and the tabs, or below the page. In every tab."
 when = "v1"
 ref = "DesignCraft"
 fix = "In Glyphs, the numbers stand below the letter and move with it."
-serves = ["6.1.1", "12.1.2"]
+serves = ["6.1.1", "9.2.1", "12.1.2"]
 rows = [
-  { label = "Name", serves = ["10.1.6"], note = "click to rename" },
+  { label = "Name", serves = ["10.1.6"], note = "upper row; click to rename" },
+  { label = "Master", key = "⌘1 to ⌘9", serves = ["9.2.1"], note = "below the name; a menu, each master with its small n" },
   { label = "Left", serves = ["6.1.1", "6.1.2"], note = "number or link, shown as `=n (80)`; *auto* in an accented letter" },
   { label = "Width", serves = ["6.1.1", "6.1.2", "6.1.5"] },
   { label = "Right", serves = ["6.1.1", "6.1.2"] },
-  { label = "Left group", serves = ["6.2.2"], note = "kerning group of the left side" },
-  { label = "Right group", serves = ["6.2.2"], note = "kerning group of the right side" },
+  { label = "Left group", serves = ["6.2.2"], note = "below the left side" },
+  { label = "Right group", serves = ["6.2.2"], note = "below the right side" },
+  { label = "Unicode", serves = ["10.1.9"], note = "below the width; several with a space" },
 ]
 
 [[group.f]]
 id = "19.2.2"
 name = "Fields of the selection"
 what = "The right half: place, size, angle, align."
-how = "One row between the title bar and the tabs, or below the page. In every tab."
+how = "Two rows between the title bar and the tabs, or below the page. In every tab."
 when = "v1"
 ref = "DesignCraft"
 serves = ["1.3.2", "2.2.1"]
 details = [
-  "These fields for a selection; what doesn’t apply is gray.",
+  "These fields for a selection; what doesn’t apply is gray and keeps its place.",
+  "In a narrow window the last groups are behind a » at the end.",
 ]
 rows = [
+  { label = "Nine points", serves = ["2.2.1"], note = "what place, size, angle, slant and flip are about; the same setting as *Center* in Transform" },
   { label = "X and Y", serves = ["1.3.2", "2.2.1"] },
   { label = "W and H", serves = ["1.3.2", "2.2.1", "1.3.4"], note = "with a lock for the proportions" },
   { label = "Angle", serves = ["2.2.1", "3.1.1"] },
+  { label = "Slant", serves = ["2.2.1"] },
   { label = "Align", serves = ["2.2.2"], note = "left, center, right, top, middle, bottom" },
   { label = "Flip", serves = ["2.2.1"], note = "horizontally, vertically" },
   { label = "Combine", serves = ["2.1.2"], note = "*Subtract* and *Intersect*" },
@@ -254,9 +259,9 @@ rows = [
   { heading = "Several nodes", serves = ["1.3.2", "1.3.4", "2.2.1", "2.2.2", "3.3.1"], note = "X, Y, W, H, angle, align, flip. With two nodes, W and H are their distance" },
   { heading = "One shape", serves = ["2.2.1", "2.2.2", "2.1.2"], note = "everything; combine cuts it out of what it overlaps" },
   { heading = "Several shapes", serves = ["2.2.1", "2.2.2", "2.1.2"], note = "everything, for the group" },
-  { heading = "A component", serves = ["5.2.4"], note = "first its name (click to swap it), then X, Y, W and H in percent, angle, align, flip" },
+  { heading = "A component", serves = ["5.2.4"], note = "X, Y, W and H in percent, angle, slant, flip, align; at the end its name (type another to swap it)" },
   { heading = "A serif, stroke end, brush or shared segment", serves = ["5.3.1", "5.3.3"], note = "its name. Width, height and flip stand in Properties" },
-  { heading = "An anchor", serves = ["5.1.3"], note = "its name, X and Y" },
+  { heading = "An anchor", serves = ["5.1.3"], note = "X and Y; at the end its name" },
   { heading = "A hint", serves = ["15.3"], note = "place and width, in X and W or Y and H" },
   { heading = "A picture", serves = ["1.5.1"], note = "X, Y, W, H and angle" },
   { heading = "A note", serves = ["4.3.1"], note = "X, Y and width" },
@@ -272,7 +277,7 @@ rows = [
   { label = "Left letter", serves = ["6.2.2", "6.2.4"], note = "name, group, lock" },
   { label = "Kerning value", serves = ["6.2.1"] },
   { label = "Right letter", serves = ["6.2.2", "6.2.4"], note = "name, group, lock" },
-  { label = "Mode", serves = ["6.2.1", "6.2.10"], note = "menu beside the value" },
+  { label = "Mode", serves = ["6.2.1", "6.2.10"], note = "menu below the value" },
   { label = "Kerning & Spacing", level = 1, serves = ["6.2.1"] },
   { label = "Kerning", level = 1, serves = ["6.2.1"], note = "spacing keys locked" },
   { label = "Spacing", level = 1, serves = ["6.2.1"], note = "kerning off" },
