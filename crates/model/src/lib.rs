@@ -73,6 +73,7 @@ pub mod ufo_classes;
 pub mod ufo_instance;
 pub mod ufo_kept;
 mod variation;
+pub mod width_points;
 pub mod windows_language;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
