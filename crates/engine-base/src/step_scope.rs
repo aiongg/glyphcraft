@@ -24,6 +24,8 @@ pub struct TakeBack {
     pub redo: bool,
     /// The number of the entry that Redo without `glyph` took away again by making this one.
     pub cancels: Option<u64>,
+    /// A glyph's or Font Info's own Redo made this entry, which leaves Redo without `glyph` nothing to take away.
+    pub own_redo: bool,
 }
 
 /// The edits made since the last step was recorded.
