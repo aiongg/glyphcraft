@@ -230,7 +230,9 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
   is `radius / tan(a / 2)` units (straight-line distance) from a corner of inner angle `a`. A curved
   neighbour is split on its own curve, so it keeps its shape.
 - That distance is at most half of either neighbouring segment, so the radius shrinks where it
-  does not fit. A segment between two roundings that meet disappears.
+  does not fit.
+- Where two roundings meet, the segment between them goes in a font of one master. In a font of
+  several it stays with no length, so every master gets the same nodes.
 - Selected corners are selected on-curve nodes and both end nodes of selected segments.
 - Outward-pointing means the outline turns toward the filled side. The filled side is read from
   nesting, as Correct Path Direction does, so a glyph drawn in the wrong direction gets the same
