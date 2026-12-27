@@ -82,6 +82,7 @@ itself. Rows about tabs, workspaces and files are in `crates/shell/src/rows.rs`.
 
 The same as a panel, with a number of area 22 or 23. A window with pages registers its own content for the whole window. The
 buttons of a dialog come from the list; `Part::press` gets the label of the one pressed and returns `false` to stay open.
+`Part::ready` says whether a button can be pressed; one that can't is gray, and Return does nothing.
 
 ## A tool
 

@@ -11,7 +11,10 @@
 //! | `app.run {command, params}` | runs an engine command |
 //! | `app.answer {path, save?}` | answers the next file window with this path, without showing it |
 //! | `app.theme {dark}` | light or dark |
+//! | `app.mac-menus` | the menu bar a Mac would show, as text |
 //! | `app.state` | the tab, the tool, what is open and what the app says |
+
+use std::collections::HashSet;
 
 use craft::automation::access::access_method;
 use craft::automation::control::{ControlChannel, Reply};
@@ -31,6 +34,8 @@ pub struct Control {
     /// Dropping it closes the port.
     _listening: Listening,
     shots: u64,
+    /// The windows of the system in the last frame.
+    windows: HashSet<ViewportId>,
 }
 
 /// Where a request's answer comes from.
@@ -43,7 +48,9 @@ enum Answer {
 impl Control {
     pub fn listen(port: u16, token: String, ctx: &Context) -> Option<Control> {
         match listen(port, token, WindowHost::of(ctx)) {
-            Ok((requests, listening)) => Some(Control { channel: ControlChannel::new(requests), _listening: listening, shots: 0 }),
+            Ok((requests, listening)) => {
+                Some(Control { channel: ControlChannel::new(requests), _listening: listening, shots: 0, windows: HashSet::new() })
+            }
             Err(e) => {
                 log::error!("the control channel on port {port}: {e}");
                 None
@@ -78,6 +85,12 @@ impl Control {
         self.channel.captures.note_pass();
         let finished = self.channel.captures.issue(&host, motion::now(), None);
         self.finish(finished);
+        // The rest of a key or click whose window it closed waits for a frame that never comes, and all later input behind it.
+        let windows: HashSet<ViewportId> = ctx.input(|input| input.raw.viewports.keys().copied().collect());
+        if self.windows.iter().any(|window| !windows.contains(window)) {
+            host.cancel_injected();
+        }
+        self.windows = windows;
         self.channel.poll_input(&host);
         self.channel.poll_access_trees(ctx);
     }
@@ -158,6 +171,7 @@ fn own(app: &mut App, method: &str, params: &Value) -> Result<Value, String> {
             let saves = params.get("save").and_then(Value::as_bool).unwrap_or(false);
             app.files.answer(text("path")?.into(), saves)?;
         }
+        "app.mac-menus" => return Ok(json!(crate::native::as_text(app, &app.ctx))),
         "app.theme" => {
             let dark = params.get("dark").and_then(Value::as_bool).ok_or("`dark` is missing")?;
             app.root.mode = if dark { ModeChoice::Dark } else { ModeChoice::Light };

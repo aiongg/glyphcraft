@@ -28,9 +28,37 @@ fn laid_out(menu: &MenuBar, ctx: &Context) -> Layout {
     mac_layout(&bar, &LayoutOptions::new("GlyphCraft").keys(&keys))
 }
 
+/// The menu bar a Mac would show, as text, to read it on another system: a row for each entry, with its key and `-` when it
+/// is gray.
+pub fn as_text(app: &App, ctx: &Context) -> String {
+    fn rows(nodes: &[Node], depth: usize, text: &mut String) {
+        for node in nodes {
+            let (label, key, inside): (String, String, &[Node]) = match node {
+                Node::Item(item) => {
+                    let gray = if item.enabled { "" } else { "- " };
+                    (format!("{gray}{}", item.label), item.shortcut.map(|key| key.to_string()).unwrap_or_default(), &[])
+                }
+                Node::Submenu { label, children, .. } => (label.to_string(), "▸".to_owned(), children),
+                Node::Separator => ("────".to_owned(), String::new(), &[]),
+                Node::Standard { label, .. } => (format!("[{label}]"), String::new(), &[]),
+                _ => continue,
+            };
+            text.push_str(&format!("{}{label}  {key}\n", "  ".repeat(depth)));
+            rows(inside, depth.saturating_add(1), text);
+        }
+    }
+    let menu = app.read(|cx| crate::menus::bar(app, cx, true));
+    let mut text = String::new();
+    for menu in &laid_out(&menu, ctx).bar.menus {
+        text.push_str(&format!("{} ({:?})\n", menu.title, menu.role));
+        rows(&menu.children, 1, &mut text);
+    }
+    text
+}
+
 /// Puts the menu bar up as the window is made.
 pub fn install(menu: &MenuBar, ctx: &Context) -> Option<NativeMenu> {
-    let options = craft::menu::mac::MacOptions::default().window_list(false).update_while_open(true);
+    let options = craft::menu::mac::MacOptions::default().window_list(true).update_while_open(true);
     craft::menu::mac::install_with(ctx, &laid_out(menu, ctx).bar, options)
 }
 

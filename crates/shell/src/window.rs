@@ -57,11 +57,15 @@ pub struct Window {
     pub viewports: HashMap<&'static str, egui::ViewportId>,
     /// The one of them that is in front of this window: Close closes it.
     pub part_in_front: Option<&'static str>,
+    /// The window of the system each panel was last drawn in: one that was pulled out has its own.
+    pub places: Vec<(PanelId, egui::ViewportId)>,
     pub tools: tools::Tools,
     pub tabs: Tabs,
     pub menu: Tracked<MenuBar>,
     /// What the foot of the window says.
     pub say: String,
+    /// Pasted words that wait for the next frame of the window.
+    pub pasted: Option<Arc<str>>,
 }
 
 /// The parts a window shows, each made when it is first shown.
@@ -134,10 +138,12 @@ impl Window {
             open: Vec::new(),
             viewports: HashMap::new(),
             part_in_front: None,
+            places: Vec::new(),
             tools: tools::Tools::new(),
             tabs: Tabs::default(),
             menu: Tracked::new(MenuBar::new(Vec::new())),
             say: String::new(),
+            pasted: None,
         }
     }
 
@@ -159,6 +165,18 @@ impl Window {
             }
             None => log::warn!("nothing in the list has the number {id}"),
         }
+    }
+
+    /// Closes the panels that stand in the window `at` of their own. `false` when there are none.
+    pub fn close_pulled_out(&mut self, at: egui::ViewportId) -> bool {
+        if self.viewport.is_none_or(|own| own == at) {
+            return false;
+        }
+        let there: Vec<PanelId> = self.places.iter().filter(|(_, place)| *place == at).map(|(panel, _)| *panel).collect();
+        for panel in &there {
+            let _ = Arc::make_mut(&mut self.workspace).set_visible(*panel, false, None, false, dock::permissions);
+        }
+        !there.is_empty()
     }
 
     /// Whether a panel is open: in front in its place, or as the one the icon column shows.

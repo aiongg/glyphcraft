@@ -1,10 +1,8 @@
 //! The rows of a form: the name at the left in a column of its own, the field after it. A row allocates its full height at
 //! once, because craft measures a section before it shows it.
 
-use craft::ui::contract::{Props as _, ShowContainer as _};
-use craft::ui::sections::Section;
 use egui::{Align, Layout, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{icon_button, words};
+use glyphcraft_kit::controls::{Heading, words};
 use glyphcraft_kit::{Look, gap, size};
 
 /// The column of the names in a window. A panel has [`size::LABEL`].
@@ -52,11 +50,6 @@ pub fn note(ui: &mut Ui, sentence: &str, color: egui::Color32) {
 }
 
 /// A section with a **+** at the end of its heading; `true` when it was pressed. `tip` names what it adds.
-pub fn section_plus(ui: &mut Ui, heading: &str, tip: &str, mut add: impl FnMut(&mut Ui)) -> bool {
-    let mut pressed = false;
-    let _ = Section::new(heading.to_owned())
-        .id_salt(heading.to_owned())
-        .controls(|ui, _| pressed |= icon_button(ui, "plus", tip, true))
-        .show(ui, |ui, _| add(ui));
-    pressed
+pub fn section_plus(ui: &mut Ui, heading: &str, tip: &str, add: impl FnMut(&mut Ui)) -> bool {
+    Heading::new(heading).buttons(&[("plus", tip, true)]).show(ui, add).is_some()
 }
