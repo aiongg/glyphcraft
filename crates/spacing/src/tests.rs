@@ -851,3 +851,14 @@ fn a_measure_given_the_glyph_takes_its_scripts_angle_for_a_copied_layer() {
     assert_eq!(at(100.0), sidebearings_at_height(&f, layer, 100.0).unwrap().unwrap());
     assert!((at(100.0).0 - at(200.0).0 - 100.0 * tan).abs() < 1e-6, "{:?} {:?}", at(100.0), at(200.0));
 }
+
+#[test]
+fn a_mask_is_applied_before_the_sidebearings_are_measured() {
+    let mut f = font();
+    let mut mask = Path::rect(300.0, -50.0, 500.0, 750.0);
+    mask.info.attrs.mask = Some(1);
+    f.glyph_mut("n").unwrap().layers[0].shapes.push(Shape::Path(mask));
+    let n = f.glyph("n").unwrap();
+    // The stem from 50 to 430 is cut at 300, in an advance of 500.
+    assert_eq!(glyph_metric(&f, n, &n.layers[0], Field::Right).unwrap(), Some(200.0));
+}
