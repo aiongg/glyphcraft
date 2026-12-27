@@ -174,6 +174,8 @@ pub struct Tab {
     pub(crate) name: Option<String>,
     pub(crate) lines: Vec<Line>,
     pub(crate) caret: Caret,
+    /// Where the selection in the text began; it reaches to the cursor.
+    from: Option<Caret>,
     pub(crate) open: Option<Place>,
     pub(crate) view: View,
     /// `None` until the page has shown it: the page then fits what is seen.
@@ -202,6 +204,7 @@ impl Tab {
             name: None,
             lines: vec![Line::new(letters)],
             caret: Caret::default(),
+            from: None,
             open,
             view: View::AllLines,
             camera: None,
@@ -348,14 +351,66 @@ impl Tab {
         self.caret
     }
 
+    /// Puts the cursor somewhere; nothing is selected in the text then.
     pub fn set_caret(&mut self, caret: Caret) {
+        self.caret = self.within(caret);
+        self.from = None;
+    }
+
+    fn within(&self, caret: Caret) -> Caret {
         let line = caret.line.min(self.lines.len().saturating_sub(1));
-        let at = caret.at.min(self.length(line));
-        self.caret = Caret { line, at };
+        Caret { line, at: caret.at.min(self.length(line)) }
+    }
+
+    /// Selects the letters from `from` to `to`, where the cursor stands then.
+    pub fn select_text(&mut self, from: Caret, to: Caret) {
+        self.set_caret(to);
+        self.from = Some(self.within(from)).filter(|from| *from != self.caret);
+    }
+
+    /// Where a selection that is made longer or shorter begins: where the present one began, else at the cursor.
+    pub fn text_from(&self) -> Caret {
+        self.from.unwrap_or(self.caret)
+    }
+
+    /// The start and the end of what is selected in the text.
+    pub fn text_selection(&self) -> Option<(Caret, Caret)> {
+        let (from, to) = (self.within(self.from?), self.within(self.caret));
+        let (from, to) = if (from.line, from.at) <= (to.line, to.at) { (from, to) } else { (to, from) };
+        (from != to).then_some((from, to))
+    }
+
+    /// The places of the selected letters, line by line.
+    pub fn selected_letters(&self) -> Vec<Vec<Place>> {
+        let Some((from, to)) = self.text_selection() else { return Vec::new() };
+        let row = |line: usize| {
+            let start = if line == from.line { from.at } else { 0 };
+            let end = if line == to.line { to.at } else { self.length(line) };
+            (start..end).map(|letter| Place { line, letter }).collect()
+        };
+        (from.line..=to.line).map(row).collect()
+    }
+
+    /// Takes out the selected letters, and joins the lines between them. `false` when nothing is selected.
+    pub fn delete_selected(&mut self) -> bool {
+        let selected = self.text_selection();
+        self.from = None;
+        let Some((from, to)) = selected else { return false };
+        self.caret = to;
+        while self.caret.line > from.line || self.caret.at > from.at {
+            let before = self.caret;
+            self.take_back();
+            if self.caret == before {
+                break;
+            }
+        }
+        self.keep_open();
+        true
     }
 
     /// The cursor goes `by` letters on, over the ends of lines too.
     pub fn step_caret(&mut self, by: isize) {
+        self.from = None;
         let Caret { mut line, mut at } = self.caret;
         for _ in 0..by.unsigned_abs() {
             if by > 0 {
@@ -374,8 +429,9 @@ impl Tab {
         self.caret = Caret { line, at };
     }
 
-    /// Puts letters in at the cursor.
+    /// Puts letters in at the cursor, in place of the selected ones.
     pub fn insert(&mut self, letters: impl IntoIterator<Item = String>) {
+        self.delete_selected();
         for letter in letters {
             let Caret { line, at } = self.caret;
             let Some(row) = self.lines.get_mut(line).filter(|row| row.letters.len() < MAX_LETTERS) else { return };
@@ -389,6 +445,7 @@ impl Tab {
     /// Puts a placeholder in at the cursor. It shows the letter that is edited.
     pub fn insert_placeholder(&mut self) {
         let Some(letter) = self.open.and_then(|open| self.letter(open)).map(str::to_owned) else { return };
+        self.delete_selected();
         let Caret { line, at } = self.caret;
         self.insert([letter]);
         if let Some(row) = self.lines.get_mut(line).filter(|_| self.caret.at > at) {
@@ -421,8 +478,34 @@ impl Tab {
         line.letters.get(open.letter).filter(|_| !line.placeholders.contains(&open.letter)).map(String::as_str)
     }
 
+    /// Takes a line out. A tab always has one: the last one leaves an empty line of its weight and size.
+    pub(crate) fn take_line(&mut self, line: usize) -> Option<Line> {
+        let own = self.lines.get(line)?.clone();
+        if self.lines.len() > 1 {
+            self.lines.remove(line);
+        } else {
+            self.lines = vec![Line { master: own.master.clone(), size: own.size, ..Line::new(Vec::new()) }];
+        }
+        self.came.clear();
+        self.set_caret(Caret { line, at: 0 });
+        self.keep_open();
+        Some(own)
+    }
+
+    /// Puts a line at the end, in place of a last one that is empty, and the cursor behind it.
+    pub(crate) fn add_line(&mut self, line: Line) {
+        if self.lines.last().is_some_and(|last| last.letters.is_empty()) {
+            self.lines.pop();
+        }
+        self.lines.push(line);
+        self.set_caret(Caret { line: usize::MAX, at: usize::MAX });
+        self.keep_open();
+        self.camera = None;
+    }
+
     /// Breaks the line at the cursor. The new line has the weight and size of the old one.
     pub fn new_line(&mut self) {
+        self.delete_selected();
         if self.lines.len() >= MAX_LINES {
             return;
         }
@@ -457,8 +540,15 @@ impl Tab {
         self.keep_open();
     }
 
-    /// Takes out the letter before the cursor, or joins the line to the one before.
+    /// Takes out what is selected, else the letter before the cursor, or joins the line to the one before.
     pub fn delete_back(&mut self) {
+        if !self.delete_selected() {
+            self.take_back();
+            self.keep_open();
+        }
+    }
+
+    fn take_back(&mut self) {
         let Caret { line, at } = self.caret;
         if at > 0 {
             if let Some(row) = self.lines.get_mut(line).filter(|row| at <= row.letters.len()) {
@@ -474,7 +564,6 @@ impl Tab {
                 before.placeholders.extend(row.placeholders.into_iter().map(|place| place.saturating_add(length)));
             }
         }
-        self.keep_open();
     }
 
     /// From the Text tool to a drawing tool: the letter after the cursor opens; at the end of a line the one before; in an

@@ -15,7 +15,7 @@ use glyphcraft_widgets::{Answer, Asked};
 
 use crate::entries::{FAMILY_NAMES, NAMES};
 use crate::masters::list_plus;
-use crate::sheet::{Hand, Row, Sheet, aside, tell};
+use crate::sheet::{Hand, Row, Sheet, aside, batch, tell};
 
 /// Entries that are settings of the font: they are there while they are on.
 const SWITCHES: &[(&str, &str, &str)] = &[
@@ -248,24 +248,21 @@ fn axes(ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
 /// Adds an axis and gives every master and export the usual number on it, as one step of Undo.
 fn add_axis(cx: &Cx<'_>, hand: &Hand, axis: Option<Usual>) {
     hand.work(cx, move |session| {
-        let step = session.one_step("Add Axis", |session| {
-            let Some((name, tag, usual)) = axis else {
-                let names: Vec<String> = session.font()?.axes.iter().map(|axis| axis.name.clone()).collect();
-                let free = (1..=names.len().saturating_add(1)).map(|n| format!("Axis {n}")).find(|name| !names.contains(name));
-                return session.execute("font.axes.add", &json!({"name": free.unwrap_or_default()}));
-            };
-            let done = session.execute("font.axes.add", &json!({"name": name, "tag": tag}))?;
-            let (masters, exports) = session.font().map(|font| (font.masters.len(), font.instances.len()))?;
-            for (command, what, count) in
-                [("font.master.setAxisLocation", "masters", masters), ("font.instance.setAxisLocation", "instances", exports)]
-            {
-                if usual != 0.0 && count > 0 {
-                    let all: Vec<usize> = (0..count).collect();
-                    session.execute(command, &json!({what: all, "location": {tag: usual}}))?;
-                }
+        let font = session.font().map_err(|e| glyphcraft_kit::plain(&e))?;
+        let Some((name, tag, usual)) = axis else {
+            let names: Vec<&str> = font.axes.iter().map(|axis| axis.name.as_str()).collect();
+            let free = (1..=names.len().saturating_add(1)).map(|n| format!("Axis {n}")).find(|name| !names.contains(&name.as_str()));
+            return batch(session, "Add Axis", vec![("font.axes.add", json!({"name": free.unwrap_or_default()}))]);
+        };
+        let mut steps = vec![("font.axes.add", json!({"name": name, "tag": tag}))];
+        for (command, what, count) in
+            [("font.master.setAxisLocation", "masters", font.masters.len()), ("font.instance.setAxisLocation", "instances", font.instances.len())]
+        {
+            if usual != 0.0 && count > 0 {
+                let all: Vec<usize> = (0..count).collect();
+                steps.push((command, json!({what: all, "location": {tag: usual}})));
             }
-            Ok(done)
-        });
-        step.map(|_| ()).map_err(|e| glyphcraft_kit::plain(&e))
+        }
+        batch(session, "Add Axis", steps)
     });
 }
