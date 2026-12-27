@@ -15,7 +15,7 @@ use glyphcraft_widgets::nine::{NINE, nine_points};
 use glyphcraft_widgets::{Answer, Asked, NameButton};
 
 use crate::grid::{self, Column, Fit, Group, line};
-use crate::hint::Hint;
+use crate::hint::{self, Hint};
 
 #[derive(Clone, Copy)]
 enum Field {
@@ -139,8 +139,20 @@ enum Kind {
     /// Nothing but components.
     Components(Value),
     Anchor(String),
+    /// One serif, stroke end, segment or brush: its number, its kind and the glyph it is made of.
+    Attached(usize, &'static str, String),
     /// One guide, as the commands name it.
     Guide(Value),
+}
+
+/// What the bar calls a part of this kind; the command that gives it another glyph, with its parameters for the part and the glyph.
+fn attached(kind: &str) -> (&'static str, &'static str, &'static str, &'static str) {
+    match kind {
+        "corner" => ("Serif", "cornerComponent.setGlyph", "corners", "corner"),
+        "cap" => ("Stroke End", "capComponent.setGlyph", "caps", "cap"),
+        "segment" => ("Segment", "segmentComponent.setGlyph", "segmentComponents", "segmentGlyph"),
+        _ => ("Brush", "brush.setGlyph", "brushes", "brush"),
+    }
 }
 
 impl Kind {
@@ -184,7 +196,8 @@ impl Part for Selection {
         let behind = asked.get("side").is_some();
         let layer = layer.map(|layer| side_view(layer, if behind { LayerSide::Background } else { LayerSide::Foreground }));
         let layer = layer.as_deref();
-        let kind = Kind::of(asked, layer);
+        let attached = hint::attached(cx).map(|(index, kind, name)| Kind::Attached(index, kind, name.to_owned()));
+        let kind = attached.unwrap_or_else(|| Kind::of(asked, layer));
         let component = match &kind {
             // The commands about one component know the front only.
             Kind::Components(shapes) if !behind => {
@@ -421,9 +434,10 @@ impl Shown<'_> {
         let (icon, name, now, enabled) = match &self.kind {
             Kind::Components(_) => ("part", "Component", self.component.get("base").and_then(Value::as_str), !self.component.is_null()),
             Kind::Anchor(anchor) => ("anchor", "Anchor", Some(anchor.as_str()), true),
+            Kind::Attached(_, kind, glyph) => ("corner", attached(kind).0, Some(glyph.as_str()), true),
             Kind::Shapes | Kind::Guide(_) => return,
         };
-        let enabled = self.open && enabled;
+        let enabled = enabled && (self.open || matches!(self.kind, Kind::Attached(..)));
         let search = matches!(self.kind, Kind::Components(_));
         let width = ui.available_width() - if search { size::CONTROL + NEAR } else { 0.0 };
         let line = Line::new(name, now).icon(icon).enabled(enabled).of(&self.of).tip(name);
@@ -437,6 +451,10 @@ impl Shown<'_> {
         match &self.kind {
             Kind::Components(shapes) => self.own("component.setBaseGlyph", json!({ "components": shapes, "base": new })),
             Kind::Anchor(anchor) => self.own("anchor.rename", json!({ "anchor": anchor, "name": new })),
+            Kind::Attached(index, kind, _) => {
+                let (_, command, list, key) = attached(kind);
+                self.cx.run(command, json!({ "glyph": self.cx.letter(), "layer": self.cx.layer(), list: [index], key: new }));
+            }
             Kind::Shapes | Kind::Guide(_) => {}
         }
     }

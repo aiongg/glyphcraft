@@ -197,6 +197,9 @@ impl App {
         let step = self.font_step();
         let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
         desk.stamp(step);
+        if desk.hidden != self.session.hidden_shapes {
+            desk.hidden.clone_from(&self.session.hidden_shapes);
+        }
         desk
     }
 

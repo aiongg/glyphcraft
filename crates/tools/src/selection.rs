@@ -302,6 +302,7 @@ impl Selection {
     /// be moved or deleted unseen. What is locked goes too ([`Selection::retain_free`]).
     pub fn retain_shown(&mut self, scene: &Scene) {
         self.points.retain(|&(s, _)| scene.nodes_shown && scene.shape_editable(s));
+        self.shapes.retain(|s| !scene.hidden_shapes.contains(s));
         self.anchors.retain(|_| scene.anchors_shown);
         self.annotations.retain(|_| scene.annotations_shown);
         self.guides.retain(|&g| scene.guide_shown(g));
