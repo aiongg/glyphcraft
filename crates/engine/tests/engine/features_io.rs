@@ -482,7 +482,11 @@ fn the_same_file_twice_is_the_file_once() {
                 assert!(shared.matches(code).count() <= 1, "{how}: {have:?} and {file:?}: {shared}");
             }
             // Everything the font can't give up is there still, and nothing twice.
-            assert!(have.1.is_none_or(|code| off.contains(&code)) && have.2.is_none_or(|code| shared.contains(code)), "{how}: {have:?} and {file:?}");
+            // A feature that is turned off altogether gives way to the file's.
+            let gives_way = how == "replace" && have.0.is_none() && have.2.is_none();
+            assert!(gives_way || have.1.is_none_or(|code| off.contains(&code)), "{how}: {have:?} and {file:?}");
+            assert!(have.2.is_none_or(|code| shared.contains(code)), "{how}: {have:?} and {file:?}");
+            assert!(!gives_way || off == file.1.into_iter().collect::<Vec<_>>(), "{how}: {have:?} and {file:?}: {off:?}");
             assert!([&on, &off].iter().all(|list| list.len() < 2 || list[0] != list[1]), "{how}: {have:?} and {file:?}: {on:?} {off:?}");
             if how == "replace" {
                 // Only turned-off code of the file replaces nothing.
@@ -493,6 +497,89 @@ fn the_same_file_twice_is_the_file_once() {
             }
         }
     }
+}
+
+/// A feature that is turned off in the font is there: it is asked about, and the file's takes its place.
+#[test]
+fn a_feature_that_is_turned_off_is_not_doubled() {
+    let font = || {
+        let mut f = Font::new("Features Test");
+        Arc::make_mut(&mut f.features).features =
+            vec![Snippet { disabled: true, ..snippet("smcp", "sub a by b;") }, snippet("liga", "sub f i by fi;")];
+        f
+    };
+    let text = "feature smcp { sub a by c; } smcp;";
+    let mut s = session(font());
+    let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "ask"}));
+    assert_eq!(r["sameTags"], json!([{"tag": "smcp", "entry": true, "sharedCode": false, "off": true}]));
+    let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "replace"}));
+    assert_eq!(r["replaced"], json!(["smcp"]));
+    let entries: Vec<(String, bool, String)> =
+        features(&s).features.iter().map(|entry| (entry.name.clone(), entry.disabled, entry.code.trim().to_string())).collect();
+    assert_eq!(entries, [("smcp".into(), false, "sub a by c;".to_string()), ("liga".into(), false, "sub f i by fi;".to_string())]);
+    let mut s = session(font());
+    let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "leaveOut"}));
+    assert_eq!((&r["tagsLeftOut"], features(&s).features.len()), (&json!(["smcp"]), 2));
+}
+
+/// A class with the same glyphs is the font's own, but where the rules of the file pair its glyphs one by one and the order
+/// differs. One with other glyphs gets a number, takes the font's place or stays out.
+#[test]
+fn a_class_the_font_has_is_known_by_its_glyphs() {
+    let font = || {
+        let mut f = Font::new("Features Test");
+        let fx = Arc::make_mut(&mut f.features);
+        fx.classes = vec![snippet("Up", "A B C"), snippet("All", "@Up d")];
+        fx.features = vec![snippet("cpsp", "pos @Up <5 0 10 0>;")];
+        f
+    };
+    let import = |text: &str, how: &str| {
+        let mut s = session(font());
+        let reply = run(&mut s, "file.importFeatures", json!({"text": text, "onSameClass": how}));
+        let fx = features(&s);
+        let classes: Vec<String> = fx.classes.iter().map(|class| format!("{}: {}", class.name, class.code)).collect();
+        (reply, classes, fx.features.last().unwrap().code.trim().to_string())
+    };
+    let own = ["Up: A B C", "All: @Up d"];
+    let (r, classes, code) = import("@Up = [C B A];\n@All = [d A B C];\nfeature ss01 { pos @Up 5; } ss01;", "ask");
+    assert_eq!((classes, code.as_str()), (own.map(String::from).to_vec(), "pos @Up 5;"), "{r}");
+    let (r, classes, code) = import("@Up = [C B A];\n@Small = [c b a];\nfeature ss01 { sub @Up by @Small; } ss01;", "add");
+    assert_eq!(classes, ["Up: A B C", "All: @Up d", "Up2: C B A", "Small: c b a"], "{r}");
+    assert_eq!((code.as_str(), &r["sameClasses"]), ("sub @Up2 by @Small;", &json!([{"name": "Up", "onlyInFont": [], "onlyInFile": []}])));
+
+    let text = "@Up = [A B D];\nfeature ss01 { pos @Up 5; } ss01;\nfeature cpsp { pos @Up <5 0 10 0>; } cpsp;";
+    let same = json!([{"name": "Up", "onlyInFont": ["C"], "onlyInFile": ["D"]}]);
+    let (r, classes, _) = import(text, "ask");
+    assert_eq!((classes, &r["sameClasses"], r.get("counts")), (own.map(String::from).to_vec(), &same, None), "{r}");
+    let (r, classes, code) = import(text, "replace");
+    assert_eq!((classes, code.as_str()), (vec!["Up: A B D".to_string(), "All: @Up d".into()], "pos @Up 5;"), "{r}");
+    assert_eq!((&r["classesReplaced"], &r["alreadyThere"]["features"]), (&json!(["Up"]), &json!(["cpsp"])));
+    let (r, classes, code) = import(text, "leaveOut");
+    assert_eq!((classes, code.as_str()), (own.map(String::from).to_vec(), "pos @Up 5;"), "{r}");
+    assert_eq!(r["classesLeftOut"], json!(["Up"]));
+}
+
+/// Lines that are not feature code are named with their line in the file they are in, once each.
+#[test]
+fn lines_that_cant_be_read_are_listed_with_their_line() {
+    let dir = temp("unread");
+    let main = "@Up = [A B];\ninclude(more.fea);\nfeature smcp {\n  sub a by b;\n  sbu b by c;\n} smcp;\n";
+    std::fs::write(dir.join("main.fea"), main).unwrap();
+    std::fs::write(dir.join("more.fea"), "# more\n\nfeature ss01 {\n  sub a by;\n} ss01;\n").unwrap();
+    let mut s = Session::with_document();
+    let r = run(&mut s, "file.importFeatures", json!({"file": dir.join("main.fea").to_string_lossy()}));
+    let lines: Vec<(&str, u64, &str, &str)> = r["unread"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| {
+            (one["file"].as_str().unwrap_or("main"), one["line"].as_u64().unwrap(), one["name"].as_str().unwrap(), one["text"].as_str().unwrap())
+        })
+        .collect();
+    assert_eq!(lines, [("more.fea", 4, "ss01", "sub a by;"), ("main", 5, "smcp", "sbu b by c;")], "{r}");
+    // Names that nothing defines are listed elsewhere, or show when the font is compiled.
+    let good = "feature liga { sub @None by nowhere; lookup Gone; } liga;";
+    assert_eq!(run(&mut s, "file.importFeatures", json!({"text": good}))["unreadCount"], 0);
 }
 
 /// An `anon` block and comments beside a block that stays out come in: only the block goes.

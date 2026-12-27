@@ -441,9 +441,19 @@ against the reference's output.
 | `abvm` | Above-base Mark Positioning | Same anchor convention as mark, for glyphs of scripts that use abvm. | Built at export like mark and never listed in the Features tab; the split between mark, abvm and blwm is not documented. | no (implicit) |
 | `blwm` | Below-base Mark Positioning | Same anchor convention as mark, for glyphs of scripts that use blwm. | Built at export like mark and never listed in the Features tab; the split between mark, abvm and blwm is not documented. | no (implicit) |
 
-Automatic classes: the handbook names `All` and uses `@Uppercase` in an example; the full list is
-an open question (`autoClass.general`). The corpus has `Uppercase`, `Lowercase`, `AllLetters` and
-`All`, one glyph name per line in glyph order; GlyphCraft writes those four.
+Automatic classes (`autoClass.general`): the reference's menu under + offers `All`, `AllLetters`, `Uppercase`, `Lowercase`,
+`ArabicLetters`, `DevaFullforms`, `DevaHalfforms`, `DevaIMatras`, `DevaIMatraRephs`, `DevaIMatraAnusvaras`,
+`DevaIMatraRephAnusvaras`, `DevaIMatraCandraBindus`, `CombiningMarks`, `CombiningTopAccents` and `CombiningNonTopAccents`
+(observed). GlyphCraft writes them all, one glyph name per line in glyph order as the corpus has it. No source says which glyphs
+the reference puts into those after `Lowercase`: the members, listed in `crates/features/src/auto/classes.rs`, are ours, by the
+category, script and name of the glyphs. `font.features.addClass` with `automatic` adds one, Update brings it up to date, and
+`font.features.listAvailable` gives them as `classes` with the number of glyphs each would hold.
+
+`font.features.languageForms` lists the letters that languages write in another form: the glyphs `locl` is made from
+(`X.loclSRB`), those with a name of their own (`idotaccent` for the i of Turkish, the comma-below letters of Romanian) and the
+Urdu forms (`X.urdu`). Languages with one glyph stand together. Each form is `own`, `same` (one component in every master, of the
+glyph `sameAs`), `empty` in at least one master, or `missing`; the last only for the names built in, since nothing says that a
+font wants a `.locl` form it does not have. A form that is left out of exports has `exported: false`.
 
 Languagesystems prefix (`autoFeature.languageSystems`): `languagesystem DFLT dflt;`, then for each
 script the `locl` code names, a blank line, the script's `dflt` line and one line per language,
@@ -565,6 +575,19 @@ glyphcraft://show/?path=/abs/One.glyphcraft&glyph=A&layer=<id>&layer=<id>&glyph=
   content is an array of dictionaries with `title` and `code` (`snippet.fileNaming`,
   `snippet.fileFormat`). GlyphCraft also reads the same structure as TOML (`snippet.nativeFormat`).
 - Insertion at the caret, replacing the selection (`snippet.insertion`, inferred).
+
+### Importing a file (ours)
+
+`file.importFeatures` compares a file with the font before it adds anything.
+
+- Code the font has word for word stays out, also in the form an export gives it.
+- A feature the font has with other code is added beside it, takes its place or stays out (`onSameTag`). A feature that is turned
+  off altogether counts as there, and the file's takes its place. An entry that is off beside one that is on is kept.
+- A class with the same glyphs as the font's class of that name is that class. The order counts only for classes the file's
+  rules go through one by one (`sub @a by @b`, `sub a from @b`). A class with other glyphs gets a number, takes the place of the
+  font's or stays out (`onSameClass`), and `sameClasses` names the glyphs that only one of the two has.
+- Lines the compiler can't read come in as they are written. `unread` lists them with their line in the file, or in the
+  included file. What the code names and nothing defines is no such line: `missingGlyphs` has the glyphs.
 
 ## 13. The feature-file language in brief
 

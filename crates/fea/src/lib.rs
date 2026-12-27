@@ -246,6 +246,15 @@ pub fn unreachable_rules(req: &CompileRequest) -> Vec<Diagnostic> {
     }
 }
 
+/// What of the request's files is not the feature language: the errors of the parse alone. What the code names and
+/// nothing defines, a glyph, a class or a lookup, is none of them.
+pub fn unreadable(req: &CompileRequest) -> Vec<Diagnostic> {
+    match run::run(req, run::Mode::Parse) {
+        Ok(_) => Vec::new(),
+        Err(diagnostics) => diagnostics,
+    }
+}
+
 /// Parses and validates the request's files and compiles `GSUB` alone, without the generated
 /// lookups: what the feature writers read from the code before [`compile`] merges their lookups
 /// (fontc's first pass). The request's generated lookups are not used.
