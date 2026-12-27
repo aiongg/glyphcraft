@@ -174,7 +174,7 @@ pub struct WebFont {
     features: BTreeMap<String, Option<String>>,
     /// The characters it maps, in order.
     characters: Vec<char>,
-    /// Those of private use with their glyphs' names, at most [`MAX_CHARACTERS`]: icons, which have a code
+    /// Those of private use with their glyphs' names: icons, which have a code
     /// but no meaning of their own. Empty where they are less than half of the characters, as in a font for text.
     icons: Vec<(char, String)>,
 }
@@ -257,7 +257,6 @@ impl WebFont {
             .iter()
             .filter(|(code, gid)| *gid != 0 && is_private(*code))
             .filter_map(|(code, gid)| Some((char::from_u32(*code)?, short(face.names.get(*gid as usize)?))))
-            .take(MAX_CHARACTERS)
             .collect();
         Ok(WebFont {
             href: link.iter().map(|part| encoded(part)).collect::<Vec<_>>().join("/"),

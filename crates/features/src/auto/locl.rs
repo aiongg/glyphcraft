@@ -15,12 +15,12 @@
 //! per script, and in it one `language` statement per lookup, listing every language that shares
 //! it (`language AZE CRT KAZ TAT TRK;`, the multiple-languages extension fea-rs accepts).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{AutoContext, AutoEntry, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
-use glyphcraft_model::Features;
+use glyphcraft_model::{Features, Snippet};
 
 /// Most (script, language) pairs [`locl_languages`] returns.
 pub const MAX_LOCL_LANGUAGES: usize = 4_096;
@@ -399,6 +399,51 @@ pub fn locl_languages(features: &Features) -> Vec<(String, String)> {
     out
 }
 
+/// The scripts and languages each feature's code works for, by tag in the order the features are in, each as `latn TRK`:
+/// those its `script` and `language` statements name, and for rules before the first of these every `languagesystem` of
+/// the font (`DFLT dflt` without one). Entries that are switched off are left out, and included files are not read.
+pub fn feature_languages(features: &Features) -> Vec<(String, Vec<String>)> {
+    let on = |list: &[Snippet]| list.iter().filter(|e| !e.disabled).flat_map(|e| statements(&e.code).map(str::to_string)).collect::<Vec<_>>();
+    let mut systems: BTreeSet<String> = BTreeSet::new();
+    for statement in on(&features.prefixes).iter().chain(&on(&features.features)) {
+        let mut words = statement.split_whitespace();
+        if words.next() == Some("languagesystem")
+            && let (Some(script), Some(language)) = (words.next(), words.next())
+        {
+            systems.insert(format!("{script} {language}"));
+        }
+    }
+    if systems.is_empty() {
+        systems.insert("DFLT dflt".to_string());
+    }
+    let mut out: Vec<(String, BTreeSet<String>)> = Vec::new();
+    for entry in features.features.iter().filter(|e| !e.disabled) {
+        let mut own = BTreeSet::new();
+        let mut script: Option<&str> = None;
+        for statement in statements(&entry.code) {
+            let mut words = statement.split_whitespace();
+            match (words.next(), words.next()) {
+                (Some("script"), Some(tag)) => {
+                    script = Some(tag);
+                    own.insert(format!("{tag} dflt"));
+                }
+                (Some("language"), Some(tag)) => {
+                    let script = *script.get_or_insert("DFLT");
+                    own.insert(format!("{script} {tag}"));
+                }
+                (Some("languagesystem" | "lookupflag"), _) => {}
+                _ if script.is_none() => own.extend(systems.iter().cloned()),
+                _ => {}
+            }
+        }
+        match out.iter_mut().find(|(tag, _)| *tag == entry.name) {
+            Some((_, have)) => have.append(&mut own),
+            None => out.push((entry.name.clone(), own)),
+        }
+    }
+    out.into_iter().map(|(tag, languages)| (tag, languages.into_iter().collect())).collect()
+}
+
 /// The statements of feature code: comments removed, split at `;`, `{` and `}`.
 pub(super) fn statements(code: &str) -> impl Iterator<Item = &str> {
     code.lines()
@@ -411,8 +456,6 @@ pub(super) fn statements(code: &str) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-
-    use glyphcraft_model::Snippet;
 
     use super::*;
     use crate::auto::AutoGlyph;

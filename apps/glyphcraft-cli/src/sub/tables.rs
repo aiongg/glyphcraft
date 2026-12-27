@@ -441,6 +441,9 @@ fn repair(parsed: &Parsed) -> Outcome {
     };
     let mut params = write_params(parsed);
     params.insert("font".into(), json!(font));
+    if what == "bounds" {
+        params.insert("fields".into(), json!(["glyf.bounds", "head.bbox", "CFF.FontBBox", "hhea.advanceWidthMax", "hhea.extents"]));
+    }
     check_stdin(parsed, std::slice::from_ref(font), has_output(parsed))?;
     print(font, &run(id, params)?)
 }
