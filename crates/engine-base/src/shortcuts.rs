@@ -394,6 +394,8 @@ pub struct WindowCommand {
     pub shortcut: Option<String>,
     /// Its key cannot be changed: a tool's letter, or a key an area takes.
     pub fixed: bool,
+    /// Where the shortcut works, as `CommandSpec::when` names it; `None` is everywhere.
+    pub when: Option<&'static str>,
 }
 
 /// The user's own shortcuts: a command id, with the argument of its `params` if it has one, to a combination or to

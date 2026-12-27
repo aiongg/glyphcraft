@@ -1,7 +1,7 @@
 //! 19.1.7 Foot of the Glyphs view: the count, the size of the cells and the three views.
 
 use egui::{Align, Layout, Rect, UiBuilder, vec2};
-use glyphcraft_kit::controls::{caption, icon_toggle};
+use glyphcraft_kit::controls::{bare_slider, caption, icon_toggle};
 use glyphcraft_kit::{Cx, Look, Ui, gap};
 
 use crate::shown::List;
@@ -33,8 +33,9 @@ impl Glyphs {
         }
         if self.show != Show::Table {
             end.add_space(gap::S);
-            end.spacing_mut().slider_width = 110.0;
-            end.add(egui::Slider::new(&mut self.side, 40.0..=200.0).show_value(false));
+            if let Some(side) = bare_slider(&mut end, "Size of the Cells", f64::from(self.side), 40.0..=200.0, 110.0) {
+                self.side = side as f32;
+            }
         }
     }
 }
