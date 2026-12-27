@@ -4,7 +4,7 @@
 use egui::{Align2, FontId, Pos2, Shape, Stroke, Ui, vec2};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::{gap, size};
-use glyphcraft_tools::{Overlay, OverlayKind};
+use glyphcraft_tools::{Overlay, OverlayKind, Sign};
 
 use crate::Page;
 
@@ -66,10 +66,27 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, overlays: &[Overlay], at: &dyn Fn(
                     painter.galley(at, galley, look.pane);
                 }
             }
-            Overlay::Area { .. } | Overlay::Sign { .. } => {}
+            Overlay::Sign { at, sign: which } => sign(ui, place(at) + vec2(12.0, 14.0), *which, look.ink),
+            Overlay::Area { .. } => {}
         }
     }
     if way.len() > 1 {
         painter.extend(Shape::dashed_line(&way, thin, 4.0, 3.0));
+    }
+}
+
+/// What a click would do, beside the pointer: add a node, take it out, close the path, go on from its end.
+fn sign(ui: &Ui, at: Pos2, sign: Sign, ink: egui::Color32) {
+    const HALF: f32 = 3.5;
+    let (painter, stroke) = (ui.painter(), Stroke::new(1.5, ink));
+    match sign {
+        Sign::Plus => {
+            painter.hline(at.x - HALF..=at.x + HALF, at.y, stroke);
+            painter.vline(at.x, at.y - HALF..=at.y + HALF, stroke);
+        }
+        Sign::Minus => _ = painter.hline(at.x - HALF..=at.x + HALF, at.y, stroke),
+        Sign::Circle => _ = painter.circle_stroke(at, HALF, stroke),
+        Sign::Slash => _ = painter.line_segment([at + vec2(-HALF, HALF), at + vec2(HALF, -HALF)], stroke),
+        Sign::Lie | Sign::Stand => {}
     }
 }

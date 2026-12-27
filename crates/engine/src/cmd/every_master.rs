@@ -1195,29 +1195,31 @@ fn put_font(s: &mut Session, font: &Arc<Font>) -> Result<()> {
 pub enum Lock {
     Component,
     Path,
+    /// On either of them.
+    Either,
 }
 
 impl Lock {
     fn on(self, shape: &Shape) -> bool {
         match (self, shape) {
-            (Lock::Component, Shape::Component(component)) => component.info.locked,
-            (Lock::Path, Shape::Path(path)) => path.info.locked,
+            (Lock::Component | Lock::Either, Shape::Component(component)) => component.info.locked,
+            (Lock::Path | Lock::Either, Shape::Path(path)) => path.info.locked,
             _ => false,
         }
     }
 
     fn kind(self, shape: &Shape) -> bool {
-        matches!((self, shape), (Lock::Component, Shape::Component(_)) | (Lock::Path, Shape::Path(_)))
+        matches!((self, shape), (Lock::Component | Lock::Either, Shape::Component(_)) | (Lock::Path | Lock::Either, Shape::Path(_)))
     }
 }
 
 /// The locks of the parts that the command `id` passes over. Remove Overlap and the booleans pass over none and leave the whole glyph
-/// alone where they would change a locked path; every other command changes what is locked like anything else.
+/// alone where they would change a locked path, and so does every other command that changes a drawing ([`crate::locks::path_rule`]).
 pub fn respects(id: &str) -> Option<Lock> {
     match id {
         "component.decompose" | "component.flatten" | "glyph.decomposeGlyph" | "glyph.setComponents" => Some(Lock::Component),
-        "path.transformations" | "transform.mirrorHorizontal" | "transform.mirrorVertical" => Some(Lock::Component),
-        "transform.reverseScale" | "transform.rotateClockwise" | "transform.rotateCounterclockwise" | "transform.scale" => Some(Lock::Component),
+        "path.transformations" | "transform.mirrorHorizontal" | "transform.mirrorVertical" => Some(Lock::Either),
+        "transform.reverseScale" | "transform.rotateClockwise" | "transform.rotateCounterclockwise" | "transform.scale" => Some(Lock::Either),
         "path.detectComponent" | "path.erase" | "path.findIntersections" | "path.setNodes" | "path.simplify" => Some(Lock::Path),
         _ => None,
     }
