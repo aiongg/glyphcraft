@@ -144,7 +144,7 @@
 "7.2.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning for an empty class; export error names no line. Window: an unfinished last line has no line; export was not tried" }
 "7.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "7.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Ready-made lists lack letters, accents, Arabic and Devanagari. Window: rules were not tried" }
-"7.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Lists with the same name are renamed; unreadable lines arrive as code without a message; no command takes the pairs of a kern feature into the kerning. Window: export has no kerning" }
+"7.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Lists with the same name are renamed; unreadable lines arrive as code without a message; the window does not offer to take the pairs of a kern feature into the kerning. Window: export has no kerning" }
 "7.2.8" = { engine = "complete", window = "none", old_window = "complete" }
 "7.2.9" = { engine = "none", window = "none", old_window = "none", missing = "Nothing lists which features and rules changed a letter" }
 "7.2.10" = { engine = "complete", window = "none", old_window = "complete" }
@@ -413,7 +413,7 @@
 "23.4.5" = { window = "complete" }
 "23.4.6" = { window = "mostly", missing = "Keep Both doubles a feature the app writes, too" }
 "23.4.7" = { window = "mostly" }
-"23.4.8" = { window = "none", missing = "No engine command takes the pairs of a kern feature" }
+"23.4.8" = { window = "none", missing = "Window only: the engine has kerning.pairsInCode and kerning.takeFromCode" }
 "23.5.1" = { window = "mostly", missing = "Names in scripts the app has no letters for are left out" }
 "23.5.2" = { window = "none" }
 "23.5.3" = { window = "partial", missing = "Only Open and Save As; never tried with the real file windows" }
