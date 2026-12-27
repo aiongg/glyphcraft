@@ -9,6 +9,7 @@ mod extensions;
 mod opened;
 mod project;
 mod proof;
+mod report;
 mod rows;
 mod sample_texts;
 mod settings;

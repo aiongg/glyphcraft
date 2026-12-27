@@ -3,10 +3,10 @@
 
 use egui::{CursorIcon, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use glyphcraft_kit::state::Tab;
-use glyphcraft_kit::{Caret, Place, TabId, Tool, View, gap};
+use glyphcraft_kit::{Caret, Place, TabId, Tool, gap};
 use glyphcraft_widgets::styled::{Item, Shows, Styled};
 
-use crate::Page;
+use crate::{Page, camera};
 
 const HEIGHT: f32 = 120.0;
 const LEAST: f32 = 48.0;
@@ -109,21 +109,21 @@ impl Strip {
             }
         }
 
-        if let Some(at) = response.interact_pointer_pos().filter(|_| response.double_clicked() && self.styled.shows != Shows::All) {
+        if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked() && self.styled.shows != Shows::All) {
             let from = if self.styled.turned { -1.0 } else { 1.0 };
             let x = center + f64::from((at.x - self.along - letters.center().x) * from / scale);
             let hit = line.iter().find(|(_, item, ..)| (item.x..item.x + item.advance).contains(&x)).map(|(place, ..)| *place);
             if let Some(place) = hit {
                 let typing = cx.tool() == Tool::Text;
+                // The page goes to the letter, too.
+                let own = page.plan.letter(place);
+                let to = own.map(|(row, letter)| camera::showing(page.camera, (letter.left(), row.top, letter.left() + letter.advance, row.bottom)));
                 cx.change_tab(move |tab| {
                     if typing {
                         tab.set_caret(Caret { line: place.line, at: place.letter.saturating_add(1) });
                     } else {
                         tab.open_at(place);
-                        if tab.view() == View::Letter {
-                            // The page goes to the letter, too.
-                            tab.camera = None;
-                        }
+                        tab.camera = to.or(tab.camera);
                     }
                 });
             }

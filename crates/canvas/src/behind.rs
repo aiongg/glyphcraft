@@ -9,7 +9,7 @@ use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::shown_metrics::{ShownMetric, shown_metrics};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide};
-use glyphcraft_kit::{View, gap, icons, size};
+use glyphcraft_kit::{gap, icons, size};
 use glyphcraft_tools::{GuideRef, GuideScope, Selection};
 
 use crate::open::Open;
@@ -119,12 +119,11 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     }
 }
 
-/// Those of the letter are blue, those of the master red. While whole lines show they end with the line one works in.
+/// Those of the letter are blue, those of the master red. They end with the line one works in, unless the letter is large.
 fn guides(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     let (page, look) = (open.page, &open.page.look);
     let row = Rect::from_x_y_ranges(page.room.x_range(), page.screen(0.0, open.row.top).y..=page.screen(0.0, open.row.bottom).y);
-    let large = page.cx.tab().is_some_and(|tab| tab.view() == View::Letter);
-    let room = if large { page.room } else { page.room.intersect(row) };
+    let room = if page.large() { page.room } else { page.room.intersect(row) };
     let painter = painter.with_clip_rect(painter.clip_rect().intersect(room));
     // A guide may be for some letters only.
     let limited = open.master.guides.iter().any(|guide| guide.filter.is_some());

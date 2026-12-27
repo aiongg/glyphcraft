@@ -208,6 +208,9 @@ details = [
   "Each master has its own numbers. A button can fill them from the drawings.",
   "They change nothing in the letters or the font.",
 ]
+open = [
+  ["Is a small panel beside the drawing needed, as in Glyphs?", "yes, the same numbers as in Font Info › Masters."],
+]
 
 [[group.f]]
 id = "3.3.4"
