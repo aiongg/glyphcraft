@@ -754,7 +754,10 @@ the headers as `sections` while glyph order decides what is shown. From version 
 numbers and the punctuation of each script in a group of their own (question 23). The published
 data has no sort names, so GlyphCraft's key is its own (`glyphOrder.default` guesses). An opened file keeps its stored order, which is also the
 order the oracles compile; a glyph added, renamed or given a sort name later takes the place the key
-gives it.
+gives it. With *Keep Alternates Next to Base Glyph* an alternate goes right after its base glyph and the alternates there,
+wherever the base glyph stands (`Placement::index_for`); without it, after the base glyphs of its category. The setting moves
+no glyph that is there already. `glyph.duplicateGlyph` and `glyph.makeAlternate` put a copy right after the original in
+either case.
 
 ## 8. Images
 

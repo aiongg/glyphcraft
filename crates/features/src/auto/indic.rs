@@ -151,7 +151,7 @@ fn half_form(cx: &AutoContext, full: &str, script: &Script) -> Option<String> {
 }
 
 /// The consonant or conjunct the name `n` is a half form of, when the font has it.
-fn full_form(cx: &AutoContext, n: &Name<'_>) -> Option<String> {
+pub(super) fn full_form(cx: &AutoContext, n: &Name<'_>) -> Option<String> {
     let has = |stem: &str| named(cx, stem, n.script).is_some();
     if n.suffix == ".half" {
         return has(n.stem).then(|| n.stem.to_owned());

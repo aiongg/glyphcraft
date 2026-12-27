@@ -8,7 +8,7 @@ use glyphcraft_kit::engine::cmd::guide::out_of_scope;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::shown_metrics::shown_metrics;
-use glyphcraft_kit::engine::model::{Guide, LayerSide};
+use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide};
 use glyphcraft_kit::{View, gap, icons, size};
 use glyphcraft_tools::{GuideRef, GuideScope, Selection};
 
@@ -29,6 +29,11 @@ const DOT: f32 = 3.0;
 /// The highest of the letter's heights.
 pub(crate) fn top(open: &Open<'_>) -> f64 {
     shown_metrics(&open.doc.font, open.master, open.glyph, None).iter().map(|metric| metric.y).fold(0.0, f64::max)
+}
+
+/// The lowest line of the letter.
+pub(crate) fn bottom(open: &Open<'_>) -> f64 {
+    shown_metrics(&open.doc.font, open.master, open.glyph, None).iter().map(|metric| metric.y).fold(0.0, f64::min)
 }
 
 /// The heights and the bands of the letter, for the marks of the nodes that touch them; none while they are hidden.
@@ -86,7 +91,9 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     if let Some(path) = other {
         painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.background)));
     }
-    for other in open.glyph.layers.iter().filter(|other| other.info.visible && other.id != open.layer.id) {
+    // A master is compared in every letter, a version only in its own.
+    let shown = |other: &Layer| if font.master(&other.id).is_ok() { cx.desk.compared.contains(&other.id) } else { other.info.visible };
+    for other in open.glyph.layers.iter().filter(|other| other.id != open.layer.id && shown(other)) {
         if let Some(path) = cx.letters.outline(open.doc, &open.glyph.name, &other.id) {
             painter.extend(open.lines(&path, Stroke::new(1.0, look.drawn.layers)));
         }

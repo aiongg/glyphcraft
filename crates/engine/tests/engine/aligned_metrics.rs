@@ -161,7 +161,7 @@ fn spacing_nudges_skip_aligned_composites() {
 /// The master's metrics as kerning-text, with the metrics line of each `(glyph, lsb, rsb, width)`
 /// in `lines` put in place of the exported one.
 fn metrics_text(s: &mut Session, lines: &[(&str, f64, f64, f64)]) -> String {
-    let out = run(s, "file.exportMetrics", json!({"format": "metrics"}));
+    let out = run(s, "file.exportMetrics", json!({"format": "metrics", "links": true}));
     let mut text: Vec<String> = out["text"].as_str().unwrap().lines().map(str::to_string).collect();
     for (glyph, lsb, rsb, width) in lines {
         let at = text.iter().position(|l| l.starts_with(&format!("metrics\t{glyph}\t"))).unwrap_or_else(|| panic!("no line for {glyph}"));

@@ -43,6 +43,7 @@ mod info;
 mod kerning;
 mod layer_info;
 pub mod link;
+pub mod mark_widths;
 pub mod master_lists;
 pub mod node_width;
 mod noun;

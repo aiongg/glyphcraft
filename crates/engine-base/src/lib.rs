@@ -148,7 +148,7 @@ pub const MAX_DEPTH: u32 = 16;
 /// `new` with the automatic layers, anchor expressions and composites that follow its changes
 /// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
 /// ends in `glyphcraft_components::metrics::realign`), then the linked metrics that follow ([`link_follow`], with `links` the
-/// document's cache of them) and the marks of letters that were spaced ([`spaced`]), checked as every edit is; `None` when
+/// document's cache of them and `stated` its number and the layers that keep their metrics) and the marks of letters that were spaced ([`spaced`]), checked as every edit is; `None` when
 /// nothing changes. `what` names the command or interaction in the error; `data` is the document's glyph data. The glyphs
 /// that follow get `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`.
 /// What names nodes follows them ([`follow_nodes`]).
@@ -157,7 +157,7 @@ fn realigned(
     old: &Arc<Font>,
     new: &Arc<Font>,
     data: &GlyphData,
-    links: &mut glyphcraft_spacing::SyncCache,
+    (links, stated): (&mut glyphcraft_spacing::SyncCache, (u64, &link_follow::Stated)),
     ids: &mut glyphcraft_model::Ids,
     stamp: Option<&str>,
     upkeep: &mut Upkeep,
@@ -166,7 +166,7 @@ fn realigned(
         return Ok(None);
     }
     let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new), data)
-        .and_then(|next| link_follow::followed(links, old, next, data))
+        .and_then(|next| link_follow::followed(links, old, next, data, stated))
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
     spaced::mark(old, &mut next, data);
     if next.same_as(new) {
@@ -742,6 +742,8 @@ pub struct Session {
     quick: Option<bool>,
     /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
+    /// The layers whose metrics the running command, or the last preview, read from a file ([`Session::note_metrics`]).
+    stated: link_follow::Stated,
     untitled: u32,
     next_id: u64,
     /// Tells its copies from those of another session, whose documents have the same numbers.
@@ -1346,6 +1348,9 @@ impl Session {
                     }
                 }
             }
+            if self.depth == 0 {
+                self.extensions.after_batch(&self.docs);
+            }
         }
         out
     }
@@ -1794,6 +1799,7 @@ impl Session {
         self.upkeep = Upkeep::default();
         self.hold = None;
         self.saves.clear();
+        self.stated.clear();
         self.dropped_steps.clear();
         self.elsewhere = false;
         self.note_target(id, params);
@@ -1835,7 +1841,8 @@ impl Session {
         if record {
             let window = self.host_steps.is_some();
             let (journal, elsewhere) = (spec.journal, self.elsewhere);
-            let run = extensions::Ran { command: id, params: &named, docs: &self.docs, marked, journal, elsewhere, window };
+            let run =
+                extensions::Ran { command: id, params: &named, docs: &self.docs, marked, journal, elsewhere, window, in_batch: self.batch.is_some() };
             if let Some(left_out) = self.extensions.after_command(run, &result) {
                 self.events.error(&left_out);
             }
@@ -1917,7 +1924,7 @@ impl Session {
         for ((doc, data), links) in self.docs.iter_mut().zip(&data).zip(&mut links) {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
             let from = since_saves(&old.font, doc.id, &saves);
-            match realigned(id, &from, &doc.font, data, links, &mut doc.ids, stamp.as_deref(), &mut upkeep) {
+            match realigned(id, &from, &doc.font, data, (links, (doc.id, &self.stated)), &mut doc.ids, stamp.as_deref(), &mut upkeep) {
                 Ok(Some(font)) => doc.font = font,
                 Ok(None) => {}
                 Err(e) => {
@@ -1957,6 +1964,14 @@ impl Session {
     /// was `before` until then and is `after` as that file reads.
     pub fn note_file(&mut self, doc: u64, before: Arc<Font>, after: Arc<Font>) {
         self.saves.push(SavedFont { doc, before, after });
+    }
+
+    /// Tells the session that the running command read the metrics of `glyphs` on `layer` of the active document from a file:
+    /// they stay as the file states them, also where a metrics key says otherwise.
+    pub fn note_metrics(&mut self, layer: &str, glyphs: impl IntoIterator<Item = String>) -> Result<()> {
+        let doc = self.doc()?.id;
+        self.stated.extend(glyphs.into_iter().map(|glyph| (doc, glyph, layer.to_string())));
+        Ok(())
     }
 
     /// Starts an interaction on the active document: a drag, or a dialog with a live preview.
@@ -2028,6 +2043,11 @@ impl Session {
     /// Whether a command left out a check since [`Session::leave_out_checks`].
     pub fn left_out_checks(&self) -> bool {
         self.quick == Some(true)
+    }
+
+    /// Whether what runs is a preview, which changes nothing that a cancel would not take back.
+    pub fn is_previewing(&self) -> bool {
+        self.interaction.is_some()
     }
 
     /// Whether what runs is a preview, which has to be quick: then a check that takes long is left out, and the commit makes it.
@@ -2217,7 +2237,8 @@ impl Session {
         let mut upkeep = Upkeep::default();
         let mut links = self.slot_mut::<spacing_state::SpacingState>().take_links(it.doc);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
-        let aligned = realigned(&it.label, &it.before, &doc.font, &data, &mut links, &mut doc.ids, stamp.as_deref(), &mut upkeep);
+        let aligned =
+            realigned(&it.label, &it.before, &doc.font, &data, (&mut links, (it.doc, &self.stated)), &mut doc.ids, stamp.as_deref(), &mut upkeep);
         self.slot_mut::<spacing_state::SpacingState>().keep_links(it.doc, links);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         match aligned {
@@ -2253,7 +2274,7 @@ impl Session {
             let named = doc_ref::lasting(&self.docs, command, params);
             let marked = marked.map(|m| doc_ref::lasting(&self.docs, command, &m).into_owned());
             let (elsewhere, window) = (it.elsewhere, self.host_steps.is_some());
-            let run = extensions::Ran { command, params: &named, docs: &self.docs, marked, journal: true, elsewhere, window };
+            let run = extensions::Ran { command, params: &named, docs: &self.docs, marked, journal: true, elsewhere, window, in_batch: false };
             if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
                 self.events.error(&left_out);
             }

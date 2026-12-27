@@ -3,7 +3,7 @@
 use glyphcraft_compile::preflight::SharedCode;
 use glyphcraft_compile::{CompileError, Options};
 use glyphcraft_features::left_out::one_per_name;
-use glyphcraft_features::params::apply_instance_params;
+use glyphcraft_features::params::{apply_instance_params, brings};
 use glyphcraft_features::{EntryDiagnostic, EntryKind};
 use glyphcraft_interp::{InterpError, Mismatch};
 use glyphcraft_model::{Features, Font, Target};
@@ -120,8 +120,12 @@ fn incompatible_text(glyph: &str, mismatches: &[Mismatch]) -> (String, Option<St
     }
 }
 
-pub fn incompatible(found: &mut Problems, instance: Option<&str>, glyph: &str, mismatches: &[Mismatch]) {
-    let (message, layer) = incompatible_text(glyph, mismatches);
+/// `user`: a glyph built from this one, where this one is left out itself.
+pub fn incompatible(found: &mut Problems, instance: Option<&str>, glyph: &str, mismatches: &[Mismatch], user: Option<&str>) {
+    let (mut message, layer) = incompatible_text(glyph, mismatches);
+    if let Some(user) = user {
+        message.push_str(&format!("; it is left out, but `{user}` is built from it"));
+    }
     found.add("incompatible", message, instance, json!({ "glyph": glyph, "layer": layer }));
 }
 
@@ -197,12 +201,15 @@ pub fn features_at(found: &mut Problems, font: &Font, job: Option<&Job>, list: &
             EntryKind::Class => "class",
             EntryKind::Feature => "feature",
         };
-        found.add(
-            "features",
-            format!("{kind} {}, line {line}: {}", snippet.name, d.message()),
-            job.map(|j| j.label.as_str()),
-            json!({ "entry": entry, "line": line, "column": column, "masters": masters }),
-        );
+        let place_in_code = format!("{kind} {}, line {line}: {}", snippet.name, d.message());
+        // Code the font doesn't have itself comes from a setting of the instance.
+        let setting = params.filter(|_| index.is_none()).and_then(|params| brings(params, place.entry.kind, snippet));
+        let (message, setting) = match setting {
+            Some((at, param)) => (format!("{}, {place_in_code}", param.name), json!({ "name": param.name.as_str(), "index": at })),
+            None => (place_in_code, Value::Null),
+        };
+        let more = json!({ "entry": entry, "line": line, "column": column, "masters": masters, "parameter": setting });
+        found.add("features", message, job.map(|j| j.label.as_str()), more);
     }
 }
 
@@ -215,7 +222,7 @@ pub fn add_error(found: &mut Problems, font: &Font, job: Option<&Job>, e: &Engin
             add_shared(found, instance, &[SharedCode { codepoint: *cp, first: first.clone(), second: second.clone() }]);
         }
         EngineError::Compile(CompileError::Interp(InterpError::Incompatible { glyph, mismatches })) => {
-            incompatible(found, instance, glyph, mismatches);
+            incompatible(found, instance, glyph, mismatches, None);
         }
         EngineError::Compile(CompileError::Glyph { glyph, .. }) => found.add("glyph", e.to_string(), instance, json!({ "glyph": glyph })),
         other => found.add("font", other.to_string(), instance, Value::Null),

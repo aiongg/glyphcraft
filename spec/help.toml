@@ -116,6 +116,7 @@
 "bitmap.regenerateGlyphs" = "Draws the bitmaps of glyphs again from the outlines, replacing hand edits."
 "bitmap.removeGlyphs" = "Deletes the bitmaps of the chosen glyphs; their outlines stay."
 "hint.ps.autohintGlyph" = "Creates PostScript hints for the glyphs, replacing the ones they have."
+"hint.removeAll" = "Removes all hints of the glyphs, PostScript and TrueType."
 "hint.ps.clearGlyphHints" = "Removes PostScript hints from the glyphs."
 "hint.tt.autohintGlyph" = "Creates starting TrueType instructions for the glyphs, replacing the ones they have."
 "hint.tt.removeHints" = "Removes the TrueType instructions of the glyphs."

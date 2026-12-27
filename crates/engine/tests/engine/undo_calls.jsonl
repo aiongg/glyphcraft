@@ -199,7 +199,7 @@
 {"run":["filter.changeXHeight",{"glyph":"x","serifHeight":20,"to":540}],"after":[["path.addPath",{"glyph":"x","nodes":[{"x":0,"y":0},{"x":200,"y":0},{"x":200,"y":15},{"x":140,"y":15},{"x":140,"y":250},{"x":140,"y":500},{"x":60,"y":500},{"x":60,"y":250},{"x":60,"y":15},{"x":0,"y":15}]}]]}
 {"run":["filter.condenseExtend",{"counters":{"scale":80},"glyph":"H"}],"after":[["path.addPath",{"glyph":"H","nodes":[{"x":0,"y":0},{"x":80,"y":0},{"x":80,"y":300},{"x":520,"y":300},{"x":520,"y":0},{"x":600,"y":0},{"x":600,"y":700},{"x":520,"y":700},{"x":520,"y":360},{"x":80,"y":360},{"x":80,"y":700},{"x":0,"y":700}]}]]}
 {"run":["filter.extrude",{"angle":0,"glyph":"B","offset":50}],"after":[["path.addPath",{"glyph":"B","nodes":[{"x":0.0,"y":0.0},{"x":100.0,"y":0.0},{"x":100.0,"y":100.0},{"x":0.0,"y":100.0}]}]]}
-{"run":["filter.glyphAsImage",{"directory":"$TMP/filter","format":"svg","glyphs":["A","space"]}]}
+{"run":["filter.glyphAsImage",{"directory":"$TMP/filter","format":"svg","glyphs":["A","space"]}],"after":[["path.addPath",{"glyph":"A","nodes":[{"x":0,"y":0},{"x":500,"y":0},{"x":500,"y":700},{"x":0,"y":700}]}]]}
 {"run":["filter.hatchOutline",{"glyph":"O","stepWidth":40}],"after":[["path.addPath",{"glyph":"O","nodes":[{"x":80,"y":80},{"x":80,"y":120},{"x":120,"y":120},{"x":120,"y":80}]}]]}
 {"run":["filter.nonLinearTransform",{"glyphs":["A","B"],"x":"x + 20"}]}
 {"run":["filter.offsetCurve",{"glyph":"O","horizontal":20}],"after":[["path.addPath",{"glyph":"O","nodes":[{"smooth":true,"type":"qcurve","x":484.7759065022574,"y":376.53668647301794},{"type":"offcurve","x":453.07337294603593,"y":453.0733729460359},{"type":"offcurve","x":300.0,"y":516.4784400584788},{"smooth":true,"type":"qcurve","x":223.46331352698206,"y":484.7759065022574},{"type":"offcurve","x":146.9266270539641,"y":453.07337294603593},{"type":"offcurve","x":83.52155994152119,"y":300.0},{"smooth":true,"type":"qcurve","x":115.22409349774264,"y":223.46331352698206},{"type":"offcurve","x":146.92662705396404,"y":146.9266270539641},{"type":"offcurve","x":299.99999999999994,"y":83.52155994152119},{"smooth":true,"type":"qcurve","x":376.536686473018,"y":115.22409349774267},{"type":"offcurve","x":453.0733729460359,"y":146.92662705396404},{"type":"offcurve","x":516.4784400584788,"y":299.99999999999994}]}]]}
@@ -369,7 +369,7 @@
 {"run":["glyph.decomposeGlyph",{"glyph":"Aring"}],"after":[["glyph.addGlyphs",{"text":"A E n o idotless acutecomb gravecomb dieresiscomb ringcomb _part.bar _corner.one"}],["glyph.newGlyph",{"name":"Aring","unicodes":[197]}],["glyph.createComposite",{"glyph":"Aring"}]]}
 {"run":["glyph.decomposeGlyphForAllMasters",{"glyphs":["B"]}]}
 {"run":["glyph.duplicateGlyph",{"glyphs":["A","b"]}]}
-{"run":["glyph.exportArtwork",{"directory":"$TMP/svg","format":"svg","glyphs":["A","space"]}]}
+{"run":["glyph.exportArtwork",{"directory":"$TMP/svg","format":"svg","glyphs":["A","space"]}],"after":[["path.addPath",{"glyph":"A","nodes":[{"x":0,"y":0},{"x":500,"y":0},{"x":500,"y":700},{"x":0,"y":700}]}]]}
 {"run":["glyph.makeAlternate",{"glyphs":["A","b"]}]}
 {"run":["glyph.makeLigature",{"letters":["f","f"]}]}
 {"run":["glyph.matchMasters",{"glyph":"o"}]}
@@ -434,6 +434,7 @@
 {"run":["hint.ps.attachHintToNode",{"glyph":"H.x","end":"target","hint":0,"node":[0,3]}],"on":"hinting","after":[["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":0,"size":100}],["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":300,"size":100}]]}
 {"run":["hint.ps.autohintGlyph",{"glyphs":["l","i","j"]}],"after":[["path.addPath",{"glyph":"j","nodes":[{"x":100,"y":0},{"x":180,"y":0},{"x":180,"y":700},{"x":100,"y":700}]}]]}
 {"run":["hint.ps.clearGlyphHints",{"glyphs":["S"]}]}
+{"run":["hint.removeAll",{}]}
 {"run":["hint.ps.deleteHints",{"glyph":"H.x","hints":[0,0]}],"on":"hinting","after":[["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":0,"size":100}],["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":300,"size":100}]]}
 {"run":["hint.ps.fixZones",{}]}
 {"run":["hint.ps.makeGhostHint",{"glyph":"H.x","hints":[0,1]}],"on":"hinting","after":[["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":0,"size":100}],["hint.ps.addHorizontalHint",{"glyph":"H.x","origin":300,"size":100}]]}

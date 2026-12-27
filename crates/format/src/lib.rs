@@ -43,9 +43,9 @@ use serde::de::{Error as _, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
+pub use atomic::{is_partial_name, write_atomic, write_atomic_with};
 #[cfg(not(target_arch = "wasm32"))]
 pub use atomic::{stage, sweep_left_behind};
-pub use atomic::{write_atomic, write_atomic_with};
 #[cfg(not(target_arch = "wasm32"))]
 pub use batch::{Batch, flush_folders};
 pub use glyph_parts::least_size;

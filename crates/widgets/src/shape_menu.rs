@@ -23,7 +23,7 @@ use glyphcraft_kit::menu::{context_menu, menu_check, menu_drawing, menu_line, me
 use glyphcraft_kit::{Cx, Front, Tool, Value, View, json, plain};
 use glyphcraft_tools::Selection;
 
-use crate::acting::users;
+use crate::acting::{masters_left_out, users};
 use crate::changed_component::changed_component;
 use crate::code_place::show_languages;
 use crate::color_rows::color_rows;
@@ -54,6 +54,8 @@ pub struct Right {
     pub at: Option<[f64; 2]>,
     /// The component's own glyph, or the serif's.
     pub part: Option<String>,
+    /// The path or component that was clicked, when it is locked: it can't be selected, so the engine doesn't know of it.
+    pub locked: Option<usize>,
     /// The node that makes a corner between the masters.
     pub kink: Option<[usize; 2]>,
     /// What the engine says about the rows: [`Right::ask`] fills it in.
@@ -362,6 +364,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let locked = right.item("image.unlock").is_some();
             line(row.label, (!locked).then(|| Act::Run("image.setCropToLayerBounds", right.of_layer(json!({})))))
         }
+        "lock" if right.locked.is_some() => line("Unlock", Some(Act::Run("path.unlockPath", right.of_layer(json!({ "shapes": [right.locked] }))))),
         "lock" if right.number != "21.2.10" => {
             let offers = LOCKS.iter().find(|(number, _)| *number == right.number).and_then(|(_, commands)| offered(right, row.label, commands));
             let offers = if alt { offers.map(|line| everywhere(font, right, line)) } else { offers };
@@ -409,9 +412,18 @@ pub fn whole(font: &Font, names: &[String], label: &str, slug: &str) -> Option<L
     Some(Line { label: label.to_owned(), act: Some(act), checked })
 }
 
+/// The submenu of the font's serifs, brushes and so on. The one chosen goes onto every master, and a serif is turned to fit its
+/// corner.
 fn parts(right: &Right, label: &str, command: &'static str, starts: &'static str, key: &'static str) -> Option<Line> {
     let item = right.item(command).filter(|item| item.get("enabled").and_then(Value::as_bool) == Some(true))?;
-    line(label, Some(Act::Parts(command, right.of_layer(item.get("params").cloned().unwrap_or_default()), starts, key)))
+    let mut params = right.of_layer(item.get("params").cloned().unwrap_or_default());
+    if let Some(params) = params.as_object_mut() {
+        params.insert("matchLayers".to_owned(), json!(true));
+        if command == SERIF {
+            params.insert("mirrored".to_owned(), json!("auto"));
+        }
+    }
+    line(label, Some(Act::Parts(command, params, starts, key)))
 }
 
 /// Both ends of each open corner among the selected nodes, as shape and node.
@@ -466,7 +478,7 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                         if let Some(map) = params.as_object_mut() {
                             map.insert((*key).to_owned(), json!(name));
                         }
-                        cx.run(command, params);
+                        carry_out(cx, right, &Act::Run(command, params));
                     }
                 }
                 if *command == SERIF {
@@ -558,12 +570,15 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
     }
 }
 
-/// Runs the steps without the tools, which rest while the Text tool is on: those of the window alone are left out.
+/// Runs the steps without the tools, which rest while the Text tool is on: those of the window alone are left out. Gives what
+/// is to be said: a refusal, or the masters an edit of all of them left as they were.
 fn run_steps(session: &mut Session, desk: &mut glyphcraft_kit::Desk, stand: &mut glyphcraft_kit::Stand, steps: &[Value]) -> Option<String> {
+    let mut left_out = None;
     for step in steps.iter().filter(|step| step.get("shell").is_none()) {
         let Some(id) = step.get("command").and_then(Value::as_str) else { continue };
         match session.execute(id, step.get("params").unwrap_or(&Value::Null)) {
             Ok(reply) => {
+                left_out = left_out.or_else(|| session.font().ok().and_then(|font| masters_left_out(font, &reply)));
                 // Of several steps in one, the first is about the open drawing.
                 let reply = reply.get("results").and_then(|all| all.get(0)).unwrap_or(&reply);
                 if let Front::Tab(tab) = stand.front
@@ -576,7 +591,7 @@ fn run_steps(session: &mut Session, desk: &mut glyphcraft_kit::Desk, stand: &mut
             Err(e) => return Some(plain(&e)),
         }
     }
-    None
+    left_out
 }
 
 /// The glyphs in a new tab, all in one line.
@@ -656,6 +671,7 @@ fn object(layer: &Layer, what: What, right: &mut Right, selection: &mut Selectio
         What::Shape(shape) => match layer.shapes.get(shape)? {
             Shape::Path(path) => {
                 right.number = "21.2.2";
+                right.locked = path.info.locked.then_some(shape);
                 if !(0..path.nodes.len()).all(|node| selection.points.contains(&(shape, node))) {
                     alone(selection);
                     selection.points.extend((0..path.nodes.len()).map(|node| (shape, node)));
@@ -666,6 +682,7 @@ fn object(layer: &Layer, what: What, right: &mut Right, selection: &mut Selectio
             }
             Shape::Component(component) => {
                 right.number = "21.2.3";
+                right.locked = component.info.locked.then_some(shape);
                 right.part = Some(component.glyph.to_string());
                 if !selection.shapes.contains(&shape) {
                     alone(selection);

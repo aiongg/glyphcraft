@@ -329,10 +329,13 @@ impl InterpCache {
         let of_anchors = |kind: &MismatchKind| matches!(kind, MismatchKind::AnchorCount { .. } | MismatchKind::AnchorName { .. });
         // With no difference named, the sources can't be read.
         let differs = |c: &Compat| !c.ok && (c.first_mismatch.is_empty() || c.first_mismatch.iter().any(|m| !of_anchors(&m.kind)));
+        // A source that is one layer of a UFO has only the glyphs it changes.
+        let whole = |id: &&String| font.masters.iter().any(|m| m.id == **id && !font.gives_only_glyphs(m));
+        let whole: Vec<&String> = pairs.masters.iter().filter(whole).collect();
         let unmatched = |name: &str, compat: &Compat| {
             font.glyph(name).is_some_and(|glyph| {
                 let drawn = || glyph.layers.iter().any(|l| l.is_source_layer() && is_drawn(l));
-                (differs(compat) || pairs.masters.iter().any(|id| glyph.layer(id).is_none())) && drawn()
+                (differs(compat) || whole.iter().any(|id| glyph.layer(id).is_none())) && drawn()
             })
         };
         self.compat.iter().filter(|(name, c)| unmatched(name, c)).map(|(name, _)| name.clone()).collect()
