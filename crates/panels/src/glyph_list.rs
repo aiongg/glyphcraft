@@ -6,6 +6,7 @@ use std::rc::Rc;
 use egui::{Rect, ScrollArea, pos2, vec2};
 use glyphcraft_kit::controls::{pick, search, words};
 use glyphcraft_kit::{Cx, Look, Part, Ui, Value, gap, json, size};
+use glyphcraft_widgets::asked::{Answer, COMPARED};
 use glyphcraft_widgets::name_field::put;
 use glyphcraft_widgets::{Asked, GlyphCell, Marks, Named, Signs};
 
@@ -127,13 +128,17 @@ impl GlyphList {
         }
 
         let path = self.entries.get(self.entry).map(|entry| entry.0.as_str()).filter(|path| !path.is_empty());
-        let mut question = json!({"master": master, "knownCompatibility": true, "entries": path.into_iter().collect::<Vec<_>>()});
+        let mut question = json!({"master": master, "knownCompatibility": true, "work": COMPARED, "entries": path.into_iter().collect::<Vec<_>>()});
         if !self.typed.trim().is_empty()
             && let Some(question) = question.as_object_mut()
         {
             question.insert("search".to_owned(), json!({"query": self.typed.trim(), "fields": ["name"]}));
         }
-        if let Some(answer) = self.list.get(ui, cx, "fontView.queryGlyphs", &question)
+        let answer = self.list.get(ui, cx, "fontView.queryGlyphs", &question);
+        if answer.as_ref().is_some_and(Answer::compares_on) {
+            self.list.ask_on(ui);
+        }
+        if let Some(answer) = answer
             && self.list_from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value))
         {
             let names = answer["glyphs"].as_array().into_iter().flatten();

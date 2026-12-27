@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use craft::ui::shell::RecentView;
 use craft::window::restore::Store;
 use craft_atomic::WriteOptions;
+use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::json;
 use glyphcraft_state::{KeptDesk, Stand};
 use serde::de::DeserializeOwned;
@@ -51,7 +52,7 @@ struct ArrangementNow<'a> {
     workspaces: &'a Workspaces,
     recent_view: RecentView,
     /// The open fonts, the one in front last.
-    fonts: Vec<&'a str>,
+    fonts: Vec<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -170,7 +171,25 @@ fn tidy(fonts: &Path, places: &mut Store) {
     }
 }
 
-/// The names of the windows' places begin with this; the mark of the font's path follows.
+/// Where a font lies: its file, and for a member of a collection the number of the member behind the file, as in
+/// `Fonts.ttc/#2`. Nothing can lie behind a file, so no other font has that place.
+fn place_of(doc: &DocState) -> Option<PathBuf> {
+    let path = doc.path.as_ref()?;
+    Some(doc.collection_face().map_or_else(|| path.clone(), |face| path.join(format!("{MEMBER}{face}"))))
+}
+
+/// The file and the member that [`place_of`] put together.
+fn file_and_member(place: &Path) -> (&Path, Option<u32>) {
+    let member = || place.file_name()?.to_str()?.strip_prefix(MEMBER)?.parse().ok();
+    match (member(), place.parent()) {
+        (Some(face), Some(file)) if !place.exists() => (file, Some(face)),
+        _ => (place, None),
+    }
+}
+
+const MEMBER: &str = "#";
+
+/// The names of the windows' places begin with this; the mark of the font's place follows.
 const PLACE_OF_FONT: &str = "glyphcraft.font_";
 
 impl Kept {
@@ -225,7 +244,7 @@ impl Kept {
         }
     }
 
-    /// The desk of the font at `path` as it was left; `stand` gets what its window showed.
+    /// The desk of the font at `path` ([`place_of`]) as it was left; `stand` gets what its window showed.
     pub fn desk(&mut self, path: &Path, stand: &mut Stand) -> Option<glyphcraft_state::Desk> {
         let file = match read::<FontFile>(&self.file_of(path)?) {
             Ok(file) => file?,
@@ -281,9 +300,9 @@ impl App {
         let front = self.window.font;
         let paths = |front_too: bool| {
             let docs = self.session.documents().iter().filter(move |doc| (Some(doc.id) == front) == front_too);
-            docs.filter_map(|doc| doc.path.as_deref()?.to_str())
+            docs.filter_map(|doc| place_of(doc)?.into_os_string().into_string().ok())
         };
-        let waiting = self.kept.reopening.iter().filter_map(|path| path.to_str());
+        let waiting = self.kept.reopening.iter().filter_map(|path| path.to_str().map(str::to_owned));
         let fonts = paths(false).chain(waiting).chain(paths(true)).collect();
         let now = ArrangementNow { version: VERSION, workspaces: &self.workspaces, recent_view: self.recent.view, fonts };
         match serde_json::to_string(&now) {
@@ -300,7 +319,7 @@ impl App {
     pub(crate) fn keep_font(&mut self, font: u64) {
         let window = std::iter::once(&self.window).chain(&self.beside).find(|window| window.font == Some(font));
         let (Some(window), Some(desk)) = (window, self.desks.get(&font)) else { return };
-        let Some(path) = self.doc_of(font).and_then(|doc| doc.path.clone()) else { return };
+        let Some(path) = self.doc_of(font).and_then(place_of) else { return };
         let now = KeptDesk::of(desk, &window.stand);
         if self.kept.desks.get(&path) == Some(&now) {
             return;
@@ -319,7 +338,7 @@ impl App {
         if self.desks.contains_key(&font) {
             return;
         }
-        let Some(path) = self.doc_of(font).and_then(|doc| doc.path.clone()) else { return };
+        let Some(path) = self.doc_of(font).and_then(place_of) else { return };
         let Some(window) = std::iter::once(&mut self.window).chain(&mut self.beside).find(|window| window.font == Some(font)) else { return };
         if let Some(desk) = self.kept.desk(&path, &mut window.stand) {
             self.desks.insert(font, desk);
@@ -332,7 +351,7 @@ impl App {
         let windows = || std::iter::once(&self.window).chain(&self.beside);
         let first = self.windows.order.iter().find(|other| windows().any(|window| window.id == **other && window.font == Some(font)))?;
         (*first == id).then_some(())?;
-        Some(format!("{PLACE_OF_FONT}{}", mark(self.doc()?.path.as_ref()?)?))
+        Some(format!("{PLACE_OF_FONT}{}", mark(&place_of(self.doc()?)?)?))
     }
 
     /// Somebody asked for the font that is open now, while those of the last run still open.
@@ -354,19 +373,24 @@ impl App {
             }
             return;
         };
-        let open = |app: &App| app.session.documents().iter().find(|doc| doc.path.as_deref() == Some(&path)).map(|doc| doc.id);
+        let open = |app: &App| app.session.documents().iter().find(|doc| place_of(doc).as_deref() == Some(&path)).map(|doc| doc.id);
         if open(self).is_none() {
-            if path.exists() {
+            let (file, face) = file_and_member(&path);
+            if file.exists() {
                 // A font that ends the app is not opened again at the next start.
                 self.keep_arrangement();
                 if let Some(writer) = &self.kept.writer {
                     writer.wait();
                 }
                 let called = self.windows.called;
-                self.file_command(self.whose(), "file.open", json!({ "path": path }));
+                self.file_command(
+                    self.whose(),
+                    "file.open",
+                    face.map_or_else(|| json!({ "path": file }), |face| json!({ "path": file, "face": face })),
+                );
                 self.windows.called = called;
             } else {
-                self.kept.missing.push(path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned());
+                self.kept.missing.push(file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned());
             }
         }
         self.kept.last = open(self).or(self.kept.last);

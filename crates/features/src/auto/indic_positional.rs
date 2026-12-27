@@ -92,7 +92,7 @@ fn is_mark(glyph: &AutoGlyph) -> bool {
 
 /// A consonant, nukta form or conjunct that a vowel sign can follow: not a mark, vowel sign or
 /// half form, no suffix, and its last part ends in the inherent `a`.
-fn is_base(glyph: &AutoGlyph, n: &Name<'_>) -> bool {
+pub(super) fn is_base(glyph: &AutoGlyph, n: &Name<'_>) -> bool {
     let sub = glyph.sub_category.as_deref();
     n.suffix.is_empty()
         && !is_mark(glyph)

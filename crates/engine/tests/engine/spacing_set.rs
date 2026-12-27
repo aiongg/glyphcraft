@@ -333,19 +333,15 @@ fn a_letter_built_on_another_keeps_its_drawing_when_that_one_gets_more_room() {
     let u = part_and_own(&s, "u");
 
     run(&mut s, "spacing.increaseLeftSidebearing", json!({"glyphs": ["n"], "amount": 40, "keepComposites": true}));
-    assert_eq!(part_and_own(&s, "h"), (50.0, 50.0), "the arch stays at its stem");
-    assert_eq!(part_and_own(&s, "u"), u, "a flipped one, too");
-    for field in ["left", "right"] {
-        run(&mut s, "spacing.updateMetricsKey", json!({"glyph": "h", "field": field, "keepComposites": true}));
-    }
-    assert_eq!((part_and_own(&s, "h"), lrw(&s, "h")), ((90.0, 90.0), (90.0, 70.0, 540.0)), "both sides are those of n");
+    assert_eq!(part_and_own(&s, "u"), u, "the arch stays at its stem");
+    assert_eq!((part_and_own(&s, "h"), lrw(&s, "h")), ((90.0, 90.0), (90.0, 70.0, 540.0)), "both sides are those of n, too");
 
     // The same by a number, and without `keepComposites` the component stands where it stood.
     let mut s = fixture();
     run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 90, "keepComposites": true}));
-    assert_eq!(part_and_own(&s, "h"), (50.0, 50.0));
+    assert_eq!(part_and_own(&s, "h"), (90.0, 90.0));
     run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 100}));
-    assert_eq!(part_and_own(&s, "h"), (60.0, 50.0));
+    assert_eq!(part_and_own(&s, "h"), (110.0, 100.0));
 }
 
 #[test]

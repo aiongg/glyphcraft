@@ -14,7 +14,7 @@
 //! | `font.info.pasteRows`: `skipped` | `glyphcraftNotice.skipped`: each skipped row key once, with its first reason |
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | `glyphcraftNotice.compiled`: how many errors and warnings |
 //! | `font.features.update`: `added`, `updated`, `removed` | `glyphcraftNotice.updated`: how many entries it added, changed and removed |
-//! | `file.importFeatures`: `features`, `replaced`, `sharedTags`, `tagsLeftOut` | `glyphcraftNotice.featuresImported`: which features came in, took the place of the font's, stand twice now or stayed out |
+//! | `file.importFeatures`: `features`, `replaced`, `sharedTags`, `tagsLeftOut`, `renamed`, `unread` | `glyphcraftNotice.featuresImported`: which features came in, took the place of the font's, stand twice now or stayed out, which classes got a number, and which lines can't be read |
 //! | `file.save`, `file.saveAs`: `ufosMade` | `glyphcraftNotice.madeUfos`: the UFO folders the save made, then its first warning |
 //! | `color.generateDarkPalette`: `palette`, `name` | `glyphcraftNotice.darkPalette`: the new palette's number and name |
 //! | the commands that rename glyphs: `stillUsed` | `glyphcraftNotice.stillUsed`: the old names, each with a place that keeps it, but for the entries Update writes |
@@ -462,6 +462,20 @@ fn imported_features(reply: &Value) -> Option<Notice> {
     if !kept.is_empty() {
         parts.push(format!("kept the font's own {}", shown(&kept)));
     }
+    // `Upper (now Upper2)`: the font has another class of the name.
+    let numbered = list(reply, "renamed").filter(|row| row.get("kind").and_then(Value::as_str) == Some("class"));
+    let word = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).map(|name| cut(name, MAX_NAME_LEN));
+    let numbered: Vec<String> =
+        numbered.filter_map(|row| Some(format!("{} (now {})", word(row, "from")?, word(row, "to")?))).take(MAX_TAGS).collect();
+    if !numbered.is_empty() {
+        parts.push(format!("the font has other classes with these names: {}", shown(&numbered)));
+    }
+    let unread = reply.get("unreadCount").and_then(Value::as_u64).unwrap_or(0);
+    let lines: Vec<String> = list(reply, "unread").filter_map(|row| row.get("line")?.as_u64()).take(MAX_TAGS).map(|line| line.to_string()).collect();
+    if unread > 0 {
+        let at = if lines.is_empty() { String::new() } else { format!(" (line {})", shown(&lines)) };
+        parts.push(format!("{} of the code can't be read{at}", if unread == 1 { "1 line".to_string() } else { format!("{unread} lines") }));
+    }
     let count = |key: &str| counts.get(key).and_then(Value::as_u64).unwrap_or(0);
     let others = count("prefixes").saturating_add(count("classes"));
     if parts.is_empty() {
@@ -473,7 +487,9 @@ fn imported_features(reply: &Value) -> Option<Notice> {
     }
     Some(Notice {
         key: "glyphcraftNotice.featuresImported",
-        args: json!({"added": added, "replaced": replaced, "twice": twice, "kept": kept, "others": others}),
+        args: json!({
+            "added": added, "replaced": replaced, "twice": twice, "kept": kept, "others": others, "numbered": numbered, "unread": unread, "lines": lines
+        }),
         text: format!("Import Features: {}", parts.join("; ")),
     })
 }

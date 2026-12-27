@@ -93,6 +93,8 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
 
     // A prefix's name stands for nothing in the code unless it is the name of a lookup in it.
     let mut named = true;
+    // Why the new name of a class can't be written into the code; it counts only where the code names the class.
+    let mut taken: Option<String> = None;
     let mut rewriter = match *subject {
         Subject::Glyphs { map, .. } if map.is_empty() => return Ok(CodeUses::default()),
         Subject::Glyphs { known, map } => Rewriter::Glyphs(Renamer::new(known, map)),
@@ -106,12 +108,11 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
                 return Ok(CodeUses::default());
             }
             if scope != Scope::Nothing {
-                if names(to) {
-                    return Err(format!("the font already has {} of its own", label.written(to)));
-                }
-                if let Some(place) = label.defined_in(to, &before, &own, font) {
-                    return Err(format!("the code already defines {} in {place}", label.written(to)));
-                }
+                taken = if names(to) {
+                    Some(format!("the font already has {} of its own", label.written(to)))
+                } else {
+                    label.defined_in(to, &before, &own, font).map(|place| format!("the code already defines {} in {place}", label.written(to)))
+                };
             }
             Rewriter::Label(label)
         }
@@ -170,6 +171,9 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
     } else {
         // Only the entry's label changes, which no code goes by: each master's file counts as before.
         files = own;
+    }
+    if let Some(why) = taken.filter(|_| !uses.updated.is_empty()) {
+        return Err(why);
     }
     if let Rewriter::Label(label) = &rewriter {
         label.used_in_params(font, subject, named, &mut uses.still_used);
