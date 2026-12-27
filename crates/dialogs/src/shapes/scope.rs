@@ -1,7 +1,8 @@
 //! 23.1.6 Guide Scope: rules that say which letters show the selected global guide. Without rules all of them do.
 
+use egui::RichText;
 use glyphcraft_kit::engine::model::{Guide, Master, ShapeId};
-use glyphcraft_kit::{Cx, Part, Room, Ui, json, plain};
+use glyphcraft_kit::{Cx, Look, Part, Room, Ui, json, plain};
 use glyphcraft_tools::GuideScope;
 use glyphcraft_widgets::form;
 use glyphcraft_widgets::rules::{Lines, Problem, Rules};
@@ -46,7 +47,10 @@ impl Part for Scope {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         if self.of.is_none() {
             let guides = selected(cx);
-            let Some((doc, master)) = cx.doc().zip(master(cx)).filter(|_| !guides.is_empty()) else { return };
+            let Some((doc, master)) = cx.doc().zip(master(cx)).filter(|_| !guides.is_empty()) else {
+                ui.label(RichText::new("Select a global guide first.").color(Look::of(ui).text));
+                return;
+            };
             self.of = Some((doc.id, master.id.clone(), guides.iter().map(|guide| guide.id).collect()));
             let kept = guides.first().and_then(|guide| guide.filter.as_deref()).unwrap_or_default();
             self.rules.begin(cx, Some(Lines::of_scope(kept)));

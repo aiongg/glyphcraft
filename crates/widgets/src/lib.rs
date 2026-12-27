@@ -44,8 +44,8 @@ pub mod grip;
 pub mod keyed;
 pub mod language_list;
 pub mod nine;
-pub mod rules;
 pub mod page_tabs;
+pub mod rules;
 pub mod shape_menu;
 pub mod side_list;
 

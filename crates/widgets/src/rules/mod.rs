@@ -10,14 +10,14 @@ use std::rc::Rc;
 
 use egui::{Align, Layout, Rect, Sense, UiBuilder, pos2, vec2};
 use glyphcraft_glyphquery::{GroupKind, Property, QueryError, Rule, RuleOp, RuleTree, RuleValue};
-use glyphcraft_kit::controls::{fresh, icon_button, pick, words};
+use glyphcraft_kit::controls::{fresh, icon_button, words};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::ColorLabel;
 use glyphcraft_kit::engine::model::glyphdata::Category;
 use glyphcraft_kit::{Cx, Look, Ui, Value, gap, json, size};
 
 use crate::acting::path;
-use crate::choose::{Row, choose};
+use crate::choose::{Row, choose, menu};
 use crate::fields::{self, Num};
 use crate::form;
 use crate::glyph_cell::{COLORS, label_color};
@@ -27,6 +27,8 @@ pub use lines::{Line, Lines, What};
 
 /// The height of a rule, and how far the rules of a group stand in from it.
 const RULE: f32 = size::CONTROL + gap::XS;
+/// A dialog has room for as many rules, so that the menus of the first one have room too.
+const LEAST: usize = 4;
 const INDENT: f32 = 20.0;
 /// How many levels are drawn further in; deeper ones stay below each other.
 const LEVELS: usize = 8;
@@ -228,7 +230,7 @@ impl Rules {
         let count = self.lines.lines.len();
         let mut change = None;
         ui.spacing_mut().item_spacing.y = 0.0;
-        let (mut list, height) = form::listing_above(ui, foot, RULE, count);
+        let (mut list, height) = form::listing_above(ui, foot, RULE, count.max(LEAST));
         let room = form::listing_room(ui, foot);
         // There is no room yet while craft measures the dialog.
         if let Some(line) = self.reveal.filter(|_| room > 0.0) {
@@ -283,7 +285,7 @@ fn join(ui: &mut Ui, kind: &mut GroupKind) {
     ui.spacing_mut().item_spacing.x = gap::S;
     let now = JOINS.iter().position(|one| one == kind).unwrap_or(0);
     let names = ["All", "Any", "None"].map(str::to_owned);
-    if let Some(join) = pick(ui, "Join", now, &names, JOIN).and_then(|at| JOINS.get(at)) {
+    if let Some(join) = menu(ui, "Join", now, &names, JOIN).and_then(|at| JOINS.get(at)) {
         *kind = *join;
     }
     let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
@@ -300,7 +302,7 @@ fn adders(ui: &mut Ui, at: Option<usize>, rule: bool, group: bool) -> Option<Cha
 fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices) {
     let now = about(offered, rule);
     let names: Vec<String> = offered.iter().map(|about| about.name.to_owned()).collect();
-    let picked = pick(ui, "Property", now, &names, ASKS.min(ui.available_width() * 0.45)).filter(|at| *at != now);
+    let picked = menu(ui, "Property", now, &names, ASKS.min(ui.available_width() * 0.45)).filter(|at| *at != now);
     if let Some(About { reads, .. }) = picked.and_then(|at| offered.get(at)) {
         *rule = choices.first(*reads);
         return;
@@ -308,7 +310,7 @@ fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices) 
     let Some(About { reads, .. }) = offered.get(now) else { return };
     if let Some(answer) = reads.answer(rule) {
         let names = ["Yes", "No"].map(str::to_owned);
-        if let Some(at) = pick(ui, "Value", usize::from(!answer), &names, COMPARES) {
+        if let Some(at) = menu(ui, "Value", usize::from(!answer), &names, COMPARES) {
             *rule = reads.answered(at == 0);
         }
         return;
@@ -339,7 +341,7 @@ fn rule_row(ui: &mut Ui, offered: &[About], rule: &mut Rule, choices: &Choices) 
 fn compares(ui: &mut Ui, now: RuleOp, ops: &[RuleOp]) -> Option<RuleOp> {
     let names: Vec<String> = ops.iter().map(|op| op.label().to_owned()).collect();
     let at = ops.iter().position(|op| *op == now).unwrap_or(0);
-    pick(ui, "Comparison", at, &names, COMPARES).and_then(|at| ops.get(at).copied())
+    menu(ui, "Comparison", at, &names, COMPARES).and_then(|at| ops.get(at).copied())
 }
 
 fn value(ui: &mut Ui, rule: &mut Rule, choices: &Choices) {
@@ -387,7 +389,7 @@ fn one_of(ui: &mut Ui, value: &mut String, choices: &[Choice], width: f32) {
     let at = choices.iter().position(|choice| choice.value == *value);
     let own = at.is_none().then(|| value.clone());
     let names: Vec<String> = choices.iter().map(|choice| choice.name.clone()).chain(own).collect();
-    if let Some(choice) = pick(ui, "Value", at.unwrap_or(choices.len()), &names, width).and_then(|at| choices.get(at)) {
+    if let Some(choice) = menu(ui, "Value", at.unwrap_or(choices.len()), &names, width).and_then(|at| choices.get(at)) {
         choice.value.clone_into(value);
     }
 }
