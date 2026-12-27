@@ -1,0 +1,19 @@
+//! Parts that several panels and windows are made of. They are built from `kit::controls` and craft's own, and none of them
+//! changes the font: what a person did comes back as a value.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`form`] | rows with a name at the left, sections with a **+** in their heading, a sentence under a field |
+//! | [`fields`] | fields for words and numbers that can show a value from elsewhere in gray, or several values |
+//! | [`finder`] | the search behind a **+**: names at the left, what the chosen one does at the right |
+//! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
+//! | [`asked`] | what an engine query answers, asked again when the font has changed |
+#![forbid(unsafe_code)]
+
+pub mod asked;
+pub mod fields;
+pub mod finder;
+pub mod form;
+pub mod side_list;
+
+pub use asked::Asked;
