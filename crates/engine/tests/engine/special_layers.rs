@@ -529,6 +529,42 @@ fn re_interpolate_metrics_leaves_the_drawing() {
     assert_eq!(made(400.0, 400.0), (400.0, false, true));
 }
 
+/// A mark keeps its width of nothing and the layer its vertical metrics, and the first master is spaced from others that
+/// do not fit each other.
+#[test]
+fn re_interpolate_metrics_of_a_mark_and_of_the_first_master() {
+    let set = |black: Shape, black_width: f64, b: Vec<Shape>, b_width: f64, place: Option<f64>| {
+        let mut s = two_masters();
+        s.edit("setup", |font| {
+            let mut e = font.glyph_mut("e")?;
+            for layer in &mut e.layers {
+                match layer.id.as_str() {
+                    "thin" => (layer.shapes, layer.width) = (vec![rect(-150.0, 100.0)], 0.0),
+                    "black" => (layer.shapes, layer.width) = (vec![black.clone()], black_width),
+                    _ => {
+                        (layer.shapes, layer.width, layer.info.vert_width) = (b.clone(), b_width, Some(900.0));
+                        if let Some(place) = place {
+                            layer.info.attrs.coordinates = PerAxis::as_read(vec![Some(place)]);
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        s
+    };
+    let mut s = set(rect(-350.0, 300.0), 0.0, vec![rect(-30.0, 10.0)], 0.0, None);
+    run(&mut s, "layers.reInterpolate", json!({"glyph": "e", "layer": "b", "location": {"wght": 500}, "metricsOnly": true}));
+    let b = e_layer(&s, "b");
+    assert_eq!((b.width, b.shapes, b.info.vert_width), (0.0, vec![rect(-155.0, 10.0)], Some(900.0)));
+
+    let mut s = set(rect(10.0, 300.0), 330.0, vec![rect(40.0, 10.0), rect(42.0, 3.0)], 90.0, Some(500.0));
+    run(&mut s, "layers.reInterpolate", json!({"glyph": "e", "layer": "thin", "metricsOnly": true}));
+    let thin = e_layer(&s, "thin");
+    assert_eq!((thin.width, thin.shapes), (230.0, vec![rect(70.0, 100.0)]), "70 on the left, 60 on the right");
+}
+
 /// A color layer becomes a version again with what is on it, and does not turn back into a color layer in a version 2
 /// file, which keeps the color in the name.
 #[test]
