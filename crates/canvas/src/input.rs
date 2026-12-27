@@ -1,11 +1,24 @@
 //! Clicks and keys on the canvas: moving and zooming, opening a letter, the text cursor.
 
-use egui::{Key, PointerButton, Response, Ui};
+use egui::{Event, Key, PointerButton, Rect, Response, Ui};
 use glyphcraft_kit::controls::{escape, fresh};
-use glyphcraft_kit::{Caret, Tool, View};
+use glyphcraft_kit::{Caret, Front, Tool, View, json};
 
 use crate::hand::{self, Held};
 use crate::{Page, camera, typing};
+
+/// How far the wheel turns, in points, until the zoom is e times as large.
+const WHEEL: f64 = 200.0;
+
+/// The frame that is dragged with the Zoom tool, on the screen.
+pub(crate) fn zoom_frame(ui: &Ui, page: &Page<'_>) -> Option<Rect> {
+    if page.cx.tool() != Tool::Zoom {
+        return None;
+    }
+    let (from, to) = ui.input(|input| (input.pointer.press_origin(), input.pointer.latest_pos()));
+    let frame = Rect::from_two_pos(from.filter(|from| page.room.contains(*from))?, to?);
+    (frame.width().max(frame.height()) > 6.0).then_some(frame)
+}
 
 /// Whether Space is held: the open letter is black like its neighbours then.
 pub(crate) fn space(ui: &Ui, tool: Tool) -> bool {
@@ -41,6 +54,11 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held) {
                 cx.change_tab(move |tab| tab.set_caret(Caret { line, at }));
             }
         }
+        Tool::Zoom if response.drag_stopped() => {
+            if let Some(to) = zoom_frame(ui, page).and_then(|frame| camera::framed(page, frame)) {
+                cx.change_tab(move |tab| tab.camera = Some(to));
+            }
+        }
         Tool::Zoom if response.clicked() => {
             let by = if ui.input(|input| input.modifiers.alt) { 0.5 } else { 2.0 };
             let zoomed = camera::zoomed(page.camera, by, at);
@@ -68,7 +86,9 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held) {
 fn moved(ui: &Ui, response: &Response, page: &Page<'_>) {
     let mut camera = page.camera;
     if let Some(at) = response.hover_pos() {
-        let (scroll, zoom) = ui.input(|input| (input.smooth_scroll_delta(), f64::from(input.zoom_delta())));
+        let (scroll, zoom, alt) = ui.input(|input| (input.smooth_scroll_delta(), f64::from(input.zoom_delta()), input.modifiers.alt));
+        let wheel = f64::from(scroll.x + scroll.y);
+        let zoom = if alt && wheel != 0.0 { (wheel / WHEEL).exp() } else { zoom };
         if zoom != 1.0 && zoom.is_finite() && zoom > 0.0 {
             camera = camera::zoomed(camera, zoom, page.canvas(at));
         } else {
@@ -87,11 +107,72 @@ fn moved(ui: &Ui, response: &Response, page: &Page<'_>) {
     }
 }
 
-/// Esc goes one step back on the way.
+/// Esc leaves the text, or goes one step back on the way. Home and End put another glyph into the place of the open one;
+/// ⌃⌥1 to ⌃⌥8 set the tension of the selected curves.
 fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
+    let cx = page.cx;
     if !busy && escape(ui) {
-        page.cx.change_tab(|tab| {
-            tab.go_back();
-        });
+        if cx.tool() == Tool::Text {
+            cx.desk(|desk, stand| {
+                stand.tool = Tool::Select;
+                if let Front::Tab(id) = stand.front
+                    && let Some(tab) = desk.tab_mut(id)
+                {
+                    tab.leave_text();
+                }
+            });
+        } else {
+            cx.change_tab(|tab| {
+                tab.go_back();
+            });
+        }
     }
+    if cx.tool() == Tool::Text || ui.ctx().egui_wants_keyboard_input() {
+        return;
+    }
+    let (other, tension) = ui.input_mut(|input| {
+        let other = if input.key_pressed(Key::Home) && input.modifiers.is_none() {
+            Some(false)
+        } else {
+            (input.key_pressed(Key::End) && input.modifiers.is_none()).then_some(true)
+        };
+        let held = input.modifiers.ctrl && input.modifiers.alt;
+        let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8];
+        // Where ⌥ makes another character of a digit, the place of the key counts.
+        let pressed = input.events.iter().find_map(|event| match event {
+            Event::Key { key, physical_key, pressed: true, .. } => digits.iter().position(|digit| digit == key || Some(*digit) == *physical_key),
+            _ => None,
+        });
+        (other, pressed.filter(|_| held))
+    });
+    if let Some(on) = other {
+        other_glyph(page, on);
+    }
+    if let (Some(step), Some(tab)) = (tension, cx.tab())
+        && let Some((row, letter)) = tab.open_place().and_then(|place| page.plan.letter(place))
+        && !tab.selection.points.is_empty()
+    {
+        let (first, last) = TENSION;
+        let tension = first + (last - first) * step as f64 / 7.0;
+        let points: Vec<[usize; 2]> = tab.selection.points.iter().map(|(shape, node)| [*shape, *node]).collect();
+        cx.run("path.setCurveTension", json!({ "glyph": letter.glyph, "layer": row.master, "points": points, "tension": tension.round() }));
+    }
+}
+
+/// The first and the last of the eight steps of tension, in percent.
+const TENSION: (f64, f64) = (56.0, 75.0);
+
+/// The next or the previous glyph of the font stands in the place of the open one.
+fn other_glyph(page: &Page<'_>, next: bool) {
+    let (Some(font), Some(place)) = (page.cx.font(), page.cx.tab().and_then(|tab| tab.open_place())) else { return };
+    let Some(name) = page.cx.tab().and_then(|tab| tab.letter(place)) else { return };
+    let Some(at) = font.glyphs.iter().position(|glyph| glyph.name == name) else { return };
+    let to = if next { at.checked_add(1) } else { at.checked_sub(1) };
+    let Some(name) = to.and_then(|to| font.glyphs.iter().nth(to)).map(|glyph| glyph.name.to_string()) else { return };
+    page.cx.change_tab(move |tab| {
+        if let Some(letter) = tab.line_mut(place.line).and_then(|line| line.letters.get_mut(place.letter)) {
+            *letter = name;
+            tab.selection = glyphcraft_tools::Selection::new();
+        }
+    });
 }

@@ -16,14 +16,16 @@
 //! away adds them all. Each change previews the new glyphs; Generate is one undo step and Cancel puts back the font the
 //! dialog opened on.
 
-use crate::Session;
-use crate::settings::Reserved;
+pub use glyphcraft_engine_base::dialog::sidebar_filters::*;
+
 use glyphcraft_glyphquery::{Filter, RuleTree, default_filters};
 use serde_json::{Map, Value, json};
 
 use super::common::{self, tidy};
 use super::fields::{Field, MAX_LIST_ROWS};
 use super::spec::{DialogSpec, Fields, Shaped};
+use crate::settings::Reserved;
+use glyphcraft_engine_base::Session;
 
 /// The dialog of a smart filter, new or stored.
 pub const SMART: &str = "dialog.smartFilterEditor";
@@ -46,8 +48,6 @@ const NAMES_LINES: usize = 10;
 /// Most parts a sidebar path has, and the longest part in bytes.
 const MAX_PATH_SEGMENTS: usize = 16;
 const MAX_SEGMENT_BYTES: usize = 256;
-/// Most numbered names tried for a new filter.
-const MAX_FILTERS: usize = 1024;
 
 const NAME_DOC: &str = "The filter's name in the sidebar; unique within its folder";
 const RULES_DOC: &str = "The rules a glyph must match: each group matches when all, any or none of its rows match";
@@ -255,12 +255,4 @@ fn path_of(v: &Value) -> Option<Vec<String>> {
     };
     let fits = !parts.is_empty() && parts.len() <= MAX_PATH_SEGMENTS && parts.iter().all(|p| !p.is_empty() && p.len() <= MAX_SEGMENT_BYTES);
     fits.then_some(parts)
-}
-
-/// `base`, or `base 2`, `base 3`…: the first of them not in `taken`.
-pub(crate) fn unique_name(taken: &[String], base: &str) -> String {
-    (1..=MAX_FILTERS + 1)
-        .map(|n| if n == 1 { base.to_string() } else { format!("{base} {n}") })
-        .find(|n| !taken.contains(n))
-        .unwrap_or_else(|| base.to_string())
 }

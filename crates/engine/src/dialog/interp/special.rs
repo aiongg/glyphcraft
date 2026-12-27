@@ -16,7 +16,6 @@
 //! coordinate takes the master's, an empty bound is open. Text that is not a number goes to the command as it is, which
 //! refuses it; the dialog shows the message and OK keeps nothing.
 
-use crate::Session;
 use glyphcraft_interp::Designspace;
 use glyphcraft_model::{Font, Layer};
 use serde_json::{Map, Value, json};
@@ -24,6 +23,7 @@ use serde_json::{Map, Value, json};
 use super::super::fields::{Field, MAX_FIELDS, format_number};
 use super::super::spec::{DialogSpec, Fields, Shaped};
 use super::no_link;
+use glyphcraft_engine_base::Session;
 
 /// The intermediate layer's coordinates.
 pub const INTERMEDIATE: DialogSpec = DialogSpec::new(

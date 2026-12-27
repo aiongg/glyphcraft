@@ -33,10 +33,10 @@ use craft_settings::{
 use serde::{Deserialize, Serialize};
 use serde_json::Map;
 
-use crate::Session;
 use crate::extensions::{self, MODULES_FOLDER};
 use crate::settings::{MAX_DEPTH, MAX_FILE_BYTES, Reserved, UserSettings};
 use crate::settings_text::{from_toml, table};
+use glyphcraft_engine_base::Session;
 
 /// Replaces the settings folder; set but empty, the settings are kept in memory.
 pub const DIR_VARIABLE: &str = "GLYPHCRAFT_SETTINGS_DIR";

@@ -8,14 +8,15 @@
 
 use std::collections::HashSet;
 
-use crate::cmd::background::assign_masters;
-use crate::{Session, doc_ref};
 use glyphcraft_interp::labels::{brace_label, bracket_label};
 use glyphcraft_model::{Font, Glyph};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Field, Kind, MAX_CHOICES};
 use super::spec::{After, DialogSpec, Fields, Shaped};
+use crate::cmd::background::assign_masters;
+use crate::doc_ref;
+use glyphcraft_engine_base::Session;
 
 const ASSIGN: &str = "path.assignBackground";
 const COPY: &str = "edit.copyLayerToLayer";
