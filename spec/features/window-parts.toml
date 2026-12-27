@@ -119,7 +119,7 @@ rows = [
   { label = "Automatic", level = 1, serves = ["11.7"] },
   { label = "Left to Right", level = 1, serves = ["11.7"] },
   { label = "Right to Left", level = 1, serves = ["11.7"] },
-  { label = "Top to Bottom", level = 1, serves = ["11.8"], when = "later" },
+  { label = "Top to Bottom", level = 1, serves = ["11.8"], note = "columns" },
   { label = "Zoom field", serves = ["12.1.5"], note = "in percent, at the right" },
 ]
 
@@ -269,7 +269,7 @@ rows = [
   { heading = "Several letters selected", serves = ["6.1.3", "6.1.5", "6.2.2"], note = "in the line or in Glyphs: left half for all of them, *Multiple Values* where they differ. Right half: gray" },
   { heading = "A locked letter", serves = ["1.3.8"], note = "left and right side, width and the right half are gray; the groups still work" },
   { heading = "In the workspace Numbers at Letter", serves = ["12.1.2"], note = "the whole bar stands under the open letter; while the letter is too small for it, in its row above the tabs. That row stays, empty, while the bar is at the letter" },
-  { heading = "Vertical text", serves = ["11.8"], note = "top, bottom, height and origin in the place of left, width and right", when = "later" },
+  { heading = "Vertical text", serves = ["11.8"], note = "top, bottom, height and origin in the place of left, width and right; top and bottom group; between two letters the vertical kerning value" },
   { heading = "A guide", serves = ["3.1.1", "3.1.4"], note = "its name, X, Y and angle, and in the place of align:" },
   { label = "Lock Angle", serves = ["3.1.1"] },
   { label = "Stays with", serves = ["3.1.1"], note = "*Left*, *Right* or *Middle*, when the width changes" },
