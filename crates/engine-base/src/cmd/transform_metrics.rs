@@ -126,6 +126,11 @@ pub struct Corrections {
 }
 
 impl Corrections {
+    /// Those of the background alone, for a caller that takes care of the components in front itself.
+    pub fn of_background(self) -> Corrections {
+        Corrections { foreground: Vec::new(), ..self }
+    }
+
     fn apply(&self, layer: &mut Layer) {
         offset_components(&mut layer.shapes, &self.foreground);
         if !self.background.is_empty()
