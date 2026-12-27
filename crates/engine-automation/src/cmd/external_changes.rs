@@ -1037,6 +1037,7 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, source: 
         next.check_changed(&doc.font)?;
         let (before, revision) = (std::mem::replace(&mut doc.font, Arc::new(next)), doc.revision);
         doc.bump_revision();
+        doc.note_unnoted_change();
         // The file does not say what another program renamed: such a glyph counts as removed.
         crate::text_session::follow_glyphs(doc, &before, &[]);
         (doc.id, before, revision)
