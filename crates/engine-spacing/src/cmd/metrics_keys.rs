@@ -95,7 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Glyphs That Were Never Spaced",
             [],
             None,
-            "{glyphs?: [names] (default: every glyph), masters?: [ids] (default: every master)} the glyphs with a drawing whose sidebearings were never set: the layer is still as wide as a new glyph (Default Layer Width, else 600 of 1000 units per em), has no metrics key, and nobody typed a side or moved the drawing as a whole. Each master counts for itself. Accents, glyphs whose metrics automatic alignment sets, masters that take their metrics from another master, Han, Hangul, Kana and Bopomofo glyphs, and fonts with the parameter isFixedPitch are left out → {glyphs: [names, in some master], masters: [{master, glyphs: [names]}]}",
+            "{glyphs?: [names] (default: every glyph), masters?: [ids] (default: every master)} the glyphs with a drawing whose sidebearings were never set: the layer is still as wide as a new glyph (Default Layer Width, else 600 of 1000 units per em), has no metrics key, and nobody typed a side or moved the drawing as a whole. Each master counts for itself. Glyphs that are not exported, parts (names that start with `_`), accents, glyphs whose metrics automatic alignment sets, masters that take their metrics from another master, Han, Hangul, Kana and Bopomofo glyphs, and fonts with the parameter isFixedPitch are left out → {glyphs: [names, in some master], masters: [{master, glyphs: [names]}]}",
             has_doc,
             list_unspaced
         ),
