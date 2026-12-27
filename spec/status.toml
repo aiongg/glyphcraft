@@ -261,7 +261,7 @@
 "14.1.5" = { engine = "partial", window = "complete", old_window = "mostly" }
 "14.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.7" = { engine = "complete", window = "complete", old_window = "mostly" }
-"14.1.8" = { engine = "mostly", window = "complete", old_window = "partial", missing = "Larger: the reference app's own metrics file can't be read or written, its layout isn't published" }
+"14.1.8" = { engine = "mostly", window = "complete", old_window = "partial", missing = "Larger: the metrics file of version 3 can't be read or written, its layout isn't published" }
 "14.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "The check before the export doesn't name two styles that get one file name" }
 "14.2.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Waits for the engine: the variable font has no Autohint switch in Export" }
 "14.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "A setting with a misspelled name is not named" }
