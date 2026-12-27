@@ -12,7 +12,7 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::letters::{BezPath, fill};
 use glyphcraft_kit::{Cx, Value, json};
 
-use crate::Asked;
+use crate::{Asked, color_paint};
 
 /// The most instances shown side by side.
 const MOST: usize = 64;
@@ -223,6 +223,10 @@ impl Styled {
         let em = f32::from(doc.font.units_per_em.max(1)) * scale;
         let own = self.of_master();
         if own && !self.turned && !self.blurred {
+            let layer = doc.font.glyph(&item.glyph).and_then(|glyph| Some((glyph, glyph.layer(master)?)));
+            if layer.is_some_and(|(glyph, layer)| color_paint::paint(painter, cx, glyph, layer, at, scale, ink)) {
+                return;
+            }
             cx.letters.paint(painter, doc, &item.glyph, master, at, scale, ink);
             return;
         }

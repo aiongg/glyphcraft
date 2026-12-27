@@ -130,8 +130,8 @@
 "6.2.11" = { engine = "complete", window = "none", old_window = "none" }
 "6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "No half-width, proportional or shared punctuation spacing made from the drawings" }
 
-"7.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning for endings that are unused or in the wrong order; no For a Place; in the window a form is added by typing its name, Add Form is gray" }
-"7.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "With small capitals on, fi stays the lowercase ligature. Window: a line shows ligatures; editing one from the line not tried" }
+"7.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: no warning for endings that are unused or in the wrong order; no For a Language" }
+"7.1.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "With small capitals on, fi stays the lowercase ligature. Window: editing a ligature from the line not tried" }
 "7.1.3" = { engine = "complete", window = "none", old_window = "complete" }
 "7.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An unknown language code, such as .loclXYZ, is accepted. Window: the languages stand in the menu of Features; one chosen in a line not tried" }
 "7.1.5" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -203,7 +203,7 @@
 "10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
-"11.1" = { engine = "partial", window = "partial", old_window = "mostly", missing = "Window: no selected text, no cut or copy; size of a line can’t be set" }
+"11.1" = { engine = "partial", window = "mostly", old_window = "mostly", missing = "Larger: what is typed, cut and pasted in a line has no Undo" }
 "11.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: no Home and End" }
 "11.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Replaces the whole text, without Undo" }
 "11.4" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Writing at the cursor with the Text tool was not tried" }
@@ -303,7 +303,7 @@
 "19.1.7" = { window = "complete" }
 "19.1.8" = { window = "mostly", missing = "No palette for color letters; from right to left, letters that the masters can't make and typing beside it not tried" }
 "19.1.9" = { window = "none" }
-"19.2.1" = { window = "mostly", missing = "No letters chosen in a line" }
+"19.2.1" = { window = "complete" }
 "19.2.2" = { window = "mostly", missing = "After Undo of Subtract the selection is that of the result" }
 "19.2.3" = { window = "partial", missing = "Serifs; context kerning; the numbers under the letter; components and anchors not tried; the fields of a guide and a note are there, changing them not tried" }
 "19.3.1" = { window = "mostly", missing = "The tension keys, which only a Mac has" }
@@ -348,7 +348,7 @@
 "21.2.8" = { window = "mostly", missing = "No Cut, Copy and Trace" }
 "21.2.9" = { window = "mostly", missing = "No Cut and Copy: the clipboard holds no notes" }
 "21.2.10" = { window = "mostly", missing = "Color Label and Paste not tried" }
-"21.2.11" = { window = "partial", missing = "The menu opens; picking its rows not tried; no Make Ligature, as letters can't be selected in a line; no For a Language" }
+"21.2.11" = { window = "mostly", missing = "No For a Language" }
 "21.2.12" = { window = "partial", missing = "Built, not tried; Use Another Form Here waits for its dialog" }
 "21.2.13" = { window = "complete" }
 "21.2.14" = { window = "mostly", missing = "Add Form, hinting and review rows are gray" }
