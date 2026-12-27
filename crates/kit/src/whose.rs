@@ -1,6 +1,7 @@
 //! Whose steps Undo, Redo and History are about: an open letter has its own, Font Info those of the font's own values, and the
 //! Glyphs view all of them.
 
+use glyphcraft_engine::step_scope::TakeBack;
 use glyphcraft_engine::{DocState, HistoryEntry};
 use serde_json::{Value, json};
 
@@ -47,9 +48,34 @@ impl Whose {
         if !redo.is_empty() {
             return redo.iter().rev().filter(|entry| entry.takes_back.is_none()).take_while(here).collect();
         }
-        // Taken back out of turn: that is an entry of its own on top of the others.
-        let taken = doc.history.undo.last().and_then(|last| last.takes_back.as_ref()).filter(|taken| taken.glyph.is_none() && !taken.redo);
+        let Some(newest) = newest_taking_back(doc) else { return Vec::new() };
+        if *self == Whose::All {
+            return vec![newest];
+        }
+        let taken = newest.takes_back.as_ref().filter(|taken| taken.glyph.is_none() && !taken.redo);
         let step = taken.and_then(|taken| doc.history.undo.iter().find(|entry| entry.step == taken.step));
         step.filter(here).into_iter().collect()
     }
+}
+
+/// The entry that Redo for the whole font takes away again while nothing is on the redo list: the newest one that took a step
+/// back and was not itself taken back. A new change ends them.
+fn newest_taking_back(doc: &DocState) -> Option<&HistoryEntry> {
+    let mut open: Vec<(&HistoryEntry, &TakeBack)> = Vec::new();
+    for entry in &doc.history.undo {
+        let Some(taken) = &entry.takes_back else {
+            open.clear();
+            continue;
+        };
+        if let Some(cancels) = taken.cancels {
+            open.retain(|(entry, _)| entry.step != cancels);
+            continue;
+        }
+        if taken.own_redo {
+            open.retain(|(_, before)| before.step != taken.step || before.glyph != taken.glyph);
+        } else {
+            open.push((entry, taken));
+        }
+    }
+    open.pop().map(|(entry, _)| entry)
 }
