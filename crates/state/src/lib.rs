@@ -312,6 +312,9 @@ pub struct Stand {
     pub steps: Vec<serde_json::Value>,
     /// What *Copy Attributes* took.
     pub attributes: Option<String>,
+    /// The side of the letters, `left` or `right`, and a group of it that the window Kerning Groups (22.2.14) is to show
+    /// when it is drawn next.
+    pub groups_at: Option<(&'static str, Option<String>)>,
     /// The pairs selected in the panel Kerning, for the dialogs about kerning.
     pub pairs: KernPairs,
     /// The picture behind the open letter is selected.
