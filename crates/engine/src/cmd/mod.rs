@@ -29,6 +29,7 @@ pub(crate) use glyphcraft_engine_color::cmd::bitmap_strikes;
 use glyphcraft_engine_color::cmd::bitmap_view;
 use glyphcraft_engine_drawing::cmd::capital_marks;
 pub use glyphcraft_engine_layers::cmd::background;
+use glyphcraft_engine_layers::cmd::clear_layer;
 use glyphcraft_engine_masters::cmd::axes;
 mod cell_marks;
 use glyphcraft_engine_glyphs::cmd::clipboard;
@@ -413,6 +414,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     layer::specs,
     annotation::specs,
     background::specs,
+    clear_layer::specs,
     layers::specs,
     drawing_layers::specs,
     layer_copies::specs,

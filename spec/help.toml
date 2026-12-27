@@ -126,6 +126,8 @@
 "path.addSelectionToBackground" = "Adds a copy of the selection to the background and keeps what is already there."
 "path.swapWithBackground" = "Exchanges the outline and its background."
 "path.clearBackground" = "Empties the background of the layer."
+"path.clearLayer" = "Deletes the drawing of the layer: paths, components and hints. The width, the anchors and the background stay."
+"path.clearLayerForAllMasters" = "Deletes the drawing of the glyph on every master. The widths, the anchors and the backgrounds stay."
 "path.assignBackground" = "Fills the backgrounds with the outlines of another font, or with a copy of the current ones."
 "path.interpolateWithBackground" = "Moves points part of the way towards the background, or beyond it."
 "path.reverseContours" = "Reverses the direction of paths."
