@@ -24,6 +24,7 @@ mod aalt;
 mod ccmp;
 mod classes;
 mod cpsp;
+pub mod endings;
 mod figures;
 mod fractions;
 mod indic;
@@ -447,6 +448,44 @@ pub struct UpdateReport {
     /// Entries Update recognised but does not generate, and a glyph no rule could name, with the
     /// reason.
     pub not_generated: Vec<(String, String)>,
+    /// Features that belong before another one and stand after it.
+    pub misplaced: Vec<Misplaced>,
+}
+
+/// A feature that comes too late to change what an earlier one has replaced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Misplaced {
+    pub name: String,
+    /// The first feature it belongs before.
+    pub before: String,
+    pub message: String,
+}
+
+/// The features for small capitals in `features` that stand after a ligature of letters they replace: the ligature has
+/// taken the letters, and stays as it is in small capitals. The order of a font's features is the person's, so Update
+/// says it and moves nothing.
+fn misplaced(features: &[Snippet]) -> Vec<Misplaced> {
+    // The inputs of the rules that stand on a line of their own, as generated code has them.
+    let inputs = |code: &'_ str| -> Vec<Vec<String>> {
+        let rules = code.lines().filter_map(|l| l.trim().strip_prefix("sub ")?.split_once(" by "));
+        rules.map(|(input, _)| input.split_whitespace().map(str::to_string).collect()).collect()
+    };
+    let on = || features.iter().filter(|e| !e.disabled);
+    let mut out = Vec::new();
+    for (at, late) in on().enumerate().filter(|(_, e)| matches!(e.name.as_str(), "smcp" | "c2sc" | "pcap" | "c2pc")) {
+        let letters: HashSet<String> = inputs(&late.code).into_iter().filter(|i| i.len() == 1).flatten().collect();
+        let joined = on().take(at).filter(|e| matches!(e.name.as_str(), "liga" | "dlig" | "hlig" | "rlig" | "clig")).find_map(|early| {
+            let rule = inputs(&early.code).into_iter().find(|i| i.len() > 1 && i.iter().all(|g| letters.contains(g)))?;
+            Some((early.name.clone(), rule.join(" and ")))
+        });
+        if let Some((before, joined)) = joined {
+            let name = late.name.clone();
+            let message =
+                format!("{name} comes after {before}, so {joined} join first and do not become small capitals. Put {name} before {before}.");
+            out.push(Misplaced { name, before, message });
+        }
+    }
+    out
 }
 
 /// The entries computed from Update's merged list rather than from the glyphs alone.
@@ -646,6 +685,7 @@ fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateR
         merge_unwritten(&mut merged, entry, &written, &mut report);
     }
 
+    report.misplaced = misplaced(&merged.features);
     report.features = merged;
     Ok(report)
 }

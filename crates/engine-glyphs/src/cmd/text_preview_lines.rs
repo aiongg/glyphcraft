@@ -308,7 +308,14 @@ fn gids_of(lines: &[StringLine], shaper: &PreviewShaper) -> Vec<u16> {
 }
 
 /// The glyphs a text of many lines shows, each line read by itself.
-pub(super) fn glyphs_of_text(font: &Font, shaper: &PreviewShaper, text: &str, rtl: Option<bool>, features: &[FeatureSetting], language: Option<&str>) -> Vec<u16> {
+pub(super) fn glyphs_of_text(
+    font: &Font,
+    shaper: &PreviewShaper,
+    text: &str,
+    rtl: Option<bool>,
+    features: &[FeatureSetting],
+    language: Option<&str>,
+) -> Vec<u16> {
     let look = Look { shaper, language, features, advance: &|_| None, units_per_em: 1.0 };
     let mut gids = BTreeSet::new();
     for line in text.split(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
@@ -472,7 +479,25 @@ pub(super) fn query(s: &mut Session, p: &Params) -> Result<Value> {
         forms: false,
         finished: false,
     };
-    Ok(self::lines(s, &ask)?.json())
+    let made = self::lines(s, &ask)?;
+    let data = s.glyph_data()?;
+    let master = match &ask.place {
+        Place::Master(id) => id.clone(),
+        Place::Instance(_) | Place::Location(_) => font.default_master()?.id.clone(),
+    };
+    // By the item of the text each glyph came from, and whether another glyph holds it.
+    let of_line = |line: &StringLine| -> Vec<(usize, String, bool)> {
+        let name = |g: &StringGlyph| if let Shown::Glyph(name) = &g.shown { Some((g.item, name.to_string(), g.on.is_some())) } else { None };
+        line.glyphs.iter().filter_map(name).collect()
+    };
+    let named: Vec<Vec<(usize, String, bool)>> = made.lines.iter().map(of_line).collect();
+    let lines = named.iter().map(|line| line.iter().map(|(item, name, held)| (*item, name.as_str(), *held)).collect());
+    let missing = super::missing_anchors::missing_anchors(&font, &data, &master, lines);
+    let mut out = made.json();
+    if let Some(map) = out.as_object_mut() {
+        map.insert("missingAnchors".into(), missing);
+    }
+    Ok(out)
 }
 
 impl Lines {
