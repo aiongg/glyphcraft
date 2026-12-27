@@ -137,7 +137,7 @@ use glyphcraft_engine_spacing::cmd::kerning_window;
 mod licences;
 pub use glyphcraft_engine_features::cmd::ligature;
 mod loss_report;
-use glyphcraft_engine_audit::cmd::match_masters;
+pub use glyphcraft_engine_audit::cmd::match_masters;
 use glyphcraft_engine_features::cmd::mark_places;
 use glyphcraft_engine_layers::cmd::measure;
 use glyphcraft_engine_layers::cmd::measure_line;
