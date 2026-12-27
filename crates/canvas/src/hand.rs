@@ -58,6 +58,8 @@ pub(crate) struct Hand {
     after: bool,
     /// What brings the pasted shapes into the letter, when they lie far outside.
     far: Option<Value>,
+    /// What didn't come along with the last paste.
+    left_out: Option<String>,
     /// The glyph whose picture is selected.
     image: Option<String>,
     /// What Copy and Cut put on the clipboard.
@@ -156,9 +158,20 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         cx.desk(|_, stand| stand.steps.clear());
         did.push(Did::Steps(cx.stand.steps.clone()));
     }
-    let far = held.borrow_mut().far.take();
-    if let Some(params) = far {
-        cx.say_with("What you pasted lies far outside the letter", "Move It Here", move |cx| cx.run("selection.move", params));
+    let (far, left_out) = {
+        let mut hand = held.borrow_mut();
+        (hand.far.take(), hand.left_out.take())
+    };
+    match (far, left_out) {
+        (Some(params), left_out) => {
+            let mut words = "What you pasted lies far outside the letter".to_owned();
+            if let Some(left_out) = left_out {
+                words = format!("{words}. {left_out}");
+            }
+            cx.say_with(words, "Move It Here", move |cx| cx.run("selection.move", params));
+        }
+        (None, Some(left_out)) => cx.say(left_out),
+        (None, None) => {}
     }
     let fresh = held.borrow().given.is_none_or(|given| given != tool && given != NOTE_SELECT);
     if did.is_empty() && !fresh {
@@ -332,7 +345,10 @@ impl Hand {
         self.edit(target);
         let (glyph, layer) = (target_glyph, target_layer);
         let letter = Letter { glyph: &glyph, master: &master, layer: &layer, side };
-        self.give(session, tool, &mut said);
+        // A note that is being dragged keeps its tool from one frame to the next.
+        if !(tool == "select" && self.given == Some(NOTE_SELECT)) {
+            self.give(session, tool, &mut said);
+        }
         if *self.tools.selection() != tab.selection {
             self.tools.set_selection(session, tab.selection.clone());
         }
@@ -360,6 +376,7 @@ impl Hand {
                         }
                     }
                     Did::Key(..) => !self.tools.selection().annotations.is_empty(),
+                    Did::Pointer(event) if event.kind == PointerKind::Move => false,
                     _ => self.given == Some(NOTE_SELECT),
                 };
                 self.give(session, if on_note { NOTE_SELECT } else { tool }, &mut said);
@@ -419,9 +436,11 @@ impl Hand {
                 Did::Paste(text) => {
                     let now = self.tools.selection().clone();
                     let after = std::mem::take(&mut self.after);
-                    letter.paste(session, &now, &text, after).map(|(selection, back)| {
-                        self.far = back;
-                        self.tools.set_selection(session, selection.unwrap_or(now))
+                    letter.paste(session, &now, &text, after).map(|pasted| {
+                        self.far = pasted.back;
+                        // With the button of what lies far outside there is one message for both.
+                        self.left_out = pasted.left_out;
+                        self.tools.set_selection(session, pasted.selection.unwrap_or(now))
                     })
                 }
                 Did::Space(on, mods) => {
