@@ -119,6 +119,13 @@ fn save_of_a_font_whose_file_is_gone_asks_for_a_place() {
 
     run(&mut s, "file.save", json!({"force": true}));
     assert!(old.exists());
+
+    // Recovered work whose file is gone as well.
+    std::fs::remove_file(&old).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.openRecovered", json!({"path": new, "original": old}));
+    assert_eq!(picker(&mut s, "file.save")["mode"], "save");
+    assert!(s.execute("file.save", &json!({})).is_err() && !old.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

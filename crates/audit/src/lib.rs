@@ -203,7 +203,7 @@ pub struct CheckSpec {
     pub thresholds: &'static [Threshold],
     pub fix: Option<FixSpec>,
     /// Not run on a source with more than one master, where the heuristic misfires on outlines
-    /// that must stay compatible.
+    /// that must stay compatible (but see [`RUN_ON_NAMED_LAYERS`]).
     pub skip_variable: bool,
     /// Heuristic: more than `maxResults` results in one font collapse into one summary
     /// (`audit.resultCap`, [`too_many`]).
@@ -309,6 +309,10 @@ pub enum CurveType {
     Quadratic,
 }
 
+/// Checks with [`CheckSpec::skip_variable`] that still run on a layer the caller named: a line that
+/// is almost level is a slip in the drawing at hand, whatever the other masters have.
+const RUN_ON_NAMED_LAYERS: [&str; 1] = ["check.outlines.almostOrthogonalLine"];
+
 /// Font-wide facts the checks need, computed once per run.
 pub struct AuditContext<'a> {
     pub font: &'a Font,
@@ -322,6 +326,9 @@ pub struct AuditContext<'a> {
     /// The outlines were decoded from a compiled `glyf` table, whose convention is the reverse
     /// of a source's: outer contours run clockwise.
     pub glyf_outlines: bool,
+    /// The caller named the layers to check, as an editor does for the letter that is open
+    /// ([`RUN_ON_NAMED_LAYERS`]).
+    pub layers_named: bool,
     /// The masters' comparison order for the compatibility checks, built by the first glyph
     /// that needs it.
     compat_masters: std::cell::OnceCell<checks::compat::MasterOrder>,
@@ -332,13 +339,29 @@ pub struct AuditContext<'a> {
 impl<'a> AuditContext<'a> {
     /// A context with facts the caller already surveyed (see [`AuditContext::new`]).
     pub fn with_facts(font: &'a Font, grid_step: Option<f64>, main_curve: Option<CurveType>, variable: bool) -> Self {
-        Self { font, grid_step, main_curve, variable, glyf_outlines: false, compat_masters: Default::default(), mark_anchors: Default::default() }
+        Self {
+            font,
+            grid_step,
+            main_curve,
+            variable,
+            glyf_outlines: false,
+            layers_named: false,
+            compat_masters: Default::default(),
+            mark_anchors: Default::default(),
+        }
     }
 
     /// The same context, for outlines decoded from a compiled `glyf` table.
     #[must_use]
     pub fn with_glyf_outlines(mut self, glyf: bool) -> Self {
         self.glyf_outlines = glyf;
+        self
+    }
+
+    /// The same context, for a run on layers the caller named.
+    #[must_use]
+    pub fn with_layers_named(mut self, named: bool) -> Self {
+        self.layers_named = named;
         self
     }
 
@@ -627,7 +650,7 @@ pub fn audit_layer(ctx: &AuditContext<'_>, glyph: &Glyph, layer: &Layer, checks:
     let master = ctx.font.master(&layer.master).ok();
     let input = LayerInput { ctx, glyph, layer: &resolved, drawn: layer, master, contours: contour::contours(&resolved) };
     for &spec in checks {
-        if spec.skip_variable && ctx.variable {
+        if spec.skip_variable && ctx.variable && !(ctx.layers_named && RUN_ON_NAMED_LAYERS.contains(&spec.id)) {
             report.skipped.push(Skipped { check: spec.id, reason: "the source has more than one master".into() });
             continue;
         }
