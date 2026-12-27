@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_components::describe::{self, SmartModel};
-use glyphcraft_model::{LayerSide, MAX_LAYER_HINTS};
+use glyphcraft_model::{LayerSide, MAX_LAYER_HINTS, Shape, attach};
 use serde_json::{Value, json};
 
 use super::*;
@@ -19,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Components",
             [],
             None,
-            "{glyph: name, layer?: id, shapes?: [indices] (default: every shape of the layer; shapes that are not components are skipped)} the component part of the Info box for the listed components of the foreground: a field holds the value they all share and is null where they differ → {glyph, layer, component: null (no component listed) | {glyph, layer, components: [indices], base, x, y, scaleX, scaleY (percent), slant, rotation (degrees; null also for a matrix with slant), xFree, yFree (X, Y can be edited on at least one: not when aligned automatically, only Y when aligned horizontally, neither when locked), editable (scale, slant and rotation on at least one), smart: [indices of components of smart glyphs], anchors: [names all of them can attach to], anchor}}",
+            "{glyph: name, layer?: id, shapes?: [indices] (default: every shape of the layer; shapes that are not components are skipped)} the component part of the Info box for the listed components of the foreground: a field holds the value they all share and is null where they differ → {glyph, layer, component: null (no component listed) | {glyph, layer, components: [indices], base, x, y, scaleX, scaleY (percent), slant, rotation (degrees; null also for a matrix with slant), xFree, yFree (X, Y can be edited on at least one: not when aligned automatically, only Y when aligned horizontally, neither when locked), editable (scale, slant and rotation on at least one), smart: [indices of components of smart glyphs], anchors: [names all of them can attach to], anchor, scaleStrokes (percent; how much of the scale strokes take)}}",
             has_doc,
             describe_components
         )
@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Corner, Cap and Segment Components",
             [],
             None,
-            "{glyph: name, layer?: id, hints?: [hint indices], points?: [[shape, node]]} the corner, cap, segment component and brush parts of the Info box: for each kind, the listed hints of that kind, else those on the listed nodes (a cap on either of its two nodes, a segment component or brush whose segment ends at the node); with neither list, every attachment of the foreground. A field holds the value they all share and is null where they differ → {glyph, layer, corner: null | {glyph, layer, corners: [hint indices], name, scale: [x, y] (percent), mode: \"left\" | \"both\" | \"right\" | \"none\" | null, exists (every glyph exists)}, cap: null | {glyph, layer, caps, name, scale, mode, fit, exists}, segment: null | {glyph, layer, hints, name, exists, brush: false}, brush: null | {glyph, layer, hints, name, exists, brush: true}}",
+            "{glyph: name, layer?: id, hints?: [hint indices], points?: [[shape, node]]} the corner, cap, segment component and brush parts of the Info box: for each kind, the listed hints of that kind, else those on the listed nodes (a cap on either of its two nodes, a segment component or brush whose segment ends at the node); with neither list, every attachment of the foreground. A field holds the value they all share and is null where they differ → {glyph, layer, corner: null | {glyph, layer, corners: [hint indices], name, scale: [x, y] (percent), mode: \"left\" | \"both\" | \"right\" | \"none\" | null, exists (every glyph exists)}, cap: null | {glyph, layer, caps, name, scale, mode, fit, exists, place (units out of the stem, negative into it)}, segment: null | {glyph, layer, hints, name, exists, brush: false}, brush: null | {glyph, layer, hints, name, exists, brush: true, repeat: bool (false: stretched over its segment), copies (null when stretched)}}",
             has_doc,
             describe_attachments
         )
@@ -102,8 +102,21 @@ fn describe_components(s: &mut Session, v: &Value) -> Result<Value> {
     let mut shapes: Vec<usize> = if t.shapes.is_empty() { (0..r.layer.shapes.len()).collect() } else { t.shapes.clone() };
     shapes.sort_unstable();
     shapes.dedup();
-    let b = describe::component_box(font, data.as_deref(), &r.glyph.name, r.layer, &shapes);
-    Ok(json!({"glyph": r.glyph.name, "layer": r.layer.id, "component": to_json(&p, b)?}))
+    let mut b = to_json(&p, describe::component_box(font, data.as_deref(), &r.glyph.name, r.layer, &shapes))?;
+    if let Some(fields) = b.as_object_mut() {
+        let mut shares =
+            shapes.iter().filter_map(|i| if let Some(Shape::Component(c)) = r.layer.shapes.get(*i) { Some(c.scale_strokes()) } else { None });
+        let first = shares.next();
+        fields.insert("scaleStrokes".into(), json!(first.filter(|first| shares.all(|share| share == *first))));
+    }
+    Ok(json!({"glyph": r.glyph.name, "layer": r.layer.id, "component": b}))
+}
+
+/// What `read` gives for every one of `list`; `None` where they differ.
+fn shared<T: PartialEq>(list: &[usize], read: impl Fn(usize) -> Option<T>) -> Option<T> {
+    let mut values = list.iter().map(|&i| read(i));
+    let first = values.next()??;
+    values.all(|v| v.as_ref() == Some(&first)).then_some(first)
 }
 
 fn describe_attachments(s: &mut Session, v: &Value) -> Result<Value> {
@@ -119,13 +132,28 @@ fn describe_attachments(s: &mut Session, v: &Value) -> Result<Value> {
         None => Vec::new(),
     };
     let (glyph, layer, points) = (&r.glyph.name, r.layer, &t.points);
+    let cap = describe::cap_box(font, glyph, layer, &hints, points);
+    let place = cap.as_ref().and_then(|b| shared(&b.caps, |i| Some(attach::cap_hint(layer.info.hints.get(i)?).ok()??.place)));
+    let mut cap = to_json(&p, cap)?;
+    if let Some(fields) = cap.as_object_mut() {
+        fields.insert("place".into(), json!(place));
+    }
+    let brush = describe::segment_box(font, glyph, layer, &hints, points, true);
+    let read = |i: usize| Some(attach::segment_hint(layer.info.hints.get(i)?).ok()??.copies);
+    let copies = brush.as_ref().and_then(|b| shared(&b.hints, read)).flatten();
+    let repeat = brush.as_ref().and_then(|b| shared(&b.hints, |i| Some(read(i)?.is_some())));
+    let mut brush = to_json(&p, brush)?;
+    if let Some(fields) = brush.as_object_mut() {
+        fields.insert("repeat".into(), json!(repeat));
+        fields.insert("copies".into(), json!(copies));
+    }
     Ok(json!({
         "glyph": glyph,
         "layer": layer.id,
         "corner": to_json(&p, describe::corner_box(font, glyph, layer, &hints, points))?,
-        "cap": to_json(&p, describe::cap_box(font, glyph, layer, &hints, points))?,
+        "cap": cap,
         "segment": to_json(&p, describe::segment_box(font, glyph, layer, &hints, points, false))?,
-        "brush": to_json(&p, describe::segment_box(font, glyph, layer, &hints, points, true))?,
+        "brush": brush,
     }))
 }
 

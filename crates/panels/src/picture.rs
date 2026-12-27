@@ -47,8 +47,9 @@ pub fn paint_color(ui: &Ui, cx: &Cx<'_>, square: Rect, units_per_em: u16, glyph:
     color_paint::paint(&painter, cx, glyph, layer, at, scale, Look::of(ui).ink)
 }
 
-/// Where the origin of a drawing `width` units wide lies in the box, and the points per unit.
+/// Where the origin of a drawing `width` units wide lies in the box, and the points per unit. A wide letter is drawn smaller,
+/// so that all of it is there.
 fn placed(square: Rect, units_per_em: u16, width: f64) -> (Pos2, f32) {
-    let scale = square.height() / (f32::from(units_per_em.max(1)) * 1.25);
+    let scale = (square.height() / (f32::from(units_per_em.max(1)) * 1.25)).min((square.width() - 2.0) / (width as f32).max(1.0));
     (pos2(square.center().x - width as f32 * scale / 2.0, square.top() + square.height() * 0.74), scale)
 }

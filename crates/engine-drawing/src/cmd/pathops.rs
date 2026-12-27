@@ -1369,7 +1369,32 @@ fn boolean(s: &mut Session, v: &Value, id: &'static str, label: &str, op: BoolOp
     if among && p.get("shapes").is_none() {
         return Err(p.bad("`among` needs `shapes`: the paths to combine with each other"));
     }
-    run_layers(s, &p, label, &["shapes"], |layer, side, t| boolean_in(layer, side, t, (op, among), step))
+    let warning = open_paths_left(s.font()?, &p)?;
+    let out = run_layers(s, &p, label, &["shapes"], |layer, side, t| boolean_in(layer, side, t, (op, among), step))?;
+    Ok(with_warning(out, warning))
+}
+
+/// What a shape operation says when the letters it is run on have open paths, or the selection holds one: they are not
+/// combined.
+fn open_paths_left(font: &Font, p: &Params) -> Result<Option<String>> {
+    let names: Vec<&str> = match p.opt_str("glyph")? {
+        Some(glyph) => vec![glyph],
+        None => p.get("glyphs").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default(),
+    };
+    let chosen: Option<Vec<u64>> = p.get("shapes").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect());
+    let layer = p.opt_str("layer")?;
+    let side = if p.opt_str("side")? == Some("background") { LayerSide::Background } else { LayerSide::Foreground };
+    let open = names.iter().filter_map(|name| font.glyph(name)).any(|g| {
+        let first = font.masters.first().map(|m| m.id.as_str());
+        let Some(layer) = layer.or(first).and_then(|id| g.layer(id)) else { return false };
+        layer
+            .parts(side)
+            .shapes
+            .iter()
+            .enumerate()
+            .any(|(i, shape)| matches!(shape, Shape::Path(path) if !path.closed) && chosen.as_ref().is_none_or(|c| c.contains(&(i as u64))))
+    });
+    Ok(open.then(|| "open paths are not combined: they stay as they are".to_string()))
 }
 
 fn boolean_union(s: &mut Session, v: &Value) -> Result<Value> {

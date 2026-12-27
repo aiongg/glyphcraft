@@ -7,6 +7,7 @@ use crate::attach::{AttachOutlines, insert_all, is_attachment};
 use crate::corner::is_corner;
 use crate::pinned::{PinnedOutlines, draw_pinned_components, is_redirected};
 use crate::smart::{SmartOutlines, draw_smart_components};
+use crate::stroke_scale::draw_restroked_components;
 use crate::{Font, Shape};
 
 /// What [`draw_smart_stuff`] did, stage by stage.
@@ -15,11 +16,13 @@ pub struct SmartStuff {
     pub attachments: AttachOutlines,
     pub smart: SmartOutlines,
     pub pinned: PinnedOutlines,
+    pub restroked: PinnedOutlines,
 }
 
-/// `font` with its attachments fitted ([`fit_attachments`]) and then its smart and pinned components
-/// drawn ([`draw_components`]), the order in which both reference compilers apply them when they
-/// load a source. Corners go first because a smart glyph's pole layers can hold corners. A font with
+/// `font` with its attachments fitted ([`fit_attachments`]), then its smart and pinned components
+/// drawn ([`draw_components`]), the order in which both reference compilers apply them when they load a
+/// source, and last those whose strokes are not scaled with them ([`draw_restroked_components`]).
+/// Corners go first because a smart glyph's pole layers can hold corners. A font with
 /// none of these is borrowed, not copied.
 pub fn draw_smart_stuff(font: &Font) -> (Cow<'_, Font>, SmartStuff) {
     let (fitted, attachments) = fit_attachments(font);
@@ -31,7 +34,9 @@ pub fn draw_smart_stuff(font: &Font) -> (Cow<'_, Font>, SmartStuff) {
             (Cow::Owned(drawn.unwrap_or(fitted)), smart, pinned)
         }
     };
-    (out, SmartStuff { attachments, smart, pinned })
+    let (restroked, report) = draw_restroked_components(&out);
+    let restroked = if let Cow::Owned(font) = restroked { Some(font) } else { None };
+    (restroked.map_or(out, Cow::Owned), SmartStuff { attachments, smart, pinned, restroked: report })
 }
 
 /// `font` with the cap, segment and brush components and then the corner components of every layer

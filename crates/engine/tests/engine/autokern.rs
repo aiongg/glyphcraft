@@ -637,8 +637,9 @@ fn a_side_that_joins_the_next_letter_is_alike_only_with_those_that_join_there() 
             let out = run(&mut s, "kerning.buildGroups", json!({"glyphs": glyphs, "side": side}));
             let groups = out["groups"][side].as_array().unwrap();
             let has = |group: &Value, name: &str| group["glyphs"].as_array().unwrap().contains(&json!(name));
-            let is_group = |members: [&str; 2]| groups.iter().any(|group| members.iter().all(|name| has(group, name)));
-            assert!(groups.len() == 2 && is_group(joined) && is_group(free), "{side}: {out}");
+            // A side that joins the next letter needs no kerning, and so no group.
+            assert!(groups.len() == 1 && free.iter().all(|name| has(&groups[0], name)), "{side}: {out}");
+            assert_eq!(out["skipped"].as_array().unwrap().len(), 2, "{side}: {out}");
             let out = run(&mut s, "kerning.similarGlyphs", json!({"glyph": medi, "side": side, "glyphs": glyphs}));
             let [a, b] = joined;
             let other = if a == medi { b } else { a };
@@ -650,24 +651,61 @@ fn a_side_that_joins_the_next_letter_is_alike_only_with_those_that_join_there() 
     assert_eq!((out["groups"]["left"].as_array().unwrap().len(), out["groups"]["right"].as_array().unwrap().len()), (1, 1), "{out}");
 }
 
-/// A letter that is another one as its only component is in the group of that one, a small one drawn as a capital too.
+/// A letter built from another one with marks goes with that one where no mark reaches out, however different the dots make
+/// it, and two of them go together when the letter itself is not among them. Neither a copy nor the same shape brings
+/// letters of two scripts together. A letter whose letter has a group joins that.
 #[test]
-fn a_copy_of_a_letter_joins_the_group_of_that_letter() {
+fn letters_built_from_one_letter_share_a_group_and_scripts_do_not_mix() {
+    use glyphcraft_model::{Component, Shape};
     let mut s = Session::with_document();
-    draw(&mut s, "H", &[rect(50.0, 0.0, 150.0, 700.0), rect(150.0, 300.0, 400.0, 400.0), rect(400.0, 0.0, 500.0, 700.0)], 550.0);
-    draw(&mut s, "I", &[rect(50.0, 0.0, 150.0, 700.0)], 200.0);
-    s.edit("a copy", |font| {
-        font.add_glyph("palochka-cy", vec![0x4CF], 220.0)?;
-        for layer in &mut font.glyph_mut("palochka-cy")?.layers {
-            layer.shapes = vec![glyphcraft_model::Shape::Component(glyphcraft_model::Component::new("I", 10.0, 0.0))];
+    let names = ["behDotless-ar", "beh-ar", "teh-ar", "dotbelow-ar", "twodotshorizontalabove-ar", "Ie-cy", "Palochka-cy", "Lcaron", "caroncomb.alt"];
+    for name in names {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    let stem = || rect(50.0, 0.0, 150.0, 700.0);
+    draw(&mut s, "H", &[stem(), rect(150.0, 300.0, 400.0, 400.0), rect(400.0, 0.0, 500.0, 700.0)], 550.0);
+    draw(&mut s, "I", &[stem()], 200.0);
+    draw(&mut s, "Ie-cy", &[stem()], 200.0);
+    draw(&mut s, "L", &[stem(), rect(150.0, 0.0, 400.0, 100.0)], 430.0);
+    draw(&mut s, "behDotless-ar", &[rect(50.0, 0.0, 700.0, 80.0)], 750.0);
+    // The dots stand inside, near both ends.
+    draw(&mut s, "dotbelow-ar", &[rect(0.0, -250.0, 600.0, -100.0)], 600.0);
+    draw(&mut s, "twodotshorizontalabove-ar", &[rect(0.0, 200.0, 600.0, 350.0)], 600.0);
+    draw(&mut s, "caroncomb.alt", &[rect(0.0, 500.0, 80.0, 700.0)], 80.0);
+    s.edit("parts", |font| {
+        let parts: [(&str, &[(&str, f64)]); 4] = [
+            ("beh-ar", &[("behDotless-ar", 0.0), ("dotbelow-ar", 75.0)]),
+            ("teh-ar", &[("behDotless-ar", 0.0), ("twodotshorizontalabove-ar", 75.0)]),
+            ("Palochka-cy", &[("I", 10.0)]),
+            ("Lcaron", &[("L", 0.0), ("caroncomb.alt", 450.0)]),
+        ];
+        for (name, parts) in parts {
+            for layer in &mut font.glyph_mut(name)?.layers {
+                layer.shapes = parts.iter().map(|(part, x)| Shape::Component(Component::new(*part, *x, 0.0))).collect();
+                layer.width = 750.0;
+            }
         }
         Ok(())
     })
     .unwrap();
-    let out = run(&mut s, "kerning.buildGroups", json!({"glyphs": ["H", "I", "palochka-cy"]}));
+    let groups =
+        |s: &mut Session, glyphs: Value, side: &str| run(s, "kerning.buildGroups", json!({"glyphs": glyphs, "side": side}))["groups"][side].clone();
+    let found = groups(&mut s, json!(["H", "I", "Ie-cy", "Palochka-cy"]), "left");
+    let cyrillic = |group: &Value| group["glyphs"].as_array().unwrap().iter().filter(|g| g.as_str().unwrap().ends_with("-cy")).count();
+    let mut counts: Vec<usize> = found.as_array().unwrap().iter().map(cyrillic).collect();
+    counts.sort_unstable();
+    assert_eq!(counts, [0, 2], "{found}");
     for side in ["left", "right"] {
-        assert_eq!(out["groups"][side], json!([{"name": "H", "glyphs": ["H", "I", "palochka-cy"]}]), "{side}: {out}");
+        assert_eq!(groups(&mut s, json!(["beh-ar", "teh-ar"]), side)[0]["glyphs"], json!(["beh-ar", "teh-ar"]), "{side}");
+        assert_eq!(groups(&mut s, json!(["behDotless-ar", "beh-ar", "teh-ar"]), side)[0]["glyphs"].as_array().unwrap().len(), 3, "{side}");
     }
+    assert_eq!(groups(&mut s, json!(["L", "Lcaron"]), "left")[0]["glyphs"], json!(["L", "Lcaron"]));
+    assert_eq!(groups(&mut s, json!(["L", "Lcaron"]), "right"), json!([]), "the caron reaches out");
+
+    run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["L"], "group": "stem"}));
+    let out = run(&mut s, "kerning.buildGroups", json!({"glyphs": ["L", "Lcaron"], "side": "left", "apply": true}));
+    assert_eq!(out["groups"]["left"], json!([{"name": "stem", "glyphs": ["Lcaron"], "exists": true}]), "{out}");
+    assert_eq!(s.font().unwrap().glyph("Lcaron").unwrap().kern_groups.left.as_deref(), Some("stem"));
 }
 
 /// A letter that is another one with a stroke through it goes with that one on each side where the stroke reaches out by at

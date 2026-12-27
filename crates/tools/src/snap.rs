@@ -90,12 +90,12 @@ impl Moving {
                 }
             }
         }
-        for &s in &selection.shapes {
+        for &s in selection.shapes.union(&scene.hidden_shapes) {
             if let Some(path) = scene.path(s) {
                 points.extend((0..path.nodes.len()).map(|n| (s, n)));
             }
         }
-        Self { points, shapes: selection.shapes.clone() }
+        Self { points, shapes: selection.shapes.union(&scene.hidden_shapes).copied().collect() }
     }
 }
 

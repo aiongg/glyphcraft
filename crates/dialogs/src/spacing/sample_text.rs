@@ -286,6 +286,7 @@ impl SampleText {
         }
         ui.add_space(gap::S);
         if button(ui, "Edit Lists…") {
+            // Settings begins with the page these lists are on.
             ui.data_mut(|data| data.insert_temp(egui::Id::unique("22.2.2.page"), "Sample Texts".to_owned()));
             cx.open(SETTINGS);
         }

@@ -24,7 +24,8 @@ use std::collections::HashMap;
 use glyphcraft_geom::variation::{VariationModel, normalize_value};
 use glyphcraft_glyphdata::{GlyphData, SubCategory};
 
-use crate::{Anchor, Component, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Shape, Transform};
+use crate::stroke_scale::{place_stroke, turn_stroked};
+use crate::{Anchor, Component, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Shape};
 
 /// Most pole layers one smart glyph may have for one master.
 pub const MAX_SMART_POLE_LAYERS: usize = 64;
@@ -246,7 +247,7 @@ impl<'a> Ctx<'a> {
         self.nodes_left = self.nodes_left.checked_sub(count / 2).ok_or_else(too_large)?;
         let values = model.interpolate(&at, &coordinates).map_err(|_| "its pole layers do not have the same number of nodes".to_string())?;
 
-        let affine = c.affine();
+        let (affine, pen) = (c.affine(), c.stroke_pen());
         let flip = (affine.determinant() < 0.0) != c.is_reversed();
         let mut shapes = drawn_poles.into_iter().next().unwrap_or_default();
         let mut next = values.as_chunks::<2>().0.iter();
@@ -262,12 +263,13 @@ impl<'a> Ctx<'a> {
                     if !p.nodes.iter().all(|n| crate::in_range(n.x) && crate::in_range(n.y)) {
                         return Err("the interpolated outline lies beyond the coordinate limit".into());
                     }
+                    place_stroke(p, pen);
                     if flip {
-                        p.reverse();
+                        turn_stroked(p);
                     }
                 }
                 Shape::Component(inner) => {
-                    inner.transform = Transform::Matrix((affine * inner.affine()).as_coeffs());
+                    inner.take_out_of(affine, pen);
                     inner.reverse_within(c);
                     if read != master && inner.info.master_id.is_none() {
                         inner.info.master_id = Some(read.to_string());

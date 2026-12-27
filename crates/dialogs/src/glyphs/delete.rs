@@ -2,9 +2,8 @@
 
 use egui::{Align2, FontId, Label, RichText, Sense, vec2};
 use glyphcraft_kit::controls::words_in;
-use glyphcraft_kit::cx::plain;
 use glyphcraft_kit::{Cx, Look, Part, Ui, gap, json, size};
-use glyphcraft_widgets::acting::{other_users, targets};
+use glyphcraft_widgets::acting::{other_users, remove, targets};
 use glyphcraft_widgets::form;
 
 use super::picture;
@@ -89,7 +88,7 @@ impl Part for Delete {
         self.look(cx);
         if !self.names.is_empty() {
             let params = json!({ "glyphs": self.names, "components": components, "metricsKeys": "dissolve" });
-            cx.work(move |session, _, _| session.execute("glyph.removeGlyph", &params).err().map(|e| plain(&e)));
+            remove(cx, params);
         }
         true
     }

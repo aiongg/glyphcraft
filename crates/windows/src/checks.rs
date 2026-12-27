@@ -593,7 +593,10 @@ fn line(ui: &mut Ui, kind: &Kind, open: &mut BTreeSet<String>, deeds: &mut Vec<D
             }
         }
         context_menu(ui, &response, &kind.label, |ui| {
-            if menu_row(ui, "Select Glyphs", !glyphs.is_empty()) {
+            if repairs && menu_row(ui, "Repair…", true) {
+                deeds.push(Deed::Repair(kind.check.clone()));
+            }
+            if menu_row(ui, "Select All Glyphs with This Problem", !glyphs.is_empty()) {
                 deeds.push(Deed::Select(glyphs.clone()));
             }
             if menu_row(ui, "Ignore…", true) {
