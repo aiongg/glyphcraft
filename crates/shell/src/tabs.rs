@@ -5,7 +5,7 @@ use egui::{Align2, FontId, Id, Key, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::words_in;
 use glyphcraft_kit::engine::model::Font;
 use glyphcraft_kit::menu::{context_menu, menu_line, menu_row};
-use glyphcraft_kit::{Cx, Look, gap, icons, size};
+use glyphcraft_kit::{Cx, DraggedLine, Look, gap, icons, size};
 use glyphcraft_state::{Front, TabId};
 
 /// The room of the + and of the list of tabs.
@@ -142,6 +142,17 @@ fn one(ui: &mut Ui, rect: Rect, id: TabId, chosen: bool, tabs: &mut Tabs, cx: &C
     }
     if response.drag_started() {
         tabs.dragged = Some(id);
+    }
+    // A line that is dragged here from the page of another tab.
+    if response.dnd_hover_payload::<DraggedLine>().is_some_and(|line| line.0 != id) {
+        ui.painter().rect_stroke(rect.shrink(1.5), 2.0, egui::Stroke::new(2.0, look.hold), egui::StrokeKind::Middle);
+    }
+    if let Some(line) = response.dnd_release_payload::<DraggedLine>().filter(|line| line.0 != id) {
+        let DraggedLine(from, at) = *line;
+        cx.desk(move |desk, stand| {
+            desk.move_line(from, at, id);
+            stand.front = Front::Tab(id);
+        });
     }
     context_menu(ui, &response, "Tab", |ui| menu(ui, id, tabs, cx));
     response.on_hover_text(title);

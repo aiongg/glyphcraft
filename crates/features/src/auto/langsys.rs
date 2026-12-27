@@ -316,4 +316,16 @@ mod tests {
             "languagesystem DFLT dflt;\n\nlanguagesystem hebr dflt;\nlanguagesystem hebr JII;\n"
         );
     }
+
+    /// A second `languagesystem DFLT dflt;` behind that of an included file would stop every export.
+    #[test]
+    fn languages_of_an_included_file_are_not_added_again() {
+        use crate::auto::update;
+        let prefix = Snippet { code: "include(languages.fea);".into(), ..Snippet::default() };
+        let features = Features { prefixes: vec![prefix], ..Features::default() };
+        let cx = AutoContext::new(Vec::new(), Arc::new(features.clone())).unwrap();
+        assert_eq!(update(&features, &cx).unwrap().features.prefixes.len(), 2);
+        let cx = cx.with_included(vec![("languages.fea".into(), "languagesystem DFLT dflt;".into())]);
+        assert_eq!(update(&features, &cx).unwrap().features.prefixes, features.prefixes);
+    }
 }
