@@ -69,7 +69,7 @@ fn with_parts(font: &mut Font) {
     let lines = |closed: bool, points: &[(f64, f64)]| Path::new(closed, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
     let component = |name: &str| Shape::Component(Component::new(name, 5.0, 0.0));
     let ends = vec![Anchor::new("start", 0.0, 0.0), Anchor::new("end", 100.0, 0.0)];
-    let parts: [(&str, Vec<Shape>, Vec<Anchor>); 7] = [
+    let parts: [(&str, Vec<Shape>, Vec<Anchor>); 11] = [
         ("part", vec![Shape::Path(lines(true, &[(0.0, 0.0), (90.0, 0.0), (90.0, 120.0), (0.0, 120.0)]))], vec![Anchor::new("top", 45.0, 120.0)]),
         ("nested", vec![component("part")], Vec::new()),
         ("composed", vec![component("part"), component("nested")], Vec::new()),
