@@ -413,8 +413,8 @@ pub(crate) struct Glif<'a> {
     /// The UFO layers the layers go to, where the writer has placed them; else each goes to the
     /// one its name gives.
     pub names: Option<&'a LayerNames<'a>>,
-    /// The advances of the font's marks and the master whose UFO is written; `None` where only what was read counts.
-    pub marks: Option<(&'a MarkWidths, &'a glyphcraft_model::Master)>,
+    /// The advances of the font's marks; `None` where only what was read counts.
+    pub marks: Option<&'a MarkWidths>,
 }
 
 /// The lib entries glyphsLib's keys give one GLIF, and how its outline is written.
@@ -513,7 +513,7 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
         if !li.annotations.is_empty() {
             w.put(ANNOTATIONS, array(li.annotations.iter().map(annotation_to_ufo).collect()));
         }
-        if c.marks.map_or_else(|| is_recorded(g, l), |(marks, master)| marks.is_zero(master, g, l)) {
+        if c.marks.map_or_else(|| is_recorded(g, l), |marks| marks.is_zero(g, l)) {
             w.zero_width = true;
             w.put(ORIGINAL_WIDTH, number(l.width));
         }

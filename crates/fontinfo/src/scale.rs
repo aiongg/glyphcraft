@@ -5,7 +5,7 @@
 //! | Scaled | Kept |
 //! |---|---|
 //! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres | component scales, rotations and slants, interpolation timings |
-//! | component offsets | metrics keys, italic angles, smart-component values |
+//! | component offsets | italic angles, smart-component values |
 //! | anchors, layer and master guides (their positions, thickness and markers) | guide angles and magnetism (screen points) |
 //! | hint positions and widths (`place`), how far a cap sits along its stroke | hint node references, the width that names a ghost hint's kind |
 //! | annotation positions and widths | number values (`Font::numbers`) |

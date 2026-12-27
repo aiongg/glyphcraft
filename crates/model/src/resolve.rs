@@ -500,7 +500,7 @@ impl Font {
                 continue;
             };
             out.width = layer.width;
-            out.no_advance = marks.as_ref().is_some_and(|m| m.is_zero(master, g, layer));
+            out.no_advance = marks.as_ref().is_some_and(|m| m.is_zero(g, layer));
             out.vert_width = layer.info.vert_width;
             out.vert_origin = layer.info.vert_origin;
             let shapes: &[Shape] = match draw(g, layer) {

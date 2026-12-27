@@ -4,7 +4,7 @@
 //! another sidebearing, and `h` holds `=n`), stored another key, or redrew a layer whose metric was in line with its key
 //! (`=64` stays 64). The rest stays as it is: what a file brought out of line, and a side or a width an edit moved
 //! without touching the key, which `spacing.listOutOfSyncMetrics` lists. So does everything while the units per em
-//! change, since the numbers in keys are not scaled with the font. Locked glyphs keep their metrics.
+//! change, since that scales the sides and the numbers in their keys alike. Locked glyphs keep their metrics.
 
 use std::collections::HashMap;
 use std::sync::Arc;

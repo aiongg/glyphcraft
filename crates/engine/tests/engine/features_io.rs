@@ -557,6 +557,14 @@ fn a_class_the_font_has_is_known_by_its_glyphs() {
     let (r, classes, code) = import(text, "leaveOut");
     assert_eq!((classes, code.as_str()), (own.map(String::from).to_vec(), "pos @Up 5;"), "{r}");
     assert_eq!(r["classesLeftOut"], json!(["Up"]));
+
+    // The font's list of All names Up, so it would lose C with it.
+    let (r, classes, _) = import("@Up = [A B D];\n@All = [A B C d];\nfeature ss01 { pos @All 5; } ss01;", "replace");
+    assert_eq!(classes, ["Up: A B D", "All: A B C d"], "{r}");
+    // A class of the feature's own stands between the rule and the list.
+    let text = "@Up = [C B A];\n@Small = [c b a];\nfeature ss01 { @L = [@Up]; sub @L by @Small; } ss01;";
+    let (r, classes, _) = import(text, "add");
+    assert_eq!(classes, ["Up: A B C", "All: @Up d", "Up2: C B A", "Small: c b a"], "{r}");
 }
 
 /// Lines that are not feature code are named with their line in the file they are in, once each.
