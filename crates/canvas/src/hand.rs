@@ -15,6 +15,7 @@ use glyphcraft_kit::{Desk, Front, Stand, Tool};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, Overlay, PointerEvent, PointerKind, View};
 
 use crate::Page;
+use crate::nodes::little_room;
 
 #[derive(Default)]
 pub(crate) struct Hand {
@@ -23,6 +24,8 @@ pub(crate) struct Hand {
     given: Option<&'static str>,
     /// What the tool asks to draw, in units of the open letter.
     pub overlays: Vec<Overlay>,
+    /// The only shapes whose nodes show, while *Focus on Selected Paths* is on.
+    pub focus: Option<Vec<usize>>,
     /// A drag or a contour is unfinished: Esc belongs to the tool then.
     pub busy: bool,
 }
@@ -72,9 +75,10 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
     let target =
         EditTarget { glyph: Some(letter.glyph.clone()), layer: Some(row.master.clone()), master: Some(row.master.clone()), ..EditTarget::default() };
     let size = (f64::from(page.room.width()), f64::from(page.room.height()));
+    let small = little_room(page.em(row));
     let held = Rc::clone(held);
     ui.ctx().request_repaint();
-    cx.work(move |session, desk, stand| held.borrow_mut().work(session, desk, stand, tool, target, (view, size), did));
+    cx.work(move |session, desk, stand| held.borrow_mut().work(session, desk, stand, tool, target, (view, size, small), did));
 }
 
 impl Hand {
@@ -86,13 +90,14 @@ impl Hand {
         stand: &mut Stand,
         tool: &'static str,
         target: EditTarget,
-        (view, size): (View, (f64, f64)),
+        (view, size, small): (View, (f64, f64), bool),
         did: Vec<Did>,
     ) -> Option<String> {
         let Front::Tab(id) = stand.front else { return None };
         let tab = desk.tab_mut(id)?;
         let mut said = None;
         self.tools.set_view(view, Some(size));
+        self.tools.set_little_room(small);
         if self.tools.edit_target() != &target {
             self.tools.set_edit_target(target);
         }
@@ -119,7 +124,7 @@ impl Hand {
             }
         }
         let report = self.tools.report(session, Vec::new());
-        (self.overlays, self.busy) = (report.overlays, report.busy);
+        (self.overlays, self.focus, self.busy) = (report.overlays, report.focus, report.busy);
         tab.selection = report.selection;
         said
     }

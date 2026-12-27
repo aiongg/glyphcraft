@@ -5,7 +5,7 @@ use glyphcraft_kit::View;
 use glyphcraft_kit::state::{Camera, Tab};
 
 use crate::Page;
-use crate::plan::{MARGIN, Plan};
+use crate::plan::{MARGIN, Plan, Row};
 
 /// The smallest and largest zoom.
 const LEAST: f64 = 0.02;
@@ -19,6 +19,11 @@ impl Page<'_> {
     pub fn screen(&self, x: f64, y: f64) -> Pos2 {
         let (x, y) = ((x - self.camera.x) * self.camera.scale, (y - self.camera.y) * self.camera.scale);
         pos2(self.room.left() + x as f32, self.room.top() + y as f32)
+    }
+
+    /// How high the em of a row is on the screen, in points.
+    pub fn em(&self, row: &Row) -> f64 {
+        row.scale * self.camera.scale * self.cx.font().map_or(1000.0, |font| f64::from(font.units_per_em))
     }
 
     pub fn canvas(&self, at: Pos2) -> (f64, f64) {
