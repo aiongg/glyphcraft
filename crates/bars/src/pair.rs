@@ -3,7 +3,7 @@
 
 use glyphcraft_kit::controls::icon_button;
 use glyphcraft_kit::state::Mode;
-use glyphcraft_kit::{Cx, Part, Ui, Value, json};
+use glyphcraft_kit::{Cx, Part, Place, Ui, Value, json};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Lock, Position, Side, facing, locked_pair, locks};
 use glyphcraft_widgets::choose::{Row, choose};
 use glyphcraft_widgets::fields::{Line, Num};
@@ -39,9 +39,6 @@ const LOCK: f32 = 24.0;
 const MODES: [(Mode, &str); 4] =
     [(Mode::Both, "Kerning & Spacing"), (Mode::Kerning, "Kerning"), (Mode::Spacing, "Spacing"), (Mode::Context, "Context Kerning")];
 
-/// The lines are laid out from left to right.
-const DIRECTION: Direction = Direction::Ltr;
-
 #[derive(Default)]
 pub struct Pair {
     /// The kerning of the font, and the revision it was last compared with.
@@ -49,10 +46,12 @@ pub struct Pair {
     more: bool,
 }
 
-/// The two letters, and what counts between them.
+/// The two letters, and what counts between them. The first is the one read first: in a line from right to left it stands
+/// at the right.
 struct Found {
-    left: Option<String>,
-    right: Option<String>,
+    direction: Direction,
+    first: Option<String>,
+    second: Option<String>,
     master: Option<String>,
     groups: [Option<String>; 2],
     locks: [Lock; 2],
@@ -72,12 +71,15 @@ fn word(side: Side) -> String {
 
 impl Pair {
     fn found(&mut self, cx: &Cx<'_>) -> Found {
-        let (mut left, mut right) = (None, None);
+        let (mut first, mut second, mut direction) = (None, None, Direction::Ltr);
         if let Some(tab) = cx.tab() {
             let caret = tab.caret();
-            let letters = tab.lines().get(caret.line).map(|line| line.letters.as_slice()).unwrap_or_default();
-            left = caret.at.checked_sub(1).and_then(|at| letters.get(at)).cloned();
-            right = letters.get(caret.at).cloned();
+            let letter = |letter| tab.shown_letter(Place { line: caret.line, letter }).map(str::to_owned);
+            first = caret.at.checked_sub(1).and_then(letter);
+            second = letter(caret.at);
+            if tab.shown.right_to_left {
+                direction = Direction::Rtl;
+            }
         }
         if let Some(doc) = cx.doc()
             && self.index.as_ref().is_none_or(|(of, _)| *of != (doc.id, doc.revision))
@@ -87,9 +89,10 @@ impl Pair {
         }
         let master = cx.master().map(str::to_owned);
         let mut found = Found {
-            of: format!("{left:?} {right:?} {master:?}"),
-            left,
-            right,
+            of: format!("{first:?} {second:?} {master:?} {direction:?}"),
+            direction,
+            first,
+            second,
             master,
             groups: [None, None],
             locks: [Lock::Ungrouped, Lock::Ungrouped],
@@ -98,15 +101,15 @@ impl Pair {
             writes: None,
         };
         let Some((_, index)) = &self.index else { return found };
-        let group = |letter: &Option<String>, at: Position| index.group(letter.as_deref()?, facing(DIRECTION, at)).map(str::to_owned);
-        found.groups = [group(&found.left, Position::First), group(&found.right, Position::Second)];
-        if let (Some(left), Some(right), Some(master)) = (&found.left, &found.right, &found.master)
-            && let Ok(now) = locks(index, DIRECTION, master, left, right)
+        let group = |letter: &Option<String>, at: Position| index.group(letter.as_deref()?, facing(direction, at)).map(str::to_owned);
+        found.groups = [group(&found.first, Position::First), group(&found.second, Position::Second)];
+        if let (Some(left), Some(right), Some(master)) = (&found.first, &found.second, &found.master)
+            && let Ok(now) = locks(index, direction, master, left, right)
         {
             found.locks = [now.first, now.second];
-            let (first, second) = locked_pair(index, DIRECTION, left, right, now);
+            let (first, second) = locked_pair(index, direction, left, right, now);
             found.writes = Some((word(first), word(second)));
-            if let Ok(Some(applied)) = index.lookup(DIRECTION, master, left, right) {
+            if let Ok(Some(applied)) = index.lookup(direction, master, left, right) {
                 found.value = Some(applied.value);
                 found.counts = Some((applied.first.to_owned(), applied.second.to_owned()));
             }
@@ -122,10 +125,8 @@ impl Part for Pair {
         let mode = cx.tab().map_or(Mode::Both, |tab| tab.mode);
         grid::show(ui, &[COLUMNS], Fit::default(), &mut self.more, |ui, field| match field {
             Field::Name(end) => {
-                let (name, letter) = match end {
-                    End::Left => ("Left Letter", &found.left),
-                    End::Right => ("Right Letter", &found.right),
-                };
+                let name = if end == End::Left { "Left Letter" } else { "Right Letter" };
+                let letter = if found.is_first(end) { &found.first } else { &found.second };
                 let _ = Line::new(name, Some(letter.as_deref().unwrap_or(""))).enabled(false).tip(name).show(ui, NAME);
             }
             Field::Group(end) => found.group(ui, cx, end),
@@ -143,9 +144,13 @@ impl Part for Pair {
 }
 
 impl Found {
+    fn is_first(&self, end: End) -> bool {
+        (end == End::Left) == (self.direction != Direction::Rtl)
+    }
+
     /// Runs a kerning command about a pair in this master.
     fn run(&self, cx: &Cx<'_>, command: &'static str, (left, right): (&str, &str), more: Value) {
-        let mut params = json!({ "left": left, "right": right, "master": self.master, "direction": "ltr" });
+        let mut params = json!({ "left": left, "right": right, "master": self.master, "direction": self.direction.name() });
         if let (Some(params), Value::Object(more)) = (params.as_object_mut(), more) {
             params.extend(more);
         }
@@ -163,12 +168,13 @@ impl Found {
     }
 
     fn group(&self, ui: &mut Ui, cx: &Cx<'_>, end: End) {
-        let [first, second] = &self.groups;
-        let [first_lock, second_lock] = self.locks;
+        let ([first, second], [first_lock, second_lock]) = (&self.groups, self.locks);
+        let (letter, group, lock, side) =
+            if self.is_first(end) { (&self.first, first, first_lock, "left") } else { (&self.second, second, second_lock, "right") };
         // The pair meets at the right side of the left letter.
-        let (icon, letter, group, lock, name, command, side) = match end {
-            End::Left => ("kern-group-right", &self.left, first, first_lock, "Right Group of the Left Letter", "kerning.setRightGroup", "left"),
-            End::Right => ("kern-group-left", &self.right, second, second_lock, "Left Group of the Right Letter", "kerning.setLeftGroup", "right"),
+        let (icon, name, command) = match end {
+            End::Left => ("kern-group-right", "Right Group of the Left Letter", "kerning.setRightGroup"),
+            End::Right => ("kern-group-left", "Left Group of the Right Letter", "kerning.setLeftGroup"),
         };
         let now = group.as_deref().unwrap_or("");
         let width = ui.available_width() - LOCK - 5.0;
@@ -184,7 +190,7 @@ impl Found {
             Lock::Ungrouped => return,
         };
         if icon_button(ui, icon, tip, self.writes.is_some())
-            && let (Some(left), Some(right)) = (&self.left, &self.right)
+            && let (Some(left), Some(right)) = (&self.first, &self.second)
         {
             self.run(cx, command, (left, right), json!({ "side": side }));
         }

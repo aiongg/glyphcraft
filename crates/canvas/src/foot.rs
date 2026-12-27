@@ -4,9 +4,10 @@ use egui::{Align, Layout, Rect, UiBuilder, vec2};
 use glyphcraft_kit::controls::{icon_button, number, pick};
 use glyphcraft_kit::{Direction, Ui, gap};
 
+use crate::features::Shaped;
 use crate::{PREVIEW, Page, camera};
 
-pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>) {
+pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>, features: &mut Shaped) {
     let (cx, look) = (page.cx, &page.look);
     ui.painter().rect_filled(rect, 0.0, look.frame);
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
@@ -15,7 +16,7 @@ pub(crate) fn show(ui: &mut Ui, rect: Rect, page: &Page<'_>) {
     if icon_button(&mut row, "eye", "Show Preview", true) {
         cx.row(PREVIEW);
     }
-    pick(&mut row, "Features", 0, &["Features".to_owned()], 110.0);
+    features.show(&mut row, cx);
     let ways = [Direction::Automatic, Direction::LeftToRight, Direction::RightToLeft];
     let now = cx.tab().and_then(|tab| ways.iter().position(|way| *way == tab.direction)).unwrap_or(0);
     let names = ["Automatic", "Left to Right", "Right to Left"].map(str::to_owned);

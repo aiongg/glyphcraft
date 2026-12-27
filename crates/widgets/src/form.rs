@@ -4,7 +4,7 @@
 use craft::ui::runtime::measure;
 use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Heading, words};
-use glyphcraft_kit::{Look, gap, size};
+use glyphcraft_kit::{Cx, Look, gap, message, size};
 
 /// The column of the names in a window. A panel has [`size::LABEL`].
 pub const LABEL: f32 = 136.0;
@@ -29,37 +29,38 @@ pub fn tall_row<R>(ui: &mut Ui, name: &str, height: f32, add: impl FnOnce(&mut U
     .inner
 }
 
-/// The list at the end of a dialog, which takes what is left of its room, and how high its rows are to be. A dialog offers
-/// its content height without an end and scrolls it as a whole; the list scrolls by itself, so that only the rows that are
-/// seen are drawn. It has `count` rows at least `row` high, for `show_rows`. Those of a list that goes on are a little higher,
-/// so that it ends in the middle of one and one sees that it does.
+/// The list at the end of a dialog, and how high its rows are to be. The dialog opens high enough for all rows, up to the
+/// height its `Room` allows, and then gives the list what is left of it; the list scrolls by itself, so that only the rows
+/// that are seen are drawn. It has `count` rows at least `row` high, for `show_rows`. Those of a list that goes on are a
+/// little higher, so that it ends in the middle of one and one sees that it does.
 pub fn listing(ui: &Ui, row: f32, count: usize) -> (ScrollArea, f32) {
     listing_above(ui, 0.0, row, count)
 }
 
 /// The same for a list with something `foot` high under it, the distance to it included.
 pub fn listing_above(ui: &Ui, foot: f32, row: f32, count: usize) -> (ScrollArea, f32) {
-    let room = listing_room(ui, foot);
-    let list = ScrollArea::vertical().auto_shrink(false).max_height(room);
-    (list, cut_in_the_middle(room, row, ui.spacing().item_spacing.y, count))
+    let gap = ui.spacing().item_spacing.y;
+    let room = if measure::active(ui.ctx()) {
+        // One row stays free where there is none yet, so that the first one doesn't make the dialog jump.
+        let all = (count.max(1) as f32 * (row + gap) - gap).ceil();
+        all.min(ui.available_height() - foot).max(0.0)
+    } else {
+        listing_room(ui, foot)
+    };
+    (ScrollArea::vertical().auto_shrink(false).max_height(room), cut_in_the_middle(room, row, gap, count))
 }
 
-/// The height of the list with something `foot` high under it.
+/// The height of the list with something `foot` high under it; none while craft measures the dialog.
 pub fn listing_room(ui: &Ui, foot: f32) -> f32 {
-    (room_left(ui) - foot).max(0.0)
-}
-
-/// The height a dialog has left below what stands in it.
-fn room_left(ui: &Ui) -> f32 {
-    // What the content takes while craft measures it decides whether the dialog scrolls.
     let left = if measure::active(ui.ctx()) { 0.0 } else { ui.clip_rect().bottom() - ui.cursor().top() };
-    left.min(ui.available_height()).max(0.0)
+    (left.min(ui.available_height()) - foot).max(0.0)
 }
 
 /// The height of a row with which `room` ends in the middle of one, `gap` between them; `row` itself when all of them fit.
 fn cut_in_the_middle(room: f32, row: f32, gap: f32, count: usize) -> f32 {
     let step = row + gap;
-    if step <= 0.0 || count as f32 * step - gap <= room || room < step * 1.5 {
+    // Room that is short by less than a point comes from rounding.
+    if step <= 0.0 || count as f32 * step - gap <= room + 1.0 || room < step * 1.5 {
         return row;
     }
     room / ((room / step - 0.5).floor() + 0.5) - gap
@@ -72,18 +73,19 @@ pub fn warn(ui: &mut Ui, sentence: &str) {
 
 /// A sentence under the field of the row above.
 pub fn note(ui: &mut Ui, sentence: &str, color: egui::Color32) {
-    let width = ui.available_width();
-    let indent = LABEL.min(width * 0.4) + gap::S;
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_space(indent);
-        let room = (width - indent).max(80.0);
-        let text = egui::RichText::new(sentence).size(size::SMALL).color(color);
-        ui.allocate_ui_with_layout(vec2(room, 0.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(room);
-            ui.add(egui::Label::new(text).wrap());
-        });
-    });
+    let indent = indent(ui);
+    message::under(ui, indent, sentence, color);
+}
+
+/// Why the font refused what was last entered in `field` with `Cx::enter`, under the field of the row above.
+pub fn refused(ui: &mut Ui, cx: &Cx<'_>, field: &str) {
+    let indent = indent(ui);
+    message::refused(ui, cx, field, indent);
+}
+
+/// Where the fields of the rows begin.
+fn indent(ui: &Ui) -> f32 {
+    LABEL.min(ui.available_width() * 0.4) + gap::S
 }
 
 /// A section with a **+** at the end of its heading; `true` when it was pressed. `tip` names what it adds.

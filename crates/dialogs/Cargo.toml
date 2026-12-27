@@ -11,6 +11,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+craft = { workspace = true, features = ["ui"] }
+glyphcraft-format.workspace = true
 glyphcraft-glyphquery.workspace = true
 glyphcraft-kit.workspace = true
 glyphcraft-tools.workspace = true
