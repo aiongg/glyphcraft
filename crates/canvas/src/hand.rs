@@ -13,6 +13,7 @@ use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::escape;
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Layer, LayerSide, Shape};
+use glyphcraft_kit::message::after;
 use glyphcraft_kit::state::Tab;
 use glyphcraft_kit::{Desk, Front, NoteKind, Stand, Tool, Value, json, plain, sentence};
 use glyphcraft_tools::annotate::{handle, hits};
@@ -332,6 +333,7 @@ impl Hand {
             }
             match session.execute(id, &params) {
                 Ok(reply) => {
+                    said = after(&reply).or(said);
                     if let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok()) {
                         self.tools.set_selection(session, selection);
                     }

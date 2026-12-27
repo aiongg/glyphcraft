@@ -21,6 +21,7 @@ use glyphcraft_kit::engine::font_changes::ChangeKind;
 use glyphcraft_kit::engine::settings::UserSettings;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::look::{DARK, Drawn, LIGHT, Page};
+use glyphcraft_kit::message::after;
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::times::{self, computed, note, timed};
 use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, plain, theme};
@@ -326,8 +327,8 @@ impl App {
         }
         match ask {
             Ask::Run(command, params) => {
-                if let Err(e) = self.execute(command, &params) {
-                    self.window.say = e;
+                if let Some(words) = self.execute(command, &params).map_or_else(Some, |reply| after(&reply)) {
+                    self.window.say = words;
                 }
             }
             Ask::Live(live) => {
