@@ -289,6 +289,7 @@ impl App {
                 self.note_opened(self.window.font);
             }
             Ask::Pick(pick, then) => self.pick_for_part(pick, then),
+            Ask::PickFolder(title, then) => self.pick_folder_for_part(title, then),
             Ask::Open(id) => self.window.open(id),
             Ask::Close(id) => self.window.close(id),
             Ask::Say(words) => self.window.say = words,

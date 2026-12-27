@@ -26,6 +26,8 @@ pub enum Ask {
     Work(WorkAsk),
     /// Ask for a file, then do something with it on the session, with this window's font in front.
     Pick(FilePick, PickAsk),
+    /// Asks for a folder, under this title.
+    PickFolder(String, PickAsk),
     /// Opens a panel, a window or a dialog by its number.
     Open(&'static str),
     /// Closes it.
@@ -190,6 +192,11 @@ impl<'a> Cx<'a> {
     /// Shows the file window of the system; `then` runs on the session once a file is chosen, and not at all otherwise.
     pub fn pick(&self, pick: FilePick, then: impl FnOnce(&mut Session, &Path) -> Option<String> + 'static) {
         self.ask(Ask::Pick(pick, Box::new(then)));
+    }
+
+    /// The same for a folder.
+    pub fn pick_folder(&self, title: impl Into<String>, then: impl FnOnce(&mut Session, &Path) -> Option<String> + 'static) {
+        self.ask(Ask::PickFolder(title.into(), Box::new(then)));
     }
 
     pub fn open(&self, id: &'static str) {

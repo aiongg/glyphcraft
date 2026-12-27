@@ -46,6 +46,7 @@ A part reads the font and the window and changes neither. It asks, and the shell
 | open a panel, window or dialog; run a menu row | `cx.open("22.1")`, `cx.row("view.zoom-in")` |
 | say something at the foot | `cx.say("…")` |
 | ask for a file, then do something with it | `cx.pick(FilePick { saves, title, kinds, name }, \|session, path\| …)` |
+| ask for a folder, then do something with it | `cx.pick_folder(title, \|session, path\| …)` |
 | more than one command on the session, as the tools need | `cx.work(\|session, desk, stand\| …)` |
 
 State belongs to the tab (`state::Tab`), the window (`state::Stand`) or the part, never to a global. What the font knows is an
