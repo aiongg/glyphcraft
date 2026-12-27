@@ -400,7 +400,9 @@ fn slug_of(slug: &str) -> Option<&'static str> {
 
 /// The letters whose form with this ending the font doesn't have yet.
 fn lacking(font: &Font, glyphs: &[String], ending: &str) -> Vec<String> {
-    glyphs.iter().filter(|glyph| font.glyph(&format!("{glyph}.{ending}")).is_none()).cloned().collect()
+    // A space among several letters needs no form.
+    let several = glyphs.len() > 1;
+    glyphs.iter().filter(|glyph| !(several && *glyph == "space") && font.glyph(&format!("{glyph}.{ending}")).is_none()).cloned().collect()
 }
 
 /// Makes the form of one or more letters. The new ones stand in the line after `place`; a single one is open when a drawing
