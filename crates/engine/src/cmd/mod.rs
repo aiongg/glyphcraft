@@ -1,8 +1,8 @@
 //! The command registry. Ids follow the reference app's menu structure (`file.*`, `edit.*`,
 //! `glyph.*`, `path.*`…).
 //!
-//! To add a command: put it in the module for its menu (or a new module with a `specs()` function,
-//! added to [`COMMAND_TABLES`]), with id, label, menu path, shortcut, a parameter description
+//! To add a command: put it in the module for its menu in the crate of its area, `crates/engine-<area>/src/cmd/` (or a new
+//! module there with a `specs()` function, added to [`COMMAND_TABLES`]), with id, label, menu path, shortcut, a parameter description
 //! agents can call it from, an `enabled` check and a `run` function, plus tests. `run` reads its
 //! parameters through [`crate::params::Params`] and changes fonts only through
 //! [`crate::Session::edit`], which makes the change one undo step.
