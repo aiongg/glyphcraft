@@ -119,6 +119,12 @@ mod tests {
         s
     }
 
+    const UNDERLINE: [&str; 2] = ["underlinePosition", "underlineThickness"];
+
+    fn underline(font: &glyphcraft_model::Font) -> [Option<f64>; 2] {
+        UNDERLINE.map(|name| font.info.params.get(name).and_then(PValue::as_num).map(|n| n.as_f64()))
+    }
+
     fn node_xs(s: &Session, glyph: &str, layer: &str) -> Vec<f64> {
         let font = s.font().unwrap();
         let l = font.glyph(glyph).unwrap().layers.iter().find(|l| l.id == layer).unwrap();
@@ -159,13 +165,20 @@ mod tests {
             assert_eq!(m.zones[0], AlignmentZone { pos: 1126.0, size: 27.0 });
             assert_eq!(m.params.get("typoAscender"), Some(&PValue::Number(Number::int(1591))));
             assert_eq!(font.kerning.ltr.get("m01", "A", "B"), Some(-76.0));
+            assert_eq!(underline(font), [Some(-205.0), Some(102.0)], "an underline that the font doesn't state keeps its size in the em");
         }
         let mut xs = node_xs(&s, "A", "brace-1");
         xs.sort_by(f64::total_cmp);
         xs.dedup();
         assert_eq!(xs, vec![35.0, 719.0]); // 17 and 351 × 2.048, rounded
         run(&mut s, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 1000}));
-        assert!(*s.font().unwrap() == before, "1000 → 2048 → 1000 changed the font");
+        let mut back = s.font().unwrap().clone();
+        assert_eq!(underline(&back), [Some(-100.0), Some(50.0)]);
+        // Apart from the underline, which the font states from now on, everything is as it was.
+        for name in UNDERLINE {
+            Arc::make_mut(&mut back.info).params.remove(name);
+        }
+        assert!(back == before, "1000 → 2048 → 1000 changed the font");
     }
 
     #[test]
