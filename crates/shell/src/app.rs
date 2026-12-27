@@ -142,6 +142,7 @@ impl App {
         let (services, problem) = Services::open(&mut session, folder.as_deref(), ctx);
         session.always_keep_versions();
         session.set_all_window_commands(keys::all());
+        registry.begin.iter().for_each(|begin| begin(&session));
         let mut app = App {
             session,
             window: first,
