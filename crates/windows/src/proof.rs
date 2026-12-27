@@ -14,6 +14,8 @@ use glyphcraft_textlayout::preview::base_is_rtl;
 use glyphcraft_textlayout::{Direction, Item, MAX_PREVIEW_ITEMS, Text};
 use glyphcraft_widgets::{Asked, form};
 
+use crate::all_glyphs;
+
 /// The sheets and the layout of the engine each one is.
 const SHEETS: [(&str, &str); 8] = [
     ("All Glyphs", "palette"),
@@ -25,6 +27,7 @@ const SHEETS: [(&str, &str); 8] = [
     ("Fonts Side by Side", "compare"),
     ("Current Line", "placed"),
 ];
+const ALL: usize = 0;
 const SELECTED: usize = 1;
 const SIZES: usize = 2;
 const TEXT: usize = 3;
@@ -50,7 +53,9 @@ struct Set {
 }
 
 /// The width of the choices at the left.
-const CHOICES: f32 = 260.0;
+const CHOICES: f32 = 270.0;
+/// The width of each choice; with its name it fits in [`CHOICES`].
+const FIELD: f32 = 150.0;
 /// The most pixels of the picture of a page.
 const PIXELS: u64 = 1 << 21;
 
@@ -86,6 +91,8 @@ pub struct Proof {
     line_size: Option<usize>,
     /// The request for the current line, and what it was set from.
     line: Option<(Set, Result<Value, &'static str>)>,
+    /// The same for the sheet of all glyphs.
+    all: Option<(all_glyphs::Sheet, Result<Value, &'static str>)>,
     /// What the pages were asked for, and the revision of the font then.
     asked: Option<(Value, u64)>,
     told: Rc<RefCell<Told>>,
@@ -138,6 +145,9 @@ impl Proof {
         if self.sheet == LINE {
             return self.line_request(cx, page);
         }
+        if self.sheet == ALL {
+            return self.all_request(cx, styles, page);
+        }
         let mut asked = json!({ "document": true, "layout": layout, "format": "pdf", "pageSize": page, "color": self.color.unwrap_or(true) });
         let mut put = |key: &str, value: Value| {
             if let Some(map) = asked.as_object_mut() {
@@ -172,6 +182,31 @@ impl Proof {
         Ok(asked)
     }
 
+    fn all_request(&mut self, cx: &Cx<'_>, styles: &[&Value], page: [f64; 2]) -> Result<Value, &'static str> {
+        let font = cx.font().ok_or("No font is open.")?;
+        let chosen = styles.get(self.style).ok_or("Making the pages…")?;
+        let text = |key: &str| chosen.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let style = match chosen.get("index").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()) {
+            Some(at) => all_glyphs::Style::Instance(at),
+            None => all_glyphs::Style::Master(text("id")),
+        };
+        let sheet = all_glyphs::Sheet {
+            revision: cx.doc().map_or(0, |doc| doc.revision),
+            style,
+            style_name: text("label"),
+            page,
+            color: self.color.unwrap_or(true),
+        };
+        match &self.all {
+            Some((before, request)) if *before == sheet => request.clone(),
+            _ => {
+                let request = all_glyphs::request(cx, font, &sheet);
+                self.all = Some((sheet, request.clone()));
+                request
+            }
+        }
+    }
+
     /// The current line of the tab as it is set on paper.
     fn line_request(&mut self, cx: &Cx<'_>, page: [f64; 2]) -> Result<Value, &'static str> {
         let tab = cx.tab().ok_or("No line is open.")?;
@@ -199,7 +234,7 @@ impl Proof {
     fn choices(&mut self, ui: &mut Ui, cx: &Cx<'_>, styles: &[&Value]) {
         let sheets: Vec<String> = SHEETS.iter().map(|one| one.0.to_owned()).collect();
         form::row(ui, "Sheet", |ui| {
-            if let Some(at) = pick(ui, "Sheet", self.sheet, &sheets, 160.0) {
+            if let Some(at) = pick(ui, "Sheet", self.sheet, &sheets, FIELD) {
                 self.sheet = at;
                 self.page = 0;
             }
@@ -207,7 +242,7 @@ impl Proof {
         let names: Vec<String> = styles.iter().filter_map(|one| one.get("label").and_then(Value::as_str).map(str::to_owned)).collect();
         if self.sheet != BESIDE && self.sheet != LINE {
             form::row(ui, "Style", |ui| {
-                if let Some(at) = pick(ui, "Style", self.style, &names, 160.0) {
+                if let Some(at) = pick(ui, "Style", self.style, &names, FIELD) {
                     self.style = at;
                 }
             });
@@ -215,7 +250,7 @@ impl Proof {
         if self.sheet == LINE {
             let sizes: Vec<String> = LINE_SIZES.iter().map(|size| format!("{size} pt")).collect();
             form::row(ui, "Size", |ui| {
-                if let Some(at) = pick(ui, "Size", self.line_size.unwrap_or(LINE_SIZE), &sizes, 160.0) {
+                if let Some(at) = pick(ui, "Size", self.line_size.unwrap_or(LINE_SIZE), &sizes, FIELD) {
                     self.line_size = Some(at);
                     self.page = 0;
                 }
@@ -236,13 +271,13 @@ impl Proof {
         }
         let papers: Vec<String> = PAPERS.iter().map(|one| one.0.to_owned()).collect();
         form::row(ui, "Paper", |ui| {
-            if let Some(at) = pick(ui, "Paper", self.paper, &papers, 160.0) {
+            if let Some(at) = pick(ui, "Paper", self.paper, &papers, FIELD) {
                 self.paper = at;
             }
         });
         if self.sheet == SIZES || self.sheet == TEXT {
             form::row(ui, "Text", |ui| {
-                if let Some(words) = text(ui, "Text", &self.text, true, 160.0) {
+                if let Some(words) = text(ui, "Text", &self.text, true, FIELD) {
                     self.text = words;
                 }
             });
