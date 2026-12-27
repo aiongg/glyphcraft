@@ -259,6 +259,8 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
 - The stem is the `stem` parameter, or the one of the master's vertical stems nearest the ending's
   width when it is 0 or left out. Endings thinner than the stem (arms, crossbar ends) are rounded too. With no vertical
   stem and no `stem`, the filter fails and names the missing stem.
+- In a font of several masters, an ending whose sides are too short for a half circle gets a flatter
+  cap, so every master gets the same nodes. In a font of one master it stays square.
 - Each ending becomes a half circle as wide as the ending: two smooth quarter-circle cubics. The
   half circle covers the area of the square end it replaces, so the sides get `w·π/8` shorter and
   the tip stands `w·(1 − π/4)/2` (about a tenth of the width `w`) past the old end. That is the
