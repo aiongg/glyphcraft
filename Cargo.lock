@@ -4500,6 +4500,8 @@ dependencies = [
  "egui",
  "glyphcraft-io-pdf",
  "glyphcraft-kit",
+ "glyphcraft-model",
+ "glyphcraft-textlayout",
  "glyphcraft-widgets",
  "serde_json",
 ]
