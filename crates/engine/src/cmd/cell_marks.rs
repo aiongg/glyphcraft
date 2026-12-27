@@ -5,6 +5,7 @@
 //! Rows: `glyphs.cellMarks`, `fontView.cell.*`, `compatibility.editViewRedBar`.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use glyphcraft_fontinfo::target;
 use glyphcraft_model::{ColorLabel, Glyph, glyph_order, glyph_props, keeps_alternates};
@@ -30,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Font View Cell Marks",
         [],
         None,
-        "{glyphs?: [names], range?: [first, count], master?: id|name|index, work?: n} the marks of the glyphs' cells in `master` (default: the first master). `glyphs` lists names; `range` takes `count` glyphs (at most 4,096) from position `first` in glyph order; with neither, the first 4,096 glyphs. `work` caps the incompatibility checking one call does, in compared nodes (default 20,000, at most 10,000,000): glyphs not checked when it is spent are named in `pending` and show `compat: \"pending\"`; asking again checks more, and an edit to a glyph only makes that glyph pending again. → {master, indicators: bool (false while the font has no designspace or turns the check off), total: glyphs in the font, complete: bool (false when the range was cut at 4,096), pending: [names], cells: [{glyph, color: {index: n}|{rgba: [r, g, b, a]}|null, layerColor: same for the master's layer, review: \"toReview\"|\"reviewed\"|null, badges: [\"outOfSyncMetrics\"|\"customInfo\"|\"annotation\"|\"notExported\"|\"incompatible\"|\"missingInMaster\"], compat: \"fine\"|\"differs\"|\"pending\", reason: text|null, unicode: {kind: \"none\"|\"marker\"|\"char\"|\"value\", text?}, note: first 400 characters}]}. `annotation` is an annotation on the master's layer; `outOfSyncMetrics` a metrics key of any layer that no longer matches; `customInfo` stored properties that differ from the glyph database's; `missingInMaster` no layer for the master; `unicode` follows `appearance.displayUnicodeValue`: the code point in hex, else the character for CJK, else a marker",
+        "{glyphs?: [names], range?: [first, count], master?: id|name|index, work?: n} the marks of the glyphs' cells in `master` (default: the first master). `glyphs` lists names; `range` takes `count` glyphs (at most 4,096) from position `first` in glyph order; with neither, the first 4,096 glyphs. `work` caps the incompatibility checking one call does, in compared nodes (default 20,000, at most 10,000,000): glyphs not checked when it is spent are named in `pending` and show `compat: \"pending\"`; asking again checks more, and an edit to a glyph only makes that glyph pending again. → {master, indicators: bool (false while the font has no designspace or turns the check off), total: glyphs in the font, complete: bool (false when the range was cut at 4,096), pending: [names], cells: [{glyph, color: {index: n}|{rgba: [r, g, b, a]}|null, layerColor: same for the master's layer, review: \"toReview\"|\"reviewed\"|null, badges: [\"outOfSyncMetrics\"|\"customInfo\"|\"annotation\"|\"notExported\"|\"incompatible\"|\"missingInMaster\"|\"unsaved\"], compat: \"fine\"|\"differs\"|\"pending\", reason: text|null, unicode: {kind: \"none\"|\"marker\"|\"char\"|\"value\", text?}, note: first 400 characters}]}. `unsaved` is a glyph changed, added or renamed since the font was last saved (for a font never saved: since it was made or read); `annotation` is an annotation on the master's layer; `outOfSyncMetrics` a metrics key of any layer that no longer matches; `customInfo` stored properties that differ from the glyph database's; `missingInMaster` no layer for the master; `unicode` follows `appearance.displayUnicodeValue`: the code point in hex, else the character for CJK, else a marker",
         has_doc,
         cell_marks
     )]
@@ -39,6 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
 fn cell_marks(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("glyphs.cellMarks", v)?;
     let font = s.font()?.clone();
+    let saved = Arc::clone(&s.doc()?.saved);
     let master = match p.get("master") {
         None => font.masters.first().map(|m| m.id.clone()).unwrap_or_default(),
         Some(raw) => {
@@ -129,6 +131,10 @@ fn cell_marks(s: &mut Session, v: &Value) -> Result<Value> {
         };
         if layer.is_none() {
             badges.push("missingInMaster");
+        }
+        // A glyph no edit touched is the very one the saved font has.
+        if saved.glyph(name).is_none_or(|was| !Arc::ptr_eq(was, glyph) && was != glyph) {
+            badges.push("unsaved");
         }
         cells.push(json!({
             "glyph": name,

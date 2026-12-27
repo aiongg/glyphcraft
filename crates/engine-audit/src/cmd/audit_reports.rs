@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use glyphcraft_audit::Severity;
 use glyphcraft_audit::export::{self, CheckRow, ExportFormat, FaceInfo, ReportDoc, ReportFont, ReportSummary, ResultRow};
+use glyphcraft_model::Font;
 use glyphcraft_tables::limits::{MAX_COLLECTION_FONTS, MAX_FAMILY_FONTS};
 use serde_json::{Map, json};
 
@@ -34,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Audit Report",
             [],
             None,
-            "{path: path, format?: \"json\" | \"text\" | \"markdown\" | \"html\" (default from the extension of path: .json, .txt, .md, .html; else json), target?: \"document\" | path (default \"document\"), results?: a result document (written instead of the target's last results), runId?: id (without results: refused unless the document still keeps that run), minSeverity?: \"info\" | \"warn\" | \"fail\" = \"info\", noClobber?: bool} writes the last results of the target (those audit.results returns) to a file: the JSON result document, a plain-text log with one line per result (SEVERITY check-id [font] place: message) and a summary line, a Markdown report grouped by check with each check's description, or a self-contained HTML page with the same sections. Results below minSeverity are left out and the summary counts follow. A path that is one of the audited files is refused. The file is written in one step; nothing is written when the call fails → {path, format, results: count written, bytes}",
+            "{path: path, format?: \"json\" | \"text\" | \"markdown\" | \"html\" (default from the extension of path: .json, .txt, .md, .html; else json), target?: \"document\" | path (default \"document\"), results?: a result document (written instead of the target's last results), runId?: id (without results: refused unless the document still keeps that run), minSeverity?: \"info\" | \"warn\" | \"fail\" = \"info\", noClobber?: bool} writes the last results of the target (those audit.results returns) to a file: the JSON result document, a plain-text log with one line per result (SEVERITY check-id [font] place: message) the ignored results with their reason and the checks that did not run after them, and a summary line, a Markdown report grouped by check with each check's description, or a self-contained HTML page with the same sections. Results below minSeverity are left out and the summary counts follow. A path that is one of the audited files is refused. The file is written in one step; nothing is written when the call fails → {path, format, results: count written, ignored: count of ignored results written besides, bytes}",
             always,
             export_report
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -99,6 +100,7 @@ fn export_report(s: &mut Session, v: &Value) -> Result<Value> {
         (Some(_), None) => return Err(p.bad("`results` must be a result document (an object)")),
         (None, target) => {
             let mut q = Map::new();
+            q.insert("includeIgnored".into(), json!(true));
             if let Some(t) = target {
                 q.insert("target".into(), t.clone());
             }
@@ -109,17 +111,21 @@ fn export_report(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
     refuse_audited(&doc, &path)?;
-    let written = keep_at_least(&p, &mut doc, min)?;
+    let (written, ignored) = keep_at_least(&p, &mut doc, min)?;
     let bytes = match format {
         ExportFormat::Json => {
             let mut text = serde_json::to_string_pretty(&doc).map_err(|e| EngineError::Internal(format!("cannot write the result document: {e}")))?;
             text.push('\n');
             text.into_bytes()
         }
-        other => export::render(&report_doc(&doc), other).into_bytes(),
+        other => {
+            let open = doc.pointer("/target/kind").and_then(Value::as_str) == Some("document");
+            let font = open.then(|| s.doc().map(|d| d.font.clone())).transpose()?;
+            export::render(&report_doc(&doc, font.as_deref()), other).into_bytes()
+        }
     };
     file_io::write_output(&path, &bytes, &req)?;
-    Ok(json!({"path": path.to_string_lossy(), "format": format.as_str(), "results": written, "bytes": bytes.len()}))
+    Ok(json!({"path": path.to_string_lossy(), "format": format.as_str(), "results": written, "ignored": ignored, "bytes": bytes.len()}))
 }
 
 /// Refuses a report at `path` when that is a file the result document `doc` says it examined.
@@ -137,11 +143,11 @@ pub(super) fn refuse_audited(doc: &Value, path: &Path) -> Result<()> {
 }
 
 /// Drops the results below `min` and recounts the summary, where results on the ignore list count
-/// only as `ignored`; returns how many results are left.
-fn keep_at_least(p: &Params, doc: &mut Value, min: Severity) -> Result<usize> {
+/// only as `ignored`; returns how many results are left, without those and of those.
+fn keep_at_least(p: &Params, doc: &mut Value, min: Severity) -> Result<(usize, usize)> {
     let Some(obj) = doc.as_object_mut() else { return Err(p.bad("the result document is not an object")) };
     let results = match obj.get_mut("results") {
-        None | Some(Value::Null) => return Ok(0),
+        None | Some(Value::Null) => return Ok((0, 0)),
         Some(Value::Array(a)) => a,
         Some(_) => return Err(p.bad("the result document's `results` is not a list")),
     };
@@ -157,17 +163,21 @@ fn keep_at_least(p: &Params, doc: &mut Value, min: Severity) -> Result<usize> {
         }
     }
     let stale = results.iter().filter(|r| flag(r, "stale")).count();
-    let written = results.len();
+    let ignored = results.iter().filter(|r| flag(r, "ignored")).count();
+    let written = results.len().saturating_sub(ignored);
     if let Some(Value::Object(summary)) = obj.get_mut("summary") {
         let [fail, warn, info] = counts;
         summary.insert("fail".into(), json!(fail));
         summary.insert("warn".into(), json!(warn));
         summary.insert("info".into(), json!(info));
+        if ignored > 0 {
+            summary.insert("ignored".into(), json!(ignored));
+        }
         if summary.contains_key("stale") {
             summary.insert("stale".into(), json!(stale));
         }
     }
-    Ok(written)
+    Ok((written, ignored))
 }
 
 fn severity_of(r: &Value) -> Severity {
@@ -188,7 +198,10 @@ fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
 
 /// The parts of a result document the text reports show. Missing or mistyped keys read as empty:
 /// a document passed in by the caller is untrusted.
-fn report_doc(v: &Value) -> ReportDoc {
+/// `font`: the open document the report is about, for the names of its masters and layers.
+fn report_doc(v: &Value, font: Option<&Font>) -> ReportDoc {
+    let is_ignored = |r: &&Value| r.get("ignored").and_then(Value::as_bool).unwrap_or(false);
+    let (ignored, results): (Vec<&Value>, Vec<&Value>) = list(v, "results").iter().partition(is_ignored);
     let summary = v.get("summary");
     let fonts = v.pointer("/target/fonts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     ReportDoc {
@@ -219,32 +232,47 @@ fn report_doc(v: &Value) -> ReportDoc {
                 reason: text(c.get("reason")).or_else(|| text(c.get("message"))),
             })
             .collect(),
-        results: list(v, "results")
-            .iter()
-            .map(|r| {
-                let loc = r.get("location");
-                let at = |key: &str| text(loc.and_then(|l| l.get(key)));
-                ResultRow {
-                    id: text(r.get("id")).unwrap_or_default(),
-                    check: text(r.get("check")).unwrap_or_default(),
-                    code: text(r.get("code")).unwrap_or_default(),
-                    severity: severity_of(r),
-                    message: text(r.get("message")).unwrap_or_default(),
-                    font: at("font"),
-                    glyph: at("glyph").unwrap_or_default(),
-                    master: at("master"),
-                    layer: at("layer").unwrap_or_default(),
-                    table: at("table"),
-                    field: at("field"),
-                    fonts: loc
-                        .and_then(|l| l.get("fonts"))
-                        .and_then(Value::as_array)
-                        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
-                        .unwrap_or_default(),
-                    stale: r.get("stale").and_then(Value::as_bool).unwrap_or(false),
-                }
-            })
-            .collect(),
+        results: results.into_iter().map(|r| result_row(r, font)).collect(),
+        ignored: ignored.into_iter().map(|r| result_row(r, font)).collect(),
+        incomplete: v.get("partial").and_then(Value::as_bool).unwrap_or(false),
+    }
+}
+
+/// The name of the master or layer `id` of `glyph`, or the id itself.
+fn layer_label(font: Option<&Font>, glyph: &str, id: String) -> String {
+    let Some(font) = font else { return id };
+    if let Some(master) = font.masters.iter().find(|m| m.id == id) {
+        return font.master_label(master).to_string();
+    }
+    let layer = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == id));
+    layer.and_then(|l| l.info.name.clone()).filter(|name| !name.is_empty()).unwrap_or(id)
+}
+
+fn result_row(r: &Value, font: Option<&Font>) -> ResultRow {
+    let loc = r.get("location");
+    let at = |key: &str| text(loc.and_then(|l| l.get(key)));
+    let glyph = at("glyph").unwrap_or_default();
+    let why = [("ignoredReason", ""), ("ignoredDate", "since ")];
+    let why: Vec<String> = why.iter().filter_map(|(key, before)| Some(format!("{before}{}", text(r.get(*key))?))).collect();
+    ResultRow {
+        id: text(r.get("id")).unwrap_or_default(),
+        check: text(r.get("check")).unwrap_or_default(),
+        code: text(r.get("code")).unwrap_or_default(),
+        severity: severity_of(r),
+        message: text(r.get("message")).unwrap_or_default(),
+        font: at("font"),
+        master: at("master").map(|id| layer_label(font, &glyph, id)),
+        layer: at("layer").map(|id| layer_label(font, &glyph, id)).unwrap_or_default(),
+        glyph,
+        table: at("table"),
+        field: at("field"),
+        fonts: loc
+            .and_then(|l| l.get("fonts"))
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default(),
+        stale: r.get("stale").and_then(Value::as_bool).unwrap_or(false),
+        ignored: why.join(", "),
     }
 }
 

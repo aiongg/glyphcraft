@@ -82,6 +82,7 @@ mod files_store;
 use glyphcraft_engine_automation::cmd::help;
 pub use glyphcraft_engine_drawing::cmd::filter;
 pub use glyphcraft_engine_drawing::cmd::fit_curve;
+use glyphcraft_engine_drawing::cmd::freehand;
 use glyphcraft_engine_features::cmd::glyph_alternate;
 pub use glyphcraft_engine_glyphs::cmd::font_view;
 use glyphcraft_engine_glyphs::cmd::font_view_rows;
@@ -141,6 +142,7 @@ mod licences;
 pub use glyphcraft_engine_features::cmd::ligature;
 mod loss_report;
 pub use glyphcraft_engine_audit::cmd::match_masters;
+use glyphcraft_engine_features::cmd::language_forms;
 use glyphcraft_engine_features::cmd::mark_places;
 use glyphcraft_engine_features::cmd::name_endings;
 use glyphcraft_engine_layers::cmd::measure;
@@ -386,6 +388,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     ligature::specs,
     glyph_unicode_swap::specs,
     path::specs,
+    freehand::specs,
     spacing::specs,
     vertical_metrics::specs,
     metrics_keys::specs,
@@ -501,6 +504,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_rules_edit::specs,
     features_dots::specs,
     name_endings::specs,
+    language_forms::specs,
     capital_marks::specs,
     axes::specs,
     shape_order_view::specs,

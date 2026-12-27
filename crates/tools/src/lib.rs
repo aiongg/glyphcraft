@@ -97,6 +97,7 @@ pub mod zoom;
 
 pub use event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 pub use glyphcraft_components::describe::{SmartAxis, SmartHandle, SmartSize};
+pub use glyphcraft_model::ShapeId;
 pub use held::Held;
 pub use hit::{Hit, HitResult, hit_test, hit_test_with_corners, pick_test};
 pub use options::ToolOptions;

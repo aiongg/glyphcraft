@@ -1,11 +1,15 @@
 //! Menus of a part: the one at a right click and the one under an icon button. A menu is its rows, each a
 //! [`menu_row`] that answers `true` when it is picked, with a [`menu_line`] between groups.
 
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+
 use craft::theme::Srgba;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::display::Divider;
+use craft::ui::list::ThumbAspect;
 use craft::ui::menu::{Menu, MenuItem};
-use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use craft::ui::primitives::FacePaint;
+use egui::{Align2, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::controls::icon_control;
 use crate::look::{Look, gap, size};
@@ -55,6 +59,21 @@ pub fn menu_check(ui: &mut Ui, label: &str, on: Option<bool>) -> bool {
 pub fn menu_color(ui: &mut Ui, label: &str, colour: Color32, on: bool) -> bool {
     let [r, g, b, _] = colour.to_array().map(|part| f32::from(part) / 255.0);
     MenuItem::new(label.to_owned()).swatch(Srgba::rgb(r, g, b)).check(on).show(ui).ran
+}
+
+/// A row with a small drawing after its name: lines in a square whose sides go from 0 to 1. `true` when it was picked.
+pub fn menu_drawing(ui: &mut Ui, label: &str, lines: Vec<Vec<Pos2>>) -> bool {
+    let mut key = DefaultHasher::new();
+    for at in lines.iter().flatten() {
+        (at.x.to_bits(), at.y.to_bits()).hash(&mut key);
+    }
+    let face = FacePaint::new(key.finish(), move |cx, room| {
+        for line in &lines {
+            let line = line.iter().map(|at| pos2(room.left() + at.x * room.width(), room.top() + at.y * room.height())).collect();
+            cx.painter.line(line, Stroke::new(1.25, cx.ink()));
+        }
+    });
+    MenuItem::new(label.to_owned()).sample(ThumbAspect::SQUARE, face).show(ui).ran
 }
 
 /// A row that opens the menu of the rows `add` draws.

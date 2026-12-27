@@ -212,6 +212,12 @@ impl Features {
         *self.next.borrow_mut() = Next { choose: Some(key), name: false, go: bytes.map(|bytes| (bytes, true)) };
     }
 
+    /// Shows the page Languages with the forms of one letter.
+    pub fn show_languages(&mut self, letter: String) {
+        self.table = true;
+        self.forms.find(letter);
+    }
+
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let Some(font) = cx.font() else { return };
         let all = &*font.features;

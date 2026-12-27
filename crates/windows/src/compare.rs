@@ -18,6 +18,9 @@ struct Open {
 /// The kinds of difference, each with the engine's name.
 const KINDS: [(&str, &str); 5] = [("All", ""), ("Font Info", "fontInfo"), ("Masters", "masterMetrics"), ("Glyphs", "glyph"), ("Kerning", "kerning")];
 
+/// The room of Use Left and Use Right at the end of a row.
+const BUTTONS: f32 = 180.0;
+
 #[derive(Default)]
 pub struct CompareFonts {
     open: Rc<RefCell<Vec<Open>>>,
@@ -84,29 +87,40 @@ impl Part for CompareFonts {
             }
             asked
         };
-        let mut asked = asked;
-        form::row(ui, "What", |ui| {
-            let names: Vec<&str> = KINDS.iter().map(|kind| kind.0).collect();
-            if let Some(at) = segments(ui, "What", self.kind, &names, 440.0) {
-                self.kind = at;
-            }
-        });
-        let kind = KINDS.get(self.kind).map_or("", |kind| kind.1);
-        if !kind.is_empty()
-            && let Some(map) = asked.as_object_mut()
-        {
-            map.insert("categories".to_owned(), json!([kind]));
-        }
         ui.add_space(gap::S);
         let said = self.words.borrow().clone();
         if !said.is_empty() {
             ui.add(egui::Label::new(egui::RichText::new(said).size(size::WORDS).color(Look::of(ui).warn)).wrap());
         }
-        let Some(answer) = self.rows.get(ui, cx, "compareFonts.diff", &asked) else { return };
-        let rows: Vec<&Value> = answer.get("rows").and_then(Value::as_array).into_iter().flatten().collect();
+        // All differences are asked for, so that each kind can be counted.
+        let answer = self.rows.get(ui, cx, "compareFonts.diff", &asked);
+        let all: Vec<&Value> = answer.as_ref().and_then(|answer| answer.get("rows")?.as_array()).into_iter().flatten().collect();
+        let of_kind = |row: &Value, kind: &str| kind.is_empty() || row.get("category").and_then(Value::as_str) == Some(kind);
+        let more = if answer.as_ref().and_then(|answer| answer.get("truncated")?.as_bool()) == Some(true) { "+" } else { "" };
+        let names: Vec<String> = KINDS
+            .iter()
+            .map(|(name, kind)| match &answer {
+                Some(_) => format!("{name} {}{more}", all.iter().filter(|row| of_kind(row, kind)).count()),
+                None => (*name).to_owned(),
+            })
+            .collect();
+        form::row(ui, "Differences", |ui| {
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let width = ui.available_width().min(600.0);
+            if let Some(at) = segments(ui, "Differences", self.kind, &names, width) {
+                self.kind = at;
+            }
+        });
+        ui.add_space(gap::S);
+        if answer.is_none() {
+            return;
+        }
+        let kind = KINDS.get(self.kind).map_or("", |kind| kind.1);
+        let rows: Vec<&Value> = all.iter().copied().filter(|row| of_kind(row, kind)).collect();
         let look = Look::of(ui);
-        let count = if rows.len() == 1 { "1 difference".to_owned() } else { format!("{} differences", rows.len()) };
-        ui.label(egui::RichText::new(count).size(size::WORDS).color(look.quiet));
+        if rows.is_empty() {
+            ui.label(egui::RichText::new("None.").size(size::WORDS).color(look.quiet));
+        }
         let mut used = None;
         ScrollArea::vertical().id_salt("differences").auto_shrink(false).show_rows(ui, size::CONTROL, rows.len(), |ui, seen| {
             for row in rows.iter().take(seen.end).skip(seen.start) {
@@ -115,23 +129,23 @@ impl Part for CompareFonts {
                 if under {
                     ui.painter().rect_filled(rect, size::RADIUS, look.hover);
                 }
-                let part = |from: f32, to: f32| {
-                    egui::Rect::from_min_max(
-                        pos2(rect.left() + rect.width() * from, rect.top()),
-                        pos2(rect.left() + rect.width() * to - gap::S, rect.bottom()),
-                    )
+                // The names, then the two values in all the room beside the buttons.
+                let names = rect.width() * 0.28;
+                let values = (rect.width() - names - BUTTONS).max(0.0);
+                let part = |from: f32, width: f32| {
+                    egui::Rect::from_min_size(pos2(rect.left() + from, rect.top()), vec2((width - gap::S).max(0.0), rect.height()))
                 };
-                words(ui, part(0.0, 0.34), row.get("label").and_then(Value::as_str).unwrap_or_default(), look.text);
+                words(ui, part(0.0, names), label_of(row.get("label").and_then(Value::as_str).unwrap_or_default()), look.text);
                 // What differs in a glyph says more than its two summaries.
                 let differences = row.get("differences").map(said_of);
                 if let Some(differences) = differences.filter(|words| !words.is_empty()) {
-                    words(ui, part(0.34, if under { 0.64 } else { 1.0 }), &differences, look.quiet);
+                    words(ui, part(names, values), &differences, look.quiet);
                 } else {
-                    words(ui, part(0.34, 0.49), &row.get("left").map_or_else(|| "–".to_owned(), said_of), look.quiet);
-                    words(ui, part(0.49, 0.64), &row.get("right").map_or_else(|| "–".to_owned(), said_of), look.quiet);
+                    words(ui, part(names, values / 2.0), &row.get("left").map_or_else(|| "–".to_owned(), said_of), look.quiet);
+                    words(ui, part(names + values / 2.0, values / 2.0), &row.get("right").map_or_else(|| "–".to_owned(), said_of), look.quiet);
                 }
                 if under {
-                    let place = part(0.64, 1.0);
+                    let place = egui::Rect::from_min_max(pos2(rect.right() - BUTTONS, rect.top()), rect.max);
                     let id = row.get("key").and_then(Value::as_str).unwrap_or_default();
                     let mut buttons =
                         ui.new_child(egui::UiBuilder::new().max_rect(place).layout(Layout::right_to_left(Align::Center)).id_salt(("use", id)));
@@ -147,7 +161,6 @@ impl Part for CompareFonts {
         if let Some((command, row)) = used {
             let mut asked = asked;
             if let Some(map) = asked.as_object_mut() {
-                map.remove("categories");
                 map.insert("row".to_owned(), row);
             }
             let words = Rc::clone(&self.words);
@@ -248,6 +261,22 @@ impl Part for CompareFamily {
     }
 }
 
+/// The name of a Font Info field as Font Info has it; other names stand as they are.
+fn label_of(label: &str) -> &str {
+    match label {
+        "copyrights" => "Copyright",
+        "designers" => "Designer",
+        "designerURL" => "Designer URL",
+        "licenses" => "License",
+        "licenseURL" => "License URL",
+        "manufacturers" => "Manufacturer",
+        "manufacturerURL" => "Manufacturer URL",
+        "trademarks" => "Trademark",
+        "vendorID" => "Vendor ID",
+        other => other,
+    }
+}
+
 /// A value of a reply as it is read: a list with commas, nothing as a dash.
 fn said_of(value: &Value) -> String {
     match value {
@@ -255,6 +284,17 @@ fn said_of(value: &Value) -> String {
         Value::String(words) => words.clone(),
         Value::Array(all) => all.iter().take(40).map(said_of).collect::<Vec<_>>().join(", "),
         Value::Object(map) if map.get("missing").and_then(Value::as_bool) == Some(true) => "missing".to_owned(),
+        // A text of Font Info: one for all languages, or one per language.
+        Value::Object(map) if map.contains_key("single") => map.get("single").map_or_else(|| "–".to_owned(), said_of),
+        Value::Object(map) if map.contains_key("localized") => {
+            let first = map.get("localized").and_then(Value::as_array).and_then(|all| all.first());
+            first.and_then(|one| one.get("value")).map_or_else(|| "–".to_owned(), said_of)
+        }
+        // A custom parameter; its name is the label of the row.
+        Value::Object(map) if map.contains_key("name") && map.contains_key("value") => map.get("value").map_or_else(|| "–".to_owned(), said_of),
+        Value::Bool(on) => if *on { "Yes" } else { "No" }.to_owned(),
+        // Never the data as it is stored: what it holds, one after the other.
+        Value::Object(map) => map.values().take(40).map(said_of).collect::<Vec<_>>().join(", "),
         other => other.to_string(),
     }
 }
