@@ -68,32 +68,24 @@ rows = [
 [[group.f]]
 id = "19.1.4"
 name = "Tools"
-what = "Eleven buttons in six groups. Drawing tools work in the open letter."
+what = "Eleven buttons in one column. Drawing tools work in the open letter."
 how = "At the left edge. In the Glyphs tab they are gray, so that nothing moves. Hold a button for the variant behind it."
 when = "v1"
 ref = "Glyphs"
 serves = ["1.3.1", "1.1.1", "1.1.6"]
-details = [
-  "A line stands between the groups.",
-]
 rows = [
   { label = "Select", key = "V", at = "letter", serves = ["1.3.1", "1.3.2", "1.2.5", "2.2.1"] },
   { label = "Lasso", level = 1, key = "V", at = "letter", serves = ["1.3.1"], note = "V again switches between the two" },
-  { line = true },
   { label = "Pen", key = "P", at = "letter", serves = ["1.1.1", "1.1.4", "1.2.3", "1.2.4"] },
   { label = "Pencil", key = "B", at = "letter", serves = ["1.1.3"] },
   { label = "Rectangle", key = "F", at = "letter", serves = ["1.1.2"] },
   { label = "Ellipse", level = 1, key = "⇧F", at = "letter", serves = ["1.1.2"], note = "⇧F switches between the two" },
-  { line = true },
   { label = "Knife", key = "E", at = "letter", serves = ["2.1.4"] },
   { label = "Rotate", key = "R", at = "letter", serves = ["2.2.1"], note = "click the center, then drag" },
   { label = "Scale", level = 1, key = "S", at = "letter", serves = ["2.2.1"], note = "click the center, then drag" },
-  { line = true },
   { label = "Text", key = "T", at = "letter", serves = ["11.1"], note = "the only tool that shows the line in Properties" },
-  { line = true },
   { label = "Measure", key = "L", at = "letter", serves = ["3.3.1"], note = "in any letter, also across several" },
   { label = "Note", serves = ["4.3.1"], note = "text, arrow, circle, plus or minus; no key" },
-  { line = true },
   { label = "Hand", key = "H", at = "letter", serves = ["12.1.5"] },
   { label = "Zoom", key = "Z", at = "letter", serves = ["12.1.5"] },
   { heading = "Later, without a button at the start", serves = ["12.1.8"], note = "added with Customize Tools", when = "later" },

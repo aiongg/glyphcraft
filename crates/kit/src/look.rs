@@ -1,41 +1,139 @@
-//! Colours, distances and sizes. The colours come from the theme craft draws its panels with, so light, dark and high
-//! contrast follow by themselves. No part of the window has a colour or a distance of its own.
+//! Colors, distances and sizes. The colors are those of the app's own theme (`theme`), which craft draws its panels with
+//! too. No part of the window has a color or a distance of its own.
 
 use craft::theme::{ColorToken as T, Rgba, Tokens, over};
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Stroke, Ui};
 
-/// The colours of the window.
+/// The colors of the window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     /// The title bar, the row of tabs and the feet.
     pub frame: Color32,
     /// Panels and the control bar.
     pub pane: Color32,
-    /// What letters stand on.
+    /// What letters stand on, and the inside of fields.
     pub paper: Color32,
     /// The letters.
     pub ink: Color32,
     pub text: Color32,
     /// Words of less weight: captions, numbers under letters.
     pub quiet: Color32,
+    /// The strokes of icons on buttons.
+    pub icon: Color32,
     /// Lines between the parts of the window.
     pub line: Color32,
+    /// The line between two areas that stand side by side.
+    pub split: Color32,
     /// The thin edge of a control.
     pub edge: Color32,
+    /// What is under the pointer.
     pub hover: Color32,
-    /// What you hold: the accent, what lies behind it and words on it.
+    /// The quiet ground of what stands apart in a list or a row: a card, the track of segments.
+    pub band: Color32,
+    /// What is chosen: the accent for its words and icon, what lies behind it (`soft`), and words on the accent itself.
     pub hold: Color32,
     pub soft: Color32,
     pub on_hold: Color32,
-    /// The lines of the heights behind letters, and guides.
+    /// Guide lines on the paper.
+    pub hair: Color32,
+    /// The lines of the heights behind letters.
     pub level: Color32,
+    /// Letters the font doesn't have.
+    pub pale: Color32,
+    /// Letters of the masters and instances nobody drew.
+    pub between: Color32,
+    /// The room of the side in hand, and of the other sides.
+    pub side: Color32,
+    pub side_rest: Color32,
+    /// The gap of two letters that kerning made wider; one it made closer has the color of `side`.
+    pub wider: Color32,
+    /// The track of a slider and of an axis, and the dots on it.
+    pub track: Color32,
+    pub dot: Color32,
     pub bad: Color32,
     pub warn: Color32,
     pub good: Color32,
+    /// The dot on what isn't saved.
+    pub unsaved: Color32,
+    /// The marks a letter can carry: yellow, red, green; then blue and purple.
+    pub marks: [Color32; 3],
+    pub tints: [Color32; 2],
 }
 
-fn colour(c: Rgba) -> Color32 {
+const fn rgb(hex: u32) -> Color32 {
+    Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+/// The app's own theme, light.
+pub const LIGHT: Look = Look {
+    frame: rgb(0xe9ebed),
+    pane: rgb(0xf5f6f7),
+    paper: rgb(0xffffff),
+    ink: rgb(0x15171a),
+    text: rgb(0x1d1f22),
+    quiet: rgb(0x5a6067),
+    icon: rgb(0x3b4046),
+    line: rgb(0xdcdfe2),
+    split: rgb(0xc9ced3),
+    edge: rgb(0xd3d7db),
+    hover: rgb(0xe4e7ea),
+    band: rgb(0xeceef0),
+    hold: rgb(0x1a5fd6),
+    soft: rgb(0xdbe7fc),
+    on_hold: rgb(0xffffff),
+    hair: rgb(0xe9ebed),
+    level: rgb(0xcfd3d7),
+    pale: rgb(0xc3c8ce),
+    between: rgb(0x7d848b),
+    side: rgb(0xbcd3f8),
+    side_rest: rgb(0xeaedf0),
+    wider: rgb(0xf6d88c),
+    track: rgb(0xc5cad0),
+    dot: rgb(0x9aa1a9),
+    bad: rgb(0xc0271b),
+    warn: rgb(0x9a5b00),
+    good: rgb(0x0a7849),
+    unsaved: rgb(0xe0a21b),
+    marks: [rgb(0xe0a21b), rgb(0xd4483b), rgb(0x2f9e6b)],
+    tints: [rgb(0x4a86e8), rgb(0x9a62c9)],
+};
+
+/// The app's own theme, dark.
+pub const DARK: Look = Look {
+    frame: rgb(0x26282b),
+    pane: rgb(0x1f2123),
+    paper: rgb(0x17191b),
+    ink: rgb(0xe4e6e9),
+    text: rgb(0xd6d9dc),
+    quiet: rgb(0x9aa1a9),
+    icon: rgb(0xb9bfc6),
+    line: rgb(0x33373b),
+    split: rgb(0x454a50),
+    edge: rgb(0x43484e),
+    hover: rgb(0x303438),
+    band: rgb(0x2d3033),
+    hold: rgb(0x6ea3ff),
+    soft: rgb(0x223555),
+    on_hold: rgb(0x0d1a30),
+    hair: rgb(0x2a2d30),
+    level: rgb(0x41464b),
+    pale: rgb(0x4d5359),
+    between: rgb(0x858c94),
+    side: rgb(0x2c4a7c),
+    side_rest: rgb(0x26292c),
+    wider: rgb(0x6b5420),
+    track: rgb(0x4a5057),
+    dot: rgb(0x6d747c),
+    bad: rgb(0xff8579),
+    warn: rgb(0xe3a94f),
+    good: rgb(0x5cc794),
+    unsaved: rgb(0xe0a21b),
+    marks: [rgb(0xe0a21b), rgb(0xe5685c), rgb(0x45b883)],
+    tints: [rgb(0x4a86e8), rgb(0x9a62c9)],
+};
+
+fn color(c: Rgba) -> Color32 {
     let [r, g, b, a] = c.0;
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
@@ -45,30 +143,35 @@ impl Look {
         Look::from_tokens(Env::of(ui).tokens.tokens())
     }
 
+    /// The colors of the own theme, or for any other theme those craft has a token for.
     fn from_tokens(tokens: &Tokens) -> Look {
         let pane = tokens.color(T::SurfacePanel).with_alpha(u8::MAX);
-        let on_pane = |token: T| colour(over(tokens.color(token), pane));
+        let on_pane = |token: T| color(over(tokens.color(token), pane));
+        for own in [LIGHT, DARK] {
+            if (color(pane), on_pane(T::TextNormal), on_pane(T::AccentIndicator)) == (own.pane, own.text, own.hold) {
+                return own;
+            }
+        }
         let [r, g, b, _] = pane.0;
         let dark = u16::from(r) + u16::from(g) + u16::from(b) < 384;
-        let paper = if dark { Color32::from_rgb(0x1b, 0x1d, 0x20) } else { Color32::WHITE };
-        let ink = if dark { Color32::from_rgb(0xe6, 0xe7, 0xe9) } else { Color32::from_rgb(0x14, 0x16, 0x1a) };
         Look {
             frame: on_pane(T::SurfaceChrome),
-            pane: colour(pane),
-            paper,
-            ink,
+            pane: color(pane),
             text: on_pane(T::TextNormal),
             quiet: on_pane(T::TextMuted),
+            icon: on_pane(T::TextNormal),
             line: on_pane(T::LineDivider),
+            split: on_pane(T::LineBorder),
             edge: on_pane(T::LineControlEdge),
             hover: on_pane(T::StateHover),
+            band: on_pane(T::StateHover),
             hold: on_pane(T::AccentIndicator),
             soft: on_pane(T::AccentSoft),
             on_hold: on_pane(T::TextOnAccentIndicator),
-            level: if dark { Color32::from_rgb(0x3b, 0x40, 0x47) } else { Color32::from_rgb(0xd3, 0xd7, 0xdc) },
             bad: on_pane(T::StatusBadSolid),
             warn: on_pane(T::StatusWarnSolid),
             good: on_pane(T::StatusGoodSolid),
+            ..if dark { DARK } else { LIGHT }
         }
     }
 
@@ -111,6 +214,7 @@ pub mod size {
     pub const LABEL: f32 = 84.0;
     /// A control.
     pub const CONTROL: f32 = 24.0;
-    /// The corners of what is drawn here: a chosen row, a tab.
-    pub const RADIUS: f32 = 4.0;
+    /// The corners of a control, of what is drawn here (a chosen row, a tab), and of menus.
+    pub const RADIUS: f32 = 6.0;
+    pub const RADIUS_MENU: f32 = 8.0;
 }

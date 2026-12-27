@@ -17,10 +17,8 @@ pub struct Properties;
 impl Part for Properties {
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let Some(entry) = list::entry(applies(cx)) else { return };
-        // The rows up to the second heading: the others are for another selection.
-        let own = entry.rows.iter().skip_while(|row| row.heading.is_some()).take_while(|row| row.heading.is_none());
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            section(ui, &entry.name, |ui| own.clone().for_each(|row| skeleton::line(ui, row)));
+            section(ui, &entry.name, skeleton::show);
         });
     }
 }
