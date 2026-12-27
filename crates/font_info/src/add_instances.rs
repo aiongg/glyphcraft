@@ -10,6 +10,7 @@ use glyphcraft_widgets::fields::Num;
 use glyphcraft_widgets::form::{listing, row};
 
 use crate::exports::{WEIGHTS, WIDTHS, is_static};
+use crate::sheet::batch;
 
 /// The most instances added at once.
 const MOST: usize = 200;
@@ -74,15 +75,11 @@ impl Part for AddInstances {
         let tags: Vec<String> = font.axes.iter().map(|axis| axis.tag.clone()).collect();
         let (new, _) = self.new_ones(font);
         cx.work(move |session, _, _| {
-            let step = session.one_step("Add Instances", |session| {
-                for new in &new {
-                    let place: serde_json::Map<String, Value> = tags.iter().cloned().zip(new.place.iter().map(|value| json!(value))).collect();
-                    let params = json!({"styleName": new.name, "axes": place, "weightClass": new.weight, "widthClass": new.width});
-                    session.execute("font.instance.add", &params)?;
-                }
-                Ok(())
-            });
-            step.err().map(|e| glyphcraft_kit::plain(&e))
+            let step = |new: &New| {
+                let place: serde_json::Map<String, Value> = tags.iter().cloned().zip(new.place.iter().map(|value| json!(value))).collect();
+                ("font.instance.add", json!({"styleName": new.name, "axes": place, "weightClass": new.weight, "widthClass": new.width}))
+            };
+            batch(session, "Add Instances", new.iter().map(step).collect()).err()
         });
         true
     }

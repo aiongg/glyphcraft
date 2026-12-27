@@ -120,7 +120,8 @@ pub enum Act {
     Dialog(&'static str),
     /// Copy Attributes.
     Take(Value),
-    Colors,
+    /// The color labels, for these glyphs.
+    Colors(Vec<String>),
     Rows(Vec<Option<Line>>),
     /// What only the one that shows the menu can do: [`draw`] gives it back.
     Own(&'static str),
@@ -300,7 +301,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
                 _ => None,
             })
         }
-        "export" | "lock" | "color-label" => whole(font, glyph, row.label, slug),
+        "export" | "lock" | "color-label" => whole(font, std::slice::from_ref(glyph), row.label, slug),
         // The engine has no command for it, or the row belongs to a thing that isn't there.
         _ => None,
     }
@@ -311,12 +312,12 @@ fn is_locked(font: &Font, glyph: &str) -> bool {
 }
 
 /// The rows about the whole glyph.
-pub fn whole(font: &Font, name: &str, label: &str, slug: &str) -> Option<Line> {
-    let glyph = font.glyph(name)?;
+pub fn whole(font: &Font, names: &[String], label: &str, slug: &str) -> Option<Line> {
+    let glyph = font.glyph(names.first()?)?;
     let (act, checked) = match slug {
-        "export" => (Act::Run("glyph.setExport", json!({ "glyphs": [name], "export": !glyph.export })), Some(glyph.export)),
-        "lock" => (Act::Run("glyph.toggleLocked", json!({ "glyphs": [name] })), Some(glyph.info.locked)),
-        _ => (Act::Colors, None),
+        "export" => (Act::Run("glyph.setExport", json!({ "glyphs": names, "export": !glyph.export })), Some(glyph.export)),
+        "lock" => (Act::Run("glyph.toggleLocked", json!({ "glyphs": names, "locked": !glyph.info.locked })), Some(glyph.info.locked)),
+        _ => (Act::Colors(names.to_vec()), None),
     };
     Some(Line { label: label.to_owned(), act: Some(act), checked })
 }
@@ -348,7 +349,7 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
         };
         match &line.act {
             Some(Act::Rows(rows)) => submenu(ui, &line.label, |ui| own = draw(ui, cx, right, rows).or(own)),
-            Some(Act::Colors) => submenu(ui, &line.label, |ui| color_rows(ui, cx, std::slice::from_ref(&right.glyph), Some(&right.layer))),
+            Some(Act::Colors(names)) => submenu(ui, &line.label, |ui| color_rows(ui, cx, names, Some(&right.layer))),
             Some(Act::Parts(command, params, starts, key)) => submenu(ui, &line.label, |ui| {
                 let names = cx.font().into_iter().flat_map(|font| font.glyphs.iter()).map(|glyph| glyph.name.to_string());
                 let names: Vec<String> = names.filter(|name| name.strip_prefix(starts).is_some_and(|rest| !rest.is_empty())).take(PARTS).collect();
@@ -420,7 +421,7 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
                 Err(e) => Some(plain(&e)),
             });
         }
-        Act::Colors | Act::Rows(_) | Act::Parts(..) | Act::Own(_) => {}
+        Act::Colors(_) | Act::Rows(_) | Act::Parts(..) | Act::Own(_) => {}
     }
 }
 

@@ -23,8 +23,8 @@ use crate::{Page, behind, hints, marks, nodes, notes, parts};
 const OUTLINE: (f32, f32) = (1.0, 1.3);
 /// Half the side of a handle of the box.
 const KNOB: f32 = 2.5;
-/// The radius of a gradient's handle.
-const STOP: f32 = 5.0;
+/// The radius of a gradient's handle, in a small letter and in a large one.
+const STOP: (f32, f32) = (3.0, 5.0);
 
 /// The open letter on the screen.
 pub(crate) struct Open<'a> {
@@ -113,6 +113,8 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     }
     let at = |x: f64, y: f64| open.at(x, y);
     let size = (page.em(open.row), open.small);
+    let (heights, bands) = behind::heights(&open);
+    painter.extend(nodes::touching(&open.layer, (&heights, &bands), size.0, look, &at, painter.clip_rect()));
     painter.extend(nodes::shapes(&open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect()));
     parts::anchors(ui, &open, &tab.selection);
     if let Some(marks) = &hinted {
@@ -140,7 +142,7 @@ fn gradients(painter: &egui::Painter, open: &Open<'_>, selection: &Selection) {
             painter.line_segment([start, finish], Stroke::new(1.0, look.text));
         }
         if seen(at) {
-            painter.circle(at, STOP, look.paper, Stroke::new(1.5, look.hold));
+            painter.circle(at, if open.small { STOP.0 } else { STOP.1 }, look.paper, Stroke::new(1.5, look.hold));
         }
     }
 }
