@@ -977,3 +977,17 @@ fn built_characters_are_marked_to_review_in_the_step_that_builds_them() {
     run(&mut s, "edit.undo", json!({}));
     assert!(s.font().unwrap().glyph("eacute").is_none());
 }
+
+#[test]
+fn paste_can_keep_the_glyphs_the_font_has() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addGlyphs", json!({"text": "one.kept two.new"}));
+    let copied = run(&mut s, "edit.copy", json!({"glyphs": ["one.kept", "two.new"]}));
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["two.new"]}));
+    let before = names(&s);
+    let r = run(&mut s, "edit.paste", json!({"json": copied["json"], "onExisting": "keep"}));
+    assert_eq!((strings(&r["glyphs"]), strings(&r["kept"])), (vec!["two.new".to_string()], vec!["one.kept".to_string()]));
+    assert_eq!(names(&s).len(), before.len() + 1);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(names(&s), before);
+}
