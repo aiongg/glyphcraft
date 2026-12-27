@@ -527,3 +527,45 @@ fn a_font_wide_audit_fix_lists_the_locked_glyphs() {
     let r = run(&mut s, "audit.fix", json!({"profile": "strict", "checks": [CHECK], "safeOnly": false}));
     assert_eq!(r["applied"], json!([]), "{r}");
 }
+
+/// Every command that changes drawings keeps a locked path as it is, and Undo gives back the font from before.
+#[test]
+fn a_locked_path_stays_under_every_command_that_draws() {
+    let drawn = || {
+        let mut s = Session::with_document();
+        for (x, y) in [(0, 0), (300, 10)] {
+            let nodes = json!([{"x": x, "y": y}, {"x": x + 101, "y": y + 5}, {"x": x + 90, "y": y + 203}, {"x": x + 7, "y": y + 190}]);
+            s.execute("path.addPath", &json!({"glyph": "a", "nodes": nodes, "closed": true})).unwrap();
+        }
+        s.execute("path.lockPath", &json!({"glyph": "a", "shapes": [0]})).unwrap();
+        s
+    };
+    let shapes = |s: &Session| s.font().unwrap().glyph("a").unwrap().layers[0].shapes.clone();
+    let steps = [
+        ("transform.mirrorHorizontal", json!({}), true),
+        ("transform.rotateClockwise", json!({"angle": 10}), true),
+        ("path.transformations", json!({"translate": {"x": 20, "y": 0}}), true),
+        ("selection.move", json!({"shapes": [0, 1], "dx": 10, "dy": 0}), true),
+        ("selection.move", json!({"points": [[0, 1], [1, 1]], "dx": 10, "dy": 0}), true),
+        ("selection.move", json!({"shapes": [0], "dx": 10, "dy": 0}), false),
+        ("transform.mirrorVertical", json!({"shapes": [0]}), false),
+        ("filter.roundCorners", json!({"radius": 20}), true),
+        ("path.reverseContours", json!({"shapes": [0]}), false),
+        ("edit.delete", json!({"shapes": [0]}), false),
+    ];
+    for (id, params, changes) in steps {
+        let mut s = drawn();
+        let was = shapes(&s);
+        let mut params = params;
+        params["glyph"] = json!("a");
+        let reply = s.execute(id, &params);
+        assert_eq!(reply.is_ok(), changes, "{id} {params}: {reply:?}");
+        let now = shapes(&s);
+        assert_eq!(now[0], was[0], "{id} {params}");
+        assert_eq!(now[1] != was[1], changes, "{id} {params}");
+        if changes {
+            s.execute("edit.undo", &json!({})).unwrap();
+            assert_eq!(shapes(&s), was, "undo {id}");
+        }
+    }
+}
