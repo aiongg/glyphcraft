@@ -7,11 +7,12 @@ use glyphcraft_kit::{Cx, RowDef, RowState, Tool, Value, clip, json, plain};
 use glyphcraft_tools::selection::select_all;
 use glyphcraft_tools::{Scene, Selection};
 
-pub const ROWS: [RowDef; 7] = [
+pub const ROWS: [RowDef; 8] = [
     RowDef::new("edit.cut", |cx| wish(cx, "edit.cut")).when(taken),
     RowDef::new("edit.copy", |cx| wish(cx, "edit.copy")).when(|cx| if typing(cx) { taken(cx) } else { in_letter(cx) }),
     RowDef::new("edit.paste", |cx| wish(cx, "edit.paste")).when(in_either),
     RowDef::new("edit.paste-after", |cx| wish(cx, "edit.paste-after")).when(in_letter),
+    RowDef::new("edit.duplicate", |cx| wish(cx, "edit.duplicate")).when(|cx| if typing(cx) { RowState::OFF } else { selected(cx) }),
     RowDef::new("edit.delete", |cx| wish(cx, "edit.delete")).when(|cx| if typing(cx) { taken(cx) } else { in_letter(cx) }),
     RowDef::new("edit.select-all", |cx| wish(cx, "edit.select-all")).when(in_either),
     RowDef::new("edit.deselect-all", |cx| wish(cx, "edit.deselect-all")).when(taken),
@@ -85,6 +86,16 @@ impl Letter<'_> {
         let Some(targets) = self.scene(session).map(|scene| now.targets(&scene)) else { return Ok(None) };
         let answer = session.execute("edit.cut", &Value::Object(targets)).map_err(|e| plain(&e))?;
         Ok(for_clipboard(&answer))
+    }
+
+    /// Adds a copy of what is selected and selects it: a little to the right and below, so that it doesn't cover the original.
+    /// The clipboard keeps what it has.
+    pub fn duplicate(&self, session: &mut Session, now: &Selection) -> Result<Option<Selection>, String> {
+        let Some(mut params) = self.scene(session).map(|scene| now.targets(&scene)) else { return Ok(None) };
+        let by = session.font().map_or(20.0, |font| (f64::from(font.units_per_em) / 50.0).round().max(1.0));
+        params.extend([("dx", json!(by)), ("dy", json!(-by)), ("duplicate", json!(true))].map(|(key, value)| (key.to_owned(), value)));
+        let answer = session.execute("selection.move", &Value::Object(params)).map_err(|e| plain(&e))?;
+        Ok(answer.get("selection").and_then(|selection| Selection::from_reply(selection).ok()))
     }
 
     /// Adds what the text of the clipboard holds. What came in is selected. `after`: a copied glyph comes to the right of the
