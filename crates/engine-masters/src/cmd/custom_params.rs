@@ -428,6 +428,9 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     })?;
     let font = s.font()?;
     warnings.extend(hidden_records(&before, font, scope));
+    if let Some(meant) = catalog::nearly(given) {
+        warnings.push(format!("no export reads a custom parameter called `{given}`; there is one called `{}`", meant.name));
+    }
     let mut out = json!({
         "scope": scope.name(),
         "targets": indexes.iter().map(|i| describe_target(font, scope, *i)).collect::<Vec<_>>(),

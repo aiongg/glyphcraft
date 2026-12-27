@@ -918,3 +918,78 @@ fn a_project_copy_comes_back_equal() {
     drop(last);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        let to = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() { copy_tree(&entry.path(), &to) } else { std::fs::copy(entry.path(), to).map(|_| ()).unwrap() }
+    }
+}
+
+/// A process can be killed at any step of a save that writes many files. The next start then offers the whole font, and
+/// saving it to the same place works, also where the save was the first one there or brought a new UFO.
+#[test]
+fn a_save_of_a_folder_that_is_killed_anywhere_leaves_the_whole_font_to_recover() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    for name in ["Font.ufo", "Font.glyphspackage", "Font.designspace"] {
+        let base = folder(&format!("killed-save-{name}"));
+        let (world, kills) = (base.join("world"), base.join("kills"));
+        std::fs::create_dir_all(world.join("fonts")).unwrap();
+        let path = world.join("fonts").join(name);
+        for first_save in [true, false] {
+            let _ = std::fs::remove_dir_all(world.join("copies"));
+            let _ = std::fs::remove_dir_all(&kills);
+            let mut s = Session::with_document();
+            s.recovery_start(Some(Box::new(Copies::at(&world.join("copies")).unwrap())));
+            s.execute("glyph.newGlyph", &json!({"name": "gone"})).unwrap();
+            if first_save {
+                std::fs::remove_dir_all(world.join("fonts")).unwrap();
+                std::fs::create_dir_all(world.join("fonts")).unwrap();
+            } else {
+                s.execute("file.saveAs", &json!({"path": path, "force": true})).unwrap();
+                s.recovery_tick(0.0, false);
+                s.execute("glyph.removeGlyph", &json!({"glyphs": ["gone"]})).unwrap();
+                if name.ends_with("designspace") {
+                    s.execute("font.master.add", &json!({"name": "Bold"})).unwrap();
+                }
+            }
+            for glyph in ["one", "two"] {
+                s.execute("glyph.newGlyph", &json!({"name": glyph})).unwrap();
+            }
+            let steps = Rc::new(RefCell::new(0));
+            let (count, from, to) = (Rc::clone(&steps), world.clone(), kills.clone());
+            glyphcraft_engine::folder_save::watch(Some(Box::new(move || {
+                copy_tree(&from, &to.join(count.borrow().to_string()));
+                *count.borrow_mut() += 1;
+            })));
+            let whole = Arc::clone(&s.active().unwrap().font);
+            let saved = s.execute(if first_save { "file.saveAs" } else { "file.save" }, &json!({"path": path}));
+            glyphcraft_engine::folder_save::watch(None);
+            saved.unwrap();
+            drop(s);
+            let steps = *steps.borrow();
+            assert!(steps > 6, "{name}: {steps}");
+            for step in 0..steps {
+                std::fs::remove_dir_all(&world).unwrap();
+                copy_tree(&kills.join(step.to_string()), &world);
+                let mut next = Session::new();
+                next.recovery_start(Some(Box::new(Copies::at(&world.join("copies")).unwrap())));
+                assert_eq!(pending(&mut next).len(), 1, "{name}, step {step}");
+                next.execute("app.recoverDocuments", &json!({"answer": "recover"})).unwrap();
+                let names = |s: &Session| s.active().unwrap().font.glyphs.iter().map(|g| g.name.to_string()).collect::<BTreeSet<_>>();
+                let glyphs = whole.glyphs.iter().map(|g| g.name.to_string()).collect::<BTreeSet<_>>();
+                assert_eq!(names(&next), glyphs, "{name}, step {step}");
+                let command = if first_save { "file.saveAs" } else { "file.save" };
+                let again = next.execute(command, &json!({"path": path, "force": true}));
+                assert!(again.is_ok(), "{name}, step {step}: {again:?}");
+                let mut read = Session::new();
+                read.execute("file.open", &json!({"path": path})).unwrap();
+                assert_eq!(names(&read), glyphs, "{name}, step {step}");
+                assert_eq!(read.active().unwrap().font.masters.len(), whole.masters.len(), "{name}, step {step}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

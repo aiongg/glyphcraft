@@ -126,6 +126,8 @@ pub struct ResultRow {
     pub field: Option<String>,
     pub fonts: Vec<String>,
     pub stale: bool,
+    /// Why a person ignores it and since when, for one of [`ReportDoc::ignored`].
+    pub ignored: String,
 }
 
 impl ResultRow {
@@ -159,7 +161,14 @@ pub struct ReportDoc {
     pub summary: ReportSummary,
     pub checks: Vec<CheckRow>,
     pub results: Vec<ResultRow>,
+    /// The results on the ignore list, which the summary counts apart.
+    pub ignored: Vec<ResultRow>,
+    /// The run was stopped before every check had run.
+    pub incomplete: bool,
 }
+
+/// The first line of a report on a run that was stopped.
+const INCOMPLETE: &str = "The run was stopped before every check had run: this report is incomplete.";
 
 impl ReportDoc {
     /// The font name a result line shows: its own font, else the target's only font.
@@ -202,6 +211,9 @@ impl ReportDoc {
         if s.errors > 0 {
             let _ = write!(line, ", {} failed to run", s.errors);
         }
+        if s.ignored > 0 {
+            let _ = write!(line, ", ignored: {}", s.ignored);
+        }
         if s.stale > 0 {
             let _ = write!(line, "; {} {results} out of date", s.stale, results = glyphcraft_model::noun(s.stale, "result", "results"));
         }
@@ -238,10 +250,18 @@ pub fn render(doc: &ReportDoc, format: ExportFormat) -> String {
     }
 }
 
-/// One line per result, `SEVERITY check-id [font] place: message`, then a summary line.
+/// One line per result, `SEVERITY check-id [font] place: message`, those that are ignored under a line of their own, then
+/// the checks that did not run and a summary line.
 pub fn render_text(doc: &ReportDoc) -> String {
     let mut out = String::new();
-    for r in &doc.results {
+    if doc.incomplete {
+        let _ = writeln!(out, "{INCOMPLETE}");
+    }
+    let count = doc.results.len();
+    for (i, r) in doc.results.iter().chain(&doc.ignored).enumerate() {
+        if i == count {
+            out.push_str("Ignored problems:\n");
+        }
         let _ = write!(out, "{} {}", severity_word(r.severity), r.check);
         if let Some(font) = doc.font_label(r) {
             let _ = write!(out, " [{}]", one_line(font));
@@ -250,7 +270,16 @@ pub fn render_text(doc: &ReportDoc) -> String {
         if r.stale {
             out.push_str(" (out of date)");
         }
+        if !r.ignored.is_empty() {
+            let _ = write!(out, " ({})", one_line(&r.ignored));
+        }
         out.push('\n');
+    }
+    for (i, c) in doc.skipped_checks().enumerate() {
+        if i == 0 {
+            out.push_str("Checks that did not run:\n");
+        }
+        let _ = writeln!(out, "{}: {}", c.id, one_line(c.reason.as_deref().unwrap_or(&c.status)));
     }
     out.push_str(&doc.summary_line());
     out.push('\n');
@@ -278,9 +307,12 @@ fn md(s: &str) -> String {
 }
 
 /// A Markdown report: target and summary, then one section per check with its description and
-/// its results, then the checks that were skipped.
+/// its results, then the ignored results and the checks that were skipped.
 pub fn render_markdown(doc: &ReportDoc) -> String {
     let mut out = String::from("# Audit report\n\n");
+    if doc.incomplete {
+        let _ = writeln!(out, "**{INCOMPLETE}**\n");
+    }
     let _ = writeln!(out, "- Target: {}", md(&doc.target_label()));
     if !doc.profile.is_empty() {
         let _ = writeln!(out, "- Profile: {}", md(&doc.profile));
@@ -307,6 +339,20 @@ pub fn render_markdown(doc: &ReportDoc) -> String {
             let _ = write!(out, ": {}", md(&r.message));
             if r.stale {
                 out.push_str(" *(out of date)*");
+            }
+            out.push('\n');
+        }
+    }
+    if !doc.ignored.is_empty() {
+        out.push_str("\n## Ignored problems\n\n");
+        for r in &doc.ignored {
+            let _ = write!(out, "- **{}** {} {}", severity_word(r.severity), md(check_title(&r.check).0), md(&r.place()));
+            if let Some(font) = doc.font_label(r).filter(|_| doc.fonts.len() > 1) {
+                let _ = write!(out, " ({})", md(font));
+            }
+            let _ = write!(out, ": {}", md(&r.message));
+            if !r.ignored.is_empty() {
+                let _ = write!(out, " *({})*", md(&r.ignored));
             }
             out.push('\n');
         }
@@ -351,6 +397,9 @@ pub fn render_html(doc: &ReportDoc) -> String {
     );
     let _ = writeln!(out, "<title>Audit report: {}</title>", html(&doc.target_label()));
     let _ = writeln!(out, "<style>{HTML_STYLE}</style>\n</head>\n<body>\n<h1>Audit report</h1>");
+    if doc.incomplete {
+        let _ = writeln!(out, "<p><strong>{INCOMPLETE}</strong></p>");
+    }
     let _ = write!(out, "<p>Target: <code>{}</code>", html(&doc.target_label()));
     if !doc.profile.is_empty() {
         let _ = write!(out, "<br>Profile: {}", html(&doc.profile));
@@ -378,6 +427,23 @@ pub fn render_html(doc: &ReportDoc) -> String {
             let _ = write!(out, ": {}", html(&r.message));
             if r.stale {
                 out.push_str(" <span class=\"stale\">(out of date)</span>");
+            }
+            out.push_str("</li>\n");
+        }
+        out.push_str("</ul>\n");
+    }
+    if !doc.ignored.is_empty() {
+        out.push_str("<h2>Ignored problems</h2>\n<ul>\n");
+        for r in &doc.ignored {
+            let (sev, title) = (r.severity.as_str(), check_title(&r.check).0);
+            let _ =
+                write!(out, "<li><span class=\"sev {sev}\">{}</span> {} <code>{}</code>", severity_word(r.severity), html(title), html(&r.place()));
+            if let Some(font) = doc.font_label(r).filter(|_| doc.fonts.len() > 1) {
+                let _ = write!(out, " ({})", html(font));
+            }
+            let _ = write!(out, ": {}", html(&r.message));
+            if !r.ignored.is_empty() {
+                let _ = write!(out, " <span class=\"stale\">({})</span>", html(&r.ignored));
             }
             out.push_str("</li>\n");
         }
