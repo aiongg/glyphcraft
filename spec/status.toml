@@ -213,12 +213,12 @@
 "11.8" = { engine = "partial", window = "none", old_window = "none", missing = "Vertical export and column order open" }
 "11.9" = { engine = "partial", window = "partial", old_window = "none", missing = "A tab holds one text: no name, no several lines. Window: not kept in the font" }
 
-"12.1.1" = { engine = "partial", window = "mostly", old_window = "mostly", missing = "Commands only show and hide panels, they don't place them. Window: tried only on Linux with X11" }
+"12.1.1" = { engine = "partial", window = "complete", old_window = "mostly", missing = "Commands only show and hide panels, they don't place them" }
 "12.1.2" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: Numbers at Letter doesn't put the bar under the open letter" }
 "12.1.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "No other key for keyboards without a backslash" }
-"12.1.4" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Tried only on Linux with X11" }
+"12.1.4" = { engine = "partial", window = "complete", old_window = "partial" }
 "12.1.5" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: wheel, pinch and the Zoom tool not tried" }
-"12.1.6" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Tried only on Linux with X11; a window saved on a screen that is gone not tried; fonts of one collection share their tabs" }
+"12.1.6" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Fonts of one collection share their tabs" }
 "12.1.7" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: History goes back to a step and marks the saved one; no earlier versions" }
 "12.1.8" = { engine = "none", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
 "12.2.1" = { engine = "partial", window = "partial", old_window = "partial", missing = "No DesignCraft key set. Window: a new key, a taken one and Reset work in menus and with real keys on Linux; the page in Settings with it, Save and Load Set, and a Mac not tried" }
@@ -247,9 +247,9 @@
 "14.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "New fonts have no figures or punctuation" }
 "14.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Opening a finished font doesn't say what was lost" }
 "14.1.3" = { engine = "mostly", window = "mostly", old_window = "mostly" }
-"14.1.4" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Window: tried with one kept version, on Linux" }
+"14.1.4" = { engine = "mostly", window = "complete", old_window = "partial" }
 "14.1.5" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Very large font: no copy was written, and saving ran out of memory" }
-"14.1.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: tried only on Linux" }
+"14.1.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "14.1.7" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Importing several files replaces shapes unless you say otherwise. Window: tried with one SVG file at a time, without the real file window" }
 "14.1.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: import tried with one file of metrics; a text file, only the selected letters and the export not tried" }
 "14.2.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "A missing space glyph is not added; no button that shows the files" }
@@ -295,7 +295,7 @@
 "18.2" = { window = "mostly", missing = "Sidebar: Components and the app's own filters; review ring; dialogs it opens" }
 
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
-"19.1.2" = { window = "mostly", missing = "Tried only on Linux" }
+"19.1.2" = { window = "complete" }
 "19.1.3" = { window = "mostly", missing = "No component, background or older version in the path" }
 "19.1.4" = { window = "partial", missing = "The keys held while drawing not tried, except ⇧ with the Pen" }
 "19.1.5" = { window = "mostly", missing = "Several of its panels aren't built" }
@@ -443,7 +443,7 @@
 "23.8.4" = { window = "none" }
 
 "24.1" = { window = "mostly", missing = "A font without letters shows a page icon; not tried on a Mac" }
-"24.2" = { window = "mostly", missing = "Tried only on Linux" }
+"24.2" = { window = "complete" }
 "24.3" = { window = "mostly" }
 "24.4" = { window = "mostly", missing = "The drawing tools aren't gray" }
 "24.5" = { window = "mostly", missing = "Transform on the whole letter not tried" }

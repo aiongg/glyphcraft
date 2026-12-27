@@ -22,8 +22,9 @@ use glyphcraft_kit::engine::settings::UserSettings;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::look::{DARK, Drawn, LIGHT, Page};
 use glyphcraft_kit::part::Live;
+use glyphcraft_kit::times::{note, timed};
 use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, plain, theme};
-use glyphcraft_state::{Desk, Refused, Stand};
+use glyphcraft_state::{Desk, Refused, Stand, Tool};
 
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
@@ -98,6 +99,8 @@ pub struct App {
     pub(crate) windows: Windows,
     pub(crate) root: RootEnv,
     pub(crate) input: CommandInput,
+    /// Which tools have something to do, as craft was told last.
+    pub(crate) tools_work: Option<[bool; Tool::ALL.len()]>,
     pub(crate) own_keys: keys::Own,
     control: Option<Control>,
     /// The menu bar of a Mac, and the context whose keys it hands back.
@@ -149,6 +152,7 @@ impl App {
             desks: HashMap::new(),
             root,
             input: keys::input(),
+            tools_work: None,
             own_keys: keys::Own::default(),
             control: None,
             native: None,
@@ -288,7 +292,7 @@ impl App {
             Ask::Live(live) => {
                 let done = match live {
                     Live::Begin(label) => self.session.begin(&label),
-                    Live::Preview(command, params) => self.session.preview(&command, &params).map(|_| ()),
+                    Live::Preview(command, params) => timed("engine: the change", || self.session.preview(&command, &params).map(|_| ())),
                     Live::Commit => self.session.commit().map(|_| ()),
                     Live::Cancel => self.session.cancel(),
                 };
@@ -406,6 +410,7 @@ impl ShellApp for App {
         if let Some(native) = &mut self.native {
             native.poll(&self.ctx);
         }
+        self.take_tools();
         FrameInput::new(self.root.clone()).commands(self.input.clone())
     }
 
@@ -427,7 +432,7 @@ impl ShellApp for App {
             control.answer(self, ctx);
             self.control = Some(control);
         }
-        native::update(self, ctx);
+        timed("menu bar of a Mac", || native::update(self, ctx));
     }
 
     fn tick(&mut self, _: std::time::Instant) -> Option<std::time::Instant> {
@@ -436,7 +441,7 @@ impl ShellApp for App {
 
     fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        self.show_windows(ui);
+        timed("frame", || self.show_windows(ui));
         if let Some(control) = &mut self.control {
             control.after_ui(&ctx);
         }
@@ -479,6 +484,9 @@ impl ShellApp for App {
 
 impl WindowApp for App {
     fn frame_ended(&mut self, window: &eframe::Frame) {
+        if let Some(all) = window.info().cpu_usage {
+            note("frame with its drawing", std::time::Duration::from_secs_f32(all.max(0.0)));
+        }
         // Without a root window there is no window to hand over.
         self.files.panels.pump(Some(window).filter(|_| !self.windows.rootless));
     }

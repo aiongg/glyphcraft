@@ -10,6 +10,7 @@ use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::measure;
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_kit::look::on_page;
+use glyphcraft_kit::times::timed;
 use glyphcraft_kit::{Cx, Look, Registry, gap, icons, list, size, theme};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
@@ -207,7 +208,7 @@ impl Panels<'_, '_> {
             && self.cx.tab().is_none()
             && let Some(sidebar) = self.parts.sidebar(self.registry)
         {
-            sidebar.show(ui, self.cx);
+            timed("sidebar of Glyphs", || sidebar.show(ui, self.cx));
             return;
         }
         if FITTED.contains(panel) {
@@ -219,22 +220,24 @@ impl Panels<'_, '_> {
     /// Takes as much height of `outer` as the panel needs to show all it has: the dock makes the panel that high beside its icon.
     fn reserve(&mut self, panel: &PanelId, outer: &mut Ui, ui: &Ui) {
         let place = Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), PULLED_OUT));
-        let needs = measure::run(ui.ctx(), || {
-            let mut inner = outer.new_child(egui::UiBuilder::new().max_rect(place).sizing_pass().invisible().id_salt((panel.0, "needs")));
-            inner.set_width(place.width());
-            self.parts.show(&mut inner, panel.0, self.registry, self.cx);
-            inner.min_rect().height()
+        let needs = timed("measuring a panel", || {
+            measure::run(ui.ctx(), || {
+                let mut inner = outer.new_child(egui::UiBuilder::new().max_rect(place).sizing_pass().invisible().id_salt((panel.0, "needs")));
+                inner.set_width(place.width());
+                self.parts.show(&mut inner, panel.0, self.registry, self.cx);
+                inner.min_rect().height()
+            })
         });
         outer.set_min_height(needs + 2.0 * gap::S);
     }
 
     fn page(&mut self, ui: &mut Ui, rect: Rect) {
         let (row, mut rest) = rect.split_top_bottom_at_y(rect.top() + size::TABS);
-        tabs::show(ui, row, self.tabs, self.cx);
+        timed("tabs", || tabs::show(ui, row, self.tabs, self.cx));
         let lines = self.cx.tab().is_some();
         if lines {
             let (row, below) = rest.split_top_bottom_at_y(rest.top() + size::PATH);
-            path::show(ui, row, self.cx);
+            timed("path", || path::show(ui, row, self.cx));
             rest = below;
         }
         let part = if lines { &mut self.parts.canvas } else { &mut self.parts.glyphs };
@@ -245,9 +248,9 @@ impl Panels<'_, '_> {
             match part {
                 Some(part) if lines => on_page(&mut ui, self.lit.page, |ui| {
                     ui.painter().rect_filled(rest, 0.0, Look::of(ui).paper);
-                    part.show(ui, self.cx);
+                    timed("page", || part.show(ui, self.cx));
                 }),
-                Some(part) => part.show(&mut ui, self.cx),
+                Some(part) => timed("Glyphs view", || part.show(&mut ui, self.cx)),
                 None => surfaces::skeleton(&mut ui, if lines { "18.2" } else { "18.1" }),
             }
         });

@@ -28,6 +28,8 @@ pub struct History {
     list: Asked,
     from: Option<Rc<Value>>,
     steps: Vec<Step>,
+    /// How many of the oldest steps the app gave up to save memory.
+    dropped: u64,
 }
 
 impl Part for History {
@@ -42,9 +44,14 @@ impl Part for History {
         }
         let open = cx.letter();
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, self.steps.len(), |ui, seen| {
+        ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, self.steps.len() + usize::from(self.dropped > 0), |ui, seen| {
             for at in seen {
-                let Some(step) = self.steps.get(at) else { continue };
+                let Some(step) = self.steps.get(at) else {
+                    let say = if self.dropped == 1 { "1 older step dropped".to_owned() } else { format!("{} older steps dropped", self.dropped) };
+                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), egui::Sense::hover());
+                    words(ui, rect.shrink2(vec2(gap::S, 0.0)), &say, Look::of(ui).quiet);
+                    continue;
+                };
                 let present = step.away == 0 && !step.taken_back;
                 let (rect, response) = list_row(ui, ("step", at), present, ROW);
                 let look = Look::of(ui);
@@ -109,7 +116,9 @@ impl History {
         }
         // The font before the first step, where all of them are listed.
         let count = answer["undoCount"].as_u64().unwrap_or(0);
-        if usize::try_from(count).ok() == Some(done.len()) {
+        let all = usize::try_from(count).ok() == Some(done.len());
+        self.dropped = if all { answer["dropped"].as_u64().unwrap_or(0) } else { 0 };
+        if all && self.dropped == 0 {
             let saved = if done.is_empty() { saved == "current" } else { kept("undo:") == Some(done.len() - 1) };
             self.steps.push(Step { label: "Opened".to_owned(), glyphs: Vec::new(), away: done.len(), taken_back: false, saved });
         }

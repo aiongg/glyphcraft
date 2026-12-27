@@ -294,9 +294,12 @@ fn foot_id(ui: &egui::Ui) -> egui::Id {
 
 /// Where the box of the large letter ends below: written by the page, read by whoever puts something under the letter.
 pub fn set_letter_foot(ui: &egui::Ui, foot: egui::Pos2) {
-    ui.data_mut(|data| data.insert_temp(foot_id(ui), foot));
+    // The id asks the context too, which the closure holds locked.
+    let id = foot_id(ui);
+    ui.data_mut(|data| data.insert_temp(id, foot));
 }
 
 pub fn letter_foot(ui: &egui::Ui) -> Option<egui::Pos2> {
-    ui.data(|data| data.get_temp(foot_id(ui)))
+    let id = foot_id(ui);
+    ui.data(|data| data.get_temp(id))
 }
