@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use glyphcraft_features::marks::contextual::{anchor_context, unknown_in_context};
 use glyphcraft_kit::controls::section;
 use glyphcraft_kit::engine::model::Glyph;
+use glyphcraft_kit::message::under;
 use glyphcraft_kit::{Cx, Look, Ui, gap, json, plain, sentence};
 use glyphcraft_widgets::fields::Line;
-use glyphcraft_widgets::form::{note, tall_row, warn};
 
 use super::shared;
 
@@ -25,22 +25,20 @@ pub fn show(ui: &mut Ui, cx: &Cx<'_>, glyph: &Glyph, layer: &str, names: &[Strin
     };
     let now = shared(names.iter().map(context));
     let of = format!("{} {}", glyph.name, names.join(" "));
-    section(ui, "Anchor", |ui| {
+    section(ui, "Anchor Context", |ui| {
         ui.spacing_mut().item_spacing.y = gap::S;
         let field = Line::new("Anchor Context", now.as_deref()).lines(LINES).of(&of).tip("A line for each context, such as reh-ar *");
-        tall_row(ui, "Anchor Context", field.height(), |ui| {
-            let width = ui.available_width();
-            if let Some(words) = field.show(ui, width) {
-                enter(cx, glyph, layer, names, words);
-            }
-        });
+        let width = ui.available_width();
+        if let Some(words) = field.show(ui, width) {
+            enter(cx, glyph, layer, names, words);
+        }
         let problem = now.as_deref().and_then(|text| {
             let glyphs: HashSet<&str> = font.glyphs.iter().map(|glyph| glyph.name.as_str()).collect();
             unknown_in_context(text, &glyphs)
         });
         match problem {
-            Some(name) => warn(ui, &format!("The font has no glyph {name}")),
-            None => note(ui, "The letters beside it, as in feature code. * is this letter.", Look::of(ui).quiet),
+            Some(name) => under(ui, 0.0, &format!("The font has no glyph {name}"), Look::of(ui).warn),
+            None => under(ui, 0.0, "The letters beside it, as in feature code. * is this letter.", Look::of(ui).quiet),
         }
     });
 }

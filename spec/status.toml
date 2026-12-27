@@ -111,7 +111,7 @@
 "5.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.1.5" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.1.6" = { engine = "complete", window = "complete", old_window = "partial" }
-"5.1.7" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: the line places accents by the ordinary anchor also where the context fits (canvas); Properties › Anchor Context is written, not seen yet" }
+"5.1.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: in the line an accent stands on the ordinary anchor, also where the context fits" }
 "5.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
@@ -145,7 +145,7 @@
 "6.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with a letter open ⌘C copies the letter, not the pairs selected in Kerning; Copy in the right-click menu copies them" }
 "6.2.9" = { engine = "complete", window = "complete", old_window = "mostly" }
 "6.2.10" = { engine = "mostly", window = "complete", old_window = "partial", missing = "Larger: only left-to-right text; a context that names a combining mark is left out of the font, with a warning" }
-"6.2.11" = { engine = "complete", window = "none", old_window = "none", missing = "Window: Scale Kerning… is written, not seen in the app yet" }
+"6.2.11" = { engine = "complete", window = "complete", old_window = "none" }
 "6.2.12" = { engine = "none", window = "none", old_window = "none", missing = "Waits for the engine: half-width, proportional or shared spacing of signs, made from the drawings" }
 "7.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Add Glyphs says that no feature uses a name; the likely name was cut off, repaired" }
 "7.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -409,7 +409,7 @@
 "23.3.7" = { window = "complete" }
 "23.3.8" = { window = "mostly", missing = "Window: with a letter open ⌘C copies the letter, not the pairs selected in Kerning; Copy in the right-click menu copies them" }
 "23.3.9" = { window = "complete" }
-"23.3.10" = { window = "none", missing = "Window: written, not seen in the app yet" }
+"23.3.10" = { window = "complete" }
 "23.4.1" = { window = "complete" }
 "23.4.2" = { window = "complete" }
 "23.4.3" = { window = "complete" }
