@@ -5,14 +5,14 @@ use egui::{FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, vec2};
 use glyphcraft_geom::Point;
 use glyphcraft_kit::controls::{field_escape, fresh};
 use glyphcraft_kit::engine::Session;
-use glyphcraft_kit::engine::model::{Annotation, MAX_ANNOTATIONS};
+use glyphcraft_kit::engine::model::{Annotation, LayerSide, MAX_ANNOTATIONS};
 use glyphcraft_kit::{Cx, Look, gap, json, plain, size};
 use glyphcraft_tools::annotate::{Kind, MARK_RADIUS, arrow_tail, diameter, handle, text_box};
-use glyphcraft_tools::{Selection, View};
+use glyphcraft_tools::{Selection, View, side_view};
 
 use crate::hand::Held;
 use crate::open::Open;
-use crate::{NOTES, Page};
+use crate::{NOTES, Page, has_keys, sided};
 
 const LINE: f32 = 1.5;
 const HEAD: f32 = 9.0;
@@ -26,6 +26,7 @@ const MOST: usize = 16_000;
 pub(crate) struct Writing {
     pub glyph: String,
     pub layer: String,
+    pub side: LayerSide,
     pub index: usize,
     pub text: String,
     /// The text before.
@@ -46,8 +47,9 @@ pub(crate) struct Added {
 
 impl Writing {
     /// Opens the field for a text that is there, or was `added` just now.
-    pub fn of(session: &Session, glyph: &str, layer: &str, index: usize, added: bool) -> Option<Writing> {
-        let note = session.font().ok()?.glyph(glyph)?.layers.iter().find(|own| own.id == layer)?.info.annotations.get(index)?;
+    pub fn of(session: &Session, glyph: &str, (layer, side): (&str, LayerSide), index: usize, added: bool) -> Option<Writing> {
+        let drawing = side_view(session.font().ok()?.glyph(glyph)?.layers.iter().find(|own| own.id == layer)?, side);
+        let note = drawing.info.annotations.get(index)?;
         if Kind::of(note) != Kind::Text {
             return None;
         }
@@ -56,6 +58,7 @@ impl Writing {
         Some(Writing {
             glyph: glyph.to_owned(),
             layer: layer.to_owned(),
+            side,
             index,
             was: text.clone(),
             text,
@@ -72,14 +75,17 @@ impl Writing {
         if let Some(added) = new {
             session.execute("edit.undo", &json!({}))?;
             if !empty {
-                let note =
-                    json!({ "glyph": glyph, "layer": layer, "type": "text", "position": added.place, "width": added.width, "text": self.text });
+                let note = sided(
+                    json!({ "glyph": glyph, "layer": layer, "type": "text", "position": added.place, "width": added.width, "text": self.text }),
+                    self.side,
+                );
                 session.execute("annotation.add", &note)?;
             }
         } else if empty {
-            session.execute("annotation.delete", &json!({ "glyph": glyph, "layer": layer, "annotations": [index] }))?;
+            session.execute("annotation.delete", &sided(json!({ "glyph": glyph, "layer": layer, "annotations": [index] }), self.side))?;
         } else if self.text != self.was {
-            session.execute("annotation.update", &json!({ "glyph": glyph, "layer": layer, "annotation": index, "text": self.text }))?;
+            session
+                .execute("annotation.update", &sided(json!({ "glyph": glyph, "layer": layer, "annotation": index, "text": self.text }), self.side))?;
         }
         Ok(())
     }
@@ -123,7 +129,9 @@ pub(crate) fn paint(ui: &Ui, open: &Open<'_>, selection: &Selection, writing: Op
         let chosen = selection.annotations.contains(&index);
         let line = Stroke::new(LINE, if chosen { look.hold } else { look.warn });
         match Kind::of(note) {
-            Kind::Text if writing.is_some_and(|writing| writing.index == index && writing.layer == open.layer.id) => continue,
+            Kind::Text if writing.is_some_and(|writing| writing.index == index && writing.layer == open.layer.id && writing.side == open.side) => {
+                continue;
+            }
             Kind::Text => {
                 let own = box_of(open, note);
                 let text = note.text.clone().unwrap_or_default();
@@ -173,7 +181,7 @@ pub(crate) fn write(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
     }
     let Some(mut writing) = held.borrow_mut().writing.take() else { return false };
     let escape = fresh(ui) && field_escape(ui);
-    let open = Open::of(page).filter(|open| open.glyph.name == *writing.glyph && open.layer.id == writing.layer);
+    let open = Open::of(page).filter(|open| open.glyph.name == *writing.glyph && open.layer.id == writing.layer && open.side == writing.side);
     let place = open.as_ref().and_then(|open| Some((open, open.layer.info.annotations.get(writing.index)?)));
     let Some((open, note)) = place else {
         // Another letter is open, or the note went with an Undo.
@@ -205,7 +213,7 @@ pub(crate) fn write(ui: &mut Ui, page: &Page<'_>, held: &Held) -> bool {
     }
     if writing.begins && !escape {
         // Until the field really has the keys: the click that began the note may still take them away.
-        writing.begins = !field.has_focus();
+        writing.begins = !has_keys(&field);
         if writing.begins {
             field.request_focus();
             ui.ctx().request_repaint();

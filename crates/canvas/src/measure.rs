@@ -36,7 +36,7 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, asked: &Asked, overlays: &[Overlay
         (x - over <= right && x + wide + over >= left).then(|| json!({ "glyph": other.glyph, "layer": open.row.master, "x": x, "y": 0.0 }))
     });
     let question = json!({
-        "glyph": open.glyph.name, "layer": open.layer.id, "from": [from.x, from.y], "to": [to.x, to.y],
+        "glyph": open.glyph.name, "layer": open.layer.id, "side": open.side.as_str(), "from": [from.x, from.y], "to": [to.x, to.y],
         "placements": near.take(MOST).collect::<Vec<Value>>(),
     });
     let Some(answer) = asked.get(ui, page.cx, "measure.ruler", &question) else { return };
@@ -66,7 +66,8 @@ pub(crate) fn guides(ui: &Ui, page: &Page<'_>, asked: &mut Vec<Asked>) {
         if asked.len() <= at {
             asked.push(Asked::default());
         }
-        let question = json!({ "glyph": open.glyph.name, "layer": open.layer.id, "guide": { "scope": scope, "index": index } });
+        let question =
+            json!({ "glyph": open.glyph.name, "layer": open.layer.id, "side": open.side.as_str(), "guide": { "scope": scope, "index": index } });
         let Some(answer) = asked.get(at).and_then(|asked| asked.get(ui, page.cx, "measure.ruler", &question)) else { continue };
         let (sin, cos) = (guide.angle.to_radians() as f32).sin_cos();
         numbers(ui, &open, &answer, vec2(cos, -sin), None);

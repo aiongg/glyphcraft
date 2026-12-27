@@ -5,7 +5,7 @@ use glyphcraft_kit::controls::{escape, fresh};
 use glyphcraft_kit::{Caret, Front, Tool, View, json};
 
 use crate::hand::{self, Held};
-use crate::{Page, camera, typing};
+use crate::{Page, camera, sided, typing};
 
 /// How far the wheel turns, in points, until the zoom is e times as large.
 const WHEEL: f64 = 200.0;
@@ -155,8 +155,9 @@ fn keys(ui: &Ui, page: &Page<'_>, busy: bool) {
     {
         let (first, last) = TENSION;
         let tension = first + (last - first) * step as f64 / 7.0;
+        let (layer, side) = page.drawing(row);
         let points: Vec<[usize; 2]> = tab.selection.points.iter().map(|(shape, node)| [*shape, *node]).collect();
-        cx.run("path.setCurveTension", json!({ "glyph": letter.glyph, "layer": row.master, "points": points, "tension": tension.round() }));
+        cx.run("path.setCurveTension", sided(json!({ "glyph": letter.glyph, "layer": layer, "points": points, "tension": tension.round() }), side));
     }
 }
 

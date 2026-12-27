@@ -5,10 +5,10 @@ use std::sync::OnceLock;
 
 use egui::{Align2, Color32, FontId, Painter, Rect, Stroke, Vec2, pos2, vec2};
 use glyphcraft_kit::engine::cmd::guide::out_of_scope;
-use glyphcraft_kit::engine::model::Guide;
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_kit::engine::model::shown_metrics::shown_metrics;
+use glyphcraft_kit::engine::model::{Guide, LayerSide};
 use glyphcraft_kit::{View, gap, icons, size};
 use glyphcraft_tools::{GuideRef, GuideScope, Selection};
 
@@ -63,9 +63,12 @@ pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     if cx.is_on(GUIDES) {
         guides(painter, open, selection);
     }
-    if cx.is_on(BACKGROUND)
-        && let Some(path) = cx.letters.background(open.doc, &open.glyph.name, &open.layer.id)
-    {
+    // Who works in the background sees the front behind it.
+    let other = match open.side {
+        LayerSide::Foreground => cx.letters.background(open.doc, &open.glyph.name, &open.layer.id).filter(|_| cx.is_on(BACKGROUND)),
+        LayerSide::Background => cx.letters.outline(open.doc, &open.glyph.name, &open.layer.id),
+    };
+    if let Some(path) = other {
         let faint = look.marks.get(1).map_or(look.bad, |red| red.gamma_multiply(0.6));
         painter.extend(open.lines(&path, Stroke::new(1.0, faint)));
     }
