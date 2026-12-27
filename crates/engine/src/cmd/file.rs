@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New",
             ["File"],
             Some("Cmd+N"),
-            "{familyName?: string} a new untitled font with one Regular master and the starting glyph set (.notdef, space, A–Z, a–z) → {title, glyphs}",
+            "{familyName?: string, glyphs?: \"letters\" | \"none\" (default letters)} a new untitled font with one Regular master and the starting glyph set (.notdef, space, A–Z, a–z); with glyphs none only .notdef and space, for an icon set → {title, glyphs}",
             always,
             new
         ),
@@ -94,6 +94,16 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("`familyName` must not be empty"));
     }
     let mut font = Font::new(family);
+    match p.opt_str("glyphs")? {
+        None | Some("letters") => {}
+        Some("none") => {
+            let letters: Vec<String> = font.glyphs.iter().map(|glyph| glyph.name.clone()).filter(|name| name != ".notdef" && name != "space").collect();
+            for name in letters {
+                font.remove_glyph(&name)?;
+            }
+        }
+        Some(_) => return Err(p.bad("`glyphs` is letters or none")),
+    }
     both_spaces(&mut font)?;
     s.add_document(font, None)?;
     let doc = s.doc()?;

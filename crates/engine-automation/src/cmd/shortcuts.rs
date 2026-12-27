@@ -332,10 +332,10 @@ fn module_actions(s: &Session, custom: &Custom) -> Vec<Action> {
     out
 }
 
-/// The engine's commands that change or show something, then the window's (the list a window handed over, else the
-/// table's), then the macros and modules, those `custom` names included.
+/// The engine's commands that change or show something, unless the window's list stands for them, then the window's (the
+/// list a window handed over, else the table's), then the macros and modules, those `custom` names included.
 fn actions(s: &Session, custom: &Custom) -> Vec<Action> {
-    let engine = command_specs().iter().filter(|spec| spec.journal).map(|spec| Action {
+    let engine = command_specs().iter().filter(|spec| spec.journal && !s.window_has_all()).map(|spec| Action {
         id: spec.id.to_string(),
         label: spec.label.to_string(),
         section: section_of(spec.id, spec.menu),
@@ -356,7 +356,7 @@ fn actions(s: &Session, custom: &Custom) -> Vec<Action> {
         label: w.label.clone(),
         section: if w.section.is_empty() { area_title(&w.id) } else { w.section.clone() },
         default: w.shortcut.clone(),
-        when: None,
+        when: w.when,
         menu: w.menu,
         fixed: w.fixed,
         allowed: true,

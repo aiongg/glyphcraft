@@ -1,0 +1,214 @@
+//! The keys: what the list gives each menu row, and what the person gave it instead in Settings, which counts at once.
+//! The engine keeps a person's own keys, finds clashes and knows the keys of the system; it lists the rows and fixed keys
+//! handed over here ([`all`]).
+
+use std::sync::Arc;
+
+use craft::keymap::Overrides;
+use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandRef, CommandSet as _, EditCommands, ModalRule, Scope};
+use glyphcraft_kit::Value;
+use glyphcraft_kit::engine::settings::{MAX_RECENT_DOCUMENTS, Reserved};
+use glyphcraft_kit::engine::shortcuts::{Custom, WindowCommand};
+use glyphcraft_kit::list::{self, MenuRow, Node};
+use glyphcraft_state::Tool;
+
+use crate::app::App;
+use crate::commanded::held_rows;
+use crate::workspaces::MAX_OWN;
+use crate::{menus, rows, tools};
+
+/// Off the Mac Cmd and Ctrl are one key, so a row with both there would have the key of another row.
+const OFF_MAC: &[(&str, &str)] = &[
+    ("glyph.create-composite", "Cmd+Shift+K"),
+    ("glyph.add-image", "Cmd+Alt+I"),
+    ("path.swap-with-background", "Cmd+Shift+J"),
+    ("view.show-master-compatibility", "Cmd+Alt+Shift+C"),
+];
+/// The keys every text field has as well: nobody can change them.
+const OF_FIELDS: &[&str] = &["edit.undo", "edit.redo", rows::CUT, rows::COPY, rows::PASTE, "edit.delete", rows::SELECT_ALL];
+/// The first nine masters.
+const MASTERS: std::ops::RangeInclusive<usize> = 1..=9;
+
+/// What the person changed, as it was read last.
+#[derive(Default)]
+pub struct Own(Option<Value>);
+
+/// The key a row has at the start, as text: `Cmd+Shift+Z`.
+fn at_start(row: &MenuRow) -> Option<String> {
+    let own = OFF_MAC.iter().find(|(id, _)| *id == row.id && !cfg!(target_os = "macos"));
+    match own {
+        Some((_, key)) => Some((*key).to_owned()),
+        None => row.key.and_then(menus::chord).map(|chord| chord.portable()),
+    }
+}
+
+/// The rows that have a key of the app: the system has its own, and one row can stand for many.
+fn is_command(row: &MenuRow) -> bool {
+    (!row.system || row.id == rows::QUIT) && !row.note.is_some_and(|note| note.starts_with("one row each"))
+}
+
+/// Every key of the menus. A key the keymap cannot read stays without effect; the row still works.
+pub fn input() -> CommandInput {
+    let binding = |key: String| Binding::parse(&key).inspect_err(|e| log::error!("the key {key}: {e:?}")).ok();
+    let mut defs: Vec<CommandDef> = Vec::new();
+    // craft has Select All itself, under another id (`menus::command`).
+    for (id, row) in list::rows().iter().filter(|(id, _)| **id != rows::SELECT_ALL) {
+        let mut def = CommandDef::new(CommandRef::new(*id), row.label, Scope::app());
+        if let Some(binding) = Some(row).filter(|row| is_command(row)).and_then(|row| at_start(row)).and_then(binding) {
+            def = def.with_default(binding);
+        }
+        if rows::anywhere(id) {
+            def = def.with_modal(ModalRule::InDialogs);
+        }
+        defs.push(def);
+    }
+    defs.extend(MASTERS.map(|at| {
+        let def = CommandDef::new(CommandRef::new(format!("{}{at}", rows::MASTER)), format!("Master {at}"), Scope::app());
+        binding(format!("Cmd+{at}")).into_iter().fold(def, CommandDef::with_default)
+    }));
+    defs.extend(held_rows().map(|(id, row)| {
+        let name = list::rows().get(row).map_or(row, |row| row.label);
+        CommandDef::new(CommandRef::new(id), name, Scope::app())
+    }));
+    let numbered = [
+        (rows::OPEN_RECENT, "Open Recent", MAX_RECENT_DOCUMENTS),
+        (rows::OWN_WORKSPACE, "Workspace", MAX_OWN),
+        (rows::DELETE_OWN, "Delete Workspace", MAX_OWN),
+    ];
+    for (start, name, count) in numbered {
+        defs.extend(
+            (0..count).map(|at| CommandDef::new(CommandRef::new(format!("{start}{at}")), name, Scope::app()).with_modal(ModalRule::InDialogs)),
+        );
+    }
+    for tool in Tool::ALL {
+        defs.push(CommandDef::new(tools::command(tool), format!("{tool:?}"), tools::SCOPE.scope().unwrap_or_else(Scope::app)));
+    }
+    if cfg!(debug_assertions) {
+        defs.extend(
+            list::surfaces().iter().map(|part| CommandDef::new(CommandRef::new(format!("{}{}", rows::OPEN_PART, part.id)), part.name, Scope::app())),
+        );
+    }
+    defs.sort_by(|a, b| a.command.id.cmp(&b.command.id));
+    match AppCatalog::new(defs, 1) {
+        Ok(catalog) => CommandInput::new().catalog(catalog),
+        Err(e) => {
+            log::error!("the keys of the menus: {e:?}");
+            CommandInput::new()
+        }
+    }
+}
+
+/// The command craft knows a row by, for its menus and keys.
+pub fn command(row: &str) -> CommandRef {
+    if row == rows::SELECT_ALL { CommandRef::new(EditCommands::SelectAll.id()) } else { CommandRef::new(row.to_owned()) }
+}
+
+/// The row a command of craft stands for.
+pub fn row(command: &str) -> &str {
+    if command == EditCommands::SelectAll.id() { rows::SELECT_ALL } else { command }
+}
+
+/// Every row that can have a key, and the keys nobody can change: what Settings shows and where the engine looks for clashes.
+pub fn all() -> Vec<WindowCommand> {
+    fn walk(nodes: &[Node], section: &str, all: &mut Vec<WindowCommand>) {
+        for node in nodes {
+            let Node::Row(row) = node else { continue };
+            // `Rerun: *last filter*` names what stands there once there is something.
+            let label = row.label.split(": *").next().unwrap_or(row.label);
+            if !row.rows.is_empty() {
+                walk(&row.rows, &format!("{section} › {label}"), all);
+            } else if is_command(row) {
+                all.push(WindowCommand {
+                    id: row.id.to_owned(),
+                    label: label.to_owned(),
+                    section: section.to_owned(),
+                    menu: true,
+                    shortcut: at_start(row),
+                    fixed: OF_FIELDS.contains(&row.id),
+                    when: None,
+                });
+            }
+        }
+    }
+    let mut all = Vec::new();
+    for menu in list::menus() {
+        walk(&menu.rows, menu.name, &mut all);
+    }
+    let fixed = |id: String, label: &str, section: &str, key: &str, when| {
+        let shortcut = menus::chord(key).map(|chord| chord.portable());
+        WindowCommand { id, label: label.to_owned(), section: section.to_owned(), menu: false, shortcut, fixed: true, when }
+    };
+    all.extend(MASTERS.map(|at| fixed(format!("{}{at}", rows::MASTER), &format!("Master {at}"), "Control Bar", &format!("⌘{at}"), None)));
+    for tool in tools::Tools::new().listed() {
+        if let Some(key) = tool.key {
+            all.push(fixed(tools::command(tool.tool).id.to_string(), &format!("{:?}", tool.tool), "Tools", key, Some("editView")));
+        }
+    }
+    for row in ["19.3.1", "19.3.2"].iter().filter_map(|id| list::entry(id)).flat_map(|entry| &entry.rows) {
+        let (Some(label), Some(key)) = (&row.label, &row.key) else { continue };
+        let (section, when) = match row.at.as_deref() {
+            Some("letter") => ("In the Letter", "editView"),
+            Some("line") => ("In a Line", "textMode"),
+            Some("glyphs") => ("In Glyphs", "fontView"),
+            _ => continue,
+        };
+        // A key alone can't be given to a row, so it is in nobody's way.
+        for key in each(key, row.note.as_deref().unwrap_or("")).iter().filter(|key| key.starts_with(['⌃', '⌥', '⇧', '⌘'])) {
+            all.push(fixed(format!("key.{key}.{when}"), label, section, key, Some(when)));
+        }
+    }
+    all
+}
+
+/// The keys a line of the list names: `Arrows, ⇧Arrows` are eight, `⌃⌥1 to ⌃⌥8` are eight, and `with ⇧ 10` in its note
+/// stands for the same ones with Shift.
+fn each(text: &str, note: &str) -> Vec<String> {
+    let mac = cfg!(target_os = "macos");
+    if !mac && note.contains("only on a Mac") {
+        return Vec::new();
+    }
+    let text = match note.split_once("on Windows and Linux ") {
+        Some((_, there)) if !mac => there.replace("Alt", "⌥").replace(" and ", ", "),
+        _ => text.to_owned(),
+    };
+    let mut keys = Vec::new();
+    for part in text.split(", ") {
+        if let Some((first, last)) = part.split_once(" to ") {
+            let digit = |key: &str| key.chars().last().and_then(|key| key.to_digit(10));
+            let held = first.trim_end_matches(|key: char| key.is_ascii_digit());
+            if let (Some(first), Some(last)) = (digit(first), digit(last)) {
+                keys.extend((first..=last).map(|key| format!("{held}{key}")));
+            }
+        } else if let Some(held) = part.strip_suffix("Arrows") {
+            keys.extend(["←", "→", "↑", "↓"].map(|key| format!("{held}{key}")));
+        } else {
+            keys.push(part.to_owned());
+        }
+    }
+    let mut more = Vec::new();
+    for (words, held) in [("with ⇧ 10", '⇧'), ("with ⌘ 100", '⌘')] {
+        if note.contains(words) {
+            more.extend(keys.iter().map(|key| format!("{held}{key}")));
+        }
+    }
+    keys.extend(more);
+    keys
+}
+
+impl App {
+    /// Takes over the keys the person changed in Settings since the last frame.
+    pub(crate) fn take_keys(&mut self) {
+        let settings = self.session.settings();
+        let now = settings.reserved::<Value>(Reserved::Shortcuts).ok().flatten();
+        if self.own_keys.0 == now {
+            return;
+        }
+        let mut overrides = Overrides::new();
+        for (id, chord) in Custom::of(settings).iter().filter(|(id, _)| list::rows().contains_key(id) && !OF_FIELDS.contains(id)) {
+            overrides.insert(id, chord.map(|chord| chord.text()).into_iter().collect());
+        }
+        self.input = self.input.clone().overrides(Arc::new(overrides));
+        self.own_keys = Own(now);
+        self.ctx.request_repaint();
+    }
+}

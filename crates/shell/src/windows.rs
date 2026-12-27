@@ -12,7 +12,7 @@ use craft::ui::runtime::windows::{WindowAction, WindowHost};
 use craft::ui::shell::DocumentWindow;
 use egui::{Context, Rect, Ui, Vec2, ViewportCommand, ViewportId};
 use glyphcraft_kit::engine::DocState;
-use glyphcraft_kit::{Desk, Value, json};
+use glyphcraft_kit::{Desk, Value, json, plain};
 
 use crate::app::App;
 use crate::closing::Then;
@@ -144,7 +144,7 @@ impl App {
         if font.is_some_and(|font| !self.in_front(font)) {
             return Err("Another font is being changed.".to_owned());
         }
-        let done = self.session.execute(command, params).map_err(|e| e.to_string());
+        let done = self.session.execute(command, params).map_err(|e| plain(&e));
         self.note_opened(font);
         done
     }
@@ -169,7 +169,7 @@ impl App {
         match self.session.execute(command, params) {
             // One that is open already only comes to the front.
             Ok(_) => self.windows.called = self.session.active().map(|doc| doc.id).or(before),
-            Err(e) => self.window.say = e.to_string(),
+            Err(e) => self.window.say = plain(&e),
         }
         self.ctx.request_repaint();
     }

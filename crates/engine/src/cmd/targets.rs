@@ -18,12 +18,13 @@ pub use glyphcraft_engine_base::cmd::targets::*;
 
 use std::collections::{HashMap, HashSet};
 
+use glyphcraft_engine_drawing::cmd::stroke::is_stroked;
 use glyphcraft_tools::Scene;
 use serde_json::{Map, Value, json};
 
 use super::availability::PER_GLYPH;
 use super::*;
-use crate::model::Font;
+use crate::model::{Font, Shape};
 use crate::params::{Params, TargetKind};
 use crate::selection_targets::{LayerParam, layer_param};
 
@@ -128,9 +129,26 @@ fn resolve(font: &Font, spec: &CommandSpec, given: Map<String, Value>, chosen: &
             if !fired_empty || spec.targets.is_empty() {
                 return Ok(Resolved::Run(spec.id.to_string(), given));
             }
-            Ok(Resolved::Run(spec.id.to_string(), canvas_targets(font, spec, glyph, chosen, p)?))
+            let mut targets = canvas_targets(font, spec, glyph, chosen, p)?;
+            if spec.id == "path.expandOutline" && !only_stroked(font, glyph, chosen, &mut targets) {
+                return Ok(Resolved::Refused(format!("{}: select a path with a stroke first", spec.label)));
+            }
+            Ok(Resolved::Run(spec.id.to_string(), targets))
         }
     }
+}
+
+/// Leaves out of `shapes` what has no stroke, so that a selection of everything expands the strokes in it. `false` when
+/// none of the selected shapes has one.
+fn only_stroked(font: &Font, glyph: &str, chosen: &Chosen, targets: &mut Map<String, Value>) -> bool {
+    let Some(Value::Array(shapes)) = targets.get_mut("shapes") else { return true };
+    let Some(scene) = Scene::from_font_side(font, None, glyph, chosen.layer, chosen.side) else { return true };
+    let any = !shapes.is_empty();
+    shapes.retain(|at| {
+        let at = at.as_u64().and_then(|at| usize::try_from(at).ok());
+        matches!(at.and_then(|at| scene.layer.shapes.get(at)), Some(Shape::Path(path)) if is_stroked(path))
+    });
+    !any || !shapes.is_empty()
 }
 
 /// `spec` on the glyphs of `groups`: `glyphs`, with their layer when the command changes one ([`layer_param`]). Glyphs
