@@ -333,8 +333,8 @@ fn keep_redo(s: &mut Session, at: usize) -> Result<()> {
         let doc = s.documents().get(at).ok_or(EngineError::NoDocument)?;
         let before = here(doc, &e.font, e.path.as_deref());
         let of = e.takes_back.as_ref().map_or_else(
-            || TakeBack { step: e.step, glyph: None, redo: false, cancels: None },
-            |t| TakeBack { step: t.step, glyph: t.glyph.clone(), redo: !t.redo, cancels: None },
+            || TakeBack { step: e.step, glyph: None, redo: false, cancels: None, own_redo: false },
+            |t| TakeBack { step: t.step, glyph: t.glyph.clone(), redo: !t.redo, cancels: None, own_redo: false },
         );
         let renames = glyph_renames::reversed(&e.renames).into();
         let includes = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?.includes.swap(&e.includes);
@@ -382,7 +382,7 @@ fn one(s: &mut Session, at: usize, of: Of, redoing: bool) -> Result<(Arc<str>, u
     };
     let take = TakeBackStep {
         label: label.clone(),
-        of: TakeBack { step, glyph, redo: redoing, cancels: None },
+        of: TakeBack { step, glyph, redo: redoing, cancels: None, own_redo: redoing },
         renames,
         includes,
         filters: filters.as_ref().map(FilterChange::reversed),
@@ -574,11 +574,12 @@ pub(super) fn newest_taking_back(doc: &DocState) -> Option<usize> {
         if let Some(cancels) = t.cancels {
             stack.retain(|i| entry(i).is_some_and(|e| e.step != cancels));
         } else {
-            if t.redo {
-                // A glyph's or Font Info's own Redo: what took the step back is done with.
+            if t.own_redo {
+                // What took the step back is done with.
                 stack.retain(|i| entry(i).and_then(|e| e.takes_back.as_ref()).is_none_or(|b| b.step != t.step || b.glyph != t.glyph));
+            } else {
+                stack.push(i);
             }
-            stack.push(i);
         }
     }
     stack.pop()
@@ -603,7 +604,7 @@ pub(super) fn redo_newest(s: &mut Session, at: usize, renamed: &mut GlyphRenames
         .filter(|restored| components_hold(&doc.font, restored))
         .ok_or_else(|| EngineError::Disabled("edit.redo".into(), format!("\"{label}\" cannot be done again over the later changes")))?;
     let includes = doc.includes.swap(&includes);
-    let of = TakeBack { step: t.step, glyph: t.glyph, redo: !t.redo, cancels: Some(number) };
+    let of = TakeBack { step: t.step, glyph: t.glyph, redo: !t.redo, cancels: Some(number), own_redo: false };
     let take = TakeBackStep { label: label.clone(), of, renames, includes, filters: put.as_ref().map(FilterChange::reversed) };
     s.push_take_back(at, take, restored, &before)?;
     filters.extend(put);
@@ -646,7 +647,7 @@ pub(super) fn take_whole_step(s: &mut Session, at: usize, index: usize, filters_
     }
     let renames: Arc<[Renamed]> = back.into();
     let includes = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?.includes.swap(&includes);
-    let of = TakeBack { step, glyph: None, redo: false, cancels: None };
+    let of = TakeBack { step, glyph: None, redo: false, cancels: None, own_redo: false };
     let take = TakeBackStep { label: label.clone(), of, renames, includes, filters: filters.as_ref().map(FilterChange::reversed) };
     s.push_take_back(at, take, restored, &before_step)?;
     filters_put.extend(filters);
