@@ -19,7 +19,8 @@
 //!   are sorted into classes of mutually compatible layers; every layer outside the largest
 //!   class (the first one on a tie) is reported against that class's first layer.
 //! - The scope: masters with a non-zero weight at some static instance's location plus every
-//!   master of a variable font setting not disabled; Enforce Compatibility Check on widens the
+//!   master of a variable font setting not disabled, and every master of a designspace without
+//!   such a setting, whose variable font has them all; Enforce Compatibility Check on widens the
 //!   scope to every master, off hides the indicators.
 //! - Only masters in the [`MasterPairs`] scope count. Intermediate layers count whenever some
 //!   master of the scope does. An instance counts when it needs two or more masters; the scope
@@ -46,10 +47,10 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
-use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, better_order, contour, outline_moments};
+use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, better_order, contour, min_cost_matching, outline_moments};
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_model::attach::{fitted_glyph, hint_origin, used_glyph};
-use glyphcraft_model::{Font, Glyph, Layer, Node, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Node, Shape, SourceFormat};
 
 use crate::designspace::{Designspace, variable_settings};
 use crate::labels::layer_title;
@@ -301,8 +302,9 @@ fn same_structure(a: &Layer, b: &Layer) -> bool {
 /// as good as any, or a better one would make the layers incompatible.
 fn crossing(a: &Layer, b: &Layer, items_a: &[Matched], items_b: &[Matched]) -> Option<Crossing> {
     let moments = |items: &[Matched]| -> Vec<Moments> { items.iter().map(|x| x.moments).collect() };
-    let (score, matching) = better_order(&moments(items_a), &moments(items_b));
-    let matching = matching.filter(|_| score < CROSSING_SCORE)?;
+    let (ma, mb) = (moments(items_a), moments(items_b));
+    let (score, matching) = better_order(&ma, &mb);
+    let (score, matching) = matching.map(|m| (score, m)).filter(|_| score < CROSSING_SCORE).or_else(|| changed_places(&ma, &mb))?;
     let (sa, sb) = (outline_shapes(a), outline_shapes(b));
     let mut order: Vec<usize> = (0..b.shapes.len()).collect();
     let mut first: Option<(usize, usize)> = None;
@@ -319,6 +321,27 @@ fn crossing(a: &Layer, b: &Layer, items_a: &[Matched], items_b: &[Matched]) -> O
     }
     let (shape_a, shape_b) = first?;
     Some(Crossing { layer_a: a.id.clone(), layer_b: b.id.clone(), shape_a, shape_b, order, score })
+}
+
+/// A better order that [`better_order`] leaves to the start point test: an outline and its counter that changed places look
+/// like two paths that run the other way. It is the order when it explains the difference better than reversing does.
+fn changed_places(a: &[Moments], b: &[Moments]) -> Option<(f64, Vec<usize>)> {
+    let squared = |x: &[f64; 6], y: &[f64; 6]| x.iter().zip(y).map(|(x, y)| (y - x) * (y - x)).sum::<f64>();
+    let costs: Vec<Vec<f64>> = a.iter().map(|x| b.iter().map(|y| squared(&x.green, &y.green)).collect()).collect();
+    let matching = min_cost_matching(&costs)?;
+    let cost: f64 = costs.iter().zip(&matching).filter_map(|(row, &j)| row.get(j)).sum();
+    let stored: f64 = a.iter().zip(b).map(|(x, y)| squared(&x.green, &y.green)).sum();
+    // The first of the six is the signed size: its sign is the direction.
+    let reversed: f64 = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| {
+            let mut y = y.green;
+            y[0] = -y[0];
+            squared(&x.green, &y)
+        })
+        .sum();
+    (cost < CROSSING_SCORE * stored.min(reversed)).then(|| (cost / stored, matching))
 }
 
 /// The shapes of `sources` (one glyph's) within `scope` that would interpolate better in another
@@ -582,6 +605,8 @@ impl SettingMasters {
         let mut out = Self::default();
         let settings = variable_settings(font);
         if settings.is_empty() {
+            // The sources of a designspace are there for one variable font, which needs them all.
+            out.all = font.source.format == SourceFormat::Designspace;
             return out;
         }
         let document = regions::kept_document(font);
@@ -945,6 +970,29 @@ mod tests {
     }
 
     #[test]
+    fn a_swapped_outline_and_counter_are_reported_and_a_layer_that_is_only_reversed_is_not() {
+        let ring = |master: &str, counter: f64, swapped: bool, reversed: bool| {
+            let square = |from: f64, to: f64, turned: bool| {
+                let mut at = [(from, from), (to, from), (to, to), (from, to)];
+                if turned != reversed {
+                    at.reverse();
+                }
+                Shape::Path(Path::new(true, at.iter().map(|&(x, y)| line(x, y)).collect()))
+            };
+            let mut shapes = vec![square(0.0, 500.0, false), square(250.0 - counter / 2.0, 250.0 + counter / 2.0, true)];
+            if swapped {
+                shapes.reverse();
+            }
+            layer(master, master, shapes)
+        };
+        let of = |black: Layer| crossings_of(vec![ring("thin", 420.0, false, false), black], &["thin", "black"]);
+        let found = of(ring("black", 200.0, true, false));
+        assert_eq!(found.iter().map(|c| c.order.clone()).collect::<Vec<_>>(), [[1, 0]]);
+        assert!(of(ring("black", 200.0, false, true)).is_empty());
+        assert!(of(ring("black", 200.0, false, false)).is_empty());
+    }
+
+    #[test]
     fn two_equal_dots_are_not_reported() {
         let dots = |master: &str| {
             let dot = |x: f64| Shape::Path(Path::rect(x, 600.0, x + 60.0, 660.0));
@@ -1035,6 +1083,10 @@ mod tests {
         let mut font = font_with(&[("Weight", "wght")], masters, vec![between, on_black], Vec::new());
         let ds = Designspace::new(&font).unwrap();
         assert_eq!(scope(&font, &ds), MasterPairs { masters: vec!["thin".into(), "regular".into()], indicators: true });
+
+        font.source.format = SourceFormat::Designspace;
+        assert_eq!(scope(&font, &ds).masters, ["thin", "regular", "black"], "the variable font of a designspace needs every source");
+        font.source.format = SourceFormat::default();
 
         Arc::make_mut(&mut font.info).params.set(ENFORCE_COMPATIBILITY_CHECK, Value::Bool(true));
         assert_eq!(scope(&font, &ds).masters, ["thin", "regular", "black"]);

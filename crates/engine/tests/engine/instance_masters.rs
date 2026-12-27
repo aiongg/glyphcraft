@@ -159,12 +159,19 @@ fn an_instance_for_a_master_has_the_classes_of_its_place() {
     *Arc::make_mut(&mut f.instances) = stated.into();
     let classes = |f: &Font| -> Vec<_> { f.instances.iter().map(|i| (i.name.clone(), i.weight_class.clone(), i.width_class.clone())).collect() };
     let stated = classes(&f);
-    Arc::make_mut(&mut f.instances).clear();
+    // The two instances left state the same classes at the other two corners.
+    for (inst, width) in Arc::make_mut(&mut f.instances).iter_mut().zip([(90.0, 5.0), (60.0, 3.0)]) {
+        inst.name = format!("{} other", inst.name);
+        let weight = *inst.location.in_order(&f.axes).first().unwrap();
+        inst.location = PerAxis::as_read(vec![weight, width.0]);
+        inst.width_class = class(width.1);
+    }
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
 
     run(&mut s, "font.instance.addForEachMaster", json!({}));
-    assert_eq!(classes(font(&s)), stated);
+    let made: Vec<_> = classes(font(&s)).into_iter().filter(|(name, ..)| !name.ends_with("other")).collect();
+    assert_eq!(made, stated);
 }
 
 #[test]

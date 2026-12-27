@@ -5,6 +5,7 @@
 
 use serde_json::{Map, Value, json};
 
+use super::node::TOGETHER;
 use super::*;
 use crate::params::Params;
 
@@ -245,6 +246,8 @@ fn paste_target(_: &mut Session, v: &Value) -> Result<Value> {
     m.entry("glyph").or_insert_with(|| json!(glyph));
     if matches!(flavour, "corners" | "attachments") && !points.is_empty() {
         m.insert("points".into(), Value::Array(points));
+        // What hangs on nodes hangs on them in every master.
+        m.insert("matchLayers".into(), json!(TOGETHER));
     }
     if flavour == "glyphs" {
         m.insert("intoGlyph".into(), json!(true));

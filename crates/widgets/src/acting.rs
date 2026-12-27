@@ -36,6 +36,18 @@ pub fn warned(answer: &Value) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
+/// Where feature code still has an old name after a rename: in files the font includes, which the app doesn't change.
+pub fn left_behind(answer: &Value) -> Option<String> {
+    let word = |used: &Value, key: &str| used.get(key).and_then(Value::as_str).unwrap_or("").replace('`', "");
+    let used: Vec<&Value> = answer.get("stillUsed").and_then(Value::as_array).into_iter().flatten().collect();
+    let mut lines: Vec<String> =
+        used.iter().take(SAID).map(|used| format!("{} still stands in {}", word(used, "name"), word(used, "place"))).collect();
+    if used.len() > SAID {
+        lines.push(format!("… and {} more", used.len() - SAID));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 /// Removes glyphs with the parameters of `glyph.removeGlyph`. Where a person's own feature code still names one of them, the app
 /// says so.
 pub fn remove(cx: &Cx<'_>, params: Value) {

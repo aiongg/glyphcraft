@@ -1,7 +1,7 @@
 //! Buttons, fields, rows and sections: craft's own, with the few choices that are the same everywhere in this window.
 //! A field gives what was entered, once it is entered; it never changes anything itself.
 
-use craft::behavior::EditEvent;
+use craft::behavior::{EditEvent, Mixed};
 use craft::ui::buttons::{Button, ButtonOutput, IconButton};
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
@@ -160,12 +160,14 @@ pub enum Slide {
     Set(f64),
 }
 
-/// A slider with its number; `label` stands above it. While it is dragged it keeps its own value: `value`, read from the
+/// A slider with its number; `label` stands above it. `None` as `value` shows an empty field: the things it stands for have
+/// different ones. While it is dragged it keeps its own value: `value`, read from the
 /// font, lags a frame behind the drag, and the slider would take that for a change from elsewhere and give the drag up.
-pub fn slider(ui: &mut Ui, label: &str, value: f64, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
+pub fn slider(ui: &mut Ui, label: &str, value: impl Into<Option<f64>>, range: std::ops::RangeInclusive<f64>, enabled: bool) -> Vec<Slide> {
     let id = ui.scope_id().with((label, "dragged"));
     let dragged = ui.data(|data| data.get_temp::<f64>(id));
-    let field = SliderField::new(label.to_owned(), Bind::given(dragged.unwrap_or(value)), range).enabled(enabled).id_salt(label.to_owned());
+    let value = dragged.or(value.into()).map_or(Mixed::Mixed, Mixed::Same);
+    let field = SliderField::new(label.to_owned(), Bind::given(value), range).enabled(enabled).id_salt(label.to_owned());
     let mut asks = Vec::new();
     for event in field.show(ui).edit.events.iter() {
         match event {

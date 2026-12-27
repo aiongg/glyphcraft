@@ -5,7 +5,7 @@
 //! order is never re-sorted (`glyphOrder.default` guesses); a glyph added later goes where the
 //! default sort key puts it among the glyphs already there ([`Placement`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_glyphdata::{Category, GlyphData, SortKey};
@@ -109,8 +109,14 @@ impl Placement {
 
     /// Where a glyph with this key goes in stored order: right after the last glyph whose key is
     /// not greater, else first. In a sorted font that is its sorted place; in a font sorted
-    /// some other way, it keeps the new glyph after the glyphs it would follow.
+    /// some other way, it keeps the new glyph after the glyphs it would follow. An alternate that is
+    /// kept next to its base glyph goes there wherever that stands ([`after_base`]).
     pub fn index_for(&self, key: &SortKey) -> usize {
+        if key.is_kept_alternate()
+            && let Some(base) = self.keys.iter().position(|k| k.is_base() && k.leads(key))
+        {
+            return after_base(&self.keys, base, key);
+        }
         self.keys.iter().rposition(|k| k <= key).map_or(0, |i| i + 1)
     }
 
@@ -121,6 +127,12 @@ impl Placement {
     }
 }
 
+/// The place right after the glyph at `base` and those of its alternates behind it that come before `key`.
+fn after_base(keys: &[SortKey], base: usize, key: &SortKey) -> usize {
+    let first = base.saturating_add(1);
+    first.saturating_add(keys.iter().skip(first).take_while(|k| k.leads(key)).count())
+}
+
 /// Where `glyph` (not yet in the font) goes in the font's stored order.
 pub fn insertion_index(font: &Font, data: &GlyphData, glyph: &Glyph) -> usize {
     Placement::new(font, data).index_for(&sort_key(font, glyph, data))
@@ -128,7 +140,7 @@ pub fn insertion_index(font: &Font, data: &GlyphData, glyph: &Glyph) -> usize {
 
 /// Adds `glyphs` (names not in the font) where the default sort order puts each among the glyphs
 /// already there. The result equals adding them one at a time at [`Placement::index_for`]: each
-/// goes after the last glyph whose key is not greater, new glyphs that land in the same gap are
+/// goes after the last glyph whose key is not greater, or next to its base glyph, new glyphs that land in the same gap are
 /// in key order, and equal keys keep the order given. The existing glyphs keep their order and
 /// the table is rebuilt once, so the work grows as (font + new) × log(font).
 pub fn insert_by_sort_key(font: &mut Font, data: &GlyphData, glyphs: Vec<Glyph>) -> Result<(), ModelError> {
@@ -166,39 +178,59 @@ pub fn place_by_sort_key(font: &mut Font, data: &GlyphData, names: &[String]) {
 }
 
 /// `rest` in its order with each of `new` placed after the last glyph of `rest` whose key is not
-/// greater. Sort keys come from `font`'s settings.
+/// greater, or next to its base glyph where the font keeps alternates there. Sort keys come from `font`'s settings.
 fn merge_by_sort_key(font: &Font, data: &GlyphData, rest: Vec<Arc<Glyph>>, new: Vec<Arc<Glyph>>) -> Vec<Arc<Glyph>> {
     // The smallest key from each position to the end. It never decreases, so the number of
     // positions whose suffix holds a key not greater than `k` is one past the last such key:
     // the place `Placement::index_for` gives, found by binary search.
+    let keys: Vec<SortKey> = rest.iter().map(|g| sort_key(font, g, data)).collect();
     let mut suffix_min: Vec<SortKey> = Vec::with_capacity(rest.len());
-    for g in rest.iter().rev() {
-        let key = sort_key(font, g, data);
+    for key in keys.iter().rev() {
         let min = match suffix_min.last() {
-            Some(m) if *m < key => m.clone(),
-            _ => key,
+            Some(m) if m < key => m.clone(),
+            _ => key.clone(),
         };
         suffix_min.push(min);
     }
     suffix_min.reverse();
-    let mut placed: Vec<(usize, SortKey, Arc<Glyph>)> = new
-        .into_iter()
-        .map(|g| {
-            let key = sort_key(font, &g, data);
-            (suffix_min.partition_point(|m| *m <= key), key, g)
+    let gap = |key: &SortKey| suffix_min.partition_point(|m| m <= key);
+    let new: Vec<(SortKey, Arc<Glyph>)> = new.into_iter().map(|g| (sort_key(font, &g, data), g)).collect();
+    // The first base glyph of each family: those there, and those that come with their alternates.
+    let (mut there, mut coming) = (HashMap::new(), HashMap::new());
+    if new.iter().any(|(key, _)| key.is_kept_alternate()) {
+        for (i, key) in keys.iter().enumerate().filter(|(_, key)| key.is_base()) {
+            there.entry(key.family()).or_insert(i);
+        }
+        for (key, _) in new.iter().filter(|(key, _)| key.is_base()) {
+            coming.entry(key.family()).or_insert_with(|| gap(key));
+        }
+    }
+    let places: Vec<(usize, bool)> = new
+        .iter()
+        .map(|(key, _)| {
+            if !key.is_kept_alternate() {
+                return (gap(key), true);
+            }
+            match there.get(&key.family()) {
+                Some(base) => (after_base(&keys, *base, key), false),
+                None => (coming.get(&key.family()).copied().unwrap_or_else(|| gap(key)), true),
+            }
         })
         .collect();
+    drop(coming);
+    // In one gap the alternates of the glyph before it come first.
+    let mut placed: Vec<(usize, bool, SortKey, Arc<Glyph>)> = places.into_iter().zip(new).map(|((at, own), (key, g))| (at, own, key, g)).collect();
     // Stable, so equal keys in one gap keep the order given.
-    placed.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    placed.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
     let mut out = Vec::with_capacity(rest.len().saturating_add(placed.len()));
     let mut placed = placed.into_iter().peekable();
     for (i, g) in rest.into_iter().enumerate() {
-        while let Some((_, _, n)) = placed.next_if(|n| n.0 <= i) {
+        while let Some((_, _, _, n)) = placed.next_if(|n| n.0 <= i) {
             out.push(n);
         }
         out.push(g);
     }
-    out.extend(placed.map(|(_, _, n)| n));
+    out.extend(placed.map(|(_, _, _, n)| n));
     out
 }
 
@@ -250,6 +282,20 @@ mod tests {
         let k = sort_key(&f, &Glyph::new("C"), &d);
         p.insert(p.index_for(&k), k);
         assert_eq!(p.index_for(&sort_key(&f, &Glyph::new("D"), &d)), 4);
+    }
+
+    /// In a font that is not in the default order, too: `florin` sorts before `p`, and stands far behind it.
+    #[test]
+    fn alternates_kept_by_their_base_glyph_stand_right_after_it() {
+        let d = GlyphData::new().unwrap();
+        let mut f = font(&["a", "p", "p.ss05", "q", "florin", "one", "period"]);
+        std::sync::Arc::make_mut(&mut f.info).settings.keep_alternates_together = Some(true);
+        assert_eq!(insertion_index(&f, &d, &Glyph::new("p.ss03")), 2);
+        let new = ["p.ss09", "one.ss01", "b.ss01", "p.ss03", "b", "z.ss01"].iter().map(|n| Glyph::new(*n)).collect();
+        insert_by_sort_key(&mut f, &d, new).unwrap();
+        let order: Vec<&str> = f.glyphs.iter().map(|g| g.name.as_str()).collect();
+        let want = ["a", "b", "b.ss01", "p", "p.ss03", "p.ss05", "p.ss09", "q", "florin", "z.ss01", "one", "one.ss01", "period"];
+        assert_eq!(order, want);
     }
 
     #[test]

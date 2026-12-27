@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use egui::{Context, RichText, Ui, ViewportId};
+use egui::{Frame, Margin, RichText, Ui, ViewportId};
 use glyphcraft_kit::engine::guard;
 use glyphcraft_kit::list::{self, Kind};
 use glyphcraft_kit::{Cx, Look, Part, Room, controls, gap, size};
@@ -116,7 +116,12 @@ impl Held {
             part.show(ui, cx);
         });
         if done.is_none() {
-            leave_inner_windows(&ctx, here);
+            if ctx.viewport_id() != here {
+                // The part was drawing a window of the system of its own, a list or a popover: craft can't end that one from
+                // outside, and egui would draw all that follows into it. `App::whole` copies unsaved work and ends the app.
+                let message = self.net.fault.get_mut().clone().unwrap_or_default();
+                std::panic::resume_unwind(Box::new(message));
+            }
             self.let_go();
             ctx.request_repaint();
         }
@@ -170,26 +175,6 @@ impl Held {
     }
 }
 
-/// Ends the windows of the system that a part was drawing when it had its fault: egui would draw all that follows into them.
-fn leave_inner_windows(ctx: &Context, here: ViewportId) {
-    // More than a few inside each other can't be.
-    const DEEP: usize = 8;
-    for _ in 0..DEEP {
-        if ctx.viewport_id() == here {
-            return;
-        }
-        let mut ended = ctx.end_pass();
-        // The pictures of new letters belong to every window: they go along with the next one.
-        let textures = ctx.tex_manager();
-        let mut textures = textures.write();
-        for (id, deltas) in std::mem::take(&mut ended.textures_delta.set) {
-            for delta in deltas {
-                textures.set(id, delta);
-            }
-        }
-    }
-}
-
 fn sentence(name: &str) -> String {
     format!("{name} had a fault and was closed.")
 }
@@ -197,6 +182,15 @@ fn sentence(name: &str) -> String {
 /// What stands in the place of a part after a fault. `true` when it is to be opened again.
 fn says_fault(ui: &mut Ui, cx: &Cx<'_>, name: &str, message: &str) -> bool {
     let row = ui.layout().is_horizontal();
+    if row {
+        return says(ui, cx, name, message, row);
+    }
+    // The page begins at its edge; a panel has a margin already.
+    let left = if ui.max_rect().left() <= ui.clip_rect().left() { gap::M as i8 } else { 0 };
+    Frame::new().inner_margin(Margin { left, ..Margin::ZERO }).show(ui, |ui| says(ui, cx, name, message, row)).inner
+}
+
+fn says(ui: &mut Ui, cx: &Cx<'_>, name: &str, message: &str, row: bool) -> bool {
     let words = RichText::new(sentence(name)).size(size::WORDS).color(Look::of(ui).text);
     if row {
         ui.label(words);

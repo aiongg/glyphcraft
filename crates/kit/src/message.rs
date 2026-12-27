@@ -4,8 +4,11 @@
 
 use egui::{Align, Color32, FontId, Label, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 
+use glyphcraft_engine::model::Font;
+use serde_json::Value;
+
 use crate::controls::button;
-use crate::cx::Cx;
+use crate::cx::{Cx, sentence};
 use crate::icons;
 use crate::look::{Look, gap, size};
 
@@ -98,6 +101,84 @@ pub fn refused(ui: &mut Ui, cx: &Cx<'_>, field: &str, indent: f32) -> bool {
     let Some(refused) = cx.stand.refused.as_ref().filter(|refused| refused.field == field) else { return false };
     under(ui, indent, &refused.words, Look::of(ui).bad);
     true
+}
+
+/// The same at a field with nothing but other fields below it, as in the control bar: a card under `place`, over the page.
+pub fn refused_at(ui: &Ui, cx: &Cx<'_>, field: &str, place: Rect) {
+    let Some(refused) = cx.stand.refused.as_ref().filter(|refused| refused.field == field) else { return };
+    let look = Look::of(ui);
+    let id = egui::Id::unique("refused").with(field);
+    egui::Area::new(id).order(egui::Order::Foreground).interactable(false).fixed_pos(place.left_bottom() + vec2(0.0, gap::XS)).show(ui.ctx(), |ui| {
+        let words = words_of(ui, &crate::cx::quoted(&refused.words), CARD);
+        let beside = size::ICON + gap::S;
+        let (card, response) = ui.allocate_exact_size(words.size() + vec2(beside, 0.0) + egui::Vec2::splat(2.0 * gap::S), Sense::hover());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &refused.words));
+        ui.painter().rect(card, size::RADIUS, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+        let inner = card.shrink(gap::S);
+        icons::paint(ui.painter(), inner.min + egui::Vec2::splat(size::ICON / 2.0), Tone::Bad.icon(), size::ICON, look.bad);
+        ui.painter().galley(inner.min + vec2(beside, 0.0), words, look.text);
+    });
+}
+
+/// The most names and the most sentences after a step.
+const NAMES: usize = 4;
+const SENTENCES: usize = 3;
+
+/// `a, b, c and 5 more`.
+fn some_of(names: &[&str]) -> String {
+    let shown = names.iter().take(NAMES).copied().collect::<Vec<_>>().join(", ");
+    match names.len().saturating_sub(NAMES) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
+}
+
+/// 23.8.3: what one can't see after a command, from its answer: what it left as it was and why, whose components no longer
+/// align by themselves, where the masters no longer match, and its warnings. `None` when it did all of what was asked for.
+pub fn after(answer: &Value, font: Option<&Font>) -> Option<String> {
+    let list = |key: &str| answer.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let steps = list("results").iter().filter_map(|step| step.get("skipped")?.as_array()).flatten();
+    let did_some = !list("glyphs").is_empty();
+    // Those left out for the same reason in the same master, together.
+    let mut left: Vec<((&str, &str), Vec<&str>)> = Vec::new();
+    for one in list("skipped").iter().chain(steps) {
+        let text = |key: &str| one.get(key).and_then(Value::as_str);
+        let Some(name) = one.as_str().or_else(|| text("glyph")) else { continue };
+        let reason = text("reason").unwrap_or_default();
+        // Among several letters, one without the thing the command is about is nothing to tell.
+        if did_some && reason.contains(" has no ") {
+            continue;
+        }
+        let master = text("layer").and_then(|layer| font?.masters.iter().find(|master| master.id == layer));
+        let place = (reason, master.map_or("", |master| master.name.as_str()));
+        match left.iter_mut().find(|(other, _)| *other == place) {
+            Some((_, names)) if names.contains(&name) => {}
+            Some((_, names)) => names.push(name),
+            None => left.push((place, vec![name])),
+        }
+    }
+    let mut said: Vec<String> = Vec::new();
+    for ((reason, master), names) in &left {
+        let place = if master.is_empty() { String::new() } else { format!(" in {master}") };
+        let why = if reason.is_empty() { String::new() } else { format!(": {}", crate::cx::quoted(reason)) };
+        said.push(format!("Not changed{place}: {}{why}", some_of(names)));
+    }
+    let named = |key: &str| -> Vec<&str> { list(key).iter().filter_map(|one| one.as_str().or_else(|| one.get("glyph")?.as_str())).collect() };
+    let (mut freed, unlike) = (named("freed"), named("incompatible"));
+    freed.dedup();
+    if !freed.is_empty() {
+        said.push(format!("Automatic alignment is off now: {}", some_of(&freed)));
+    }
+    if !unlike.is_empty() {
+        said.push(format!("The masters no longer match: {}", some_of(&unlike)));
+    }
+    said.extend(list("warnings").iter().filter_map(Value::as_str).map(sentence));
+    let more = said.len().saturating_sub(SENTENCES);
+    said.truncate(SENTENCES);
+    if more > 0 {
+        said.push(format!("… and {more} more"));
+    }
+    (!said.is_empty()).then(|| said.join("\n"))
 }
 
 /// 23.8.4: a band across a panel, window or dialog that stays until its reason is gone, with a button if the app can help;

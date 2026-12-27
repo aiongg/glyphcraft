@@ -54,6 +54,8 @@ pub struct Right {
     pub at: Option<[f64; 2]>,
     /// The component's own glyph, or the serif's.
     pub part: Option<String>,
+    /// The path or component that was clicked, when it is locked: it can't be selected, so the engine doesn't know of it.
+    pub locked: Option<usize>,
     /// The node that makes a corner between the masters.
     pub kink: Option<[usize; 2]>,
     /// What the engine says about the rows: [`Right::ask`] fills it in.
@@ -362,6 +364,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
             let locked = right.item("image.unlock").is_some();
             line(row.label, (!locked).then(|| Act::Run("image.setCropToLayerBounds", right.of_layer(json!({})))))
         }
+        "lock" if right.locked.is_some() => line("Unlock", Some(Act::Run("path.unlockPath", right.of_layer(json!({ "shapes": [right.locked] }))))),
         "lock" if right.number != "21.2.10" => {
             let offers = LOCKS.iter().find(|(number, _)| *number == right.number).and_then(|(_, commands)| offered(right, row.label, commands));
             let offers = if alt { offers.map(|line| everywhere(font, right, line)) } else { offers };
@@ -656,6 +659,7 @@ fn object(layer: &Layer, what: What, right: &mut Right, selection: &mut Selectio
         What::Shape(shape) => match layer.shapes.get(shape)? {
             Shape::Path(path) => {
                 right.number = "21.2.2";
+                right.locked = path.info.locked.then_some(shape);
                 if !(0..path.nodes.len()).all(|node| selection.points.contains(&(shape, node))) {
                     alone(selection);
                     selection.points.extend((0..path.nodes.len()).map(|node| (shape, node)));
@@ -666,6 +670,7 @@ fn object(layer: &Layer, what: What, right: &mut Right, selection: &mut Selectio
             }
             Shape::Component(component) => {
                 right.number = "21.2.3";
+                right.locked = component.info.locked.then_some(shape);
                 right.part = Some(component.glyph.to_string());
                 if !selection.shapes.contains(&shape) {
                     alone(selection);

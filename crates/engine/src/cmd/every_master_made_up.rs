@@ -69,13 +69,17 @@ fn with_parts(font: &mut Font) {
     let lines = |closed: bool, points: &[(f64, f64)]| Path::new(closed, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
     let component = |name: &str| Shape::Component(Component::new(name, 5.0, 0.0));
     let ends = vec![Anchor::new("start", 0.0, 0.0), Anchor::new("end", 100.0, 0.0)];
-    let parts: [(&str, Vec<Shape>, Vec<Anchor>); 7] = [
+    let parts: [(&str, Vec<Shape>, Vec<Anchor>); 11] = [
         ("part", vec![Shape::Path(lines(true, &[(0.0, 0.0), (90.0, 0.0), (90.0, 120.0), (0.0, 120.0)]))], vec![Anchor::new("top", 45.0, 120.0)]),
         ("nested", vec![component("part")], Vec::new()),
         ("composed", vec![component("part"), component("nested")], Vec::new()),
         ("_corner.one", vec![Shape::Path(lines(false, &[(0.0, 20.0), (-20.0, 20.0), (-20.0, 0.0), (10.0, 0.0)]))], Vec::new()),
+        ("_corner.two", vec![Shape::Path(lines(false, &[(0.0, 10.0), (-10.0, 10.0), (-10.0, 0.0), (5.0, 0.0)]))], Vec::new()),
         ("_cap.one", vec![Shape::Path(lines(false, &[(0.0, 0.0), (50.0, -30.0), (100.0, 0.0)]))], Vec::new()),
+        ("_cap.two", vec![Shape::Path(lines(false, &[(0.0, 0.0), (50.0, -10.0), (100.0, 0.0)]))], Vec::new()),
         ("_segment.one", vec![Shape::Path(lines(false, &[(0.0, 0.0), (50.0, 15.0), (100.0, 0.0)]))], ends.clone()),
+        ("_segment.two", vec![Shape::Path(lines(false, &[(0.0, 0.0), (50.0, 5.0), (100.0, 0.0)]))], ends.clone()),
+        ("_brush.two", vec![Shape::Path(lines(true, &[(0.0, -8.0), (100.0, -8.0), (100.0, 8.0), (0.0, 8.0)]))], ends.clone()),
         ("_brush.one", vec![Shape::Path(lines(true, &[(0.0, -5.0), (100.0, -5.0), (100.0, 5.0), (0.0, 5.0)]))], ends),
     ];
     for (name, shapes, anchors) in parts {

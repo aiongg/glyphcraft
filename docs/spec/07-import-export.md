@@ -184,6 +184,10 @@ add formats (`open.compiledFormats`).
   (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`). Quadratic paths are editable
   but cannot be drawn new; Path › Convert › Convert to Cubic converts selected paths, layers or
   glyphs.
+- CFF: outlines stay cubic. A static font keeps the fractions of a unit its charstrings hold; a
+  variable font's outlines are rounded half up to whole units at every master
+  (`open.compiledIsLossy`, `cff2.open`). A font with a FontMatrix other than one over its units per
+  em is drawn through that matrix, and coordinates lose their fractions.
 - Layout: features are rebuilt into Font Info › Features where possible; a lookup shared by
   several features goes into a prefix named `Prefix` (`open.reconstructsFeatures`). Kerning and
   kerning groups mostly survive, contextual kerning does not (`open.kerningMostlyPreserved`).

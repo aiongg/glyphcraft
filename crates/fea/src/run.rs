@@ -78,6 +78,8 @@ pub(crate) enum Mode {
     FirstPass,
     /// Everything ([`crate::compile`]).
     Build,
+    /// Parse alone ([`crate::unreadable`]).
+    Parse,
     /// Parse, then look for rules that can never match ([`crate::unreachable_rules`]).
     Unreachable,
 }
@@ -143,8 +145,8 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
     resolve::recheck(&root, &lifted.files, &limits).map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
     // The first pass compiles `GSUB` alone; validating code of a font without axes leaves the
     // refusal of its variable values to the compile.
-    let unresolved =
-        matches!(mode, Mode::FirstPass | Mode::Unreachable) || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());
+    let unresolved = matches!(mode, Mode::FirstPass | Mode::Unreachable | Mode::Parse)
+        || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());
     let resolved = if unresolved {
         Resolved::default()
     } else {
@@ -244,6 +246,9 @@ impl Job<'_> {
         let glyph_map = GlyphMap::new(self.order.names().iter().map(String::as_str))
             .map_err(|e| vec![Diagnostic::request(Severity::Error, format!("the glyph order cannot be used: {e}"))])?;
         let (tree, mut messages) = self.parse(&self.files, &glyph_map, max)?;
+        if self.mode == Mode::Parse {
+            return Ok(Output::Compiled(Box::default()));
+        }
         if self.mode == Mode::Unreachable {
             let warnings = self.advise(&tree, crate::advice::unreachable(tree.root(), max));
             return Ok(Output::Compiled(Box::new(Compiled { warnings, ..Compiled::default() })));
@@ -358,7 +363,9 @@ impl Job<'_> {
         positions: &Positions<'_>,
     ) -> Result<Output, Vec<Diagnostic>> {
         match self.mode {
-            Mode::Validate | Mode::Unreachable => return Ok(Output::Compiled(Box::new(Compiled { warnings: messages, ..Compiled::default() }))),
+            Mode::Validate | Mode::Parse | Mode::Unreachable => {
+                return Ok(Output::Compiled(Box::new(Compiled { warnings: messages, ..Compiled::default() })));
+            }
             Mode::FirstPass => {
                 return first_pass(tree, glyph_map, info, max, messages, convert, self).map(|f| Output::FirstPass(Box::new(f)));
             }

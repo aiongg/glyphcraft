@@ -34,6 +34,8 @@ struct Slot {
     /// The same is to be asked once more.
     again: bool,
     answered: Option<(Key, Answer)>,
+    /// When it was asked again last, by [`Asked::ask_on`].
+    since: f64,
     refused: Option<String>,
 }
 
@@ -51,6 +53,16 @@ impl std::ops::Deref for Answer {
         &self.value
     }
 }
+
+impl Answer {
+    /// Whether an answer of `fontView.queryGlyphs` with [`COMPARED`] leaves out glyphs whose masters were not compared yet.
+    pub fn compares_on(&self) -> bool {
+        self.value.get("compatibilityPending").and_then(Value::as_u64).is_some_and(|left| left > 0)
+    }
+}
+
+/// `work` of `fontView.queryGlyphs`: how many nodes one answer compares to find masters that don't match.
+pub const COMPARED: u64 = 100_000;
 
 /// One query of a part, with its last answer.
 #[derive(Default)]
@@ -91,6 +103,19 @@ impl Asked {
     /// does a piece at a time. The last answer is given until the new one is there.
     pub fn forget(&self) {
         self.0.borrow_mut().again = true;
+    }
+
+    /// Asks again every half second, for as long as it is called: for an answer that isn't complete, as the engine does the
+    /// work a piece at a time.
+    pub fn ask_on(&self, ui: &Ui) {
+        const PAUSE: f64 = 0.5;
+        let now = ui.input(|input| input.time);
+        let mut slot = self.0.borrow_mut();
+        if now - slot.since >= PAUSE {
+            slot.since = now;
+            slot.again = true;
+        }
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(PAUSE));
     }
 
     /// Why the engine gave no answer.

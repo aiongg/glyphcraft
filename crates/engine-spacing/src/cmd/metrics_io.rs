@@ -78,15 +78,7 @@ fn report(list: &mut Vec<String>, seen: &mut HashSet<String>, name: &str) {
 }
 
 fn key_slot(keys: &mut MetricsKeys, field: Field) -> &mut Option<String> {
-    match field {
-        Field::Left => &mut keys.left,
-        Field::Right => &mut keys.right,
-        Field::Width => &mut keys.width,
-        Field::Top => &mut keys.top,
-        Field::Bottom => &mut keys.bottom,
-        Field::VertWidth => &mut keys.vert_width,
-        Field::VertOrigin => &mut keys.vert_origin,
-    }
+    field.key_mut(keys)
 }
 
 fn group_slot(groups: &mut KernGroups, side: GroupSide) -> &mut Option<String> {
@@ -478,6 +470,14 @@ fn import_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Ok(out)
     })?;
+    if mode.is_some() {
+        let stated: Vec<String> = match &source {
+            Source::Text(doc) => doc.metrics.iter().map(|m| m.glyph.clone()).chain(doc.vertical_metrics.iter().map(|m| m.glyph.clone())).collect(),
+            Source::Afm(doc) => doc.chars.iter().map(|c| c.name.clone()).collect(),
+            Source::Font { .. } => Vec::new(),
+        };
+        s.note_metrics(&master, stated.into_iter().filter(|name| in_scope(scope.as_ref(), name)))?;
+    }
     Ok(Value::Object(out))
 }
 

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use craft::ui::runtime::measure;
 use egui::{Align, EventFilter, Key, Layout, Rect, ScrollArea, Sense, vec2};
 use glyphcraft_engine_core::sample_strings::as_text;
-use glyphcraft_kit::controls::{button, fresh, list_row, words};
+use glyphcraft_kit::controls::{button, field_escape, fresh, list_row, words};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::state::{Line, Tab};
 use glyphcraft_kit::{Caret, Cx, Desk, Front, Look, Part, Place, Room, RowDef, RowState, TabId, Tool, Ui, Value, View, gap, json, plain, size};
@@ -234,17 +234,18 @@ impl SampleText {
         }
     }
 
-    /// ↑ and ↓ go through the texts; the list has the keys from the start.
-    fn keys(&mut self, ui: &Ui, texts: Rect) {
+    /// ↑ and ↓ go through the texts; the list has the keys from the start. `true` when Esc was pressed: craft leaves that key
+    /// to what has the focus of egui.
+    fn keys(&mut self, ui: &Ui, texts: Rect) -> bool {
         // A dialog is measured in the window it was opened from, whose keys are for the line.
         if measure::active(ui.ctx()) {
-            return;
+            return false;
         }
         let keys = ui.scope_id().with("sample texts");
         ui.interact(texts, keys, Sense::focusable_noninteractive());
         let has = ui.memory(|memory| memory.has_focus(keys));
         if has {
-            let filter = EventFilter { vertical_arrows: true, ..EventFilter::default() };
+            let filter = EventFilter { vertical_arrows: true, escape: true, ..EventFilter::default() };
             ui.memory_mut(|memory| memory.set_focus_lock_filter(keys, filter));
             self.keyed = true;
         } else if !self.keyed {
@@ -260,13 +261,14 @@ impl SampleText {
                 self.step(false);
             }
         }
+        has && fresh(ui) && field_escape(ui)
     }
 
     fn lists(&mut self, ui: &mut Ui, cx: &Cx<'_>, height: f32) {
+        ui.spacing_mut().item_spacing.y = 0.0;
         let room = (height - size::CONTROL - gap::S).max(size::CONTROL);
         let mut taken = None;
         ScrollArea::vertical().id_salt("lists").auto_shrink(false).max_height(room).min_scrolled_height(room).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
             for (at, (name, _)) in self.lists.iter().enumerate() {
                 let chosen = at == self.list;
                 let (rect, response) = list_row(ui, ("list", at), chosen, size::CONTROL);
@@ -329,6 +331,16 @@ impl SampleText {
     }
 }
 
+/// Closes the dialog from inside. The list gives up the keys, which it asks for again when the dialog opens the next time.
+fn leave(ui: &Ui, cx: &Cx<'_>) {
+    ui.memory_mut(|memory| {
+        if let Some(list) = memory.focused() {
+            memory.surrender_focus(list);
+        }
+    });
+    cx.close(ID);
+}
+
 impl Part for SampleText {
     fn room(&self) -> Room {
         Room::Size([560.0, 420.0])
@@ -342,7 +354,7 @@ impl Part for SampleText {
         self.read(ui, cx);
         let height = form::listing_room(ui, 0.0).max(LEAST);
         let column = Layout::top_down(Align::Min);
-        let mut twice = false;
+        let (mut twice, mut escaped) = (false, false);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.allocate_ui_with_layout(vec2(LISTS, height), column, |ui| {
@@ -352,15 +364,20 @@ impl Part for SampleText {
             let (rule, _) = ui.allocate_exact_size(vec2(gap::L, height), Sense::hover());
             ui.painter().vline(rule.center().x, rule.y_range(), Look::of(ui).rule());
             let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
-            self.keys(ui, room);
+            escaped = self.keys(ui, room);
             ui.allocate_ui_with_layout(room.size(), column, |ui| {
                 ui.set_width(room.width());
                 twice = self.texts(ui, height);
             });
         });
+        if escaped {
+            self.closed(cx);
+            leave(ui, cx);
+            return;
+        }
         self.give(cx);
         if twice && fresh(ui) && self.press("Use", cx) {
-            cx.close(ID);
+            leave(ui, cx);
         }
     }
 

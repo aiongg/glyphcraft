@@ -11,7 +11,7 @@ use kurbo::simplify::{SimplifyOptions, simplify_bezpath};
 
 use crate::PathOpError;
 use crate::boolean::SMOOTH_MAX_DEGREES;
-use crate::contour::{Contour, Node, NodeKind, Piece, RNode, Ring, round_to_grid};
+use crate::contour::{Contour, Node, NodeKind, Piece, RNode, Ring, angle_degrees, round_to_grid};
 use crate::quadratic::{QUADRATIC_TOLERANCE, contours_quadratic, make_quadratic};
 
 /// The most a path may move, in units.
@@ -106,8 +106,12 @@ fn in_curve(ring: &Ring, j: usize, corners: Option<Corners>) -> bool {
 fn stays(ring: &Ring, j: usize, corners: Option<Corners>) -> bool {
     let Some(next) = ring.next(j) else { return true };
     let marked = if ring.nodes.get(j).is_some_and(|r| r.node.smooth) { MARKED_SMOOTH_DEGREES } else { SMOOTH_MAX_DEGREES };
-    let degrees = corners.map_or(marked, |c| c.degrees);
-    j == 0 || !in_curve(ring, next, corners) || !ring.looks_smooth(j, degrees).unwrap_or(false)
+    // With the caller's angle the directions alone decide: two short straight pieces may be one curve.
+    let smooth = match corners {
+        Some(c) => ring.tangent_in(j).zip(ring.tangent_out(j)).is_some_and(|(a, b)| angle_degrees(a, b) <= c.degrees),
+        None => ring.looks_smooth(j, marked).unwrap_or(false),
+    };
+    j == 0 || !in_curve(ring, next, corners) || !smooth
 }
 
 /// Appends the segments that end at the nodes `run` to `nodes`, drawn with fewer curves where that is possible, and empties
@@ -137,7 +141,8 @@ fn fit(ring: &Ring, ends: &[usize], tolerance: f64, corners: Option<Corners>) ->
             path.move_to(piece.start());
         }
         match piece {
-            Piece::Line(_, b) => path.line_to(b),
+            // The fit passes a `line_to` through as it is, so a straight piece goes in as the curve it also is.
+            Piece::Line(a, b) => path.curve_to(a.lerp(b, 1.0 / 3.0), a.lerp(b, 2.0 / 3.0), b),
             Piece::Quad(q) => path.quad_to(q.p1, q.p2),
             Piece::Cubic(c) => {
                 let c = with_handles(c);

@@ -196,11 +196,11 @@ fn in_own_code(entries: &Features) -> HashSet<String> {
     out
 }
 
-/// Those a generated rule names.
+/// Those a generated rule names. Capital Spacing takes every capital, whatever its ending, so it says nothing about one.
 fn in_generated_code(cx: &AutoContext) -> Result<HashSet<String>, FeatureError> {
     let mut out = HashSet::new();
     for generator in generators().iter().filter(|g| g.kind() == EntryKind::Feature) {
-        for entry in generator.generate(cx)? {
+        for entry in generator.generate(cx)?.into_iter().filter(|entry| entry.name != "cpsp") {
             read(&entry.code, &mut out);
         }
     }
