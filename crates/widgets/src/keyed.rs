@@ -80,7 +80,6 @@ impl Keyed {
             .enabled(enabled && holds)
             .sizing(Sizing::FillWidth)
             .select_on_focus()
-            .mono()
             .centred()
             .limit(MOST)
             .edit_target(of)
