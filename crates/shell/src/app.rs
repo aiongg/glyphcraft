@@ -192,6 +192,14 @@ impl App {
         app
     }
 
+    /// An app with nothing in it and nothing drawn, which keeps nothing.
+    #[cfg(test)]
+    pub(crate) fn for_test() -> App {
+        let (kept, workspaces, view) = Kept::open(None);
+        let windows = Windows::new(false, egui::vec2(1440.0, 900.0));
+        App::open(&egui::Context::default(), Options::default(), Registry::default(), windows, Before { folder: None, kept, workspaces, view })
+    }
+
     /// The tabs of the font of the window in hand.
     pub(crate) fn desk(&mut self) -> &mut Desk {
         self.desks.entry(self.window.font.unwrap_or(0)).or_default()
