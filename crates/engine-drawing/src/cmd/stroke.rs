@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use super::common::{Scope, each_layer, grid, scope};
 use super::*;
 use crate::EngineError;
+use crate::cmd::node::{Plan, with_matched};
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets};
 
 /// The keys `path.setStroke` reads besides the target.
@@ -88,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Shape Order",
             ["Filter"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", order: [index] (every shape index of the layer once, in the new order: the first is drawn first, at the bottom)} reorder the layer's shapes. Masks act on the shapes before them, so the order decides what a mask cuts. The Shape Order dialog supplies `order`. A locked glyph refuses it → {glyph, layer, order: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", order: [index] (every shape index of the layer once, in the new order: the first is drawn first, at the bottom), matchLayers?: bool} reorder the layer's shapes. Masks act on the shapes before them, so the order decides what a mask cuts. The Shape Order dialog supplies `order`. matchLayers as for glyph.setShapeOrder. A locked glyph refuses it → {glyph, layer, order: [index], selection: {glyph, layer}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             shape_order
         )
@@ -377,20 +378,24 @@ fn shape_order(s: &mut Session, value: &Value) -> Result<Value> {
     if order.len() != count {
         return Err(p.bad(format!("`order` needs one entry for each shape of the layer: it has {} for {count}", order.len())));
     }
-    s.edit("Shape Order", |font| {
-        t.edit_layer(font, |layer| {
-            let shapes = layer.parts_mut(t.side).shapes;
-            let old = std::mem::take(shapes);
-            let mut slots: Vec<Option<Shape>> = old.into_iter().map(Some).collect();
-            for &i in &order {
-                let shape = slots.get_mut(i).and_then(Option::take).ok_or_else(|| p.bad(format!("shape {i} does not resolve")))?;
-                shapes.push(shape);
-            }
-            Ok(())
-        })
+    let put = |shapes: &mut Vec<Shape>| {
+        let mut slots: Vec<Option<Shape>> = std::mem::take(shapes).into_iter().map(Some).collect();
+        for &i in &order {
+            let shape = slots.get_mut(i).and_then(Option::take).ok_or_else(|| format!("shape {i} does not resolve"))?;
+            shapes.push(shape);
+        }
+        Ok(())
+    };
+    let plan = s.edit("Shape Order", |font| {
+        let plan = Plan::of(font, &p, &t)?;
+        t.edit_layer(font, |layer| put(layer.parts_mut(t.side).shapes).map_err(|m: String| p.bad(m)))?;
+        if let Some(plan) = &plan {
+            plan.apply(font, &p, |_, parts| put(parts.shapes))?;
+        }
+        Ok(plan)
     })?;
     t.layer = Some(t.layer_id(s.font()?)?);
-    Ok(json!({"glyph": t.glyph, "layer": t.layer, "order": order, "selection": t.to_json()}))
+    Ok(with_matched(json!({"glyph": t.glyph, "layer": t.layer, "order": order, "selection": t.to_json()}), plan))
 }
 
 // ── Expand Outline ──────────────────────────────────────────────────────────────────────────────
