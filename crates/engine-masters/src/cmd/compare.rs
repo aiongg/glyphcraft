@@ -1142,6 +1142,7 @@ enum Filter {
 
 /// The space left and right of the outline `layer` draws; `None` without an outline.
 fn side_bearings(font: &Font, layer: &Layer) -> Option<(f64, f64)> {
+    use glyphcraft_geom::Shape as _;
     let outline = glyphcraft_compile::drawing::layer_outline(font, layer).ok()?;
     let bounds = outline.iter().filter(|p| !p.elements().is_empty()).map(|p| p.bounding_box()).reduce(|a, b| a.union(b))?;
     Some((bounds.x0, layer.width - bounds.x1))
