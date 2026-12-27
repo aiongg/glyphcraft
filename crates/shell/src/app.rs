@@ -216,11 +216,6 @@ impl App {
         desk
     }
 
-    /// The number of the font's newest step of Undo, 0 for none.
-    pub(crate) fn font_step(&self) -> u64 {
-        self.doc().and_then(|doc| doc.history.undo.last()).map_or(0, |entry| entry.step)
-    }
-
     pub(crate) fn desk_now(&self) -> Option<&Desk> {
         self.desks.get(&self.window.font?)
     }
@@ -242,7 +237,7 @@ impl App {
     }
 
     /// What the engine made of the fonts since the last call: tabs and selections follow renamed glyphs.
-    fn follow_changes(&mut self) {
+    pub(crate) fn follow_changes(&mut self) {
         for change in self.session.take_font_changes() {
             if matches!(change.kind, ChangeKind::Preview | ChangeKind::Cancel) {
                 continue;
@@ -298,8 +293,7 @@ impl App {
     /// Does one thing, `name` in the report of a fault. What the window said before goes once the thing changes a font or has something to say itself.
     pub(crate) fn act(&mut self, name: &str, act: impl FnOnce(&mut App)) {
         let (said, changes) = (std::mem::take(&mut self.window.say), self.changes);
-        let letter = self.letter_worked_in();
-        self.session.work_in(letter.as_deref());
+        self.work_in_letter();
         self.step(name, act);
         self.follow_changes();
         self.note_steps();

@@ -114,6 +114,7 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
     for id in app.window.open.clone() {
         let Some(surface) = list::surface(id) else { continue };
         let mut closed = false;
+        app.window.at_work = Some(id);
         app.draw(|part| {
             closed = match surface.kind {
                 Kind::Window => window(ui, surface, part),
@@ -121,6 +122,7 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
                 Kind::Dialog | Kind::Panel => ui.push_id(surface.id, |ui| dialog(ui, surface, part)).inner,
             };
         });
+        app.window.at_work = None;
         if closed {
             app.window.close(id);
         }
@@ -130,11 +132,13 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
 impl App {
     /// Closes a panel, window or dialog that is told so first.
     pub(crate) fn close_part(&mut self, id: &'static str) {
+        let at_work = self.window.at_work.replace(id);
         self.draw(|Split { window, cx, .. }| {
             if let Some(part) = window.parts.made(id).filter(|_| window.open.contains(&id)) {
                 part.closed(&cx);
             }
         });
+        self.window.at_work = at_work;
         self.window.close(id);
     }
 

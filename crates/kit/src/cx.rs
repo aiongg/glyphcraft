@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::model::Font;
-use glyphcraft_engine::{DocState, HistoryEntry, Session};
+use glyphcraft_engine::{DocState, Session};
 use glyphcraft_state::{Caret, Desk, Place, Stand, Tab, Tool};
 use serde_json::Value;
 
@@ -164,15 +164,6 @@ impl<'a> Cx<'a> {
     /// while several letters are selected in the text: there it is every step of the font.
     pub fn letter_with_steps(&self) -> Option<&'a str> {
         self.tab()?.open_letter().filter(|_| self.selected_letters().len() < 2)
-    }
-
-    /// The step of the whole font that Redo does again in the letter with steps of its own, when that has none taken back: one
-    /// that changed the font, or this letter alone.
-    pub fn font_redo(&self) -> Option<&'a HistoryEntry> {
-        let letter = self.letter_with_steps()?;
-        let last = self.doc()?.history.redo.last()?;
-        let elsewhere = last.made_in.as_deref().is_some_and(|made_in| made_in != letter);
-        (!elsewhere && (last.whole || matches!(&*last.direct, [only] if only == letter))).then_some(last)
     }
 
     /// The id of the master in hand: that of the line one works in, or that of the Glyphs view; else the font's first.
