@@ -77,7 +77,7 @@ fn raises_ltr(c: char) -> bool {
 }
 
 /// The character `item` is analysed as; `current` is the glyph placeholders show.
-pub(crate) fn char_of(font: &Font, item: &Item, current: Option<&str>) -> char {
+pub fn char_of(font: &Font, item: &Item, current: Option<&str>) -> char {
     match item {
         Item::Glyph { typed: Some(c), .. } | Item::Missing(c) => *c,
         Item::Glyph { name, typed: None } => stands_for(font, name),

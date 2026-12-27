@@ -1,6 +1,6 @@
 //! Earlier versions of a document's file, kept beside the recovery folder.
 //!
-//! With the user setting `user.useVersions` on, each save of a document that has a file first keeps what the file held
+//! With the user setting `user.useVersions` on, or always where the host asks for it, each save of a document that has a file first keeps what the file held
 //! (read as a font and stored in the native format, whatever format the file has). `file.listVersions` lists them,
 //! `file.revertTo` opens one as unsaved changes. A version is never written into the user's own file.
 //!
@@ -75,6 +75,12 @@ impl crate::Session {
         self.versions_dir = dir;
     }
 
+    /// Saves keep versions whatever `user.useVersions` says. That setting also saves a document when it closes, which a host
+    /// that asks about unsaved changes doesn't want.
+    pub fn always_keep_versions(&mut self) {
+        self.always_versions = true;
+    }
+
     /// The folder versions are kept in, whatever the setting says: earlier versions stay listed and open when it is turned
     /// off.
     pub fn versions_dir_any(&self) -> Option<&Path> {
@@ -96,8 +102,8 @@ impl crate::Session {
             .collect()
     }
 
-    /// The folder versions are kept in, when the user setting `user.useVersions` is on and there is one.
+    /// The folder versions are kept in, when saves keep versions and there is one.
     pub fn versions_folder(&self) -> Option<&Path> {
-        self.versions_dir.as_deref().filter(|_| self.settings().get_bool("user.useVersions").unwrap_or(false))
+        self.versions_dir.as_deref().filter(|_| self.always_versions || self.settings().get_bool("user.useVersions").unwrap_or(false))
     }
 }

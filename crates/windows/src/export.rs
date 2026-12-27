@@ -1,17 +1,16 @@
 //! 22.2.1 Export: which files are made, where, and what is still wrong.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use craft::ui::choice::Segmented;
-use craft::ui::contract::{Bind, Entry, Props as _, Show as _};
 use craft::ui::sections::{DialogRole, FooterBar, FooterButton};
 use egui::{Align, Layout, ScrollArea, Sense, Ui, vec2};
 use glyphcraft_kit::controls::{Heading, button, button_if, check, number, pick, section, segments, text};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, icons, json, plain, size};
+use glyphcraft_widgets::page_tabs::page_tabs;
 use glyphcraft_widgets::{Asked, Beside, ChangedGlyphs, changed_sign, form};
 
 use crate::opened::Opened;
@@ -27,6 +26,11 @@ const METRICS: [(&str, &str); 2] = [("Text File", "metrics"), ("AFM", "afm")];
 /// The problems shown; the rest are counted.
 const PROBLEMS: usize = 200;
 const PROBLEMS_HIGH: f32 = 140.0;
+
+thread_local! {
+    /// The folder each font was last exported into, while the app runs: the engine keeps only those of the fonts.
+    static FOLDERS: RefCell<BTreeMap<u64, String>> = const { RefCell::new(BTreeMap::new()) };
+}
 
 /// What an export came to.
 #[derive(Default)]
@@ -127,6 +131,9 @@ impl Export {
         if let Some(folder) = destination("otf").or_else(|| destination("variable")) {
             self.folder = folder.to_owned();
         }
+        if let Some(folder) = self.of.and_then(|font| FOLDERS.with_borrow(|all| all.get(&font).cloned())) {
+            self.folder = folder;
+        }
         if self.folder.is_empty() {
             let own = cx.doc().and_then(|doc| doc.path.as_deref()).and_then(|path| path.parent());
             self.folder = own.map(|folder| folder.display().to_string()).unwrap_or_default();
@@ -219,6 +226,11 @@ impl Export {
 
     /// Runs the export once the window is drawn.
     fn start(&self, cx: &Cx<'_>, runs: Vec<Run>, install: bool) {
+        if let Some(font) = self.of
+            && !install
+        {
+            FOLDERS.with_borrow_mut(|all| all.insert(font, self.folder.trim().to_owned()));
+        }
         let outcome = Rc::clone(&self.outcome);
         let after = After {
             web_page: !install && self.web_page && self.page <= VARIABLE,
@@ -604,11 +616,7 @@ impl Part for Export {
             cx.close("22.2.1");
         }
         let names = self.names(ui, cx);
-        let pages: Vec<Entry<usize>> = PAGES.iter().enumerate().map(|(at, name)| Entry::new(at, (*name).to_owned())).collect();
-        let mut chosen = None;
-        ui.vertical_centered(|ui| {
-            chosen = Segmented::new("Export pages", Bind::given(self.page), &pages).id_salt("export-pages").show(ui).events.committed().copied();
-        });
+        let chosen = page_tabs(ui, &PAGES, self.page);
         if let Some(page) = chosen {
             self.page = page;
             self.outcome.borrow_mut().refused = None;

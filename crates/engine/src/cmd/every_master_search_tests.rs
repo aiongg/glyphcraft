@@ -396,7 +396,16 @@ fn rules_for_one(
             return Err(format!("unsure: {at:?} is listed as put back and is not as it was"));
         }
         let paired_before = paired(was, other_was, each_way) && (matched || each_way);
-        if !paired_before || known || glyph.info.locked {
+        // One that runs the other way because a locked path keeps the glyph as it is.
+        let locked_path = || {
+            blends_with(glyph, was)
+                .filter(|other| paired(was, other, true))
+                .chain([was])
+                .flat_map(|layer| &layer.shapes)
+                .any(|shape| Lock::Path.on(shape))
+        };
+        let held = each_way && was.shapes == now.shapes && other_was.shapes == other.shapes && locked_path();
+        if !paired_before || known || held || glyph.info.locked {
             continue;
         }
         if !match_now {
@@ -479,7 +488,7 @@ fn distance_of(a: &Layer, b: &Layer, turned: bool) -> f64 {
 /// A shape that is locked in one of the layers that take part is as it was in all of them, and no lock comes or goes.
 fn locks_hold(case: &Case, (before, after): (&Font, &Font)) -> std::result::Result<(), String> {
     let (id, params) = case.steps.last().unwrap();
-    let Some(lock) = respects(id) else { return Ok(()) };
+    let Some(lock) = shared_lock(id, params) else { return Ok(()) };
     for name in &case.glyphs {
         let part = Part::of(before, name, &case.hand, Some(matches!(goes(id, params), Some(Goes::Settled(_))) || names_parts(params)), false);
         let ids: Vec<&String> = std::iter::once(&part.own).chain(&part.take).collect();
@@ -488,7 +497,8 @@ fn locks_hold(case: &Case, (before, after): (&Font, &Font)) -> std::result::Resu
             there.iter().flat_map(|(was, _)| (0..was.shapes.len()).filter(|at| lock.on(&was.shapes[*at])).collect::<Vec<_>>()).collect();
         for (was, now) in there {
             if let Some(at) = places.iter().find(|at| was.shapes.get(**at).is_some_and(|shape| !now.shapes.contains(shape))) {
-                return Err(format!("lock: shape {at} of {name}, {} is locked in one of the layers and has changed", was.id));
+                let (had, has) = (json!(was.shapes.get(*at)), json!(now.shapes.get(*at)));
+                return Err(format!("lock: shape {at} of {name}, {} is locked in one of the layers and has changed: {had} {has}", was.id));
             }
             let count = |layer: &Layer| layer.shapes.iter().filter(|shape| locked(shape)).count();
             if count(was) != count(now) {

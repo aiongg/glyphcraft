@@ -5,9 +5,10 @@ use craft::theme::Srgba;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::display::Divider;
 use craft::ui::menu::{Menu, MenuItem};
-use egui::{Color32, Response, Ui};
+use egui::{Align2, Color32, FontId, Rect, Response, Sense, Ui, pos2, vec2};
 
 use crate::controls::icon_control;
+use crate::look::{Look, gap, size};
 
 /// The menu at a right click on `on`. `salt` tells the menus of the rows of a list apart.
 pub fn context_menu(ui: &mut Ui, on: &Response, name: &str, mut rows: impl FnMut(&mut Ui)) {
@@ -18,6 +19,20 @@ pub fn context_menu(ui: &mut Ui, on: &Response, name: &str, mut rows: impl FnMut
 pub fn menu_button(ui: &mut Ui, icon: &str, tip: &str, enabled: bool, mut rows: impl FnMut(&mut Ui)) {
     let button = icon_control(ui, icon, tip, enabled);
     let _ = Menu::new(tip.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));
+}
+
+/// A button that shows what is chosen, as a field with a menu does, and opens the menu of `rows` under it; `name` names it.
+pub fn menu_words(ui: &mut Ui, name: &str, words: &str, width: f32, mut rows: impl FnMut(&mut Ui)) {
+    let (rect, button) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::click());
+    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let look = Look::of(ui);
+    ui.painter().rect_filled(rect, size::RADIUS, if button.hovered() { look.hover } else { look.pane });
+    let arrow = pos2(rect.right() - gap::S - 4.0, rect.center().y);
+    crate::icons::paint(ui.painter(), arrow, "chevron-down", 12.0, look.icon);
+    let room = Rect::from_min_max(pos2(rect.left() + gap::S, rect.top()), pos2(arrow.x - gap::S, rect.bottom()));
+    crate::controls::words_in(ui, room, words, FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
+    let button = button.on_hover_text(name);
+    let _ = Menu::new(name.to_owned()).opened_by(&button, Trigger::Click).show(ui, |ui, _| rows(ui));
 }
 
 /// A row of a menu; `true` when it was picked.

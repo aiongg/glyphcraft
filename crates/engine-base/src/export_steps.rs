@@ -1207,6 +1207,14 @@ fn inherited_anchors(font: &Font, master: &str, data: &GlyphData, warnings: &mut
     }
 }
 
+/// `shapes` of the master `master` with every component replaced by the shapes of its base glyph. A component whose base is
+/// missing stays.
+pub fn as_paths(font: &Font, shapes: &[Shape], master: &str) -> std::result::Result<Vec<Shape>, String> {
+    let (mut budget, mut out) = (MAX_OUTLINE_ELEMENTS, Vec::new());
+    decompose(font, shapes, master, (Affine::IDENTITY, false), 0, &mut budget, &mut out)?;
+    Ok(out)
+}
+
 /// Adds `shapes` to `out` with every component replaced by its base glyph's shapes in `master`,
 /// moved by `affine` (a path under a mirroring transform is reversed, as export decomposition
 /// does) and turned round when `reversed`. A component whose base is missing stays a component.
