@@ -8,11 +8,11 @@ mod selection;
 use glyphcraft_kit::{BarDef, Part, Tool};
 
 pub fn letter() -> Box<dyn Part> {
-    Box::new(letter::Letter)
+    Box::new(letter::Letter::default())
 }
 
 /// The right halves; the first that applies is shown.
 pub const BARS: [BarDef; 2] = [
     BarDef { id: "19.2.3.text", applies: |cx| cx.tab().is_some() && cx.tool() == Tool::Text, make: || Box::new(pair::Pair::default()) },
-    BarDef { id: "19.2.2", applies: |_| true, make: || Box::new(selection::Selection) },
+    BarDef { id: "19.2.2", applies: |_| true, make: || Box::new(selection::Selection::default()) },
 ];

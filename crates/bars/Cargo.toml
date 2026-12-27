@@ -14,3 +14,5 @@ workspace = true
 glyphcraft-kit.workspace = true
 egui.workspace = true
 glyphcraft-spacing.workspace = true
+glyphcraft-tools.workspace = true
+glyphcraft-widgets.workspace = true
