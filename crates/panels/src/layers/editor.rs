@@ -140,7 +140,7 @@ impl Editor {
                 let masters: Vec<String> = drawn.map(|master| master.id.clone()).collect();
                 let current = here.master.to_owned();
                 // Each master gets the drawing of the other end, which starts as a copy of its own: one step with the axis.
-                add_and_open(cx, here.master, move |session| {
+                add_and_open(cx, here, move |session| {
                     session.one_step("Add Axis", |session| {
                         let name = name.trim();
                         let mut params = json!({"glyph": glyph, "min": min, "max": max});
