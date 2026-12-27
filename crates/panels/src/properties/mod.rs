@@ -58,6 +58,10 @@ impl Part for Properties {
             About::Picture => PICTURE,
         };
         let Some(entry) = list::entry(number) else { return };
+        if matches!(about, About::Glyph) && glyph::none(cx) {
+            ui.label(egui::RichText::new("No glyph selected").color(Look::of(ui).quiet));
+            return;
+        }
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             // The scroll bar lies over the right edge.
             ui.set_max_width((ui.available_width() - gap::S - gap::XS).max(size::CONTROL));
