@@ -12,6 +12,8 @@
 //! | `nodes` | its nodes and handles |
 //! | `input` | clicks and keys that move the view or open a letter |
 //! | `hand` | the drawing tools |
+//! | [`edit`] | cut, copy, paste, delete and select all in the open letter |
+//! | `notes` | notes beside the letter, and typing one |
 //! | `marks` | what a tool asks to draw |
 //! | `typing` | the Text tool |
 //! | `foot` | the foot of the tab |
@@ -19,6 +21,7 @@
 
 mod behind;
 mod camera;
+pub mod edit;
 mod foot;
 mod hand;
 mod input;
@@ -26,6 +29,7 @@ mod letters;
 mod marks;
 mod measure;
 mod nodes;
+mod notes;
 mod open;
 mod parts;
 pub mod plan;
@@ -41,7 +45,7 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 10] = [
+pub const ROWS: [RowDef; 11] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.go(View::Letter))).when(in_tab),
@@ -49,6 +53,7 @@ pub const ROWS: [RowDef; 10] = [
     RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
     RowDef::new(NUMBERS, |cx| cx.switch(NUMBERS, !cx.is_on(NUMBERS))).when(|cx| ticked(cx, NUMBERS)),
     RowDef::new(GUIDES, |cx| cx.switch(GUIDES, !cx.is_on(GUIDES))).when(|cx| ticked(cx, GUIDES)),
+    RowDef::new(NOTES, |cx| cx.switch(NOTES, !cx.is_on(NOTES))).when(|cx| ticked(cx, NOTES)),
     RowDef::new(BACKGROUND, |cx| cx.switch(BACKGROUND, !cx.is_on(BACKGROUND))).when(|cx| ticked(cx, BACKGROUND)),
     RowDef::new(DIRECTION, |cx| cx.switch(DIRECTION, !cx.is_on(DIRECTION))).when(|cx| ticked(cx, DIRECTION)),
     RowDef::new(PREVIEW, |cx| cx.switch(PREVIEW, !cx.is_on(PREVIEW))).when(|cx| ticked(cx, PREVIEW)),
@@ -57,6 +62,7 @@ pub(crate) const METRICS: &str = "view.show-metrics";
 /// Left side, width and right side under every letter.
 pub(crate) const NUMBERS: &str = "view.show-spacing-numbers";
 pub(crate) const GUIDES: &str = "view.show-guides";
+pub(crate) const NOTES: &str = "view.show-notes";
 pub(crate) const BACKGROUND: &str = "view.show-background";
 pub(crate) const DIRECTION: &str = "view.show-path-direction";
 pub(crate) const PREVIEW: &str = "view.show-preview";
@@ -75,6 +81,8 @@ struct Canvas {
     hand: hand::Held,
     /// What the line of the Measure tool crosses.
     measured: glyphcraft_widgets::Asked,
+    /// What each guide that shows distances crosses.
+    guides: Vec<glyphcraft_widgets::Asked>,
     /// Where the text cursor stood in the last frame, to follow it when it moves.
     caret: Option<(glyphcraft_kit::TabId, glyphcraft_kit::Caret)>,
     /// The lines of the last frame.
@@ -129,15 +137,18 @@ impl Part for Canvas {
         inner.set_clip_rect(room.intersect(ui.clip_rect()));
         let bare = input::space(ui, cx.tool());
         letters::paint(&inner, &page, bare);
+        let mut typing = false;
         if !bare {
             open::paint(&inner, &page, &self.hand.borrow());
+            typing = notes::write(&mut inner, &page, &self.hand);
+            measure::guides(&inner, &page, &mut self.guides);
             measure::paint(&inner, &page, &self.measured, &self.hand.borrow().overlays);
         }
         if let Some(frame) = input::zoom_frame(ui, &page).filter(|_| response.dragged()) {
             inner.painter().rect(frame, 0.0, page.look.hold.gamma_multiply(0.08), egui::Stroke::new(1.0, page.look.hold), egui::StrokeKind::Middle);
         }
         if self.taken.replace(ui.ctx().cumulative_pass_nr()) != Some(ui.ctx().cumulative_pass_nr()) {
-            input::take(&inner, &response, &page, &self.hand);
+            input::take(&inner, &response, &page, &self.hand, typing);
             size_of_shape(cx, &self.hand);
         }
         foot::show(ui, Rect::from_min_max(foot.min, all.max), &page);

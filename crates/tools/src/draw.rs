@@ -9,9 +9,11 @@
 //! | `Cmd` during the drag | only the outgoing handle's length changes; both handles keep their angle |
 //! | `Space` during the drag | the node moves, with its handles |
 //! | `Shift` | the new node keeps to 45° steps from the previous one, a dragged handle to 45° steps from its node |
+//! | click the last node of the path being drawn | its handle towards the next node goes: a straight segment follows; a drag pulls out a new one |
 //! | click the other end of the path being drawn | close the path |
 //! | click an open end of another path | while drawing: join the two paths; otherwise: continue that path from that end |
-//! | click a node, not drawing, or an inner one of the path being drawn | `edit.delete`: the node goes, the shape stays as far as it can |
+//! | click a node, not drawing | the path opens there ([`open_steps`]): two ends on the same spot |
+//! | click an inner node of the path being drawn | `edit.delete`: the node goes, the shape stays as far as it can |
 //! | click a segment, not drawing, or one of the path being drawn | `path.insertNode` at the clicked place: the path gets a node there and keeps its shape |
 //! | click a segment or a node of another path while drawing | the next node of the path being drawn, there (the clicked path is left alone) |
 //! | `Shift`+click a segment that gets a node | `path.insertNode` at the extremum or inflection nearest to the click; with `Alt` in all masters; a segment without one takes a plain click |
@@ -333,6 +335,8 @@ enum Aim {
     Add { shape: usize, node: usize, at: Point },
     /// A node goes.
     Delete { shape: usize, node: usize },
+    /// A path opens at a node, with these steps; `ends` is the node its last end is then.
+    Open { shape: usize, end: usize, steps: Vec<Value> },
     /// A new node, on what is under the pointer.
     Place(Option<HitResult>),
 }
@@ -475,8 +479,8 @@ enum Gesture {
         h: Box<Handles>,
         d: Drawing,
     },
-    /// A press whose command runs on release.
-    Click(Invocation),
+    /// A press whose command runs on release, and the node to select then.
+    Click(Invocation, Option<(usize, usize)>),
 }
 
 /// The Draw tool.
@@ -653,7 +657,7 @@ impl DrawTool {
                     let count = scene.path(shape).map_or(0, |p| p.nodes.len());
                     return Aim::Pull { d: Drawing { shape, at_start: node == 0 && count > 1, count, pending: None }, at: *at };
                 }
-                None => return Aim::Delete { shape, node },
+                None => return Self::opened(scene, shape, node).unwrap_or(Aim::Delete { shape, node }),
             }
             return Aim::Place(hit);
         }
@@ -665,6 +669,15 @@ impl DrawTool {
             return Aim::Add { shape, node, at };
         }
         Aim::Place(hit)
+    }
+
+    /// Opening the path `shape` at `node`; `None` for a path that has no segment to open.
+    fn opened(scene: &Scene, shape: usize, node: usize) -> Option<Aim> {
+        let path = scene.path(shape)?;
+        let steps = open_steps(path, &Selection::new().targets(scene), (shape, node), scene.layer.shapes.len())?;
+        // A closed path gets its first node a second time, as its last; an open one ends at the node.
+        let end = if path.closed { path.nodes.len() } else { node };
+        Some(Aim::Open { shape, end, steps })
     }
 
     fn is_near(&self, cx: &Context<'_>, a: Point, b: Point) -> bool {
@@ -705,11 +718,15 @@ impl DrawTool {
             Aim::Add { shape, node, .. } => {
                 let extreme = if ev.mods.shift { insert_at_extreme(scene, &base, shape, node, ev.pos, ev.mods.alt) } else { None };
                 let at = json!({"segment": [shape, node], "near": [ev.pos.x, ev.pos.y]});
-                self.gesture = Gesture::Click(extreme.unwrap_or_else(|| Invocation::new("path.insertNode", params(&base, at))));
+                self.gesture = Gesture::Click(extreme.unwrap_or_else(|| Invocation::new("path.insertNode", params(&base, at))), None);
                 return out;
             }
             Aim::Delete { shape, node } => {
-                self.gesture = Gesture::Click(Invocation::new("edit.delete", params(&base, json!({"points": [[shape, node]]}))));
+                self.gesture = Gesture::Click(Invocation::new("edit.delete", params(&base, json!({"points": [[shape, node]]}))), None);
+                return out;
+            }
+            Aim::Open { shape, end, steps } => {
+                self.gesture = Gesture::Click(batch(OPEN_PATH, steps), Some((shape, end)));
                 return out;
             }
             Aim::Close { d, end, other } => new(Kind::Close { d, end, other }, other.at, other.mirrored()),
@@ -747,7 +764,7 @@ impl DrawTool {
                 }
             }
             Gesture::Pull { h, .. } => h.update(&cx.view, threshold, ev.pos, ev.mods, false),
-            Gesture::Click(_) => {}
+            Gesture::Click(..) => {}
             Gesture::Idle => out.handled = false,
         }
         out
@@ -759,15 +776,15 @@ impl DrawTool {
         self.space = false;
         match std::mem::take(&mut self.gesture) {
             Gesture::Idle => out.handled = false,
-            Gesture::Click(invocation) => {
+            Gesture::Click(invocation, select) => {
                 self.done_at = Some(ev.pos);
                 out.push(Action::Run { invocation });
+                out.extend(select.map_or_else(Output::default, |(shape, node)| Output::with(select_point(shape, node))));
             }
             Gesture::Pull { mut h, mut d } => {
                 h.update(&cx.view, threshold, ev.pos, ev.mods, false);
-                if h.dragging {
-                    d.pending = h.out;
-                }
+                // A click without a drag takes the handle back: a straight line follows the curve.
+                d.pending = h.out.filter(|_| h.dragging);
                 if self.drawing.is_none_or(|old| old.shape != d.shape) {
                     self.stop();
                 }
@@ -792,7 +809,11 @@ impl DrawTool {
                         self.trail.retain(|&count, _| count < d.count);
                         self.resume(d, Some(p.h.node), self.other_pos, p.shapes);
                     }
-                    (None, _) => self.stop(),
+                    (None, _) => {
+                        // A second click on the closing node leaves the path closed.
+                        self.done_at = Some(ev.pos);
+                        self.stop();
+                    }
                 }
                 out.push(match select {
                     Some((s, n)) => select_point(s, n),
@@ -819,6 +840,7 @@ impl DrawTool {
         match self.aim(cx, pos) {
             Aim::Add { at, .. } => Some((Sign::Plus, Some(at))),
             Aim::Delete { .. } => Some((Sign::Minus, None)),
+            Aim::Open { .. } => Some((Sign::Gap, None)),
             Aim::Close { .. } => Some((Sign::Circle, None)),
             Aim::Join { .. } => Some((Sign::Slash, None)),
             Aim::Pull { .. } if self.drawing.is_none() => Some((Sign::Slash, None)),
@@ -1000,7 +1022,7 @@ impl Tool for DrawTool {
                 let last = h.last;
                 h.update(&cx.view, threshold, last, mods, false);
             }
-            Gesture::Click(_) | Gesture::Idle => {}
+            Gesture::Click(..) | Gesture::Idle => {}
         }
         out
     }
@@ -1025,7 +1047,7 @@ impl Tool for DrawTool {
         match &self.gesture {
             Gesture::Placing(p) => p.h.overlays(true),
             Gesture::Pull { h, .. } => h.overlays(false),
-            Gesture::Click(_) => Vec::new(),
+            Gesture::Click(..) => Vec::new(),
             Gesture::Idle => {
                 let mut v = self.rubber_band();
                 v.extend(self.signs());

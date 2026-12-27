@@ -97,8 +97,9 @@ fn state(app: &App, cx: &Cx<'_>, row: &list::MenuRow) -> Option<RowState> {
     if rows::CLIP.contains(&row.id) && app.apart().is_some() {
         return Some(RowState::ON);
     }
-    if let Some(def) = app.registry.rows.iter().find(|def| def.row == row.id) {
-        return Some((def.state)(cx));
+    let mut defs = app.registry.rows.iter().filter(|def| def.row == row.id);
+    if let Some(first) = defs.next().map(|def| (def.state)(cx)) {
+        return Some(if first.enabled { first } else { defs.map(|def| (def.state)(cx)).find(|state| state.enabled).unwrap_or(first) });
     }
     if let Some(def) = rows::find(row.id) {
         return Some((def.state)(app));
