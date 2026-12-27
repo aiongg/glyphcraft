@@ -1,6 +1,5 @@
 //! 24.1 No font open: what a window shows until it has a font. New, Open and the fonts opened last, with a picture and when.
 
-use craft::ui::contract::ShowContainer as _;
 use craft::ui::primitives::{ThumbnailOptions, Thumbnails};
 use craft::ui::shell::{StartAction, StartPlace, StartScreen};
 use craft::ui::style::DataColor;
@@ -10,6 +9,9 @@ use glyphcraft_kit::{Look, json, size};
 
 use crate::app::App;
 use crate::recent::{self, Pictures, SHAPE};
+
+/// How much larger than usual a card is: the name of a font file is long.
+const CARD: f32 = 1.6;
 
 pub fn show(ui: &mut Ui, app: &mut App) {
     let look = Look::of(ui);
@@ -25,6 +27,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         .max_recent(MAX_RECENT_DOCUMENTS)
         .now(recent::now())
         .picture_aspect(SHAPE.0, SHAPE.1)
+        .card_zoom(CARD)
         .page_paper(DataColor::new(look.paper))
         .thumbnails(&thumbnails, &pictures)
         .section(StartPlace::BeforeRecent, |ui, _| {

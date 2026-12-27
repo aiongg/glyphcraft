@@ -143,7 +143,7 @@ fn letters(font: &Font) -> Option<BezPath> {
     let of = |c: char| font.encoded_glyph(u32::from(c)).and_then(|glyph| drawn(&glyph.name));
     let mut chosen: Vec<(BezPath, f64)> = ['A', 'a'].into_iter().filter_map(of).collect();
     if chosen.is_empty() {
-        let encoded = font.glyphs.values().filter(|glyph| !glyph.unicodes.is_empty());
+        let encoded = font.glyphs.iter().filter(|glyph| !glyph.unicodes.is_empty());
         chosen = encoded.filter_map(|glyph| drawn(&glyph.name)).take(2).collect();
     }
     let (mut line, mut at) = (BezPath::new(), 0.0);
