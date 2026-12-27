@@ -42,7 +42,7 @@ const USAGE: &str = "\
       Compile the tables of TTX dumps into the font, replacing tables with the same tag.
   glyphcraft-cli tables repair FONT bounds|names|characters|kern [-o OUT | --in-place]
       Make one part of the font again from its other data. bounds: the bounding boxes, and the
-      widths and character ranges stored in hhea and OS/2. names: trim the names and remove
+      greatest width and the outer edges stored in hhea and vhea. names: trim the names and remove
       empty, repeated and old Mac entries. characters: the character map, from all it holds.
       kern: the old kern table, from the kern feature.
   glyphcraft-cli tables reorder FONT [--order recommended|TAG,...] [-o OUT | --in-place]
