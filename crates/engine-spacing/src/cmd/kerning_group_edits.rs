@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use glyphcraft_interp::kern_groups::{KernGroups, own_kern_groups};
 use glyphcraft_model::{Font, Kerning, MasterKerning};
+use glyphcraft_spacing::kerning::context_edits::{self, JoinContexts};
 use glyphcraft_spacing::kerning::group_edits::{self, Join, Regrouping};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_REGROUPED_PAIRS, Position, Side, SideGroups, facing, group_exists, members};
 use glyphcraft_spacing::metrics_source;
@@ -33,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delete Kerning Group",
             [],
             None,
-            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), group: name, keepKerning?: bool (default true), apply?: bool (default true; false changes nothing and gives the same answer)} take every glyph out of the group and delete the group, in every master and direction. With keepKerning each pair of the group becomes pairs of its glyphs, so that every two glyphs keep their kerning; without it the pairs of the group are deleted. Pairs that a glyph has by itself stay in both. A group that only pairs name can be deleted too → {side, group, glyphs: [names that were in it], masters: [{master, direction, pairs: number that named the group, written: number of glyph pairs in their place, exceptions: number of pairs its glyphs have by themselves}] (masters with one of these), stillUsed?: [{name: \"@MMK_L_A\", place}] (where feature code names the group, which then has no glyphs)}",
+            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), group: name, keepKerning?: bool (default true), apply?: bool (default true; false changes nothing and gives the same answer)} take every glyph out of the group and delete the group, in every master and direction. With keepKerning each pair of the group becomes pairs of its glyphs, so that every two glyphs keep their kerning; without it the pairs of the group are deleted. The same goes for its contextual kerning. Pairs that a glyph has by itself stay in both. A group that only pairs name can be deleted too → {side, group, glyphs: [names that were in it], masters: [{master, direction, pairs: number that named the group, written: number of glyph pairs in their place, exceptions: number of pairs its glyphs have by themselves}] (masters with one of these), contexts?: {named: number of kerning contexts that named the group, written: number of contexts of single glyphs that are new} (where a context names it), stillUsed?: [{name: \"@MMK_L_A\", place}] (where feature code names the group, which then has no glyphs)}",
             has_doc,
             delete_group
         ),
@@ -42,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Join Kerning Groups",
             [],
             None,
-            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), into: name of the group that stays, from: name of the group that goes, values?: \"into\"|\"from\" (default into: whose value counts where the two groups differ), partners?: [{partner: \"A\"|\"@group\", values: \"into\"|\"from\", direction?: \"ltr\"|\"rtl\"|\"vertical\" (default: every direction)}] (the same for single partners, in every master), keepOthers?: bool (default true: the glyphs whose group's value does not count keep it as exceptions; false: they take the value that counts), apply?: bool (default true; false changes nothing and gives the same answer)} put the glyphs of both groups in one, with the pairs of both, in every master and direction. No pair counts as 0. Pairs that a glyph has by itself stay → {side, into, from, glyphs: [names that moved], differences: [{partner: \"A\"|\"@group\", direction, masters: [{master, into: value, from: value, value: the one that counts}]}] (partners whose value differs in some master; a master where neither group has a pair with the partner is left out), exceptions: [{master, direction, count: pairs added for single glyphs}], updated?, stillUsed? (feature code that names the group that goes: it names the other one then, as after kerning.renameGroup)}",
+            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), into: name of the group that stays, from: name of the group that goes, values?: \"into\"|\"from\" (default into: whose value counts where the two groups differ), partners?: [{partner: \"A\"|\"@group\", values: \"into\"|\"from\", direction?: \"ltr\"|\"rtl\"|\"vertical\" (default: every direction)}] (the same for single partners, in every master), keepOthers?: bool (default true: the glyphs whose group's value does not count keep it as exceptions; false: they take the value that counts), apply?: bool (default true; false changes nothing and gives the same answer)} put the glyphs of both groups in one, with the pairs of both, in every master and direction. No pair counts as 0. Pairs that a glyph has by itself stay → {side, into, from, glyphs: [names that moved], differences: [{partner: \"A\"|\"@group\", direction, masters: [{master, into: value, from: value, value: the one that counts}]}] (partners whose value differs in some master; a master where neither group has a pair with the partner is left out), exceptions: [{master, direction, count: pairs added for single glyphs}], contexts?: {differences: [{context: as stored for the group that stays, master, into: value|null, from: value|null, value: the one that counts|null}], written: number of contexts of single glyphs that are new} (where a kerning context names one of the groups; `values`, `partners` and `keepOthers` count for contexts too), updated?, stillUsed? (feature code that names the group that goes: it names the other one then, as after kerning.renameGroup)}",
             has_doc,
             join_groups
         ),
@@ -131,12 +132,16 @@ fn delete_group(s: &mut Session, v: &Value) -> Result<Value> {
             }
             Ok(d.kerning)
         })?;
+        let contexts = context_edits::deleted(font, &before, side, group, keep).map_err(|e| bad(p.command(), e.to_string()))?;
         let uses = rename_code::kerning_groups(p.command(), font, &before, side, None)?;
         let mut out = Map::new();
         out.insert("side".into(), json!(side.name()));
         out.insert("group".into(), json!(group));
         out.insert("glyphs".into(), json!(glyphs));
         out.insert("masters".into(), json!(masters));
+        if contexts.named > 0 {
+            out.insert("contexts".into(), json!({"named": contexts.named, "written": contexts.written}));
+        }
         rename_code::tell(&mut out, &uses);
         Ok(Value::Object(out))
     })
@@ -268,7 +273,10 @@ pub(super) fn join(p: &Params, font: &mut Font, side: GroupSide, into: &str, fro
         .filter(|(.., count)| *count > 0)
         .map(|(direction, master, count)| json!({"master": master, "direction": direction.name(), "count": count}))
         .collect();
-    let paired: HashSet<&Side> = rows.iter().map(|r| &r.partner).collect();
+    let takes_from = |partner: &Side| choices.get(&(Direction::Ltr, partner.clone())).copied().unwrap_or(from_by_default);
+    let join = JoinContexts { into, from, takes_from: &takes_from, keep_others };
+    let contexts = context_edits::joined(font, &before, side, &join).map_err(|e| bad(p.command(), e.to_string()))?;
+    let paired: HashSet<&Side> = rows.iter().map(|r| &r.partner).chain(&contexts.partners).collect();
     if let Some((_, partner)) = choices.keys().find(|(_, partner)| !paired.contains(partner)) {
         return Err(p.bad(format!("`partners`: the two groups have no pair with `{}`", partner.command())));
     }
@@ -285,6 +293,16 @@ pub(super) fn join(p: &Params, font: &mut Font, side: GroupSide, into: &str, fro
     out.insert("glyphs".into(), json!(glyphs));
     out.insert("differences".into(), json!(differences));
     out.insert("exceptions".into(), json!(exceptions));
+    if !contexts.partners.is_empty() {
+        let shown = |master: &str| metrics_source(font, master).is_some_and(|m| m.id == master);
+        let differences: Vec<Value> = contexts
+            .differences
+            .iter()
+            .filter(|d| shown(&d.master))
+            .map(|d| json!({"context": d.context, "master": d.master, "into": d.into, "from": d.from, "value": d.value}))
+            .collect();
+        out.insert("contexts".into(), json!({"differences": differences, "written": contexts.written}));
+    }
     rename_code::tell(&mut out, &uses);
     Ok(Value::Object(out))
 }

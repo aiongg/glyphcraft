@@ -4,10 +4,10 @@
 use std::sync::OnceLock;
 
 use egui::{Align2, Color32, FontId, Painter, Rect, Stroke, Vec2, pos2, vec2};
-use glyphcraft_kit::engine::cmd::guide::out_of_scope;
+use glyphcraft_kit::engine::cmd::guide::{keep_in_scope, out_of_scope};
 use glyphcraft_kit::engine::model::glyphdata::GlyphData;
 use glyphcraft_kit::engine::model::guide_follow::{Holder, placed_x};
-use glyphcraft_kit::engine::model::shown_metrics::shown_metrics;
+use glyphcraft_kit::engine::model::shown_metrics::{ShownMetric, shown_metrics};
 use glyphcraft_kit::engine::model::{Guide, Layer, LayerSide};
 use glyphcraft_kit::{View, gap, icons, size};
 use glyphcraft_tools::{GuideRef, GuideScope, Selection};
@@ -21,14 +21,37 @@ pub(crate) fn data() -> Option<&'static GlyphData> {
     DATA.get_or_init(|| GlyphData::new().ok()).as_ref()
 }
 
+/// The character a glyph of this name stands for.
+pub(crate) fn character(name: &str) -> Option<char> {
+    data()?.record(name).and_then(|record| record.unicode).and_then(char::from_u32)
+}
+
 /// From this height of the em on the heights say their numbers.
 const ROOMY: f64 = 380.0;
+/// The narrowest box, on the screen, that has room for those numbers.
+const LEAST_BOX: f32 = 40.0;
 /// The dot by which a guide is moved.
 const DOT: f32 = 3.0;
 
+/// The heights of the letter, without the lines meant for other letters.
+fn shown(open: &Open<'_>) -> Vec<ShownMetric> {
+    let mut lines = shown_metrics(&open.doc.font, open.master, open.glyph, None);
+    if lines.iter().any(|line| line.filter.is_some())
+        && let Some(data) = data()
+    {
+        keep_in_scope(&mut lines, &open.doc.font, data, open.glyph, open.master);
+    }
+    lines
+}
+
 /// The highest of the letter's heights.
 pub(crate) fn top(open: &Open<'_>) -> f64 {
-    shown_metrics(&open.doc.font, open.master, open.glyph, None).iter().map(|metric| metric.y).fold(0.0, f64::max)
+    shown(open).iter().map(|metric| metric.y).fold(0.0, f64::max)
+}
+
+/// The lowest line of the letter.
+pub(crate) fn bottom(open: &Open<'_>) -> f64 {
+    shown_metrics(&open.doc.font, open.master, open.glyph, None).iter().map(|metric| metric.y).fold(0.0, f64::min)
 }
 
 /// The heights and the bands of the letter, for the marks of the nodes that touch them; none while they are hidden.
@@ -36,13 +59,13 @@ pub(crate) fn heights(open: &Open<'_>) -> (Vec<f64>, Vec<(f64, f64)>) {
     if !open.page.cx.is_on(METRICS) {
         return Default::default();
     }
-    let heights = shown_metrics(&open.doc.font, open.master, open.glyph, None).iter().map(|metric| metric.y).collect();
+    let heights = shown(open).iter().map(|metric| metric.y).collect();
     (heights, open.doc.font.alignment_zones(open.master).iter().map(|zone| (zone.pos, zone.pos + zone.size)).collect())
 }
 
 /// The pale ground of the box: from 0 to the width, from the lowest height to the highest. It lies under all letters.
 pub(crate) fn ground(painter: &Painter, open: &Open<'_>) {
-    let heights = shown_metrics(&open.doc.font, open.master, open.glyph, None);
+    let heights = shown(open);
     let y = |pick: fn(f64, f64) -> f64| heights.iter().map(|metric| metric.y).reduce(pick);
     if let Some((low, high)) = y(f64::min).zip(y(f64::max)) {
         let ground = Rect::from_two_pos(open.at(0.0, high), open.at(open.layer.width, low));
@@ -53,9 +76,10 @@ pub(crate) fn ground(painter: &Painter, open: &Open<'_>) {
 pub(crate) fn paint(painter: &Painter, open: &Open<'_>, selection: &Selection) {
     let (cx, look) = (open.page.cx, &open.page.look);
     let font = &open.doc.font;
-    let heights = shown_metrics(font, open.master, open.glyph, None);
+    let heights = shown(open);
     let (left, right) = (open.origin.x, open.at(open.layer.width, 0.0).x);
-    let roomy = open.page.em(open.row) > ROOMY;
+    // Not at an accent without a width, where they would stand on its drawing.
+    let roomy = open.page.em(open.row) > ROOMY && (right - left).abs() >= LEAST_BOX;
     let sides = left.min(right)..=left.max(right);
     if cx.is_on(METRICS) {
         for zone in font.alignment_zones(open.master) {

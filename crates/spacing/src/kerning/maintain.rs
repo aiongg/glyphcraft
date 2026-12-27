@@ -532,10 +532,13 @@ fn names_group_at(font: &Font, side: GroupSide, name: &str) -> bool {
             Position::First => side_group(&f.first) == Some(name),
             Position::Second => f.seconds.iter().any(|(s, _)| side_group(s) == Some(name)),
         })
+    }) || font.kerning.context.iter().filter_map(|c| KernPattern::parse(&c.context)).any(|p| {
+        let named = if side == GroupSide::Right { p.first } else { p.second };
+        matches!(side, GroupSide::Left | GroupSide::Right) && side_group(named) == Some(name)
     })
 }
 
-/// Whether a glyph is in the group `name` of `side` or a pair of any master and direction names it.
+/// Whether a glyph is in the group `name` of `side` or a pair of any master and direction, contextual ones too, names it.
 pub fn group_exists(font: &Font, side: GroupSide, name: &str) -> bool {
     font.glyphs.iter().any(|g| side.of(&g.kern_groups) == Some(name)) || names_group_at(font, side, name)
 }

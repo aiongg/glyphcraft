@@ -225,6 +225,8 @@ pub struct LayoutInput<'a> {
     /// The source's axes and the target's internal location for the variable feature syntax,
     /// when `font` is an interpolated instance font that no longer holds them.
     pub feature_axes: Option<&'a (glyphcraft_features::fea_variable::FeatureAxes, Vec<f64>)>,
+    /// The glyphs of `font` that were made of alternate layers, by their parent.
+    pub alternates: &'a glyphcraft_features::Alternates,
 }
 
 /// Whether an export with `params` writes the automatic feature code anew. A UFO's is compiled as it stands.
@@ -367,6 +369,7 @@ pub(crate) fn rules_left_out_of(
         include_texts: &options.include_texts,
         variable: Some(variable),
         feature_axes: None,
+        alternates: &options.alternates,
     };
     let mut warnings = Vec::new();
     build(&input, &LayoutOptions { gpos: false, implicit: false, ..LayoutOptions::default() }, &mut warnings).ok()?;
@@ -574,6 +577,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                     language_systems: &first.language_systems,
                     gsub: first.gsub.as_deref(),
                     variable: input.variable.map(|v| v.layout),
+                    alternates: Some(input.alternates),
                 })
             }
             _ => None,

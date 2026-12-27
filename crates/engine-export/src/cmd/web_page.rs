@@ -1,10 +1,11 @@
 //! `file.exportWebPage`: a page beside font files that are written already, where anybody can try them in a browser
-//! ([`glyphcraft_proof::WebPage`]). It has no script and links the files by relative paths.
+//! ([`glyphcraft_proof::WebPage`]). It has no script, and holds the fonts or links the files by relative paths.
 //!
 //! The fonts are read one after the other, and only what the page says of them is kept. One that cannot be read or linked
 //! is left out with a warning; without any there is no page, and one from before stays as it is. The command changes no
 //! document, so it is not journalled.
 
+use base64::Engine as _;
 use std::path::{Component, Path, PathBuf};
 
 use glyphcraft_features::registry;
@@ -45,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Test Page for the Web",
             [],
             None,
-            "{files: [path], output?: path, language?: string, sample?: string, line?: string, words?: {styles?, variable?, size?, features?, dark?, text?, reset?, sizes?, characters?}, featureNames?: {tag: name}} writes an HTML page without a script that shows exported font files (TTF, OTF, WOFF, WOFF2; at most 1,024) in a browser: a field for text of one's own, the styles, steps on the axes of a variable font, sizes, switches for the features a reader turns on or off, the characters (at most 1,000) and the CSS for a page of one's own. The page links the files by relative paths, and of one style in several formats the first of WOFF2, WOFF, TTF and OTF. Without output it is FAMILY-Test.html beside the first file; a page of that name is replaced. language (BCP 47, default en) is that of words, which stand in for the English ones; sample is the text in the field and line that of the rows (default a sentence the font has the letters of, else its first letters); featureNames go before the names the fonts give their features. A file that cannot be read or linked is left out with a warning → {path, name, bytes, fonts: the number of styles, warnings: [string]}",
+            "{files: [path], embed?: bool (default true), output?: path, language?: string, sample?: string, line?: string, words?: {styles?, variable?, size?, features?, dark?, text?, reset?, sizes?, characters?}, featureNames?: {tag: name}} writes an HTML page without a script that shows exported font files (TTF, OTF, WOFF, WOFF2; at most 1,024) in a browser: a field for text of one's own, the styles, steps on the axes of a variable font, sizes, switches for the features a reader turns on or off, the characters (at most 1,000) and the CSS for a page of one's own. With embed the page holds the fonts and works alone, so whoever has it can take the fonts out; files past 64 MiB together are linked, with a warning. Without it the page links the files by relative paths. Of one style in several formats it has the first of WOFF2, WOFF, TTF and OTF. Without output it is FAMILY-Test.html beside the first file; a page of that name is replaced. language (BCP 47, default en) is that of words, which stand in for the English ones; sample is the text in the field and line that of the rows (default a sentence the font has the letters of, else its first letters); featureNames go before the names the fonts give their features. A file that cannot be read or linked is left out with a warning → {path, name, bytes, fonts: the number of styles, warnings: [string]}",
             always,
             export
         )
@@ -83,11 +84,17 @@ fn export(s: &mut Session, params: &Value) -> Result<Value> {
     let beside = output.as_deref().or_else(|| files.first().map(|file| Path::new(*file))).map(folder_of).unwrap_or_default();
     let mut fonts = Vec::with_capacity(files.len());
     let mut warnings = Vec::new();
+    let mut room = if p.bool_or("embed", true)? { MAX_HELD_BYTES } else { 0 };
+    let linked = room == 0;
     for file in &files {
         crate::work::check()?;
         let path = Path::new(*file);
-        match read(path, &beside) {
-            Ok(font) => fonts.push(font),
+        match read(path, &beside, &mut room) {
+            Ok((font, false)) if !linked => {
+                warnings.push(format!("{} is linked, not in the page: the fonts are larger than {} MiB", path.display(), MAX_HELD_BYTES >> 20));
+                fonts.push(font);
+            }
+            Ok((font, _)) => fonts.push(font),
             Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
             Err(why) => warnings.push(format!("{} is not on the page: {why}", path.display())),
         }
@@ -115,11 +122,26 @@ fn export(s: &mut Session, params: &Value) -> Result<Value> {
     }))
 }
 
-/// Reads the font at `path` for a page in the folder `from`.
-fn read(path: &Path, from: &Path) -> Result<WebFont> {
-    let link = link(from, path).ok_or_else(|| EngineError::Input("no relative path leads to it".into()))?;
+/// Most bytes of font files one page holds.
+const MAX_HELD_BYTES: usize = 64 << 20;
+
+/// Reads the font at `path` for a page in the folder `from`, and whether the page holds it: it does while `room` has the
+/// bytes for it.
+fn read(path: &Path, from: &Path, room: &mut usize) -> Result<(WebFont, bool)> {
     let input = file_io::read_input(path)?;
-    Ok(WebFont::read(&input.bytes, &link)?)
+    let left = room.checked_sub(input.bytes.len());
+    let link = link(from, path);
+    let name = || path.file_name().map(|name| name.to_string_lossy().into_owned()).into_iter().collect::<Vec<_>>();
+    let link = match (link, left) {
+        (Some(link), _) => link,
+        // A font in the page needs no path to it.
+        (None, Some(_)) => name(),
+        (None, None) => return Err(EngineError::Input("no relative path leads to it".into())),
+    };
+    let font = WebFont::read(&input.bytes, &link)?;
+    let Some(left) = left else { return Ok((font, false)) };
+    *room = left;
+    Ok((font.held(&base64::engine::general_purpose::STANDARD.encode(&input.bytes)), true))
 }
 
 /// The folder part of `path` as it was written.
