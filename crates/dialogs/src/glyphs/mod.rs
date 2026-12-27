@@ -37,7 +37,7 @@ fn picture(ui: &Ui, place: Rect, letters: &Letters, doc: &DocState, glyph: &str,
     let empty = letters.outline(doc, glyph, master).is_none_or(|path| path.elements().is_empty());
     match character.filter(|_| empty) {
         Some(character) => {
-            ui.painter().text(place.center(), Align2::CENTER_CENTER, character, FontId::proportional(place.height() * 0.6), look.line);
+            ui.painter().text(place.center(), Align2::CENTER_CENTER, character, FontId::proportional(place.height() * 0.6), look.pale);
         }
         None => letters.paint_in(ui.painter(), doc, glyph, master, place, look.ink),
     }
