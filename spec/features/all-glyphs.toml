@@ -203,6 +203,23 @@ details = [
   "With a mixed selection, one click exports all.",
 ]
 
+[[group.f]]
+id = "10.1.12"
+name = "Own glyph info"
+what = "Your own script, category, case, direction or export name."
+how = "Select › ⌥⌘I › tick the box beside the field"
+when = "v1"
+ref = "Glyphs"
+details = [
+  "The app fills the fields in from the glyph name. Untick the box, and its value counts again.",
+  "Script and category decide under which heading and filter the glyph stands.",
+  "One glyph or several, also a letter in a line.",
+  "In this font only. The same values stand as columns in the table (10.2.5).",
+]
+open = [
+  ["Does *Glyph › Update Glyph Info* take back your own values?", "no, only unticking the box does."],
+]
+
 [[group]]
 number = "10.2"
 title = "Sort and mark"
