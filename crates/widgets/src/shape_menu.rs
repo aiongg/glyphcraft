@@ -22,6 +22,7 @@ use glyphcraft_tools::Selection;
 
 use crate::acting::users;
 use crate::changed_component::changed_component;
+use crate::code_place::show_languages;
 use crate::color_rows::color_rows;
 
 /// The most rows of serifs, brushes and the like.
@@ -119,6 +120,8 @@ pub enum Act {
     /// These glyphs in a new tab.
     Open(Vec<String>),
     Dialog(&'static str),
+    /// The forms this letter has for languages, in Font Info.
+    Languages(String),
     /// The filter window with this row of the menu Filter.
     Filter(&'static str),
     /// Copy Attributes.
@@ -215,6 +218,44 @@ fn offered(right: &Right, label: &str, commands: &[(&str, &str)]) -> Option<Line
     line(if own.is_empty() { label } else { own }, Some(act))
 }
 
+/// The row of a component for every master and every drawing between them that has the same glyph at the same place. A row
+/// about something else, or whose step names no component, stays as it is.
+fn everywhere(font: &Font, right: &Right, line: Line) -> Line {
+    let Some(Act::Steps(steps)) = &line.act else { return line };
+    let ([step], "21.2.3") = (steps.as_slice(), right.number) else { return line };
+    let Some((command, params)) = step.get("command").and_then(Value::as_str).zip(step.get("params")) else { return line };
+    let named = ["components", "shapes"].iter().find_map(|key| params.get(*key)?.as_array()).into_iter().flatten();
+    let named: Vec<usize> = named.filter_map(|at| usize::try_from(at.as_u64()?).ok()).collect();
+    let Some(glyph) = font.glyph(&right.glyph).filter(|_| !named.is_empty()) else { return line };
+    let Some(own) = glyph.layers.iter().find(|layer| layer.id == right.layer) else { return line };
+    let part = |layer: &Layer, at: usize| match layer.shapes.get(at) {
+        Some(Shape::Component(component)) => Some((component.glyph.to_string(), component.attrs.locked)),
+        _ => None,
+    };
+    let name = |layer: &Layer, at: usize| part(layer, at).map(|part| part.0);
+    let same = |layer: &&Layer| layer.is_source_layer() && named.iter().all(|at| name(layer, *at) == name(own, *at));
+    if !own.is_source_layer() {
+        return line;
+    }
+    // The open drawing first: its reply says what is selected afterwards.
+    let layers: Vec<&Layer> = std::iter::once(own).chain(glyph.layers.iter().filter(same).filter(|layer| layer.id != own.id)).collect();
+    // What is locked in one master is locked for all.
+    let locked = command == "component.decompose" && layers.iter().any(|layer| named.iter().any(|at| part(layer, *at).is_some_and(|part| part.1)));
+    let label = format!("{} in All Masters", line.label);
+    let steps: Vec<Value> = layers
+        .iter()
+        .map(|layer| {
+            let mut params = params.clone();
+            if let Some(params) = params.as_object_mut() {
+                params.insert("layer".to_owned(), json!(layer.id));
+            }
+            json!({ "command": command, "params": params })
+        })
+        .collect();
+    let act = (!locked).then(|| Act::Run("command.batch", json!({ "label": label, "steps": steps })));
+    Line { label, act, checked: None }
+}
+
 /// The rows of the menu about something in the open letter. `alt`: ⌥ is held.
 pub fn rows(cx: &Cx<'_>, right: &Right, alt: bool) -> Vec<Option<Line>> {
     tidy(rows_of(right.number).iter().filter_map(|node| match node {
@@ -241,7 +282,8 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         if slug == "reconnect-nodes" && !two(right) {
             return None;
         }
-        return offered(right, row.label, commands);
+        let line = offered(right, row.label, commands);
+        return if alt { line.map(|line| everywhere(font, right, line)) } else { line };
     }
     // The open letter carries them out, which has the tools; with the Text tool there is none.
     let wish = |row: &'static str| (cx.tool() != Tool::Text).then_some(Act::Wish(row));
@@ -259,6 +301,9 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         "cut" => line(row.label, wish("edit.cut")),
         "copy" => line(row.label, wish("edit.copy")),
         "paste" => line(row.label, wish("edit.paste")),
+        "delete" if alt && right.number == "21.2.3" => {
+            line(format!("{} in All Masters", row.label), Some(Act::Run("edit.deleteInAllMasters", right.targets(None))))
+        }
         "delete" => line(row.label, wish("edit.delete")),
         "smooth-between-masters" => {
             right.kink.and_then(|node| line(row.label, Some(Act::Run("interpolation.repairKinks", json!({ "glyph": glyph, "point": node })))))
@@ -312,6 +357,7 @@ fn row_of(cx: &Cx<'_>, right: &Right, row: &'static list::MenuRow, alt: bool) ->
         }
         "lock" if right.number != "21.2.10" => {
             let offers = LOCKS.iter().find(|(number, _)| *number == right.number).and_then(|(_, commands)| offered(right, row.label, commands));
+            let offers = if alt { offers.map(|line| everywhere(font, right, line)) } else { offers };
             // The engine leaves the row out for a picture, and for a path without a component beside it.
             offers.or_else(|| match right.number {
                 "21.2.2" => line(row.label, Some(Act::Run("path.lockPath", right.targets(None)))),
@@ -414,6 +460,7 @@ pub fn draw(ui: &mut Ui, cx: &Cx<'_>, right: &Right, lines: &[Option<Line>]) -> 
                 };
                 match act.as_ref().filter(|_| picked) {
                     Some(Act::Own(id)) => own = Some(*id),
+                    Some(Act::Languages(letter)) => show_languages(ui, cx, letter),
                     Some(act) => carry_out(cx, right, act),
                     None => {}
                 }
@@ -464,7 +511,7 @@ fn carry_out(cx: &Cx<'_>, right: &Right, act: &Act) {
                 Err(e) => Some(plain(&e)),
             });
         }
-        Act::Colors(_) | Act::Rows(_) | Act::Parts(..) | Act::Own(_) => {}
+        Act::Colors(_) | Act::Rows(_) | Act::Parts(..) | Act::Own(_) | Act::Languages(_) => {}
     }
 }
 
@@ -474,6 +521,8 @@ fn run_steps(session: &mut Session, desk: &mut glyphcraft_kit::Desk, stand: &mut
         let Some(id) = step.get("command").and_then(Value::as_str) else { continue };
         match session.execute(id, step.get("params").unwrap_or(&Value::Null)) {
             Ok(reply) => {
+                // Of several steps in one, the first is about the open drawing.
+                let reply = reply.get("results").and_then(|all| all.get(0)).unwrap_or(&reply);
                 if let Front::Tab(tab) = stand.front
                     && let Some(tab) = desk.tab_mut(tab)
                     && let Some(selection) = reply.get("selection").and_then(|selection| Selection::from_reply(selection).ok())
