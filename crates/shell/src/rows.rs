@@ -215,6 +215,8 @@ static ROWS: &[ShellRow] = &[
     ShellRow { row: DELETE_WORKSPACE, state: |_| when(false), run: |_| {} },
     ShellRow { row: "window.control-bar.above-the-tabs", state: |app| ticked(!app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, false) },
     ShellRow { row: BAR_BELOW, state: |app| ticked(app.window.stand.on.contains(BAR_BELOW)), run: |app| bar(app, true) },
+    ShellRow { row: "view.previous-master", state: |app| when(several_masters(app)), run: |app| step_master(app, false) },
+    ShellRow { row: "view.next-master", state: |app| when(several_masters(app)), run: |app| step_master(app, true) },
     ShellRow { row: HIDE_PANELS, state: |app| ticked(app.window.bare), run: |app| app.window.bare = !app.window.bare },
 ];
 
@@ -228,6 +230,7 @@ pub fn needs(id: &str) -> Option<&'static str> {
         CLEAR_RECENT => "No font was opened yet",
         "path.edit-background" => "Open a letter first",
         "edit.new-line" => "Open a tab first",
+        "view.previous-master" | "view.next-master" => "Needs a font with several masters",
         "edit.show-all-masters" => "Needs an open letter and a font with several masters",
         DELETE_WORKSPACE => "You have no workspace of your own",
         "edit.cut" | "edit.copy" | "edit.deselect-all" => "Select something first",
@@ -247,6 +250,23 @@ pub fn needs(id: &str) -> Option<&'static str> {
 
 pub fn find(id: &str) -> Option<&'static ShellRow> {
     ROWS.iter().find(|row| row.row == id)
+}
+
+fn several_masters(app: &App) -> bool {
+    app.doc().is_some_and(|doc| doc.font.masters.len() > 1)
+}
+
+/// Shows the master beside the one in hand; after the last one comes the first.
+fn step_master(app: &mut App, on: bool) {
+    app.with_cx(|cx| {
+        let (Some(font), Some(now)) = (cx.font(), cx.master()) else { return };
+        let count = font.masters.len();
+        let Some(at) = font.masters.iter().position(|master| master.id == now) else { return };
+        let to = if on { at.saturating_add(1) } else { at.saturating_add(count).saturating_sub(1) };
+        let Some(master) = to.checked_rem(count).and_then(|to| font.masters.get(to)) else { return };
+        let id = master.id.clone();
+        cx.desk(move |desk, stand| desk.show_master(stand, &id));
+    });
 }
 
 /// Closes the window such as Font Info or a pulled-out panel that is in front, else the tab, or with the tab Glyphs in front the window.
