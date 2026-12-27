@@ -16,7 +16,7 @@ pub(crate) fn zoom_frame(ui: &Ui, page: &Page<'_>) -> Option<Rect> {
         return None;
     }
     // Where the button went down is gone in the frame it is released in.
-    let kept = egui::Id::new("zoom-frame");
+    let kept = egui::Id::unique("zoom-frame");
     let (from, to, released) = ui.input(|input| (input.pointer.press_origin(), input.pointer.latest_pos(), input.pointer.primary_released()));
     let from = from.or_else(|| ui.data(|data| data.get_temp::<Pos2>(kept)).filter(|_| released));
     if let Some(from) = from {
