@@ -2041,6 +2041,11 @@ impl Session {
         self.quick == Some(true)
     }
 
+    /// Whether what runs is a preview, which changes nothing that a cancel would not take back.
+    pub fn is_previewing(&self) -> bool {
+        self.interaction.is_some()
+    }
+
     /// Whether what runs is a preview, which has to be quick: then a check that takes long is left out, and the commit makes it.
     pub fn leaves_out_checks(&mut self) -> bool {
         if let Some(left) = &mut self.quick {
