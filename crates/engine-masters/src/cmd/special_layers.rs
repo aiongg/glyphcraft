@@ -2,7 +2,7 @@
 //! order.
 //!
 //! Rows: `layers.setIntermediate`, `layers.clearIntermediate`, `layers.setAlternate`,
-//! `layers.clearAlternate`, `layers.reInterpolate`, `glyph.setShapeOrder`, `glyph.swapShapes`.
+//! `layers.clearAlternate`, `layers.clearColor`, `layers.reInterpolate`, `glyph.setShapeOrder`, `glyph.swapShapes`.
 //! The labels these layers are shown with are `glyphcraft_interp::labels` (same package).
 //!
 //! Coordinates and ranges are internal (design) coordinates, keyed by axis tag. A change that
@@ -11,16 +11,20 @@
 
 use std::collections::HashSet;
 
+use glyphcraft_color::layers::{kind as color_kind, with_kind};
 use glyphcraft_interp::instance::{interpolate_drawn, interpolate_layer, is_drawn, source_weights};
 use glyphcraft_interp::labels::{bracket_label, layer_title, partly_overlap, special_label};
 use glyphcraft_interp::marks::put_back;
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, Shape};
+use glyphcraft_model::guide_follow::BothGuides;
+use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, Shape, param_flag};
+use glyphcraft_spacing::{self as spacing, Field};
 use serde_json::{Map, Value, json};
 
 use super::common::{LOCKED, Outcome, grid, in_range, layer_ids, scope, skip_locked};
+use super::spacing::apply;
 use super::*;
 use crate::EngineError;
 use crate::carried_on::{self, LEAST_PART};
@@ -90,11 +94,21 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[TargetKind::Layer])
         .context(&["layers.row"]),
         cmd!(
+            "layers.clearColor",
+            "Remove Color Status",
+            [],
+            None,
+            "{glyph: name, layer: id | layers: [ids]} make the color layers among these (full color, color palette, iColor, svg) ordinary layers again, with everything on them: backup layers, or intermediate or alternate layers where they have coordinates or ranges too; refused when none is one → {glyph, layer, label, layers: [{glyph, layer, label, added: false}]}",
+            has_doc,
+            clear_color
+        )
+        .targets(&[TargetKind::Layer]),
+        cmd!(
             "layers.reInterpolate",
             "Re-Interpolate",
             [],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), location?: {tag: number}} replace each layer's outline, anchors and width with the interpolation of the glyph's other layers at the layer's location: a master layer's master, an intermediate layer's coordinates, an alternate layer's place among the layers of its range. The layer itself is left out of the sources, and so is one with nothing drawn on it while another has a drawing; a single drawing is copied. `location` overrides axes of that location; a backup layer has none and needs `location`, the axes left out taking its master's values. Locations beyond the masters extrapolate, and the result lies on the font's grid there; where a handle would point back, the handles are stretched with their segments instead. A drawing that would cross itself or close up goes three, two or one quarter of the way from the nearest layer, else none, and is named in `limited` with that share. With `glyphs`, a glyph or layer that cannot be interpolated is skipped and named; with `glyph`, it is an error → {glyphs: [names], skipped: [{glyph, layer?, reason}], limited?: [{glyph, layer, share: 0 to 0.75}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), location?: {tag: number}, metricsOnly?: bool (default false: true keeps each drawing as it is and gives the layer the sidebearings the other layers interpolate to there; where they all have one width, the layer gets that width and both sides share what is left; an empty layer, or one beside empty ones, takes the width alone; the others need not fit each other)} replace each layer's outline, anchors and width with the interpolation of the glyph's other layers at the layer's location: a master layer's master, an intermediate layer's coordinates, an alternate layer's place among the layers of its range. The layer itself is left out of the sources, and so is one with nothing drawn on it while another has a drawing; a single drawing is copied. `location` overrides axes of that location; a backup layer has none and needs `location`, the axes left out taking its master's values. Locations beyond the masters extrapolate, and the result lies on the font's grid there; where a handle would point back, the handles are stretched with their segments instead. A drawing that would cross itself or close up goes three, two or one quarter of the way from the nearest layer, else none, and is named in `limited` with that share. With `glyphs`, a glyph or layer that cannot be interpolated is skipped and named; with `glyph`, it is an error → {glyphs: [names], skipped: [{glyph, layer?, reason}], limited?: [{glyph, layer, share: 0 to 0.75}]}",
             has_doc,
             re_interpolate
         )
@@ -532,7 +546,33 @@ fn clear_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
     if changes.is_empty() {
         return Err(p.bad(format!("not an intermediate layer: {}", targets.layers.join(", "))));
     }
-    let rows = edit_attrs(s, &p, "Remove Intermediate Status", changes, |layer| layer.info.attrs.coordinates.clear())?;
+    let rows = edit_attrs(s, &p, "Remove Intermediate Status", changes, |layer| {
+        layer.info.attrs.coordinates.clear();
+        take_out_of_name(layer);
+    })?;
+    Ok(special_reply(rows, None))
+}
+
+/// Takes out of the name of `layer` what would give it a status again that it has no more: version 2 files keep the status
+/// in the name.
+fn take_out_of_name(layer: &mut Layer) {
+    layer.info.name = layer.info.name.as_deref().and_then(|name| glyphcraft_io_glyphs::name_for(name, &layer.info.attrs));
+}
+
+// ── Color layers ────────────────────────────────────────────────────────────────────────────────
+
+fn clear_color(s: &mut Session, value: &Value) -> Result<Value> {
+    let p = Params::new("layers.clearColor", value)?;
+    let font = s.font()?;
+    let targets = special_targets(&p, font, false)?;
+    let changes = named(font, &targets, |l| color_kind(l).is_some());
+    if changes.is_empty() {
+        return Err(p.bad(format!("not a color layer: {}", targets.layers.join(", "))));
+    }
+    let rows = edit_attrs(s, &p, "Remove Color Status", changes, |layer| {
+        layer.info.attrs = with_kind(&layer.info.attrs, None);
+        take_out_of_name(layer);
+    })?;
     Ok(special_reply(rows, None))
 }
 
@@ -655,7 +695,10 @@ fn clear_alternate(s: &mut Session, value: &Value) -> Result<Value> {
     if changes.is_empty() {
         return Err(p.bad(format!("not an alternate layer: {}", targets.layers.join(", "))));
     }
-    let rows = edit_attrs(s, &p, "Remove Alternate Status", changes, |layer| layer.info.attrs.axis_rules.clear())?;
+    let rows = edit_attrs(s, &p, "Remove Alternate Status", changes, |layer| {
+        layer.info.attrs.axis_rules.clear();
+        take_out_of_name(layer);
+    })?;
     Ok(special_reply(rows, None))
 }
 
@@ -770,6 +813,96 @@ fn reinterpolated(
     given: &[(usize, f64)],
     options: &InterpOptions,
 ) -> std::result::Result<(Layer, f64), String> {
+    let (layer, location, others) = place_among(font, designspace, glyph, id, given)?;
+    let (new, weights) = interpolate_drawn(font, &others, &location, options).map_err(|e| e.to_string())?;
+    let mut out = layer.clone();
+    out.width = new.width;
+    out.shapes = new.shapes;
+    out.anchors = new.anchors;
+    let near = carried_on::nearest(&weights).and_then(|id| glyph.layers.iter().find(|l| l.id == id));
+    let share = near.map_or(1.0, |near| carried_on::settle(near, &mut out, grid(font), f64::from(font.units_per_em)));
+    put_back(&mut out, &with_a_part(glyph, &weights));
+    copies.place(&glyph.name, with_a_part(glyph, &weights), &mut out);
+    out.info.vert_width = new.info.vert_width;
+    out.info.vert_origin = new.info.vert_origin;
+    Ok((out, share))
+}
+
+/// Layer `id` of `glyph` with its drawing as it is and the sidebearings the glyph's other drawings interpolate to at its
+/// location; the reason when it cannot be. Only what the others measure counts, so they need not fit each other. Where
+/// they all have one width, as in a monospaced font and for figures of one width, the layer gets that width, and what the
+/// sidebearings leave of it goes to both sides alike.
+fn respaced(
+    font: &Font,
+    data: &GlyphData,
+    designspace: &Designspace,
+    glyph: &Glyph,
+    id: &str,
+    given: &[(usize, f64)],
+    options: &InterpOptions,
+) -> std::result::Result<Layer, String> {
+    let (layer, location, others) = place_among(font, designspace, glyph, id, given)?;
+    if spacing::derives_metrics(font, data, glyph, layer) {
+        return Err("the layer takes its width from its components".into());
+    }
+    let (new, weights) = match interpolate_drawn(font, &others, &location, options) {
+        Ok((new, weights)) => (Some(new), weights),
+        Err(e) => (None, source_weights(font, &others, &location, options).map_err(|_| e.to_string())?),
+    };
+    let parts: Vec<(&Layer, f64)> = weights
+        .iter()
+        .filter(|(_, part)| part.abs() > LEAST_PART)
+        .filter_map(|(id, part)| glyph.layers.iter().find(|l| l.id == *id).map(|l| (l, *part)))
+        .collect();
+    if parts.is_empty() {
+        return Err("the glyph has no other layer to interpolate from".into());
+    }
+    let width: f64 = parts.iter().map(|(l, part)| l.width * part).sum();
+    let measured = |l: &Layer, field| spacing::glyph_metric(font, glyph, l, field).map_err(|e| e.to_string());
+    let side = |field| -> std::result::Result<Option<(f64, f64)>, String> {
+        let Some(now) = measured(layer, field)? else { return Ok(None) };
+        let mut there = 0.0;
+        for (l, part) in &parts {
+            let Some(value) = measured(l, field)? else { return Ok(None) };
+            there += value * part;
+        }
+        Ok(Some((now, there)))
+    };
+    let step = grid(font);
+    let snapped = |v: f64| if step > 0.0 { (v / step).round() * step } else { v };
+    let width = snapped(width);
+    let both = BothGuides::of(font);
+    let mut out = layer.clone();
+    if let (Some((left, new_left)), Some((right, new_right))) = (side(Field::Left)?, side(Field::Right)?) {
+        let (mut left_by, mut right_by) = (snapped(new_left - left), snapped(new_right - right));
+        let mut widths = others.main.iter().filter_map(|s| glyph.layers.iter().find(|l| l.id == s.layer_id)).map(|l| l.width);
+        let first = widths.next();
+        let one_width = first.is_some() && parts.len() > 1 && widths.all(|w| Some(w) == first);
+        if one_width || font.info.params.get("isFixedPitch").and_then(param_flag).unwrap_or(false) {
+            let rest = width - (layer.width + left_by + right_by);
+            left_by += snapped(rest / 2.0);
+            right_by = width - layer.width - left_by;
+        }
+        apply(&mut out, Field::Left, left_by, None, both)?;
+        apply(&mut out, Field::Right, right_by, None, both)?;
+    } else {
+        apply(&mut out, Field::Width, width - layer.width, None, both)?;
+    }
+    if let Some(new) = new {
+        out.info.vert_width = new.info.vert_width;
+        out.info.vert_origin = new.info.vert_origin;
+    }
+    Ok(out)
+}
+
+/// Layer `id` of `glyph`, its location with `given` put over it, and the sources it is interpolated from.
+fn place_among<'g>(
+    font: &Font,
+    designspace: &Designspace,
+    glyph: &'g Glyph,
+    id: &str,
+    given: &[(usize, f64)],
+) -> std::result::Result<(&'g Layer, Location, GlyphSources), String> {
     let layer = glyph.layers.iter().find(|l| l.id == id).ok_or_else(|| "the glyph has no such layer".to_string())?;
     let a = &layer.info.attrs;
     if a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some() || !a.smart_poles.is_empty() {
@@ -785,18 +918,7 @@ fn reinterpolated(
     if others.main.is_empty() {
         return Err("the glyph has no other layer to interpolate from".into());
     }
-    let (new, weights) = interpolate_drawn(font, &others, &location, options).map_err(|e| e.to_string())?;
-    let mut out = layer.clone();
-    out.width = new.width;
-    out.shapes = new.shapes;
-    out.anchors = new.anchors;
-    let near = carried_on::nearest(&weights).and_then(|id| glyph.layers.iter().find(|l| l.id == id));
-    let share = near.map_or(1.0, |near| carried_on::settle(near, &mut out, grid(font), f64::from(font.units_per_em)));
-    put_back(&mut out, &with_a_part(glyph, &weights));
-    copies.place(&glyph.name, with_a_part(glyph, &weights), &mut out);
-    out.info.vert_width = new.info.vert_width;
-    out.info.vert_origin = new.info.vert_origin;
-    Ok((out, share))
+    Ok((layer, location, others))
 }
 
 fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
@@ -805,6 +927,7 @@ fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
     let scope = scope(&p, font)?;
     let designspace = Designspace::new(font).map_err(|e| p.bad(format!("the font's axes and masters cannot interpolate: {e}")))?;
     let given = location_overrides(&p, font, &designspace)?;
+    let metrics_only = p.bool_or("metricsOnly", false)?;
     let options = interp_options(font);
     let data = s.glyph_data()?;
     let mut copies = Copies::new(font, font, &data);
@@ -822,7 +945,12 @@ fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
         }
         let mut changed = false;
         for id in &scope.layers {
-            match reinterpolated(font, &mut copies, &designspace, g, id, &given, &options) {
+            let made = if metrics_only {
+                respaced(font, &data, &designspace, g, id, &given, &options).map(|layer| (layer, 1.0))
+            } else {
+                reinterpolated(font, &mut copies, &designspace, g, id, &given, &options)
+            };
+            match made {
                 Ok((layer, share)) => {
                     limited.extend(carried_on::limited(name, id, share));
                     replaced.push((name.clone(), layer));
@@ -837,7 +965,7 @@ fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
         }
     }
     if !replaced.is_empty() {
-        s.edit("Re-Interpolate", |font| {
+        s.edit(if metrics_only { "Re-Interpolate Metrics" } else { "Re-Interpolate" }, |font| {
             for (name, layer) in replaced {
                 let mut g = font.glyph_mut(&name)?;
                 if let Some(slot) = g.layers.iter_mut().find(|l| l.id == layer.id) {
