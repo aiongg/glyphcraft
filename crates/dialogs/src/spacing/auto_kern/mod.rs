@@ -5,16 +5,16 @@ mod found;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use egui::{Align, Align2, Color32, FontId, Layout, Rect, Sense, UiBuilder, pos2, vec2};
+use egui::{Align, Align2, FontId, Layout, Sense, UiBuilder, vec2};
 use glyphcraft_kit::controls::{check, fresh, words_in};
 use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::cmd::autokern_default_round;
-use glyphcraft_kit::letters::fill;
 use glyphcraft_kit::{Cx, Look, Part, Room, Ui, Value, gap, json, plain, size};
-use glyphcraft_widgets::choose::radios;
-use glyphcraft_widgets::fields::{self, Cursor, Num, trimmed};
-use glyphcraft_widgets::{Beside, acting, form};
+use glyphcraft_widgets::choose::{radios, radios_but};
+use glyphcraft_widgets::fields::{self, Cursor, Num};
+use glyphcraft_widgets::{Beside, acting, form, kern_pairs};
 
+use super::pairs::{Change, ROW, TICK, change, sides, tick};
 use super::preview::counted;
 use found::{Found, MOST_LETTERS, Pairs, Question, Row, found};
 
@@ -24,15 +24,8 @@ const STORED: usize = 0;
 const LETTERS: usize = 1;
 const TEXT: usize = 2;
 
-/// The height of a row; the room of a pair, of what stands between it before and after, of a master's name and of the numbers.
-const ROW: f32 = 40.0;
-const PICTURE: f32 = 78.0;
-const ARROW: f32 = 20.0;
+/// The room of a master's name.
 const MASTER: f32 = 112.0;
-const VALUES: f32 = 92.0;
-/// The part of the height the em takes, and where the letters stand in it.
-const EM: f32 = 0.8;
-const FOOT: f32 = 0.74;
 /// The width of the fields with a number, and the most they take.
 const FIELD: f32 = 64.0;
 const MOST: f64 = 1_000.0;
@@ -48,6 +41,8 @@ fn key(row: &Row) -> Key {
 pub struct AutoKern {
     /// The place in [`SOURCES`]; until one is taken, the first for which something is selected.
     source: Option<usize>,
+    /// Whether the panel Kerning shows pairs that are selected.
+    selected: bool,
     text: String,
     every_master: bool,
     smallest_gap: bool,
@@ -84,10 +79,10 @@ fn text_of_tab(cx: &Cx<'_>) -> String {
 
 impl AutoKern {
     fn source(&self, cx: &Cx<'_>) -> usize {
-        self.source.unwrap_or_else(|| match cx.doc() {
-            Some(doc) if cx.stand.pairs.font == doc.id && !cx.stand.pairs.sides.is_empty() => STORED,
-            _ if cx.tab().is_none() || acting::targets(cx).len() > 1 => LETTERS,
-            _ => TEXT,
+        self.source.filter(|at| *at != STORED || self.selected).unwrap_or_else(|| match () {
+            () if self.selected => STORED,
+            () if cx.tab().is_none() || acting::targets(cx).len() > 1 => LETTERS,
+            () => TEXT,
         })
     }
 
@@ -95,9 +90,6 @@ impl AutoKern {
         match self.source(cx) {
             STORED => {
                 let chosen = &cx.stand.pairs;
-                if chosen.sides.is_empty() || cx.doc().is_none_or(|doc| doc.id != chosen.font) {
-                    return Err("Select pairs in the panel Kerning first".to_owned());
-                }
                 if chosen.direction == "vertical" {
                     return Err("Vertical pairs can’t be measured".to_owned());
                 }
@@ -156,7 +148,8 @@ impl AutoKern {
     fn settings(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
         let source = self.source(cx);
         form::row(ui, "Pairs", |ui| {
-            if let Some(at) = radios(ui, "Pairs", source, &SOURCES) {
+            let gray: &[usize] = if self.selected { &[] } else { &[STORED] };
+            if let Some(at) = radios_but(ui, "Pairs", source, &SOURCES, gray) {
                 self.source = Some(at);
                 self.cursor = Cursor::default();
             }
@@ -219,7 +212,8 @@ impl AutoKern {
         }
         let mut count = match found.rows.len() {
             0 => "Nothing changes".to_owned(),
-            all => format!("{ticked} of {}", counted(all, "pair")),
+            // In several masters a pair stands here once for each.
+            all => format!("{ticked} of {}", counted(all, if self.every_master { "value" } else { "pair" })),
         };
         if stay > 0 {
             count.push_str(&format!(", {stay} stay as they are"));
@@ -234,7 +228,6 @@ impl AutoKern {
 
     fn list(&mut self, ui: &mut Ui, cx: &Cx<'_>, doc: &DocState, found: &Found) {
         let look = Look::of(ui);
-        let words = FontId::proportional(size::WORDS);
         ui.spacing_mut().item_spacing.y = 0.0;
         let (scroll, height) = form::listing(ui, ROW, found.rows.len());
         let mut turned = None;
@@ -242,12 +235,18 @@ impl AutoKern {
             for row in found.rows.get(shown).unwrap_or_default() {
                 let own = key(row);
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-                let (rest, values) = rect.split_left_right_at_x(rect.right() - VALUES);
-                let (rest, pictures) = rest.split_left_right_at_x(rest.right() - PICTURE * 2.0 - ARROW);
                 let response = ui.interact(rect, ui.scope_id().with(&own), Sense::click());
                 if response.hovered() {
                     ui.painter().rect_filled(rect, size::RADIUS, look.hover);
                 }
+                let about = Change {
+                    letters: [row.letters[0].as_deref(), row.letters[1].as_deref()],
+                    master: &row.master,
+                    right_to_left: found.right_to_left,
+                    was: row.was,
+                    then: row.then,
+                };
+                let rest = change(ui, cx, doc, rect, &about);
                 let mut name = rest;
                 if self.every_master {
                     let (left, right) = rest.split_left_right_at_x((rest.right() - MASTER).max(rest.left()));
@@ -256,24 +255,8 @@ impl AutoKern {
                     name = left.with_max_x(left.right() - gap::S);
                 }
                 let label = format!("{}  {}", row.left, row.right);
-                let mut tick = ui.new_child(UiBuilder::new().max_rect(name).id_salt(&own).layout(Layout::left_to_right(Align::Center)));
-                tick.set_clip_rect(name.intersect(ui.clip_rect()));
-                let clicked = check(&mut tick, &label, !self.left_out.contains(&own)).is_some();
-                let before = pictures.with_max_x(pictures.left() + PICTURE);
-                let after = pictures.with_min_x(pictures.right() - PICTURE);
-                pair(ui, cx, doc, row, found.right_to_left, (before, row.was, look.quiet));
-                words_in(
-                    ui,
-                    Rect::from_x_y_ranges(before.right()..=after.left(), rect.y_range()),
-                    "→",
-                    words.clone(),
-                    look.quiet,
-                    Align2::CENTER_CENTER,
-                );
-                pair(ui, cx, doc, row, found.right_to_left, (after, row.then, look.ink));
-                let then = trimmed(row.then.unwrap_or(0.0), 1);
-                let text = row.was.map_or_else(|| then.clone(), |was| format!("{} → {then}", trimmed(was, 1)));
-                words_in(ui, values.with_max_x(values.right() - gap::S), &text, words.clone(), look.text, Align2::RIGHT_CENTER);
+                let clicked = tick(ui, name, &own, &label, !self.left_out.contains(&own));
+                sides(ui, name.with_min_x(name.left() + TICK), &row.left, &row.right);
                 if response.clicked() || clicked {
                     turned = Some(own);
                 }
@@ -289,30 +272,13 @@ impl AutoKern {
     }
 }
 
-/// The two letters in `room` as they stand with `value` between them.
-fn pair(ui: &Ui, cx: &Cx<'_>, doc: &DocState, row: &Row, right_to_left: bool, (room, value, ink): (Rect, Option<f64>, Color32)) {
-    let [first, second] = &row.letters;
-    let (left, right) = if right_to_left { (second, first) } else { (first, second) };
-    let layer = |name: &Option<String>| doc.font.glyph(name.as_deref()?)?.layer(&row.master).map(|layer| layer.width);
-    let (Some(one), Some(other)) = (layer(left), layer(right)) else { return };
-    let between = one + value.unwrap_or(0.0);
-    let scale = (room.height() * EM / f32::from(doc.font.units_per_em.max(1))).min(room.width() / (between + other).max(1.0) as f32);
-    let start = room.center().x - (between + other) as f32 * scale / 2.0;
-    let foot = room.top() + room.height() * FOOT;
-    let painter = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
-    for (name, at) in [(left, 0.0), (right, between)] {
-        if let Some(path) = name.as_deref().and_then(|name| cx.letters.outline(doc, name, &row.master)) {
-            fill(&painter, &path, pos2(start + at as f32 * scale, foot), scale, ink);
-        }
-    }
-}
-
 impl Part for AutoKern {
     fn room(&self) -> Room {
         Room::Size([600.0, 600.0])
     }
 
     fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>) {
+        self.selected = kern_pairs::selected(ui.ctx(), cx).is_some();
         self.settings(ui, cx);
         let question = match self.question(cx) {
             Ok(question) => question,
