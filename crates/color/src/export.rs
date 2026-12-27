@@ -25,7 +25,7 @@
 //! - A variable font's plan carries a [`PaintVariation`], filled by the compiler.
 
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Font, Glyph, ModelError, Params, Target, param_flag};
+use glyphcraft_model::{Font, Glyph, ModelError, Params, Shape, Target, param_flag};
 
 use crate::layers::{ColorLayerKind, ICOLOR_SIZES, export_kind, static_color_layers};
 use crate::paint::{ColorRef, MasterPaints, Paint, PaintVariation, ShapeRef, drawn_shapes};
@@ -351,6 +351,16 @@ pub fn has_color_layers(font: &Font) -> bool {
     font.glyphs.as_arcs().iter().any(|g| g.export && g.layers.iter().any(|l| export_kind(l).is_some()))
 }
 
+/// Whether the normal drawing of `glyph` at `master` has anything in it, or the glyph has no layer there.
+fn draws(font: &Font, glyph: &Glyph, master: &str) -> bool {
+    let Some(layer) = glyph.layer(master) else { return true };
+    layer.shapes.iter().any(|shape| match shape {
+        // One that shows an empty glyph draws nothing.
+        Shape::Component(c) => font.glyph(&c.base).is_some_and(|base| base.layer(master).is_none_or(|l| !l.shapes.is_empty())),
+        _ => true,
+    })
+}
+
 /// The plan of an export of the layers of `master_id` with `switches`, which is what the
 /// compiler runs on a resolved font.
 ///
@@ -393,6 +403,10 @@ pub fn plan_master(font: &Font, master_id: &str, switches: &Switches) -> ExportP
             }
             None => None,
         };
+        if own.is_some() && !draws(font, glyph, master_id) {
+            let lost = "it has a color drawing but no normal one: apps that show no color show nothing for it";
+            plan.problems.push(warning(Some(&glyph.name), lost.to_string()));
+        }
         // Layered masters convert only glyphs without vector colour layers of their own.
         let layered_paint = if own.is_none() { layered_paint(glyph, &layered) } else { None };
         if switches.export_colr {
