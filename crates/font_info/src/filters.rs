@@ -115,7 +115,9 @@ fn values(ui: &mut Ui, read: &FilterString, narrow: &mut Narrow, id: &str) -> Op
         let mut changed: Option<(&str, Input<'_>)> = None;
         for param in filter.params() {
             ui.push_id(param.key, |ui| {
-                row(ui, param.label, |ui| match param.kind {
+                // A check box carries the name itself.
+                let name = if matches!(param.kind, ParamKind::Bool) { "" } else { param.label };
+                row(ui, name, |ui| match param.kind {
                     ParamKind::Number { min, max } => {
                         changed = Num::new(param.label, args.number(param.key))
                             .show(ui, 80.0)
@@ -127,7 +129,7 @@ fn values(ui: &mut Ui, read: &FilterString, narrow: &mut Narrow, id: &str) -> Op
                         changed = Num::new(param.label, args.number(param.key)).show(ui, 80.0).map(|v| (param.key, whole(v))).or(changed);
                     }
                     ParamKind::Bool => {
-                        changed = check(ui, "On", args.flag(param.key)).map(|on| (param.key, Input::Bool(on))).or(changed);
+                        changed = check(ui, param.label, args.flag(param.key)).map(|on| (param.key, Input::Bool(on))).or(changed);
                     }
                     ParamKind::Choice(choices) => {
                         let now = choices.iter().position(|word| *word == args.word(param.key)).unwrap_or(0);
