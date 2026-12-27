@@ -179,6 +179,18 @@ pub enum PositionMap {
 }
 
 impl PositionMap {
+    /// The same, and everything `dx` further to the right.
+    pub fn shifted(self, dx: f64) -> Self {
+        match self {
+            _ if dx == 0.0 => self,
+            Self::Stay => Self::Columns { points: vec![(0.0, dx)], slope: 1.0, slant: 0.0 },
+            Self::Columns { points, slope, slant } => {
+                Self::Columns { points: points.into_iter().map(|(from, to)| (from, to + dx)).collect(), slope, slant }
+            }
+            Self::XHeight(_) => self,
+        }
+    }
+
     /// Where the position `p` of the input goes.
     pub fn apply(&self, p: Point) -> Point {
         match self {
