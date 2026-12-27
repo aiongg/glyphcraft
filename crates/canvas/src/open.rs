@@ -10,7 +10,8 @@ use glyphcraft_kit::engine::DocState;
 use glyphcraft_kit::engine::model::{self, Glyph, Layer, LayerSide, Master};
 use glyphcraft_kit::letters::{BezPath, flatten};
 use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
-use glyphcraft_tools::{Scene, side_view};
+use glyphcraft_tools::handles::{KnobEnd, gradient_knobs, selected_paths};
+use glyphcraft_tools::{Scene, Selection, side_view};
 use glyphcraft_widgets::{Asked, color_paint};
 use kurbo::Affine;
 
@@ -22,6 +23,8 @@ use crate::{Page, behind, hints, marks, nodes, notes, parts};
 const OUTLINE: (f32, f32) = (1.0, 1.3);
 /// Half the side of a handle of the box.
 const KNOB: f32 = 2.5;
+/// The radius of a gradient's handle.
+const STOP: f32 = 5.0;
 
 /// The open letter on the screen.
 pub(crate) struct Open<'a> {
@@ -117,12 +120,31 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     }
     if cx.tool() == Tool::Select {
         painter.extend(selection_box(&open, tab));
+        gradients(painter, &open, &tab.selection);
     }
     notes::paint(ui, &open, &tab.selection, hand.writing.as_ref());
     marks::paint(ui, page, &hand.overlays, &at);
 }
 
-/// The box around several selected things with its eight handles, where the Select tool finds them.
+/// The start and the end of the gradients of the selected shapes, joined by a line; the Select tool drags them.
+fn gradients(painter: &egui::Painter, open: &Open<'_>, selection: &Selection) {
+    let look = &open.page.look;
+    let seen = |at: Pos2| at.x.abs() < 1e6 && at.y.abs() < 1e6;
+    for knob in gradient_knobs(&open.layer, &selected_paths(selection), open.side) {
+        let (at, start) = (open.at(knob.at.x, knob.at.y), open.at(knob.start.x, knob.start.y));
+        if let Some(finish) = knob.finish.map(|finish| open.at(finish.x, finish.y)).filter(|_| knob.end == KnobEnd::Start)
+            && seen(start)
+            && seen(finish)
+        {
+            painter.line_segment([start, finish], Stroke::new(3.0, look.paper));
+            painter.line_segment([start, finish], Stroke::new(1.0, look.text));
+        }
+        if seen(at) {
+            painter.circle(at, STOP, look.paper, Stroke::new(1.5, look.hold));
+        }
+    }
+}
+
 /// Where the selection is on the screen, with room around it; a single node is seen from near.
 pub(crate) fn selected_place(page: &Page<'_>) -> Option<Rect> {
     let (open, tab) = (Open::of(page)?, page.cx.tab()?);
@@ -142,6 +164,7 @@ pub(crate) fn selected_place(page: &Page<'_>) -> Option<Rect> {
     Some(Rect::from_two_pos(open.at(frame.x0, frame.y0), open.at(frame.x1, frame.y1)))
 }
 
+/// The box around several selected things with its eight handles, where the Select tool finds them.
 fn selection_box(open: &Open<'_>, tab: &glyphcraft_kit::state::Tab) -> Vec<Shape> {
     if tab.selection.len() < 2 && tab.selection.shapes.is_empty() {
         return Vec::new();

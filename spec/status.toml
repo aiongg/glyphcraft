@@ -13,22 +13,22 @@
 "1.1.6" = { engine = "n/a", window = "partial", old_window = "mostly", missing = "Window: letters nobody drew yet are pale, not tried; no picture or notes" }
 "1.1.7" = { engine = "complete", window = "none", old_window = "complete" }
 "1.1.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: ⌘X, ⌘C and ⌘V work, also into another letter; another master and the drag with ⌥⇧ not tried" }
-"1.2.1" = { engine = "complete", window = "none", old_window = "mostly" }
+"1.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Return and a double click work; dragging not tried" }
 "1.2.2" = { engine = "partial", window = "none", old_window = "partial", missing = "Only between two curves; refused where a curve runs into a straight stem" }
-"1.2.3" = { engine = "complete", window = "none", old_window = "complete" }
+"1.2.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: a node taken out with Alt and with Shift works; adding one in all masters not tried" }
 "1.2.4" = { engine = "complete", window = "none", old_window = "complete" }
 "1.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Handles only change length, never angle" }
 "1.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Unequal handles show one averaged number" }
 "1.2.7" = { engine = "complete", window = "none", old_window = "complete" }
-"1.2.8" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Outlines made of straight pieces stay unchanged; no corner angle setting. Window: the letter follows; applying it not tried" }
+"1.2.8" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Outlines made of straight pieces stay unchanged; no corner angle setting. Window: works for several letters in all masters; no corner angle" }
 "1.2.9" = { engine = "complete", window = "none", old_window = "complete" }
 "1.2.10" = { engine = "n/a", window = "none", old_window = "complete" }
 "1.2.12" = { engine = "complete", window = "none", old_window = "complete" }
 "1.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: a click, a double click, a drag, the frame and ⌘A work; Lasso and ⇧ not tried" }
-"1.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the keys held while dragging not tried" }
+"1.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: sliding between two handles not tried" }
 "1.3.3" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not tried" }
 "1.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A node with an anchor aligns the wrong way" }
-"1.3.5" = { engine = "complete", window = "none", old_window = "partial", missing = "Window: not tried" }
+"1.3.5" = { engine = "complete", window = "mostly", old_window = "partial" }
 "1.3.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't work for backgrounds" }
 "1.3.7" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: in the right-click menu, not tried" }
 "1.3.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Filters for stems and weight leave out a letter with a locked shape. Lock and unlock in the rows of Layers are built, not tried" }
@@ -37,9 +37,9 @@
 "1.4.2" = { engine = "partial", window = "partial", old_window = "partial", missing = "Widths only on nodes: none between them, no angle or transition. Widths at nodes are built, not tried; none between nodes" }
 "1.4.3" = { engine = "complete", window = "partial", old_window = "complete", missing = "Ends and corners are built, not tried" }
 "1.4.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "The middle line is lost; no copy is kept" }
-"1.5.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: Add Image not tried; no picture on the page yet" }
+"1.5.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: a picture shows behind the letter, faded when locked, a PDF too; moving, scaling and cropping it by hand and the mark for a missing file not tried" }
 "1.5.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No speck size setting; photos give very many nodes" }
-"1.5.3" = { engine = "complete", window = "none", old_window = "mostly" }
+"1.5.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several files dragged onto the page go to their letters; several chosen in the file window not tried" }
 
 "2.1.1" = { engine = "mostly", window = "partial", old_window = "partial" }
 "2.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No message that open paths were left alone" }
@@ -50,13 +50,13 @@
 "2.2.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Window: the box around the selection is drawn; scaling by it works and so do Rotate and Scale; turning by the box not tried" }
 "2.2.2" = { engine = "complete", window = "partial", old_window = "complete" }
 "2.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first. Window: tried on one letter; Take Stems from the Drawing works" }
-"2.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Sidebearings shrink; too-thin parts change partly and the letter is not named. Window: Change Weight works, without the way that shrinks sidebearings; Adjust Stems not tried with stems that match" }
+"2.3.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Sidebearings shrink; too-thin parts change partly and the letter is not named. Window: Change Weight works, without the way that shrinks sidebearings; Adjust Stems tried only where one master has no stem that matches" }
 "2.3.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Auto Stroke and the ends not tried" }
-"2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x; widths get fractions. Window: all masters not tried" }
+"2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x; widths get fractions. Window: Condense / Extend works for several letters in all masters" }
 "2.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "x-height in Font Info stays; anchors on capitals can move" }
-"2.4.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Masters can stop matching; no option to prevent it. Window: whole letters, selected corners and all masters work" }
-"2.4.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: tried on one letter" }
-"2.4.3" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: tried on one letter in one master" }
+"2.4.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a variable font not tried" }
+"2.4.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: works for several letters in all masters" }
+"2.4.3" = { engine = "complete", window = "complete", old_window = "complete" }
 "2.4.4" = { engine = "complete", window = "none", old_window = "complete" }
 "2.5.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: several glyphs, all masters with ⌥, Cancel and one Undo work; several steps, Saved steps and Path commands are missing" }
 "2.5.2" = { engine = "partial", window = "none", old_window = "partial", missing = "After Change Weight, Repeat runs an older filter" }
@@ -76,8 +76,8 @@
 "3.3.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Can't be filled from the drawings" }
 "3.3.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A typed guide position leaves the letter as it was" }
 
-"4.1.1" = { engine = "complete", window = "partial", old_window = "mostly" }
-"4.1.2" = { engine = "complete", window = "none", old_window = "mostly" }
+"4.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: renaming by double-click not tried" }
+"4.1.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Undo after it not tried" }
 "4.1.3" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "4.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "A shape can't be hidden; message about order blames path direction" }
 "4.2.1" = { engine = "complete", window = "partial", old_window = "complete", missing = "Window: drawing it is built, not tried; it can't be edited" }
@@ -171,11 +171,11 @@
 "9.1.6" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "9.1.7" = { engine = "complete", window = "partial", old_window = "complete" }
 "9.2.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: no keys" }
-"9.2.2" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: in the panel Preview, built, not tried" }
+"9.2.2" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: the sliders of the panel Preview work; the strip under the page was not checked" }
 "9.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: red bar and one sentence over the open letter; not over the other letters of a line" }
 "9.2.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No one-step repair of everything. Window: Smooth Between Masters not tried" }
-"9.2.5" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Adding one in Layers is built, not tried" }
-"9.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning for overlapping ranges. Adding one in Layers is built, not tried" }
+"9.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: changing its number by double-click not tried" }
+"9.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No warning for overlapping ranges. Window: changing the range by double-click not tried" }
 "9.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Width and anchors stay behind" }
 "9.2.8" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Corrected curves need stem widths set first. Window: Slanter tried on one letter" }
 "9.2.9" = { engine = "mostly", window = "none", old_window = "none" }
@@ -208,8 +208,8 @@
 "11.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Replaces the whole text, without Undo" }
 "11.4" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Writing at the cursor with the Text tool was not tried" }
 "11.5" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: tried with one placeholder; /Placeholder in a list of texts not built" }
-"11.6" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: the panel Preview; Space is there, not tried; no strip" }
-"11.7" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Edit text shows unjoined forms by command; no automatic direction there. Window: the line runs from right to left, joins and mixes with Latin; the place of the line at the right edge and clicks between letters not tried" }
+"11.6" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: the panel Preview works; Space and the strip under the page not tried" }
+"11.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edit text shows unjoined forms by command; no automatic direction there" }
 "11.8" = { engine = "partial", window = "none", old_window = "none", missing = "Vertical export and column order open" }
 "11.9" = { engine = "partial", window = "partial", old_window = "none", missing = "A tab holds one text: no name, no several lines. Window: not kept in the font" }
 
@@ -221,8 +221,8 @@
 "12.1.6" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Tried only on Linux with X11; a window saved on a screen that is gone not tried; fonts of one collection share their tabs" }
 "12.1.7" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Window: History goes back to a step and marks the saved one; no earlier versions" }
 "12.1.8" = { engine = "none", window = "none", old_window = "none", missing = "Tools can't be moved, added or removed" }
-"12.2.1" = { engine = "partial", window = "none", old_window = "partial", missing = "No DesignCraft key set" }
-"12.2.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: it follows the setting and the system; no Settings window to change it yet" }
+"12.2.1" = { engine = "partial", window = "partial", old_window = "partial", missing = "No DesignCraft key set; menus and keys do not use your own shortcuts yet; Save and Load Set not tried" }
+"12.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Changing Mode in Settings not tried" }
 "12.2.3" = { engine = "partial", window = "none", old_window = "none", missing = "No translation comes with the app" }
 "12.2.4" = { engine = "partial", window = "none", old_window = "partial", missing = "No colors for fill and grid" }
 "12.2.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No handbook in the app" }
@@ -272,7 +272,7 @@
 "15.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 
 "16.1.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Single colors have no names. Window: in the Color panel; a master can't be given palettes of its own, the preview has no switch for them, removing a color in use was not tried" }
-"16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Components lose their colors in the font. Window: Layers and Color work on a color drawing; the page edits it but does not show its colors, and there are no gradient handles" }
+"16.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Components lose their colors in the font. Window: no gradient handles on the page" }
 "16.1.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "An empty normal drawing under a colored letter is not reported. Window: a click on the master in Layers goes back to the normal drawing; export without color was not tried" }
 "16.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't name apps without color" }
 "16.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for other proportions; a missing picture is reported only at export" }
@@ -291,7 +291,7 @@
 "17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
 "17.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs need run with command ids, no command of their own" }
 
-"18.1" = { window = "partial", missing = "Group members, measurement line and accents of an anchor built, not tried; no picture, gradient handles or stroke middle line" }
+"18.1" = { window = "partial", missing = "Group members, measurement line, accents of an anchor and gradient handles built, not tried; no stroke middle line" }
 "18.2" = { window = "mostly", missing = "Sidebar: Components and the app's own filters; review ring; dialogs it opens" }
 
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
@@ -299,26 +299,26 @@
 "19.1.3" = { window = "mostly", missing = "No component, background or older version in the path" }
 "19.1.4" = { window = "partial", missing = "The keys held while drawing not tried, except ⇧ with the Pen" }
 "19.1.5" = { window = "mostly", missing = "Several of its panels aren't built" }
-"19.1.6" = { window = "mostly", missing = "Direction by hand and the red sign for an error in the code not tried" }
+"19.1.6" = { window = "mostly", missing = "The red sign for an error in the code not tried" }
 "19.1.7" = { window = "complete" }
 "19.1.8" = { window = "none" }
 "19.1.9" = { window = "none" }
 "19.2.1" = { window = "mostly", missing = "No letters chosen in a line" }
 "19.2.2" = { window = "mostly", missing = "After Undo of Subtract the selection is that of the result" }
 "19.2.3" = { window = "partial", missing = "Serifs; context kerning; the numbers under the letter; components and anchors not tried; the fields of a guide and a note are there, changing them not tried" }
-"19.3.1" = { window = "partial", missing = "Built, not tried: Home and End, and the tension keys, which only a Mac has" }
+"19.3.1" = { window = "mostly", missing = "The tension keys, which only a Mac has" }
 "19.3.2" = { window = "partial", missing = "Moving the drawing and jumping by word are built for the Mac, not tried" }
-"19.3.3" = { window = "partial", missing = "Tried: Select with nodes, handles, curves, frame, selection box, anchors and guides, each one step of Undo. Not tried: the keys held while dragging, the Pen" }
-"19.3.4" = { window = "partial", missing = "Wheel with Alt and the frame of the Zoom tool are built, not tried; no files dragged in, lines are not moved" }
+"19.3.3" = { window = "partial", missing = "Tried: Select with nodes, handles, curves, frame, selection box, anchors and guides, and most keys held while dragging, each one step of Undo. Not tried: copying a shape, the selection box with keys, sliding between two handles, cropping a picture" }
+"19.3.4" = { window = "partial", missing = "Pictures and SVG files can be dragged onto letters and the page, and Alt with the wheel zooms; the frame of the Zoom tool not tried; lines are not moved" }
 
-"20.1.1" = { window = "mostly", missing = "Removing a stroke from the menu was not tried" }
+"20.1.1" = { window = "complete" }
 "20.1.2" = { window = "mostly", missing = "Unequal handles can't be set one by one; no mark for the step a curve is on" }
 "20.1.3" = { window = "partial", missing = "Search, the menu of which glyphs and writing with the Text tool are built, not tried" }
 "20.1.4" = { window = "mostly", missing = "Steps of an agent aren't marked; in a letter all steps are listed, those of other letters pale, since there is one Undo for the whole font; taking a step back again was not tried" }
 "20.1.5" = { window = "mostly", missing = "Scale Kerning… is gray; no context in the rows; the list is short while the panel is open from the icon column" }
-"20.1.6" = { window = "mostly", missing = "Shapes can't be hidden; the shape menu has only Hide and Lock" }
+"20.1.6" = { window = "mostly", missing = "Shapes can't be hidden; a placed picture can't be removed" }
 "20.1.7" = { window = "mostly", missing = "Going to a line that is out of view was not tried" }
-"20.1.8" = { window = "partial", missing = "Instances, axis sliders, swapped colors, upside down and blur are built, not tried; no palette for color letters" }
+"20.1.8" = { window = "mostly", missing = "No choice of palette for color letters" }
 "20.1.9" = { window = "mostly", missing = "A clicked center needs the Rotate or Scale tool" }
 "20.2.1" = { window = "mostly", missing = "Similar glyphs are looked for only when Find is pressed; the note was not tried" }
 "20.2.2" = { window = "partial", missing = "Changing size and master is built, not tried" }
@@ -338,14 +338,14 @@
 "21.1.9" = { window = "none" }
 "21.1.10" = { window = "partial", missing = "Own workspaces; several panels aren't built" }
 "21.1.11" = { window = "none" }
-"21.2.1" = { window = "partial", missing = "Add Serif and Add Anchor stand there; picking rows tried only for Add Anchor; no Make Serif from Selection, no pictures of the serifs" }
-"21.2.2" = { window = "partial", missing = "The menu opens on an outline; picking its rows not tried" }
+"21.2.1" = { window = "partial", missing = "Work, with Undo: Make Node First, Open Corner, Delete, Add Serif, the hints, Add Segment, Connect Nodes; Reconnect Nodes and Make Serif from Selection not tried, no pictures of the serifs" }
+"21.2.2" = { window = "partial", missing = "Work, with Undo: Reverse Contours, Lock, Cut, Delete, Add Brush; the rows that open a dialog and Focus not tried" }
 "21.2.3" = { window = "partial", missing = "Built, not tried; Same Change in Other Glyphs is gray, no ⌥ for all masters" }
 "21.2.4" = { window = "partial", missing = "Built, not tried" }
 "21.2.5" = { window = "partial", missing = "Built, not tried" }
 "21.2.6" = { window = "partial", missing = "The menu opens on a guide; picking its rows not tried; Guide Scope waits for its dialog" }
 "21.2.7" = { window = "partial", missing = "Built, not tried" }
-"21.2.8" = { window = "none" }
+"21.2.8" = { window = "partial", missing = "Lock, Set Crop to Layer Bounds and Delete stand there, not tried; no Cut, Copy and Trace" }
 "21.2.9" = { window = "partial", missing = "The menu opens on a note; picking its rows not tried" }
 "21.2.10" = { window = "mostly", missing = "Add Guide and Add Anchor work; the other rows not tried" }
 "21.2.11" = { window = "partial", missing = "The menu opens; picking its rows not tried; no Make Ligature, as letters can't be selected in a line; no For a Language" }
@@ -353,7 +353,7 @@
 "21.2.13" = { window = "complete" }
 "21.2.14" = { window = "mostly", missing = "Add Form, hinting and review rows are gray" }
 "21.2.15" = { window = "mostly", missing = "Copy from Other Font" }
-"21.2.16" = { window = "partial", missing = "The menu of a shape has only Hide and Lock; some rows were not tried" }
+"21.2.16" = { window = "mostly", missing = "Some rows of the menus were not tried" }
 "21.2.17" = { window = "mostly", missing = "Rename from the menu and ⌥ for all masters are built, not tried" }
 "21.2.18" = { window = "none" }
 "21.2.19" = { window = "complete" }
@@ -364,8 +364,8 @@
 "22.1.3" = { window = "mostly", missing = "Color is missing; a font without exports was not tried" }
 "22.1.4" = { window = "mostly", missing = "Languages, the names of character variants and ⌥-click on a name are missing" }
 "22.1.5" = { window = "mostly", missing = "Undo while typing leaves one more step of Undo in the font" }
-"22.2.1" = { window = "partial", missing = "No Color or icon-name choices; no button that shows the files; the window waits while writing; Images, Metrics and Install for Testing not tried" }
-"22.2.2" = { window = "none" }
+"22.2.1" = { window = "partial", missing = "No Color or icon-name choices; the window waits while writing; Show in Folder not tried" }
+"22.2.2" = { window = "partial", missing = "Only Mode, the two Always Light switches and Shortcuts; new shortcuts are not yet applied to menus and keys" }
 "22.2.3" = { window = "none" }
 "22.2.4" = { window = "none" }
 "22.2.5" = { window = "none" }
@@ -378,7 +378,7 @@
 "22.2.12" = { window = "none" }
 "22.2.13" = { window = "none" }
 
-"23.1.1" = { window = "partial", missing = "Several steps (+, Save Steps, Saved steps) and Trace; Round Corners has no Compatible Outlines, Simplify no corner angle" }
+"23.1.1" = { window = "partial", missing = "Several steps (+, Save Steps, Saved steps) and Trace; Simplify has no corner angle" }
 "23.1.2" = { window = "mostly", missing = "Variable fonts not tried" }
 "23.1.3" = { window = "mostly" }
 "23.1.4" = { window = "mostly", missing = "A letter with components not tried" }
@@ -418,7 +418,7 @@
 "23.5.2" = { window = "none" }
 "23.5.3" = { window = "partial", missing = "Only Open and Save As; never tried with the real file windows" }
 "23.5.4" = { window = "complete" }
-"23.5.5" = { window = "none" }
+"23.5.5" = { window = "partial", missing = "Shown in Export with Export Without It; leaving a glyph out not tried" }
 "23.5.6" = { window = "complete" }
 "23.5.7" = { window = "complete" }
 "23.5.8" = { window = "mostly", missing = "Tried with one kept version" }
@@ -434,7 +434,7 @@
 "23.7.3" = { window = "none" }
 "23.7.4" = { window = "mostly", missing = "Tried only on Linux with X11" }
 "23.7.5" = { window = "mostly", missing = "Tried only on Linux with X11" }
-"23.7.6" = { window = "none" }
+"23.7.6" = { window = "complete" }
 "23.7.7" = { window = "mostly", missing = "Colors have no name field. Only the Color panel opens it so far" }
 "23.8.1" = { window = "none" }
 "23.8.2" = { window = "none" }

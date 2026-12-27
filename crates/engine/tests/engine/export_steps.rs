@@ -839,6 +839,71 @@ fn disable_masters_takes_a_master_id_at_export() {
     assert_eq!((max("Full"), max("Reduced")), (1000.0, 900.0), "{out}");
 }
 
+/// `filter.roundCorners.compatible`: in Thin the corners meet and one of Black's is straight, yet every source keeps the same
+/// nodes, whatever the radius. A variable font whose setting rounds corners is built from such outlines.
+#[test]
+fn round_corners_keeps_the_masters_alike_where_corners_meet() {
+    for curve in [NodeKind::Curve, NodeKind::QCurve] {
+        let mut s = variable_session(vec![("VF", vec![("Filter", text("RoundCorner;40"))])]);
+        s.edit("bars", |font| {
+            for layer in &mut font.glyph_mut("H")?.layers {
+                // The width of the bar, and how far the node in its left side stands out: in Thin it is no corner.
+                let (wide, out) = match layer.id.as_str() {
+                    "thin" => (30.0, 0.0),
+                    "black" => (300.0, 60.0),
+                    _ => (165.0, 30.0),
+                };
+                let line = |x: f64, y: f64| Node::new(x, y, NodeKind::Line);
+                let off = |x: f64, y: f64| Node::new(x, y, NodeKind::OffCurve);
+                let nodes = vec![
+                    line(0.0, 0.0),
+                    line(wide, 0.0),
+                    line(wide, 300.0),
+                    line(wide * 2.0, 300.0),
+                    off(wide * 2.0, 330.0),
+                    off(wide * 1.5, 340.0),
+                    Node::new(wide, 340.0, curve),
+                    line(wide, 700.0),
+                    line(0.0, 700.0),
+                    line(-out, 350.0),
+                ];
+                layer.shapes = vec![Shape::Path(Contour::new(true, nodes))];
+            }
+            Ok(())
+        })
+        .unwrap();
+        let nodes = |s: &Session| -> Vec<Vec<NodeKind>> {
+            let glyph = s.font().unwrap().glyph("H").unwrap();
+            let kinds = |layer: &glyphcraft_engine::model::Layer| match &layer.shapes[0] {
+                Shape::Path(path) => path.nodes.iter().map(|node| node.kind).collect(),
+                _ => Vec::new(),
+            };
+            glyph.layers.iter().map(kinds).collect()
+        };
+        let mut made = Vec::new();
+        for (radius, visual) in [(0.0, false), (3.0, true), (40.0, false), (40.0, true), (1000.0, false)] {
+            let mut params = json!({"glyph": "H", "layers": ["thin", "black", "h500"], "radius": radius, "visualCorrections": visual});
+            if radius == 40.0 {
+                run(&mut s, "filter.roundCorners", params.clone());
+                let plain = nodes(&s);
+                assert_ne!(plain[0], plain[1], "the corners of Thin have to meet");
+                run(&mut s, "edit.undo", json!({}));
+            }
+            params["compatible"] = json!(true);
+            run(&mut s, "filter.roundCorners", params);
+            made.extend(nodes(&s));
+            run(&mut s, "edit.undo", json!({}));
+        }
+        assert!(made.iter().all(|kinds| *kinds == made[0]), "{made:?}");
+
+        let (fonts, out) = export_variable(&mut s);
+        assert_eq!(warned(&out, "Compatible Outlines on these glyphs"), 1, "{out}");
+        let bytes = instance(&fonts, "VF");
+        let (thin, black) = (probe_at(bytes, 'H', 100.0), probe_at(bytes, 'H', 900.0));
+        assert_eq!(thin.points, black.points);
+    }
+}
+
 /// `filter.offsetCurve.keepCompatible`: a setting's Offset Curve that closes the slot of Black's
 /// `H` (15 units) but not of Thin's (100) runs again with Keep Compatible, and the font builds.
 #[test]
