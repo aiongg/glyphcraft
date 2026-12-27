@@ -183,8 +183,7 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
     if same_glyphs(want, had) {
         return Some(out);
     }
-    let names = |a: &Font, b: &Font| a.glyphs.as_arcs().iter().map(|g| &g.name).eq(b.glyphs.as_arcs().iter().map(|g| &g.name));
-    if names(want, had) {
+    if same_names(want, had) {
         for (w, h) in want.glyphs.as_arcs().iter().zip(had.glyphs.as_arcs()) {
             if same(w, h) {
                 continue;
@@ -202,6 +201,11 @@ fn reapply(current: &Font, want: &Font, had: &Font, checked: bool) -> Option<Fon
     }
     out.glyphs = want.glyphs.clone();
     Some(out)
+}
+
+/// The same glyphs in the same order, by name.
+fn same_names(a: &Font, b: &Font) -> bool {
+    a.glyphs.as_arcs().iter().map(|g| &g.name).eq(b.glyphs.as_arcs().iter().map(|g| &g.name))
 }
 
 /// Something besides glyphs differs.
@@ -244,6 +248,28 @@ fn broken_components(font: &Font, of: &str) -> bool {
         }
     }
     false
+}
+
+/// A code point of `restored` that two glyphs have and one had in `current`.
+fn doubled_code(current: &Font, restored: &Font) -> Option<u32> {
+    let doubled = |font: &Font| {
+        let mut seen = HashSet::new();
+        font.glyphs.iter().flat_map(|g| &g.unicodes).filter(|c| !seen.insert(**c)).copied().collect::<HashSet<u32>>()
+    };
+    let had = doubled(current);
+    doubled(restored).into_iter().find(|c| !had.contains(c))
+}
+
+/// What a step taken back may restore, whichever of Undo, Redo or a take-back entry it is: code points stay single and
+/// components can be drawn. Linked metrics are set in line as the new entry is made ([`Session::push_take_back`]).
+fn holds(current: &Font, restored: &Font) -> std::result::Result<(), String> {
+    if let Some(code) = doubled_code(current, restored) {
+        return Err(format!("another glyph has U+{code:04X} now"));
+    }
+    if !components_hold(current, restored) {
+        return Err("a component would be missing or contain itself".into());
+    }
+    Ok(())
 }
 
 /// Every glyph `restored` changes of `current` has components that can be drawn.
@@ -297,10 +323,12 @@ fn restored(doc: &DocState, of: Of, own: &Own, index: usize) -> Result<Option<Fo
     let (want, had) = (&*want, &*had);
     let out = match of {
         Of::Font => reapply(&doc.font, want, had, true),
-        Of::Glyph(glyph) if is_whole(entry) || parts_differ(want, had) => {
-            // Only kerning, guides and the glyph itself, and no glyph renamed then or since.
+        Of::Glyph(glyph) if is_whole(entry) || parts_differ(want, had) || !same_names(want, had) => {
+            // Only kerning, guides and the glyph itself: never a step that changed which glyphs there are, and no
+            // glyph renamed since.
             let before = &own.seen.get(index).ok_or_else(gone)?.before;
-            let alone = entry.made_in.as_ref().is_none_or(|g| g == before)
+            let alone = same_names(want, had)
+                && entry.made_in.as_ref().is_none_or(|g| g == before)
                 && entry.direct.iter().all(|d| d == glyph)
                 && entry.includes.is_empty()
                 && entry.filters.is_none()
@@ -314,7 +342,7 @@ fn restored(doc: &DocState, of: Of, own: &Own, index: usize) -> Result<Option<Fo
             Some(restored)
         }
     };
-    Ok(out.filter(|restored| components_hold(&doc.font, restored)))
+    Ok(out)
 }
 
 /// Moves the redo list back into the undo list, as the steps followed by entries that take each back again: the font
@@ -375,6 +403,8 @@ fn one(s: &mut Session, at: usize, of: Of, redoing: bool) -> Result<(Arc<str>, u
     };
     let restored = restored(doc, of, &own, index)?
         .ok_or_else(|| refuse(format!("\"{label}\" cannot be taken back in {place} alone. Undo it on the Glyphs view.")))?;
+    holds(&doc.font, &restored)
+        .map_err(|why| refuse(format!("\"{label}\" cannot be {} in {place}: {why}", if redoing { "done again" } else { "taken back" })))?;
     let includes = s.docs_mut().get_mut(at).ok_or(EngineError::NoDocument)?.includes.swap(&includes);
     let glyph = match of {
         Of::Glyph(glyph) => Some(glyph.to_string()),
@@ -460,7 +490,7 @@ pub(super) fn history(doc: &DocState, of: Of, limit: usize) -> Value {
     let redo: Vec<Value> = own.redo.iter().rev().take(limit).map(|(step, _)| json!({"step": step, "label": labels.get(step)})).collect();
     let index = own.next_undo(doc);
     let next = index.and_then(|i| doc.history.undo.get(i));
-    let possible = index.is_some_and(|i| matches!(restored(doc, of, &own, i), Ok(Some(_))));
+    let possible = index.is_some_and(|i| matches!(restored(doc, of, &own, i), Ok(Some(font)) if holds(&doc.font, &font).is_ok()));
     json!({
         "document": doc.id,
         "steps": steps,
@@ -601,7 +631,7 @@ pub(super) fn redo_newest(s: &mut Session, at: usize, renamed: &mut GlyphRenames
     let renames: Arc<[Renamed]> = glyph_renames::reversed(&source.renames).into();
     let before = was(doc, index)?;
     let restored = reapply(&doc.font, &before, &after(doc, index), true)
-        .filter(|restored| components_hold(&doc.font, restored))
+        .filter(|restored| holds(&doc.font, restored).is_ok())
         .ok_or_else(|| EngineError::Disabled("edit.redo".into(), format!("\"{label}\" cannot be done again over the later changes")))?;
     let includes = doc.includes.swap(&includes);
     let of = TakeBack { step: t.step, glyph: t.glyph, redo: !t.redo, cancels: Some(number), own_redo: false };
@@ -617,6 +647,8 @@ pub(super) fn take_whole_step(s: &mut Session, at: usize, index: usize, filters_
     let step = s.documents().get(at).and_then(|d| d.history.undo.get(index)).ok_or_else(gone)?.step;
     keep_redo(s, at)?;
     let doc = s.documents().get(at).ok_or(EngineError::NoDocument)?;
+    // Keeping the redo list may have dropped the oldest steps.
+    let index = doc.history.undo.iter().position(|e| e.step == step && e.takes_back.is_none()).ok_or_else(gone)?;
     let source = doc.history.undo.get(index).ok_or_else(gone)?;
     let (label, before_step) = (source.label.clone(), was(doc, index)?);
     let (includes, filters) = (source.includes.clone(), source.filters.clone());
@@ -642,7 +674,7 @@ pub(super) fn take_whole_step(s: &mut Session, at: usize, index: usize, filters_
             with_glyph_of(&mut restored, &then, &doc.font, &back)?;
         }
     }
-    if !components_hold(&doc.font, &restored) {
+    if holds(&doc.font, &restored).is_err() {
         return Err(refuse());
     }
     let renames: Arc<[Renamed]> = back.into();
