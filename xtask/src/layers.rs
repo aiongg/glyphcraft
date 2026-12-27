@@ -122,6 +122,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["engine-core", "engine", "editing"],
     &["craft-ext", "ui"],
     &["host", "ui"],
+    &["host", "shell"],
     &["mcp", "ui"],
 ];
 

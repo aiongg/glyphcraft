@@ -1,46 +1,63 @@
-//! 24.1 No font open: what a window shows until it has a font.
+//! 24.1 No font open: what a window shows until it has a font. New, Open and the fonts opened last, with a picture and when.
 
-use egui::{Align2, FontId, Sense, Ui, vec2};
-use glyphcraft_kit::controls::{list_row, words_in};
-use glyphcraft_kit::{Look, Value, gap, json, size};
+use craft::ui::contract::ShowContainer as _;
+use craft::ui::primitives::{ThumbnailOptions, Thumbnails};
+use craft::ui::shell::{StartAction, StartPlace, StartScreen};
+use craft::ui::style::DataColor;
+use egui::{RichText, Ui};
+use glyphcraft_kit::engine::settings::MAX_RECENT_DOCUMENTS;
+use glyphcraft_kit::{Look, json, size};
 
 use crate::app::App;
-
-const WIDTH: f32 = 420.0;
-/// How many recent fonts fit without a scroll bar in the smallest window.
-const RECENT: usize = 8;
+use crate::recent::{self, Pictures, SHAPE};
 
 pub fn show(ui: &mut Ui, app: &mut App) {
     let look = Look::of(ui);
-    ui.painter().rect_filled(ui.max_rect(), 0.0, look.pane);
-    let room = egui::Rect::from_center_size(ui.max_rect().center(), vec2(WIDTH, 420.0)).intersect(ui.max_rect());
-    let ui = &mut ui.new_child(egui::UiBuilder::new().max_rect(room).id_salt("start"));
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = gap::S;
-        if ui.button("New Font").clicked() {
-            app.run_row("file.new");
-        }
-        if ui.button("Open…").clicked() {
-            app.run_row("file.open");
-        }
-    });
-    ui.add_space(gap::M);
-    let reply = app.session.query("file.recentDocuments", &json!({})).unwrap_or_default();
-    let recent = reply.get("documents").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    let there = recent.iter().filter(|font| font.get("exists").and_then(Value::as_bool) == Some(true));
-    for (at, font) in there.take(RECENT).enumerate() {
-        let text = |key: &str| font.get(key).and_then(Value::as_str).unwrap_or_default();
-        let (rect, response) = list_row(ui, at, false, size::CONTROL);
-        words_in(ui, rect.shrink2(vec2(gap::S, 0.0)), text("label"), FontId::proportional(size::WORDS), look.text, Align2::LEFT_CENTER);
-        if response.on_hover_text(text("path")).clicked() {
-            app.file_command(app.whose(), "file.open", json!({ "path": text("path") }));
+    let thumbnails = Thumbnails::in_context(ui.ctx(), "glyphcraft.recent", ThumbnailOptions::new());
+    let files = app.recent.files.clone();
+    let pictures = Pictures::new(&look, &files);
+    let said = app.window.say.clone();
+    let shown = StartScreen::column_with_recent_views(&mut app.recent.view, &files)
+        .title("GlyphCraft")
+        .new_label("New Font")
+        .open_label("Open…")
+        .recent_title("Recent Fonts")
+        .max_recent(MAX_RECENT_DOCUMENTS)
+        .now(recent::now())
+        .picture_aspect(SHAPE.0, SHAPE.1)
+        .page_paper(DataColor::new(look.paper))
+        .thumbnails(&thumbnails, &pictures)
+        .section(StartPlace::BeforeRecent, |ui, _| {
+            if !said.is_empty() {
+                ui.vertical_centered(|ui| ui.label(RichText::new(&said).size(size::WORDS).color(look.bad)));
+            }
+        })
+        .show(ui);
+    for action in shown.actions {
+        match action {
+            StartAction::New => app.run_row("file.new"),
+            StartAction::Open => app.run_row("file.open"),
+            StartAction::OpenRecent(path) => app.open_recent(&path),
+            StartAction::RemoveRecent(path) => app.recent.remove(&mut app.session, &path),
+            StartAction::ClearRecent => app.clear_recent(),
+            StartAction::RevealRecent(path) => {
+                if let Err(e) = craft::platform::open::reveal(&path) {
+                    app.window.say = e;
+                }
+            }
+            _ => {}
         }
     }
-    if !app.window.say.is_empty() {
-        let (rect, response) = ui.allocate_exact_size(vec2(WIDTH, size::CONTROL), Sense::click());
-        words_in(ui, rect, &app.window.say, FontId::proportional(size::WORDS), look.quiet, Align2::LEFT_CENTER);
-        if response.clicked() {
-            app.window.say.clear();
+}
+
+impl App {
+    pub(crate) fn open_recent(&mut self, path: &std::path::Path) {
+        self.file_command(self.whose(), "file.open", json!({ "path": path }));
+    }
+
+    pub(crate) fn clear_recent(&mut self) {
+        if let Err(e) = self.session.execute("file.openRecent", &json!({ "clear": true })) {
+            self.window.say = e.to_string();
         }
     }
 }
