@@ -36,7 +36,7 @@
 //! Tunni lines and `Shift`+`Alt` presses on nodes to [`crate::drag_aids`], which also gives
 //! drags the lever (`Cmd`) and the points that follow a move.
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Point, Vec2};
 use serde_json::{Value, json};
 
 use crate::attachment;

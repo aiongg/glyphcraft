@@ -20,7 +20,7 @@ use kurbo::Affine;
 use crate::hand::Hand;
 use crate::inside::{self, Way};
 use crate::plan::Row;
-use crate::{Page, behind, hints, marks, nodes, notes, parts, widths};
+use crate::{ANCHORS, NODE_NUMBERS, Page, SELECTION_BOX, behind, hints, marks, nodes, notes, parts, widths};
 
 /// The width of the outline, of a small letter and of a large one.
 const OUTLINE: (f32, f32) = (1.0, 1.3);
@@ -156,12 +156,19 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     painter.extend(nodes::touching(&open.layer, (&heights, &bands), size.0, look, &at, painter.clip_rect()));
     painter.extend(nodes::shapes(&open.layer, &tab.selection, hand.focus.as_deref(), size, look, &at, painter.clip_rect()));
     parts::names(ui, &open, &tab.selection);
-    parts::anchors(ui, &open, &tab.selection);
+    if cx.is_on(ANCHORS) {
+        parts::anchors(ui, &open, &tab.selection);
+    }
+    if cx.is_on(NODE_NUMBERS) && !open.small {
+        nodes::numbers(painter, &open.layer, look, &at);
+    }
     if let Some(marks) = &hinted {
         hints::labels(ui, &open, marks, &tab.selection.hints);
     }
     if cx.tool() == Tool::Select {
-        painter.extend(selection_box(&open, tab));
+        if cx.is_on(SELECTION_BOX) {
+            painter.extend(selection_box(&open, tab));
+        }
         gradients(painter, &open, &tab.selection);
         widths::paint(painter, &open, hand.width_point(tab));
     }
