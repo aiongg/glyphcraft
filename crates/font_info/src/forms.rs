@@ -67,6 +67,11 @@ pub struct Forms {
 }
 
 impl Forms {
+    /// Searches for a letter, among all of them.
+    pub fn find(&mut self, letter: String) {
+        (self.query, self.lacking) = (letter, false);
+    }
+
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand) {
         let (Some(doc), Some(font)) = (cx.doc(), cx.font()) else { return };
         let Some(master) = font.masters.first().map(|master| master.id.as_str()) else { return };

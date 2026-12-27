@@ -290,6 +290,8 @@ pub struct Stand {
     pub attributes: Option<String>,
     /// The pairs selected in the panel Kerning, for the dialogs about kerning.
     pub pairs: KernPairs,
+    /// The picture behind the open letter is selected.
+    pub picture: bool,
 }
 
 /// Kerning pairs of a font, each side as the commands spell it: a glyph's name or `@group`.
