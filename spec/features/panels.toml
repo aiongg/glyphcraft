@@ -226,8 +226,8 @@ rows = [
   { label = "Tags", serves = ["10.2.2"] },
   { label = "Note", serves = ["4.3.2"] },
   { label = "Similar Glyphs", serves = ["10.2.3"], note = "drawn like this one; with *Make List Filter*" },
-  { heading = "Anchor", serves = ["5.1.7"], note = "under the glyph, for an anchor whose name starts with `*`; name and place stand in the control bar" },
-  { label = "Anchor Context", serves = ["5.1.7"], note = "the neighbors, a line for each context; the same in all masters" },
+  { heading = "Anchor Context", serves = ["5.1.7"], note = "under the glyph, for an anchor whose name starts with `*`; name and place stand in the control bar" },
+  { label = "The neighbors", level = 1, serves = ["5.1.7"], note = "a line for each context; the same in all masters" },
 ]
 
 [[group.f]]
