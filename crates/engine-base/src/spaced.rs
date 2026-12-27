@@ -16,11 +16,14 @@ use glyphcraft_spacing::{derives_metrics, measure, metrics_source};
 use crate::cmd::widths::{new_layer_width, new_width_unless_cjk};
 
 /// Whether the sides of `glyph` in the layer of `master` were never set. False without a drawing there, for a side that
-/// follows something else (a key, the parts of a built letter, another master), and in fonts and scripts where all glyphs
-/// share one width. `script` is the effective one of the glyph.
+/// follows something else (a key, the parts of a built letter, another master), in fonts and scripts where all glyphs
+/// share one width, and for a glyph nobody types: a part (`_…`) or one that is not exported. `script` is the effective
+/// one of the glyph.
 pub fn is_unspaced(font: &Font, data: &GlyphData, glyph: &Glyph, script: Option<&str>, master: &Master) -> bool {
     let Some(layer) = glyph.layer(&master.id) else { return false };
-    !layer.shapes.is_empty()
+    glyph.export
+        && !glyph.name.starts_with('_')
+        && !layer.shapes.is_empty()
         && layer.info.user_data.get(SPACED).is_none()
         && !is_linked(glyph, layer)
         && new_width_unless_cjk(font, script, &glyph.name, &layer.master) == Some(layer.width)

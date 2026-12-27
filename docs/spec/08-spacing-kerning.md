@@ -154,6 +154,7 @@ is only how the Info box shows and takes a local key.
 
 - `spacing.listUnspaced` (ours) lists the letters whose sides were never set (6.1.6): still as wide as a new glyph, without a
   key, and neither typed nor moved. Where a spaced layer has that width again, `com.glyphcraft.spaced` in its user data says so.
+  Parts (names that start with `_`) and glyphs that are not exported are left out.
 
 ### 2.3 Automatic alignment
 
