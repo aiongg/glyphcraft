@@ -256,6 +256,14 @@ A placeholder is still clickable, and the Info box shows the referenced glyph na
   there is read at its master layer. Inferred, not stated by the handbook.
   (`components.braceLayersReadBaseAtLocation`)
 
+### Listing the parts (ours)
+
+`glyph.listComponents` lists the glyphs that serve as parts alone (a name with a leading underscore, no code point) by kind: shapes,
+serifs, stroke ends, brushes, segments, and parts of characters (an ideograph or its code point in the name, or the script Han).
+Order: most useful first, by the number of glyphs that need the part, or by name. A drawn glyph needs the parts it uses, also
+through other glyphs; an empty one needs those Create Composite would make it of. Accents and letters used as components are not
+listed.
+
 ## 5. Automatic alignment: testable rules
 
 Each rule states only what the handbook states. Anything needed for an implementation but missing
@@ -459,7 +467,10 @@ neither cannot be resized by its bounding box.
   a corner is fitted on the outline of its two paths with their overlap removed.
 - Displayed with a faint blue background; click / Shift-click to select; Delete removes
   (`corner.highlightAndSelection`).
-- Copy a selected corner and paste it onto other selected nodes (`corner.copyPasteOntoNodes`).
+- Copy a selected corner and paste it onto other selected nodes (`corner.copyPasteOntoNodes`). Ours: it stands there as it stood
+  where it was copied, so between a left and a right foot it is mirrored and its left and right alignment trade places; one that
+  would reach past the end of a side is refused. The paste goes onto the same nodes of all masters (`matchLayers`, or a batch with
+  `everyMaster`), as do caps, segment components and brushes; the reply names a master without these nodes.
 - `cornerComponent.decompose` (context menu Decompose Corner) bakes it into the path.
 - The corner glyph is a reference: renaming it (`glyph.rename`) renames it in every layer and
   background that uses it, and removing it (`glyph.removeGlyph`) asks whether its corners go or are

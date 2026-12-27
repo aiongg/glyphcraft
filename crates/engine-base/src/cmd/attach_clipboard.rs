@@ -7,7 +7,8 @@
 //! whose two end nodes are both in `points`, and those in `segments` (each by the node that ends
 //! it). A cap goes onto straight segments only. One copied attachment goes onto every target
 //! segment; several go onto as many segments, in path order. A selection that holds no fitting
-//! segment is refused, and so is `edit.cut`: attachments are copied, then removed with Delete.
+//! segment is refused, and so is `edit.cut`: attachments are copied, then removed with Delete. With `matchLayers` they also go
+//! onto the same segments of the layers that match.
 
 use glyphcraft_geom::Vec2;
 use glyphcraft_model::attach::{self, Attachment, CapHint, MAX_BRUSH_COPIES, MAX_CAP_SCALE, SegmentHint};
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::corner::{file_index, mode_name, parse_mode};
+use super::node::{Plan, with_matched};
 use super::*;
 use crate::params::{Params, Targets};
 
@@ -192,13 +194,18 @@ pub fn copy(s: &Session, p: &Params) -> Result<Option<Value>> {
     Ok(Some(out))
 }
 
+/// Whether `text`, clipboard text, holds copied caps, segment components or brushes.
+pub fn holds_attachments(text: &str) -> bool {
+    text.trim_start().starts_with('{')
+        && text.contains(ATTACHMENTS_FORMAT)
+        && serde_json::from_str::<Header>(text).is_ok_and(|h| h.format.as_deref() == Some(ATTACHMENTS_FORMAT))
+}
+
 /// The copied-attachments text in `json` or `text`, if either holds some.
 fn clip_text<'a>(p: &Params<'a>) -> Result<Option<&'a str>> {
     for key in ["json", "text"] {
         if let Some(text) = p.opt_str(key)?
-            && text.trim_start().starts_with('{')
-            && text.contains(ATTACHMENTS_FORMAT)
-            && serde_json::from_str::<Header>(text).is_ok_and(|h| h.format.as_deref() == Some(ATTACHMENTS_FORMAT))
+            && holds_attachments(text)
         {
             return Ok(Some(text));
         }
@@ -303,6 +310,53 @@ fn target_segments(p: &Params, layer: &Layer, kind: Kind, points: &[(usize, usiz
     Ok(out)
 }
 
+/// Puts `copied` onto the segments of `l` that `points` and `segments` choose. Returns the hint indices.
+fn paste_on(
+    p: &Params,
+    l: &mut Layer,
+    (kind, copied): (Kind, &[Copied]),
+    points: &[(usize, usize)],
+    segments: &[(usize, usize)],
+) -> Result<Vec<usize>> {
+    let noun = kind.noun();
+    let targets = target_segments(p, l, kind, points, segments)?;
+    if targets.is_empty() {
+        let what = if kind == Kind::Cap { "the two nodes of a straight segment" } else { "both end nodes of a segment" };
+        return Err(p.bad(format!("the clipboard holds {noun}: the selection holds no segment to paste them onto; select {what}")));
+    }
+    if copied.len() > 1 && copied.len() != targets.len() {
+        return Err(p.bad(format!(
+            "the clipboard holds {} {noun} and the selection {} {segments}; select one segment for each, or copy one",
+            copied.len(),
+            targets.len(),
+            segments = glyphcraft_model::noun(targets.len(), "segment", "segments")
+        )));
+    }
+    let mut indices = Vec::with_capacity(targets.len());
+    for (k, &(shape, node)) in targets.iter().enumerate() {
+        let Some(c) = copied.get(k).or(copied.first()) else { continue };
+        let hint = match kind {
+            Kind::Cap => CapHint { name: c.name.clone(), shape, node, scale: c.scale, alignment: c.alignment, fit: c.fit, place: c.place }.to_hint(),
+            Kind::Segment => Attachment::Segment(SegmentHint::new(c.name.clone(), shape, node)).to_hint(),
+            Kind::Brush => Attachment::Brush(SegmentHint { copies: c.copies, ..SegmentHint::new(c.name.clone(), shape, node) }).to_hint(),
+        };
+        let existing = l.info.hints.iter().position(|h| kind.read(h).is_some_and(|a| a.origin() == (shape, node)));
+        if let Some(i) = existing
+            && let Some(slot) = l.info.hints.get_mut(i)
+        {
+            slot.say(hint);
+            indices.push(i);
+            continue;
+        }
+        if l.info.hints.len() >= MAX_LAYER_HINTS {
+            return Err(p.bad(format!("the layer already holds {MAX_LAYER_HINTS} hints, the most allowed")));
+        }
+        l.info.hints.push(hint);
+        indices.push(l.info.hints.len() - 1);
+    }
+    Ok(indices)
+}
+
 /// `edit.paste` of copied caps, segment components or brushes onto the selected segments; `None`
 /// when the clipboard text holds none.
 pub fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
@@ -323,48 +377,14 @@ pub fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
     let layer = t.layer_id(font)?;
     t.layer = Some(layer.clone());
     let (points, segments) = (t.points.clone(), t.segments.clone());
+    let plan = Plan::of(font, p, &t)?;
+    let on = |l: &mut Layer| paste_on(p, l, (kind, &copied), &points, &segments);
     let indices = s.edit("Paste", |font| {
-        t.edit_layer(font, |l| {
-            let targets = target_segments(p, l, kind, &points, &segments)?;
-            if targets.is_empty() {
-                let what = if kind == Kind::Cap { "the two nodes of a straight segment" } else { "both end nodes of a segment" };
-                return Err(p.bad(format!("the clipboard holds {noun}: the selection holds no segment to paste them onto; select {what}")));
-            }
-            if copied.len() > 1 && copied.len() != targets.len() {
-                return Err(p.bad(format!(
-                    "the clipboard holds {} {noun} and the selection {} {segments}; select one segment for each, or copy one",
-                    copied.len(),
-                    targets.len(),
-                    segments = glyphcraft_model::noun(targets.len(), "segment", "segments")
-                )));
-            }
-            let mut indices = Vec::with_capacity(targets.len());
-            for (k, &(shape, node)) in targets.iter().enumerate() {
-                let Some(c) = copied.get(k).or(copied.first()) else { continue };
-                let hint = match kind {
-                    Kind::Cap => {
-                        CapHint { scale: c.scale, alignment: c.alignment, fit: c.fit, place: c.place, ..CapHint::new(c.name.clone(), shape, node) }
-                            .to_hint()
-                    }
-                    Kind::Segment => Attachment::Segment(SegmentHint::new(c.name.clone(), shape, node)).to_hint(),
-                    Kind::Brush => Attachment::Brush(SegmentHint { copies: c.copies, ..SegmentHint::new(c.name.clone(), shape, node) }).to_hint(),
-                };
-                let existing = l.info.hints.iter().position(|h| kind.read(h).is_some_and(|a| a.origin() == (shape, node)));
-                if let Some(i) = existing
-                    && let Some(slot) = l.info.hints.get_mut(i)
-                {
-                    slot.say(hint);
-                    indices.push(i);
-                    continue;
-                }
-                if l.info.hints.len() >= MAX_LAYER_HINTS {
-                    return Err(p.bad(format!("the layer already holds {MAX_LAYER_HINTS} hints, the most allowed")));
-                }
-                l.info.hints.push(hint);
-                indices.push(l.info.hints.len() - 1);
-            }
-            Ok(indices)
-        })
+        let indices = t.edit_layer(font, on)?;
+        if let Some(plan) = &plan {
+            plan.apply_targets(font, p, &t, |font, at| at.edit_layer(font, |l| on(l).map(|_| ())))?;
+        }
+        Ok(indices)
     })?;
     let key = kind.key();
     let mut selection = Targets::new(p.command(), t.glyph.clone(), Some(layer.clone())).to_json();
@@ -375,5 +395,5 @@ pub fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
     if let Some(o) = out.as_object_mut() {
         o.insert(key.into(), json!(indices));
     }
-    Ok(Some(out))
+    Ok(Some(with_matched(out, plan)))
 }

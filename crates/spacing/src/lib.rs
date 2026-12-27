@@ -219,6 +219,19 @@ impl Field {
         }
     }
 
+    /// The place of this field's key in `keys`.
+    pub fn key_mut(self, keys: &mut MetricsKeys) -> &mut Option<String> {
+        match self {
+            Field::Left => &mut keys.left,
+            Field::Right => &mut keys.right,
+            Field::Width => &mut keys.width,
+            Field::Top => &mut keys.top,
+            Field::Bottom => &mut keys.bottom,
+            Field::VertWidth => &mut keys.vert_width,
+            Field::VertOrigin => &mut keys.vert_origin,
+        }
+    }
+
     /// This field's key in a set of keys.
     pub fn key_in(self, keys: &MetricsKeys) -> Option<&str> {
         match self {

@@ -288,6 +288,7 @@ use glyphcraft_engine_glyphs::cmd::glyph_artwork;
 use glyphcraft_engine_glyphs::cmd::glyph_outlines;
 pub use glyphcraft_engine_glyphs::cmd::make_component;
 use glyphcraft_engine_glyphs::cmd::overlay;
+use glyphcraft_engine_glyphs::cmd::part_list;
 pub use glyphcraft_engine_glyphs::cmd::related;
 use glyphcraft_engine_glyphs::cmd::reporter_draw;
 use glyphcraft_engine_hinting::cmd::hint_view;
@@ -603,6 +604,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     expressions::specs,
     construction::specs,
     related::specs,
+    part_list::specs,
     derived_glyphs::specs,
     autospace::specs,
     autokern::specs,
