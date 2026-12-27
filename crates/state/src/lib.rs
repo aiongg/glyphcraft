@@ -221,4 +221,21 @@ pub struct Stand {
     pub master: Option<String>,
     /// The glyphs selected in the overview.
     pub picked: std::collections::BTreeSet<String>,
+    /// Which glyphs the overview shows.
+    pub overview: Overview,
+}
+
+/// What narrows the overview: the rows of its sidebar and its search field. The sidebar writes it, the grid reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Overview {
+    /// The selected rows of the sidebar as paths, such as `categories/Letter`; none shows every glyph.
+    pub entries: Vec<String>,
+    pub search: String,
+    /// The one thing that is searched, `name`, `unicode` or `note`; all of them while `None`.
+    pub field: Option<&'static str>,
+    pub match_case: bool,
+    pub regex: bool,
+    /// A menu row the view carries out when it draws, because it takes the clipboard or the cursor: `edit.copy`,
+    /// `edit.find-glyph`.
+    pub wish: Option<&'static str>,
 }

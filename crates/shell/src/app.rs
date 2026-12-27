@@ -11,6 +11,7 @@ use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput
 use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::{AppSpec, ShellApp};
+use craft::ui::shell::embed::CloseDecision;
 use craft_ext::ui::shell::app::WindowApp;
 use egui::Ui;
 use glyphcraft_kit::engine::Session;
@@ -19,6 +20,8 @@ use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Registry, json, list};
 use glyphcraft_state::{Desk, Stand, Tool};
 
+use crate::asking::Asking;
+use crate::closing::{Closing, Then};
 use crate::control::Control;
 use crate::files::Files;
 use crate::window::Window;
@@ -65,8 +68,14 @@ pub struct App {
     control: Option<Control>,
     /// The menu bar of a Mac, and the context whose keys it hands back.
     pub(crate) native: Option<craft::menu::NativeMenu>,
-    ctx: egui::Context,
+    pub(crate) ctx: egui::Context,
     pub(crate) files: Files,
+    /// The question about a file that is being opened or saved.
+    pub(crate) asking: Option<Asking>,
+    /// The questions about unsaved changes, while they are asked.
+    pub(crate) closing: Option<Closing>,
+    /// Every question is answered: the window may close.
+    pub(crate) gone: bool,
 }
 
 impl App {
@@ -87,6 +96,9 @@ impl App {
             native: None,
             ctx: ctx.clone(),
             files: Files::new(ctx),
+            asking: None,
+            closing: None,
+            gone: false,
         };
         app.control = options.control.and_then(|(port, token)| Control::listen(port, token, ctx));
         match options.file {
@@ -200,7 +212,9 @@ fn keys() -> CommandInput {
     let mut defs: Vec<CommandDef> = Vec::new();
     for (id, row) in list::rows() {
         let mut def = CommandDef::new(CommandRef::new(*id), row.label, Scope::app());
-        if let Some(binding) = row.key.filter(|_| !row.system).and_then(menus::chord).and_then(|chord| Binding::parse(&chord.portable()).ok()) {
+        if let Some(binding) =
+            row.key.filter(|_| !row.system || *id == rows::QUIT).and_then(menus::chord).and_then(|chord| Binding::parse(&chord.portable()).ok())
+        {
             def = def.with_default(binding);
         }
         defs.push(def);
@@ -253,9 +267,16 @@ impl ShellApp for App {
         }
     }
 
+    fn close_requested(&mut self) -> CloseDecision {
+        if !self.gone {
+            self.leave(Then::Quit);
+        }
+        if self.gone { CloseDecision::Close } else { CloseDecision::Hold }
+    }
+
     fn opened(&mut self, _: &egui::Context, requests: Vec<craft::platform::open::Intake>) {
         for path in requests.iter().flat_map(menus::files_of) {
-            self.open_file(&path);
+            self.file_command("file.open", json!({ "path": path }));
         }
     }
 }
