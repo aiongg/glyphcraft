@@ -61,7 +61,6 @@ enum Act {
         every: bool,
     },
     Colour,
-    AddAxis,
     /// The row that was picked is to go.
     DeletePicked,
 }
@@ -195,7 +194,22 @@ impl Layers {
             }
             Act::Delete(Target::Axis(axis)) => {
                 self.picked = None;
-                cx.run("smartGlyph.removeProperty", json!({"glyph": glyph, "property": axis}));
+                // The drawings that are only for this axis go with it.
+                let only = |layer: &&Layer| {
+                    let poles = &layer.info.attrs.smart_poles;
+                    layer.id != layer.master && !poles.is_empty() && poles.iter().all(|pole| pole.property == axis)
+                };
+                let layers: Vec<String> = here.glyph.layers.iter().filter(only).map(|layer| layer.id.clone()).collect();
+                cx.work(move |session, _, _| {
+                    let done = session.one_step("Delete Axis", |session| {
+                        session.execute("smartGlyph.removeProperty", &json!({"glyph": glyph, "property": axis}))?;
+                        if !layers.is_empty() {
+                            session.execute("layers.delete", &json!({"glyphs": [&glyph], "layers": layers}))?;
+                        }
+                        Ok(())
+                    });
+                    done.err().map(|error| glyphcraft_kit::plain(&error))
+                });
             }
             Act::Keep { every: false } => cx.run("layers.addBackupLayer", json!({"glyphs": [glyph], "master": here.master})),
             Act::Keep { every: true } => {
@@ -214,7 +228,6 @@ impl Layers {
                 let params = json!({"glyph": glyph, "layer": here.master, "add": true});
                 add_and_open(cx, here.master, move |session| session.execute("layer.convertToColor", &params));
             }
-            Act::AddAxis => cx.run("smartGlyph.addProperty", json!({"glyph": glyph})),
         }
     }
 }
@@ -241,7 +254,7 @@ fn heading_buttons(ui: &mut Ui, here: Option<&Here<'_>>, picked: bool, acts: &mu
             acts.push(Act::Edit(Editor::switch(here, None)));
         }
         if menu_row(ui, "Add Axis", here.part()) {
-            acts.push(Act::AddAxis);
+            acts.push(Act::Edit(Editor::Axis { axis: None, name: String::new(), min: 0.0, max: 100.0 }));
         }
     });
     if icon_button(ui, "trash", "Delete", picked) {

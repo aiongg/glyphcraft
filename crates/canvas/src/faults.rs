@@ -124,7 +124,8 @@ impl Faults {
             }
             taken.push(mark);
             let color = color(look, found.get("severity").and_then(Value::as_str).unwrap_or_default());
-            let response = ui.interact(Rect::from_center_size(mark, vec2(14.0, 14.0)), ui.scope_id().with(("mistake", index)), Sense::click());
+            let response =
+                ui.interact(Rect::from_center_size(mark, vec2(14.0, 14.0)), ui.scope_id().with(("mistake", index)), Sense::click_and_drag());
             let message = found.get("message").and_then(Value::as_str).unwrap_or_default();
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, message));
             let painter = ui.painter();

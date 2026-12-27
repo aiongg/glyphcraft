@@ -33,7 +33,7 @@
 "1.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.1.5" = { engine = "mostly", window = "complete", old_window = "mostly" }
-"1.1.6" = { engine = "n/a", window = "partial", old_window = "mostly", missing = "Window: letters nobody drew yet are pale, not tried; no picture or notes" }
+"1.1.6" = { engine = "n/a", window = "complete", old_window = "mostly" }
 "1.1.7" = { engine = "complete", window = "none", old_window = "complete" }
 "1.1.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -42,8 +42,8 @@
 "1.2.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.2.6" = { engine = "complete", window = "complete", old_window = "mostly" }
-"1.2.7" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: the message about masters that no longer match is built, not tried" }
-"1.2.8" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the dialog shows an error instead of the preview" }
+"1.2.7" = { engine = "complete", window = "complete", old_window = "complete" }
+"1.2.8" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.2.9" = { engine = "complete", window = "complete", old_window = "complete" }
 "1.2.10" = { engine = "n/a", window = "none", old_window = "complete" }
 "1.2.12" = { engine = "complete", window = "complete", old_window = "complete" }
@@ -52,7 +52,7 @@
 "1.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.5" = { engine = "complete", window = "complete", old_window = "partial" }
-"1.3.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the message about a master drawn differently is built, not tried" }
+"1.3.6" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "1.3.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "1.3.9" = { engine = "none", window = "partial", old_window = "none", missing = "One Undo for the whole font; in one letter it undoes another" }
@@ -67,11 +67,11 @@
 "2.1.2" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "2.1.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: not tried with a mask over a component or with a stroke" }
 "2.1.4" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.1.5" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: with ⌥ in all masters not tried" }
+"2.1.5" = { engine = "complete", window = "complete", old_window = "complete" }
 "2.1.6" = { engine = "complete", window = "complete", old_window = "complete" }
-"2.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the box scales and turns, Rotate and Scale work; several letters and all masters not tried" }
+"2.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: ⌥ for all masters in the panel Transform is built, not tried" }
 "2.2.2" = { engine = "complete", window = "complete", old_window = "complete" }
-"2.2.3" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: tried on one letter; Take Stems from the Drawing works" }
+"2.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "2.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: not tried since slanted strokes keep their thickness" }
@@ -89,9 +89,9 @@
 "3.1.4" = { engine = "complete", window = "complete", old_window = "complete" }
 "3.2.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"3.2.3" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: a line meant for some letters showed at all of them; repaired, not tried" }
+"3.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "3.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
-"3.2.5" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Font Info has the rows Square Guide and Square Grid; the page doesn’t draw them yet. Window: the square and the grid on the page are built, not tried" }
+"3.2.5" = { engine = "mostly", window = "complete", old_window = "mostly" }
 "3.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -99,31 +99,31 @@
 "4.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"4.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the sentence at a letter whose shapes stand in another order is built, not tried" }
+"4.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: dragging with ⌥ in Layers for all masters is built, not tried" }
 "4.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
-"4.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several glyphs and another units per em not tried" }
+"4.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: another units per em not tried" }
 "4.2.3" = { engine = "complete", window = "none", old_window = "mostly" }
 "4.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "4.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.1.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: a component that is not drawn yet does not show pale in the cell" }
 "5.1.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.1.3" = { engine = "complete", window = "complete", old_window = "mostly" }
-"5.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the note at an aligned accent, with its button, is built, not tried" }
+"5.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: turned upside down, an aligned accent goes to the anchor bottom" }
 "5.1.5" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: that capitals take the new accent at once was not tried" }
-"5.1.6" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: where a letter lacks the anchor no sentence says so" }
+"5.1.6" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.1.7" = { engine = "complete", window = "none", old_window = "mostly" }
 "5.2.1" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.3" = { engine = "complete", window = "complete", old_window = "partial" }
 "5.2.4" = { engine = "complete", window = "mostly", old_window = "complete", missing = "Window: the flip buttons in the control bar take an aligned component out of its alignment; −100% in H keeps it" }
-"5.2.5" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: Scale Strokes works; the sliders for axes are built, not tried" }
+"5.2.5" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: the drawing of the other end of an axis and the sliders are built, not tried" }
 "5.2.6" = { engine = "complete", window = "none", old_window = "partial", missing = "Window: the sidebar has no section Components" }
 "5.2.7" = { engine = "complete", window = "complete", old_window = "mostly" }
 "5.2.8" = { engine = "complete", window = "complete", old_window = "complete" }
 "5.2.9" = { engine = "partial", window = "none", old_window = "partial", missing = "No list of shared shapes; only fixed commands that replace" }
 "5.2.10" = { engine = "mostly", window = "mostly", old_window = "none", missing = "Larger: only the window can do it, a script has no command for it. The change goes back through Undo, not to when the glyph was opened" }
 "5.3.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: of several serifs added at once those on a right foot are not mirrored and point the wrong way" }
-"5.3.2" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: Add Serif reaches only the open master; the command can reach all" }
+"5.3.2" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: adding, swapping and deleting in every master is built, not tried" }
 "5.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: adding one to every master is built, not tried" }
 "5.3.4" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: adding one to every master is built, not tried; several copies not tried" }
 "5.3.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Add Segment reaches only the open master; the command can reach all" }
@@ -190,9 +190,9 @@
 "9.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: red bar and one sentence over the open letter; not over the other letters of a line" }
 "9.2.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: Smooth Between Masters not tried" }
 "9.2.5" = { engine = "complete", window = "complete", old_window = "mostly" }
-"9.2.6" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"9.2.6" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the new drawing was not looked at in an instance of its range" }
 "9.2.7" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: with several letters selected not tried" }
-"9.2.8" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: not tried since the Slanter corrects diagonals" }
+"9.2.8" = { engine = "complete", window = "complete", old_window = "partial" }
 "9.2.9" = { engine = "complete", window = "none", old_window = "none" }
 "10.1.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "10.1.2" = { engine = "mostly", window = "complete", old_window = "partial", missing = "Larger: no search by a Chinese or Japanese reading" }
@@ -222,7 +222,7 @@
 "11.4" = { engine = "complete", window = "complete", old_window = "mostly" }
 "11.5" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Larger: /Placeholder in a list of texts, which needs Sample Text first" }
 "11.6" = { engine = "complete", window = "complete", old_window = "partial" }
-"11.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edit text shows unjoined forms by command; no automatic direction there" }
+"11.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Window: a printed line turned figures and Latin words round; repaired, not tried" }
 "11.8" = { engine = "partial", window = "none", old_window = "none", missing = "Vertical export and column order open" }
 "11.9" = { engine = "n/a", window = "partial", old_window = "none", missing = "Window: texts are not kept in the font" }
 "12.1.1" = { engine = "n/a", window = "complete", old_window = "mostly" }
@@ -244,7 +244,7 @@
 "12.2.9" = { engine = "n/a", window = "none", old_window = "none" }
 "12.2.10" = { engine = "complete", window = "complete" }
 "13.1.1" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: no check of the family name online" }
-"13.1.2" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: colored marks beside the spot; the sentence under the pointer and the click not tried; an open end the Pen just made is marked too" }
+"13.1.2" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: a click on a mark selects nothing; repaired, not tried; an open end the Pen just made is marked too" }
 "13.1.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the faulty nodes are not selected when the glyph opens" }
 "13.1.4" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: several rows cannot be ignored at once" }
 "13.1.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: not tried with ignored problems" }
