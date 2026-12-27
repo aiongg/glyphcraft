@@ -79,13 +79,21 @@ pub fn plain(error: &glyphcraft_engine::EngineError) -> String {
         glyphcraft_engine::EngineError::BadParams { message, .. } => message.clone(),
         other => other.to_string(),
     };
-    let own = words
+    // A step of several is refused as "step 0 (`its.command`) failed: its.command: why".
+    let step = words.strip_prefix("step ").and_then(|rest| rest.split_once(" (`")?.1.split_once("`) failed: "));
+    let own = step.map_or(&*words, |(command, why)| why.strip_prefix(command).and_then(|why| why.strip_prefix(": ")).unwrap_or(why));
+    let own = own
         .strip_prefix('`')
         .and_then(|rest| rest.split_once("`: "))
         .filter(|(name, _)| !name.contains(' ') || name.contains("` in glyph `"))
-        .map_or(&*words, |(_, own)| own);
-    let own = quoted(own);
-    let mut letters = own.chars();
+        .map_or(own, |(_, own)| own);
+    sentence(own)
+}
+
+/// A sentence of the engine as the window shows it: with a capital at the start and names in quotation marks.
+pub fn sentence(words: &str) -> String {
+    let words = quoted(words);
+    let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 

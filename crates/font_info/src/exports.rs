@@ -214,7 +214,11 @@ impl Exports {
                 coordinates(ui, cx, hand, &places, of, font, &chosen);
                 let placed = self.placed.get(ui, cx, "font.instance.placement", &json!({"instances": of}));
                 let all = placed.as_ref().and_then(|placed| placed.get("instances")?.as_array()).map(Vec::as_slice).unwrap_or_default();
-                all.iter().filter_map(|place| place.get("warning")?.as_str()).take(3).for_each(|sentence| warn(ui, sentence));
+                let outside = all.iter().filter(|place| place.get("outside").and_then(Value::as_array).is_some_and(|axes| !axes.is_empty()));
+                let index = |place: &Value| place.get("index")?.as_u64().and_then(|at| usize::try_from(at).ok());
+                for style in outside.filter_map(|place| font.instances.get(index(place)?)).take(3) {
+                    warn(ui, &format!("{} lies outside the masters. Its shapes are calculated beyond them.", style.name));
+                }
             });
         }
         let entries = Row::all(answer, "params");

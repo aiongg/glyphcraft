@@ -79,8 +79,11 @@ impl Values {
             let width = (ui.available_width() - EDIT - gap::S).max(1.0);
             let (place, response) = ui.allocate_exact_size(vec2(width, size::CONTROL), Sense::hover());
             let text = if shown.is_none() { SEVERAL.to_owned() } else { in_words(kind, font, shown.unwrap_or(&Value::Null), editor.as_deref()) };
-            words(ui, place, &text, Look::of(ui).text);
-            response.on_hover_text(text);
+            let ink = Look::of(ui).text;
+            words(ui, place, &text, ink);
+            if ui.painter().layout_no_wrap(text.clone(), egui::FontId::proportional(size::WORDS), ink).size().x > place.width() {
+                response.on_hover_text(text);
+            }
             open = button(ui, "Edit…");
         });
         if open && kind == Kind::Mappings {

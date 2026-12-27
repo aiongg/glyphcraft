@@ -3,11 +3,12 @@
 use std::collections::HashMap;
 
 use egui::{Sense, Ui, vec2};
-use glyphcraft_kit::controls::words;
+use glyphcraft_kit::controls::{check, words};
 use glyphcraft_kit::engine::model::{Font, axes};
 use glyphcraft_kit::{Cx, Look, Part, Value, gap, json, size};
+use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::Num;
-use glyphcraft_widgets::form::{listing, row};
+use glyphcraft_widgets::form::{listing, note, row};
 
 use crate::exports::{WEIGHTS, WIDTHS, is_static};
 use crate::sheet::batch;
@@ -15,10 +16,18 @@ use crate::sheet::batch;
 /// The most instances added at once.
 const MOST: usize = 200;
 
+const WEIGHT: &str = "wght";
+
 #[derive(Default)]
 pub struct AddInstances {
     /// How many instances an axis gets, by its tag; one that is missing gets as many as the masters have places on it.
     counts: HashMap<String, usize>,
+    /// The places on the weight axis are chosen by the stem of n.
+    even: bool,
+    ends: Asked,
+    between: Asked,
+    /// The places at which that stem grows by the same number of units, from the lightest master to the boldest.
+    evenly: Option<Vec<f64>>,
 }
 
 /// An instance as it will be.
@@ -47,6 +56,7 @@ impl Part for AddInstances {
                 });
             });
         }
+        self.even_stems(ui, cx, font);
         ui.add_space(gap::S);
         let (new, there) = self.new_ones(font);
         let look = Look::of(ui);
@@ -70,6 +80,10 @@ impl Part for AddInstances {
         });
     }
 
+    fn ready(&self, button: &str, _: &Cx<'_>) -> bool {
+        button != "Add" || !self.even || self.evenly.is_some()
+    }
+
     fn press(&mut self, button: &str, cx: &Cx<'_>) -> bool {
         let Some(font) = cx.font().filter(|_| button == "Add") else { return true };
         let tags: Vec<String> = font.axes.iter().map(|axis| axis.tag.clone()).collect();
@@ -91,11 +105,55 @@ impl AddInstances {
         stated.unwrap_or_else(|| places(font, axis).len()).clamp(1, MOST)
     }
 
+    /// The row Even Stems, where the weight axis gets instances between its ends; asks the engine for their places.
+    fn even_stems(&mut self, ui: &mut Ui, cx: &Cx<'_>, font: &Font) {
+        self.evenly = None;
+        let Some(axis) = font.axes.iter().position(|axis| axis.tag == WEIGHT) else { return };
+        let (ends, count) = (places(font, axis), self.count(font, axis));
+        let (Some(first), Some(last)) = (ends.first().copied(), ends.last().copied()) else { return };
+        if count < 3 || first == last {
+            self.even = false;
+            return;
+        }
+        row(ui, "", |ui| {
+            if let Some(on) = check(ui, "Even Stems", self.even) {
+                self.even = on;
+            }
+        });
+        if !self.even {
+            return;
+        }
+        let at_ends = json!({"glyph": "n", "axis": WEIGHT, "at": [first, last]});
+        let thickness = self.ends.get(ui, cx, "interpolation.stems", &at_ends).filter(|answer| *answer.asked == at_ends);
+        let thickness = thickness.map(|answer| numbers(&answer, "stems", "width"));
+        let steps = |thin: f64, thick: f64| -> Vec<f64> {
+            let step = (thick - thin) / count.saturating_sub(1) as f64;
+            (1..count.saturating_sub(1)).map(|at| thin + step * at as f64).collect()
+        };
+        let failed = match thickness.as_deref() {
+            Some([Some(thin), Some(thick)]) => {
+                let wanted = json!({"glyph": "n", "axis": WEIGHT, "widths": steps(*thin, *thick)});
+                let found = self.between.get(ui, cx, "interpolation.stems", &wanted).filter(|answer| *answer.asked == wanted);
+                let found = found.map(|answer| numbers(&answer, "places", "at"));
+                let all = found.as_ref().map(|found| found.iter().copied().collect::<Option<Vec<f64>>>());
+                self.evenly = all.clone().flatten().map(|between| std::iter::once(first).chain(between).chain([last]).collect());
+                matches!(all, Some(None)) || self.between.refused().is_some()
+            }
+            Some(_) => true,
+            None => self.ends.refused().is_some(),
+        };
+        if failed {
+            note(ui, "The stem of n can’t be measured in every style. Draw n in all masters first.", Look::of(ui).bad);
+        }
+    }
+
     /// The instances that would be added, and how many places have one already.
     fn new_ones(&self, font: &Font) -> (Vec<New>, usize) {
         let mut all: Vec<Vec<f64>> = vec![Vec::new()];
         for axis in 0..font.axes.len() {
-            let steps = spaced(&places(font, axis), self.count(font, axis));
+            let weight = font.axes.get(axis).is_some_and(|axis| axis.tag == WEIGHT);
+            let even = self.evenly.clone().filter(|_| weight);
+            let steps = even.unwrap_or_else(|| spaced(&places(font, axis), self.count(font, axis)));
             let longer = |place: &Vec<f64>| steps.iter().map(|step| place.iter().copied().chain([*step]).collect()).collect::<Vec<Vec<f64>>>();
             all = all.iter().flat_map(longer).take(MOST.saturating_mul(2)).collect();
         }
@@ -117,6 +175,11 @@ impl AddInstances {
         }
         (new, there)
     }
+}
+
+/// The number `key` of each entry of the list `list` of an answer.
+fn numbers(answer: &Value, list: &str, key: &str) -> Vec<Option<f64>> {
+    answer.get(list).and_then(Value::as_array).into_iter().flatten().map(|one| one.get(key)?.as_f64()).collect()
 }
 
 /// The places of the masters on an axis, from the lowest.

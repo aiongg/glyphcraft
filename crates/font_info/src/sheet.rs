@@ -118,7 +118,15 @@ pub fn row_step(scope: &str, at: &Value, key: &str, edit: Value) -> (&'static st
 
 /// What an answer has under `warnings`, a line for each.
 pub fn warnings(answer: &Value) -> String {
-    answer.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")
+    answer
+        .get("warnings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(glyphcraft_kit::sentence)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// One row of the engine's answer.
