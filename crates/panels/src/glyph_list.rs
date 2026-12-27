@@ -183,7 +183,7 @@ fn rows(count: usize, sections: &[(usize, String)], columns: usize) -> Vec<Row> 
 /// Writes the glyph at the cursor while one types, else puts it in the place of the open letter.
 fn put(cx: &Cx<'_>, name: String) {
     let typing = cx.tool() == Tool::Text;
-    cx.change_tab(move |tab| {
+    let write = move |tab: &mut glyphcraft_kit::state::Tab| {
         let open = tab.open_place().filter(|_| !typing);
         let slot = open.and_then(|open| tab.line_mut(open.line)?.letters.get_mut(open.letter));
         match slot {
@@ -193,5 +193,6 @@ fn put(cx: &Cx<'_>, name: String) {
             }
             None => tab.insert([name]),
         }
-    });
+    };
+    cx.change_tab(move |tab| tab.as_one(write));
 }
