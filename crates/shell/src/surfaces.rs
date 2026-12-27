@@ -114,7 +114,8 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
         app.draw(|part| {
             closed = match surface.kind {
                 Kind::Window => window(ui, surface, part),
-                Kind::Dialog | Kind::Panel => dialog(ui, surface, part),
+                // By its number: craft counts dialogs, and one that follows another would get the window and the size of that one.
+                Kind::Dialog | Kind::Panel => ui.push_id(surface.id, |ui| dialog(ui, surface, part)).inner,
             };
         });
         if closed {
