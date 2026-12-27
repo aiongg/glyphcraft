@@ -193,8 +193,8 @@
 "10.1.11" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.2.2" = { engine = "complete", window = "partial", old_window = "mostly" }
-"10.2.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone" }
-"10.2.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No review marks; some spacing rules only as typed conditions" }
+"10.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone. Window: no copying from another font; filters can't be dragged into folders; the filter made of similar glyphs is kept on the computer, not in the font" }
+"10.2.4" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No review marks; no rules for pictures, top, bottom, height and vertical origin; no comparison with a list" }
 "10.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
 "10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
@@ -352,7 +352,7 @@
 "21.2.12" = { window = "none" }
 "21.2.13" = { window = "none" }
 "21.2.14" = { window = "mostly", missing = "Add Form, hinting and review rows are gray" }
-"21.2.15" = { window = "partial", missing = "Copy from Other Font; its dialogs show only names" }
+"21.2.15" = { window = "mostly", missing = "Copy from Other Font" }
 "21.2.16" = { window = "partial", missing = "The menu of a shape has only Hide and Lock; some rows were not tried" }
 "21.2.17" = { window = "mostly", missing = "Rename from the menu and ⌥ for all masters are built, not tried" }
 "21.2.18" = { window = "none" }
@@ -395,8 +395,8 @@
 "23.2.9" = { window = "none" }
 "23.2.10" = { window = "none" }
 "23.2.11" = { window = "none" }
-"23.2.12" = { window = "none" }
-"23.2.13" = { window = "none" }
+"23.2.12" = { window = "complete" }
+"23.2.13" = { window = "mostly", missing = "No rule for To Review and Reviewed: the engine has no such marks (10.2.8)" }
 "23.3.1" = { window = "none" }
 "23.3.2" = { window = "none" }
 "23.3.3" = { window = "none" }
