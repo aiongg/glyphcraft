@@ -15,7 +15,7 @@ use crate::params::Params;
 /// out), and the variable font of a font with axes and several masters.
 pub fn all_targets(font: &Font) -> Vec<CheckTarget> {
     let masters = font.masters.iter().map(|m| CheckTarget::Master(m.id.clone()));
-    let exported: Vec<usize> = font.instances.iter().enumerate().filter(|(_, inst)| inst.exports && inst.kind.is_none()).map(|(i, _)| i).collect();
+    let exported: Vec<usize> = font.instances.iter().enumerate().filter(|(_, inst)| inst.makes_static_font()).map(|(i, _)| i).collect();
     let instances = glyphcraft_interp::instance::without_out_of_bounds(font, exported).0.into_iter().map(CheckTarget::Instance);
     let variable = (!font.axes.is_empty() && font.masters.len() > 1).then_some(CheckTarget::Variable);
     masters.chain(instances).chain(variable).collect()

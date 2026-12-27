@@ -84,8 +84,7 @@ fn jobs(p: &Params, font: &Font) -> Result<Vec<Job>> {
             Ok(vec![Job { instance: Some(instance_label(index, &inst.name)), target: Target::Instance(index) }])
         }
         (None, None) => {
-            let exported: Vec<usize> =
-                font.instances.iter().enumerate().filter(|(_, inst)| inst.kind.is_none() && inst.exports).map(|(i, _)| i).collect();
+            let exported: Vec<usize> = font.instances.iter().enumerate().filter(|(_, inst)| inst.makes_static_font()).map(|(i, _)| i).collect();
             let has_statics = font.instances.iter().any(|inst| inst.kind.is_none());
             let statics: Vec<Job> = glyphcraft_interp::instance::without_out_of_bounds(font, exported)
                 .0

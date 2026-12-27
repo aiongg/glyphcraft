@@ -420,6 +420,9 @@ fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         move_cross_axis_mappings(&p, &map, font, &tag)?;
+        if whole {
+            glyphcraft_model::particles::move_places(font, &tag, |v| move_value(&p, &map, v, || "a name building block".to_string()))?;
+        }
         super::axis_refs::move_document_rules(font, &axis_name, reverses, |v| {
             move_value(&p, &map, v, || "a condition of a designspace rule".to_string())
         })?;
