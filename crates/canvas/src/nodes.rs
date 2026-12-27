@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use glyphcraft_geom::{NodeType, segments};
-use glyphcraft_kit::Look;
 use glyphcraft_kit::engine::model::{Layer, Path, Shape as Part};
+use glyphcraft_kit::{Look, size};
 use glyphcraft_tools::Selection;
 use glyphcraft_tools::apart::hidden_handles;
 
@@ -54,6 +54,26 @@ pub(crate) fn touching(
 /// Half the side of a node at this height of the em.
 fn size(em: f64) -> f32 {
     NODE.0 + (NODE.1 - NODE.0) * ((em - GROW.0) / (GROW.1 - GROW.0)).clamp(0.0, 1.0) as f32
+}
+
+/// The number of each node beside it, counted along its path from the first; handles have none.
+pub(crate) fn numbers(painter: &Painter, layer: &Layer, look: &Look, at: &dyn Fn(f64, f64) -> Pos2) {
+    let clip = painter.clip_rect();
+    let font = FontId::proportional(size::SMALL);
+    for shape in &layer.shapes {
+        let Part::Path(path) = shape else { continue };
+        let places: Vec<Pos2> = path.nodes.iter().map(|node| at(node.x, node.y)).collect();
+        let middle = places.iter().fold(Vec2::ZERO, |sum, place| sum + place.to_vec2()) / places.len().max(1) as f32;
+        let nodes = path.nodes.iter().zip(&places).filter(|(node, _)| node.on_curve());
+        for (number, (_, place)) in (1..).zip(nodes).filter(|(_, (_, place))| clip.contains(**place)) {
+            // Away from the middle of the path, where the outline is least in the way.
+            let away = (*place - middle.to_pos2()).normalized() * 12.0;
+            let galley = painter.layout_no_wrap(number.to_string(), font.clone(), look.hold);
+            let ground = Align2::CENTER_CENTER.anchor_size(*place + away, galley.size());
+            painter.rect_filled(ground.expand2(Vec2::new(2.0, 0.0)), 3.0, look.paper.gamma_multiply(0.8));
+            painter.galley(ground.min, galley, look.hold);
+        }
+    }
 }
 
 struct Marks<'a> {

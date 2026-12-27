@@ -26,7 +26,7 @@ use crate::inside::can_open;
 use crate::menu::{Clicked, Touched, seen, touched};
 use crate::naming::Naming;
 use crate::notes::{Writing, enter};
-use crate::{BACKGROUND, GUIDES, HINTS, IMAGE, NOTES, Page, matching};
+use crate::{ANCHORS, BACKGROUND, GUIDES, HINTS, IMAGE, NOTES, Page, SELECTION_BOX, matching};
 
 /// The tool for notes that adds none: Select has it while the pointer is on a note.
 const NOTE_SELECT: &str = "annotationSelect";
@@ -420,13 +420,14 @@ impl Hand {
         let (target_glyph, target_layer, side) = (target.glyph.clone()?, target.layer.clone()?, target.side);
         let tab = desk.tab_mut(id)?;
         let mut said = None;
-        // What isn't seen can't be touched; the box around the selection always is.
+        // What isn't seen can't be touched.
         let notes = stand.on.contains(NOTES);
         for (key, on) in [
             ("annotations", notes),
             ("guides", stand.on.contains(GUIDES)),
             ("background", stand.on.contains(BACKGROUND)),
-            ("boundingBox", true),
+            ("anchors", stand.on.contains(ANCHORS)),
+            ("boundingBox", stand.on.contains(SELECTION_BOX)),
             ("hints", stand.on.contains(HINTS)),
             ("showImage", stand.on.contains(IMAGE)),
         ] {
@@ -474,8 +475,7 @@ impl Hand {
                     Did::Pointer(event) if event.kind == PointerKind::Down => {
                         pointed.is_some() && {
                             let data = session.glyph_data().ok();
-                            let guides = stand.on.contains(GUIDES);
-                            let mut scene = session.font().ok().and_then(|font| seen(font, data.as_deref(), self.tools.edit_target(), guides));
+                            let mut scene = session.font().ok().and_then(|font| seen(font, data.as_deref(), self.tools.edit_target(), stand));
                             if let Some(scene) = &mut scene {
                                 scene.hide_shapes(&session.hidden_shapes);
                             }
@@ -494,7 +494,7 @@ impl Hand {
                     continue;
                 }
                 Did::Pointer(PointerEvent { kind: PointerKind::DoubleClick, pos, .. })
-                    if tool == "select" && self.name_anchor(session, &glyph, (&layer, side), &view, pos) =>
+                    if tool == "select" && stand.on.contains(ANCHORS) && self.name_anchor(session, &glyph, (&layer, side), &view, pos) =>
                 {
                     continue;
                 }
@@ -541,6 +541,7 @@ impl Hand {
                     let done = match row {
                         "edit.select-all" => Ok(letter.all(session, &now)),
                         "edit.deselect-all" => Ok(Some(Selection::new())),
+                        "edit.duplicate" => letter.duplicate(session, &now),
                         "edit.copy" => letter.copy(session, &now).map(|text| self.keep(text)),
                         "edit.cut" => letter.cut(session, &now).map(|text| self.keep(text)),
                         _ => Ok(None),

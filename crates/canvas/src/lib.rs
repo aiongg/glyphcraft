@@ -77,7 +77,7 @@ pub fn part() -> Box<dyn Part> {
 }
 
 /// The menu rows the canvas carries out.
-pub const ROWS: [RowDef; 22] = [
+pub const ROWS: [RowDef; 25] = [
     RowDef::new("view.zoom-in", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 1.25))).when(in_tab),
     RowDef::new("view.zoom-out", |cx| cx.change_tab(|tab| camera::zoom_middle(tab, 0.8))).when(in_tab),
     RowDef::new("view.zoom-to-letter", |cx| cx.change_tab(|tab| tab.fit = Some(Fit::Letter))).when(in_tab),
@@ -102,6 +102,9 @@ pub const ROWS: [RowDef; 22] = [
     RowDef::new(METRICS, |cx| cx.switch(METRICS, !cx.is_on(METRICS))).when(|cx| ticked(cx, METRICS)),
     RowDef::new(NUMBERS, |cx| cx.switch(NUMBERS, !cx.is_on(NUMBERS))).when(|cx| ticked(cx, NUMBERS)),
     RowDef::new(GUIDES, |cx| cx.switch(GUIDES, !cx.is_on(GUIDES))).when(|cx| ticked(cx, GUIDES)),
+    RowDef::new(ANCHORS, |cx| cx.switch(ANCHORS, !cx.is_on(ANCHORS))).when(|cx| ticked(cx, ANCHORS)),
+    RowDef::new(SELECTION_BOX, |cx| cx.switch(SELECTION_BOX, !cx.is_on(SELECTION_BOX))).when(|cx| ticked(cx, SELECTION_BOX)),
+    RowDef::new(NODE_NUMBERS, |cx| cx.switch(NODE_NUMBERS, !cx.is_on(NODE_NUMBERS))).when(|cx| ticked(cx, NODE_NUMBERS)),
     RowDef::new(IMAGE, |cx| cx.switch(IMAGE, !cx.is_on(IMAGE))).when(|cx| ticked(cx, IMAGE)),
     RowDef::new(NOTES, |cx| cx.switch(NOTES, !cx.is_on(NOTES))).when(|cx| ticked(cx, NOTES)),
     RowDef::new(BACKGROUND, |cx| cx.switch(BACKGROUND, !cx.is_on(BACKGROUND))).when(|cx| ticked(cx, BACKGROUND)),
@@ -120,6 +123,11 @@ pub(crate) const METRICS: &str = "view.show-metrics";
 /// Left side, width and right side under every letter.
 pub(crate) const NUMBERS: &str = "view.show-spacing-numbers";
 pub(crate) const GUIDES: &str = "view.show-guides";
+/// On at the start, like the box around the selection.
+pub const ANCHORS: &str = "view.show-anchors";
+pub const SELECTION_BOX: &str = "view.show-selection-box";
+/// Counts the nodes of each path from its first.
+pub(crate) const NODE_NUMBERS: &str = "view.show-node-numbers";
 /// On at the start. Off, a picture still shows in a letter without a drawing.
 pub const IMAGE: &str = "view.show-image";
 pub(crate) const NOTES: &str = "view.show-notes";

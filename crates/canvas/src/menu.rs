@@ -27,7 +27,7 @@ use glyphcraft_widgets::shape_menu::{self, Act, Line, Right, all_users, draw, li
 use crate::hand::{Held, NEAR, note_at};
 use crate::images::MARK;
 use crate::naming::Naming;
-use crate::{GUIDES, HINTS, IMAGE, NOTES, Page, typing};
+use crate::{ANCHORS, GUIDES, HINTS, IMAGE, NOTES, Page, SELECTION_BOX, typing};
 
 /// How near to the place between two letters a click means the pair, in points.
 const PAIR: f64 = 6.0;
@@ -185,7 +185,7 @@ fn under_pointer(
     let hint = ps_marks(session, &edited, stand.on.contains(HINTS), HintLayout::default()).hit(view, at, NEAR);
     let data = session.glyph_data().ok();
     let font = session.font().map_err(|e| plain(&e))?;
-    let Some(mut scene) = seen(font, data.as_deref(), &edited, stand.on.contains(GUIDES)) else { return Ok(false) };
+    let Some(mut scene) = seen(font, data.as_deref(), &edited, stand) else { return Ok(false) };
     scene.hide_shapes(&session.hidden_shapes);
     scene.focus.clone_from(&focus);
     let hit = hit_test_with_corners(&scene, view, at, NEAR);
@@ -307,13 +307,14 @@ pub(crate) fn touched(
         return Touched::Thing;
     }
     let data = session.glyph_data().ok();
-    let scene = session.font().ok().and_then(|font| seen(font, data.as_deref(), edited, stand.on.contains(GUIDES)));
+    let scene = session.font().ok().and_then(|font| seen(font, data.as_deref(), edited, stand));
     let Some(mut scene) = scene else { return Touched::Nothing };
     scene.hide_shapes(&session.hidden_shapes);
     scene.focus = focus.map(<[usize]>::to_vec);
     let near = |knob: Point| (knob - at).hypot() <= view.units(NEAR);
     let on_knob = || {
-        let of_box = shown_box(&scene, selection).filter(|_| selection.len() > 1 || !selection.shapes.is_empty());
+        let of_box =
+            shown_box(&scene, selection).filter(|_| stand.on.contains(SELECTION_BOX) && (selection.len() > 1 || !selection.shapes.is_empty()));
         of_box.is_some_and(|frame| knob_points(frame, view.units(1.0)).into_iter().any(|(_, knob)| near(knob)))
             || gradient_knobs(&scene.layer, &selected_paths(selection), edited.side).iter().any(|knob| near(knob.at))
             || WidthDrag::at(&scene.layer, view, at, NEAR, Default::default).is_some()
@@ -327,9 +328,14 @@ pub(crate) fn touched(
     if picture_at(session, edited, stand, view, at) == Some(false) { Touched::Picture } else { Touched::Nothing }
 }
 
-/// The drawing as it is seen: without the guides whose scope leaves the letter out.
-pub(crate) fn seen<'f>(font: &'f Font, data: Option<&GlyphData>, edited: &EditTarget, guides: bool) -> Option<Scene<'f>> {
-    target::scene(font, data, edited, SceneOptions { guides, ..SceneOptions::default() })
+/// The drawing as it is seen: without the guides whose scope leaves the letter out, and without anchors while they are off.
+pub(crate) fn seen<'f>(font: &'f Font, data: Option<&GlyphData>, edited: &EditTarget, stand: &Stand) -> Option<Scene<'f>> {
+    target::scene(
+        font,
+        data,
+        edited,
+        SceneOptions { guides: stand.on.contains(GUIDES), anchors: stand.on.contains(ANCHORS), ..SceneOptions::default() },
+    )
 }
 
 /// Whether the picture behind the letter is locked, when it or the mark for its missing file lies at `at`.
