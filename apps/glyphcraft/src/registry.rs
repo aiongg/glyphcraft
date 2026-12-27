@@ -19,6 +19,7 @@ pub fn registry() -> Registry {
     registry.parts.extend(glyphcraft_panels::PARTS);
     registry.parts.extend(glyphcraft_font_info::PARTS);
     registry.parts.extend(glyphcraft_dialogs::PARTS);
+    registry.parts.extend(glyphcraft_windows::PARTS);
     registry.bars.extend(glyphcraft_bars::BARS);
     registry.rows.extend(glyphcraft_canvas::ROWS);
     registry.rows.extend(glyphcraft_canvas::edit::ROWS);
