@@ -20,7 +20,7 @@ use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::font_changes::ChangeKind;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Live;
-use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, theme};
+use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, plain, theme};
 use glyphcraft_state::{Desk, Refused, Stand};
 
 use crate::asking::Asking;
@@ -275,7 +275,7 @@ impl App {
                     Live::Cancel => self.session.cancel(),
                 };
                 if let Err(e) = done {
-                    self.window.say = e.to_string();
+                    self.window.say = plain(&e);
                 }
             }
             Ask::Row(row) => self.run_row(&row),

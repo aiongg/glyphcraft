@@ -50,7 +50,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let text = words(&report);
     let buttons = vec![FooterButton::new("No", DialogRole::Other), FooterButton::new("Send Report", DialogRole::Other)];
     let given = dialog(ui, "Report Crash", buttons, |ui| {
-        paragraph(ui, "The app ended by a fault the last time. This is what it noted:");
+        paragraph(ui, "The app crashed the last time. This is the report:");
         ui.add_space(gap::S);
         ScrollArea::vertical().id_salt("report").max_height(HIGH).auto_shrink([false, true]).show(ui, |ui| {
             ui.add(Label::new(RichText::new(&text).monospace().size(size::SMALL).color(Look::of(ui).quiet)).wrap());
@@ -58,7 +58,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         ui.add_space(gap::S);
         paragraph(
             ui,
-            "Send Report opens a page in your browser with this text. Nothing is sent before you send it there, and you can change it. The page is public.",
+            "Send Report opens a page in your browser with this text. You can change it there, and nothing is sent until you submit it. The page is public.",
         );
     });
     let discard = match given {
