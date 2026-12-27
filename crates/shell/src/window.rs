@@ -194,9 +194,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let below = app.window.stand.on.contains(rows::BAR_BELOW);
     AppShell::new(WindowKey::new(format!("font-{}", app.window.id)))
         .title_bar(every_pass, title::show)
-        .top(Slot::new("glyphcraft.font").visible(font && title::has_row()), every_pass, title::show_row)
-        .top(Slot::new("glyphcraft.bar").visible(shown && !below), every_pass, bar::show)
-        .bottom(Slot::new("glyphcraft.bar.below").visible(shown && below), every_pass, bar::show)
+        .top(Slot::new("glyphcraft.bar").size(SlotSize::Content).visible(shown && !below), every_pass, bar::show)
+        .bottom(Slot::new("glyphcraft.bar.below").size(SlotSize::Content).visible(shown && below), every_pass, bar::show)
         .start(Slot::new("glyphcraft.tools").size(SlotSize::RailWidth).visible(shown), every_pass, tools::show)
         .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut App| {
             if app.window.font.is_some() {

@@ -9,16 +9,16 @@ title = "Bars and tools"
 [[group.f]]
 id = "19.1.1"
 name = "Title bar"
-what = "Which font, which master, which workspace."
+what = "Which font, and which workspace."
 how = "Always there, at the top of the window."
 when = "v1"
 ref = "Glyphs"
-serves = ["8.1", "9.2.1", "12.1.2"]
+serves = ["8.1", "12.1.2"]
 rows = [
   { label = "Window buttons", system = true, note = "close, minimize, full screen; at the left on a Mac, at the right on Windows and Linux" },
-  { label = "Font name", serves = ["8.1"], note = "click for Font Info; a dot beside it means unsaved changes" },
-  { label = "i", key = "⌘I", serves = ["8.1"], note = "opens Font Info" },
-  { label = "Master buttons", key = "⌘1 to ⌘9", serves = ["9.2.1"], note = "a small n for each master; from six masters on, one menu" },
+  { label = "Menus", system = true, note = "at the left on Windows and Linux; a Mac has them at the top of the screen" },
+  { label = "Font name", note = "in the middle; a dot before it means unsaved changes; the first to go in a narrow window" },
+  { label = "i", key = "⌘I", serves = ["8.1"], note = "at the right; opens Font Info" },
   { label = "Workspace menu", serves = ["12.1.2"], note = "at the right; the same rows as *Window › Workspace*" },
 ]
 

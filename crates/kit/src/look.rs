@@ -90,7 +90,7 @@ pub mod gap {
 /// The sizes of the window's fixed parts, in points.
 pub mod size {
     /// The control bar.
-    pub const BAR: f32 = 36.0;
+    pub const BAR: f32 = 60.0;
     /// The row of tabs, and the widest and narrowest tab.
     pub const TABS: f32 = 30.0;
     pub const TAB: f32 = 160.0;
