@@ -21,7 +21,7 @@ use crate::glyphs::{character, picture};
 const ROW: f32 = 30.0;
 const COLUMN: f32 = 92.0;
 /// The room of the name of a master, and of the word before a line of letters.
-const MASTER: f32 = 116.0;
+const MASTER: f32 = 136.0;
 const WORD: f32 = 48.0;
 /// The height of a line of letters, the part of it the em takes, and where the letters stand in it.
 const LINE: f32 = 60.0;
@@ -256,7 +256,7 @@ impl Preview {
         let changes = match worked.as_ref() {
             Ok(changes) => changes,
             Err(problem) => {
-                form::warn(ui, problem);
+                form::warn(ui, &sentence(problem));
                 return;
             }
         };
