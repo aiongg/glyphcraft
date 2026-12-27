@@ -197,6 +197,7 @@ pub(crate) fn kind_of(rules: &GeneratedRules) -> u16 {
         GeneratedRules::MarkToBase { .. } => 4,
         GeneratedRules::MarkToLigature { .. } => 5,
         GeneratedRules::MarkToMark { .. } => 6,
+        GeneratedRules::Context { .. } => 8,
     }
 }
 

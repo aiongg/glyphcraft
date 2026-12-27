@@ -41,7 +41,7 @@ use glyphcraft_interp::{Designspace, GlyphSources, UserLocation, doc_rules};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::master_lists::{ADDED_PARAMS, Laying, NAME_RECORDS, SELECTION_FLAGS};
 use glyphcraft_model::plist::{Number, Value as PValue};
-use glyphcraft_model::{Font, Instance, Shape, SourceFormat};
+use glyphcraft_model::{Font, Instance, KernPattern, Shape, SourceFormat};
 use serde_json::{Map, Value, json};
 
 use super::super::file_io::{self, OutputRequest};
@@ -745,6 +745,7 @@ fn remove_glyphs(made: &mut Font, gone: &HashSet<String>) {
         }
         table.0.retain(|m| !m.firsts.is_empty());
     }
+    kerning.context.retain(|c| !KernPattern::parse(&c.context).is_some_and(|p| p.glyphs().any(|g| gone.contains(g))));
     if made.groups.iter().any(|g| g.members.iter().any(|m| gone.contains(m))) {
         for g in std::sync::Arc::make_mut(&mut made.groups) {
             g.members.retain(|m| !gone.contains(m));
@@ -1026,6 +1027,9 @@ fn run_steps(font: Font, steps: &Steps, label: &str, warnings: &mut Vec<String>)
                     *v = glyphcraft_compile::ot_round(*v);
                 }
             }
+        }
+        for (_, v) in kerning.context.iter_mut().flat_map(|c| c.values.iter_mut()) {
+            *v = glyphcraft_compile::ot_round(*v);
         }
     }
     if !(steps.round || steps.autohint || steps.remove_overlaps) {

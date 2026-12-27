@@ -40,7 +40,7 @@ use glyphcraft_color::{ColorRef, Paint};
 use glyphcraft_model::{Font, Glyph, Layer, Resolved, ResolvedComponent, ResolvedGlyph, Shape, Target};
 use write_fonts::types::Tag;
 
-use crate::drawing::{format_version, has_strokes_or_masks, shapes_outline};
+use crate::drawing::{is_composite, shapes_outline};
 use crate::order::{MadeFrom, MadeGlyph, append_made};
 use crate::{CompileError, MAX_FONT_GLYPHS, Options};
 
@@ -421,7 +421,7 @@ fn draw_shapes(
         return Err("only full-color layers have stroke layers".to_string());
     }
     let left_out = |s: &Shape| matches!(s, Shape::Component(c) if !kept.contains_key(c.glyph.as_str()));
-    if layer.master != master || has_strokes_or_masks(&shapes, format_version(font)) || shapes.iter().any(left_out) {
+    if layer.master != master || is_composite(font, &shapes) || shapes.iter().any(left_out) {
         out.contours = shapes_outline(font, &shapes, &layer.master)?.into_iter().filter(|c| !c.elements().is_empty()).collect();
         return Ok(());
     }

@@ -53,6 +53,10 @@ pub(crate) fn without_slivers(outline: Vec<BezPath>, width: f64) -> Vec<BezPath>
 /// under 8 units. A closed contour starts across from the first node of the path that it has a node for.
 pub fn redraw_stroke(outline: &[BezPath], path: &BezPath, style: &StrokeStyle, widths: &[Option<Widths>]) -> Result<Vec<BezPath>, PathOpError> {
     style.check()?;
+    if let Some((into, back, plain)) = style.without_pen() {
+        let outline: Vec<BezPath> = outline.iter().map(|p| into * p).collect();
+        return Ok(redraw_stroke(&outline, &(into * path), &plain, widths)?.into_iter().map(|p| back * p).collect());
+    }
     let own = widths.iter().any(Option::is_some);
     let widest = if own { widths.iter().map(|w| w.map_or(style.width, |[l, r]| l + r)).fold(0.0, f64::max) } else { style.width.min(style.height) };
     let scale = scale(widest);

@@ -336,7 +336,7 @@ impl AutoContext {
         let mut cx = Self::new(out, font.features.clone())?.with_shapes(shapes);
         // The parts of a font are shared, so a clone is a handful of pointers.
         cx.font = Some(font.clone());
-        if !font.kerning.ltr.is_empty() || !font.kerning.rtl.is_empty() {
+        if !font.kerning.ltr.is_empty() || !font.kerning.rtl.is_empty() || !font.kerning.context.is_empty() {
             cx.source = Some(Arc::new(kerned::Source { font: font.clone(), data: data.clone(), glyphs: glyphs.map(<[String]>::to_vec) }));
         }
         Ok(cx)
