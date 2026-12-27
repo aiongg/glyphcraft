@@ -11,7 +11,7 @@ use glyphcraft_model::{Font, Glyph, Renamed};
 use crate::filter_steps::FilterChange;
 use crate::include_files::IncludeTexts;
 use crate::spacing_state::SpacingState;
-use crate::{EngineError, Result, Session};
+use crate::{DocState, EngineError, Result, Session};
 
 /// An entry of the undo list that takes an older step back for one glyph or as a whole, or does that again.
 #[derive(Clone, Debug)]
@@ -24,6 +24,8 @@ pub struct TakeBack {
     pub redo: bool,
     /// The number of the entry that Redo without `glyph` took away again by making this one.
     pub cancels: Option<u64>,
+    /// How the step was taken back: all it changed, not the glyph's drawing alone. Redo goes the same way.
+    pub whole: bool,
     /// A glyph's or Font Info's own Redo made this entry, which leaves Redo without `glyph` nothing to take away.
     pub own_redo: bool,
 }
@@ -34,6 +36,7 @@ pub struct StepScope {
     direct: BTreeSet<String>,
     whole: bool,
     told: bool,
+    unnoted: bool,
     made_in: Option<String>,
 }
 
@@ -56,6 +59,21 @@ fn same_names(a: &Font, b: &Font) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.name == b.name)
 }
 
+/// The names of the glyphs that differ, that came or that went between `before` and `after`.
+fn differing<'a>(before: &'a Font, after: &'a Font) -> impl Iterator<Item = &'a String> {
+    let new = after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|b| !Arc::ptr_eq(b, g) && b != *g));
+    let gone = before.glyphs.iter().filter(|g| after.glyph(&g.name).is_none());
+    new.chain(gone).map(|g| &g.name)
+}
+
+impl DocState {
+    /// Says that the font was changed past [`Session::edit`]: the next step counts as font-wide, with every glyph
+    /// that differs.
+    pub fn note_unnoted_change(&mut self) {
+        self.scope.unnoted = true;
+    }
+}
+
 impl StepScope {
     /// Notes the edit that leads from `before` to `after`.
     pub(crate) fn add(&mut self, before: &Font, after: &Font, renamed: bool, made_in: Option<&str>) {
@@ -63,6 +81,7 @@ impl StepScope {
         self.made_in = made_in.map(str::to_string);
         if renamed || !same_names(before, after) {
             self.whole = true;
+            self.direct.extend(differing(before, after).cloned());
             return;
         }
         let mut rest = after.clone();
@@ -79,12 +98,17 @@ impl StepScope {
     /// The glyphs the step from `before` to `after` changed itself, and whether it changed more than glyphs. A step
     /// no edit was noted for changed more, as far as anybody knows.
     pub(crate) fn take(&mut self, before: &Font, after: &Font) -> (Arc<[String]>, bool, Option<String>) {
-        let scope = std::mem::take(self);
+        let mut scope = std::mem::take(self);
+        // No edit says which glyphs a step like this is about, so it is about all that differ.
+        let unnoted = !scope.told || scope.unnoted || !same_names(before, after);
+        if unnoted {
+            scope.direct.extend(differing(before, after).cloned());
+        }
         let changed = |name: &String| match (before.glyph(name), after.glyph(name)) {
             (Some(a), Some(b)) => !Arc::ptr_eq(a, b) && a != b,
             _ => true,
         };
-        (scope.direct.into_iter().filter(changed).collect(), scope.whole || !scope.told, scope.made_in)
+        (scope.direct.into_iter().filter(changed).collect(), scope.whole || unnoted, scope.made_in)
     }
 }
 

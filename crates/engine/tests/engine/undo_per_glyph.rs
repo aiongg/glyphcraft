@@ -258,8 +258,17 @@ fn random_order_keeps_codes_keys_and_glyphs() {
                 assert_eq!(s.font().unwrap().glyphs.len(), count + 1, "turn {turn}");
             }
             // Undo and Redo may refuse; what they do must hold.
+            // What Undo takes back in a glyph, Redo brings back to the letter.
             4 => {
-                let _ = s.execute("edit.undo", &json!({"glyph": name}));
+                let before = font(&s);
+                if s.execute("edit.undo", &json!({"glyph": name})).is_ok() {
+                    holds(&mut s, turn);
+                    run(&mut s, "edit.redo", json!({"glyph": name}));
+                    assert_eq!(font(&s), before, "turn {turn}");
+                    if pick(2) == 0 {
+                        run(&mut s, "edit.undo", json!({"glyph": name}));
+                    }
+                }
             }
             _ => {
                 let _ = s.execute("edit.redo", &json!({"glyph": name}));

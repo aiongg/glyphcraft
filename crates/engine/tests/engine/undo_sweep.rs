@@ -101,10 +101,26 @@ fn steps(s: &Session, id: u64) -> usize {
     s.documents().iter().find(|d| d.id == id).map_or(0, |d| d.history.undo.len())
 }
 
+/// What another program does to a file: opens it, runs `steps` and saves it.
+fn other_program(params: &Value) -> Result<(), String> {
+    let mut s = Session::new();
+    let steps: Vec<Step> = serde_json::from_value(params["steps"].clone()).map_err(|e| e.to_string())?;
+    s.execute("file.open", &json!({"path": params["path"]})).map_err(|e| format!("another program: {e}"))?;
+    for (id, params) in &steps {
+        s.execute(id, params).map_err(|e| format!("another program, `{id}`: {e}"))?;
+    }
+    s.execute("file.save", &json!({})).map_err(|e| format!("another program's save: {e}"))?;
+    Ok(())
+}
+
 /// Runs the call, then Undo and Redo in each document it changed. Whether it changed a font.
 fn check(call: &Call, dir: &str) -> Result<bool, String> {
     let mut s = Session::with_document();
     for (id, params) in &call.after {
+        if id == "test.otherProgram" {
+            other_program(&placed(params, dir))?;
+            continue;
+        }
         s.execute(id, &placed(params, dir)).map_err(|e| format!("the call before it, `{id}`: {e}"))?;
     }
     let (id, params) = &call.run;

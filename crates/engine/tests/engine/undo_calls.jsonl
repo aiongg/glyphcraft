@@ -187,7 +187,7 @@
 {"run":["file.removeTestInstalls",{}]}
 {"run":["file.revertGlyph",{"glyphs":["a.alt"]}],"after":[["glyph.newGlyph",{"name":"a.alt"}],["file.saveAs",{"path":"$TMP/Sequences.glyphcraft"}],["glyph.removeGlyph",{"glyphs":["a.alt"]}],["glyph.newGlyph",{"name":"a.alt"}],["edit.undo",{}],["edit.undo",{}],["glyph.removeGlyph",{"glyphs":["a.alt"]}]]}
 {"run":["file.revertToSaved",{}],"after":[["glyph.newGlyph",{"name":"extra"}]]}
-{"run":["file.reviewExternalChanges",{"accept":"all"}],"after":[["file.saveAs",{"path":"$TMP/Test.glyphcraft"}]]}
+{"run":["file.reviewExternalChanges",{"accept":"all"}],"after":[["file.saveAs",{"path":"$TMP/Test.glyphcraft"}],["test.otherProgram",{"path":"$TMP/Test.glyphcraft","steps":[["spacing.setWidth",{"glyphs":["A"],"value":777}],["spacing.setWidth",{"glyphs":["B"],"value":778}]]}]]}
 {"run":["file.save",{"path":"$TMP/Duo.designspace"}]}
 {"run":["file.saveAs",{"path":"$TMP/in.ufo"}]}
 {"run":["file.saveExportProfile",{"name":"New","settings":{}}]}
