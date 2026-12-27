@@ -698,10 +698,9 @@ fn note_merged(told: &mut Told, picked: Option<&Picked>) {
     told.done.overlap |= picked.is_some_and(|picked| picked.merged);
 }
 
-/// Why paths are not merged: a locked one would change (`path.lockPath`).
-pub const LOCKED_PATH: &str = "a locked path would change: unlock it first";
+pub use crate::locks::LOCKED_PATH;
 
-/// The commands that leave a glyph alone in which they would change a locked path. The others change it like any other.
+/// The commands that work out by themselves whether they would change a locked path, and then leave the glyph alone.
 pub const MERGES: [&str; 6] = [
     "path.removeOverlap",
     "path.removeOverlapForAllMasters",
@@ -1509,13 +1508,14 @@ fn correct_path_direction_for_all_masters(s: &mut Session, v: &Value) -> Result<
 // ── Extremes and Tidy up ────────────────────────────────────────────────────────────────────────
 
 /// Runs `f` on each path that takes part (with its selected nodes, or `None` for all of them) and
-/// puts each result in its place.
+/// puts each result in its place. Without a choice locked paths take no part.
 fn each_contour<F>(shapes: &mut Vec<Shape>, t: Option<&Targets>, step: f64, f: F) -> Op<Option<Picked>>
 where
     F: Fn(&po::Contour, Option<&[usize]>) -> std::result::Result<po::Contour, PathOpError> + Send + 'static,
 {
     let choice = chosen_nodes(t, shapes)?;
-    let input = Input::new(shapes, Reads::Look(step), |i| choice.as_ref().is_none_or(|m| m.contains_key(&i)));
+    let free = |i: usize| path_at(shapes, i).is_some_and(|path| !path.info.locked);
+    let input = Input::new(shapes, Reads::Look(step), |i| choice.as_ref().map_or_else(|| free(i), |m| m.contains_key(&i)));
     let selected: Vec<Option<Vec<usize>>> = input.slots.iter().map(|s| choice.as_ref().and_then(|m| m.get(s).cloned().flatten())).collect();
     apply(shapes, input, TIME_LIMIT, move |contours| {
         let out = contours.iter().zip(&selected).map(|(c, sel)| f(c, sel.as_deref())).collect::<std::result::Result<Vec<_>, _>>()?;
@@ -2083,6 +2083,7 @@ fn round_in(layer: &mut Layer, side: LayerSide, step: f64, t: Option<&Targets>) 
     }
     for shape in shapes.iter_mut() {
         match shape {
+            Shape::Path(path) if path.info.locked => {}
             Shape::Path(path) => {
                 for n in &mut path.nodes {
                     (n.x, n.y) = (r(n.x), r(n.y));
