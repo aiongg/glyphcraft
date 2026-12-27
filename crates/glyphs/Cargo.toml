@@ -12,4 +12,5 @@ workspace = true
 
 [dependencies]
 glyphcraft-kit.workspace = true
+glyphcraft-widgets.workspace = true
 egui.workspace = true

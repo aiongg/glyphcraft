@@ -1,0 +1,356 @@
+//! 18.2 The table of the Glyphs view (10.2.5): a row for each glyph, its numbers and names in columns that sort, and
+//! cells that are edited in place. 21.2.20 is the menu of its headings.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use egui::{Align2, FontId, Id, Rect, ScrollArea, Sense, UiBuilder, pos2, vec2};
+use glyphcraft_kit::controls::{pick, words_in};
+use glyphcraft_kit::menu::{context_menu, menu_check};
+use glyphcraft_kit::{Cx, Look, Ui, Value, gap, icons, json, size};
+use glyphcraft_widgets::Asked;
+
+use crate::Glyphs;
+use crate::shown::{List, query};
+
+const ROW: f32 = 32.0;
+
+struct Column {
+    id: &'static str,
+    label: &'static str,
+    width: f32,
+    /// Stands at the right of its column.
+    number: bool,
+    /// Shown before anything is chosen at the headings.
+    first: bool,
+}
+
+const fn column(id: &'static str, label: &'static str, width: f32, number: bool, first: bool) -> Column {
+    Column { id, label, width, number, first }
+}
+
+/// Every column, in its order. `id` is the position in the font and `char` the picture of the glyph.
+const COLUMNS: &[Column] = &[
+    column("id", "#", 48.0, true, true),
+    column("char", "Glyph", 40.0, false, true),
+    column("name", "Name", 140.0, false, true),
+    column("unicode", "Unicode", 80.0, false, true),
+    column("productionName", "Exported Name", 130.0, false, true),
+    column("export", "Exported", 72.0, false, true),
+    column("category", "Category", 100.0, false, true),
+    column("subCategory", "Subcategory", 110.0, false, true),
+    column("script", "Script", 90.0, false, true),
+    column("case", "Case", 90.0, false, false),
+    column("direction", "Direction", 90.0, false, false),
+    column("lsb", "Left", 64.0, true, true),
+    column("rsb", "Right", 64.0, true, true),
+    column("width", "Width", 64.0, true, true),
+    column("leftGroup", "Left Group", 96.0, false, true),
+    column("rightGroup", "Right Group", 96.0, false, true),
+    column("tsb", "Top", 64.0, true, false),
+    column("bsb", "Bottom", 64.0, true, false),
+    column("vertWidth", "Height", 64.0, true, false),
+    column("vertOrigin", "Origin", 64.0, true, false),
+    column("topGroup", "Top Group", 96.0, false, false),
+    column("bottomGroup", "Bottom Group", 110.0, false, false),
+    column("color", "Color", 90.0, false, false),
+    column("tags", "Tags", 140.0, false, false),
+    column("note", "Note", 220.0, false, false),
+    column("sortName", "Sort Name", 110.0, false, false),
+    column("components", "Components", 160.0, false, false),
+    column("lastChanged", "Last Changed", 130.0, false, false),
+];
+
+/// The cell that is being edited.
+struct Edit {
+    glyph: String,
+    column: &'static str,
+    /// How the engine says the cell is edited.
+    editor: Asked,
+    /// What stands in the field, once it is there.
+    text: Option<String>,
+}
+
+/// The cells of a row and the columns among them whose value comes from the glyph data.
+#[derive(Default)]
+struct Line {
+    cells: HashMap<String, String>,
+    derived: Vec<String>,
+}
+
+#[derive(Default)]
+pub(crate) struct Table {
+    /// The column that sorts and whether upwards; the order of the font while `None`.
+    sort: Option<(&'static str, bool)>,
+    /// The columns that differ from how they start: shown, or left out.
+    switched: Vec<&'static str>,
+    order: Asked,
+    from: Option<Rc<Value>>,
+    sorted: Arc<List>,
+    rows: Asked,
+    edit: Option<Edit>,
+    /// How far the table is scrolled sideways.
+    side: f32,
+}
+
+impl Table {
+    fn shows(&self, column: &Column) -> bool {
+        column.first != self.switched.contains(&column.id)
+    }
+
+    fn shown(&self) -> impl Iterator<Item = &'static Column> {
+        COLUMNS.iter().filter(|column| self.shows(column))
+    }
+
+    /// The glyphs of `list` in the order of the column that sorts.
+    pub(crate) fn sorted(&mut self, ui: &Ui, cx: &Cx<'_>, list: Arc<List>) -> Arc<List> {
+        let (Some((column, ascending)), Some(master)) = (self.sort, cx.master()) else {
+            self.from = None;
+            return list;
+        };
+        let params = json!({ "query": query(&cx.stand.overview, master), "sort": { "column": column, "ascending": ascending }, "master": master });
+        let Some(answer) = self.order.get(ui, cx, "fontView.visibleGlyphs", &params) else { return list };
+        if self.from.as_ref().is_none_or(|from| !Rc::ptr_eq(from, &answer.value)) {
+            let listed = answer.get("glyphs").and_then(Value::as_array);
+            self.sorted = Arc::new(List::new(listed.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()));
+            self.from = Some(answer.value);
+        }
+        self.sorted.clone()
+    }
+
+    /// The text of the cells of `names`.
+    fn lines(&mut self, ui: &Ui, cx: &Cx<'_>, names: &[&str], master: &str) -> HashMap<String, Line> {
+        if names.is_empty() {
+            return HashMap::new();
+        }
+        let columns: Vec<&str> = self.shown().map(|column| column.id).filter(|id| *id != "char").collect();
+        let params = json!({ "glyphs": names, "columns": columns, "master": master });
+        let Some(answer) = self.rows.get(ui, cx, "fontView.listRows", &params) else { return HashMap::new() };
+        let ids: Vec<&str> =
+            answer.get("columns").and_then(Value::as_array).into_iter().flatten().filter_map(|column| column.get("id")?.as_str()).collect();
+        let line = |row: &Value| {
+            let texts = row.get("cells")?.as_array()?.iter().map(|cell| cell.as_str().unwrap_or("").to_owned());
+            let derived = row.get("derived").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+            let cells = ids.iter().map(|id| (*id).to_owned()).zip(texts).collect();
+            Some((row.get("glyph")?.as_str()?.to_owned(), Line { cells, derived }))
+        };
+        answer.get("rows").and_then(Value::as_array).into_iter().flatten().filter_map(line).collect()
+    }
+
+    fn sort_by(&mut self, column: &'static str) {
+        self.sort = match self.sort {
+            // The position is the order of the font.
+            _ if column == "id" => None,
+            Some((now, ascending)) if now == column => Some((column, !ascending)),
+            _ => Some((column, true)),
+        };
+    }
+
+    fn headings(&mut self, ui: &mut Ui, rect: Rect) {
+        let look = Look::of(ui);
+        ui.painter().rect_filled(rect, 0.0, look.frame);
+        ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
+        let mut left = rect.left() - self.side;
+        let mut switch = None;
+        let mut sort = None;
+        let clip = ui.clip_rect().intersect(rect);
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("headings"));
+        inner.set_clip_rect(clip);
+        for column in self.shown() {
+            let own = Rect::from_min_size(pos2(left, rect.top()), vec2(column.width, rect.height()));
+            left += column.width;
+            let response = inner.interact(own.intersect(rect), inner.scope_id().with(column.id), Sense::click());
+            if response.hovered() {
+                inner.painter().rect_filled(own, 0.0, look.hover);
+            }
+            let sorted = self.sort.filter(|(by, _)| *by == column.id);
+            let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
+            let mut words = own.shrink2(vec2(gap::XS, 0.0));
+            if let Some((_, ascending)) = sorted {
+                let at = pos2(own.right() - 7.0, own.center().y);
+                icons::paint(inner.painter(), at, if ascending { "chevron-up" } else { "chevron-down" }, 9.0, look.text);
+                words.set_right(words.right() - 12.0);
+            }
+            let color = if sorted.is_some() { look.text } else { look.quiet };
+            words_in(&inner, words, column.label, FontId::proportional(size::SMALL), color, align);
+            if response.clicked() {
+                sort = Some(column.id);
+            }
+            context_menu(&mut inner, &response, "Heading of a table", |ui| {
+                for column in COLUMNS {
+                    if menu_check(ui, column.label, Some(self.shows(column))) {
+                        switch = Some(column.id);
+                    }
+                }
+            });
+        }
+        if let Some(column) = sort {
+            self.sort_by(column);
+        }
+        if let Some(column) = switch {
+            match self.switched.iter().position(|own| *own == column) {
+                Some(at) => {
+                    self.switched.remove(at);
+                }
+                None => self.switched.push(column),
+            }
+        }
+    }
+}
+
+impl Glyphs {
+    pub(crate) fn table(&mut self, ui: &mut Ui, page: Rect, cx: &Cx<'_>, list: &List) {
+        let Some(doc) = cx.doc() else { return };
+        let Some(master) = cx.master() else { return };
+        let (head, body) = page.split_top_bottom_at_y(page.top() + size::CONTROL);
+        let width: f32 = self.table.shown().map(|column| column.width).sum();
+        self.page_rows = ((body.height() / ROW).floor() as usize).max(1);
+
+        let mut area = ScrollArea::both().auto_shrink(false);
+        if let Some(place) = self.reveal.take().and_then(|name| list.place(&name)) {
+            let top = place as f32 * ROW;
+            if top < self.offset {
+                area = area.vertical_scroll_offset(top);
+            } else if top + ROW > self.offset + body.height() {
+                area = area.vertical_scroll_offset((top + ROW - body.height()).max(0.0));
+            }
+        }
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(body).id_salt("table"));
+        inner.spacing_mut().item_spacing = egui::Vec2::ZERO;
+        let output = area.show_rows(&mut inner, ROW, list.len(), |ui, seen| {
+            let names: Vec<&str> =
+                list.names.iter().skip(seen.start).take(seen.len()).map(String::as_str).filter(|name| doc.font.glyph(name).is_some()).collect();
+            let lines = self.table.lines(ui, cx, &names, master);
+            for name in list.names.iter().skip(seen.start).take(seen.len()) {
+                let (line, _) = ui.allocate_exact_size(vec2(width.max(ui.available_width()), ROW), Sense::hover());
+                self.line(ui, line, cx, list, name, lines.get(name.as_str()), master);
+            }
+        });
+        self.offset = output.state.clamped_offset().y;
+        self.table.side = output.state.clamped_offset().x;
+        self.table.headings(ui, head);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn line(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, list: &List, name: &str, line: Option<&Line>, master: &str) {
+        let Some(doc) = cx.doc() else { return };
+        let Some(glyph) = doc.font.glyph(name) else { return };
+        let look = Look::of(ui);
+        let chosen = cx.stand.picked.contains(name);
+        let response = ui.interact(rect, ui.scope_id().with(name), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, name));
+        if chosen {
+            ui.painter().rect_filled(rect, 0.0, look.soft);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, 0.0, look.hover);
+        }
+        let pointer = response.interact_pointer_pos();
+        let mut under = None;
+        let mut picture = Rect::NOTHING;
+        let mut left = rect.left();
+        let columns: Vec<&'static Column> = self.table.shown().collect();
+        for column in columns {
+            let own = Rect::from_min_size(pos2(left, rect.top()), vec2(column.width, rect.height()));
+            left += column.width;
+            if pointer.is_some_and(|at| own.contains(at)) {
+                under = Some(column.id);
+            }
+            if column.id == "char" {
+                picture = own;
+                cx.letters.paint_in(ui.painter(), doc, name, master, own.shrink(1.0), look.ink);
+                continue;
+            }
+            if self.table.edit.as_ref().is_some_and(|edit| edit.glyph == name && edit.column == column.id) {
+                self.edit_cell(ui, own, cx, name, master);
+                continue;
+            }
+            let Some(line) = line else { continue };
+            let mut text = Cow::Borrowed(line.cells.get(column.id).map_or("", String::as_str));
+            // The glyph data writes scripts in small letters; the sidebar shows them as names.
+            if column.id == "script" {
+                let mut letters = text.chars();
+                text = Cow::Owned(letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default());
+            }
+            let derived = line.derived.iter().any(|id| id == column.id);
+            let align = if column.number { Align2::RIGHT_CENTER } else { Align2::LEFT_CENTER };
+            let color = if derived { look.quiet } else { look.text };
+            words_in(ui, own.shrink2(vec2(gap::XS, 0.0)), &text, FontId::proportional(size::WORDS), color, align);
+        }
+        if response.double_clicked() && pointer.is_some_and(|at| picture.contains(at)) {
+            self.table.edit = None;
+            self.open(name, cx, list);
+        } else if response.clicked() {
+            let plain = ui.input(|input| !input.modifiers.command && !input.modifiers.shift);
+            let cell = under.filter(|id| !matches!(*id, "id" | "char" | "lastChanged"));
+            match cell.filter(|_| chosen && plain && !glyph.info.locked) {
+                Some("export") => cx.run("glyph.setExport", json!({ "glyphs": self.edited(cx, name), "export": !glyph.export })),
+                Some(column) => self.table.edit = Some(Edit { glyph: name.to_owned(), column, editor: Asked::default(), text: None }),
+                None => {
+                    self.table.edit = None;
+                    self.choose(ui, name, cx, list);
+                }
+            }
+        }
+        if response.secondary_clicked() && !chosen {
+            self.pick_one(name, cx);
+        }
+        context_menu(ui, &response, "Glyph cell", |ui| self.cell_menu(ui, cx, list));
+    }
+
+    /// The glyphs an edit in the row of `name` changes: all selected ones when it is one of them.
+    fn edited(&self, cx: &Cx<'_>, name: &str) -> Vec<String> {
+        if cx.stand.picked.contains(name) { crate::rows::targets(cx) } else { vec![name.to_owned()] }
+    }
+
+    /// The field or the choices in the place of a cell. Return or a choice takes it, Esc leaves the cell as it was.
+    fn edit_cell(&mut self, ui: &mut Ui, rect: Rect, cx: &Cx<'_>, name: &str, master: &str) {
+        let glyphs = self.edited(cx, name);
+        let Some(edit) = &mut self.table.edit else { return };
+        let column = edit.column;
+        let params = json!({ "column": column, "glyphs": glyphs, "master": master });
+        let Some(answer) = edit.editor.get(ui, cx, "fontView.cellEditor", &params) else { return };
+        let current = answer.get("current").and_then(Value::as_str).unwrap_or("");
+        let set = |text: &str| cx.run("fontView.setCell", json!({ "glyphs": glyphs, "column": column, "text": text, "master": master }));
+        match answer.get("kind").and_then(Value::as_str) {
+            Some("text") => {
+                let fresh = edit.text.is_none();
+                let text = edit.text.get_or_insert_with(|| current.to_owned());
+                let field = egui::TextEdit::singleline(text).id(Id::unique("glyphs.cell")).font(FontId::proportional(size::WORDS));
+                let look = Look::of(ui);
+                let field = ui.put(rect, field.background_color(look.pane).text_color(look.text));
+                if fresh {
+                    field.request_focus();
+                    return;
+                }
+                let (enter, escape) = ui.input(|input| (input.key_pressed(egui::Key::Enter), input.key_pressed(egui::Key::Escape)));
+                if field.lost_focus() || enter || escape {
+                    if !escape && text != current {
+                        set(text);
+                    }
+                    self.table.edit = None;
+                }
+            }
+            Some("choice") => {
+                let choices: Vec<(&str, String)> = answer
+                    .get("choices")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|choice| Some((choice.get("value")?.as_str()?, choice.get("label")?.as_str()?.to_owned())))
+                    .collect();
+                let now = choices.iter().position(|(value, _)| *value == current).unwrap_or(0);
+                let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
+                let mut cell = ui.new_child(UiBuilder::new().max_rect(rect).id_salt("cell.choice"));
+                if let Some(at) = pick(&mut cell, "glyphs.choice", now, &labels, rect.width()) {
+                    if let Some((value, _)) = choices.get(at) {
+                        set(value);
+                    }
+                    self.table.edit = None;
+                }
+            }
+            _ => self.table.edit = None,
+        }
+    }
+}

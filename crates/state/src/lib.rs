@@ -223,6 +223,17 @@ pub struct Stand {
     pub picked: std::collections::BTreeSet<String>,
     /// Which glyphs the overview shows.
     pub overview: Overview,
+    /// What a dialog is asking about before a command runs.
+    pub question: Option<Question>,
+}
+
+/// A command that waits until it is said what happens to the glyphs the font already has (23.2.2).
+#[derive(Clone, Debug)]
+pub struct Question {
+    pub command: &'static str,
+    /// The command's parameters without the answer.
+    pub params: serde_json::Value,
+    pub names: Vec<String>,
 }
 
 /// What narrows the overview: the rows of its sidebar and its search field. The sidebar writes it, the grid reads it.
@@ -230,6 +241,8 @@ pub struct Stand {
 pub struct Overview {
     /// The selected rows of the sidebar as paths, such as `categories/Letter`; none shows every glyph.
     pub entries: Vec<String>,
+    /// The tags selected in the sidebar; a glyph shown has all of them.
+    pub tags: Vec<String>,
     pub search: String,
     /// The one thing that is searched, `name`, `unicode` or `note`; all of them while `None`.
     pub field: Option<&'static str>,
