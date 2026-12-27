@@ -71,10 +71,10 @@
 "2.1.6" = { engine = "complete", window = "none", old_window = "complete" }
 "2.2.1" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the box scales and turns, Rotate and Scale work; several letters and all masters not tried" }
 "2.2.2" = { engine = "complete", window = "partial", old_window = "complete" }
-"2.2.3" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Diagonals not corrected; stem widths must be set first. Window: tried on one letter; Take Stems from the Drawing works" }
+"2.2.3" = { engine = "complete", window = "partial", old_window = "partial", missing = "Window: tried on one letter; Take Stems from the Drawing works" }
 "2.3.1" = { engine = "complete", window = "partial", old_window = "mostly", missing = "Window: not tried since the engine keeps the sidebearings and names a letter with too thin a part" }
 "2.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
-"2.3.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Slanted strokes get thinner, as in v and x. Window: Condense / Extend works for several letters in all masters" }
+"2.3.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: not tried since slanted strokes keep their thickness" }
 "2.3.4" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: not there yet" }
 "2.4.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "2.4.2" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -192,7 +192,7 @@
 "9.2.5" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: changing its number by double-click not tried" }
 "9.2.6" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "No warning for overlapping ranges. Window: changing the range by double-click not tried" }
 "9.2.7" = { engine = "complete", window = "none", old_window = "mostly", missing = "Window: Copy to This Master with width and anchors not tried" }
-"9.2.8" = { engine = "mostly", window = "mostly", old_window = "partial", missing = "Waits for the engine: the Slanter doesn't correct diagonals" }
+"9.2.8" = { engine = "complete", window = "mostly", old_window = "partial", missing = "Window: not tried since the Slanter corrects diagonals" }
 "9.2.9" = { engine = "mostly", window = "none", old_window = "none" }
 "10.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
 "10.1.2" = { engine = "partial", window = "mostly", old_window = "partial", missing = "Larger: no search by a Chinese or Japanese reading" }
