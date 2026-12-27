@@ -56,6 +56,8 @@ pub(crate) struct Hand {
     pub naming: Option<Naming>,
     /// The next paste is *Paste After*.
     after: bool,
+    /// What brings the pasted shapes into the letter, when they lie far outside.
+    far: Option<Value>,
     /// The glyph whose picture is selected.
     image: Option<String>,
     /// What Copy and Cut put on the clipboard.
@@ -154,6 +156,10 @@ pub(crate) fn take(ui: &Ui, response: &Response, page: &Page<'_>, held: &Held, d
         cx.desk(|_, stand| stand.steps.clear());
         did.push(Did::Steps(cx.stand.steps.clone()));
     }
+    let far = held.borrow_mut().far.take();
+    if let Some(params) = far {
+        cx.say_with("What you pasted lies far outside the letter", "Move It Here", move |cx| cx.run("selection.move", params));
+    }
     let fresh = held.borrow().given.is_none_or(|given| given != tool && given != NOTE_SELECT);
     if did.is_empty() && !fresh {
         return;
@@ -209,7 +215,10 @@ fn enter_component(
 
 /// What a tool says, as a person reads it: without the name of the command that refused.
 fn in_words(said: &str) -> String {
-    let own = said.split_once(": ").filter(|(command, _)| command.contains('.') && !command.contains(' ')).map_or(said, |(_, own)| own);
+    let mut own = said;
+    while let Some((_, rest)) = own.split_once(": ").filter(|(command, _)| command.contains('.') && !command.contains(' ')) {
+        own = rest;
+    }
     sentence(own)
 }
 
@@ -410,7 +419,10 @@ impl Hand {
                 Did::Paste(text) => {
                     let now = self.tools.selection().clone();
                     let after = std::mem::take(&mut self.after);
-                    letter.paste(session, &now, &text, after).map(|selection| self.tools.set_selection(session, selection.unwrap_or(now)))
+                    letter.paste(session, &now, &text, after).map(|(selection, back)| {
+                        self.far = back;
+                        self.tools.set_selection(session, selection.unwrap_or(now))
+                    })
                 }
                 Did::Space(on, mods) => {
                     let event = if on { KeyEvent::press(Key::Space, mods) } else { KeyEvent::release(Key::Space, mods) };
