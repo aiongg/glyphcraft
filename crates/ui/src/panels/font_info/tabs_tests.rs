@@ -942,10 +942,13 @@ fn added_and_moved_entries_are_selected() {
     assert_eq!(app.models.font_info.masters_tab.selected, vec![0], "the first master after a removal");
 
     app.sent.push(shell("font.info.selectTab", json!({ "tab": "exports" })));
-    run(&mut app, "font.instance.add", json!({}));
-    let had = app.session.font().expect("a font").instances.len();
+    let there: Vec<usize> = (0..app.session.font().expect("a font").instances.len()).collect();
+    if !there.is_empty() {
+        run(&mut app, "font.instance.remove", json!({ "instances": there }));
+    }
     run(&mut app, "font.instance.addForEachMaster", json!({}));
-    let added: Vec<usize> = (had..app.session.font().expect("a font").instances.len()).collect();
+    let added: Vec<usize> = (0..app.session.font().expect("a font").instances.len()).collect();
+    let had = 0;
     assert_eq!(app.models.font_info.exports.selected, added);
     run(&mut app, "font.instance.addVariableFontSetting", json!({}));
     assert_eq!(app.models.font_info.exports.selected, vec![had + added.len()]);
@@ -1917,7 +1920,7 @@ fn the_instance_preview_is_drawn_in_the_instances_own_outlines() {
     let mut s = Session::with_document();
     let mut run = |id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
     let ids: Vec<String> = {
-        run("font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+        run("font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
         run("font.master.add", json!({}));
         run("font.master.setAxisLocation", json!({"masters": [0], "location": [100]}));
         run("font.master.setAxisLocation", json!({"masters": [1], "location": [300]}));

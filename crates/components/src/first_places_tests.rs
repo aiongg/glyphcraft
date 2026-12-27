@@ -467,6 +467,44 @@ fn a_mark_no_letter_uses_gets_nothing() {
     assert!(anchors(&after(&old, new), "acutecomb").is_empty());
 }
 
+/// The anchors a new mark has from the start go where it is drawn, as in [`crate::first_places`], without a letter too.
+#[test]
+fn the_first_anchors_of_a_new_mark_follow_its_drawing() {
+    let mut old = font(&[("acutecomb", None, &[])]);
+    let first = crate::default_anchors::default_anchors(&old, &data(), "acutecomb", MASTER).unwrap();
+    old.glyph_mut("acutecomb").unwrap().layer_mut(MASTER).unwrap().anchors = first;
+    let mut new = old.clone();
+    shapes(&mut new, "acutecomb", vec![Shape::Path(Path::rect(0.0, 560.0, 80.0, 640.0))]);
+    assert_eq!(anchors(&after(&old, new), "acutecomb"), [("_top".to_string(), 40.0, 500.0), ("top".to_string(), 40.0, 640.0)]);
+}
+
+/// Capitals that have the mark take the form for capitals with its first drawing, small letters and locked ones don't. The
+/// plain mark that is chosen again later stays.
+#[test]
+fn capitals_take_a_form_when_it_is_drawn() {
+    let accent = Some((0.0, 560.0, 80.0, 640.0));
+    let mut old = font(&[("A", Some(A), &[]), ("a", Some(A), &[]), ("acutecomb", accent, &[]), ("acutecomb.case", None, &[])]);
+    for (name, base) in [("Aacute", "A"), ("aacute", "a"), ("Aacute.alt", "A")] {
+        build(&mut old, name, &[base, "acutecomb"]);
+    }
+    old.glyph_mut("Aacute.alt").unwrap().info.locked = true;
+    let mark = |font: &Font, glyph: &str| {
+        let Shape::Component(c) = &font.glyph(glyph).unwrap().layer(MASTER).unwrap().shapes[1] else { panic!("no component") };
+        c.glyph.clone()
+    };
+    let mut new = old.clone();
+    shapes(&mut new, "acutecomb.case", vec![Shape::Path(Path::rect(0.0, 760.0, 80.0, 800.0))]);
+    let new = after(&old, new);
+    let marks = ["Aacute", "aacute", "Aacute.alt"].map(|name| mark(&new, name));
+    assert_eq!(marks, ["acutecomb.case", "acutecomb", "acutecomb"]);
+
+    let mut plain = new.clone();
+    build(&mut plain, "Aacute", &["A", "acutecomb"]);
+    let mut more = plain.clone();
+    shapes(&mut more, "acutecomb.case", vec![Shape::Path(Path::rect(0.0, 820.0, 80.0, 840.0))]);
+    assert_eq!(mark(&after(&plain, more), "Aacute"), "acutecomb");
+}
+
 /// A mark without a drawing takes no room beside its letter and has its place on it, whatever side it belongs to, a
 /// second one behind the first. So has one whose letter is not drawn either, once that is. Drawn, it stands as any other.
 #[test]

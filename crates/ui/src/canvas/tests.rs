@@ -403,7 +403,7 @@ fn a_drag_badge_is_painted_beside_the_pointer() {
 /// Interpolation tool.
 fn interpolation_app() -> GlyphCraftApp {
     let mut app = app();
-    run(&mut app, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut app, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     for _ in 0..2 {
         run(&mut app, "font.master.add", json!({}));
     }

@@ -2,21 +2,24 @@
 //! handles, and the box around what is selected.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use egui::{Pos2, Rect, Shape, Stroke, Ui, Vec2, pos2};
 use glyphcraft_kit::Tool;
 use glyphcraft_kit::engine::DocState;
+use glyphcraft_kit::engine::cmd::layer_display::canvas_outline;
 use glyphcraft_kit::engine::model::{self, Glyph, Layer, LayerSide, Master};
-use glyphcraft_kit::letters::{BezPath, flatten};
+use glyphcraft_kit::letters::{BezPath, fill, flatten};
 use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
 use glyphcraft_tools::handles::{KnobEnd, gradient_knobs, selected_paths};
-use glyphcraft_tools::{Scene, Selection, side_view};
+use glyphcraft_tools::{Scene, Selection, ShapeId, side_view};
 use glyphcraft_widgets::{Asked, color_paint};
 use kurbo::Affine;
 
 use crate::hand::Hand;
-use crate::plan::{Letter, Row};
+use crate::inside::{self, Way};
+use crate::plan::Row;
 use crate::{Page, behind, hints, marks, nodes, notes, parts};
 
 /// The width of the outline, of a small letter and of a large one.
@@ -34,11 +37,16 @@ pub(crate) struct Open<'a> {
     pub glyph: &'a Arc<Glyph>,
     pub master: &'a Master,
     /// The layer that is worked on; for its background as `side_view` turns it.
+    /// A hidden shape is an empty path in it, so that the others keep their numbers.
     pub layer: Cow<'a, Layer>,
+    /// The layer has hidden shapes.
+    pub hides: bool,
     pub side: LayerSide,
     /// Points for one unit of the font.
     pub scale: f64,
     pub origin: Pos2,
+    /// From the letter in the line to the component, when one works on a component.
+    pub way: Option<Way<'a>>,
     /// Only the handles of selected nodes show.
     pub small: bool,
 }
@@ -46,21 +54,27 @@ pub(crate) struct Open<'a> {
 impl<'a> Open<'a> {
     /// `None` while there is none, as with the Text tool.
     pub fn of(page: &'a Page<'a>) -> Option<Open<'a>> {
-        let (doc, tab) = (page.cx.doc().filter(|_| page.cx.tool() != Tool::Text)?, page.cx.tab()?);
-        let (row, letter): (&Row, &Letter) = page.plan.letter(tab.open_place()?)?;
-        let glyph = doc.font.glyph(&letter.glyph)?;
+        let doc = page.cx.doc().filter(|_| page.cx.tool() != Tool::Text)?;
+        let worked = page.worked()?;
+        let (row, letter) = (worked.row, worked.letter);
+        let glyph = doc.font.glyph(&worked.glyph)?;
         let (id, side) = page.drawing(row);
         let own = glyph.layers.iter().find(|layer| layer.id == id)?;
+        let layer = side_view(own, side);
+        let hidden = &page.cx.desk.hidden;
+        let hides = layer.shapes.iter().any(|shape| hidden.contains(&shape.id()));
         Some(Open {
             page,
             doc,
             row,
             glyph,
             master: doc.font.master(&row.master).ok()?,
-            layer: side_view(own, side),
+            layer: if hides { Cow::Owned(without(layer.into_owned(), hidden)) } else { layer },
+            hides,
             side,
             scale: row.scale * page.camera.scale,
-            origin: page.screen(letter.x, letter.baseline),
+            origin: page.origin(&worked),
+            way: worked.way,
             small: page.little_room(row, letter),
         })
     }
@@ -71,6 +85,9 @@ impl<'a> Open<'a> {
 
     /// The outline of the side that is worked on, with its components.
     pub fn outline(&self) -> Option<Arc<BezPath>> {
+        if self.hides {
+            return Some(Arc::new(canvas_outline(&self.doc.font, &self.layer)));
+        }
         let letters = self.page.cx.letters;
         match self.side {
             LayerSide::Foreground => letters.outline(self.doc, &self.glyph.name, &self.layer.id),
@@ -89,10 +106,21 @@ impl<'a> Open<'a> {
     }
 }
 
+/// `layer` with an empty path in the place of each hidden shape.
+fn without(mut layer: Layer, hidden: &HashSet<ShapeId>) -> Layer {
+    for shape in layer.shapes.iter_mut().filter(|shape| hidden.contains(&shape.id())) {
+        *shape = model::Shape::Path(model::Path::new(false, Vec::new()));
+    }
+    layer
+}
+
 pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     let cx = page.cx;
     let (Some(open), Some(tab)) = (Open::of(page), cx.tab()) else { return };
     let (painter, look) = (ui.painter(), &page.look);
+    if let Some(way) = &open.way {
+        inside::rest(painter, page, way, (open.origin, open.scale));
+    }
     behind::paint(painter, &open, &tab.selection);
     let hinted = hints::marks(ui, &open, asked);
     if let Some(marks) = &hinted {
@@ -101,7 +129,12 @@ pub(crate) fn paint(ui: &Ui, page: &Page<'_>, hand: &Hand, asked: &Asked) {
     let colored =
         open.side == LayerSide::Foreground && color_paint::paint(painter, cx, open.glyph, &open.layer, open.origin, open.scale as f32, look.ink);
     if open.side == LayerSide::Foreground && !colored {
-        cx.letters.paint(painter, open.doc, &open.glyph.name, &open.layer.id, open.origin, open.scale as f32, look.ink.gamma_multiply(0.12));
+        let (scale, pale) = (open.scale as f32, look.ink.gamma_multiply(0.12));
+        if !open.hides {
+            cx.letters.paint(painter, open.doc, &open.glyph.name, &open.layer.id, open.origin, scale, pale);
+        } else if let Some(path) = open.outline() {
+            fill(painter, &path, open.origin, scale, pale);
+        }
     }
     parts::outlines(painter, &open, &tab.selection, colored);
     for shape in &open.layer.shapes {

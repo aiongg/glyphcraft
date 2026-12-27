@@ -801,10 +801,15 @@ pub(crate) fn kind_of(font: &Font, data: &GlyphData, name: &str) -> Kind {
 /// The ends of glyph names whose figures all have one width.
 const ONE_WIDTH: [&str; 4] = ["tf", "tosf", "tnum", "full"];
 
+/// Whether the name of a glyph says that all figures of its kind have one width, as `one.tf` does.
+pub fn says_one_width(name: &str) -> bool {
+    name.split('.').skip(1).any(|end| ONE_WIDTH.contains(&end))
+}
+
 /// Whether the number that `glyph`'s layer `layer` is made of has a width of its own there: a metrics key other than an
 /// offset, or a name that says all figures of its kind are of one width.
 fn has_own_metrics(glyph: &Glyph, layer: &Layer) -> bool {
-    glyph.name.split('.').skip(1).any(|end| ONE_WIDTH.contains(&end)) || crate::metrics::has_keys(glyph, layer)
+    says_one_width(&glyph.name) || crate::metrics::has_keys(glyph, layer)
 }
 
 /// The number that is all there is on `layer`, with its alignment left to the layer.

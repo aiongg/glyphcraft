@@ -193,10 +193,8 @@ fn glyph_as_image_writes_what_export_artwork_writes_and_changes_no_font() {
     let steps_before = undo_labels(&s);
     let out = run(&mut s, "filter.glyphAsImage", json!({"glyphs": ["A", "space"], "format": "svg", "directory": dir.join("filter")}));
     run(&mut s, "glyph.exportArtwork", json!({"glyphs": ["A", "space"], "format": "svg", "directory": dir.join("export")}));
-    assert_eq!(files_in(&dir.join("filter")), ["A.svg", "space.svg"], "{out}");
-    for f in ["A.svg", "space.svg"] {
-        assert_eq!(std::fs::read(dir.join("filter").join(f)).unwrap(), std::fs::read(dir.join("export").join(f)).unwrap(), "{f}");
-    }
+    assert_eq!(files_in(&dir.join("filter")), ["A.svg"], "{out}");
+    assert_eq!(std::fs::read(dir.join("filter/A.svg")).unwrap(), std::fs::read(dir.join("export/A.svg")).unwrap());
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "the pictures change no document");
     assert_eq!(undo_labels(&s), steps_before, "the pictures add no undo step");
 

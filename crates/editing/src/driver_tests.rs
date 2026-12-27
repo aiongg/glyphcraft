@@ -411,7 +411,7 @@ fn a_ps_hint_mark_drags_only_with_show_hints_on() {
 /// Masters at weight 400 and 700; glyph `A` a rectangle that moves and widens from the first to the second.
 fn two_masters() -> (Session, ToolSession) {
     let mut s = Session::with_document();
-    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght", "value": 0}));
     run(&mut s, "font.master.add", json!({}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": {"wght": 400}}));
     run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": {"wght": 700}}));

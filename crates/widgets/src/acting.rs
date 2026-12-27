@@ -4,7 +4,10 @@ use std::collections::HashSet;
 
 use glyphcraft_kit::engine::model::attach::used_glyph;
 use glyphcraft_kit::engine::model::{Font, Glyph, Shape};
-use glyphcraft_kit::{Cx, Value};
+use glyphcraft_kit::{Cx, Value, plain};
+
+/// The most sentences about removed glyphs that are shown.
+const SAID: usize = 3;
 
 /// The glyphs a row or menu acts on: the selected ones, in the Glyphs view or in the text, else the open letter of the tab.
 pub fn targets(cx: &Cx<'_>) -> Vec<String> {
@@ -14,6 +17,23 @@ pub fn targets(cx: &Cx<'_>) -> Vec<String> {
         Some(_) if !cx.selected_letters().is_empty() => cx.selected_letters().into_iter().collect(),
         Some(tab) => tab.open_letter().filter(|name| font.glyph(name).is_some()).map(str::to_owned).into_iter().collect(),
     }
+}
+
+/// Removes glyphs with the parameters of `glyph.removeGlyph`. Where a person's own feature code still names one of them, the app
+/// says so.
+pub fn remove(cx: &Cx<'_>, params: Value) {
+    cx.work(move |session, _, _| match session.execute("glyph.removeGlyph", &params) {
+        Ok(answer) => {
+            let said: Vec<&str> = answer.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+            let more = said.len().saturating_sub(SAID);
+            let mut words = said.into_iter().take(SAID).map(|one| one.replace('`', "")).collect::<Vec<_>>().join("\n");
+            if more > 0 {
+                words.push_str(&format!("\n… and {more} more"));
+            }
+            (!words.is_empty()).then_some(words)
+        }
+        Err(e) => Some(plain(&e)),
+    });
 }
 
 /// The path of an entry of the sidebar as the query answers it, in the form of

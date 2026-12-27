@@ -105,7 +105,7 @@ fn effective_properties_are_computed_again_only_for_changed_glyphs_and_new_glyph
 }
 
 #[test]
-fn query_glyphs_rule_metrics_keys_out_of_sync_follows_an_edit_to_the_referenced_glyph() {
+fn query_glyphs_rule_metrics_keys_out_of_sync_follows_edits() {
     let mut s = Session::with_document();
     for name in ["A", "B"] {
         run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 50, "y": 0, "width": 400, "height": 500}));
@@ -114,8 +114,10 @@ fn query_glyphs_rule_metrics_keys_out_of_sync_follows_an_edit_to_the_referenced_
     let rule = json!({"all": [{"property": "metricsKeysOutOfSync", "op": "is", "value": true}]});
     let q = |s: &mut Session| names(&run(s, "fontView.queryGlyphs", json!({"rules": rule})));
     assert!(q(&mut s).is_empty(), "a key just applied is in sync");
-    // B's width key reads A, whose width changes.
+    // B's width key reads A, whose width changes: B follows. A shortcut on B itself leaves the key behind.
     run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 700}));
+    assert!(q(&mut s).is_empty(), "B follows A");
+    run(&mut s, "spacing.increaseRightSidebearingBy10", json!({"glyphs": ["B"]}));
     assert_eq!(q(&mut s), vec!["B"]);
     run(&mut s, "spacing.updateMetricsKey", json!({"glyph": "B", "field": "width"}));
     assert!(q(&mut s).is_empty(), "updating the key brings B back in sync");
@@ -139,6 +141,32 @@ fn query_glyphs_rules_metrics_keys_invalid_and_has_background_image() {
     assert_eq!(q(&mut s, "metricsKeysInvalid"), vec!["B"]);
     assert!(q(&mut s, "metricsKeysOutOfSync").is_empty(), "a key to a missing glyph is invalid, not out of sync");
     assert_eq!(q(&mut s, "hasBackgroundImage"), vec!["C"]);
+}
+
+#[test]
+fn undo_brings_back_a_filter_kept_on_the_computer_and_leaves_newer_ones_alone() {
+    use glyphcraft_engine::cmd::font_view::stored_filters;
+    let mut s = Session::with_document();
+    let has = |s: &Session, name: &str| stored_filters(s).unwrap().iter().any(|f| f.name() == name);
+    run(&mut s, "glyph.newGlyph", json!({"name": "A"}));
+    run(&mut s, "fontView.addListFilter", json!({"name": "Rounds", "glyphs": ["o O"]}));
+    run(&mut s, "fontView.removeFilter", json!({"filter": "Rounds"}));
+    assert!(!has(&s, "Rounds"));
+    let undone = run(&mut s, "edit.undo", json!({}));
+    assert!(has(&s, "Rounds") && s.font().unwrap().glyph("A").is_some(), "{undone}");
+    run(&mut s, "edit.redo", json!({}));
+    assert!(!has(&s, "Rounds"));
+    run(&mut s, "edit.undo", json!({"steps": 2}));
+    assert!(!has(&s, "Rounds") && s.font().unwrap().glyph("A").is_some(), "the filter was added in a step of its own");
+
+    // Another font's window adds one: what is undone here does not take it away.
+    run(&mut s, "edit.redo", json!({}));
+    let first = s.active().unwrap().id;
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "fontView.addListFilter", json!({"name": "Stems", "glyphs": ["n"]}));
+    let undone = run(&mut s, "edit.undo", json!({"document": first}));
+    assert_eq!(undone["filtersStay"], json!(true));
+    assert!(has(&s, "Rounds") && has(&s, "Stems"));
 }
 
 #[test]

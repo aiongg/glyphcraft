@@ -34,13 +34,14 @@ use glyphcraft_color::export::SvgSource;
 use glyphcraft_color::export::{
     ColrVersion, ExportPlan, Problem, ProblemKind, Switches, has_color_layers, plan_between_masters, plan_master, read_switches,
 };
+use glyphcraft_color::inline::inline_left_out;
 use glyphcraft_color::paint::{ShapeRef, numbered_shape_refs, outline_fill};
 use glyphcraft_color::{AssetStore, MemoryAssets};
 use glyphcraft_color::{ColorRef, Paint};
 use glyphcraft_model::{Font, Glyph, Layer, Resolved, ResolvedComponent, ResolvedGlyph, Shape, Target};
 use write_fonts::types::Tag;
 
-use crate::drawing::{format_version, has_strokes_or_masks, shapes_outline};
+use crate::drawing::{is_composite, shapes_outline};
 use crate::order::{MadeFrom, MadeGlyph, append_made};
 use crate::{CompileError, MAX_FONT_GLYPHS, Options};
 
@@ -158,6 +159,15 @@ pub fn variable_plan(font: Option<&Font>, master: &str, switches: &Switches, mas
         plan.variation = Some(variation);
     }
     plan
+}
+
+/// `font` as the colour tables read it: the colours of a component whose glyph is not among the
+/// final `glyphs` are drawn into the glyph that uses it ([`inline_left_out`]). `None` when no
+/// colour layer has such a component.
+pub fn drawn_out(font: Option<&Font>, glyphs: &[ResolvedGlyph], warnings: &mut Vec<String>) -> Option<Font> {
+    let font = font.filter(|f| has_color_layers(f))?;
+    let names: HashSet<&str> = glyphs.iter().map(|g| g.name.as_str()).collect();
+    inline_left_out(font, &|name| names.contains(name), warnings)
 }
 
 /// `glyphs` with the layer glyphs `plan` needs appended, and their descriptions. `glyphs` are
@@ -421,7 +431,7 @@ fn draw_shapes(
         return Err("only full-color layers have stroke layers".to_string());
     }
     let left_out = |s: &Shape| matches!(s, Shape::Component(c) if !kept.contains_key(c.glyph.as_str()));
-    if layer.master != master || has_strokes_or_masks(&shapes, format_version(font)) || shapes.iter().any(left_out) {
+    if layer.master != master || is_composite(font, &shapes) || shapes.iter().any(left_out) {
         out.contours = shapes_outline(font, &shapes, &layer.master)?.into_iter().filter(|c| !c.elements().is_empty()).collect();
         return Ok(());
     }
@@ -1071,7 +1081,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reference_to_a_removed_glyph_is_drawn_as_its_outline() {
+    fn a_component_of_a_removed_glyph_keeps_the_colours() {
         let mut f = colr_glyph_font();
         let remove = Value::Array(glyphcraft_model::plist::Array { items: vec![Value::String(Str::new("A"))], ..Default::default() });
         Arc::make_mut(&mut f.masters)[0].params.0.push(Param::new("Remove Glyphs", remove));
@@ -1086,10 +1096,10 @@ mod tests {
             _ => Vec::new(),
         };
         assert!(paints.iter().all(|p| !p.contains("colr")), "{paints:?}");
-        // C's component of A becomes a layer glyph of its own, drawn with A's outline.
+        // C's component of A becomes a layer glyph of its own, in A's red.
         assert!(out.glyph_order.iter().any(|n| n == "C.color0"), "{:?}", out.glyph_order);
-        assert!(font.color_glyphs().get(GlyphId::new(u32::from(gid(&out, "C")))).is_some());
-        assert!(out.warnings.iter().any(|w| w.contains("`A` is not in the font")), "{:?}", out.warnings);
+        let layer = colr_records_any(&out).into_iter().find(|(n, _)| n == "C").map(|(_, l)| l[0].1).unwrap();
+        assert_eq!(cpal_palettes(&out)[0][usize::from(layer)], (255, 0, 0, 255));
     }
 
     /// `A`'s master layers, marked full colour, paint a rectangle with a linear gradient from 10 %
@@ -1139,6 +1149,61 @@ mod tests {
         b.layers.push(colour_layer("B-2", "m02", PaletteEntry::Index(0), vec![Shape::Path(Path::rect(100.0, 100.0, 500.0, 500.0))]));
         drop(b);
         f
+    }
+
+    #[test]
+    fn a_component_of_a_palette_colour_glyph_keeps_its_colour_and_moves_along_the_axis() {
+        let mut f = variable_colour_font();
+        let mut c = f.glyph_mut("C").unwrap();
+        for (k, id, dx) in [(0, "C-1", 100.0), (1, "C-2", 300.0)] {
+            let part = || Shape::Component(Component::new("B", dx, 0.0));
+            c.layers[k].shapes.push(part());
+            let master = c.layers[k].master.clone();
+            let mut l = colour_layer(id, &master, PaletteEntry::Index(0), vec![part()]);
+            l.info.attrs = with_kind(&LayerAttrs::default(), Some(ColorLayerKind::FullColor));
+            c.layers.push(l);
+        }
+        drop(c);
+        // The left edge of what C paints in palette colour 0, at the light and at the bold end.
+        let edges = |f: &Font| -> Vec<f32> {
+            let var = crate::var::compile_variable(f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+            let out = &var.compiled;
+            let font = FontRef::new(&out.bytes).unwrap();
+            let at = |coord: f32| {
+                let coords = [skrifa::instance::NormalizedCoord::from_f32(coord)];
+                let place = LocationRef::new(&coords);
+                let c = font.color_glyphs().get_with_format(GlyphId::new(u32::from(gid(out, "C"))), ColorGlyphFormat::ColrV1).unwrap();
+                let mut edge = LeftEdge { bounds: font.glyph_metrics(Size::unscaled(), place), dx: 0.0, found: Vec::new() };
+                c.paint(place, &mut edge).unwrap();
+                assert_eq!(edge.found.len(), 1);
+                edge.found[0]
+            };
+            vec![at(0.0), at(1.0)]
+        };
+        assert_eq!(edges(&f), [200.0, 400.0]);
+    }
+
+    /// The left edge of each glyph painted in palette colour 0, moved by the transforms around it.
+    struct LeftEdge<'a> {
+        bounds: skrifa::metrics::GlyphMetrics<'a>,
+        dx: f32,
+        found: Vec<f32>,
+    }
+
+    impl ColorPainter for LeftEdge<'_> {
+        fn push_transform(&mut self, t: Transform) {
+            self.dx += t.dx;
+        }
+        fn pop_transform(&mut self) {}
+        fn push_clip_glyph(&mut self, glyph_id: GlyphId) {
+            self.found.push(self.dx + self.bounds.bounds(glyph_id).unwrap().x_min);
+        }
+        fn push_clip_box(&mut self, _: BoundingBox<f32>) {}
+        fn pop_clip(&mut self) {}
+        fn fill(&mut self, brush: Brush<'_>) {
+            assert!(matches!(brush, Brush::Solid { palette_index: 0, .. }));
+        }
+        fn push_layer(&mut self, _: CompositeMode) {}
     }
 
     #[test]

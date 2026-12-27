@@ -336,6 +336,9 @@ pub(super) fn set_field(
             return Err(format!("`{key}` must be {expected}, got {}", kind(other)));
         }
     };
+    if let PropertyValue::Single(text) = &new_value {
+        warnings.extend(warn::field_text(&stored, text));
+    }
     write_property(font, scope, i, &stored, new_value)
 }
 

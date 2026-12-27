@@ -21,6 +21,8 @@ pub const HIDE_PANELS: &str = "window.hide-panels";
 pub const BAR_BELOW: &str = "window.control-bar.below-the-page";
 /// The row that quits.
 pub const QUIT: &str = "glyphcraft.quit-glyphcraft";
+pub const UNDO: &str = "edit.undo";
+pub const REDO: &str = "edit.redo";
 /// The rows of the clipboard, which go to the window with the keys.
 pub const CUT: &str = "edit.cut";
 pub const COPY: &str = "edit.copy";
@@ -61,6 +63,32 @@ fn ticked(checked: bool) -> RowState {
 fn run(app: &mut App, command: &str) {
     if let Err(e) = app.execute(command, &json!({})) {
         app.window.say = e;
+    }
+}
+
+fn font_can_redo(app: &App) -> bool {
+    app.doc().is_some_and(|doc| !doc.history.redo.is_empty())
+}
+
+/// Whether Undo or Redo is about what was typed: the cursor stands in a line, and nothing in the font changed after it.
+pub fn of_text(app: &App, row: &str) -> bool {
+    app.window.stand.tool == Tool::Text
+        && app.apart().is_none()
+        && tab(app).is_some_and(|tab| match row {
+            UNDO => tab.can_undo(app.font_step()),
+            REDO => tab.can_redo(app.font_step(), font_can_redo(app)),
+            _ => false,
+        })
+}
+
+/// One step of the text, else one of the font.
+fn step(app: &mut App, row: &str, of_tab: fn(&mut Tab) -> bool) {
+    let mut done = false;
+    if of_text(app, row) {
+        change_tab(app, |tab| done = of_tab(tab));
+    }
+    if !done {
+        run(app, row);
     }
 }
 
@@ -107,11 +135,8 @@ pub fn beside(id: &str, panel: bool) -> bool {
     anywhere(id) || matches!(id, "edit.undo" | "edit.redo") || panel && id.starts_with("view.")
 }
 
-/// What a new font starts with: Basic Latin with figures and punctuation, and the quotes and dashes of printed text.
-const BASIC: &str = "space uni0021:uni007E ‘ ’ “ ” – — …";
-
 static ROWS: &[ShellRow] = &[
-    ShellRow { row: "file.new", state: on, run: |app| app.open_with("file.newFromGlyphSets", &json!({ "text": BASIC })) },
+    ShellRow { row: "file.new", state: on, run: |app| app.open_with("file.new", &json!({})) },
     ShellRow { row: "file.new-icon-set", state: on, run: |app| app.open_with("file.new", &json!({ "familyName": "Icons", "glyphs": "none" })) },
     ShellRow { row: "file.open", state: on, run: App::ask_open },
     ShellRow { row: CLEAR_RECENT, state: |app| when(!app.recent.files.is_empty()), run: App::clear_recent },
@@ -129,8 +154,12 @@ static ROWS: &[ShellRow] = &[
             }
         },
     },
-    ShellRow { row: "edit.undo", state: |app| when(app.doc().is_some_and(|doc| !doc.history.undo.is_empty())), run: |app| run(app, "edit.undo") },
-    ShellRow { row: "edit.redo", state: |app| when(app.doc().is_some_and(|doc| !doc.history.redo.is_empty())), run: |app| run(app, "edit.redo") },
+    ShellRow {
+        row: UNDO,
+        state: |app| when(of_text(app, UNDO) || app.doc().is_some_and(|doc| !doc.history.undo.is_empty())),
+        run: |app| step(app, UNDO, Tab::undo),
+    },
+    ShellRow { row: REDO, state: |app| when(of_text(app, REDO) || font_can_redo(app)), run: |app| step(app, REDO, Tab::redo) },
     ShellRow {
         row: "edit.new-line",
         state: |app| when(tab(app).is_some()),

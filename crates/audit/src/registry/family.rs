@@ -100,6 +100,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         id: "check.family.underlineConsistency",
         label: "Underline consistency",
         description: "The underline position or thickness (post table) differs between the fonts of a family, so underlines jump where styles are mixed on a line.",
+        severity: Warn,
         profile: Opentype,
         fix: SYNC_FAMILY_VALUES,
         codes: &["position-differs", "thickness-differs"],

@@ -2,6 +2,7 @@
 
 pub mod autokern;
 pub mod autospace;
+pub mod contextual_kerning;
 pub mod edit_view_layout;
 pub mod file_versions;
 pub mod kerning;

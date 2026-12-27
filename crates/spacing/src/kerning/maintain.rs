@@ -1,11 +1,11 @@
-//! Kerning maintenance: Clean Up (obsolete pairs), Compress (glyph sides lifted to their groups)
+//! Kerning maintenance: the obsolete pairs, Compress (glyph sides lifted to their groups)
 //! and group renaming. Behaviour notes: `docs/spec/08-spacing-kerning.md` § 3.8 and its open
 //! questions 15 and 16; rows `kerning.cleanUp`, `kerning.compress*`, `kerning.renameGroup`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, KernFirst, KernGroups, MasterKerning, side_group};
+use glyphcraft_model::{Font, KernContext, KernFirst, KernGroups, KernPattern, MasterKerning, side_group};
 
 use super::groups::{GroupNameError, check_group_name};
 use super::sides::{GroupSide, Side, facing};
@@ -30,7 +30,7 @@ pub enum MaintainError {
     SameName,
     #[error("no glyph and no pair uses the {side} group `{name}`")]
     NoGroup { side: &'static str, name: String },
-    #[error("the {side} group `{name}` exists already; renaming onto it would merge two groups")]
+    #[error("the {side} group `{name}` exists already; `merge` makes one group of the two")]
     GroupExists { side: &'static str, name: String },
     #[error("master `{master}` has no pair {first} {second}")]
     NoPair { master: String, first: String, second: String },
@@ -155,23 +155,23 @@ pub fn check_editable(font: &Font, master: &str) -> Result<(), MaintainError> {
 
 /// One stored pair of a table being worked on.
 #[derive(Clone)]
-struct Entry {
-    first_stored: String,
-    second_stored: String,
-    value: f64,
-    first: Side,
-    second: Side,
-    alive: bool,
+pub(super) struct Entry {
+    pub first_stored: String,
+    pub second_stored: String,
+    pub value: f64,
+    pub first: Side,
+    pub second: Side,
+    pub alive: bool,
 }
 
 impl Entry {
-    fn pair(&self) -> Pair {
+    pub fn pair(&self) -> Pair {
         Pair { first: self.first.clone(), second: self.second.clone(), value: self.value }
     }
 }
 
 /// The stored pairs of `master`'s own table, in stored order.
-fn master_entries(font: &Font, direction: Direction, master: &str) -> Vec<Entry> {
+pub(super) fn master_entries(font: &Font, direction: Direction, master: &str) -> Vec<Entry> {
     direction
         .table(&font.kerning)
         .0
@@ -193,7 +193,7 @@ fn master_entries(font: &Font, direction: Direction, master: &str) -> Vec<Entry>
 
 /// Writes `entries` back as `master`'s table of `direction`, first sides in the order they first
 /// appear; an empty table is removed.
-fn write_back(font: &mut Font, direction: Direction, master: &str, entries: &[Entry]) {
+pub(super) fn write_back(font: &mut Font, direction: Direction, master: &str, entries: &[Entry]) {
     let mut firsts: Vec<KernFirst> = Vec::new();
     let mut at: HashMap<&str, usize> = HashMap::new();
     for e in entries.iter().filter(|e| e.alive) {
@@ -221,7 +221,7 @@ fn write_back(font: &mut Font, direction: Direction, master: &str, entries: &[En
 }
 
 /// The group names that have at least one member, per side.
-fn used_groups(font: &Font) -> HashMap<GroupSide, HashSet<&str>> {
+pub(super) fn used_groups(font: &Font) -> HashMap<GroupSide, HashSet<&str>> {
     let mut out: HashMap<GroupSide, HashSet<&str>> = HashMap::new();
     for g in font.glyphs.iter() {
         for side in GroupSide::ALL {
@@ -233,7 +233,7 @@ fn used_groups(font: &Font) -> HashMap<GroupSide, HashSet<&str>> {
     out
 }
 
-fn obsolete(font: &Font, used: &HashMap<GroupSide, HashSet<&str>>, direction: Direction, e: &Entry) -> Option<Obsolete> {
+pub(super) fn obsolete(font: &Font, used: &HashMap<GroupSide, HashSet<&str>>, direction: Direction, e: &Entry) -> Option<Obsolete> {
     let reason = |side: &Side, position: Position| match side {
         Side::Glyph(g) => font.glyph(g).is_none().then(|| Obsolete::MissingGlyph(g.clone())),
         Side::Group(g) => {
@@ -244,34 +244,47 @@ fn obsolete(font: &Font, used: &HashMap<GroupSide, HashSet<&str>>, direction: Di
     reason(&e.first, Position::First).or_else(|| reason(&e.second, Position::Second))
 }
 
+/// The left-to-right kerning contexts with a value in `master` that name a glyph the font lacks or a group without
+/// members, each by its place in the font, with its pair.
+fn obsolete_contexts(font: &Font, used: &HashMap<GroupSide, HashSet<&str>>, master: &str) -> Vec<(usize, Removed)> {
+    let find = |(i, c): (usize, &KernContext)| {
+        let (value, p) = (c.value(master)?, KernPattern::parse(&c.context)?);
+        let (first, second) = (Side::from_stored(p.first), Side::from_stored(p.second));
+        let (first_stored, second_stored) = (p.first.to_string(), p.second.to_string());
+        let entry = Entry { first_stored, second_stored, value, first, second, alive: true };
+        let missing = || p.before.iter().chain(&p.after).find(|g| font.glyph(g).is_none()).map(|g| Obsolete::MissingGlyph(g.to_string()));
+        let reason = obsolete(font, used, Direction::Ltr, &entry).or_else(missing)?;
+        Some((i, Removed { pair: entry.pair(), reason }))
+    };
+    font.kerning.context.iter().enumerate().filter_map(find).collect()
+}
+
 /// The pairs of `master`'s own table in `direction` that name a glyph the font lacks or a group
-/// without members on the side facing the pair, in stored order.
+/// without members on the side facing the pair, in stored order, then those of the kerning contexts
+/// that name one, for left-to-right text.
 pub fn obsolete_pairs(font: &Font, direction: Direction, master: &str) -> Vec<Removed> {
     let used = used_groups(font);
+    let contexts = if direction == Direction::Ltr { obsolete_contexts(font, &used, master) } else { Vec::new() };
     master_entries(font, direction, master)
         .iter()
         .filter_map(|e| obsolete(font, &used, direction, e).map(|reason| Removed { pair: e.pair(), reason }))
+        .chain(contexts.into_iter().map(|(_, removed)| removed))
         .collect()
 }
 
-/// Clean Up: removes the [`obsolete_pairs`] of one master and direction. A linked master is
-/// refused.
-pub fn clean_up(font: &mut Font, direction: Direction, master: &str) -> Result<Vec<Removed>, MaintainError> {
-    check_editable(font, master)?;
-    let used = used_groups(font);
-    let mut list = master_entries(font, direction, master);
-    let mut removed = Vec::new();
-    for e in &mut list {
-        if let Some(reason) = obsolete(font, &used, direction, e) {
-            e.alive = false;
-            removed.push(Removed { pair: e.pair(), reason });
+/// Removes the values of `master` from the [`obsolete_contexts`], and the contexts left without any.
+pub(super) fn remove_obsolete_contexts(font: &mut Font, master: &str) -> Vec<Removed> {
+    let contexts = obsolete_contexts(font, &used_groups(font), master);
+    if !contexts.is_empty() {
+        let stored = &mut Arc::make_mut(&mut font.kerning).context;
+        for (i, _) in &contexts {
+            if let Some(c) = stored.get_mut(*i) {
+                c.values.retain(|(m, _)| m != master);
+            }
         }
+        stored.retain(|c| !c.values.is_empty());
     }
-    drop(used);
-    if !removed.is_empty() {
-        write_back(font, direction, master, &list);
-    }
-    Ok(removed)
+    contexts.into_iter().map(|(_, r)| r).collect()
 }
 
 type Key = (Side, Side);
@@ -559,6 +572,24 @@ fn rename_in_font(font: &mut Font, side: GroupSide, from: &str, to: &str) -> Res
                     }
                 }
             }
+        }
+    }
+    if matches!(side, GroupSide::Left | GroupSide::Right) {
+        for c in &mut kerning.context {
+            let Some(mut p) = KernPattern::parse(&c.context) else { continue };
+            let named = if side == GroupSide::Right { p.first } else { p.second };
+            if side_group(named) != Some(from) {
+                continue;
+            }
+            let position = if side == GroupSide::Right { Position::First } else { Position::Second };
+            let renamed = renamed_side(named, from, to, Direction::Ltr, position);
+            if side == GroupSide::Right {
+                p.first = &renamed;
+            } else {
+                p.second = &renamed;
+            }
+            let text = p.to_string();
+            c.context = text;
         }
     }
     Ok(RenameReport { glyphs, pairs })

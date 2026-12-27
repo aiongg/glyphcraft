@@ -28,7 +28,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glyphcraft_geom::fit::smoothing_accuracy;
-use glyphcraft_geom::{BezPath, Point, Rect, Shape as _, Vec2, round_to_grid};
+use glyphcraft_geom::{BezPath, Line, Point, Rect, Shape as _, Vec2, round_to_grid};
 use glyphcraft_model::{
     Family, Font, Glyph, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeId, NodeKind, Path, Shape, ShapeId, Transform,
 };
@@ -231,7 +231,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Cut with Line",
             [],
             None,
-            "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} cuts the paths the line crosses: closed paths are closed again along the line (pieces of overlapping paths join one another, each on its side of the line; a stretch where the line ends inside a shape is not cut); open paths are split. New points on the grid → {selection: {glyph, layer, points}} (the nodes made on the line)",
+            "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} cuts the paths the line crosses: closed paths are closed again along the line (pieces of overlapping paths join one another, each on its side of the line; a stretch where the line ends inside a shape is not cut); open paths are split. New points on the grid → {selection: {glyph, layer, points} (the nodes made on the line), warnings?: [text] (the line crosses components, which are not cut)}",
             has_doc,
             cut_with_line
         )
@@ -1369,7 +1369,32 @@ fn boolean(s: &mut Session, v: &Value, id: &'static str, label: &str, op: BoolOp
     if among && p.get("shapes").is_none() {
         return Err(p.bad("`among` needs `shapes`: the paths to combine with each other"));
     }
-    run_layers(s, &p, label, &["shapes"], |layer, side, t| boolean_in(layer, side, t, (op, among), step))
+    let warning = open_paths_left(s.font()?, &p)?;
+    let out = run_layers(s, &p, label, &["shapes"], |layer, side, t| boolean_in(layer, side, t, (op, among), step))?;
+    Ok(with_warning(out, warning))
+}
+
+/// What a shape operation says when the letters it is run on have open paths, or the selection holds one: they are not
+/// combined.
+fn open_paths_left(font: &Font, p: &Params) -> Result<Option<String>> {
+    let names: Vec<&str> = match p.opt_str("glyph")? {
+        Some(glyph) => vec![glyph],
+        None => p.get("glyphs").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default(),
+    };
+    let chosen: Option<Vec<u64>> = p.get("shapes").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect());
+    let layer = p.opt_str("layer")?;
+    let side = if p.opt_str("side")? == Some("background") { LayerSide::Background } else { LayerSide::Foreground };
+    let open = names.iter().filter_map(|name| font.glyph(name)).any(|g| {
+        let first = font.masters.first().map(|m| m.id.as_str());
+        let Some(layer) = layer.or(first).and_then(|id| g.layer(id)) else { return false };
+        layer
+            .parts(side)
+            .shapes
+            .iter()
+            .enumerate()
+            .any(|(i, shape)| matches!(shape, Shape::Path(path) if !path.closed) && chosen.as_ref().is_none_or(|c| c.contains(&(i as u64))))
+    });
+    Ok(open.then(|| "open paths are not combined: they stay as they are".to_string()))
 }
 
 fn boolean_union(s: &mut Session, v: &Value) -> Result<Value> {
@@ -1882,6 +1907,34 @@ fn cut_with_line(s: &mut Session, v: &Value) -> Result<Value> {
     cut_with_line_as(s, v, "path.cutWithLine")
 }
 
+/// What a knife line says about the components it crosses on the side `t` addresses: it cuts and marks paths only.
+pub(super) fn components_crossed(font: &Font, t: &Targets, from: Point, to: Point) -> Result<Option<String>> {
+    let r = t.resolve(font)?;
+    let line = Line::new(from, to);
+    let crossed = r.parts.shapes.iter().filter(|shape| {
+        matches!(shape, Shape::Component(_))
+            && crate::export_steps::as_paths(font, std::slice::from_ref(shape), &r.layer.master).is_ok_and(|paths| {
+                paths.iter().any(|path| {
+                    let Shape::Path(path) = path else { return false };
+                    path.to_bez().is_ok_and(|bez| bez.segments().any(|segment| !segment.intersect_line(line).is_empty()))
+                })
+            })
+    });
+    Ok(match crossed.count() {
+        0 => None,
+        1 => Some("the line crosses a component, which is left as it is: decompose it to cut it".into()),
+        n => Some(format!("the line crosses {n} components, which are left as they are: decompose them to cut them")),
+    })
+}
+
+/// Adds the sentence of [`components_crossed`] to a reply.
+pub(super) fn with_warning(mut out: Value, warning: Option<String>) -> Value {
+    if let (Some(warning), Some(o)) = (warning, out.as_object_mut()) {
+        o.insert("warnings".into(), json!([warning]));
+    }
+    out
+}
+
 pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str) -> Result<Value> {
     let p = Params::new(command, v)?;
     let t = one_glyph(&p)?;
@@ -1894,6 +1947,7 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
     let step = grid(font);
     let layer = t.layer_id(font)?;
     let plan = Plan::of(font, &p, &t)?;
+    let warning = components_crossed(font, &t, from, to)?;
     let picked = s.edit(&undo_label(&p, "Cut with Line"), |font| {
         let done = t.edit_layer(font, |l| {
             if t.side == LayerSide::Background && l.info.background.is_none() {
@@ -1931,7 +1985,7 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
         picked.shapes.clear();
         picked
     });
-    Ok(with_matched(json!({ "selection": selection_json(&p, &t, &layer, picked) }), plan))
+    Ok(with_warning(with_matched(json!({ "selection": selection_json(&p, &t, &layer, picked) }), plan), warning))
 }
 
 /// Takes what the eraser covers out of one layer's paths; the paths left of those it may change, or `None` when it covers

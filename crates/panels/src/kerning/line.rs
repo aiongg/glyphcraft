@@ -53,18 +53,21 @@ fn put(tab: &mut Tab, id: TabId, before: Option<Put>, names: [String; 2]) -> Opt
         (None, None) => (open.or(cursor).unwrap_or(end).min(end), true),
     };
     if ours {
-        let row = tab.line_mut(line)?;
-        let pair = names.clone();
-        if old.is_some() {
-            for (slot, name) in row.letters.iter_mut().skip(at).zip(pair) {
-                *slot = name;
+        tab.as_one(|tab| {
+            let row = tab.line_mut(line)?;
+            let pair = names.clone();
+            if old.is_some() {
+                for (slot, name) in row.letters.iter_mut().skip(at).zip(pair) {
+                    *slot = name;
+                }
+            } else {
+                let after = row.letters.split_off(at.min(row.letters.len()));
+                row.letters.extend(pair);
+                row.letters.extend(after);
             }
-        } else {
-            let after = row.letters.split_off(at.min(row.letters.len()));
-            row.letters.extend(pair);
-            row.letters.extend(after);
-        }
-        tab.selection.clear();
+            tab.selection.clear();
+            Some(())
+        })?;
     }
     let second = at.saturating_add(1);
     tab.open_at(Place { line, letter: second });

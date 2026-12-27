@@ -30,6 +30,7 @@ const PAGES: f32 = 130.0;
 /// The rows that open a part with another name than theirs.
 const OPENED: &[(&str, &str)] = &[
     ("file.what-is-missing", "23.5.5"),
+    ("file.new-export-project", "22.2.13"),
     ("file.import.metrics", "23.5.11"),
     ("font.check", "22.2.3"),
     ("glyph.create-component-from-selection", "23.2.8"),
@@ -114,7 +115,8 @@ pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
         app.draw(|part| {
             closed = match surface.kind {
                 Kind::Window => window(ui, surface, part),
-                Kind::Dialog | Kind::Panel => dialog(ui, surface, part),
+                // By its number: craft counts dialogs, and one that follows another would get the window and the size of that one.
+                Kind::Dialog | Kind::Panel => ui.push_id(surface.id, |ui| dialog(ui, surface, part)).inner,
             };
         });
         if closed {

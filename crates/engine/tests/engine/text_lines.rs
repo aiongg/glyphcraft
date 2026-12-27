@@ -44,7 +44,7 @@ fn glyph(name: &str, unicode: Option<char>, width: f64, anchors: &[(&str, f64, f
 }
 
 /// Two masters and an instance between them. Latin with groups, an exception, marks above and below, a composed letter
-/// and a ligature with two parts, whose suffix keeps it in liga where the code is automatic (a plain f_i goes to dlig); an
+/// and a ligature with two parts, whose suffix puts it in liga where the code is automatic; an
 /// unkerned Cyrillic letter; a substitution, and positioning written in the code.
 fn font() -> Font {
     let mut f = Font::new("Lines");

@@ -104,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Left Kerning Group",
             [],
             None,
-            "{glyphs: [names], group: string|null, deleteEmptied?: bool (default false: the pairs of a group that loses its last glyph stay in the font; true: they are deleted in every master and direction)} set the left kerning group of each glyph (used when the glyph is second in a left-to-right pair); null or \"\" clears it. A name may hold only A–Z, a–z, 0–9, `_`, `.` and `-`, without `@`. All masters and directions share the group. What a glyph has as a pair of its own, 0 too, stays in every master; for that it can get a pair with a single glyph. Where it has none it takes the values of the group → {glyphs: [names], side: \"left\", group: string|null, emptied: [names of the groups that went] (with deleteEmptied)}",
+            "{glyphs: [names], group: string|null, deleteEmptied?: bool (default false: the pairs of a group that loses its last glyph stay in the font; true: they are deleted in every master and direction)} set the left kerning group of each glyph (used when the glyph is second in a left-to-right pair); null or \"\" clears it. A name may hold only A–Z, a–z, 0–9, `_`, `.` and `-`, without `@`. All masters and directions share the group. What a glyph has as a pair of its own, 0 too, stays in every master; for that it can get a pair with a single glyph. Where it has none it takes the values of the group → {glyphs: [names], side: \"left\", group: string|null, emptied: [names of the groups that went] (with deleteEmptied), updated?, stillUsed? (feature code that names a group that lost its last glyph, as for kerning.renameGroup: it follows when all the glyphs went to a group with a new name)}",
             has_doc,
             set_left
         )
@@ -277,7 +277,7 @@ fn set_group(s: &mut Session, raw: &Value, id: &'static str, label: &str, side: 
         return Err(p.bad("`glyphs` is empty"));
     }
     let delete_emptied = p.bool_or("deleteEmptied", false)?;
-    let emptied = s.edit(label, |font| {
+    let (emptied, uses) = s.edit(label, |font| {
         let before = font.clone();
         for name in &names {
             let mut g = font.glyph_mut(name)?;
@@ -287,11 +287,15 @@ fn set_group(s: &mut Session, raw: &Value, id: &'static str, label: &str, side: 
         }
         // The pairs of the groups that go tell first which values the glyphs had by themselves.
         keep_own_values(p.command(), font, &before, side, &Along::Nothing)?;
-        if delete_emptied { drop_emptied(p.command(), font, &before, side).map(Some) } else { Ok(None) }
+        let emptied = if delete_emptied { Some(drop_emptied(p.command(), font, &before, side)?) } else { None };
+        Ok((emptied, rename_code::kerning_groups(p.command(), font, &before, side, None)?))
     })?;
     let mut out = json!({ "glyphs": names, "side": side.name(), "group": group });
-    if let (Some(emptied), Some(out)) = (emptied, out.as_object_mut()) {
-        out.insert("emptied".into(), json!(emptied));
+    if let Some(out) = out.as_object_mut() {
+        if let Some(emptied) = emptied {
+            out.insert("emptied".into(), json!(emptied));
+        }
+        rename_code::tell(out, &uses);
     }
     Ok(out)
 }

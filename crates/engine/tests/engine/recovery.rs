@@ -173,7 +173,7 @@ fn a_recovered_copy_without_its_file_is_not_saved_into_the_original() {
     let (original, copy) = (dir.join("Duo.designspace"), dir.join("Copy.designspace"));
     let mut s = Session::with_document();
     let bold = json!({"name": "Bold", "axes": {"wght": 700}});
-    s.execute("font.axes.add", &json!({"name": "Weight"})).unwrap();
+    s.execute("font.axes.add", &json!({"name": "Weight", "value": 0})).unwrap();
     let id = s.execute("font.master.add", &bold).unwrap()["master"]["id"].clone();
     s.execute("file.saveAs", &json!({"path": original})).unwrap();
     let ufos: Vec<PathBuf> =

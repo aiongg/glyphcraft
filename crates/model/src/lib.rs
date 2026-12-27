@@ -57,6 +57,7 @@ pub mod ranges;
 mod rare;
 mod rename;
 mod resolve;
+pub mod review;
 mod shape_info;
 pub mod shown_metrics;
 pub mod signature;
@@ -64,6 +65,8 @@ pub mod smart;
 pub mod smart_stuff;
 pub mod sources;
 pub mod strike;
+pub mod stroke_scale;
+pub mod style_link;
 pub mod super_smooth;
 pub mod super_smooth_entry;
 pub mod ufo_classes;
@@ -93,7 +96,10 @@ pub use info::{
     AS_WRITTEN, DEFAULT_LANGUAGE, HINT_LISTS, LANGUAGES, Localized, Param, Params, Properties, Property, PropertyValue, UserData, hint_list,
     language_id, param_flag,
 };
-pub use kerning::{KernContext, KernFirst, KernGroups, KernTable, KernWrite, Kerning, MasterKerning, glyphs_side, side_group, ufo_side};
+pub use kerning::{
+    KernContext, KernFirst, KernGroups, KernPattern, KernTable, KernWrite, Kerning, MAX_CONTEXT_LETTERS, MasterKerning, glyphs_side, side_group,
+    ufo_side,
+};
 pub use layer_info::{Annotation, AxisRule, Background, Hint, Image, LayerAttrs, LayerInfo, LayerInfoBox, PaletteEntry, SmartPole};
 pub use noun::noun;
 pub use order::{
@@ -109,6 +115,7 @@ pub use resolve::{
     DONT_USE_PRODUCTION_NAMES, Metrics, ORIGIN_ANCHOR, OWN_LAYER, Resolved, ResolvedAxis, ResolvedComponent, ResolvedGlyph, StyleLinking, Target,
     blue_values, is_ufo_family, location_class, replaces_as_written, strip_instance_info, user_class,
 };
+pub use review::Review;
 pub use shape_info::{
     Alignment, AnchorInfo, AnchorInfoBox, ComponentInfo, ComponentInfoBox, Dimension, NodeInfo, NodeInfoBox, Orientation, PathInfo, PathInfoBox,
     ShapeAttrs, SmartValue,

@@ -228,7 +228,7 @@ impl Part for Rename {
         }
         let glyphs: Vec<&str> = self.preview.rows.iter().map(|row| row.old.as_str()).collect();
         let Wish { find, replace, case, regex } = &self.wish;
-        let params = json!({ "glyphs": glyphs, "find": find, "replace": replace, "matchCase": case, "regex": regex });
+        let params = json!({ "glyphs": glyphs, "find": find, "replace": replace, "matchCase": case, "regex": regex, "updateFeatureCode": true });
         cx.work(move |session, _, _| session.execute("edit.findAndReplace", &params).err().map(|e| plain(&e)));
         true
     }

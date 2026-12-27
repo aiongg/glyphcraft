@@ -14,6 +14,7 @@ use glyphcraft_widgets::Asked;
 use glyphcraft_widgets::fields::{Line, Num, SEVERAL};
 
 use crate::masters::rounded;
+use crate::palettes::{self, Palettes};
 use crate::sheet::{Hand, Row, with};
 
 const WIDTH: f32 = 420.0;
@@ -56,6 +57,7 @@ type Id = (String, u64);
 #[derive(Default)]
 pub struct Values {
     told: HashMap<Id, Asked>,
+    palettes: Palettes,
     open: Option<(Id, Pos2)>,
 }
 
@@ -66,6 +68,10 @@ impl Values {
 
     /// The value in words and its button; `false` for an entry that has no fields here.
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, hand: &Hand, about: &Rc<Value>, entry: Row<'_>) -> bool {
+        if entry.key() == palettes::ENTRY {
+            self.palettes.show(ui, cx, hand, about);
+            return true;
+        }
         let (Some(kind), Some(font)) = (kind_of(entry, about), cx.font()) else { return false };
         let id = (entry.key().to_owned(), entry.occurrence());
         let shown = entry.value();

@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Instance for Each Master",
             [],
             None,
-            "{masters?: [id|name|index]} add one active static instance per master (default: every master, in master order), named after the master, at the master's axis coordinates and with the weight and width class of that place, each placed in the list as font.instance.add places one; an instance is added even when one already sits there → {instances: [{index, name, master}], warnings: [string]}",
+            "{masters?: [id|name|index]} add one active static instance per master (default: every master, in master order), named after the master, at the master's axis coordinates and with the weight and width class of that place, each placed in the list as font.instance.add places one; a master whose place already has a static instance gets no other: `present` names that instance → {instances: [{index, name, master}], present: [{name, master}], warnings: [string]}",
             has_doc,
             add_for_each_master
         ),
@@ -186,16 +186,34 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
     let mut made = Vec::with_capacity(indices.len());
     let mut added = Vec::with_capacity(indices.len());
     let mut warnings = Vec::new();
+    let mut present: Vec<Value> = Vec::new();
+    let mut places: Vec<Vec<f64>> = Vec::new();
     for &i in &indices {
         let m = font.masters.get(i).ok_or_else(|| p.bad(format!("there is no master #{i}")))?;
         let name = if m.name.trim().is_empty() { m.id.clone() } else { m.name.clone() };
         let location: Vec<f64> = (0..axis_count).map(|a| m.location.design(&font.axes, a)).collect();
+        let stands = |inst: &Instance| {
+            let own: Vec<f64> = (0..axis_count).map(|a| inst.location.design(&font.axes, a)).collect();
+            !is_variable_setting(inst) && same_location(&own, &location)
+        };
+        if let Some(inst) = font.instances.iter().find(|inst| stands(inst)) {
+            present.push(json!({"name": target::instance_name(inst), "master": m.id}));
+            continue;
+        }
+        // Two masters at one place get one instance.
+        if places.iter().any(|place| same_location(place, &location)) {
+            continue;
+        }
+        places.push(location.clone());
         if font.instances.iter().any(|inst| !is_variable_setting(inst) && target::instance_name(inst) == name) {
             warnings.push(format!("another instance is already called `{name}`"));
         }
         made.push((name.clone(), m.id.clone()));
         let (weight_class, width_class) = classes_at(font, &location);
         added.push(Instance { name, location: font.axes.at(location), weight_class, width_class, ..Instance::default() });
+    }
+    if added.is_empty() {
+        return Ok(json!({"instances": [], "present": present, "warnings": warnings}));
     }
     let places = s.edit("Add Instance for Each Master", |font| {
         let mut places: Vec<usize> = Vec::with_capacity(added.len());
@@ -208,7 +226,7 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
         Ok(places)
     })?;
     let made: Vec<Value> = made.iter().zip(places).map(|((name, id), at)| json!({"index": at, "name": name, "master": id})).collect();
-    Ok(json!({"instances": made, "warnings": warnings}))
+    Ok(json!({"instances": made, "present": present, "warnings": warnings}))
 }
 
 /// The weight and width class nearest to a place on the axes, by its external coordinates; none for an axis the font lacks.

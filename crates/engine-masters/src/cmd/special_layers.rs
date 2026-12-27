@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_interp::instance::{interpolate_drawn, interpolate_layer, is_drawn, source_weights};
-use glyphcraft_interp::labels::{layer_title, special_label};
+use glyphcraft_interp::labels::{bracket_label, layer_title, special_label};
 use glyphcraft_interp::marks::put_back;
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
@@ -30,6 +30,8 @@ use crate::stated_placement::Copies;
 /// How far, relative to the value, a coordinate may lie beyond the masters' range and still count
 /// as on its end (rounding in stored files).
 const RANGE_SLACK: f64 = 1e-9;
+/// Most glyphs one answer names for ranges that overlap.
+const MAX_OVERLAPS: usize = 10;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -69,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Alternate",
             [],
             None,
-            "{glyph?: name, layer?: id | layers?: [ids of the glyph], allMasters?: bool (default false), glyphs?: [names] (default: the glyph), ranges: {tag: {min?: number | null, max?: number | null}}} make layers alternate layers that replace their masters' layers where every axis lies within its range, both bounds included. A missing or null bound is open; an axis left out has no bounds; `{}` makes the `[]` partner of a master layer that carries a range. Master layers take a range too, but not `{}`. An intermediate layer keeps its coordinates. With `allMasters`, each master of the `glyphs` without a layer of that range at its own place also gets one, a copy of its master layer (with `{}`: each master whose layer carries a range and has no `[]` partner); `glyph` and `layer` can then be left out. A locked glyph in `glyphs` gets none and is listed in `skipped`; a locked `glyph` whose layers are named is refused. One undo step → {glyph, layer, ranges: {tag: {min, max}}, label, layers: [{glyph, layer, label, added: bool}], skipped: [{glyph, reason}]}; `glyph`, `layer` and `label` are the first's",
+            "{glyph?: name, layer?: id | layers?: [ids of the glyph], allMasters?: bool (default false), glyphs?: [names] (default: the glyph), ranges: {tag: {min?: number | null, max?: number | null}}} make layers alternate layers that replace their masters' layers where every axis lies within its range, both bounds included. A missing or null bound is open; an axis left out has no bounds; `{}` makes the `[]` partner of a master layer that carries a range. Master layers take a range too, but not `{}`. An intermediate layer keeps its coordinates. With `allMasters`, each master of the `glyphs` without a layer of that range at its own place also gets one, a copy of its master layer (with `{}`: each master whose layer carries a range and has no `[]` partner); `glyph` and `layer` can then be left out. A locked glyph in `glyphs` gets none and is listed in `skipped`; a locked `glyph` whose layers are named is refused. One undo step → {glyph, layer, ranges: {tag: {min, max}}, label, layers: [{glyph, layer, label, added: bool}], skipped: [{glyph, reason}], warnings: [string] (ranges of the glyph that partly overlap)}; `glyph`, `layer` and `label` are the first's",
             has_doc,
             set_alternate
         )
@@ -579,9 +581,40 @@ fn set_alternate(s: &mut Session, value: &Value) -> Result<Value> {
         }
         changes = something_to_do(&p, &targets, changes)?;
     }
-    let ranges = font.axes.at(rules);
+    let ranges = font.axes.at(rules.iter().copied());
     let rows = edit_attrs(s, &p, "Alternate", changes, |layer| layer.info.attrs.axis_rules.clone_from(&ranges))?;
-    Ok(special_reply(rows, Some(("ranges", echo, targets.skipped))))
+    let warnings = overlap_warnings(s.font()?, &rows, &rules);
+    let mut reply = special_reply(rows, Some(("ranges", echo, targets.skipped)));
+    if let Some(o) = reply.as_object_mut() {
+        o.insert("warnings".into(), json!(warnings));
+    }
+    Ok(reply)
+}
+
+/// Whether the ranges `a` and `b` share places while neither lies within the other. A bound they only touch at is none.
+fn partly_overlap(a: &[AxisRule], b: &[AxisRule]) -> bool {
+    let ends = |r: &AxisRule| (r.min.unwrap_or(f64::NEG_INFINITY), r.max.unwrap_or(f64::INFINITY));
+    let pairs = || a.iter().map(ends).zip(b.iter().map(ends));
+    let shares = pairs().all(|((lo, hi), (from, to))| lo.max(from) < hi.min(to));
+    let within = pairs().all(|((lo, hi), (from, to))| lo >= from && hi <= to);
+    let around = pairs().all(|((lo, hi), (from, to))| lo <= from && hi >= to);
+    shares && !within && !around
+}
+
+/// One sentence for each glyph of `rows` where another switch shape's range partly overlaps `rules`, for at most
+/// [`MAX_OVERLAPS`] glyphs. A range that lies within another is meant: the narrower one applies there.
+fn overlap_warnings(font: &Font, rows: &[Value], rules: &[AxisRule]) -> Vec<String> {
+    let mut names: Vec<&str> = rows.iter().filter_map(|r| r.get("glyph").and_then(Value::as_str)).collect();
+    names.dedup();
+    let said = names.into_iter().filter_map(|name| {
+        let g = font.glyph(name)?;
+        let set = g.layers.iter().filter(|l| !l.info.attrs.axis_rules.is_empty());
+        let other = set.clone().find(|l| partly_overlap(rules, &l.info.attrs.axis_rules.in_order(&font.axes)))?;
+        let own = set.clone().find(|l| l.info.attrs.axis_rules.in_order(&font.axes).iter().eq(rules.iter()))?;
+        let (own, other) = (bracket_label(font, own)?, bracket_label(font, other)?);
+        Some(format!("In {name}, the ranges {own} and {other} overlap. Where both apply, the drawing with the narrower range is used."))
+    });
+    said.take(MAX_OVERLAPS).collect()
 }
 
 /// An alternate layer of `rules` for each master of the glyph of `change` that has none at its own place, the layers

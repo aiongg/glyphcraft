@@ -4,7 +4,9 @@
 //! The width, height and position of matching paths and their nodes' own widths interpolate.
 //! Joins, caps, fill and masks are choices, not numbers, and stay the heaviest master's.
 
+use glyphcraft_geom::Affine;
 use glyphcraft_model::node_width::{self, MAX_NODE_WIDTH};
+use glyphcraft_model::stroke_scale::{path_pen, set_path_pen};
 use glyphcraft_model::{Dimension, Family, Layer, Node, Path, Shape, ShapeAttrs};
 
 /// The largest factor between a stroke's width and height the outline builder accepts
@@ -116,6 +118,18 @@ fn blend_path(sources: &[Source<'_>], out: &mut Path, issues: &mut Issues) {
     let width = snap(sum).clamp(0.0, MAX_NODE_WIDTH);
     issues.vanished |= width == 0.0;
     out.info.attrs.stroke_width = Some(Dimension::Number(width));
+
+    // The pens of strokes that components placed ([`glyphcraft_model::stroke_scale`]).
+    let pens: Vec<_> = sources.iter().zip(&stroked).map(|((p, ..), s)| path_pen(if *s { &p.info.attrs } else { &lead.info.attrs })).collect();
+    if pens.iter().any(Option::is_some) {
+        let mut sum = [0.0; 6];
+        for ((_, x, _), pen) in sources.iter().zip(&pens) {
+            for (sum, v) in sum.iter_mut().zip(pen.unwrap_or(Affine::IDENTITY).as_coeffs()) {
+                *sum += x * v;
+            }
+        }
+        set_path_pen(&mut out.info.attrs, Some(Affine::new(sum)));
+    }
 
     let heights: Result<Vec<f64>, ()> = sources
         .iter()

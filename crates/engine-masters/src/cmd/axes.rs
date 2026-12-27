@@ -14,10 +14,10 @@
 //!
 //! | Data | Keyed by | Add | Remove | Reorder | Rename / retag |
 //! |---|---|---|---|---|---|
-//! | master and instance locations | axis order | 0 on the new axis | coordinate dropped | permuted | – |
+//! | master and instance locations | axis order | the usual number (400 on Weight) | coordinate dropped | permuted | – |
 //! | intermediate coordinates, alternate ranges | axis order | – (a missing entry inherits / is open) | entry dropped | permuted | – |
 //! | `Axis Location` (masters, instances) | axis name | – | entry dropped | sorted | renamed |
-//! | `Virtual Master` (font) | axis name | entry at 0 | entry dropped | sorted | renamed |
+//! | `Virtual Master` (font) | axis name | entry at the same number | entry dropped | sorted | renamed |
 //! | `Axis Mappings` (font, variable font settings) | axis tag | – | entry dropped | sorted | retagged |
 //!
 //! `axis_refs.rs` does the same for everything else that names an axis. When two axes share a
@@ -40,7 +40,7 @@ use super::axis_refs::{self, TagEdit};
 use super::*;
 use crate::params::{Params, kind};
 
-/// The coordinate masters, instances and virtual masters get on a new axis.
+/// The coordinate masters, instances and virtual masters get on a new axis that has no usual one ([`usual_value`]).
 const NEW_AXIS_VALUE: f64 = 0.0;
 
 /// Most glyph names one warning lists.
@@ -81,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Axis",
             [],
             None,
-            "{name?: string, tag?: string, hidden?: bool = false} append a design axis. A predefined name sets its tag; without name and tag the axis is Weight (`wght`) when the font has none, else `Axis N` with a free private tag. Every master, instance and virtual master gets coordinate 0 on it; special layers inherit or stay open. A tag or name another axis has is refused → {axis: {index, name, tag, hidden}, warnings: [string]}",
+            "{name?: string, tag?: string, hidden?: bool = false, value?: number} append a design axis. A predefined name sets its tag; without name and tag the axis is Weight (`wght`) when the font has none, else `Axis N` with a free private tag. Every master, instance and virtual master gets the coordinate `value` on it, by default the usual number of the axis that `name` or `tag` states: 400 on `wght`, 100 on `wdth`, 12 on `opsz`, 0 on every other and where neither is given; special layers inherit or stay open. A tag or name another axis has is refused → {axis: {index, name, tag, hidden}, warnings: [string]}",
             has_doc,
             add
         ),
@@ -170,6 +170,16 @@ fn axis_json(index: usize, a: &Axis) -> Value {
 fn predefined_tag(name: &str) -> Option<&'static str> {
     let name = name.trim();
     PREDEFINED.iter().find(|(n, _, _)| n.eq_ignore_ascii_case(name)).map(|(_, t, _)| *t)
+}
+
+/// Where an ordinary font stands on an axis: Regular is 400 on Weight, 100 on Width, a text size 12 on Optical Size.
+fn usual_value(tag: &str) -> f64 {
+    match tag {
+        "wght" => 400.0,
+        "wdth" => 100.0,
+        "opsz" => 12.0,
+        _ => NEW_AXIS_VALUE,
+    }
 }
 
 fn predefined_name(tag: &str) -> Option<&'static str> {
@@ -414,6 +424,7 @@ fn fill_positions(font: &mut Font) {
 enum ParamEdit<'a> {
     Add {
         name: &'a str,
+        value: f64,
     },
     /// The name and the tag, each `None` when another axis has it too.
     Remove {
@@ -444,10 +455,10 @@ fn edit_location_list(value: &mut Plist, edit: &ParamEdit, is_virtual: bool) -> 
     let Plist::Array(list) = value else { return false };
     let was_empty = list.items.is_empty();
     match edit {
-        ParamEdit::Add { name } => {
+        ParamEdit::Add { name, value } => {
             if is_virtual
                 && !list.items.iter().any(|i| axis_of(i) == Some(*name))
-                && let Some(v) = number_value(NEW_AXIS_VALUE)
+                && let Some(v) = number_value(*value)
             {
                 let mut d = Dict::new();
                 d.insert("Axis", Plist::String(Str::new(*name)));
@@ -590,6 +601,14 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let name = p.opt_str("name")?.map(str::trim);
     let tag = p.opt_str("tag")?;
     let hidden = p.bool_or("hidden", false)?;
+    let value = match p.get("value") {
+        None => None,
+        Some(v) => match v.as_f64() {
+            Some(n) if n.is_finite() && n.abs() <= MAX_COORDINATE => Some(n),
+            _ => return Err(p.bad(format!("`value` must be a finite number within ±{MAX_COORDINATE}, got {}", kind(v)))),
+        },
+    };
+    let asked = name.is_some() || tag.is_some();
     if let Some(n) = name {
         check_name(&p, n)?;
     }
@@ -605,6 +624,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     };
     check_unique(&p, font, Some(&name), Some(&tag), None)?;
     let warnings = tag_warnings(&tag);
+    let value = value.unwrap_or(if asked { usual_value(&tag) } else { NEW_AXIS_VALUE });
     let index = font.axes.len();
     let axis = Axis { name: name.clone(), tag, hidden, ..Default::default() };
     let out = axis_json(index, &axis);
@@ -612,9 +632,9 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         fill_positions(font);
         font.axes.edit().push(axis);
         if let Some(added) = font.axes.last().map(|axis| axis.id) {
-            each_position(font, |position, _| position.set(added, NEW_AXIS_VALUE));
+            each_position(font, |position, _| position.set(added, value));
         }
-        rewrite_params(font, &ParamEdit::Add { name: &name });
+        rewrite_params(font, &ParamEdit::Add { name: &name, value });
         Ok(())
     })?;
     Ok(json!({"axis": out, "warnings": warnings}))

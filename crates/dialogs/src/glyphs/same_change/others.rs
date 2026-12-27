@@ -1,9 +1,11 @@
 //! The other glyphs that have a component in the same place, and how they look with the change.
 
+use std::collections::HashSet;
+
 use glyphcraft_geom::{BezPath, Rect, Shape as _};
 use glyphcraft_kit::engine::Session;
 use glyphcraft_kit::engine::model::{Font, Glyph, Layer, Shape};
-use glyphcraft_kit::plain;
+use glyphcraft_kit::{Value, json, plain};
 use glyphcraft_widgets::changed_component::{ChangedComponent, component_at};
 
 use super::change::Change;
@@ -25,10 +27,15 @@ pub struct Other {
     pub then: BezPath,
     /// Why it can't be changed.
     pub problem: Option<String>,
+    /// Marked Reviewed: only changed when one ticks it.
+    pub reviewed: bool,
 }
 
 /// The glyphs that have the component of `source` where that was before, each with the change made in `session`, which is a copy.
 pub fn others(session: &mut Session, source: &ChangedComponent) -> Result<Vec<Other>, String> {
+    let reviewed = json!({ "rules": { "all": [{ "property": "reviewed", "op": "is", "value": true }] }, "knownCompatibility": true });
+    let reviewed = session.query("fontView.queryGlyphs", &reviewed).map_err(|e| plain(&e))?;
+    let reviewed: HashSet<&str> = reviewed.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let data = session.glyph_data().map_err(|e| plain(&e))?;
     let font = session.font().map_err(|e| plain(&e))?;
     let Some(change) = Change::in_master(source, font, &data, &source.master) else { return Ok(Vec::new()) };
@@ -37,6 +44,7 @@ pub fn others(session: &mut Session, source: &ChangedComponent) -> Result<Vec<Ot
     let mut found: Vec<Other> =
         font.glyphs.iter().filter(|glyph| glyph.name != source.glyph).filter_map(|glyph| other(font, glyph, source, &base, place)).collect();
     for other in &mut found {
+        other.reviewed = reviewed.contains(other.name.as_str());
         other.problem = change.make(session, &data, &other.name, &source.master, other.at).err();
         let Ok(font) = session.font() else { continue };
         let Some((glyph, layer)) = font.glyph(&other.name).and_then(|glyph| Some((glyph, glyph.layer(&source.master)?))) else { continue };
@@ -73,6 +81,7 @@ fn other(font: &Font, glyph: &Glyph, source: &ChangedComponent, base: &BezPath, 
         was,
         then: BezPath::new(),
         problem: None,
+        reviewed: false,
     })
 }
 
