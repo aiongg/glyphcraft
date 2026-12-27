@@ -56,9 +56,7 @@ fn describe(s: &mut Session, v: &Value) -> Result<Value> {
     let jobs = jobs(&p, font)?;
     let with_svg = size.then(|| {
         let mut font = font.clone();
-        font.masters.iter_mut().for_each(|m| _ = m.params.remove(export::COLOR_LAYERS_TO_SVG));
-        font.instances.iter_mut().for_each(|i| _ = i.params.remove(export::COLOR_LAYERS_TO_SVG));
-        font.params.set(export::COLOR_LAYERS_TO_SVG, glyphcraft_model::plist::Value::Bool(true));
+        export::switch_everywhere(&mut font, export::COLOR_LAYERS_TO_SVG, true);
         font
     });
     let mut exports = Vec::with_capacity(jobs.len());
@@ -77,7 +75,7 @@ fn describe(s: &mut Session, v: &Value) -> Result<Value> {
 fn svg_bytes(font: &Font, job: &Job, options: &glyphcraft_compile::Options) -> Option<usize> {
     let made = glyphcraft_compile::compile(font, &job.target, glyphcraft_compile::Flavour::TrueType, options).ok()?;
     let sfnt = glyphcraft_tables::read(&made.bytes, 0).ok()?;
-    Some(sfnt.get(glyphcraft_tables::Tag::new(b"SVG ")).map_or(0, <[u8]>::len))
+    Some(sfnt.get(*b"SVG ").map_or(0, <[u8]>::len))
 }
 
 /// The exports `p` names; with neither `instance` nor `master`, the ones a plain export writes.
