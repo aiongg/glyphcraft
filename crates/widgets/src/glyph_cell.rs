@@ -8,7 +8,8 @@ use glyphcraft_kit::{Cx, Look, Ui, icons, size};
 
 /// The height of one line of words under the drawing.
 pub const LINE: f32 = 16.0;
-const SIGN: f32 = 10.0;
+/// The side of a sign, as large as the icon of a button.
+const SIGN: f32 = 16.0;
 
 /// What a cell says about its glyph besides the drawing. [`Signs::of`] reads what the font itself tells; the two that
 /// take a check of the whole glyph come from the query `glyphs.cellMarks`.
@@ -60,6 +61,12 @@ pub struct GlyphCell<'a> {
 }
 
 impl GlyphCell<'_> {
+    /// The room above the drawing for the signs, so that none of them lies on the letter. A cell too small for a name
+    /// has no signs that are icons.
+    pub fn signs_height(named: bool) -> f32 {
+        if named { SIGN - 2.0 } else { 0.0 }
+    }
+
     /// How much of a cell its words take.
     pub fn words_height(named: bool, more: usize) -> f32 {
         LINE * (usize::from(named) + more) as f32
@@ -93,16 +100,17 @@ impl GlyphCell<'_> {
             ui.painter().rect_filled(below.shrink2(vec2(2.0, 1.0)), 3.0, label_color(color).gamma_multiply(0.45));
         }
         if let Some(color) = self.signs.layer_color {
-            let bar = Rect::from_min_size(drawing.min + vec2(3.0, 1.0), vec2(drawing.width() - 6.0, 2.0));
+            let bar = Rect::from_min_size(pos2(drawing.left() + 3.0, drawing.bottom() - 2.0), vec2(drawing.width() - 6.0, 2.0));
             ui.painter().rect_filled(bar, 1.0, label_color(color));
         }
+        let letter = drawing.with_min_y(drawing.top() + Self::signs_height(self.named));
         let empty = cx.letters.outline(doc, name, master).is_none_or(|path| path.elements().is_empty());
         let character = self.glyph.unicodes.first().and_then(|code| char::from_u32(*code)).filter(|c| !c.is_control() && !c.is_whitespace());
         if let Some(character) = character.filter(|_| empty) {
-            let font = FontId::proportional(drawing.height() * 0.6);
-            ui.painter().text(drawing.center(), Align2::CENTER_CENTER, character, font, look.line);
+            let font = FontId::proportional(letter.height() * 0.6);
+            ui.painter().text(letter.center(), Align2::CENTER_CENTER, character, font, look.line);
         } else {
-            cx.letters.paint_in(ui.painter(), doc, name, master, drawing.shrink(3.0), look.ink);
+            cx.letters.paint_in(ui.painter(), doc, name, master, letter.shrink(3.0), look.ink);
         }
         let small = FontId::proportional(size::SMALL);
         let name_color = if self.chosen { look.text } else { look.quiet };
@@ -128,21 +136,19 @@ impl GlyphCell<'_> {
         }
         if signs.mismatch {
             let corner = drawing.right_top();
-            let points = vec![corner + vec2(-9.0, 0.0), corner, corner + vec2(0.0, 9.0)];
+            let points = vec![corner + vec2(-11.0, 0.0), corner, corner + vec2(0.0, 11.0)];
             painter.add(Shape::convex_polygon(points, look.bad, Stroke::NONE));
         }
-        let mut at = drawing.left_top() + vec2(SIGN * 0.7, SIGN * 0.9);
-        for (on, icon) in [(signs.locked, "lock"), (signs.note, "tool-note")] {
-            if on {
-                icons::paint(painter, at, icon, SIGN, look.quiet);
+        if self.named {
+            let mut at = drawing.left_top() + vec2(SIGN * 0.5 + 1.0, SIGN * 0.5 + 1.0);
+            let rows = [(signs.locked, "lock", look.quiet), (signs.note, "tool-note", look.quiet), (signs.wrong.is_some(), "warning", look.warn)];
+            for (_, icon, color) in rows.into_iter().filter(|(on, ..)| *on) {
+                icons::paint(painter, at, icon, SIGN, color);
                 at.x += SIGN + 2.0;
             }
         }
-        if signs.wrong.is_some() {
-            icons::paint(painter, drawing.left_bottom() + vec2(SIGN * 0.7, -SIGN * 0.7), "warning", SIGN, look.warn);
-        }
         if signs.changed {
-            painter.circle_filled(drawing.right_bottom() + vec2(-5.0, -4.0), 2.5, look.hold);
+            painter.circle_filled(drawing.right_bottom() + vec2(-5.0, -6.0), 3.0, look.hold);
         }
     }
 }

@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use egui::{Color32, Mesh, Painter, Pos2, Rect, pos2, vec2};
 use glyphcraft_engine::DocState;
-use kurbo::{Affine, BezPath, PathEl, Shape as _};
+pub use kurbo::BezPath;
+use kurbo::{Affine, PathEl, Shape as _};
 
 use crate::fill::nonzero;
 
@@ -99,6 +100,15 @@ impl Letters {
         let width = doc.font.glyph(glyph).and_then(|g| g.layers.iter().find(|layer| layer.id == master)).map_or(0.0, |layer| layer.width);
         let at = pos2(rect.center().x - width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
         self.paint(&painter.with_clip_rect(painter.clip_rect().intersect(rect)), doc, glyph, master, at, scale, colour);
+    }
+}
+
+/// Fills an outline that is no glyph of a master, such as one calculated for an instance: its origin at `at`, `scale` points
+/// for one font unit. It is filled anew each time, so it is for a few small letters.
+pub fn fill(painter: &Painter, path: &BezPath, at: Pos2, scale: f32, colour: Color32) {
+    let affine = Affine::new([f64::from(scale), 0.0, 0.0, -f64::from(scale), f64::from(at.x), f64::from(at.y)]);
+    if let Some(mesh) = nonzero(&flatten(path, affine), painter.clip_rect(), colour, painter.ctx().pixels_per_point()) {
+        painter.add(mesh);
     }
 }
 

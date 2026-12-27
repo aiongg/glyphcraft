@@ -60,7 +60,7 @@
 "2.4.4" = { engine = "complete", window = "none", old_window = "complete" }
 "2.5.1" = { engine = "complete", window = "none", old_window = "mostly" }
 "2.5.2" = { engine = "partial", window = "none", old_window = "partial", missing = "After Change Weight, Repeat runs an older filter" }
-"2.5.3" = { engine = "mostly", window = "none", old_window = "mostly" }
+"2.5.3" = { engine = "mostly", window = "partial", old_window = "mostly" }
 
 "3.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A guide can't stay in the middle when the width changes" }
 "3.1.2" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -154,19 +154,19 @@
 "7.2.14" = { engine = "complete", window = "none", old_window = "mostly" }
 "7.2.15" = { engine = "complete", window = "none", old_window = "complete" }
 
-"8.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No warning for long names or addresses without https; new fonts have no date" }
+"8.1" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No warning for long names or addresses without https; new fonts have no date" }
 "8.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Unknown entries are not marked" }
 "8.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "All styles share one localized name" }
 "8.4" = { engine = "complete", window = "none", old_window = "complete" }
-"8.5" = { engine = "complete", window = "none", old_window = "mostly" }
+"8.5" = { engine = "complete", window = "partial", old_window = "mostly" }
 "8.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't switch on Use Typo Metrics" }
 "8.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No way found to copy exports" }
 "8.8" = { engine = "complete", window = "none", old_window = "mostly" }
 
 "9.1.1" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Every master starts at 0 on the new axis" }
-"9.1.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No message when two masters share a place" }
+"9.1.2" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No message when two masters share a place" }
 "9.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Missing letters are counted, not named; other units per em are not scaled" }
-"9.1.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No evenly spaced batch; no message for a value outside the masters" }
+"9.1.4" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "No evenly spaced batch; no message for a value outside the masters" }
 "9.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "One mismatched letter stops the whole run; only the first is named" }
 "9.1.6" = { engine = "mostly", window = "none", old_window = "mostly" }
 "9.1.7" = { engine = "complete", window = "none", old_window = "complete" }
@@ -180,30 +180,30 @@
 "9.2.8" = { engine = "mostly", window = "none", old_window = "partial", missing = "Corrected curves need stem widths set first" }
 "9.2.9" = { engine = "mostly", window = "none", old_window = "none" }
 
-"10.1.1" = { engine = "complete", window = "none", old_window = "mostly" }
-"10.1.2" = { engine = "partial", window = "none", old_window = "partial", missing = "No search by reading; no plain words such as small a" }
+"10.1.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"10.1.2" = { engine = "partial", window = "partial", old_window = "partial", missing = "No search by reading; no plain words such as small a" }
 "10.1.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Missing parts are not added, so Ccaron stays empty" }
-"10.1.4" = { engine = "complete", window = "none", old_window = "complete" }
+"10.1.4" = { engine = "complete", window = "mostly", old_window = "complete" }
 "10.1.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New combining marks get no anchors; counts are wrong for empty glyphs" }
-"10.1.6" = { engine = "mostly", window = "none", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
+"10.1.6" = { engine = "mostly", window = "partial", old_window = "partial", missing = "Your own feature code changes only when asked; odd endings are not named" }
 "10.1.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Your own feature code changes only when asked" }
-"10.1.8" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Doesn't say where your own feature code still names the glyph" }
+"10.1.8" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Doesn't say where your own feature code still names the glyph" }
 "10.1.9" = { engine = "mostly", window = "none", old_window = "mostly", missing = "A code that another glyph has is accepted without a message" }
-"10.1.10" = { engine = "complete", window = "none", old_window = "mostly" }
-"10.1.11" = { engine = "complete", window = "none", old_window = "complete" }
-"10.2.1" = { engine = "complete", window = "none", old_window = "mostly" }
-"10.2.2" = { engine = "complete", window = "none", old_window = "mostly" }
-"10.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone" }
+"10.1.10" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"10.1.11" = { engine = "complete", window = "mostly", old_window = "complete" }
+"10.2.1" = { engine = "complete", window = "mostly", old_window = "mostly" }
+"10.2.2" = { engine = "complete", window = "partial", old_window = "mostly" }
+"10.2.3" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Removing a set saved on the computer can't be undone" }
 "10.2.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No review marks; some spacing rules only as typed conditions" }
-"10.2.5" = { engine = "mostly", window = "none", old_window = "mostly" }
+"10.2.5" = { engine = "mostly", window = "mostly", old_window = "mostly" }
 "10.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "New alternates go to the end, not after their letter" }
-"10.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
+"10.2.7" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Edited glyphs are not counted as changed" }
 "10.2.8" = { engine = "none", window = "none", old_window = "none", missing = "No marks To Review and Reviewed; only color labels set by hand" }
 "10.3.1" = { engine = "partial", window = "none", old_window = "partial", missing = "Base glyphs of components stay behind; no Keep Existing; missing masters not named" }
 "10.3.2" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Removed kerning is not listed; one command ignores the glyph list" }
 "10.3.3" = { engine = "mostly", window = "none", old_window = "partial" }
 
-"11.1" = { engine = "partial", window = "none", old_window = "mostly", missing = "One text for each tab: no size or master per line" }
+"11.1" = { engine = "partial", window = "partial", old_window = "mostly", missing = "One text for each tab: no size or master per line" }
 "11.2" = { engine = "complete", window = "none", old_window = "mostly" }
 "11.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Replaces the whole text, without Undo" }
 "11.4" = { engine = "complete", window = "none", old_window = "mostly" }
@@ -257,7 +257,7 @@
 "14.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "No export without the unmatched letter; useless settings not named" }
 "14.2.4" = { engine = "mostly", window = "none", old_window = "mostly", missing = "The browser version offers no files instead" }
 "14.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Color glyphs open" }
-"14.2.6" = { engine = "mostly", window = "none", old_window = "mostly", missing = "SemiBold as Bold of Regular gets a family of its own" }
+"14.2.6" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "SemiBold as Bold of Regular gets a family of its own" }
 "14.2.7" = { engine = "mostly", window = "none", old_window = "mostly", missing = "An error in added code doesn't name the setting" }
 "14.2.8" = { engine = "complete", window = "none", old_window = "none" }
 "14.2.9" = { engine = "mostly", window = "none", old_window = "mostly" }
@@ -291,8 +291,8 @@
 "17.2.2" = { engine = "mostly", window = "n/a", old_window = "n/a", missing = "Saving to a .ttf name writes our own format without a warning" }
 "17.2.3" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Repairs need run with command ids, no command of their own" }
 
-"18.1" = { window = "none" }
-"18.2" = { window = "none" }
+"18.1" = { window = "partial", missing = "Kerning marks, components, anchors, guides, background, other layers and most marks" }
+"18.2" = { window = "mostly", missing = "Sidebar: Components and the app's own filters; review ring; dialogs it opens" }
 
 "19.1.1" = { window = "none" }
 "19.1.2" = { window = "none" }
@@ -300,7 +300,7 @@
 "19.1.4" = { window = "none" }
 "19.1.5" = { window = "none" }
 "19.1.6" = { window = "none" }
-"19.1.7" = { window = "none" }
+"19.1.7" = { window = "complete" }
 "19.1.8" = { window = "none" }
 "19.1.9" = { window = "none" }
 "19.2.1" = { window = "none" }
@@ -351,17 +351,17 @@
 "21.2.11" = { window = "none" }
 "21.2.12" = { window = "none" }
 "21.2.13" = { window = "none" }
-"21.2.14" = { window = "none" }
-"21.2.15" = { window = "none" }
+"21.2.14" = { window = "mostly", missing = "Add Form, hinting and review rows are gray" }
+"21.2.15" = { window = "partial", missing = "Copy from Other Font; its dialogs show only names" }
 "21.2.16" = { window = "none" }
 "21.2.17" = { window = "none" }
 "21.2.18" = { window = "none" }
 "21.2.19" = { window = "none" }
-"21.2.20" = { window = "none" }
+"21.2.20" = { window = "complete" }
 
-"22.1.1" = { window = "none" }
-"22.1.2" = { window = "none" }
-"22.1.3" = { window = "none" }
+"22.1.1" = { window = "partial", missing = "⌘Z is not proven in this window; the cursor doesn't start in Family Name; Scale… and Axis Mappings… open dialogs that show only names; entries with a dialog of their own show only their value" }
+"22.1.2" = { window = "partial", missing = "Only names, coordinates and metrics were tried; Sync Vertical Metrics… and Add Other Font… open dialogs that show only names" }
+"22.1.3" = { window = "partial", missing = "Color is missing; style linking, the choice of glyphs, moving filters and the variable font were not tried" }
 "22.1.4" = { window = "none" }
 "22.1.5" = { window = "none" }
 "22.2.1" = { window = "none" }
@@ -407,7 +407,7 @@
 "23.3.8" = { window = "none" }
 "23.3.9" = { window = "none" }
 "23.4.1" = { window = "none" }
-"23.4.2" = { window = "none" }
+"23.4.2" = { window = "partial", missing = "Even Stems: the engine has no command that gives the places" }
 "23.4.3" = { window = "none" }
 "23.4.4" = { window = "none" }
 "23.4.5" = { window = "none" }
