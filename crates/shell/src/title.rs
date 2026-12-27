@@ -1,82 +1,63 @@
-//! The title bar: the font, its masters and the workspace. On a Mac this is the window's title bar; elsewhere the menus
-//! stand in the title bar and this is the row below it.
+//! The title bar: the font in the middle, Font Info and the workspace at the end. The menus stand at its start, but not on
+//! a Mac.
 
 use craft::menu::MenuBarUi;
 use craft::ui::contract::{BodyCx, ShowContainer as _, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::shell::{Title, TitleBar};
-use egui::{Align, FontId, Layout, Rect, RichText, Sense, Ui, pos2, vec2};
+use egui::{Align, FontId, Id, Layout, Rect, Sense, Ui, pos2, vec2};
 use glyphcraft_kit::controls::{icon_button, pick, words_in};
-use glyphcraft_kit::{Cx, Look, gap, icons, list, size};
+use glyphcraft_kit::{Cx, Look, gap, icons, size};
 
 use crate::app::App;
 use crate::menus;
 
 /// From this many masters on they are one menu.
 const MENU_FROM: usize = 6;
-const HEIGHT: f32 = 34.0;
-
-/// Whether the font has a row of its own below the title bar.
-pub fn has_row() -> bool {
-    !cfg!(target_os = "macos")
-}
+/// Before the name while the font has changes that aren't saved.
+const UNSAVED: &str = "●";
 
 pub fn show(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
-    if has_row() {
-        let menu = &app.window.menu;
-        let _ = TitleBar::new().show_titled(
-            ui,
-            Title::new(""),
-            |ui, _| {
-                MenuBarUi::new(menu).show(ui);
-            },
-            |_, _| {},
-        );
-        return;
-    }
     let workspace = app.window.workspace_name.clone();
-    let rows = menus::nodes_of("window.workspace", &app.window.menu);
+    let menu = app.window.menu.clone();
+    let rows = menus::nodes_of("window.workspace", &menu);
+    let key = Id::unique(("title", app.window.id));
     app.draw(|part| {
         let cx = &part.cx;
-        let _ = TitleBar::new().show_titled(ui, Title::new(""), |ui, _| font(ui, cx), |ui, _| workspace_menu(ui, &workspace, &rows));
+        let name = cx.doc().map(|doc| if doc.modified() { format!("{UNSAVED} {}", doc.shown_name()) } else { doc.shown_name() }).unwrap_or_default();
+        // The room between the menus and the end, as the last frame had it: a name that doesn't fit goes whole.
+        let (from, to): (f32, f32) = ui.data(|data| data.get_temp(key)).unwrap_or((0.0, f32::INFINITY));
+        let wide = ui.painter().layout_no_wrap(name.clone(), FontId::proportional(size::WORDS + 1.0), Look::of(ui).text).size().x;
+        let name = if wide + 2.0 * gap::M < to - from { name } else { String::new() };
+        let (mut from, mut to) = (from, to);
+        let _ = TitleBar::new().title_when_native().show_titled(
+            ui,
+            Title::new(name),
+            |ui, _| {
+                from = ui.max_rect().left();
+                if !cfg!(target_os = "macos") {
+                    from = MenuBarUi::new(&menu).show(ui).titles.right();
+                }
+            },
+            |ui, body| {
+                if cx.doc().is_none() {
+                    return;
+                }
+                // The end is only as high as what stands in it, at the top of the bar.
+                let height = body.rect.height();
+                ui.allocate_ui_with_layout(vec2(0.0, height), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_height(height);
+                    to = ui.max_rect().left();
+                    masters(ui, cx);
+                    if icon_button(ui, "info", "Font Info", true) {
+                        cx.open("22.1");
+                    }
+                    workspace_menu(ui, &workspace, &rows);
+                });
+            },
+        );
+        ui.data_mut(|data| data.insert_temp(key, (from, to)));
     });
-}
-
-pub fn show_row(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut App) {
-    let workspace = app.window.workspace_name.clone();
-    let rows = menus::nodes_of("window.workspace", &app.window.menu);
-    app.draw(|part| {
-        let look = Look::of(ui);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEIGHT), Sense::hover());
-        ui.painter().rect_filled(rect, 0.0, look.frame);
-        let inner = rect.shrink2(vec2(gap::M, 0.0));
-        let mut start = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::left_to_right(Align::Center)));
-        font(&mut start, &part.cx);
-        let mut end = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(Layout::right_to_left(Align::Center)));
-        workspace_menu(&mut end, &workspace, &rows);
-    });
-}
-
-/// The font's name, the dot of unsaved changes, the i and the masters.
-fn font(ui: &mut Ui, cx: &Cx<'_>) {
-    let Some(doc) = cx.doc() else { return };
-    let look = Look::of(ui);
-    ui.spacing_mut().item_spacing.x = gap::S;
-    let name = RichText::new(doc.shown_name()).font(FontId::proportional(size::WORDS + 1.0)).strong().color(look.text);
-    let info = list::rows().get("font.font-info").map_or("", |row| row.key.unwrap_or(""));
-    if ui.add(egui::Label::new(name).sense(Sense::click())).on_hover_text(format!("Font Info  {info}")).clicked() {
-        cx.open("22.1");
-    }
-    // Its room is always there, so that nothing moves with the first change.
-    let (dot, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
-    if doc.modified() {
-        ui.painter().circle_filled(dot.center(), 3.0, look.quiet);
-    }
-    if icon_button(ui, "info", "Font Info", true) {
-        cx.open("22.1");
-    }
-    ui.add_space(gap::M);
-    masters(ui, cx);
 }
 
 /// A button for each master with its small n; a menu once there are many.

@@ -178,7 +178,7 @@ fn dialog(ui: &mut Ui, surface: &'static Surface, part: Split<'_>) -> bool {
     let footer: Vec<FooterButton> = buttons.iter().map(|(label, strong)| FooterButton::new(*label, role(label, *strong))).collect();
     // Without a state of its own the dialog would remember that it was closed, and not open a second time.
     let mut open = true;
-    let shown = Dialog::new(surface.name).opened(Bind::bound(&mut open)).viewport().resizable(true).default_body_size(DIALOG).buttons(footer).show(
+    let shown = Dialog::new(surface.name).opened(Bind::bound(&mut open)).viewport().resizable(true).default_body_size(DIALOG).buttons(footer).close_on_enter(buttons.iter().any(|(_, strong)| *strong)).show(
         ui,
         |ui, body| {
             window.viewports.insert(surface.id, ui.ctx().viewport_id());
