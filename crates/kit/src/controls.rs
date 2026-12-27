@@ -79,6 +79,24 @@ pub fn icon_toggle(ui: &mut Ui, icon: &str, tip: &str, on: bool) -> bool {
     icon_placed(ui, icon, tip, true, Some(on)).clicked()
 }
 
+/// A button with an icon and a word that is one of several, as wide as there is room; the chosen one is pale blue.
+pub fn choice(ui: &mut Ui, icon: &str, name: &str, on: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), size::CONTROL), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name));
+    let look = Look::of(ui);
+    let (ground, color) = match on {
+        true => (look.soft, look.hold),
+        false if response.hovered() => (look.hover, look.text),
+        false => (egui::Color32::TRANSPARENT, look.text),
+    };
+    ui.painter().rect_filled(rect, size::RADIUS, ground);
+    let at = egui::pos2(rect.left() + gap::XS + size::ICON / 2.0, rect.center().y);
+    crate::icons::paint(ui.painter(), at, icon, size::ICON, if on { look.hold } else { look.icon });
+    let room = Rect::from_min_max(egui::pos2(at.x + size::ICON / 2.0 + gap::XS, rect.top()), rect.max);
+    words(ui, room, name, color);
+    response.clicked()
+}
+
 /// Room of `width` for a field that fills it.
 fn wide<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.allocate_ui_with_layout(vec2(width, size::CONTROL), Layout::left_to_right(Align::Center), |ui| {
@@ -156,6 +174,11 @@ pub fn check(ui: &mut Ui, label: &str, on: bool) -> Option<bool> {
     Checkbox::new(Bind::given(on)).label(label.to_owned()).id_salt(label.to_owned()).show(ui).events.committed().copied()
 }
 
+/// Whether Esc was pressed, for a field of egui's own that has the keys.
+pub fn field_escape(ui: &Ui) -> bool {
+    !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() || ui.input(|input| input.key_pressed(egui::Key::Escape))
+}
+
 /// A field that stands in the place of a name while it is changed, with the focus in it. `Some(true)` once what was typed
 /// is entered (Return, or a click elsewhere), `Some(false)` when Esc gave it up.
 pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> {
@@ -163,13 +186,14 @@ pub fn rename_field(ui: &mut Ui, rect: Rect, name: &mut String) -> Option<bool> 
     if !ui.is_enabled() {
         return None;
     }
-    let escape = !craft::ui::runtime::keys::escape_places(ui.ctx()).is_empty() || ui.input(|input| input.key_pressed(egui::Key::Escape));
+    let escape = field_escape(ui);
     let look = Look::of(ui);
     let field = egui::TextEdit::singleline(name)
         .id(ui.scope_id().with("rename"))
         .font(FontId::proportional(size::WORDS))
         .text_color(look.text)
-        .background_color(look.paper);
+        .background_color(look.paper)
+        .align(egui::Align2::LEFT_CENTER);
     let field = ui
         .scope(|ui| {
             ui.visuals_mut().selection.bg_fill = look.soft;

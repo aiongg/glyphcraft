@@ -149,8 +149,8 @@ fn a_node_beats_a_segment_and_a_segment_click_selects_its_ends() {
     assert_eq!(h.selection, points(&[(0, 0)]));
 }
 
-/// A click with the pen on an outline adds a point there, also beside a handle or an anchor. On a point it deletes the
-/// point, beside the outline it begins a path, and a path being drawn goes on over the outline of another.
+/// A click with the pen on an outline adds a point there, also beside a handle or an anchor. On a point it opens the
+/// path, beside the outline it begins a path, and a path being drawn goes on over the outline of another.
 #[test]
 fn a_pen_click_on_an_outline_adds_a_point() {
     let mut layer = test_layer();
@@ -166,7 +166,7 @@ fn a_pen_click_on_an_outline_adds_a_point() {
     assert_eq!(press(1.0, 50.0), added(json!([0, 0]), json!([1.0, 50.0])), "the side that closes the path");
     assert_eq!(press(450.0, 0.0), added(json!([2, 1]), json!([450.0, 0.0])), "an open path");
     assert_eq!(press(100.0, 52.0), added(json!([0, 2]), json!([100.0, 52.0])), "an anchor on it");
-    assert_eq!(press(100.0, 100.0).0.unwrap().0, "edit.delete", "a point goes");
+    assert_eq!(press(100.0, 100.0).0.unwrap().0, "command.batch", "the path opens at a point");
     let (run, previews) = press(50.0, 50.0);
     assert!(run.is_none() && previews > 0, "inside it a path begins");
 
@@ -186,8 +186,7 @@ fn the_sign_beside_the_pen_says_what_a_click_does() {
         |pen: &crate::draw::DrawTool| pen.overlays().into_iter().find_map(|o| if let Overlay::Sign { sign, .. } = o { Some(sign) } else { None });
     let mut h = Harness::new(test_layer());
     let mut pen = crate::draw::DrawTool::default();
-    for (x, y, expected) in [(50.0, 1.0, Some(Sign::Plus)), (100.0, 100.0, Some(Sign::Minus)), (400.0, 0.0, Some(Sign::Slash)), (600.0, 300.0, None)]
-    {
+    for (x, y, expected) in [(50.0, 1.0, Some(Sign::Plus)), (100.0, 100.0, Some(Sign::Gap)), (400.0, 0.0, Some(Sign::Slash)), (600.0, 300.0, None)] {
         h.pointer(&mut pen, Move, x, y, NONE);
         assert_eq!(sign(&pen), expected, "at ({x}, {y})");
     }
@@ -202,7 +201,7 @@ fn the_sign_beside_the_pen_says_what_a_click_does() {
     assert_eq!(h.count(|a| matches!(a, Action::Run { .. })), 1);
     h.pointer(&mut pen, Move, 80.0, 60.0, NONE);
     h.pointer(&mut pen, Move, 50.0, 0.0, NONE);
-    assert_eq!(sign(&pen), Some(Sign::Minus));
+    assert_eq!(sign(&pen), Some(Sign::Gap));
 
     // The path being drawn: its first node closes it, its inner ones go, its segments get nodes.
     let mut h = Harness::new(test_layer());
