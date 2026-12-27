@@ -11,9 +11,11 @@
 //! | [`keyed`] | the field for a side or a width: a number, or a link such as `=n` |
 //! | [`side_list`] | a list with a small letter in each row, **+** and **−** at its foot, rows to drag |
 //! | [`asked`] | what an engine query answers, asked again when the font has changed |
+//! | [`beside`] | longer work on a copy of the font, on a thread of its own |
 #![forbid(unsafe_code)]
 
 pub mod asked;
+pub mod beside;
 pub mod fields;
 pub mod finder;
 pub mod form;
@@ -23,5 +25,6 @@ pub mod keyed;
 pub mod side_list;
 
 pub use asked::{Answer, Asked};
+pub use beside::Beside;
 pub use glyph_cell::{GlyphCell, Signs};
 pub use keyed::{Entered, Keyed};
