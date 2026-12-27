@@ -9,7 +9,7 @@ use craft::behavior::GesturePhase;
 use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::theme::Srgba;
 use craft::ui::contract::Bind;
-use egui::{Color32, Key, Rect, Response, Ui, pos2, vec2};
+use egui::{Color32, Event, Key, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Value, size};
 
@@ -34,8 +34,8 @@ impl Picker {
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, swatch: &Response, open: &mut bool, color: Rgba, set: &dyn Fn(Rgba) -> (&'static str, Value)) {
         let [r, g, b, a] = color.map(|part| f32::from(part) / 255.0);
         let now = self.dragged.unwrap_or_else(|| PickedColor::rgb(Srgba::new(r, g, b, a)));
-        // Read before the picker takes the key for itself.
-        let entered = ui.input(|input| input.key_pressed(Key::Enter));
+        // From what the window system sent: a field of the picker takes the key out of the events.
+        let entered = ui.input(|input| input.raw.events.iter().any(|event| matches!(event, Event::Key { key: Key::Enter, pressed: true, .. })));
         let shown =
             ColorPopover::new("Change Color", Bind::given(now)).picker(|picker| picker.alpha(true)).anchor(swatch, Bind::bound(open)).show(ui);
         for event in shown.events.iter() {
