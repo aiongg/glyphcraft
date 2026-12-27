@@ -296,7 +296,7 @@
 "17.1.5" = { engine = "partial", window = "none", old_window = "partial", missing = "No extensions come with the app and there is no public list" }
 "17.2.1" = { engine = "complete", window = "none", old_window = "mostly" }
 "17.2.2" = { engine = "complete", window = "n/a", old_window = "n/a" }
-"17.2.3" = { engine = "mostly", window = "mostly", old_window = "mostly", missing = "Larger: Tables does not compare two font files" }
+"17.2.3" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Larger: Tables does not compare two font files" }
 "18.1" = { window = "mostly", missing = "Serifs, stroke ends and brushes weren’t shown in a letter that also has a stroke; repaired, not tried" }
 "18.2" = { window = "mostly", missing = "Larger: no search by a Chinese or Japanese reading" }
 "19.1.1" = { window = "mostly", missing = "Never tried on Windows" }
