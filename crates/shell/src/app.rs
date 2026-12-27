@@ -24,7 +24,7 @@ use glyphcraft_kit::engine::settings::MAX_RECENT_DOCUMENTS;
 use glyphcraft_kit::letters::Letters;
 use glyphcraft_kit::part::Live;
 use glyphcraft_kit::{Ask, Cx, Registry, RowDef, Value, json, list, theme};
-use glyphcraft_state::{Desk, Stand, Tool};
+use glyphcraft_state::{Desk, Refused, Stand, Tool};
 
 use crate::asking::Asking;
 use crate::closing::{Closing, Then};
@@ -34,7 +34,7 @@ use crate::files::Files;
 use crate::kept::Kept;
 use crate::recent::Recent;
 use crate::services::Services;
-use crate::window::Window;
+use crate::window::{Help, Window};
 use crate::windows::Windows;
 use crate::workspaces::{MAX_OWN, Workspaces};
 use crate::{folder, menus, native, rows, surfaces, tools, windows};
@@ -138,6 +138,7 @@ impl App {
         let mut session = Session::new();
         session.report_font_changes();
         let (services, problem) = Services::open(&mut session, folder.as_deref(), ctx);
+        session.always_keep_versions();
         let mut app = App {
             session,
             window: first,
@@ -207,6 +208,7 @@ impl App {
                 continue;
             }
             self.changes = self.changes.wrapping_add(1);
+            self.window.stand.refused = None;
             if change.renames.is_empty() {
                 continue;
             }
@@ -256,7 +258,7 @@ impl App {
 
     fn carry_out_one(&mut self, ask: Ask) {
         // While a drag runs in the window of another font, a command would change that font.
-        if matches!(ask, Ask::Live(_) | Ask::Work(_)) && !self.work_here() {
+        if matches!(ask, Ask::Live(_) | Ask::Work(_) | Ask::WorkThen(_)) && !self.work_here() {
             log::debug!("dropped a change: another font is being changed");
             return;
         }
@@ -296,6 +298,26 @@ impl App {
             Ask::Open(id) => self.window.open(id),
             Ask::Close(id) => self.close_part(id),
             Ask::Say(words) => self.window.say = words,
+            Ask::SayWith(words, label, then) => {
+                self.window.say.clone_from(&words);
+                self.window.help = Some(Help { words, label, then });
+            }
+            Ask::Enter(field, command, params) => {
+                self.window.stand.refused = self.execute(command, &params).err().map(|words| Refused { field, words });
+            }
+            Ask::WorkThen(work) => {
+                let desk = self.desks.entry(self.window.font.unwrap_or(0)).or_default();
+                let then = work(&mut self.session, desk, &mut self.window.stand);
+                self.note_opened(self.window.font);
+                self.follow_changes();
+                self.with_cx(then);
+            }
+            Ask::PickFolderThen(title, then) => self.pick_folder_then(title, then),
+            Ask::ShowInFolder(path) => {
+                if let Err(e) = craft::platform::open::reveal(&path) {
+                    self.window.say = e;
+                }
+            }
         }
     }
 

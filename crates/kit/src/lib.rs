@@ -12,6 +12,7 @@
 //! | [`menu`] | a part's context menus and the menus under its buttons |
 //! | [`letters`] | drawing letters |
 //! | [`icons`] | the icons |
+//! | [`message`] | what the app says at a letter, at a field and in a window |
 //! | [`skeleton`] | what a part shows until it is built |
 #![forbid(unsafe_code)]
 
@@ -23,6 +24,7 @@ pub mod letters;
 pub mod list;
 pub mod look;
 pub mod menu;
+pub mod message;
 pub mod part;
 pub mod skeleton;
 pub mod theme;
