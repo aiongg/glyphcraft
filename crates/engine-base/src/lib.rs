@@ -162,6 +162,7 @@ fn realigned(
     ids: &mut glyphcraft_model::Ids,
     stamp: Option<&str>,
     upkeep: &mut Upkeep,
+    sets_sides: bool,
 ) -> Result<Option<Arc<Font>>> {
     if Arc::ptr_eq(old, new) {
         return Ok(None);
@@ -169,7 +170,10 @@ fn realigned(
     let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new), data)
         .and_then(|next| link_follow::followed(links, old, next, data, stated))
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
-    spaced::mark(old, &mut next, data);
+    // Taking a step back sets no sides: which letters were spaced is what the history holds.
+    if sets_sides {
+        spaced::mark(old, &mut next, data);
+    }
     if next.same_as(new) {
         return Ok(None);
     }
@@ -1957,7 +1961,7 @@ impl Session {
         for ((doc, data), links) in self.docs.iter_mut().zip(&data).zip(&mut links) {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
             let from = since_saves(&old.font, doc.id, &saves);
-            match realigned(id, &from, &doc.font, data, (links, (doc.id, &self.stated)), &mut doc.ids, stamp.as_deref(), &mut upkeep) {
+            match realigned(id, &from, &doc.font, data, (links, (doc.id, &self.stated)), &mut doc.ids, stamp.as_deref(), &mut upkeep, true) {
                 Ok(Some(font)) => doc.font = font,
                 Ok(None) => {}
                 Err(e) => {
@@ -2271,8 +2275,17 @@ impl Session {
         let mut upkeep = Upkeep::default();
         let mut links = self.slot_mut::<spacing_state::SpacingState>().take_links(it.doc);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
-        let aligned =
-            realigned(&it.label, &it.before, &doc.font, &data, (&mut links, (it.doc, &self.stated)), &mut doc.ids, stamp.as_deref(), &mut upkeep);
+        let aligned = realigned(
+            &it.label,
+            &it.before,
+            &doc.font,
+            &data,
+            (&mut links, (it.doc, &self.stated)),
+            &mut doc.ids,
+            stamp.as_deref(),
+            &mut upkeep,
+            true,
+        );
         self.slot_mut::<spacing_state::SpacingState>().keep_links(it.doc, links);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         match aligned {
