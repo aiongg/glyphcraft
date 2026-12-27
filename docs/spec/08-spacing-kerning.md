@@ -403,10 +403,13 @@ A pair can have a value that counts only beside certain letters (feature 6.2.10;
 - Renaming a glyph or a kerning group renames it in the contexts. Clean Up deletes those that name a glyph
   or a group the font lacks. Changes of a group's members leave them alone.
 - Export: after the pair lookups comes one chaining lookup with the rules of all contexts, longest first. A
-  rule adds the context's value less the ordinary value of the same glyphs, so exceptions are covered. In a
-  master without the context, the longest context of the same pair that its letters contain counts, else the
-  ordinary value; an instance is interpolated from the same values. Contexts that name a combining mark
-  are left out with a warning, as the kerning skips marks, and so are those past 2,000 rules.
+  rule adds the context's value less the ordinary value of the same glyphs, so exceptions are covered. A
+  master without the context counts with what its text line shows between the same glyphs beside the same
+  letters: another context whose letters they hold and whose sides hold the glyphs, else the ordinary value.
+  An instance is interpolated from the same values; a glyph whose value then differs from its group's gets a
+  context of its own. Contexts that name a combining mark are left out with a warning, as the kerning skips
+  marks, and so are those past the 2,000 the text line applies and those past 2,000 rules. The ordinary
+  kerning is written in every case.
 - The live preview is built again for each edit while a font has contextual kerning.
 
 ## Not covered by the source chapter
