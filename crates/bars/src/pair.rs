@@ -2,6 +2,7 @@
 //! its group and its lock.
 
 use glyphcraft_kit::controls::icon_button;
+use glyphcraft_kit::message;
 use glyphcraft_kit::state::Mode;
 use glyphcraft_kit::{Cx, Part, Place, TWO_MASTERS, Ui, Value, json};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Lock, Position, Side, facing, locked_pair, locks};
@@ -10,7 +11,6 @@ use glyphcraft_widgets::fields::{Line, Num};
 use glyphcraft_widgets::pair_context::PairContext;
 
 use crate::grid::{self, Column, Fit, Group, line};
-use crate::letter::set;
 
 #[derive(Clone, Copy)]
 enum Field {
@@ -170,13 +170,18 @@ impl Found {
         (end == End::Left) == (self.direction != Direction::Rtl)
     }
 
+    /// The name under which the kerning field is entered.
+    fn kerning_field(&self) -> String {
+        format!("kerning of {}", self.of)
+    }
+
     /// Runs a kerning command about a pair in this master.
     fn run(&self, cx: &Cx<'_>, command: &'static str, (left, right): (&str, &str), more: Value) {
         let mut params = json!({ "left": left, "right": right, "master": self.master, "direction": self.direction.name() });
         if let (Some(params), Value::Object(more)) = (params.as_object_mut(), more) {
             params.extend(more);
         }
-        set(cx, command, params);
+        cx.enter(self.kerning_field(), command, params);
     }
 
     fn kerning(&self, ui: &mut Ui, cx: &Cx<'_>, mode: Mode) {
@@ -194,8 +199,9 @@ impl Found {
             if let (Some(value), Some(context)) = (entered, context)
                 && (value.is_some() || context.stored)
             {
-                set(cx, "kerning.setContext", context.set(value));
+                cx.enter(self.kerning_field(), "kerning.setContext", context.set(value));
             }
+            message::refused_at(ui, cx, &self.kerning_field(), ui.min_rect());
             return;
         }
         let entered = Num::maybe("Kerning", self.value).icon("kerning").rest(1).enabled(self.writes.is_some() && mode != Mode::Spacing).of(&self.of);
@@ -205,6 +211,7 @@ impl Found {
             (Some(None), _, Some((left, right))) => self.run(cx, "kerning.removePair", (left, right), json!({})),
             _ => {}
         }
+        message::refused_at(ui, cx, &self.kerning_field(), ui.min_rect());
     }
 
     fn group(&self, ui: &mut Ui, cx: &Cx<'_>, end: End) {
@@ -221,8 +228,9 @@ impl Found {
         if let Some(new) =
             Line::new(name, Some(now)).icon(icon).enabled(letter.is_some()).of(&self.of).tip(name).show(ui, width).filter(|new| new.trim() != now)
         {
-            set(cx, command, json!({ "glyphs": [letter], "group": new.trim() }));
+            cx.enter(format!("{name} of {}", self.of), command, json!({ "glyphs": [letter], "group": new.trim() }));
         }
+        message::refused_at(ui, cx, &format!("{name} of {}", self.of), ui.min_rect());
         ui.add_space(5.0);
         let (icon, tip, command) = match lock {
             Lock::Closed => ("lock", "The value counts for the whole group. Click for a value of this letter alone.", "kerning.addException"),

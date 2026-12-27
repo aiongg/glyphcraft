@@ -91,7 +91,7 @@
 "3.2.2" = { engine = "complete", window = "mostly", old_window = "mostly", missing = "Window: the mark of a node inside a band not looked at" }
 "3.2.3" = { engine = "complete", window = "none", old_window = "partial" }
 "3.2.4" = { engine = "complete", window = "partial", old_window = "complete" }
-"3.2.5" = { engine = "mostly", window = "none", old_window = "mostly", missing = "Larger: several squares sized by the em; the guide setting in version 3 files is a margin, so it needs a setting of its own" }
+"3.2.5" = { engine = "mostly", window = "partial", old_window = "mostly", missing = "Font Info has the rows Square Guide and Square Grid; the page doesn’t draw them yet" }
 "3.3.1" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.2" = { engine = "complete", window = "complete", old_window = "mostly" }
 "3.3.3" = { engine = "complete", window = "complete", old_window = "mostly" }
@@ -417,33 +417,33 @@
 "23.4.6" = { window = "complete" }
 "23.4.7" = { window = "mostly" }
 "23.4.8" = { window = "complete" }
-"23.5.1" = { window = "mostly", missing = "Names in scripts the app has no letters for are left out" }
+"23.5.1" = { window = "complete" }
 "23.5.2" = { window = "complete" }
-"23.5.3" = { window = "partial", missing = "Only Open and Save As; never tried with the real file windows" }
+"23.5.3" = { window = "complete" }
 "23.5.4" = { window = "complete" }
-"23.5.5" = { window = "partial", missing = "Shown in Export with Export Without It; leaving a glyph out not tried" }
+"23.5.5" = { window = "partial", missing = "The window is written, not tried yet" }
 "23.5.6" = { window = "complete" }
 "23.5.7" = { window = "complete" }
-"23.5.8" = { window = "mostly", missing = "Tried with one kept version" }
+"23.5.8" = { window = "complete" }
 "23.5.9" = { window = "complete" }
-"23.5.10" = { window = "mostly", missing = "Tried with one file" }
+"23.5.10" = { window = "complete" }
 "23.5.11" = { window = "mostly", missing = "Tried with one file of metrics, not with a text file" }
-"23.5.12" = { window = "mostly", missing = "Names what changed, but shows no comparison" }
+"23.5.12" = { window = "complete" }
 "23.5.13" = { window = "none" }
 "23.6.1" = { window = "mostly", missing = "Larger: a sentence says what changes; there is no picture" }
 "23.6.2" = { window = "complete" }
-"23.7.1" = { window = "mostly", missing = "All copies get one answer" }
+"23.7.1" = { window = "mostly", missing = "An answer for each copy is written, not tried yet" }
 "23.7.2" = { window = "mostly", missing = "Copy Report and Open Issue Page not tried" }
 "23.7.3" = { window = "partial", missing = "Tried only without a newer version" }
 "23.7.4" = { window = "mostly", missing = "Tried only on Linux with X11" }
 "23.7.5" = { window = "mostly", missing = "Tried only on Linux with X11" }
 "23.7.6" = { window = "complete" }
-"23.7.7" = { window = "mostly", missing = "Colors have no name field. Only the Color panel opens it so far" }
+"23.7.7" = { window = "mostly", missing = "Waits for the engine: single colors have no names" }
 "23.7.8" = { window = "complete" }
 "23.8.1" = { window = "none" }
 "23.8.2" = { window = "none" }
 "23.8.3" = { window = "partial", missing = "Works after going back to a version and after an import; most steps don’t use it yet" }
-"23.8.4" = { window = "none" }
+"23.8.4" = { window = "mostly", missing = "Checks doesn’t say No Problems with the number of checks" }
 "24.1" = { window = "complete" }
 "24.2" = { window = "complete" }
 "24.3" = { window = "mostly" }
