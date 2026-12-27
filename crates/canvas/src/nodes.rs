@@ -55,7 +55,7 @@ pub(crate) fn shapes(
             if !clip.contains(*place) || hides(index) {
                 continue;
             }
-            let full = selection.points.contains(&(number, index));
+            let full = selection.points.contains(&(number, index)) || selection.shapes.contains(&number);
             if !node.on_curve() {
                 if full { &mut chosen } else { &mut handles }.push(marks.handle(*place, full));
                 continue;
