@@ -4,9 +4,12 @@
 
 mod curves;
 mod glyph_list;
+mod history;
 mod kerning;
 mod layers;
+mod lines;
 mod picture;
+mod preview;
 mod properties;
 mod target;
 mod transform;
@@ -17,8 +20,11 @@ use glyphcraft_kit::PartDef;
 pub const PARTS: &[PartDef] = &[
     PartDef::new("20.1.2", || Box::new(curves::Curves::default())),
     PartDef::new("20.1.3", || Box::new(glyph_list::GlyphList::default())),
+    PartDef::new("20.1.4", || Box::new(history::History::default())),
     PartDef::new("20.1.5", || Box::new(kerning::Kerning::default())),
     PartDef::new("20.1.6", || Box::new(layers::Layers::default())),
+    PartDef::new("20.1.7", || Box::new(lines::Lines::default())),
+    PartDef::new("20.1.8", || Box::new(preview::Preview::default())),
     PartDef::new("20.1.9", || Box::new(transform::Transform::default())),
     PartDef::new("20.2", || Box::new(properties::Properties::default())),
 ];
