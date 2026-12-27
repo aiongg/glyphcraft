@@ -59,6 +59,20 @@ pub enum Direction {
     RightToLeft,
 }
 
+/// What counts between two letters of a tab: the menu beside the kerning value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Mode {
+    /// Kerning and sides can both be changed.
+    #[default]
+    Both,
+    /// The keys for the sides are locked.
+    Kerning,
+    /// The letters stand without kerning.
+    Spacing,
+    /// Kerning counts only beside the letters around it.
+    Context,
+}
+
 /// Where the page is looked at: the point of the page at the upper left of the window, and points on the screen for one
 /// point of the page.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,6 +99,7 @@ pub struct Tab {
     /// Where one came from: Esc and the path go back to the same place and size.
     back: Vec<(View, Option<Camera>)>,
     pub direction: Direction,
+    pub mode: Mode,
     /// What is selected in the open letter.
     pub selection: Selection,
 }
@@ -103,6 +118,7 @@ impl Tab {
             camera: None,
             back: Vec::new(),
             direction: Direction::default(),
+            mode: Mode::default(),
             selection: Selection::new(),
         }
     }

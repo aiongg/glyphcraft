@@ -55,7 +55,7 @@ pub fn icon_button(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> bool {
 
 /// The icon button itself, for what opens under it. Its drawing is `size::ICON` high on whole pixels, one unit of the
 /// drawing on one point.
-pub(crate) fn icon_control(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> ButtonOutput {
+pub fn icon_control(ui: &mut Ui, icon: &str, tip: &str, enabled: bool) -> ButtonOutput {
     icon_placed(ui, icon, tip, enabled, None)
 }
 
