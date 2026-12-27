@@ -1208,9 +1208,9 @@ fn what_is_locked_in_one_master_is_locked_in_all() {
             Paths,
             Treats::Named,
         ),
-        ("path.reverseContours", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Ignores),
-        ("edit.delete", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Ignores),
-        ("filter.roundCorners", json!({"glyphs": ["n"], "radius": 10}), Paths, Treats::Ignores),
+        ("path.reverseContours", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Named),
+        ("edit.delete", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Named),
+        ("filter.roundCorners", json!({"glyphs": ["n"], "radius": 10}), Paths, Treats::Whole),
     ];
     // The masters and the parts that are locked there: none, one in the master in use, one in another, a different one in two, all
     // in the one in use, all in another, all in each.
