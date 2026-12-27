@@ -3,12 +3,13 @@
 //! The words are first read as names: characters, glyph names, code points and ranges, with spaces between them. When each
 //! of them names a glyph, that is `typed`. Then the glyphs of the font and those of the glyph data are searched, by their
 //! names and by what they are in plain words (`small a`, `ligature fi`, `alternate g`). When only the last word names
-//! nothing, the search is for that word, and `before` has the glyphs named before it.
+//! nothing, the search is for that word, and `before` has the glyphs named before it. One word also finds the ideographs
+//! that are read so (`yong`, `nagai`, `영`), after the glyphs it describes and before those it is only a part of the name of.
 
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::Font;
-use glyphcraft_model::glyphdata::{GlyphData, MAX_QUERY_BYTES, items, parse_code_point_name};
+use glyphcraft_model::glyphdata::{GlyphData, MAX_QUERY_BYTES, items, parse_code_point_name, readings};
 use serde_json::{Value, json};
 
 use super::*;
@@ -26,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Find Glyphs by Words",
         [],
         None,
-        "{query: string (at most 256 bytes), limit?: 1..1000 (default 100), inFont?: bool (default false: also glyphs the font doesn't have)} the glyphs a text names or describes. typed: the glyphs, when every word is a character, a glyph name, a code point (`00E9`, `U+00E9`, `uni00E9`) or a range (`A:Z`), else null. results: the glyphs whose name or description fits, such as `e acute`, `small a`, `ligature fi` or `alternate g`, the closest first. When only the last word names nothing, the results are for that word and before has the glyphs named before it → {typed: null | [glyph], before: [glyph], results: [glyph], total}, each glyph {name, unicode: hex | null, what: string, when: string (when a font uses a glyph without a code point, read from its name), inFont}",
+        "{query: string (at most 256 bytes), limit?: 1..1000 (default 100), inFont?: bool (default false: also glyphs the font doesn't have)} the glyphs a text names or describes. typed: the glyphs, when every word is a character, a glyph name, a code point (`00E9`, `U+00E9`, `uni00E9`) or a range (`A:Z`), else null. results: the glyphs whose name or description fits, such as `e acute`, `small a`, `ligature fi` or `alternate g`, the closest first; one word also finds the ideographs read so in Mandarin, Cantonese, Japanese or Korean, without tones (`yong`, `nagai`), those in common use first. When only the last word names nothing, the results are for that word and before has the glyphs named before it → {typed: null | [glyph], before: [glyph], results: [glyph], total}, each glyph {name, unicode: hex | null, what: string, when: string (when a font uses a glyph without a code point, read from its name), inFont}",
         has_doc,
         find
     )]
@@ -184,14 +185,20 @@ struct Search {
     terms: Vec<Term>,
     /// A capital was typed as a word of its own, as in `E acute`.
     large: bool,
+    /// The ideographs read as the one word, each with its place among them.
+    read: HashMap<u32, u32>,
 }
+
+/// The group of the ideographs found by their reading.
+const READ: u8 = 3;
 
 impl Search {
     fn new(typed: &str) -> Search {
         let whole = typed.trim().to_owned();
         let terms: Vec<Term> = whole.split_whitespace().map(Term::new).collect();
         let large = terms.iter().any(|term| term.single.is_some_and(char::is_uppercase));
-        Search { whole_small: whole.to_lowercase(), whole, terms, large }
+        let read = if terms.len() == 1 { (0..).zip(readings::read_as(&whole)).map(|(place, code)| (code, place)).collect() } else { HashMap::new() };
+        Search { whole_small: whole.to_lowercase(), whole, terms, large, read }
     }
 
     fn fit(&self, name: &str, description: &str, when: &str, codes: &[u32]) -> Option<Fit> {
@@ -212,11 +219,14 @@ impl Search {
         if let Some(left) = self.words(&small, description, when) {
             return Some((if left == 0 && self.terms.len() > 1 { 0 } else { 2 }, left));
         }
+        if let Some(place) = codes.iter().find_map(|code| self.read.get(code)) {
+            return Some((READ, *place));
+        }
         if self.terms.iter().all(|term| small.contains(&term.word)) {
-            return Some((3, 0));
+            return Some((4, 0));
         }
         let by_code = |term: &Term| term.code.as_ref().is_some_and(|digits| codes.iter().any(|code| hex(*code).starts_with(digits.as_str())));
-        self.terms.iter().all(by_code).then_some((3, 1))
+        self.terms.iter().all(by_code).then_some((4, 1))
     }
 
     /// Whether every term is said of the glyph, and how much else is.
@@ -387,6 +397,15 @@ impl<'f> Fonts<'f> {
                 }
             });
         }
+        if !in_font {
+            // `each_described` leaves the ideographs out.
+            for (code, place) in search.read.iter().filter(|(code, _)| !self.by_code.contains_key(code)) {
+                let name = self.data.nice_name(*code);
+                if !but.contains(name.as_str()) && self.font.glyph(&name).is_none() {
+                    found.push((READ, true, *place, name.len(), Named { name, code: Some(*code) }));
+                }
+            }
+        }
         // Stable: equal ones stay in the order of the font.
         found.sort_by_key(|(group, missing, left, length, _)| (*group, *missing, *left, *length));
         found.into_iter().map(|(.., named)| named).collect()
@@ -401,6 +420,21 @@ fn described(data: &GlyphData, name: &str, codes: &[u32]) -> String {
         endings.and_then(|_| data.lookup(base, &[]).description).map(|words| words.value)
     })
     .unwrap_or_default()
+}
+
+/// The names of the font's ideographs that are read as `word`. A single letter stands for itself only, except a Korean one,
+/// which is a whole reading.
+pub fn read_in_font(font: &Font, word: &str) -> HashSet<String> {
+    let word = word.trim();
+    let mut letters = word.chars();
+    if letters.next().is_some_and(|first| !('가'..='힣').contains(&first)) && letters.next().is_none() {
+        return HashSet::new();
+    }
+    let codes: HashSet<u32> = readings::read_as(word).into_iter().collect();
+    if codes.is_empty() {
+        return HashSet::new();
+    }
+    font.glyphs.iter().filter(|glyph| glyph.unicodes.iter().any(|code| codes.contains(code))).map(|glyph| glyph.name.to_string()).collect()
 }
 
 /// The names of the font's glyphs that several words describe, else of those they name.
