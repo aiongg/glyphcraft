@@ -119,6 +119,7 @@ queries = ["fontView.queryGlyphs", "fontView.listMissingGlyphs", "glyphData.glyp
 commands = [
     "fontView.addFilterFolder",
     "fontView.addListFilter",
+    "fontView.addReadyFilters",
     "fontView.addSmartFilter",
     "fontView.editFilter",
     "fontView.generateMissingGlyphs",
@@ -524,6 +525,7 @@ commands = [
     "layer.setIColorSize",
     "layers.addBackupLayer",
     "layers.clearAlternate",
+    "layers.clearColor",
     "layers.clearIntermediate",
     "layers.delete",
     "layers.rename",

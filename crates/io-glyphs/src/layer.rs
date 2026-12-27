@@ -314,7 +314,7 @@ pub(crate) fn v2_attrs(name: &str) -> LayerAttrs {
     {
         a.coordinates = PerAxis::as_read(c);
     }
-    if let Some((reverse, value)) = v2_bracket(name) {
+    if let Some((_, reverse, value)) = v2_bracket(name) {
         let rule = if reverse { AxisRule { min: None, max: Some(value) } } else { AxisRule { min: Some(value), max: None } };
         a.axis_rules = PerAxis::as_read(vec![rule]);
     }
@@ -340,9 +340,35 @@ pub(crate) fn v2_attrs(name: &str) -> LayerAttrs {
     a
 }
 
-/// The last `[n]` or `]n]` in a name (spaces allowed around `n`): whether it opens with `]`, and
-/// `n`.
-fn v2_bracket(name: &str) -> Option<(bool, f64)> {
+/// `name` for a layer that has `attrs` now, without what says more in a version 2 file ([`v2_attrs`]): the coordinates,
+/// the bracket rules or the color. `None` when nothing is left.
+pub fn name_for(name: &str, attrs: &LayerAttrs) -> Option<String> {
+    let color = |a: &LayerAttrs| a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some();
+    if color(&v2_attrs(name)) && !color(attrs) {
+        return None;
+    }
+    let mut out = name.to_string();
+    while attrs.coordinates.is_empty()
+        && !v2_attrs(&out).coordinates.is_empty()
+        && let (Some(open), Some(close)) = (out.find('{'), out.find('}'))
+        && open < close
+    {
+        out.replace_range(open..=close, "");
+    }
+    while attrs.axis_rules.is_empty()
+        && let Some((at, _, _)) = v2_bracket(&out)
+    {
+        out.replace_range(at, "");
+    }
+    if out != name {
+        out = out.trim().to_string();
+    }
+    Some(out).filter(|name| !name.is_empty())
+}
+
+/// The last `[n]` or `]n]` in a name (spaces allowed around `n`): where it stands, whether it opens
+/// with `]`, and `n`.
+fn v2_bracket(name: &str) -> Option<(std::ops::Range<usize>, bool, f64)> {
     let bytes = name.as_bytes();
     let mut found = None;
     for (i, b) in bytes.iter().enumerate() {
@@ -359,7 +385,8 @@ fn v2_bracket(name: &str) -> Option<(bool, f64)> {
         if after.starts_with(']')
             && let Some(n) = digits.parse::<f64>().ok().filter(|n| in_range(*n))
         {
-            found = Some((*b == b']', n));
+            let end = i.saturating_add(1).saturating_add(rest.find(']')?).saturating_add(1);
+            found = Some((i..end, *b == b']', n));
         }
     }
     found
